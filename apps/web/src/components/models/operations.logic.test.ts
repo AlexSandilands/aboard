@@ -39,12 +39,12 @@ describe("boardPickerRows", () => {
   it("offers only Default where it already is the task's own model, or there is no task", () => {
     expect(boardPickerRows("taskRun", settings()).inherit).toBeNull();
     expect(boardPickerRows("taskRun", settings()).unset.detail).toBe("The task's own model");
-    expect(boardPickerRows("digest", settings()).inherit).toBeNull();
+    expect(boardPickerRows("ask", settings()).inherit).toBeNull();
   });
 
   it("names the default in Default's detail, not what the board saved", () => {
-    const saved = settings({ operationModels: { digest: { tier: "deep" } } });
-    expect(boardPickerRows("digest", saved).unset.detail).toBe("Claude Code · haiku");
+    const saved = settings({ operationModels: { ask: { tier: "deep" } } });
+    expect(boardPickerRows("ask", saved).unset.detail).toBe("Claude Code · haiku");
   });
 });
 
@@ -52,15 +52,15 @@ describe("boardPickerValue", () => {
   it("keeps a saved inherit where it differs from Default, and reads it as Default elsewhere", () => {
     expect(boardPickerValue("boardReviewer", { boardReviewer: "inherit" })).toBe("inherit");
     expect(boardPickerValue("taskRun", { taskRun: "inherit" })).toBeNull();
-    expect(boardPickerValue("digest", { digest: "inherit" })).toBeNull();
-    expect(boardPickerValue("digest", { digest: { tier: "deep" } })).toEqual({ tier: "deep" });
-    expect(boardPickerValue("digest", {})).toBeNull();
+    expect(boardPickerValue("ask", { ask: "inherit" })).toBeNull();
+    expect(boardPickerValue("ask", { ask: { tier: "deep" } })).toEqual({ tier: "deep" });
+    expect(boardPickerValue("ask", {})).toBeNull();
   });
 });
 
 describe("boardUpdate", () => {
   it("removes the board's setting for Default and saves anything else", () => {
-    expect(boardUpdate("digest", null)).toEqual({ digest: null });
+    expect(boardUpdate("ask", null)).toEqual({ ask: null });
     expect(boardUpdate("prReview", OPERATIONS.prReview.default)).toEqual({ prReview: { tier: "standard" } });
   });
 });

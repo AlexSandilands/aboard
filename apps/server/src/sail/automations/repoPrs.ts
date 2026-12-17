@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import {
   taskLabel,
   REVIEW_POLL_FAILED_KEY_PREFIX,
@@ -49,6 +48,7 @@ import {
   type OtherPrsSettings,
   type RepoPrPlan,
 } from "./repoPrAssess.ts";
+import { heldSkillText, readSkillLine } from "./skillText.ts";
 
 // Review PRs' second source: other people's PRs (docs/features/sail.md#other-peoples-prs). Open PRs by the authors
 // the user lists, in the project's repository, that no task links to. A read-only agent reviews one and answers with
@@ -799,7 +799,7 @@ export async function actRepoPr(
     const result = await runner.start({
       run,
       label: `Review PRs · ${item.repo}#${item.number} round ${item.plan.round}`,
-      prompt: repoPrPrompt(item, skillText(config)),
+      prompt: repoPrPrompt(item, skillText(services, config, run.sentTo?.id)),
       operation: "prReview",
       shape: "repoPrReview",
       options: config,
@@ -982,16 +982,12 @@ export async function actRepoPr(
   };
 }
 
-/** The review skill's text for the prompt, inlined so the agent needs no file outside its checkout. */
-function skillText(config: Record<string, unknown>): string {
+/**
+ * The review skill's text for the prompt, inlined so the agent needs no file outside its checkout: the board's skill as
+ * the machine the run was sent to has it, or, for one of that machine's own, where it is installed there.
+ */
+function skillText(services: Services, config: Record<string, unknown>, machineId: string | undefined): string {
   const parsed = ReviewSkillRef.safeParse(config.skill);
   if (!parsed.success || parsed.data.source === "builtin") return BUILTIN_REVIEW_SKILL_BODY.trim();
-  const skill = parsed.data;
-  try {
-    return readFileSync(skill.path, "utf8")
-      .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "")
-      .trim();
-  } catch {
-    return BUILTIN_REVIEW_SKILL_BODY.trim();
-  }
+  return heldSkillText(services, parsed.data, machineId) ?? readSkillLine(parsed.data);
 }

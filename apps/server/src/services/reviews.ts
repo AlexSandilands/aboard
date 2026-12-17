@@ -7,6 +7,7 @@ import {
   reviewerModelLine,
   reviewSkillName,
   reviewWantsAnotherRound,
+  type ReviewBriefSkill,
   type ReviewFinding,
   type ReviewRoundStatus,
   type ReviewSkillRef,
@@ -19,6 +20,7 @@ import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
+import type { SkillsService } from "./skills.ts";
 import { loadSettings } from "./settings.ts";
 import { toTaskReviews } from "./summaries.ts";
 import type { OpenRoundOptions, ReviewsService } from "./types.ts";
@@ -43,6 +45,8 @@ export function createReviewsService(
      * reviewer works (ADR 0042); everywhere when unset.
      */
     local?: (taskId: string) => boolean;
+    /** The board's skills, which a chosen review skill is looked up in by name. */
+    skills: Pick<SkillsService, "find" | "instructions">;
   },
 ): ReviewsService {
   const { repos } = core;
@@ -105,6 +109,15 @@ export function createReviewsService(
   const skillFor = (taskId: string): ReviewSkillRef => {
     const project = repos.projects.get(deps.task(taskId).projectId);
     return project?.reviewSkill ?? loadSettings(repos).reviewSkill;
+  };
+
+  const briefSkillFor = (taskId: string): ReviewBriefSkill => {
+    const ref = skillFor(taskId);
+    if (ref.source === "builtin") return ref;
+    // The machine's own text for it, when it was given one; the board's when it has the skill off, as it was chosen.
+    const body = deps.skills.instructions(ref.name, repos.holds.get(taskId)?.machineId);
+    if (body === null) return { source: "machine", name: ref.name };
+    return { source: "board", name: deps.skills.find(ref.name)?.name ?? ref.name, body };
   };
 
   /** What the reviewer operations resolve against: the task's model and the task's and project's overrides. */
@@ -223,6 +236,7 @@ export function createReviewsService(
     },
 
     skillFor,
+    briefSkillFor,
 
     boardReviewerModel: (taskId) =>
       resolveOperationModel(

@@ -20,6 +20,7 @@ import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { NotificationsService } from "./notifications.ts";
 import { currentRequester } from "./requester.ts";
 import type { SailService } from "./sail.ts";
+import type { SkillsService } from "./skills.ts";
 import type { SettingsService } from "./types.ts";
 
 // What agents ask for on a cloud board's custom automations, and the owner's yes to it
@@ -52,6 +53,10 @@ export interface AutomationRequestsService {
 
 const notificationKey = (id: string): string => `automation_request:${id}:`;
 
+/** Why the connector can't take the yes to one that brings a skill. */
+export const skillOnPage = (skill: string): string =>
+  `It brings the skill "${skill}", which goes to every one of the user's machines, so the user says yes to it on its page on the board, where the skill's text is shown`;
+
 const definitionOf = ({ name, trigger, filters, action }: CustomDefinition): CustomDefinition => ({
   name,
   trigger,
@@ -67,6 +72,7 @@ export function createAutomationRequestsService(
     sail: SailService;
     settings: SettingsService;
     notifications: NotificationsService;
+    skills: Pick<SkillsService, "keepFromAutomation">;
   },
 ): AutomationRequestsService {
   const { repos } = core;
@@ -238,6 +244,7 @@ export function createAutomationRequestsService(
       refusal,
       skips: lacking.map((p) => p.title),
       note: proposal?.note ?? "",
+      skill: proposal?.skill ?? null,
       by: proposal?.by ?? null,
       at: proposal?.at ?? null,
     };
@@ -296,6 +303,10 @@ export function createAutomationRequestsService(
           );
         }
         if (request.refusal) throw new AppError("VALIDATION", request.refusal);
+        // A skill goes into every machine's agent apps, where every later session reads it: its text is read on the
+        // review page, by the owner, not heard from an app (cortex.md#automations-agents-write).
+        if (request.skill && by?.kind === "connector")
+          throw new AppError("NEEDS_APPROVAL", skillOnPage(request.skill.name));
         const change = request.kind === "change";
         const approval: AutomationApproval = {
           how: by?.kind === "connector" ? "spoken" : "page",
@@ -305,11 +316,16 @@ export function createAutomationRequestsService(
         };
         const asked = custom.proposal?.machineId;
         customAutomations.setProposal(id, { proposal: null, approval });
+        // The skill the file brought is kept now, and the action names it as kept (another skill may have its name).
+        const kept = request.skill ? deps.skills.keepFromAutomation(request.skill, id) : null;
+        const usingKept = <D extends Pick<CustomDefinition, "action">>(def: D): D =>
+          kept && def.action.kind === "agent" ? { ...def, action: { ...def.action, skill: kept.name } } : def;
+        if (!change && kept) customAutomations.update(id, usingKept(definitionOf(custom)));
         if (change) {
           // The pin goes first when it goes: an automation set off by tasks has none.
           const pins = request.next.trigger.kind === "schedule";
           if (!pins && custom.machineId) customAutomations.setMachine(id, null);
-          customAutomations.update(id, request.next);
+          customAutomations.update(id, usingKept(request.next));
           // One removed since it was asked for leaves it to each project's machine, as `machineIn` showed.
           if (pins && asked !== undefined)
             customAutomations.setMachine(id, asked && repos.fleet.get(asked) ? asked : null);

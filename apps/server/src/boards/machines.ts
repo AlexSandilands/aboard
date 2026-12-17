@@ -81,6 +81,18 @@ export interface SharedMachines {
   setOverride(machineId: string, boardId: string, limits: SailLimitsOverride | null): void;
   /** The board was deleted: every machine is told to remove its store of it, now if it can be reached. */
   boardDeleted(boardId: string): void;
+  /** Share session history: whether the machine's sessions may be read from elsewhere, for every board. */
+  sharesSessions(machineId: string): boolean;
+  /**
+   * Switches it for every board, which each send the machine with their settings. Throws CONFLICT for a machine that
+   * isn't on the list.
+   */
+  setSharesSessions(machineId: string, on: boolean): void;
+  /**
+   * Whether `setSharesSessions` will take the machine once its board has written its row: it is on the list, or the
+   * list is in use, where that write puts it on.
+   */
+  canShareSessions(machineId: string): boolean;
 }
 
 export interface SharedMachinesDeps {
@@ -359,6 +371,22 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
           .dropStore(machine.id, boardId)
           .catch((error: unknown) => log.warn(`[fleet] ${machine.name}: ${messageOf(error)}`));
       }
+    },
+
+    sharesSessions: (machineId) => repo.sharesSessions(machineId),
+    canShareSessions: (machineId) => shared.ready() || repo.get(machineId) !== undefined,
+    setSharesSessions(machineId, on) {
+      // Not on the list (a second board's row for a machine that works for the first): saying nothing would leave it
+      // sharing while the switch answered as if it had changed.
+      if (!repo.get(machineId)) {
+        throw new AppError(
+          "CONFLICT",
+          "This machine isn't on the server's list of machines, so Share session history can't be changed for it",
+        );
+      }
+      if (repo.sharesSessions(machineId) === on) return;
+      store.write(() => repo.setSharesSessions(machineId, on));
+      for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
     },
 
     setWorksFor(machineId, boardId, on) {

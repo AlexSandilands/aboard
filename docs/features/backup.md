@@ -32,6 +32,7 @@ counters.json
 sail.json       Sail switches and config per scope (optional: older dumps have none, or `autopilot.json`)
 recurring.json       recurring-task rules (optional: absent before Recurring tasks)
 custom-automations.json  custom Sail automations (optional: absent before them)
+skills.json          the board's own skills, the user's and those automations brought (optional: absent before them)
 suggestions.json     suggested changes to prompts and skills, open and decided (optional: absent before them)
 transfers.json       tasks this board moved in from other machines (optional: absent before moving tasks)
 applied-transfers.json  other boards' moves of this board's tasks that it has acted on (optional, likewise)
@@ -77,6 +78,15 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   tasks, or was still to be told to give one up, gets a lost hold for it, so the next hand-back pass tells it to stop
   and push, as when a task is taken back. A task the backup lacks is gone, as if deleted, and nothing is sent for it. The counters are in the dump, so the highest number each machine's prefix reached
   (`machine_task_number:<prefix>`, from older data: machines no longer number tasks) survives a restore.
+- **Each project's folder on each machine** (`project_folders`, [Fleet](fleet.md#projects-on-a-machine)) is what the
+  machines last reported, so it stays out: they report it again. Restoring the whole board from Settings drops the rows
+  of projects the backup doesn't bring back and writes each restored folder project's key as its machine's row
+  (`restoreBoardLive`).
+- **What the machines said was made** ([Stats](stats.md#commits)): commits (`machine_commits`) stay out, as the
+  machines' reflogs say them again, and where each machine's last read stopped (`activity_watermarks`) is cleared on a
+  restore, since session usage comes back as the backup has it: the next read starts from the beginning, its usage
+  replacing what is there and its commits deduplicated by hash. A restored board's commits of projects it doesn't
+  bring back go.
 - **Which machine does the board's work without a task** ([Cortex](cortex.md#work-without-a-task)): the machine
   picked for Orchestrate in a project (`sail_machines`) and the machine each piece of work is with now (`sail_work`).
   A machine gets a new id on each server it is connected to, so in a new database a pick would name nothing; restoring

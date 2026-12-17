@@ -18,6 +18,7 @@ import { machineRoom } from "../sail/automations/startPlanned.ts";
 import { dailyCapHold, machineAgentHold } from "../sail/limits.ts";
 import { asOwner } from "../test/signIn.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
+import type { BoardHost } from "./host.ts";
 import { openServerStore } from "./store.ts";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 
@@ -310,6 +311,47 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
         id: machine.id,
         worksHere: true,
       }),
+    );
+  });
+
+  it("shares its session history or not for every board, and each board tells its store there", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const main = boardCtx(server, home);
+    const other = boardCtx(server, side);
+    const machine = await until(() => {
+      const [found] = machinesOn(main);
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    await until(() => expect(machinesOn(other)[0]?.connection).toBe("connected"));
+    expect(machine.shareSessions).toBe(true);
+
+    expect(other.integrations.fleet.update(machine.id, { shareSessions: false }).shareSessions).toBe(false);
+    // The machine's, so the home board says the same, kept in the server's list.
+    expect(machinesOn(main)[0]?.shareSessions).toBe(false);
+    expect((server.boards as BoardHost).store.machines.sharesSessions(machine.id)).toBe(false);
+    // Each board sends it with its settings, and the store of each keeps it.
+    for (const ctx of [main, other]) await ctx.integrations.remoteWork.syncSettings(machine.id);
+    await until(() => {
+      expect(storeOf(runner, null)?.services.workingCopies.sessionsShared()).toBe(false);
+      expect(storeOf(runner, side)?.services.workingCopies.sessionsShared()).toBe(false);
+    });
+
+    main.integrations.fleet.update(machine.id, { shareSessions: true });
+    expect(machinesOn(other)[0]?.shareSessions).toBe(true);
+    await main.integrations.remoteWork.syncSettings(machine.id);
+    await until(() => expect(storeOf(runner, null)?.services.workingCopies.sessionsShared()).toBe(true));
+    // A machine that isn't on the server's list can't be switched: answering as if it were would leave it sharing.
+    expect(() => server.ctx.server!.machines.setSharesSessions("not-listed", false)).toThrow(
+      "isn't on the server's list of machines",
     );
   });
 

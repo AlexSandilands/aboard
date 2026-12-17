@@ -92,8 +92,8 @@ call, as the runner keeps no copy of any task
 added here needs nothing there, unless it takes a path on the machine (as `update_step`'s `images` does: the runner
 reads the file and sends it along), names a folder there (`workspacePath`, `moveToWorkspacePath`: turned into Cortex's
 project) or answers with a path (as `get_task`'s images: `cortex-image:<id>`, which the runner fetches); then
-`prepare` and `withImages` in `runnerTools.ts`, and `passedOn` on Cortex's side, say how. `start_task_thread`,
-`message_task_thread` and `get_session_transcript` are refused there in words of the machine's own (`THREAD_TOOLS`).
+`prepare` and `withImages` in `runnerTools.ts`, and `passedOn` on Cortex's side, say how. `start_task_thread` and
+`message_task_thread` are refused there in words of the machine's own (`THREAD_TOOLS`).
 `link` with an `agentSession` also records the tmux session the board opened the session in, found by its `launch`
 token, or by a guarded fallback without one ([agent sessions](agent-sessions.md#on-a-machine)). The token appears only
 in a prompt the board writes (`selfLinkLine`), so the shipped skills don't mention it.
@@ -225,7 +225,8 @@ and what stops a yes, and never that it is set up.
   `version` a yes needs.
 - `approve_automation(automation, version)` records the user's spoken yes. It is registered like `approve_task`, only for a
   `connector` device, and the service refuses everyone else. Its description has the connector say in plain words what it does,
-  when and where, and that it runs a command or script on the user's machine if it does.
+  when and where, and that it runs a command or script on the user's machine if it does. It refuses one that brings a
+  skill: that yes is given on the automation's page on the board, where the skill's text is shown.
 
 ### The connector
 
@@ -326,6 +327,15 @@ text when both are present.
 - `get_task` has a **Board** line under the Project line (`boardWhere` in `mcp/shared.ts`): `Board: Cortex`, with the
   board's name when the server has several, and for a call a runner passed on (`createMachineToolCaller`)
   `Board: Cortex, which <machine> passes your calls to`. Other results' short form has none.
+- **An agent's own work** is asked about only on a call a runner passed on (`passedOn` on the tool context): that
+  agent is on a machine, where the board opens a linked session or thread and the runner reads the screenshots it
+  names. Such a call gets **Link your work** on `set_plan` and `move_task` to `in_progress` (`selfLinkReminder`, with
+  the session's label, "Planning #N" or "Implementing #N"; Missing links then leaves out its own self-link hints), the
+  T3 thread and session hints in **Missing links** on a task in progress (the session one in `get_task`), and the
+  screen capture nudges below. The call reaches Cortex as the machine's, so the runner sends the agent's MCP client
+  name beside the arguments (`CallToolParams.client`), and `harnessOfClient` reads the harness from that. An agent
+  that calls Cortex itself gets none of these: the board can't open a session it has nowhere, and `update_step`'s
+  `images` answer `NEEDS_RUNNER` there.
 - `get_task` returns the same render plus the newest Logbook entries (`logbook`, default 10) and a pointer when a
   review round is waiting. An open PR's link line ends with its unanswered review threads, who spoke last on them and
   which of those have no repository access ("3 unanswered review threads (@coderabbitai, @bob; no repo access:
@@ -339,8 +349,10 @@ text when both are present.
   ([attachments.md](attachments.md#how-it-works)). The result says how many were attached.
 - `get_session_transcript` returns a header with the session's totals, then one page of up to 20,000 characters of
   one-line entries and the `offset` to call again with when more follows (`renderTranscript`). Credential-shaped text
-  is redacted first ([agent-sessions.md](agent-sessions.md#transcripts)). Cortex refuses it with `NEEDS_RUNNER` for
-  now, and a runner refuses it in its own words.
+  is redacted first ([agent-sessions.md](agent-sessions.md#transcripts)). Cortex reads the session on the machine it
+  ran on, so an agent on any machine reads a session of another; that machine must be connected and share its session
+  history ([Fleet](fleet.md#sessions-usage-and-transcripts)), or the call is refused saying so. A session whose link
+  doesn't record its machine (an older link) answers `NOT_FOUND`, which the tool's description warns of.
 - `resolve_finding` is where the loop moves on: resolving the last open blocking or major finding of a round makes
   the board open the next round (under the limit), and the result says so and points to `start_review` for its
   brief. `move_task` to Review with a PR already linked adds that the loop must finish first and fixes go to that PR;
@@ -357,13 +369,17 @@ text when both are present.
     that is already Done never nags.
   - _Stale plan_: the task is In Progress with a step in progress, but no step has changed for
     `STALE_PLAN_MS` (30 minutes).
+  - _Missing screen capture step_ (`captureStepHint`): for a call a runner passed on, in `set_plan`, `update_plan`,
+    `create_task` and (when labels were passed) `update_task` results, for an open task labelled `ui` whose plan has
+    no step mentioning a screen capture or screenshot (title or notes); names the `add_steps` call, moving the step
+    ahead of a review or PR step, and what the step must do ([plans.md](plans.md#screen-captures)).
   - _Batched completion_ is not a section: an `update_plan` result on an In Progress task that moved two or
     more steps straight to done without ever starting them (`startedAt` still null) says so after the headline
     (`batchedCompletionHint`), and tells the agent to use `update_step` as it goes. It stays quiet at Review
     and Done, where the open-steps hint asks for exactly that catch-up.
 
-  A `ui` task moved to Review with no image in any plan step's notes gets a warning after the `move_task`
-  headline (`missingScreenshotsWarning`); the move still happens. An image pasted into the description doesn't
+  A `ui` task moved to Review, on a call a runner passed on, with no image in any plan step's notes gets a warning
+  after the `move_task` headline (`missingScreenshotsWarning`); the move still happens. An image pasted into the description doesn't
   count: it is usually the bug report's own picture.
 
   Renderings that aren't for the implementing agent (the reviewer's `taskText`) leave it out: it is opt-in
@@ -471,7 +487,9 @@ Descriptions are written for agents, and they are most of what an agent knows ab
   (`add_to_backlog`, `close_task`).
 - Put guidance agents must act on in **results** too (Missing links, Missing labels, the Sail flag, review loop
   instructions): agents follow a result they just got more reliably than instructions read once. Show
-  it only where it applies, or agents learn to skip it.
+  it only where it applies, or agents learn to skip it. **Link your work**, on `set_plan` and `move_task` to
+  `in_progress`, is the case in point: it comes when an agent starts work, not when it reads a task
+  ([how an agent links itself](agent-sessions.md#how-an-agent-links-itself)).
 - `get_task` must not tell a reviewer to start a reviewer: the review loop instructions come only from
   `move_task` and `start_review`.
 - Formatting is offered, not required. The long text fields (`description` on `create_task` and `update_task`,
@@ -502,35 +520,72 @@ The app ships both too: `packages/contracts/src/boardSkill.ts` holds their texts
 is added, and `SHIPPED_SKILLS` is what the rest of the app iterates), and `apps/server/src/skills.test.ts` fails while
 either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 
-**Skill sync** (`apps/server/src/services/skillSync.ts`, routes under `/api/skill-sync`) installs those texts as
-`<harness folder>/skills/<BRAND.id>/SKILL.md` and `<harness folder>/skills/<BRAND.id>-automations/SKILL.md` for each
-harness the user turns on (one switch, **Board skills**, for all of them). That switch was on the board's Providers
-page, removed in #401 and not on Cortex yet, so nothing in the web app calls these routes today; a runner still
-brings each enabled copy up to date when it starts (`syncAll` in `server.ts`), as Cortex has no agent apps of the
-user's. The harness folder is the one the harness itself reads: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` or `CODEX_HOME` when set,
-else `~/.claude`, `~/.copilot` or `~/.codex` (`harnessHomesFrom`, read once into `config.harnessHomes`). It is off
-by default, and per machine: its `skillSync` settings key isn't in backups.
-
-- It records, per skill, the hash of what it last wrote (line endings ignored; a record from when only the board skill
-  shipped holds one `installedHash`, read as that skill's) and only rewrites a file that still has that hash. On a
-  runner's start, and when a harness is turned on, it brings each enabled copy up to date, so a skill the app gained since is installed
-  on the next start (the harness shows **Out of date** until then). An edited skill doesn't hold back the others.
-- A harness's status combines its skills: `edited` while any is, else `out_of_date` while any differs or is missing,
-  else `up_to_date`; `skills` has each one's own state and path, and `path` is the harness's `skills/` folder.
-- A copy that matches the app's text already is adopted. Any other copy is **edited**: left alone until the user
-  chooses Overwrite. Keep mine turns sync off and leaves the file.
-- Turning sync off can delete the copies (and their folders, if nothing else is in them); deleting while any is
-  edited needs `force`. Other skill folders are never touched.
-- The snippet lives in the user's own file, so the board only records the hash of the snippet they last copied
-  and says when it changed.
-
-The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this there never writes the real
-`~/.claude`. With it set, the harnesses' env vars are ignored, since they point into the real home. Tests pass
-`userHome` (and `harnessHomes`) to the harness.
-
 `skills/aboard-review/SKILL.md` is different: it must match `BUILTIN_REVIEW_SKILL_BODY` in
 `packages/contracts/src/reviewPrompt.ts`, the review skill the server hands out, and
 `apps/server/src/skills.test.ts` enforces it. Change both together.
+
+### The board's skills
+
+Cortex holds the skills every machine's agents get, and sends them to the machines; nobody copies a skill by hand
+(`apps/server/src/services/skills.ts`, `integrations/fleet/skillSyncs.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)). Settings › Agents ›
+Skills lists them.
+
+- **Built in:** the shipped skills (`SHIPPED_SKILLS`) and the planning and review skills (`BUILTIN_PLAN_SKILL_BODY`,
+  `BUILTIN_REVIEW_SKILL_BODY` with the descriptions in `boardSkills.ts`), read from contracts at runtime by
+  `builtinSkills()`, never copied into a table, so an update ships new text. They can't be changed or deleted.
+- **Yours:** a `SKILL.md` the owner pasted or picked (Add skill), named by its frontmatter unless they gave a name.
+- **From automations:** the skill an automation's file brought, kept when it is imported or a draft applied, or when
+  the owner says yes to an agent's proposal that brought one (`keepFromAutomation`). The same text is reused; a name
+  taken by another skill gets `-2`, `-3` (the name cut to fit 64 characters, `numberedSkillName`), and the automation
+  is pointed at it. Brought again, the automation's own skill (by `automation_id`, under either name) is replaced in
+  place. Deleting the automation leaves the skill, the owner's now.
+
+Those two live in the board's `skills` table (migration 091; a project move copies the skills its automations
+brought). Each machine can have a skill **off** or give it **its own text** (`machine_skills`; the board's text,
+the default, is no row). The service checks a name and the text once its frontmatter names it (64 characters, 100,000;
+no name Windows keeps for a device, such as `con` or `nul`, for the skill or a file beside it, as every machine writes
+them: `windowsReservedName`) and holds at most `SKILLS_SYNC_MAX` (200) skills, built-ins included, what one sync sends. A stored row a machine
+couldn't take anyway (from a restore, say) is left out of what is sent, and logged, so it never fails every machine's
+sync.
+
+**Sync.** Cortex sends each connected machine the whole list it should have, and the agent apps to install it in
+(those of the providers switched on, `skillHarnesses`), as the task-less job `skills.sync` (behind the machine
+capability `skills`, [fleet.md](fleet.md)). It does so when the machine connects (not again within half an hour,
+unless the last sync failed or what the machine should have changed since: Cortex keeps a hash of what each machine was
+last sent), half a second after a skill, a machine's choice or the providers change, and from **Sync now**. The machine
+(`services/skillSync.ts`) installs each skill as `<harness folder>/skills/<name>/SKILL.md` (and the files beside it),
+and answers per agent app what is installed, what **differs** and what it took away, with the skills it has that the
+board didn't put there. Cortex keeps the last answer per machine in memory (`GET /api/skill-sync`), which the Fleet
+card ("Skills: up to date", "Skills: 2 differ") and Settings show.
+
+- The machine records, per board and agent app, the hash of what it wrote (line endings ignored, kept in that board's
+  settings, `skillInstalls`) and only rewrites a file that still has it. A copy changed by hand **differs** and is left
+  alone until the owner chooses Overwrite for it, which only the sync it asked for does, even when that one fails. A
+  copy that matches the board's text already is adopted.
+- A skill the board no longer sends (deleted, switched off there, or its agent app switched off) is taken away if
+  the board wrote it and it is unchanged; a changed one is kept and becomes the user's. A folder that was there before
+  the board's first copy (adopted, or written over with Overwrite) is only forgotten, never deleted (`adopted`). Other skill folders are never
+  touched, and one board's sync never takes away another's. A sync takes away before it installs: on a Mac's or
+  Windows' disk `Deploy/` and `deploy/` are one folder, so a skill renamed by case alone would otherwise be installed
+  and then deleted as the old name.
+- The harness folder is the one the harness reads: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` or `CODEX_HOME` when set, else
+  `~/.claude`, `~/.copilot` or `~/.codex`; Antigravity's is always `~/.gemini/config` (`harnessHomesFrom`).
+
+**Runs.** A Sail run of an automation whose agent names a skill carries that machine's copy of it
+(`carriedSkills` in `remoteWork.ts`), and the machine installs it before the agent starts, never over a changed copy.
+A skill the board doesn't hold is the machine's own, and nothing is carried. The prompts Sail writes on Cortex for Review PRs, Fix
+PRs, other people's PRs and Start planned carry the chosen skill's text instead (`heldSkillText` in
+`sail/automations/skillText.ts`, `services.skills.instructions`), as the run's machine has it, and a local review's
+brief does the same (`briefSkillFor`); only a skill the board doesn't hold is named with its path on the machine. **Export** puts the board's copy in the
+file; for a skill it doesn't hold, the share dialog asks which machine to read it from (`skill.read`), or exports
+without it. `GET /api/skills`, which the skill pickers read, lists the board's skills and each machine's own as it
+last said.
+
+The AGENTS.md snippet is in the same section, to copy by hand: it lives in the user's own file.
+
+The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this there never writes the real
+`~/.claude`. With it set, the harnesses' env vars are ignored, since they point into the real home. Tests pass
+`userHome` (and `harnessHomes`) to the harness, and `createBoardAndRunner` a `runnerUserHome`.
 
 ## Decisions
 
@@ -564,5 +619,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `skills/aboard/`                      | The skill and `AGENTS.md` snippet shipped to agents                  |
 | `skills/aboard-automations/`          | The skill for writing custom automations, shipped and synced like the board skill |
 | `packages/contracts/src/boardSkill.ts` | The same texts embedded for the app (`pnpm skill:embed`), and `SHIPPED_SKILLS` |
-| `apps/server/src/services/skillSync.ts` | Installs the skills into harnesses' skill folders and keeps them current |
+| `apps/server/src/services/skills.ts`, `db/repos/skills.ts` | The board's skills and each machine's choices |
+| `apps/server/src/integrations/fleet/skillSyncs.ts` | Cortex's side of sync: when each machine gets `skills.sync`, and its last answer |
+| `apps/server/src/services/skillSync.ts` | A machine's side: installs the skills into harnesses' skill folders and keeps them current |
 | `skills/aboard-review/SKILL.md`       | The review skill, kept identical to `BUILTIN_REVIEW_SKILL_BODY`      |

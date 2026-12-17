@@ -244,7 +244,7 @@ export const T3AntigravityBrokenLink = z.object({
 });
 export type T3AntigravityBrokenLink = z.infer<typeof T3AntigravityBrokenLink>;
 
-/** `POST /api/providers/antigravity/t3-links/repair`: the one link to repair, from the fixed list. */
+/** One link to repair, from the fixed list: never a free path. */
 export const RepairT3AntigravityLinkInput = T3AntigravityBrokenLink.pick({ profile: true, path: true });
 export type RepairT3AntigravityLinkInput = z.infer<typeof RepairT3AntigravityLinkInput>;
 
@@ -266,8 +266,6 @@ export const ProviderStatus = z.object({
     .nullable(),
   /** Only scanned for an added provider; null otherwise. */
   models: ProviderModelsStatus.nullable(),
-  /** Antigravity only, in a full check: broken links in T3 Code's Antigravity profiles here. Absent otherwise. */
-  t3Links: z.array(T3AntigravityBrokenLink).optional(),
 });
 export type ProviderStatus = z.infer<typeof ProviderStatus>;
 

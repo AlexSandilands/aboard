@@ -50,7 +50,8 @@ function FixButton({
               className="flex-col items-start gap-0"
             >
               <span>{item.label}</span>
-              <span className="text-xs break-all text-muted-foreground">{item.hint}</span>
+              {/* A hint is a command or a sentence (Repair's): long commands still break, words don't. */}
+              <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.hint}</span>
             </MenuItem>
           ))}
         </MenuPopup>

@@ -23,7 +23,7 @@ import {
   type BoardEvent,
   type BoardSnapshot,
   type FsBrowseResult,
-  type IconCandidate,
+  type ProjectIconCandidates,
   type IntegrationsStatus,
   type PrFixInfo,
   type MergeWarning,
@@ -74,12 +74,14 @@ export const queryKeys = {
   socialFeed: ["socialFeed"] as const,
   stats: (weeks: StatsPeriod, projectIds: ReadonlyArray<string>) => ["stats", weeks, projectIds.join(",")] as const,
   /** Keyed by the providers read, so switching one on or off reads again. */
-  iconCandidates: (projectId: string) => ["iconCandidates", projectId] as const,
-  fsBrowse: (path: string) => ["fsBrowse", path] as const,
+  iconCandidates: (projectId: string, machineId: string) => ["iconCandidates", projectId, machineId] as const,
+  fsBrowse: (machineId: string, path: string) => ["fsBrowse", machineId, path] as const,
   t3LaunchOptions: (taskId: string) => ["t3LaunchOptions", taskId] as const,
   projectT3LaunchOptions: (projectId: string) => ["projectT3LaunchOptions", projectId] as const,
   t3Models: ["t3Models"] as const,
   skills: (projectId: string | null) => ["skills", projectId] as const,
+  /** The board's skills, Settings › Agents › Skills (state/skills.ts). */
+  skillLibrary: ["skillLibrary"] as const,
   sail: ["sail"] as const,
   /** Every scope's query, for invalidation. */
   sailScopeAll: ["sailScope"] as const,
@@ -110,7 +112,6 @@ export const queryKeys = {
   customAutomations: ["customAutomations"] as const,
   /** Every draft agents wrote, and each one (`["automationDrafts", id]`). */
   automationDrafts: ["automationDrafts"] as const,
-  digests: ["digests"] as const,
   suggestions: ["suggestions"] as const,
   fleet: ["fleet"] as const,
   /** Every machine's provider report, by the parts read (`["machineProviders", "providers,models"]`). */
@@ -556,15 +557,22 @@ export function useCloudBackups() {
   });
 }
 
-/** Images in the project's folder, for the icon picker's Image tab; only asked for while that tab is showing. */
-export function useIconCandidates(projectId: string | null, enabled: boolean) {
+/**
+ * Images in the project's folder on a machine, with their bytes, for the icon picker's Image tab; only asked for while
+ * that tab is showing and a machine is chosen.
+ */
+export function useIconCandidates(projectId: string | null, machineId: string | null, enabled: boolean) {
   return useQuery({
-    queryKey: queryKeys.iconCandidates(projectId ?? ""),
+    queryKey: queryKeys.iconCandidates(projectId ?? "", machineId ?? ""),
     queryFn: ({ signal }) =>
-      api<IconCandidate[]>(`/api/projects/${encodeURIComponent(projectId ?? "")}/icon-candidates`, { signal }),
-    enabled: enabled && !!projectId,
+      api<ProjectIconCandidates>(
+        `/api/projects/${encodeURIComponent(projectId ?? "")}/icon-candidates?machine=${encodeURIComponent(machineId ?? "")}`,
+        { signal },
+      ),
+    enabled: enabled && !!projectId && !!machineId,
     // The folder changes under the board, so a reopened picker looks again.
     staleTime: 0,
+    retry: false,
   });
 }
 
@@ -756,12 +764,18 @@ export function useT3ModelCatalog(enabled: boolean) {
   });
 }
 
-/** Directory listing for the add-project folder browser. Empty path = home directory. */
-export function useFsBrowse(path: string, enabled: boolean) {
+/** A machine's sub-folders of `path` for the folder pickers. Empty path = the home folder of the machine's user. */
+export function useMachineFsBrowse(machineId: string | null, path: string, enabled: boolean) {
   return useQuery({
-    queryKey: queryKeys.fsBrowse(path),
-    queryFn: ({ signal }) => api<FsBrowseResult>(`/api/fs/browse?path=${encodeURIComponent(path)}`, { signal }),
-    enabled,
+    queryKey: queryKeys.fsBrowse(machineId ?? "", path),
+    queryFn: ({ signal }) =>
+      api<FsBrowseResult>(
+        `/api/fleet/${encodeURIComponent(machineId ?? "")}/fs/browse?path=${encodeURIComponent(path)}`,
+        {
+          signal,
+        },
+      ),
+    enabled: enabled && machineId !== null,
     staleTime: 10_000,
     retry: false,
   });
@@ -814,7 +828,6 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.sailOrchestrateAll });
         void queryClient.invalidateQueries({ queryKey: queryKeys.sail });
         void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.digests });
         // The board's time zone may have changed, and with it every time shown.
         void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
         void queryClient.invalidateQueries({ queryKey: ["stats"] });
@@ -862,8 +875,6 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.customAutomations });
         // An agent drafted an automation, or one was imported or dismissed.
         void queryClient.invalidateQueries({ queryKey: queryKeys.automationDrafts });
-        // A digest is made, read or dropped.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.digests });
       }
       if (event.type === "notification.created") {
         if (queryClient.getQueryData(queryKeys.notifications)) {
@@ -900,6 +911,12 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.machineProviders });
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentModels });
         void queryClient.invalidateQueries({ queryKey: ["providers", "mcpServers"] });
+      }
+      // A skill or a machine's choice for one changed: the library, each machine's choices, and the skills pickers.
+      if (event.type === "skills.changed") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.skillLibrary });
+        void queryClient.invalidateQueries({ queryKey: [...queryKeys.fleet, "skills"] });
+        void queryClient.invalidateQueries({ queryKey: ["skills"] });
       }
       // A board was made, renamed, archived, restored or deleted.
       if (event.type === "boards.changed") {

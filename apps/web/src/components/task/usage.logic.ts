@@ -132,7 +132,6 @@ const PURPOSES: Record<string, string> = {
   import: "Issue import",
   ask: "Settings question",
   checklist: "Project checklist",
-  digest: "Digest",
 };
 
 /** What runs or holds a row, for its second line: "Claude Code", "T3 Code", "Board review". */

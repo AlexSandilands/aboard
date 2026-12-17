@@ -5,10 +5,11 @@ import { CloudProvidersSection, selectProvidersSettings } from "./CloudProviders
 import { CustomHandoffsSection, selectHandoffsSettings } from "./CustomHandoffsSection";
 import { ModelsSection, selectModelsSettings } from "./ModelsSection";
 import { OperationsSection } from "./OperationsSection";
+import { SkillsSection } from "./SkillsSection";
 import { shownProviders } from "../providers.logic";
 
 /**
- * Settings → Agents: split cards of the same shape (Providers, Models, Custom hand-offs), then the Operations rows. Everything that
+ * Settings → Agents: split cards of the same shape (Providers, Models, Custom hand-offs, Skills), then the Operations rows. Everything that
  * comes in numbers (providers, tiers, custom models) is a row in a list with the selected one's settings beside it, so
  * the page is the same shape with one provider or eight. Before a provider is added there is one empty state and
  * nothing else. Providers is a switch per provider, then a card per machine with what it has of them, and the custom
@@ -22,6 +23,7 @@ export function AgentsPage({ settings }: { settings: AppSettings }) {
       <CloudProviders />
       {any ? <Models t3={t3} /> : null}
       <Handoffs />
+      {any ? <SkillsSection /> : null}
       {any ? <OperationsSection blocked={activeProviderIds(settings).length === 0} /> : null}
     </>
   );

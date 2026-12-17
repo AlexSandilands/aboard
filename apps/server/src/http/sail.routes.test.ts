@@ -2,11 +2,10 @@ import {
   FIX_GAVE_UP_KEY_PREFIX,
   MAIN_HOLD_KEY_PREFIX,
   SAIL_FIX_PRS,
+  SAIL_IMPROVE,
   SAIL_MERGE_EPIC_PRS,
   type SailEngineSettings,
   type SailModeRow,
-  type Digest,
-  type DigestList,
   type SailOverview,
   type SailRun,
   type SailScopeEntry,
@@ -16,7 +15,10 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { improveAutomations } from "../sail/automations/improveAutomations.ts";
 import { orchestrate } from "../sail/automations/orchestrate.ts";
+import { SAIL_IMPROVE_KEY } from "../services/sailKeys.ts";
+import { EXPORTED_SETTINGS } from "../services/settings.ts";
 import { defineAutomation } from "../sail/types.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -121,6 +123,31 @@ describe("Sail REST routes", () => {
     ]) {
       expect((await h.request("/api/sail/engine", { method: "PATCH", json })).status).toBe(400);
     }
+  });
+
+  it("lets machines suggest improvements to an agent automation only when switched on, kept in backups", async () => {
+    const asker = defineAutomation({ ...archive, key: "asker", title: "Asker", needsAgent: true });
+    const h = await asOwnerBrowser(
+      createTestHarness({ integrations: { automations: [archive, asker, improveAutomations] } }),
+    );
+    const improveOf = async () =>
+      Object.fromEntries(
+        ((await (await h.request("/api/sail")).json()) as SailOverview).automations.map((a) => [a.key, a.improve]),
+      );
+    // Off until switched on; none for what starts no agent, or for Improve itself.
+    expect(await improveOf()).toEqual({ archive: null, asker: false, [SAIL_IMPROVE]: null });
+    const put = (key: string, improve: boolean) =>
+      h.request(`/api/sail/improve/${key}`, { method: "PUT", json: { improve } });
+    expect((await put("asker", true)).status).toBe(204);
+    expect(h.events.at(-1)?.type).toBe("sail.changed");
+    expect(await improveOf()).toMatchObject({ asker: true });
+    expect(h.services.sail.improveOptIns()).toEqual(["asker"]);
+    expect(EXPORTED_SETTINGS.has(SAIL_IMPROVE_KEY)).toBe(true);
+    expect((await put("archive", true)).status).toBe(400);
+    expect((await put(SAIL_IMPROVE, true)).status).toBe(400);
+    expect((await put("nope", true)).status).toBe(404);
+    expect((await put("asker", false)).status).toBe(204);
+    expect(h.services.sail.improveOptIns()).toEqual([]);
   });
 
   it("pauses and resumes, publishing sail.changed, and the board snapshot carries it", async () => {
@@ -628,71 +655,24 @@ describe("Sail REST routes", () => {
   });
 });
 
-describe("Digest REST routes", () => {
+describe("A scheduled automation's settings over REST", () => {
   const put = (h: Awaited<ReturnType<typeof asOwnerBrowser>>, config: Record<string, unknown>) =>
-    h.request("/api/sail/board/digest", {
+    h.request("/api/sail/board/improve_automations", {
       method: "PUT",
-      json: { mode: "on", config },
+      json: { mode: "off", config },
     });
-
-  it("makes a plain digest on request, lists it unread newest first, and marks it read", async () => {
-    const h = await asOwnerBrowser(createTestHarness());
-    const project = h.services.projects.create({
-      title: "P",
-      repository: "github.com/acme/p",
-    });
-    h.services.tasks.create({
-      projectId: project.id,
-      title: "T",
-      plan: { phases: [{ title: "a", steps: [{ title: "b" }] }] },
-    });
-    expect(await (await h.request("/api/sail/digests")).json()).toEqual({
-      items: [],
-      unread: 0,
-    });
-
-    const made = await h.request("/api/sail/digests", { method: "POST" });
-    expect(made.status).toBe(201);
-    const { digest } = (await made.json()) as { digest: Digest };
-    expect(digest).toMatchObject({
-      mode: "plain",
-      trigger: "manual",
-      readAt: null,
-    });
-    expect(digest.bodyMd).toContain("# Digest:");
-
-    const list = (await (await h.request("/api/sail/digests")).json()) as DigestList;
-    expect(list).toMatchObject({ items: [{ id: digest.id }], unread: 1 });
-    const read = await h.request(`/api/sail/digests/${digest.id}/read`, {
-      method: "POST",
-    });
-    expect(((await read.json()) as Digest).readAt).not.toBeNull();
-    expect(((await (await h.request("/api/sail/digests")).json()) as DigestList).unread).toBe(0);
-    expect((await h.request("/api/sail/digests/nope/read", { method: "POST" })).status).toBe(404);
-  });
 
   it("describes the settings, and refuses a time or skill that isn't one", async () => {
     const h = await asOwnerBrowser(createTestHarness());
     const overview = (await (await h.request("/api/sail")).json()) as SailOverview;
-    const entry = overview.automations.find((a) => a.key === "digest")!;
-    expect(entry).toMatchObject({
-      needsAgent: false,
-      epicScope: false,
-      defaults: { mode: "plain", time: "09:00", weekdaysOnly: false },
-    });
-    expect(entry.fields.map((f) => f.kind)).toEqual([
-      "select",
-      "time",
-      "boolean",
-      "skill",
-      "number",
-      "number",
-      "model",
-    ]);
+    const entry = overview.automations.find((a) => a.key === "improve_automations")!;
+    expect(entry).toMatchObject({ needsAgent: true, defaults: { time: "07:00" } });
+    expect(entry.fields.map((f) => f.kind)).toContain("time");
+    expect(entry.fields.map((f) => f.kind)).toContain("skill");
 
     expect((await put(h, { time: "9am" })).status).toBe(400);
-    expect((await put(h, { mode: "chatty" })).status).toBe(400);
+    expect((await put(h, { weekday: "8" })).status).toBe(400);
     expect((await put(h, { skill: { source: "global" } })).status).toBe(400);
-    expect((await put(h, { time: "07:30", weekdaysOnly: true })).status).toBe(200);
+    expect((await put(h, { time: "07:30", weekday: "3" })).status).toBe(200);
   });
 });

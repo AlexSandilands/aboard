@@ -22,13 +22,12 @@ export type MoveImage = z.infer<typeof MoveImage>;
 // --- A board's history beside its dump, and what its projects become on Cortex (board-moves.md) ---
 
 /**
- * Tables a board's dump leaves out as the server's own, which a migration carries as its owner's history: Sail's runs
- * and digests, the inbox, the feed, Orchestrate's requests, the PR reviews and imports. Rows that name a machine of the
- * old server lose its id and keep its name.
+ * Tables a board's dump leaves out as the server's own, which a migration carries as its owner's history: Sail's runs,
+ * the inbox, the feed, Orchestrate's requests, the PR reviews and imports. Rows that name a machine of the old server
+ * lose its id and keep its name.
  */
 export const MIGRATION_TABLES = [
   "sail_runs",
-  "sail_digests",
   "sail_auto_pauses",
   "notifications",
   "social_posts",

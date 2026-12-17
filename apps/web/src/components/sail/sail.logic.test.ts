@@ -175,6 +175,7 @@ describe("config forms", () => {
     needs: null,
     fields: [],
     defaults: { budget: 2 },
+    improve: null,
   } satisfies SailAutomation;
 
   it("stands in for an entry that hasn't loaded", () => {
@@ -385,7 +386,6 @@ describe("retryTitle", () => {
 
   it("says what Retry grants for a run that stopped at a limit", () => {
     expect(retryTitle(review({ roundsUsedUp: true, linkId: "l1" }))).toBe("Allow one more review round");
-    expect(retryTitle(review({ conflictReviewsUsedUp: true }))).toBe("Allow one more conflict resolution review");
     expect(retryTitle({ automation: "fix_prs", dedupeKey: "fix:gave_up:l1:checks", output: null })).toBe(
       "Give Fix PRs a fresh set of attempts on this PR",
     );

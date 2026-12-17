@@ -26,6 +26,7 @@ import {
   type Candidate,
   type RunnerResult,
 } from "../types.ts";
+import { heldSkillText } from "./skillText.ts";
 
 export { SAIL_START_PLANNED };
 
@@ -101,7 +102,7 @@ export function notStartable(task: TaskSummary): string | null {
 }
 
 /** Appended to the work prompt: nobody is there to answer, and where the agent's own skill comes from. */
-function unattendedNote(skill: ReviewSkillRef): string {
+function unattendedNote(skill: ReviewSkillRef, text: string | null): string {
   const lines = [
     "",
     "You were started by Sail and nobody is watching this session, so you can't ask the user anything, " +
@@ -110,7 +111,11 @@ function unattendedNote(skill: ReviewSkillRef): string {
       "blocked with a note saying what you need, and stop. Move the task to review when the work is done.",
   ];
   if (skill.source !== "builtin") {
-    lines.push(`For how to implement the work, read the skill "${skill.name}" at ${skill.path} and follow it.`);
+    lines.push(
+      text === null
+        ? `For how to implement the work, read the skill "${skill.name}" at ${skill.path} and follow it.`
+        : `For how to implement the work, follow the skill "${skill.name}":\n\n${text}`,
+    );
   }
   return lines.join("\n");
 }
@@ -427,7 +432,14 @@ export const startPlanned = defineAutomation({
 
     const prompt = [
       taskHandoffPrompt({ task, boardUrl, mode: "work", linkedThread: true }),
-      unattendedNote(config.skill),
+      unattendedNote(
+        config.skill,
+        heldSkillText(
+          services,
+          config.skill,
+          services.holds.get(task.id)?.machineId ?? taskRunsOn(services, task.id).machineId,
+        ),
+      ),
     ].join("\n");
     const working = activeWorkingBranch(task);
     let started: RunnerResult;

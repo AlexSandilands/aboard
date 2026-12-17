@@ -38,11 +38,11 @@ describe("groupAutomations", () => {
       item("archive", "upkeep"),
       item("custom:1", "yours"),
       item("start", "ship"),
-      item("digest", "upkeep"),
+      item("unstick", "upkeep"),
     ]);
     expect(groups.map((g) => [g.label, g.items.map((i) => i.automation.key)])).toEqual([
       ["Ship work", ["start"]],
-      ["Upkeep", ["archive", "digest"]],
+      ["Upkeep", ["archive", "unstick"]],
       ["Yours", ["custom:1"]],
     ]);
   });

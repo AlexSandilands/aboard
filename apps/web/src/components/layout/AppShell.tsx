@@ -220,7 +220,7 @@ function GlobalKeybindings({
       {
         editableFocus: isEditableTarget(event.target),
         popupFocus: isInsidePopup(event.target),
-        overlayOpen: palette.open || dialogs.digestOpen,
+        overlayOpen: palette.open,
         paletteOpen: palette.open,
         dialogOpen: anyDialogOpen(dialogs),
         settingsOpen,

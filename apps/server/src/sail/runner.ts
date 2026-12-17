@@ -978,6 +978,7 @@ export function createSailRunner(deps: {
       ...(sessionId ? { sessionId } : {}),
       ...(worktreePath ? { worktreePath } : {}),
       ...(outcome.costUsd !== null ? { costUsd: outcome.costUsd } : {}),
+      ...(outcome.usage.length > 0 ? { usage: outcome.usage } : {}),
       result: outcome.result,
       ...(request.outputSchema ? { output: outcome.output } : {}),
     };
@@ -990,7 +991,7 @@ export function createSailRunner(deps: {
   };
 
   /**
-   * A run with no task (a digest, a scheduled agent): headless, in an empty folder of its own that is removed
+   * A run with no task (Improve automations, a scheduled agent): headless, in an empty folder of its own that is removed
    * afterwards. An editing run can clone or `git -C` any repository, so it gets the task-less push guard, in a folder
    * of the runner's outside that one (installTaskLessGuard), on every provider; Claude Code also gets its push deny
    * rules, as every run does.
@@ -1060,6 +1061,7 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
         runner: "headless",
         ...(sessionId ? { sessionId } : {}),
         ...(outcome.costUsd !== null ? { costUsd: outcome.costUsd } : {}),
+        ...(outcome.usage.length > 0 ? { usage: outcome.usage } : {}),
         result: outcome.result,
         ...(request.outputSchema ? { output: outcome.output } : {}),
       };

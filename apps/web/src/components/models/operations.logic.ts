@@ -22,7 +22,7 @@ export const OPERATION_GROUPS: readonly OperationGroup[] = [
   {
     id: "sail",
     title: "Sail",
-    operations: ["taskRun", "orchestrate", "improve", "digest", "customTask", "customDetached"],
+    operations: ["taskRun", "orchestrate", "improve", "customTask", "customDetached"],
   },
   { id: "board", title: "Board tools", operations: ["launch", "issueImport", "ask", "projectChecklist"] },
 ];
@@ -37,7 +37,6 @@ export const OPERATION_DESCRIPTIONS: Record<OperationId, string> = {
   prFix: "Fix PRs: works on a pull request's failed checks, conflicts and review comments.",
   orchestrate: "Orchestrate's check over a project's work every few minutes.",
   improve: "Improve automations: the weekly audit that suggests changes to prompts and skills.",
-  digest: "The digest written by an agent.",
   customTask: "A custom automation's agent that works on a task.",
   customDetached: "A custom automation's agent that runs on a schedule, with no task.",
   issueImport: "Fills in a task pasted as a ticket or GitHub issue URL.",

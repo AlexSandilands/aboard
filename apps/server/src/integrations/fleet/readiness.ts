@@ -89,6 +89,11 @@ export interface ReadinessOptions {
   now?: () => number;
   /** How long the check script and the sudo check may run; a test of a hung shell shortens them. */
   timeouts?: { checkMs: number; sudoMs: number };
+  /**
+   * Items read afresh at each read, outside the minute's cache, as they cost a few lstats and a repair should show at
+   * once: T3 Code's Antigravity skill links.
+   */
+  liveItems?: () => MachineReadinessItem[];
 }
 
 /**
@@ -264,6 +269,16 @@ export function createReadinessDetector(
     return { os: found.os, items, sudo: await sudoFound };
   };
 
+  const withLive = (found: Readiness): Readiness => {
+    let live: MachineReadinessItem[];
+    try {
+      live = options.liveItems?.() ?? [];
+    } catch {
+      live = [];
+    }
+    return live.length > 0 ? { ...found, items: [...found.items, ...live] } : found;
+  };
+
   const readiness = (): Promise<Readiness> => {
     const clis = harnesses();
     const key = clis.join(",");
@@ -283,7 +298,8 @@ export function createReadinessDetector(
       const fallback = new Promise<Readiness | null>((resolve) => {
         timer = setTimeout(() => resolve(last), maxWaitMs);
       });
-      return Promise.race([readiness().catch(() => last), fallback]).finally(() => clearTimeout(timer));
+      const found = await Promise.race([readiness().catch(() => last), fallback]).finally(() => clearTimeout(timer));
+      return found && withLive(found);
     },
     setConfiguredProviders(ids) {
       configured = ids;

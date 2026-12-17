@@ -585,8 +585,8 @@ function DeleteDialog({
                 </p>
               ) : null}
               <p className="text-muted-foreground">
-                Runs aren't part of backups, so this can't be undone, and the Stats page and digests count runs, so
-                deleting them changes those too.
+                Runs aren't part of backups, so this can't be undone, and the Stats page counts runs, so deleting them
+                changes those too.
               </p>
             </>
           )}

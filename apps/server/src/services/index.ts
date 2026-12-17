@@ -49,7 +49,6 @@ import { createMergeClaims } from "./mergeClaims.ts";
 import { createWorkingCopiesService } from "./workingCopies.ts";
 import { createCustomAutomationsService } from "./customAutomations.ts";
 import { createAutomationRequestsService } from "./automationRequests.ts";
-import { createDigestsService } from "./digests.ts";
 import { createImportsService, type ImportsModule } from "./imports.ts";
 import { createLabelsService } from "./labels.ts";
 import { createLinksService, type LinksModule } from "./links.ts";
@@ -74,8 +73,11 @@ import { taskRunsOn } from "./runOn.ts";
 import { createReviewsService } from "./reviews.ts";
 import { createSettingsService } from "./settings.ts";
 import { createSkillSyncService, type HarnessHomes } from "./skillSync.ts";
+import { createSkillsService } from "./skills.ts";
 import { createSocialService } from "./social.ts";
 import { createStatsService } from "./stats.ts";
+import { createActivityService } from "./activity.ts";
+import { createProjectFoldersService } from "./projectFolders.ts";
 import { createUsageService, type ModelPrices, type UsageDirs } from "./usage.ts";
 import { createDisconnectsService } from "./disconnects.ts";
 import { createMachinePicksService } from "./machinePicks.ts";
@@ -170,7 +172,10 @@ export interface ServiceDeps {
     /** The wrong join codes every board here counts together. */
     wrongCodes: FailureLimit;
     /** The server's machines, which work for every board here (ADR 0038). */
-    machines?: Pick<SharedMachines, "changedOn" | "ready" | "limitsOf" | "setTotals">;
+    machines?: Pick<
+      SharedMachines,
+      "changedOn" | "ready" | "limitsOf" | "setTotals" | "sharesSessions" | "setSharesSessions" | "canShareSessions"
+    >;
     /** Moves of projects between the boards here: where a task that went is now (ADR 0040). */
     projectMoves?: () => Pick<ProjectMoves, "whereIs">;
   };
@@ -280,7 +285,7 @@ export function createServices(deps: ServiceDeps): Services {
     approvals: () => approvals,
   });
   relations = createRelations(core, { resolveId: (ref) => tasks.service.resolveId(ref), record: tasks.record });
-  imports = createImportsService(core, { tasks: () => tasks.service, settings, tickets: !inCloud });
+  imports = createImportsService(core, { tasks: () => tasks.service, settings });
   plans = createPlans(core, { task: tasks.record, detail: (id) => tasks.service.detail(id) });
   links = createLinksService(core, {
     task: tasks.record,
@@ -290,9 +295,11 @@ export function createServices(deps: ServiceDeps): Services {
     notifications,
     polls: deps.prHostHoldsTasks ?? ((host) => host === "github.com"),
   });
+  const skills = createSkillsService(core);
   reviews = createReviewsService(core, {
     task: tasks.record,
     notifications,
+    skills,
     // On Cortex a task's working tree is on the machine it runs on, where its reviewer runs too (ADR 0042).
     ...(inCloud ? { local: (taskId: string) => core.repos.holds.get(taskId) !== null } : {}),
   });
@@ -347,6 +354,7 @@ export function createServices(deps: ServiceDeps): Services {
     boardVariables,
     notifications,
     builtIn: () => builtIn.map((a) => ({ key: a.key, title: a.title })),
+    skills,
   });
   // Outlives the catalogue entries, which are rebuilt on every call.
   const checkRuns = createCheckRuns();
@@ -405,7 +413,17 @@ export function createServices(deps: ServiceDeps): Services {
     boardId: shared?.boardId ?? null,
     machinesShared: () => shared?.machines?.ready() ?? false,
   });
-  const fleet = createFleetService(core);
+  const sharedMachines = shared?.machines;
+  const fleet = createFleetService(
+    core,
+    sharedMachines
+      ? {
+          of: (machineId) => sharedMachines.sharesSessions(machineId),
+          set: (machineId, on) => sharedMachines.setSharesSessions(machineId, on),
+          settable: (machineId) => sharedMachines.canShareSessions(machineId),
+        }
+      : undefined,
+  );
   const machineTrust = createMachineTrustService({
     devices,
     fleet,
@@ -413,7 +431,6 @@ export function createServices(deps: ServiceDeps): Services {
     localSignIn: deps.localSignIn ?? false,
     approvals: () => approvals,
   });
-  const sharedMachines = shared?.machines;
   if (sharedMachines)
     shareMachineChanges(core, (machines) =>
       sharedMachines.changedOn({ id: shared.boardId, instanceId: deps.instanceId ?? "" }, machines),
@@ -543,26 +560,26 @@ export function createServices(deps: ServiceDeps): Services {
       sail,
       settings,
       notifications,
+      skills,
     }),
     suggestions: createSuggestionsService(core, {
       settings,
       projects,
       customAutomations,
       notifications,
-      userHome: deps.userHome,
-      skillFiles: !inCloud,
+      skills,
+      sail,
     }),
+    skills,
     skillSync: createSkillSyncService(core, { userHome: deps.userHome, harnessHomes: deps.harnessHomes }),
     logbook: createLogbookService(core, {
       automationTitle: (key) => automationTitleOf(automations(), key),
       usage,
     }),
-    stats: createStatsService(core, { runGit: deps.runGit ?? defaultRunGit, usage }),
+    stats: createStatsService(core, { usage }),
+    activity: createActivityService(core),
+    projectFolders: createProjectFoldersService(core),
     usage,
-    digests: createDigestsService(core, {
-      notifications,
-      automationTitle: (key) => automationTitleOf(automations(), key),
-    }),
   };
   return all;
 }

@@ -4,7 +4,6 @@
 // tiers) from their contracts; the rest are listed here by hand, which `settingsIndex.logic.test.ts` checks against
 // the ids the components render, so a row added without an entry fails a test.
 import {
-  SAIL_DIGEST,
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
@@ -61,6 +60,8 @@ export const DYNAMIC_ROW_PREFIXES: ReadonlyArray<string> = [
   "integrations.tickets.system-",
   "project.general.machine-folder.",
   "agents.providers.machine-",
+  "agents.skills.skill-",
+  "agents.skills.machine-",
 ];
 
 /** Orchestrate's row in the Sail list, which opens its detail. */
@@ -92,11 +93,6 @@ export const AUTOMATION_ENTRIES: ReadonlyArray<{
     key: "auto_archive",
     title: "Auto-archive Done",
     description: "Archives tasks that have been in Done for more than the set number of days, and finished epics.",
-  },
-  {
-    key: SAIL_DIGEST,
-    title: "Digest of what changed",
-    description: "Writes a daily digest of what changed on the board, as a plain list or written by an agent.",
   },
 ];
 
@@ -211,7 +207,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "board.time-zone.zone",
     "This board's time zone",
-    "The clock for automations' schedules, Orchestrate's checks, digests, recurring tasks, muted pop-ups, this board's daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock.",
+    "The clock for automations' schedules, Orchestrate's checks, recurring tasks, muted pop-ups, this board's daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock.",
     ["timezone", "time zone", "clock", "utc", "gmt", "local time", "schedule", "hour", "travel", "summer time"],
   ),
   // Board › Desktop app (only in the desktop shell)
@@ -344,6 +340,19 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Paste a ticket key or URL, or a GitHub issue or milestone URL, as a new task's title and an agent fills it in.",
     ["ticket", "github issue", "milestone", "import", "claude"],
   ),
+  draft(
+    "tasks.new-tasks.import-enabled",
+    "Fill in imported tasks",
+    "An agent on one of your machines fills in a pasted ticket's or GitHub issue's title, description and labels.",
+    ["issue import", "ticket", "github issue", "machine", "autofill"],
+  ),
+  draft("tasks.new-tasks.import-budget", "Budget per import", "The most one import may spend, in US dollars.", [
+    "issue import",
+    "cost",
+    "spend",
+    "dollars",
+    "limit",
+  ]),
   // Tasks › Planning
   draft(
     "tasks.planning.skill",
@@ -351,6 +360,38 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "What a session started with Plan tasks… follows to plan the picked tasks with you. A project can pick one of its own under Projects.",
     ["plan tasks", "bulk planning", "planner", "prompt", "skill"],
   ),
+  // Tasks › Review
+  draft(
+    "tasks.review.before-pr",
+    "Review before the PR",
+    "When an agent moves a task to Review, it runs a review loop with a fresh reviewer subagent and fixes what it finds before opening the pull request.",
+    ["local review", "auto review", "reviewer", "subagent", "pull request"],
+  ),
+  draft(
+    "tasks.review.skill",
+    "Review skill",
+    "What the reviewer follows: the built-in skill, one of the board's skills or one a machine has. A project can pick its own under Projects.",
+    ["local review", "reviewer", "prompt", "skill"],
+  ),
+  draft(
+    "tasks.review.rounds",
+    "Review rounds",
+    "The agent stops after this many rounds; open blocking or major findings then flag the card.",
+    ["rounds", "local review", "limit", "findings", "max rounds"],
+  ),
+  draft(
+    "tasks.review.board-reviewer",
+    "Board reviewer",
+    "When no agent reviews a round, the board runs an agent headless and read-only to review it, on the machine the task runs on.",
+    ["local review", "headless", "claude", "codex", "fallback", "automatic"],
+  ),
+  draft("tasks.review.budget", "Budget per review", "The most one board review may spend, in US dollars.", [
+    "board reviewer",
+    "cost",
+    "spend",
+    "dollars",
+    "limit",
+  ]),
   // Sail › automations
   draft(
     "sail.automations.pause-sail",
@@ -478,6 +519,25 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Providers on each machine",
     "What each machine has of the providers switched on: each CLI's version and path, the board's MCP server in it, its models and your own MCP servers, as the machine last said. Rescan asks again.",
     ["machine", "fleet", "rescan", "version", "installed", "cli path", "offline", "last report", "this computer"],
+  ),
+  // Agents › Skills
+  draft(
+    "agents.skills.library",
+    "The board's skills",
+    "The skills every machine gets: the built-ins, yours and those automations brought. Add one by pasting or picking a SKILL.md, and switch one off or give it its own text on a machine.",
+    ["skill", "skill.md", "add skill", "built-in", "automation skill", "off", "override", "own text", "machine"],
+  ),
+  draft(
+    "agents.skills.machines",
+    "Skills on each machine",
+    "Whether each machine has the board's skills as they are now, a copy changed there by hand, and Sync now. Overwrite puts the board's text over a changed copy.",
+    ["skill sync", "sync now", "overwrite", "differs", "up to date", "machine", "fleet"],
+  ),
+  draft(
+    "agents.skills.snippet",
+    "For agents without skills",
+    "The AGENTS.md snippet to copy for an agent that reads no skills.",
+    ["agents.md", "snippet", "copy", "instructions"],
   ),
   // Integrations › GitHub, Ticket systems
   draft(
@@ -708,8 +768,8 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "project.checks.enabled",
     "Run the project's checks",
-    "Checks of what the project needs on each machine (a pnpm or Node version), proposed by an agent from the repository and run by the board.",
-    ["checklist", "prerequisites", "regenerate", "machine", "tools", "on", "off"],
+    "Checks of what the project needs on each machine (a pnpm or Node version), proposed by an agent reading its checkout on a machine and run by the board.",
+    ["checklist", "prerequisites", "propose", "verify step", "machine", "tools", "on", "off"],
   ),
   draft(
     "project.checks.list",
@@ -722,6 +782,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Project's planning skill",
     "The skill a Plan tasks… session in this project follows instead of the board's: one of its folder's, or yours.",
     ["plan tasks", "planner", "skill", "per project", "override"],
+  ),
+  draft(
+    "project.overrides.review-skill",
+    "Project's review skill",
+    "The skill the reviewer of this project's tasks follows instead of the board's.",
+    ["local review", "reviewer", "skill", "per project", "override"],
   ),
   draft(
     "project.overrides.reviewer",
@@ -894,6 +960,7 @@ const CARD_IDS: ReadonlySet<string> = new Set([
   "tasks.new-tasks.issue-import",
   "agents.models.tiers.list",
   "agents.models.custom.list",
+  "agents.skills.library",
   ...OPERATION_GROUPS.map((group) => `agents.operations.${group.id}`),
   "sail.limits.variables",
 ]);

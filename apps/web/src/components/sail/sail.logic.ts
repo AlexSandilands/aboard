@@ -4,7 +4,6 @@ import {
   SAIL_REVIEW_PRS,
   automationTitleOf,
   canRetryRun,
-  CONFLICT_REVIEWS_USED_UP,
   FIX_GAVE_UP_KEY_PREFIX,
   REVIEW_ROUNDS_USED_UP,
   clockTime,
@@ -367,9 +366,6 @@ export function retryTitle(run: Pick<SailRun, "automation" | "dedupeKey" | "outp
   // Only the runs that stopped for a limit grant one more; Review PRs' other skips and failures are just tried again.
   if (run.automation === SAIL_REVIEW_PRS && run.output?.[REVIEW_ROUNDS_USED_UP] === true) {
     return "Allow one more review round";
-  }
-  if (run.automation === SAIL_REVIEW_PRS && run.output?.[CONFLICT_REVIEWS_USED_UP] === true) {
-    return "Allow one more conflict resolution review";
   }
   if (run.automation === SAIL_FIX_PRS && run.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX)) {
     return "Give Fix PRs a fresh set of attempts on this PR";

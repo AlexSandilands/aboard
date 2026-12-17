@@ -135,6 +135,18 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "placeholder",
         "sandbox",
       ]),
+      section("agents.skills", "Skills", [
+        "skill",
+        "skills",
+        "skill.md",
+        "skill sync",
+        "sync now",
+        "overwrite",
+        "differs",
+        "add skill",
+        "board skill",
+        "snippet",
+      ]),
       section("agents.operations", "Operations", [
         "operation",
         "reviewer model",
@@ -142,7 +154,6 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "pr review",
         "fix prs",
         "orchestrate",
-        "digest",
         "issue import",
         "ask",
         "headless",
@@ -195,6 +206,8 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "server",
         "another computer",
         "join code",
+        "session history",
+        "transcripts",
       ]),
       section("integrations.devices", "Devices", [
         "browsers",
@@ -251,7 +264,8 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "pnpm",
         "node version",
         "tools",
-        "regenerate",
+        "propose",
+        "verify",
       ]),
       section("project.overrides", "This project's overrides", [
         "per project",
@@ -312,8 +326,7 @@ const MOVED_TARGETS: ReadonlyArray<[string, string]> = [
   ["project.review-skill.model", "project.overrides.reviewer"],
   ["project.models.reviewer", "project.overrides.reviewer"],
   ["project.models", "project.overrides"],
-  // The project's own review skill has no row on Cortex yet, so it lands on the overrides it would be among.
-  ["project.review-skill.skill", "project.overrides"],
+  ["project.review-skill.skill", "project.overrides.review-skill"],
   ["project.review-skill", "project.overrides"],
   ["project.plan-skill.skill", "project.overrides.plan-skill"],
   ["project.plan-skill", "project.overrides"],
@@ -367,6 +380,7 @@ export function automationOfTarget(target: string | null | undefined): string | 
  */
 const PROJECT_OVERRIDE_ROWS: ReadonlyArray<[string, string]> = [
   ["tasks.planning.skill", "project.overrides.plan-skill"],
+  ["tasks.review.skill", "project.overrides.review-skill"],
   ["agents.operations.reviewer", "project.overrides.reviewer"],
 ];
 
@@ -421,14 +435,6 @@ export function providerOfTarget(target: string | null | undefined): ProviderId 
 /** Sections that only exist in the desktop app. */
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.desktop"]);
 
-/** Sections the page leaves out whole, rows and all: a project has no folder here to check. */
-const HIDDEN_SECTIONS: ReadonlySet<string> = new Set(["project.checks"]);
-
-/** Whether the page has the row, so that search only finds what is there. */
-export function rowIsShown(id: string): boolean {
-  return !HIDDEN_SECTIONS.has(id.split(".").slice(0, 2).join("."));
-}
-
 /**
  * The sub-sections the list shows for a group: on Agents only Providers and Custom hand-offs (which start on the
  * machines) until the user adds a provider, since Models and Operations have nothing to set without one; Board's
@@ -439,7 +445,7 @@ export function visibleSections(
   added: ReadonlyArray<{ id: ProviderId }> | undefined,
   desktop = false,
 ): ReadonlyArray<SettingsSectionDef> {
-  const hidden = (s: SettingsSectionDef) => (!desktop && DESKTOP_ONLY_SECTIONS.has(s.id)) || HIDDEN_SECTIONS.has(s.id);
+  const hidden = (s: SettingsSectionDef) => !desktop && DESKTOP_ONLY_SECTIONS.has(s.id);
   if (group.sections.some(hidden)) return group.sections.filter((s) => !hidden(s));
   if (group.id !== "agents" || (added?.length ?? 0) > 0) return group.sections;
   return group.sections.filter((entry) => entry.id === "agents.providers" || entry.id === "agents.handoffs");
@@ -505,7 +511,7 @@ export function settingsPaletteEntries(): SettingsPaletteEntry[] {
     },
     // A section named like its group (Sail's own) is the top of the group's page: the group entry covers it.
     ...group.sections
-      .filter((entry) => entry.label !== group.label && rowIsShown(entry.id))
+      .filter((entry) => entry.label !== group.label)
       .map((entry) => ({
         target: entry.id,
         title: `Settings: ${entry.label}`,

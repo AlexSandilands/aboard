@@ -27,6 +27,7 @@ import { useSettingsSelect } from "~/state/queries";
 import { CopyButton } from "../settingsLayout";
 import { useFixControls } from "./FixMenu";
 import { Part } from "./parts";
+import { SkillsLine } from "./SkillsLine";
 import { needsYou } from "./fixMenu.logic";
 import { connectLine, groupNeeds, listWords, showConnectSummary } from "./fleet.logic";
 import { projectNeeds } from "../projectChecklist.logic";
@@ -242,6 +243,7 @@ export function ReadinessPart({
           ))}
         </div>
       ) : null}
+      <SkillsLine machine={machine} />
       <p className="text-xs text-muted-foreground">
         {view.notChecked.length > 0
           ? `${providerNames(view.notChecked)} ${view.notChecked.length === 1 ? "isn't" : "aren't"} checked: nothing that runs on ${machine.name} uses ${view.notChecked.length === 1 ? "it" : "them"}. `

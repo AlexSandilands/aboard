@@ -45,7 +45,6 @@ export const REQUEST_SHAPES = {
     where: "Improve automations (sail/automations/improveAutomations.ts)",
     shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
   },
-  digest: { operation: "digest", where: "The digest (sail/digest.ts)", shape: { access: "none" } },
   customTask: {
     operation: "customTask",
     where: "A custom automation's agent on a task (sail/custom.ts)",

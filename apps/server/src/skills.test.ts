@@ -5,6 +5,7 @@ import {
   BOARD_AGENTS_SNIPPET,
   boardSkillFile,
   BRAND,
+  builtinSkills,
   checkAutomationDraft,
   BUILTIN_PLAN_SKILL_BODY,
   BUILTIN_REVIEW_SKILL_BODY,
@@ -14,13 +15,14 @@ import {
   SELF_LINK_OTHER_HOST,
   SELF_LINK_T3_REFUSED,
   SELF_LINK_WHEN,
+  parseSkillFrontmatter,
   SHIPPED_SKILLS,
 } from "@repo/contracts";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { discoverSkills, parseSkillFrontmatter } from "./skills.ts";
+import { discoverSkills } from "./skills.ts";
 
 function skill(dir: string, folder: string, frontmatter: string) {
   mkdirSync(join(dir, folder), { recursive: true });
@@ -59,6 +61,13 @@ describe("skills", () => {
     const file = readFileSync(new URL("../../../skills/aboard-review/SKILL.md", import.meta.url), "utf8");
     const body = file.replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\n\n/, "");
     expect(body).toBe(BUILTIN_REVIEW_SKILL_BODY);
+  });
+
+  // Cortex installs these on every machine from contracts, frontmatter and all.
+  it.each(["plan", "review"])("keeps skills/aboard-%s/SKILL.md identical to the built-in skill", (kind) => {
+    const file = readFileSync(new URL(`../../../skills/aboard-${kind}/SKILL.md`, import.meta.url), "utf8");
+    const builtin = builtinSkills().find((s) => s.name === `${BRAND.id}-${kind}`)!;
+    expect(file.replace(/\r\n/g, "\n")).toBe(builtin.file());
   });
 
   it("keeps skills/aboard-plan/SKILL.md identical to the built-in body", () => {

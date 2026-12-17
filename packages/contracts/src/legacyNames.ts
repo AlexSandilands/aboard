@@ -154,7 +154,7 @@ export const LEGACY_REVIEW_MARKER = "<!-- autopilot-review";
 
 // ── Sessions and worktrees ───────────────────────────────────────────────
 
-/** The names of sessions Sail started (`sailSessionName`): "#7 Add a cart · Autopilot: Fix PRs", "Autopilot · Digest". */
+/** The names of sessions Sail started (`sailSessionName`): "#7 Add a cart · Autopilot: Fix PRs", "Autopilot · Improve automations". */
 export const isLegacySailSessionName = (name: string): boolean =>
   name === "Autopilot session" || name.startsWith("Autopilot · ") || /^#\d+ .* · Autopilot(: .+)?$/s.test(name);
 

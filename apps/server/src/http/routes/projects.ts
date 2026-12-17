@@ -2,19 +2,17 @@ import {
   CreateProjectInput,
   SetProjectChecklistInput,
   type ProjectChecklistView,
+  type ProjectIconCandidates,
   StartPlanningSessionInput,
   StartPlanningThreadInput,
   StartT3ThreadInput,
   UpdateProjectInput,
 } from "@repo/contracts";
 import type { Hono } from "hono";
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { AppError } from "../../errors.ts";
 import { ownerAtBrowser } from "../caller.ts";
 import { forbidden } from "../guard.ts";
-import { findIconCandidatesCached, resolveIconFile } from "../../projectIcons.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, queryFlag, idParam } from "../respond.ts";
 
 /** /api/projects */
@@ -95,29 +93,15 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
       return c.json(integrations.projectChecks.view(id) satisfies ProjectChecklistView);
     }),
   );
-  // Images in the project's folder for the icon picker; none for a project with no folder or one that is gone.
+  // Images in the project's folder on a machine for the icon picker, with their bytes: the one chosen is stored with
+  // the project (as an image icon), so it shows while every machine is offline. The owner's, as is setting the icon.
   app.get(
     "/api/projects/:id/icon-candidates",
     handle(async (c) => {
-      const { workspaceRoot } = services.projects.get(idParam(c));
-      return c.json(workspaceRoot ? await findIconCandidatesCached(workspaceRoot) : []);
-    }),
-  );
-  app.get(
-    "/api/projects/:id/icon-candidates/file",
-    handle(async (c) => {
-      const { workspaceRoot } = services.projects.get(idParam(c));
-      const { path } = parseQuery(c, z.object({ path: z.string().min(1).max(1000) }));
-      const file = workspaceRoot ? await resolveIconFile(workspaceRoot, path) : null;
-      if (!file) throw new AppError("NOT_FOUND", "That image isn't in the project folder");
-      const bytes = new Uint8Array(await readFile(file.absolutePath));
-      return c.body(bytes, 200, {
-        "content-type": file.contentType,
-        // An SVG here is only ever shown as an <img>; these stop it running if it is opened on its own.
-        "x-content-type-options": "nosniff",
-        "content-security-policy": "sandbox",
-        "cache-control": "private, no-cache",
-      });
+      if (!ownerAtBrowser(c)) return forbidden(c, "Only the owner can pick a project's icon, signed in with a browser");
+      const { machine } = parseQuery(c, z.object({ machine: z.string().min(1).max(200).optional() }));
+      const found = await integrations.machineProjects.icons(idParam(c), machine ?? null);
+      return c.json(found satisfies ProjectIconCandidates);
     }),
   );
   app.get(

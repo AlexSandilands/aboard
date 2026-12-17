@@ -4,13 +4,12 @@ import { z } from "zod";
 // and the user accepts or rejects it. Nothing is written without the user.
 
 /**
- * What a suggestion can change, as a key agents pass around: `skill:<absolute SKILL.md path>` for a skill on disk,
- * `builtin:review` / `builtin:plan` for the board's own skills (read-only: accepting forks them), and
- * `automation:<id>` for a custom automation's agent prompt.
+ * What a suggestion can change, as a key agents pass around: `skill:<name>` for one of the board's skills (a built-in
+ * one is read-only: accepting saves the change as the user's own copy), and `automation:<id>` for a custom
+ * automation's agent prompt.
  */
 export const EditableTarget = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("skill"), path: z.string().min(1) }),
-  z.object({ kind: z.literal("builtin"), skill: z.enum(["review", "plan"]) }),
+  z.object({ kind: z.literal("skill"), name: z.string().min(1) }),
   z.object({ kind: z.literal("automation"), automationId: z.string().min(1) }),
 ]);
 export type EditableTarget = z.infer<typeof EditableTarget>;
@@ -18,9 +17,7 @@ export type EditableTarget = z.infer<typeof EditableTarget>;
 export function editableTargetKey(target: EditableTarget): string {
   switch (target.kind) {
     case "skill":
-      return `skill:${target.path}`;
-    case "builtin":
-      return `builtin:${target.skill}`;
+      return `skill:${target.name}`;
     case "automation":
       return `automation:${target.automationId}`;
   }
@@ -33,13 +30,7 @@ export function parseEditableTargetKey(key: string): EditableTarget | null {
   const kind = key.slice(0, colon);
   const rest = key.slice(colon + 1);
   const parsed = EditableTarget.safeParse(
-    kind === "skill"
-      ? { kind, path: rest }
-      : kind === "builtin"
-        ? { kind, skill: rest }
-        : kind === "automation"
-          ? { kind, automationId: rest }
-          : null,
+    kind === "skill" ? { kind, name: rest } : kind === "automation" ? { kind, automationId: rest } : null,
   );
   return parsed.success ? parsed.data : null;
 }
@@ -48,15 +39,14 @@ export function parseEditableTargetKey(key: string): EditableTarget | null {
 export const EditablePrompt = z.object({
   key: z.string(),
   target: EditableTarget,
-  /** "Skill review-loop", "Built-in review skill", "Prompt of custom automation Triage". */
+  /** "Skill review-loop", "Built-in skill <name>", "Prompt of custom automation Triage". */
   title: z.string(),
   /** Where it is used: "Review skill (board)", "Plan skill of project Alpha", "Custom automation Triage". */
   usedBy: z.array(z.string()),
-  /** The SKILL.md for a skill on disk. */
-  path: z.string().nullable(),
-  /** A skill in a project's folder: accepting changes a file in that repository, which the user commits. */
-  inRepo: z.boolean(),
-  /** The board's own skill: accepting saves the change as the user's own global skill and switches to it. */
+  /**
+   * A skill that comes with the app: accepting saves the change as the user's own skill and switches what used the
+   * built-in one to it.
+   */
   builtin: z.boolean(),
 });
 export type EditablePrompt = z.infer<typeof EditablePrompt>;
@@ -105,7 +95,6 @@ export type Suggestion = z.infer<typeof Suggestion>;
  */
 export const SuggestionView = Suggestion.extend({
   current: z.enum(["same", "changed", "missing"]).nullable(),
-  inRepo: z.boolean(),
   builtin: z.boolean(),
 });
 export type SuggestionView = z.infer<typeof SuggestionView>;

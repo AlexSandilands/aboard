@@ -24,13 +24,24 @@ export interface SessionTranscript {
 /** One page of a session's transcript, read where its files are. */
 export type TranscriptRead = Pick<SessionTranscript, "stats" | "page">;
 
+/** A session to read: its id and folder, and the machine it ran on when that isn't this one. */
+export type TranscriptRef = Pick<AgentSessionRef, "sessionId" | "cwd" | "machine">;
+
 export interface SessionTranscriptReader {
-  /** A page of the transcript of a session on this machine, found by its id and folder; for a board that asks. */
-  readSession(ref: Pick<AgentSessionRef, "sessionId" | "cwd">, offset: number): Promise<TranscriptRead>;
+  /**
+   * A page of the transcript of a session, found by its id and folder: here, or on the connected machine it ran on. A
+   * runner reads its own for the board that asks.
+   */
+  readSession(ref: TranscriptRef, offset: number): Promise<TranscriptRead>;
   /** The condensed transcript of one Claude Code session linked to the task, a page at a time. */
   read(
     taskId: string,
-    input: { session?: string | undefined; offset?: number | undefined },
+    input: {
+      session?: string | undefined;
+      offset?: number | undefined;
+      /** Only sessions that ran on this machine (by its id on the board), for a run held to one machine's. */
+      machineId?: string | undefined;
+    },
   ): Promise<SessionTranscript>;
 }
 
@@ -40,6 +51,16 @@ type SessionLink = Extract<TaskLink, { kind: "agent_session" }>;
 const describe = (link: SessionLink) =>
   redact(
     `${link.ref.sessionId}${link.label ? ` "${link.label}"` : ""}${link.snapshot ? ` (${link.snapshot.status.replace("_", " ")})` : ""}`,
+  );
+
+/**
+ * A session whose link doesn't say which machine it ran on (an old link, or one brought in from the old board server):
+ * on Cortex, which has no sessions of its own, its files are nowhere to be read, wherever the caller is.
+ */
+export const noMachineRecorded = (sessionId: string): AppError =>
+  new AppError(
+    "NOT_FOUND",
+    `Session ${sessionId}'s link doesn't record which machine it ran on, so its transcript can't be read.`,
   );
 
 /**
@@ -53,9 +74,16 @@ export function createSessionTranscriptReader(deps: {
    * Reads a session that ran on a connected machine, there: its files aren't on this one. Null when the machine is
    * this one (a runner reading its own).
    */
-  onMachine?: (ref: AgentSessionRef, offset: number) => Promise<TranscriptRead> | null;
+  onMachine?: (ref: TranscriptRef, offset: number) => Promise<TranscriptRead> | null;
+  /** False on Cortex, which has no sessions of its own: one that names no machine it ran on can't be read. */
+  readsHere?: boolean;
 }): SessionTranscriptReader {
   const readSession: SessionTranscriptReader["readSession"] = async (ref, offset) => {
+    const remote = ref.machine ? (deps.onMachine?.(ref, offset) ?? null) : null;
+    if (remote) return remote;
+    if (deps.readsHere === false) {
+      throw noMachineRecorded(ref.sessionId);
+    }
     const path = transcriptPath(deps.claudeDir, ref.sessionId, ref.cwd);
     if (!path) {
       throw new AppError(
@@ -74,11 +102,21 @@ export function createSessionTranscriptReader(deps: {
   };
   return {
     readSession,
-    async read(taskId, { session, offset }) {
-      const task = deps.services().tasks.summary(taskId);
+    async read(taskId, { session, offset, machineId }) {
+      const services = deps.services();
+      const task = services.tasks.summary(taskId);
+      const ranThere = (l: SessionLink) =>
+        !machineId || (!!l.ref.machine && services.fleet.byInstance(l.ref.machine.id)?.id === machineId);
       const sessions = task.links.filter(
-        (l): l is SessionLink => l.kind === "agent_session" && l.ref.harness === "claude-code",
+        (l): l is SessionLink => l.kind === "agent_session" && l.ref.harness === "claude-code" && ranThere(l),
       );
+      if (machineId && sessions.length === 0) {
+        const name = services.fleet.list().find((m) => m.id === machineId)?.name ?? "this machine";
+        throw new AppError(
+          "NOT_FOUND",
+          `${taskLabel(task)} has no Claude Code session that ran on ${name}, and this run reads only those.`,
+        );
+      }
       if (sessions.length === 0) {
         const others = [
           ...(task.links.some((l) => l.kind === "t3_thread") ? ["T3 Code threads"] : []),
@@ -116,8 +154,7 @@ export function createSessionTranscriptReader(deps: {
       }
       if (!link) throw new AppError("INTERNAL", "No session chosen");
       const ref: AgentSessionRef = link.ref;
-      const remote = ref.machine ? (deps.onMachine?.(ref, offset ?? 0) ?? null) : null;
-      const read = await (remote ?? readSession(ref, offset ?? 0));
+      const read = await readSession(ref, offset ?? 0);
       return {
         taskNumber: taskNumberValue(task),
         sessionId: ref.sessionId,

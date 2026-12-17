@@ -284,7 +284,8 @@ button is disabled. If you empty a slot of one that is already on, it stops star
 On a custom automation's row, **Export** downloads a file (`triage.automation.json`). It holds the trigger,
 prompt, skill name and allowed tools, any script or check script (in full), the declared inputs with their current values as defaults, and the declared
 slots **without** their tools. It leaves out your projects, your epic and the tools you filled the slots with. If the
-automation names a skill you have installed, the skill's text goes in the file.
+automation names one of the board's [skills](settings.md#skills), the skill's text goes in the file. For a skill only a
+machine has, Export asks which machine to read it from, or exports without it.
 
 To use someone's file: **+ Add automation → Import a file**, then choose the file. It opens as the builder's review:
 what it does in one sentence, and before anything is saved, everything it would run: the prompt, any command, script or
@@ -299,8 +300,9 @@ it" switch, on Review & try, before it saves.
 
 - A file with a script needs one more step: a switch that says you've read the script and understand it runs on your
   machine as you. **Import** waits for it.
-- A skill in the file can't be saved on Cortex yet, as it is a file on a computer of yours: put what it says in the
-  prompt instead, or copy it into your agent's skills folder on the machine yourself.
+- A skill in the file is kept in the board's [skills](settings.md#skills), which go to every machine, and runs of the
+  automation take it with them. A skill name you use already for other text gets a number (`triage-2`), and the
+  automation uses that.
 - Export tells you when a skill went into the file. Only its `SKILL.md` travels, not scripts or other files beside
   it, so check the skill for anything private first.
 - An automation name you already use gets a number: `Triage (2)`.
@@ -346,7 +348,7 @@ check script, inputs, allowed tools...) with the agent's reason, and:
 
 A newer proposal takes the place of the one before.
 
-With the `aboard-automations` skill copied into the agent's skills folder ([connecting agents](connect-agents.md)), the
+With the `aboard-automations` skill, which the board installs for your agents ([connecting agents](connect-agents.md)), the
 agent knows how to pick a trigger and action, use your variables, inputs and tool slots, write a script that fails
 loudly and treats what it reads as data, and test it before handing it over. Without it the agent still has the tool,
 just less guidance.

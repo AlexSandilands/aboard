@@ -21,6 +21,10 @@ export const TokenUsage = z.object({
 });
 export type TokenUsage = z.infer<typeof TokenUsage>;
 
+/** A run's tokens on one model, as its own output reported them; `model` is null when it didn't say. */
+export const ModelTokenUsage = z.object({ model: z.string().nullable(), tokens: TokenUsage });
+export type ModelTokenUsage = z.infer<typeof ModelTokenUsage>;
+
 export const EMPTY_TOKEN_USAGE: TokenUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 };
 
 /** Every token, of every kind (requests are not tokens). */
@@ -65,7 +69,7 @@ export type UsageHarness = z.infer<typeof UsageHarness>;
 
 /**
  * Why a board run spent tokens, for run_output rows: a Sail automation's id (review_prs, fix_prs, improve,
- * ...), or one of the board's own runs (review, import, ask, digest). Free text so a new automation needs no change.
+ * ...), or one of the board's own runs (review, import, ask). Free text so a new automation needs no change.
  */
 export const UsagePurpose = z.string().min(1);
 export type UsagePurpose = z.infer<typeof UsagePurpose>;

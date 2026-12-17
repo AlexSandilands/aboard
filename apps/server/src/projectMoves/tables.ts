@@ -45,6 +45,8 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
 
   label_colors: "copied",
   sail_custom: "copied",
+  // The skills of the custom automations that go along, unless the other board has one of that name already.
+  skills: "copied",
 
   // Held tasks are taken back before a move, so none of the project's is in these.
   task_holds: "stays",
@@ -58,6 +60,16 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   machine_uptime: "stays",
   // What each machine last said of its agent CLIs here.
   machine_reports: "stays",
+  // What each machine gets of the board's skills here.
+  machine_skills: "stays",
+  // What the machines said was made in the project, and how far each was read: the other board reads its machines
+  // again from the start (stats.md#commits), and these go with the project's row here.
+  machine_commits: "stays",
+  activity_watermarks: "stays",
+  // Where the project is on each machine, as they last said: each machine reports it to the other board once it has
+  // the project there (fleet.md#projects-on-a-machine). A folder project's key is written as its machine's row there
+  // (write.ts).
+  project_folders: "stays",
   // Moves through a git backup: what this board's folder in the repository says, read by other machines.
   task_transfers: "stays",
   applied_transfers: "stays",
@@ -77,7 +89,6 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   passkey_setup_codes: "stays",
   secrets: "stays",
   image_copies: "stays",
-  sail_digests: "stays",
   sail_drafts: "stays",
   suggestions: "stays",
   social_posts: "stays",

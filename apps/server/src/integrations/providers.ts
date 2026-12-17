@@ -14,16 +14,12 @@ import {
   type ProviderSetting,
   type ProviderStatus,
   type ProvidersStatus,
-  type RepairT3AntigravityLinkInput,
-  type T3AntigravityBrokenLink,
   providerActive,
   type T3IntegrationStatus,
   t3ProviderStatus,
 } from "@repo/contracts";
-import { AppError } from "../errors.ts";
 import type { Services } from "../services/types.ts";
 import { claudeOutput, executableVersion, resolveExecutable } from "./claudeCli.ts";
-import { findT3AntigravityBrokenLinks, repairT3AntigravityLink } from "./t3AntigravityLinks.ts";
 import { type CacheRead, staleCache } from "./staleCache.ts";
 import { messageOf } from "./util.ts";
 import type { TerminalHost } from "./terminal.ts";
@@ -262,8 +258,6 @@ export interface ProvidersService {
    * hand-off entry the menus showed), once. Resolves to the ids it added.
    */
   seedFromDetection(): Promise<ProviderId[]>;
-  /** Deletes the stray file at one link path of a T3 Code Antigravity profile; resolves to the broken links left. */
-  repairT3AntigravityLink(input: RepairT3AntigravityLinkInput): T3AntigravityBrokenLink[];
 }
 
 export function createProviders(deps: {
@@ -272,8 +266,6 @@ export function createProviders(deps: {
   mcpUrl: () => string;
   host: () => TerminalHost;
   userHome: string;
-  /** T3 Code's home (`~/.t3`), whose Antigravity profiles are checked for broken links; none, no check. */
-  t3Home?: string;
   t3Status: () => T3IntegrationStatus;
   /** A full T3 Code check (discovery, then a live poll), for a re-check: `t3Status` alone is the last result. */
   t3Refresh?: () => Promise<unknown>;
@@ -534,14 +526,7 @@ export function createProviders(deps: {
       t3: t3ProviderStatus(deps.t3Status(), deps.services().settings.get().t3TokenSet),
       models: null,
     };
-    // Outside the minute's cache: a few lstats, and a repair should show at once.
-    const withLinks =
-      parts === "all" && deps.t3Home
-        ? detected.map((p) =>
-            p.id === "antigravity" ? { ...p, t3Links: findT3AntigravityBrokenLinks(deps.t3Home!, deps.userHome) } : p,
-          )
-        : detected;
-    const byId = new Map([t3, ...withLinks].map((p) => [p.id, p]));
+    const byId = new Map([t3, ...detected].map((p) => [p.id, p]));
     return {
       mcpUrl: deps.mcpUrl(),
       checkedAt,
@@ -554,10 +539,6 @@ export function createProviders(deps: {
   return {
     status,
     current: () => report("current", "all"),
-    repairT3AntigravityLink(input) {
-      if (!deps.t3Home) throw new AppError("VALIDATION", "No T3 Code home to repair");
-      return repairT3AntigravityLink(deps.t3Home, deps.userHome, input);
-    },
     async seedFromDetection() {
       if (!deps.services().settings.providersSeedPending()) return [];
       const found = await status(true);

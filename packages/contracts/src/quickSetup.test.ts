@@ -14,7 +14,6 @@ const catalogue = [
   "review_prs",
   "fix_prs",
   "merge_epic_prs",
-  "digest",
   "auto_archive",
   "unstick",
   "unblock_dependents",
@@ -37,7 +36,7 @@ describe("quickSetupChanges", () => {
 
   it("Notify switches on only automations that start no agent and merge nothing", () => {
     const changes = quickSetupChanges("notify", input());
-    expect(changes.map((c) => c.automation)).toEqual(["digest", "unstick", "unblock_dependents", "auto_archive"]);
+    expect(changes.map((c) => c.automation)).toEqual(["unstick", "unblock_dependents", "auto_archive"]);
     expect(changes.every((c) => c.kind === "switch_on" && c.mode === "on")).toBe(true);
   });
 
@@ -47,7 +46,6 @@ describe("quickSetupChanges", () => {
     expect(modes).toEqual({
       review_prs: "preview",
       fix_prs: "preview",
-      digest: "on",
       unstick: "on",
       auto_archive: "on",
     });
@@ -80,13 +78,13 @@ describe("quickSetupChanges", () => {
       input({
         board: [
           { automation: "review_prs", mode: "on" },
-          { automation: "digest", mode: "preview" },
+          { automation: "unstick", mode: "preview" },
         ],
       }),
     );
     expect(changes.find((c) => c.automation === "review_prs")).toMatchObject({ kind: "already_on", mode: "on" });
-    expect(changes.find((c) => c.automation === "digest")).toMatchObject({ kind: "already_on", mode: "preview" });
-    expect(quickSetupWrites(changes).map((w) => w.automation)).toEqual(["fix_prs", "unstick", "auto_archive"]);
+    expect(changes.find((c) => c.automation === "unstick")).toMatchObject({ kind: "already_on", mode: "preview" });
+    expect(quickSetupWrites(changes).map((w) => w.automation)).toEqual(["fix_prs", "auto_archive"]);
   });
 
   it("switches on an automation the board has off or inherits, and not one that is blocked", () => {
@@ -130,6 +128,6 @@ describe("quickSetupChanges", () => {
 describe("quickSetupSummary", () => {
   it("counts what went on and what went to Preview", () => {
     const changes = quickSetupChanges("assist", input());
-    expect(quickSetupSummary("assist", changes)).toBe("Assist applied: 3 on, 2 in Preview");
+    expect(quickSetupSummary("assist", changes)).toBe("Assist applied: 2 on, 2 in Preview");
   });
 });

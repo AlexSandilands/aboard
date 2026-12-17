@@ -1,25 +1,25 @@
 # Importing tickets and GitHub issues
 
-Paste a GitHub issue or a GitHub milestone as a new task's title and the board creates the task, then fills it in from
-the issue: its title, its text and its labels.
+Paste a ticket from one of your [ticket systems](using-the-board.md#links) (Jira, Linear or your own), a GitHub issue
+or a GitHub milestone as a new task's title and the board creates the task, then fills it in: an agent on one of your
+machines writes a concise title, a summary and labels.
 
-Importing a ticket from one of your [ticket systems](using-the-board.md#links) (Jira, Linear or your own), and having an
-agent write a concise title and summary, needs an agent with your own MCP servers on a computer of yours. Cortex runs
-no agent itself, so neither is available on Cortex yet: a ticket's key or URL still links to it, but doesn't import.
+A ticket is read through your own MCP server for its system, on one of your machines, so it needs a machine that is
+connected. Until one is, the task waits and says why, and the import starts by itself once a machine can read it.
 
 1. Open the command palette (**Ctrl/Cmd K**, or press **N**) and choose **New task…** and a project.
-2. Paste a GitHub issue URL (`https://github.com/owner/repo/issues/45`) or a GitHub milestone URL
-   (`https://github.com/owner/repo/milestone/7`). The description box turns into an **Import** row that says where it
-   reads from.
-3. Press **Enter**. The task lands in Backlog and its panel opens, showing "Fetching details…" for a few
-   seconds.
+2. Paste a ticket key or URL (`PROJ-123`), a GitHub issue URL (`https://github.com/owner/repo/issues/45`) or a GitHub
+   milestone URL (`https://github.com/owner/repo/milestone/7`). The description box turns into an **Import** row that
+   says where it reads from.
+3. Press **Enter**. The task lands in Backlog and its panel opens, showing "Importing on <machine>" for a few
+   seconds, or "Waiting for a machine" with the reason when none can read a ticket now.
 
 The issue stays linked to the task. If the import fails, the card shows a warning, and the panel says why
 and has a **Retry** button. The task is usable meanwhile; the failed import only means its title is still the URL.
 
 ## Epics
 
-If a GitHub issue has sub-issues, the task becomes an
+If a ticket is an epic (as its system's import instructions say), or a GitHub issue has sub-issues, the task becomes an
 epic (a band grouping tasks on the board) and each child becomes a task in it, which imports on its own. The epic's panel
 shows how many of them have finished. A child that is already a task in the same project (linked to the same issue)
 moves into the epic instead of being created twice; one that is already in another epic stays there, and the epic's notes
@@ -39,8 +39,16 @@ afterwards; paste an issue added later on its own. The milestone's due date isn'
 ## What you need
 
 Cortex reads GitHub through its own [GitHub App](hosting.md#github), so the app has to be installed on the issue's
-repository. **Settings → Tasks → New tasks → Issue import** has no settings on Cortex yet: what the board server
-from before Cortex had there (the switch, the model and the most one import may spend) isn't available. A ticket system's
-**Import tools** and **Import instructions**, under **Settings → Integrations → Ticket systems**, are kept but not used.
+repository. A connected machine summarises it; with none, the issue is imported as it is written.
+
+For a ticket, set up its system under **Settings → Integrations → Ticket systems**: the **Import tools** the agent may
+call to read a ticket (your MCP server's read and search tools), the **Import instructions** it is told, and the
+**Import machine** whose MCP servers have the tracker's server. **Any connected machine** takes one that has the server
+first. The server has to be set up in that machine's CLI for the provider that reads tickets: the board never installs
+one.
+
+**Settings → Tasks → New tasks → Issue import** switches the agent off (a GitHub issue is then imported as written,
+and a ticket can't be) and sets the most one import may spend. Its model is **Issue import** under **Settings → Agents
+→ Operations**.
 
 How it works: [docs/features/issue-import.md](../features/issue-import.md).

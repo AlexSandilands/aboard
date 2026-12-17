@@ -97,19 +97,21 @@ function seed() {
     action: { kind: "shell", command: "./notify.sh" },
   });
   s.sail.setScope("board", null, `custom:${custom.id}`, { mode: "on" });
+  // One of the user's skills: built-ins are the app's, and aren't in a dump.
+  s.skills.add({ body: "---\nname: triage\ndescription: Triage\n---\nLook at each defect." });
   s.customAutomations.create({
     name: "Check",
     trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 6 } },
     action: { kind: "script", language: "python", body: "print(1)\n  # kept as written\n" },
   });
-  // An open suggestion: the user hasn't decided yet, so a restore keeps it. Stored as is: on Cortex the service takes
-  // suggestions to automations' prompts only, and a dump carries the row whatever its target.
-  const baseText = "Review the change.";
+  // An open suggestion: the user hasn't decided yet, so a restore keeps it. Stored as is: a dump carries the row
+  // whether or not anything uses its target.
+  const baseText = "Look at each defect.";
   repos.suggestions.insert({
     id: "suggestion-1",
-    targetKey: "builtin:review",
-    target: { kind: "builtin", skill: "review" },
-    title: "Review skill",
+    targetKey: "skill:triage",
+    target: { kind: "skill", name: "triage" },
+    title: "Skill triage",
     baseText,
     baseHash: promptHash(baseText),
     proposed: "Be brief.",
@@ -163,6 +165,7 @@ const PRIMARY_KEYS: Record<string, string> = {
   sail_settings: "scope_kind, scope_id, automation",
   sail_recurring: "id",
   sail_custom: "id",
+  skills: "name",
   suggestions: "id",
   tasks: "id",
   plan_phases: "id",
@@ -534,6 +537,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       sail_settings: _a,
       sail_recurring: _rc,
       sail_custom: _cu,
+      skills: _sk,
       suggestions: _sg,
       task_relations: _rel,
       task_transfers: _tt,
@@ -554,6 +558,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       sail_settings: [],
       sail_recurring: [],
       sail_custom: [],
+      skills: [],
       suggestions: [],
       task_transfers: [],
       applied_transfers: [],
@@ -1076,6 +1081,103 @@ describe("restoreBoardLive", { timeout: DISK_TEST_TIMEOUT }, () => {
       restoreBoardLive(db, dump);
       expect(db.prepare("SELECT id FROM notifications ORDER BY id").all()).toEqual([{ id: "n1" }]);
       expect(db.prepare("SELECT 1 FROM tasks WHERE id = 'new'").get()).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+
+  it("fits the map of folders to the restored projects: rows of projects gone dropped, folder keys written", () => {
+    const { dump, db } = fileBoard();
+    try {
+      const repos = createRepos(db);
+      repos.fleet.insert({
+        id: "m1",
+        instanceId: "instance-m1",
+        name: "studio",
+        prefix: "S",
+        prefixFixed: false,
+        routes: [],
+        version: null,
+        protocolVersion: null,
+        platform: null,
+        logins: null,
+        lastSeenAt: null,
+        disconnectedAt: null,
+        note: null,
+        timeZone: null,
+        replacedAt: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+      db.prepare(
+        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('gone', 'G', 'z0', '', '')",
+      ).run();
+      repos.projectFolders.put({
+        projectId: "gone",
+        machineId: "m1",
+        path: "~/g",
+        remote: null,
+        state: "ready",
+        seenAt: null,
+      });
+      // The backup has a project keyed by a folder on that machine, whose row here points elsewhere.
+      const projects = dump.projects as Array<Record<string, unknown>>;
+      const keyed = projects.find((p) => p.title === "Alpha")!;
+      Object.assign(keyed, { machine_id: "m1", machine_folder: "/notes", machine_folder_key: "/notes" });
+      repos.projectFolders.put({
+        projectId: String(keyed.id),
+        machineId: "m1",
+        path: "/old",
+        remote: null,
+        state: "missing",
+        seenAt: "2026-01-02T00:00:00.000Z",
+      });
+
+      restoreBoardLive(db, dump);
+      expect(db.prepare("SELECT project_id, path, state FROM project_folders").all()).toEqual([
+        { project_id: keyed.id, path: "/notes", state: "ready" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("reads every machine's activity again from the start, since usage comes back as the backup has it", () => {
+    const { dump, db } = fileBoard();
+    try {
+      const repos = createRepos(db);
+      repos.fleet.insert({
+        id: "m1",
+        instanceId: "instance-m1",
+        name: "studio",
+        prefix: "S",
+        prefixFixed: false,
+        routes: [],
+        version: null,
+        protocolVersion: null,
+        platform: null,
+        logins: null,
+        lastSeenAt: null,
+        disconnectedAt: null,
+        note: null,
+        timeZone: null,
+        replacedAt: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+      const alpha = String((dump.projects as Array<Record<string, unknown>>).find((p) => p.title === "Alpha")!.id);
+      db.prepare(
+        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('gone', 'G', 'z0', '', '')",
+      ).run();
+      for (const project of [alpha, "gone"]) {
+        repos.activity.setReadTo("m1", project, "2026-03-01T00:00:00.000Z", "2026-03-01T00:00:00.000Z");
+        db.prepare(
+          `INSERT INTO machine_commits (project_id, hash, patch_id, authored_at, machine_id, task_id, branch, subject)
+           VALUES (?, ?, 'p', '2026-03-01T00:00:00Z', 'm1', NULL, 'main', 's')`,
+        ).run(project, `h-${project}`);
+      }
+
+      restoreBoardLive(db, dump);
+      expect(repos.activity.readTo("m1", alpha)).toBeNull();
+      expect(db.prepare("SELECT project_id FROM machine_commits").all()).toEqual([{ project_id: alpha }]);
     } finally {
       db.close();
     }

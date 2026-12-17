@@ -60,6 +60,11 @@ export const TicketSystem = z.object({
    * follows the board.
    */
   mcpProvider: AgentHarness.optional(),
+  /**
+   * The machine whose agent reads this system's tickets, by its id. Absent, any connected machine does, one whose CLI
+   * has the server the import tools name first.
+   */
+  importMachine: z.string().min(1).optional(),
 });
 export type TicketSystem = z.infer<typeof TicketSystem>;
 

@@ -86,12 +86,12 @@ describe("notify", () => {
   it("sends no popup during quiet hours, but still records it", () => {
     const { s, created, inbox } = setup(() => new Date("2026-10-01T23:30:00"));
     s.sail.updateEngine({ quietHours: { enabled: true, start: "22:00", end: "07:00" } });
-    s.notifications.notify({ kind: "sail_notice", title: "Digest", body: "", dedupeKey: "d1" });
+    s.notifications.notify({ kind: "sail_notice", title: "Notice", body: "", dedupeKey: "d1" });
     expect(inbox()).toHaveLength(1);
     expect(created()[0]).toMatchObject({ popup: false });
 
     s.settings.update({ notifications: { muteInQuietHours: false } });
-    s.notifications.notify({ kind: "sail_notice", title: "Digest 2", body: "", dedupeKey: "d2" });
+    s.notifications.notify({ kind: "sail_notice", title: "Notice 2", body: "", dedupeKey: "d2" });
     expect(created()[1]).toMatchObject({ popup: true });
   });
 
@@ -129,7 +129,7 @@ describe("notify", () => {
       })!;
     note("a", task.id);
     note("b", task.id);
-    note("digest");
+    note("board-wide");
     events.length = 0;
 
     expect(s.notifications.markTaskRead(task.id)).toBe(2);

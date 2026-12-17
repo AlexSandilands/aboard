@@ -1,4 +1,5 @@
 import {
+  attachmentToken,
   BOARD_REVIEWER,
   MACHINE_IMAGE_PREFIX,
   type ModelChoice,
@@ -73,22 +74,12 @@ function setup(
       sent.push({ text, commandId, threadId: link.ref.threadId });
       return Promise.resolve();
     },
-    threadWorkspace: () =>
-      Promise.resolve({
-        worktreePath: "/wt/export",
-        branch: "t3/export",
-        runStatus: "running",
-        latestRunId: "run-1",
-        lastError: null,
-        updatedAt: null,
-      }),
   };
   const fallbacks = createReviewFallbacks({
     services: () => s,
     t3,
     now: () => clock,
     log: { warn: () => {} },
-    runHeadless: () => Promise.reject(new Error("A task on a machine is reviewed there")),
     ...(opts.imagesMaxBytes ? { imagesMaxBytes: opts.imagesMaxBytes } : {}),
     reviewOn: (machineId, _task, job, round) => {
       jobs.push({ machineId, ...job, round });
@@ -374,6 +365,24 @@ describe("review fallbacks", () => {
     expect(job!.prompt).toContain("too large to send to the machine it runs on: second.png");
   });
 
+  // What update_step(images) stores: an attachment of the task, named by a token in the step's notes.
+  it("sends the machine's reviewer the screenshots attached to a step's notes", async () => {
+    const { s, task, fallbacks, advance, jobs } = setup({ headless: true });
+    const bytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 4, 5, 6]);
+    const [shot] = s.attachments.uploadFiles(task.id, [{ filename: "after.png", mime: "image/png", bytes }]);
+    const step = s.tasks.detail(task.id).phases[0]!.steps[0]!;
+    s.plans.updateStep(step.id, { status: "done", appendNotes: attachmentToken(shot!.id, "after.png") }, "agent");
+    s.tasks.move(task.id, { status: "review" }, "user");
+    advance(PAST_GRACE);
+    await fallbacks.tick();
+    const [job] = jobs;
+    expect(job!.machineId).toBe(s.tasks.summary(task.id).hold?.machineId);
+    expect(job!.round.images).toEqual([
+      { id: shot!.id, filename: "after.png", mime: "image/png", data: Buffer.from(bytes).toString("base64") },
+    ]);
+    expect(job!.prompt).toContain(`${MACHINE_IMAGE_PREFIX}${shot!.id}`);
+  });
+
   it("sends a review cut short by a restart again under the same round, so the machine runs it once", async () => {
     let finish!: (review: HeadlessReview) => void;
     const { s, task, fallbacks, round, jobs } = setup({
@@ -386,7 +395,7 @@ describe("review fallbacks", () => {
     // Cortex restarts: the round goes back in the queue and is sent again.
     const again = createReviewFallbacks({
       services: () => s,
-      t3: { sendToThread: () => Promise.resolve(), threadWorkspace: () => Promise.resolve(null) },
+      t3: { sendToThread: () => Promise.resolve() },
       log: { warn: () => {} },
       reviewOn: (machineId, _task, job, sent) => {
         jobs.push({ machineId, ...job, round: sent });

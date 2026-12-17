@@ -153,6 +153,34 @@ describe("a run for a task a machine holds", () => {
   );
 
   it(
+    "brings back the tokens the run's agent reported, and stores them as the run's usage here",
+    async () => {
+      const modelUsage = { "claude-haiku-4-5": { inputTokens: 12, outputTokens: 34, cacheReadInputTokens: 56 } };
+      const { board, task, start } = await setup({
+        agent: () => result({ result: "Done", total_cost_usd: 0.5, modelUsage }),
+      });
+      const recorded = board.services.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: {
+          dedupeKey: `start:${task.id}`,
+          summary: "Start planned",
+          taskId: task.id,
+          projectId: task.projectId,
+        },
+        dryRun: false,
+      })!;
+      const out = await start({ run: board.services.sail.start(recorded.id), label: "Start planned" });
+      // The run records nothing of them itself.
+      expect(out).not.toHaveProperty("usage");
+      const usage = board.services.usage.taskUsage(task.id);
+      expect(usage?.tokens).toMatchObject({ input: 12, output: 34, cacheRead: 56 });
+      // Under the session the run linked, until the machine reads its transcript.
+      expect(usage?.rows[0]).toMatchObject({ kind: "session", costSource: "reported", costUsd: 0.5 });
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
     "starts from origin's copy of the branch it is given, which is all the machine has",
     async () => {
       const { repo, jobs, start } = await setup();
@@ -250,10 +278,11 @@ describe("the board's settings sent to a machine", () => {
     revision?: string;
     configuredProviders?: string[];
     cliPaths?: Record<string, string>;
+    shareSessions?: boolean;
   };
   function work(inUse: string[] = ["claude-code"]) {
     const puts: Put[] = [];
-    const machine = { cliPaths: null as Record<string, string> | null };
+    const machine = { cliPaths: null as Record<string, string> | null, shareSessions: true };
     const remote = createRemoteWork({
       providersInUse: () => inUse as never,
       services: () =>
@@ -265,7 +294,11 @@ describe("the board's settings sent to a machine", () => {
               providers: [{ id: "claude-code", enabled: true, cliPath: "/board/only/claude" }],
             }),
           },
-          fleet: { get: () => ({ name: "engine", version: "1.0.0" }), cliPaths: () => machine.cliPaths },
+          fleet: {
+            get: () => ({ name: "engine", version: "1.0.0" }),
+            cliPaths: () => machine.cliPaths,
+            sharesSessions: () => machine.shareSessions,
+          },
         }) as never,
       fleet: {
         request: (_id, _path, init) => {
@@ -323,6 +356,17 @@ describe("the board's settings sent to a machine", () => {
     await remote.syncSettings("m");
     expect(puts).toHaveLength(2);
     expect(puts[1]!.cliPaths).toEqual({ "claude-code": "/opt/claude" });
+  });
+
+  it("carry whether the machine shares its session history, and go again when that changes", async () => {
+    const { remote, puts, machine } = work();
+    remote.observeSettings("m", undefined);
+    await remote.syncSettings("m");
+    expect(puts[0]!.shareSessions).toBe(true);
+    machine.shareSessions = false;
+    await remote.syncSettings("m");
+    expect(puts).toHaveLength(2);
+    expect(puts[1]!.shareSessions).toBe(false);
   });
 
   it("go to an older machine, which says nothing of them, only when they changed", async () => {

@@ -9,15 +9,22 @@ import {
 const task = { number: 7, title: "Add exports" };
 
 describe("review prompts", () => {
-  it("inlines the built-in skill and points at a custom one by path", () => {
+  it("inlines the built-in skill and the board's, and names a machine's own", () => {
     const builtin = reviewerBrief({ task, round: 2, skill: { source: "builtin" } });
     expect(builtin).toContain('submit_review(task: "#7", round: 2');
     expect(builtin).toContain("# Local review");
 
-    const path = "/home/me/.claude/skills/review-loop/SKILL.md";
-    const custom = reviewerBrief({ task, round: 1, skill: { source: "global", name: "review-loop", path } });
-    expect(custom).toContain(`"review-loop" at ${path}`);
-    expect(custom).not.toContain("# Local review");
+    const board = reviewerBrief({
+      task,
+      round: 1,
+      skill: { source: "board", name: "review-loop", body: "# Review loop\n\nRead every line." },
+    });
+    expect(board).toContain('follow the skill "review-loop":\n\n# Review loop\n\nRead every line.');
+    expect(board).not.toContain("# Local review");
+
+    const own = reviewerBrief({ task, round: 1, skill: { source: "machine", name: "pr-review" } });
+    expect(own).toContain('follow your skill "pr-review", in your skills folder');
+    expect(own).not.toContain("# Local review");
   });
 
   it("tells the implementer to leave a Needs a person finding to the user, in the loop and after a board round", () => {

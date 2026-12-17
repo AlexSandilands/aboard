@@ -134,7 +134,7 @@ describe("the operation registry", () => {
       readOperationModels({
         ask: { tier: "deep" },
         nope: { tier: "deep" },
-        digest: { model: "haiku" },
+        prFix: { model: "haiku" },
         launch: "inherit",
       }),
     ).toEqual({ ask: { tier: "deep" }, launch: "inherit" });
@@ -240,9 +240,9 @@ describe("resolveOperationChoice: precedence", () => {
     },
     {
       name: "a board setting of inherit defers to the operation's default",
-      op: "digest",
+      op: "customDetached",
       ctx: { task: task("deep") },
-      board: { digest: "inherit" },
+      board: { customDetached: "inherit" },
       want: { source: "default", id: "light" },
     },
     {
@@ -426,13 +426,13 @@ describe("resolveOperationModel: picking a provider", () => {
     expect(r).toMatchObject({ ok: true, provider: "claude-code", model: null, effort: null });
     expect(r).toMatchObject({ note: expect.stringContaining("has no Claude Code model") });
     // An empty tier is the CLI's default as always, with nothing to say.
-    const empty = resolveOperationModel("digest", {}, settings({ modelTiers: EMPTY_MODEL_TIERS }));
+    const empty = resolveOperationModel("ask", {}, settings({ modelTiers: EMPTY_MODEL_TIERS }));
     expect(empty).toMatchObject({ ok: true, provider: "claude-code", model: null, note: null });
   });
 
   it("skips disabled, missing and incapable providers", () => {
     const r = resolveOperationModel(
-      "digest",
+      "ask",
       {},
       settings({
         providers: [
@@ -466,9 +466,10 @@ describe("resolveOperationModel: picking a provider", () => {
   });
 
   it("refuses, with the reason, when no provider can run it", () => {
-    expect(resolveOperationModel("digest", {}, settings({ providers: on("copilot-cli") }))).toEqual({
+    expect(resolveOperationModel("ask", {}, settings({ providers: on("copilot-cli") }))).toEqual({
       ok: false,
-      reason: "Digest needs a provider that can run with no tools; add one in Settings → Agents → Providers.",
+      reason:
+        "Ask needs a provider that can return structured output and run with no tools; add one in Settings → Agents → Providers.",
     });
     expect(resolveOperationModel("launch", {}, settings({ providers: [] }))).toEqual({
       ok: false,

@@ -7,6 +7,9 @@ import {
   type MachineFixProgress,
   type MachineReadinessView,
   type ReadinessRow,
+  T3_LINKS_FIX,
+  T3_LINKS_ITEM,
+  T3_LINKS_REPAIR_DOES,
 } from "@repo/contracts";
 
 // The Fix menu on a check that needs the user (docs/features/fleet.md#fixing-from-the-board): one button
@@ -34,6 +37,7 @@ export interface FixMenuView {
  */
 function rowFixIds(row: ReadinessRow): MachineFixId[] {
   if (row.fixId) return [row.fixId];
+  if (row.id === T3_LINKS_ITEM) return [T3_LINKS_FIX];
   // Still needing the user with no fix of its own (a login in a browser): another row's fix isn't this one's.
   if (row.state === "missing" || row.state === "failing") return [];
   const tool = row.id.startsWith("cli:") ? row.id.slice(4) : row.id.startsWith("login:") ? row.id.slice(6) : row.id;
@@ -52,7 +56,7 @@ export const fixFor = (row: ReadinessRow, fixes: readonly MachineFixProgress[]):
 function commandOff(machine: Pick<Machine, "name" | "os">, row: ReadinessRow): string {
   if (!row.fixId) return "Only you can do this one";
   const plan = fixPlan(row.fixId, machine.os);
-  if (plan.kind === "run") return "Not now";
+  if (plan.kind !== "yours") return "Not now";
   if (plan.reason === "sudo") return "Needs sudo: run it yourself";
   if (plan.reason === "windows") return `The board doesn't run commands on ${machine.name}`;
   return `${machine.name}'s package manager isn't known`;
@@ -70,6 +74,16 @@ export function fixMenu(
   if (!row.fixId || !machine.fixes) return null;
   const last = fixFor(row, fixes);
   const offer = fixOffer(machine, row, last?.commandFailed ?? false);
+  // The runner's own repair runs no command, so there is nothing for an agent to try or the user to copy.
+  if (row.fixId === T3_LINKS_FIX) {
+    const repair: FixMenuItem = {
+      choice: "command",
+      label: "Repair",
+      hint: offer.repair ? T3_LINKS_REPAIR_DOES : "Not now",
+      disabled: !offer.repair,
+    };
+    return { primary: repair.disabled ? null : repair, items: [repair] };
+  }
   const fix: FixMenuItem = {
     choice: "command",
     label: "Fix",
@@ -103,6 +117,12 @@ export interface FixStatusView {
 }
 
 export function fixStatus(progress: MachineFixProgress): FixStatusView {
+  if (progress.fix === T3_LINKS_FIX) {
+    if (progress.state === "running") return { tone: "running", text: "Repairing…" };
+    if (progress.state === "done") return { tone: "done", text: "Repaired" };
+    const why = progress.error ? `: ${progress.error.charAt(0).toLowerCase()}${progress.error.slice(1)}` : "";
+    return { tone: "failed", text: `Repair failed${why}` };
+  }
   const who = progress.mode === "agent" ? "Claude Code" : "Fix";
   if (progress.state === "running") {
     return {

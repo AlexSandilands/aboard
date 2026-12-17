@@ -62,7 +62,13 @@ export function toTaskReviews(rounds: readonly ReviewRecord[], findings: readonl
 
 export function toTaskImport(record: ImportRecord | undefined): TaskImport | null {
   return record
-    ? { status: record.status, error: record.error, sourceUrl: record.sourceUrl, updatedAt: record.updatedAt }
+    ? {
+        status: record.status,
+        error: record.error,
+        sourceUrl: record.sourceUrl,
+        updatedAt: record.updatedAt,
+        ...(record.status === "pending" ? { machine: record.machineName, waiting: record.waiting } : {}),
+      }
     : null;
 }
 

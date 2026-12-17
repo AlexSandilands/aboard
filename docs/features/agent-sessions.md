@@ -76,10 +76,13 @@ absolute path, with trailing separators dropped (`AgentSessionRef`). The board l
 
 Agents are told this in four places: the `link` tool's description and the server instructions, the hand-off and
 planning prompts, the results of `set_plan` and `move_task` to `in_progress`, and `get_task`'s **Missing links**. The
-session hint in **Missing links** asks only when the MCP client is Claude Code, Codex, Copilot CLI or Antigravity
-(`harnessOfClient` in `apps/server/src/mcp/format.ts`). Codex names itself `codex-mcp-client` in `initialize` and in its
-User-Agent (checked on codex-cli 0.166.0), agy `antigravity-client` (agy 1.5.19); the server is stateless, so tool calls
-read it from the User-Agent. The shipped skill
+last two come only to an agent on a machine, whose calls its runner passes on: an agent that calls Cortex itself has
+no session or thread the board could open ([mcp.md](mcp.md#results)). The session hint in **Missing links** asks only
+when the MCP client is Claude Code, Codex, Copilot CLI or Antigravity (`harnessOfClient` in
+`apps/server/src/mcp/format.ts`). Codex names itself `codex-mcp-client` in `initialize` and in its User-Agent (checked
+on codex-cli 0.166.0), agy `antigravity-client` (agy 1.5.19); the server is stateless, so tool calls read it from the
+User-Agent. The runner reads it so and sends it with each call it passes on (`CallToolParams.client`), since the call
+reaches Cortex as the machine's. The shipped skill
 and `AGENTS.md` snippet say the same.
 
 ### How an agent links itself
@@ -332,18 +335,20 @@ server names and `url` strings, never headers or env, and no URL or token is put
 T3 Code runs Antigravity with a private `GEMINI_HOME` per profile (`<T3 home>/userdata/providers/antigravity/<hash>/`)
 and, on each launch, links the user's `~/.gemini/config/skills` and `~/.gemini/antigravity-cli/skills` into it. A regular
 file at either link path makes that fail on every launch with only a logged warning (t3code #45309), so the board skills
-never reach Antigravity threads in T3. `t3AntigravityLinks.ts` finds such files for the Antigravity provider's
-`t3Links` (a full check outside the minute's cache: it is a few `lstat`s, never on a runner), and
-`POST /api/providers/antigravity/t3-links/repair` deletes one. Each machine's report carries `t3Links`, but Cortex
-refuses the repair with `NEEDS_RUNNER`, and the editor that offered it was removed in #401.
+never reach Antigravity threads in T3. On each runner, `t3AntigravityLinks.ts` finds such files for its readiness
+(`t3:antigravity-links` in `/fleet/status`, only where T3 Code has an Antigravity profile, read afresh at each status, outside the minute's cache: it is a few
+`lstat`s), and the machine's card shows "T3 Code's Antigravity skill links are broken" under T3 Code threads with a
+**Repair** that runs the runner's own `t3.antigravity-links.repair` operation
+([fixing from the board](fleet.md#fixing-from-the-board)). There is no route for it on any server.
 
 It is the one place the board touches T3's private folder, which holds Antigravity's sign-in, so it is kept narrow:
 
 - Only the two folder links are looked at, with `lstat`; a regular file's first 8 bytes are read for the `IntxLNK`
   magic, only to say what it is. No other file in the profile is opened.
 - A path is flagged only while its target under `~/.gemini` exists: without it T3 skips the link anyway.
-- The repair takes a profile hash and a path from the fixed list (zod, never a free path), checks again that a regular
-  file is there and its target exists, and unlinks it. It never deletes folders or links, and never makes the link:
+- The repair takes no arguments from the board: the runner finds the broken links itself, and for each one, a profile
+  hash and a path from the fixed list (never a free path), checks again that a regular file is there and its target
+  exists, and unlinks it. It never deletes folders or links, and never makes the link:
   T3 does on its next Antigravity launch.
 - The file links T3 also makes (`AGENTS.md`, `GEMINI.md`, `config/skills.json`) aren't checked: T3's fix keeps a
   regular file there as the profile's own copy, and removes any regular file at the folder links, which is the rule
@@ -607,10 +612,12 @@ dropped, or only its last 200 characters when that run is longer (a minified lin
 header and in error messages too. A transcript holds whatever the agent read, and the LLM gateway some users sit
 behind kills a session whose messages contain a credential-shaped string.
 
-Cortex reads no transcript: `get_session_transcript` answers `NEEDS_RUNNER` there (`REFUSED_TOOLS` in
-`mcp/cortexTools.ts`, and `sessionTranscript` in `CLOUD_STANDS`). What is above is the reading a server with the
-transcript files does, and a machine still serves a page of one it has (`POST /fleet/transcript`, by session id and
-folder, `remoteWork.transcript`), which nothing on Cortex asks for yet.
+What is above is the reading the machine with the transcript files does. Cortex has none: it asks the machine the
+session ran on (`ref.machine`) for a page (`POST /fleet/transcript`, by session id and folder,
+`remoteWork.transcript`), so an agent on any machine reads a session that ran on another. That machine must be
+connected, and its owner can refuse with **Share session history** under Fleet, which both Cortex and the machine
+check ([Fleet](fleet.md#sessions-usage-and-transcripts)); the machine's check mirrors what Cortex sent it. A link
+that names no machine answers `NOT_FOUND`: it doesn't record where the session ran, so no runner could read it.
 
 ### On the card and in the panel
 

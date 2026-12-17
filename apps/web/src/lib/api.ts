@@ -46,14 +46,6 @@ export function attachmentSrc(id: string): string {
   return onBoard(token ? `${attachmentUrl(id)}?token=${encodeURIComponent(token)}` : attachmentUrl(id));
 }
 
-/** Where an image found in a project's folder loads from, for an `<img>` or a fetch; the token rides in the query. */
-export function iconCandidateSrc(projectId: string, path: string): string {
-  const query = new URLSearchParams({ path });
-  const token = authToken();
-  if (token) query.set("token", token);
-  return onBoard(`/api/projects/${encodeURIComponent(projectId)}/icon-candidates/file?${query}`);
-}
-
 /** Refuses an edit while the board is offline, rather than leave it to a request that can't arrive. */
 function assertOnline(): void {
   if (isOffline()) throw new ApiError("CONFLICT", OFFLINE_MESSAGE, 0);

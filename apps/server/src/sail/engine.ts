@@ -1,6 +1,5 @@
 import { SAIL_ACTOR, clockTime, taskLabel, type SailEngineSettings, type SailRun, type Project } from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
-import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { rateLimitOf, type RateLimitHit } from "../integrations/gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/gitHosts.ts";
 import type { HeldFreshness } from "../integrations/fleet/freshness.ts";
@@ -12,12 +11,14 @@ import { agentHold, machineAgentHold } from "./limits.ts";
 import type { Placement } from "./placement.ts";
 import { sendReminders } from "./reminders.ts";
 import {
+  NO_BASE_MERGE_CHECK,
   NO_RUNNER,
   MachineWaitError,
   RunAbandonedError,
   type ActionResult,
   type Automation,
   type AutomationConfig,
+  type BaseMergeCheck,
   type Candidate,
   type Runner,
   type RunPatch,
@@ -27,7 +28,7 @@ export const SAIL_TICK_MS = 60_000;
 const DEFAULT_BOARD_URL = "http://127.0.0.1:5317";
 /** Board events come in bursts (a move publishes several); one pass after the burst is enough. */
 export const SAIL_DEBOUNCE_MS = 1_000;
-/** Background actions that aren't agents (shell commands, digests) going at once; the rest wait for a later pass. */
+/** Background actions that aren't agents (shell commands, scripts) going at once; the rest wait for a later pass. */
 export const SAIL_BACKGROUND_MAX = 4;
 /** How long a run deferred for a rate limit waits when the host didn't say when the limit resets. */
 export const RATE_LIMIT_FALLBACK_MS = 10 * 60_000;
@@ -61,8 +62,8 @@ export function createSailEngine(deps: {
   bus: EventBus;
   runner?: Runner;
   gitHosts?: GitHostActions;
-  /** Git for actions that read a project's repository (Review PRs classifying a head move). */
-  runGit?: RunGit;
+  /** A machine's check of how a PR's head moved, for Review PRs (`pr.baseMergeCheck`). */
+  baseMergeCheck?: BaseMergeCheck;
   /** The repository a project's folder pushes to (its `origin`), for checks that read the git host. */
   repoOf?: (project: Project) => Promise<{ host: string; repo: string } | null>;
   /** Where the user opens the board; actions put it in agent prompts. */
@@ -88,7 +89,6 @@ export function createSailEngine(deps: {
 }): SailEngine {
   const runner = deps.runner ?? NO_RUNNER;
   const gitHosts = deps.gitHosts ?? NO_GIT_HOSTS;
-  const runGit = deps.runGit ?? defaultRunGit;
   const now = deps.now ?? (() => new Date());
   const log = deps.log ?? console;
   const inFlight = new Set<Promise<void>>();
@@ -177,7 +177,7 @@ export function createSailEngine(deps: {
           services: s,
           runner: { start: (request) => runner.start(request, update) },
           gitHosts,
-          runGit,
+          baseMergeCheck: deps.baseMergeCheck ?? NO_BASE_MERGE_CHECK,
           engine: s.sail.engine(),
           boardUrl: deps.boardUrl?.() ?? DEFAULT_BOARD_URL,
           config,
@@ -412,7 +412,7 @@ export function createSailEngine(deps: {
       const run = self(() => s.sail.record({ automation: automation.key, candidate, dryRun: false, sentTo, ranOn }));
       if (!run) continue;
       const done = launch(automation, run, candidate, config);
-      // Quick board changes run one after another; agent runs and slow actions (shell commands, digests) go on in
+      // Quick board changes run one after another; agent runs and slow actions (shell commands, scripts) go on in
       // the background.
       if (!automation.needsAgent && !automation.background) await done;
     }

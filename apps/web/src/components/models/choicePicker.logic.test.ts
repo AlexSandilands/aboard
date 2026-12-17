@@ -73,16 +73,16 @@ describe("choicePickerModel", () => {
   });
 
   it("says what each tier resolves to for the operation", () => {
-    const model = choicePickerModel(input({ op: "digest" }));
+    const model = choicePickerModel(input({ op: "ask" }));
     const detail = (key: string) => model.rows.find((r) => r.key === key)?.detail;
-    // The digest runs with no tools, which Codex keeps only in part: the deep tier's Codex preference holds, with a note.
+    // Ask runs with no tools, which Codex keeps only in part: the deep tier's Codex preference holds, with a note.
     expect(detail("tier:standard")).toBe("Claude Code · sonnet");
     expect(detail("tier:deep")).toBe("Codex · gpt-5.5 (high), with a note");
   });
 
   it("offers every provider that can do what the operation needs, with Codex's note", () => {
     const model = choicePickerModel(
-      input({ op: "digest", settings: settings({ providers: on("claude-code", "codex", "antigravity") }) }),
+      input({ op: "ask", settings: settings({ providers: on("claude-code", "codex", "antigravity") }) }),
     );
     // Over ACP, Antigravity runs a no-tools run in full, with no note.
     const agy = model.tabs.find((t) => t.id === "antigravity")!;
@@ -217,7 +217,7 @@ describe("typedRows", () => {
 
   it("lists the providers that can run the operation, and refuses what can't be a model", () => {
     const model = choicePickerModel(
-      input({ op: "digest", settings: settings({ providers: on("claude-code", "codex", "antigravity") }) }),
+      input({ op: "ask", settings: settings({ providers: on("claude-code", "codex", "antigravity") }) }),
     );
     expect(typedRows(model, "gpt-6", CHOICES_TAB).rows.map((r) => r.tab)).toEqual([
       "claude-code",
@@ -330,17 +330,17 @@ describe("resolvesTo", () => {
     expect(resolvesTo("boardReviewer", {}, settings()).text).toBe(
       "Resolves to Claude Code · sonnet, from the Standard tier (the default).",
     );
-    const typed = settings({ operationModels: { digest: { provider: "claude-code", model: "opus", effort: "max" } } });
-    expect(resolvesTo("digest", {}, typed).text).toBe("Resolves to Claude Code · opus (max), set under Operations.");
+    const typed = settings({ operationModels: { ask: { provider: "claude-code", model: "opus", effort: "max" } } });
+    expect(resolvesTo("ask", {}, typed).text).toBe("Resolves to Claude Code · opus (max), set under Operations.");
   });
 
   it("passes on the resolver's note and its refusal", () => {
     const deep = settings({
-      operationModels: { digest: { tier: "deep" } },
+      operationModels: { ask: { tier: "deep" } },
       providers: on("claude-code", "antigravity"),
     });
-    expect(resolvesTo("digest", {}, deep).note).toMatch(/prefers Codex/);
-    const refused = resolvesTo("digest", {}, settings({ providers: [] }));
+    expect(resolvesTo("ask", {}, deep).note).toMatch(/prefers Codex/);
+    const refused = resolvesTo("ask", {}, settings({ providers: [] }));
     expect(refused.ok).toBe(false);
     expect(refused.text).toMatch(/needs a provider that can/);
   });

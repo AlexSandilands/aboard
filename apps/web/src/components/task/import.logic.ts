@@ -20,9 +20,15 @@ export function isMilestoneImport(sourceUrl: string): boolean {
   return parseGithubMilestone(sourceUrl) !== null;
 }
 
-/** What the card and panel say while an import runs. Null once it has finished or failed. */
+/**
+ * What the card and panel say while an import runs: the machine whose agent reads it, or that it waits for one. Null
+ * once it has finished or failed.
+ */
 export function importPendingLabel(task: { import: TaskImport | null }): string | null {
-  return task.import?.status === "pending" ? "Fetching details…" : null;
+  const pending = task.import;
+  if (pending?.status !== "pending") return null;
+  if (pending.waiting) return "Waiting for a machine";
+  return pending.machine ? `Importing on ${pending.machine}` : "Fetching details…";
 }
 
 /** The panel's callout for a failed import: what failed, and the reason. Null unless it failed. */
