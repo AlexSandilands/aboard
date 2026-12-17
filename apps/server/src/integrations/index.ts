@@ -604,7 +604,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     taskBranches: (taskId) => sessionLaunch.taskBranches(taskId),
     sessionOptions: (taskId) => sessionLaunch.options(taskId),
     startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
-    inCloud: isCortex,
   });
   // start_task_thread: the card's code hand-off without its dialog, on the same calls the custom hand-offs make.
   const taskLauncher = createTaskLauncher({

@@ -222,7 +222,7 @@ export const StartSessionInput = z.object({
    */
   approving: ApprovingVersion.optional(),
   /**
-   * What the CLI here calls the board's MCP server (userMcpName), for the short prompt used when the prompt doesn't fit
+   * What the CLI here calls the board's MCP server, for the short prompt used when the prompt doesn't fit
    * on the command line. A session on a machine has the board's own server, under RUN_MCP_NAME, and ignores it.
    */
   mcpName: McpServerName.optional(),

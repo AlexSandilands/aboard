@@ -8,8 +8,6 @@ import {
   customHandoffModel,
   customHandoffThreadTitle,
   handoffTargetHarness,
-  providerActive,
-  providerOfHarness,
   renderCustomHandoffPrompt,
   type AgentHarness,
   type AppSettings,
@@ -52,12 +50,7 @@ const taskWorktree = (branches: readonly TaskBranch[]): { worktreePath: string; 
 };
 
 /** Why a hand-off isn't offered on a task, as its menu decides (customHandoffsFor), or null when it is. */
-function unavailable(
-  handoff: CustomHandoff,
-  task: TaskSummary,
-  settings: AppSettings,
-  inCloud: boolean,
-): string | null {
+function unavailable(handoff: CustomHandoff, task: TaskSummary, settings: AppSettings): string | null {
   if (task.kind === "epic") return `${taskLabel(task)} is an epic: custom hand-offs start on its tasks`;
   if (task.manual)
     return `${taskLabel(task)} is a manual task: it is for people to do, so no agent session is started on it`;
@@ -67,12 +60,8 @@ function unavailable(
   }
   const harness = handoffTargetHarness(handoff.target);
   const label = harness ? AGENT_HARNESSES[harness].label : "T3 Code";
-  // A cloud server has no agent of its own to add: a thread starts in the T3 Code of the machine with the task, and a
-  // CLI session on that machine, which says when it hasn't got the CLI (inTheCloud checks there is one).
-  const onMachine = inCloud;
-  if (!onMachine && !providerActive(settings, harness ? providerOfHarness(harness) : "t3-code")) {
-    return `${label} isn't added and switched on in Settings → Agents → Providers`;
-  }
+  // Cortex has no agent of its own to add: a thread starts in the T3 Code of the machine with the task, and a CLI
+  // session on that machine, which says when it hasn't got the CLI (inTheCloud checks there is one).
   if (!settings.handoffMenus[handoff.target]) {
     return `${label} is hidden from the hand-off menus in Settings → Agents → Providers`;
   }
@@ -88,8 +77,6 @@ export function createCustomHandoffLauncher(deps: {
   taskBranches: (taskId: string) => Promise<TaskBranch[]>;
   sessionOptions: (taskId: string) => Promise<SessionLaunchOptions>;
   startSession: (taskId: string, input: StartSessionInput, actor: string) => Promise<StartSessionResult>;
-  /** The cortex role, where T3 Code is a connected machine's. */
-  inCloud?: boolean;
 }): CustomHandoffLauncher {
   const get = (handoffId: string): CustomHandoff => {
     const handoff = deps
@@ -201,16 +188,14 @@ export function createCustomHandoffLauncher(deps: {
       const handoff = get(handoffId);
       const settings = deps.services().settings.get();
       const task = deps.services().tasks.summary(taskId);
-      const reason = unavailable(handoff, task, settings, deps.inCloud ?? false);
+      const reason = unavailable(handoff, task, settings);
       if (reason) throw new AppError("VALIDATION", reason);
       const harness = handoffTargetHarness(handoff.target);
-      // A T3 Code thread and a CLI session on this computer run on the user's own setup, where the board goes by the
-      // name they registered (the web app sends the CLI's); a session on a machine is given the board's server under
-      // RUN_MCP_NAME (docs/features/mcp.md#connector-names). Where a CLI session runs is what its options say, as in
-      // the launch dialog: a task not handed over yet but set to run on a machine starts there too.
+      // A T3 Code thread runs on the user's own setup, where the board goes by CLOUD_MCP_NAME; a CLI session always
+      // starts on a machine, which gives the board's server to it under RUN_MCP_NAME
+      // (docs/features/mcp.md#connector-names).
       const options = harness ? await deps.sessionOptions(task.id) : null;
-      const onMachine = Boolean(deps.inCloud) || Boolean(task.hold) || Boolean(options?.machine);
-      const mcpName = harness ? (onMachine ? RUN_MCP_NAME : (input.mcpName ?? CLOUD_MCP_NAME)) : CLOUD_MCP_NAME;
+      const mcpName = harness ? RUN_MCP_NAME : CLOUD_MCP_NAME;
       const prompt = renderCustomHandoffPrompt(handoff, task, input.boardUrl ?? deps.boardUrl(), mcpName);
       const started =
         harness && options

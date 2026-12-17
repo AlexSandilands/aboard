@@ -196,10 +196,7 @@ export const StartCustomHandoffInput = z.object({
   /** T3 de-duplicates launches by it, so a retry after a lost response returns the same thread. */
   commandId: z.uuid().optional(),
   approving: ApprovingVersion.optional(),
-  /**
-   * What the CLI on this computer calls the board's MCP server (userMcpName), for a CLI hand-off's prompt: such a
-   * session runs on the user's own setup. Ignored for one that starts on a machine, which is given RUN_MCP_NAME.
-   */
+  /** Ignored: a CLI hand-off starts on a machine, which gives the board's server to it as RUN_MCP_NAME. */
   mcpName: McpServerName.optional(),
 });
 export type StartCustomHandoffInput = z.infer<typeof StartCustomHandoffInput>;

@@ -27,22 +27,6 @@ export const RUN_MCP_NAME = BRAND.id;
 export const onBoardServer = (name: string): string => `on the ${name} MCP server`;
 
 /**
- * What the user's own agent in a CLI calls the board's server: the name of their entry for it, which the provider check
- * finds by address, else the name the board suggests. For prompts that run on the user's setup: a session the board
- * starts on this computer, a T3 Code thread.
- */
-export const userMcpName = (
-  status:
-    | { providers: ReadonlyArray<{ id: string; mcp: { registered: boolean; name: string | null } | null }> }
-    | null
-    | undefined,
-  harness: string | null,
-): string => {
-  const mcp = harness ? status?.providers.find((p) => p.id === harness)?.mcp : null;
-  return mcp?.registered && mcp.name ? mcp.name : CLOUD_MCP_NAME;
-};
-
-/**
  * An MCP server's name as a launch passes it on, for the short prompt a command line takes: letters, digits, `.`, `_`
  * and `-` only, so it is safe on any shell.
  */
