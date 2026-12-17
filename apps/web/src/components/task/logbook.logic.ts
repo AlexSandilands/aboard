@@ -140,6 +140,13 @@ const DROPPED_LINK_VERB: Record<string, string> = {
 };
 
 /** Human sentence for one task event. Unknown types fall back to their name. */
+/** How the owner approved a task, as the Logbook's "approved" line says it. */
+const APPROVED_HOW: Record<string, string> = {
+  start: "approved this by starting it",
+  sail: "approved this by turning Sail on",
+  planned: "approved this by moving it to Planned",
+};
+
 export function describeEvent(event: LogbookEntry, ctx: LogbookContext): LogbookLine {
   const p = event.payload;
   const line = (icon: LogbookIcon, text: string, quote: string | null = null): LogbookLine => ({ icon, text, quote });
@@ -474,11 +481,14 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
     }
     // The approval gate (cortex.md#approval).
     case "approved":
-      return line(
-        "other",
-        str(p.how) === "start" ? "approved this by starting it" : "approved this with your spoken yes",
-      );
+      return line("other", APPROVED_HOW[str(p.how) ?? ""] ?? "approved this with your spoken yes");
     case "approval_cancelled":
+      // Logged as the user's for a trust they lowered or a credential they revoked.
+      if (p.reason === "revoked") {
+        return line("other", "revoked the credential of the machine whose trust approved this, so approve it again");
+      }
+      if (p.reason === "trust")
+        return line("other", "trusts the machine that approved this less now, so approve it again");
       return line("other", "changed this, so approve it again");
     case "renumbered":
       return line("other", `gave this a new number: #${taskNum(p.from) ?? "?"} was taken`);

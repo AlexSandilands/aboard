@@ -1,4 +1,5 @@
 import {
+  type CallerTrust,
   AddDeviceInput,
   DEVICES_PATH,
   PASSKEYS_PATH,
@@ -29,6 +30,8 @@ export interface DeviceRoutes {
   /** The machines that joined, by the credential each connects with. */
   machines: () => Map<string, DeviceMachine>;
   credentialRevoked: (deviceId: string) => void;
+  /** A machine's credential's trust (ADR 0046), `self` for this computer's runner; null for the other kinds. */
+  trustOf: (deviceId: string) => CallerTrust | null;
   /** Where an app that connected by signing in sends the owner back to; null for any other device. */
   redirectOf: (deviceId: string) => string | null;
   /** The owner's passkeys, listed beside the devices when the server signs in with them. */
@@ -64,7 +67,7 @@ export const machinesOf = (integrations: Pick<Integrations, "fleet">): Map<strin
  */
 export function registerDeviceRoutes(
   app: Hono,
-  { config, devices, machines, credentialRevoked, redirectOf, passkeys, refusal }: DeviceRoutes,
+  { config, devices, machines, credentialRevoked, trustOf, redirectOf, passkeys, refusal }: DeviceRoutes,
 ): void {
   const cloud = config.role === "cortex";
   // Reading them is fine; a change would be lost, or a revoked credential would stay good where the server runs.
@@ -133,6 +136,7 @@ export function registerDeviceRoutes(
           ...device,
           machine: joined.get(device.id) ?? null,
           app: redirect === null ? null : { returnsTo: returnHost(redirect) },
+          trust: device.kind === "runner" ? trustOf(device.id) : null,
         };
       });
       return c.json({ devices: listed, current: deviceOf(c)?.id ?? null } satisfies DeviceList);

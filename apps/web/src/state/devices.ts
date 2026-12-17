@@ -97,7 +97,7 @@ export async function makeCredential(client: QueryClient, input: AddDeviceInput)
   const made = await api<AddDeviceResult>(DEVICES_PATH, { method: "POST", body: input });
   // A read that set out before would come back without it, which looks like one that was revoked.
   await client.cancelQueries({ queryKey: devicesKey });
-  patchList(client, (devices) => [...devices, { ...made.device, machine: null, app: null }]);
+  patchList(client, (devices) => [...devices, { ...made.device, machine: null, app: null, trust: null }]);
   void client.invalidateQueries({ queryKey: devicesKey });
   return made;
 }

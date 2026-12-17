@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvingFrom } from "./approvals.ts";
+import { approvingFrom, approvingWith } from "./approvals.ts";
 
 describe("approvingFrom", () => {
   it("follows the machine a dialog shows, and never a text changed since it opened", () => {
@@ -15,5 +15,16 @@ describe("approvingFrom", () => {
     expect(approvingFrom(null, null)).toBeUndefined();
     expect(approvingFrom(null, "other.engine")).toBeUndefined();
     expect(approvingFrom(undefined, undefined)).toBeUndefined();
+  });
+});
+
+describe("approvingWith", () => {
+  it("sends the version the owner saw, and nothing for a task with nothing to approve", () => {
+    expect(approvingWith({ gate: { version: "text.engine" } })).toEqual({
+      approving: "text.engine",
+    });
+    expect(approvingWith({ gate: { version: null } })).toEqual({});
+    expect(approvingWith({ gate: null })).toEqual({});
+    expect(approvingWith({})).toEqual({});
   });
 });

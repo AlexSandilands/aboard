@@ -375,8 +375,11 @@ polls.
 
 - **A machine's row** is one line (`machineSummary`): a dot for its connection, name, prefix, its note and runs in
   flight, then a badge for anything wrong (logins missing, a project it can't push, no CLI sessions, an update
-  waiting, running or failed) and its version. It opens to a callout for a machine that isn't connected (or, the first
-  day, what it can do so far), then the machine it may replace, Note, Tasks at once (or, with several boards, the
+  waiting, running or failed), its trust when it isn't Ask (**Trusted**, **Full trust**, or **Always trusted** for this
+  computer's runner) and its version. It opens to a callout for a machine that isn't connected (or, the first
+  day, what it can do so far), then the machine it may replace, Note, Trust ([machine
+  trust](cortex.md#machine-trust): Ask, Trusted or Full trust, with a line saying what the chosen one does; raising it to
+  Full trust asks first; this computer's runner shows that it is always trusted), Tasks at once (or, with several boards, the
   boards table), Version, Projects (each project's folder there, with Set up: [projects on a
   machine](#projects-on-a-machine)), [Ready for](#ready-for), T3 Code on the machine, and Name and prefix with Remove.
   Settings › Projects › General has the same row per machine, **Folder on <machine>**.
@@ -1974,7 +1977,9 @@ token nothing is guessed, as the session's links are on Cortex.
 Agents on a runner call `127.0.0.1` and get the board's own tools, described as on Cortex. None runs on the machine
 (`mcp/runnerTools.ts`, [ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)): every call is asked
 of Cortex over the connection (`callTool`), whatever the tool, and Cortex runs it as `<agent> on <machine>` through
-`createMachineToolCaller` with no allow-list, as the machine's device (so its approval rules are the machine's). On the
+`createMachineToolCaller` with no allow-list, as the machine's device, with the trust the owner gave it
+(`machineTrust.requester`: so its approval rules are the machine's, and this computer's runner's are the owner's under
+`local` sign-in, [machine trust](cortex.md#machine-trust)). On the
 way:
 
 - `workspacePath` and `moveToWorkspacePath` become Cortex's project (`projectId`/`repository`, `moveToProjectId`/

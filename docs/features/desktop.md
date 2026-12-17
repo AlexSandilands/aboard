@@ -120,9 +120,12 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
 
 - Closing the window hides it to the tray, so agents keep their MCP endpoint. **Quit** in the tray stops
   an owned server first.
-- The tray menu: Open, the board on screen ([Boards on a Cortex](#boards-on-a-cortex)), **Copy MCP URL** (the Cortex's
-  `/mcp`, which serves all its boards; never with the runner's token: an agent of a Cortex elsewhere needs a credential
-  of its own), **Where the server runs…** ([the first run](#where-the-server-runs); off in dev), **Tray icon**, **Start at login**
+- The tray menu: Open, the board on screen ([Boards on a Cortex](#boards-on-a-cortex)), **Copy MCP URL** (this computer's
+  runner's `/mcp`, `http://127.0.0.1:<runner port>/mcp`, whenever one runs here: agents on this computer register it as
+  `cortex`, and it passes every call on to Cortex with what only this computer knows, a folder, a session to link or an
+  image's path. With no runner here the item reads **Copy Cortex's MCP URL** and copies Cortex's own `/mcp`, which serves
+  all its boards but refuses those. Neither carries a token: an agent of a Cortex elsewhere needs a credential of its
+  own; `trayMcpItem` in `shell.logic.ts`), **Where the server runs…** ([the first run](#where-the-server-runs); off in dev), **Tray icon**, **Start at login**
   (packaged only; starts hidden), **Check for updates automatically**, the update item ([updates](#updates)),
   **Restart server**, Quit. Every item has an icon. On Linux Start at login is a
   plain item whose icon is a ticked or empty square, because Qt menus put a real checkbox in a column left of the

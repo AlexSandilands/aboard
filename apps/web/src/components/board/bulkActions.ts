@@ -3,6 +3,7 @@ import type { CloseTaskInput, TaskStatus, TaskSummary } from "@repo/contracts";
 import type { PickResolution } from "~/components/task/CloseTaskDialog";
 import { copyToClipboard } from "~/components/task/InlineInput";
 import { toastManager } from "~/components/ui/toast";
+import { moveUpdate, sailUpdate } from "~/components/task/automation.logic";
 import { useMoveTask, useResolveTask, useUpdateTask } from "~/state/mutations";
 import { bulkMove, bulkSummary, referenceList, type BulkMove } from "./bulkMenu.logic";
 
@@ -32,7 +33,7 @@ export function useBulkActions() {
     const plan: BulkMove = bulkMove(tasks, status);
     // The plan gate is checked up front; a PLAN_REQUIRED the server still answers with (a plan deleted meanwhile) counts
     // with the rest as failed; the summary toast is the only one.
-    const { ok, failed } = await runAll(plan.move, (t) => moveTask({ id: t.id, status }));
+    const { ok, failed } = await runAll(plan.move, (t) => moveTask({ id: t.id, ...moveUpdate(t, status) }));
     const counts = { ok, skipped: plan.refused.length, failed };
     toast(
       bulkSummary((n) => `Moved ${n} to ${label}`, counts, "no plan"),
@@ -50,7 +51,7 @@ export function useBulkActions() {
 
   // Off clears Sail and auto-merge to Default, which behaves the same and keeps the panel reading "Default".
   const setSail = async (tasks: readonly TaskSummary[], on: boolean) => {
-    const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, sail: on ? true : null }));
+    const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, ...sailUpdate(t, on) }));
     toast(
       bulkSummary((n) => `Turned Sail ${on ? "on" : "off"} for ${n}`, { ok, failed }),
       { ok, failed },

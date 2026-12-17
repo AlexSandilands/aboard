@@ -89,6 +89,11 @@ export interface FleetDeps {
     /** Replaces the machine on this board with `run`, and has the server's other boards follow (SharedMachines). */
     replace<T>(oldId: string, freshId: string, actor: string, run: () => T): T;
   };
+  /**
+   * A machine's credential was revoked here (removed, joined again, replaced): what its trust approved is withdrawn on
+   * every board (ADR 0046). Without it, on this board's own tasks.
+   */
+  revoked?: (deviceId: string) => void;
   log?: Logger;
 }
 
@@ -275,6 +280,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
   const compose = (record: MachineRecord): Machine => {
     const entry = live.get(record.id);
+    const trust = deps.services().machineTrust.of(record);
     const state: LinkState = entry?.link.state() ?? {
       connection: "connecting",
       error: null,
@@ -323,6 +329,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       replaces: replacesOf(record),
       worksHere: deps.boards?.worksHere(record.id) ?? true,
       boards: deps.boards?.list(record.id) ?? null,
+      trust: trust.level,
+      thisComputer: trust.thisComputer,
       ...demoReports.get(record.id),
     };
   };
@@ -570,6 +578,13 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   function revokeDevice(deviceId: string, why: string): void {
     if (activeDevice(deviceId)) deps.services().devices.revoke(deviceId);
     deps.connections.drop(deviceId, why);
+    trustGone(deviceId);
+  }
+
+  /** A revoked credential can't leave approvals behind (ADR 0046), whichever way it was revoked. */
+  function trustGone(deviceId: string): void {
+    if (deps.revoked) deps.revoked(deviceId);
+    else deps.services().approvals.trustWithdrawn(deviceId, "ask", "revoked");
   }
 
   /**
@@ -692,15 +707,20 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       if (url) await deps.client.unpair(targetOf(machine, url));
       closeLink(entry);
       live.delete(id);
-      // Its credential was for this machine only, and would let it join again by itself.
-      for (const deviceId of socketDevices(machine.routes)) {
-        revokeDevice(deviceId, "The board removed this machine.");
+      // Its tasks come back first, so withdrawing its trust below reaches the ones it held too; its credentials are
+      // revoked even if that fails, as the machine is gone from the Fleet by then.
+      try {
+        forgetHere(machine);
+      } finally {
+        // Its credential was for this machine only, and would let it join again by itself.
+        for (const deviceId of socketDevices(machine.routes)) {
+          revokeDevice(deviceId, "The board removed this machine.");
+        }
+        // One it got with a code and hasn't used yet would too.
+        for (const { id: deviceId } of deps.services().devices.ofInstance(machine.instanceId)) {
+          revokeDevice(deviceId, "The board removed this machine.");
+        }
       }
-      // One it got with a code and hasn't used yet would too.
-      for (const { id: deviceId } of deps.services().devices.ofInstance(machine.instanceId)) {
-        revokeDevice(deviceId, "The board removed this machine.");
-      }
-      forgetHere(machine);
     },
 
     dropHere(id) {
@@ -759,7 +779,10 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       const { machine, revoked } = deps.boards ? deps.boards.replace(id, fresh.id, actor, here) : here();
       // Done already, by the click before this one.
       if (!joining) return compose(machine);
-      for (const deviceId of revoked) deps.connections.drop(deviceId, "Another install has this machine's place.");
+      for (const deviceId of revoked) {
+        deps.connections.drop(deviceId, "Another install has this machine's place.");
+        trustGone(deviceId);
+      }
       // Nothing of what either said of itself holds for the record as it is now.
       for (const gone of [joining.id, id]) {
         closeLink(live.get(gone));

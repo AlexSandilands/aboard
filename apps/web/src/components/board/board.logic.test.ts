@@ -686,7 +686,7 @@ describe("buildLanes: task filters", () => {
 
   it("filters to tasks that need approval, and leaves no epic band without one", () => {
     const origin = { kind: "client", id: "d1", name: "laptop", cameFrom: null } as const;
-    const approved = { how: "start", by: null, at: "2026-01-01T00:00:00.000Z" } as const;
+    const approved = { how: "start", by: null, at: "2026-01-01T00:00:00.000Z", trust: null } as const;
     const lanes = buildLanes(
       board([
         task("e", { kind: "epic" }),

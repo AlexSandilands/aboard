@@ -2,7 +2,9 @@
 import {
   BRAND,
   machineReadiness,
+  type CallerTrust,
   type Machine,
+  type MachineTrust,
   type MachineCloneUrl,
   type MachineProjectState,
   type MachineProjectT3,
@@ -63,6 +65,8 @@ export function machineSummary(machine: Machine, providersInUse?: readonly Provi
   if (update === "waiting") badges.push({ tone: "info", label: "Update waiting" });
   if (update === "downloading" || update === "restarting") badges.push({ tone: "info", label: "Updating" });
   if (update === "failed") badges.push({ tone: "error", label: "Update failed" });
+  const trust = trustBadge(machine.trust);
+  if (trust) badges.push(trust);
 
   const states: Record<Machine["connection"], [StatusTone, string]> = {
     connected: ["success", `Connected${via}`],
@@ -86,6 +90,46 @@ export function machineSummary(machine: Machine, providersInUse?: readonly Provi
       update === "failed",
   };
 }
+
+/** The levels the owner picks from for a joined machine, and what each does to its agents' tasks. */
+export const TRUST_LEVELS: ReadonlyArray<{
+  value: MachineTrust;
+  label: string;
+  line: string;
+}> = [
+  {
+    value: "ask",
+    label: "Ask",
+    line: "Its agents' tasks wait for you: nothing starts them until you approve.",
+  },
+  {
+    value: "trusted",
+    label: "Trusted",
+    line: "Its agents' tasks are approved and land in Backlog. Sail starts one once you move it to Planned and it is flagged.",
+  },
+  {
+    value: "full",
+    label: "Full trust",
+    line: "Its agents' tasks are approved. Sail starts them only when they're flagged, which agents do only when told to.",
+  },
+];
+
+/** What the trust part says for a level; this computer's own runner (`self`) has no choice to make. */
+export function trustLine(trust: CallerTrust): string {
+  if (trust === "self") return "Always trusted: this computer. Its agents act for you, as you do on the board.";
+  return TRUST_LEVELS.find((level) => level.value === trust)!.line;
+}
+
+/** The badge for a level, on the machine's closed row and its credential on the Devices page. Ask, the default, needs none. */
+export function trustBadge(trust: CallerTrust | null): { tone: "info"; label: string } | null {
+  if (trust === "trusted") return { tone: "info", label: "Trusted" };
+  if (trust === "full") return { tone: "info", label: "Full trust" };
+  if (trust === "self") return { tone: "info", label: "Always trusted" };
+  return null;
+}
+
+/** Whether changing a machine's trust asks first: only a raise to Full trust, which lets Sail start tasks with no step of yours. */
+export const confirmsTrust = (from: CallerTrust, to: MachineTrust): boolean => to === "full" && from !== "full";
 
 /** `text` as a sentence to carry on from: one full stop at its end, whether or not it came with one. */
 export const asSentence = (text: string): string => `${text.trim().replace(/[.!?]+$/, "")}.`;

@@ -1,7 +1,10 @@
 import { machineReadiness, pushName, type Machine, type MachineProjectT3 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  TRUST_LEVELS,
   asSentence,
+  confirmsTrust,
+  trustLine,
   connectLine,
   groupNeeds,
   showConnectSummary,
@@ -52,6 +55,8 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   boards: null,
   timeZone: null,
   createdAt: "2026-11-14T10:00:00.000Z",
+  trust: "ask",
+  thisComputer: false,
   ...over,
 });
 
@@ -397,5 +402,34 @@ describe("checkoutT3Line", () => {
       pending: true,
       action: null,
     });
+  });
+});
+
+describe("a machine's trust", () => {
+  it("shows Trusted and Full trust on the closed row, and nothing for Ask", () => {
+    expect(machineSummary(machine({ trust: "ask" })).badges).toEqual([]);
+    expect(machineSummary(machine({ trust: "trusted" })).badges).toEqual([{ tone: "info", label: "Trusted" }]);
+    expect(machineSummary(machine({ trust: "full" })).badges).toEqual([{ tone: "info", label: "Full trust" }]);
+    expect(machineSummary(machine({ trust: "self", thisComputer: true })).badges).toEqual([
+      { tone: "info", label: "Always trusted" },
+    ]);
+  });
+
+  it("offers the three levels in order, each with its line", () => {
+    expect(TRUST_LEVELS.map((level) => level.label)).toEqual(["Ask", "Trusted", "Full trust"]);
+    expect(trustLine("trusted")).toContain("move it to Planned");
+    expect(trustLine("full")).toBe(
+      "Its agents' tasks are approved. Sail starts them only when they're flagged, which agents do only when told to.",
+    );
+    expect(trustLine("self")).toMatch(/^Always trusted: this computer/);
+  });
+
+  it("asks first only when raising to Full trust", () => {
+    expect(confirmsTrust("ask", "full")).toBe(true);
+    expect(confirmsTrust("trusted", "full")).toBe(true);
+    expect(confirmsTrust("full", "full")).toBe(false);
+    expect(confirmsTrust("ask", "trusted")).toBe(false);
+    expect(confirmsTrust("full", "trusted")).toBe(false);
+    expect(confirmsTrust("full", "ask")).toBe(false);
   });
 });
