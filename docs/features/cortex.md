@@ -689,7 +689,7 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 | Where | What it refuses |
 | ----- | --------------- |
 | Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, terminals, transcripts but of a session on a connected machine, plan limits, agent apps and their models, and T3 Code but for a task's thread on a connected machine |
-| Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill |
+| Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread` and `message_task_thread`, before their own checks, which would blame T3 Code or the task |
 
@@ -751,10 +751,9 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
 - **Providers** (Settings, Agents) is a switch for each provider: which ones the machines use for the board's tasks. The
   board sends them the list with its other settings, and each machine keeps its own CLI paths and logins. With none on,
   no task starts and each says so ([Fleet](fleet.md#waiting-for-a-machine)).
-- **Settings** replaces what sets up the user's computer (issue import's agent, the terminal) with a note, shows a
+- **Settings** replaces what sets up the user's computer (the terminal) with a note, shows a
   project's repository or its folder on a machine, and **Add machine** gives a join code and the command a machine
   joins with.
-  The settings search leaves the same rows out (`rowIsShown`).
 - **Add project** takes a repository address or a name.
 - **Offline:** an open board that loses the server stays on screen, read-only, until it is back
   ([live sync](live-sync.md#offline)).
@@ -1131,7 +1130,6 @@ a machine, never both; General has neither.
 | `apps/cortex/src/main.ts` | Starts the server in the role |
 | `apps/web/src/lib/signIn.logic.ts` | Going to sign in |
 | `apps/web/src/components/handoff/cloudRunner.logic.ts` | What the menus say is missing |
-| `apps/web/src/components/settings/settingsNav.logic.ts` | `rowIsShown`: the settings rows the page has |
 | `apps/cortex/Dockerfile`, `scripts/bundle.ts` | The image and what is bundled into it |
 | `apps/cortex/src/entrypoint.ts`, `hosting.ts` | What the image runs, and what it makes of the host's environment |
 | `.railway/railway.ts` | The project on Railway |

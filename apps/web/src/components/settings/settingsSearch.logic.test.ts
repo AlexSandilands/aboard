@@ -37,7 +37,7 @@ describe("searchSettings", () => {
     const found = ids("budget");
     const cap = found.indexOf("sail.limits.daily-spend-cap");
     // "Daily spend cap" mentions no budget in its title: it is found by keyword, after the titled ones.
-    for (const titled of ["sail.limits.budget", "tasks.review.budget"]) {
+    for (const titled of ["sail.limits.budget", "tasks.review.budget", "tasks.new-tasks.import-budget"]) {
       expect(found.indexOf(titled)).toBeGreaterThanOrEqual(0);
       expect(found.indexOf(titled)).toBeLessThan(cap);
     }

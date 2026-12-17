@@ -37,8 +37,9 @@ describe("creating a task from an issue", () => {
 
   it("links a ticket key once, however it is written, and leaves importing a ticket to a machine", () => {
     const { s, project } = setup();
-    // A ticket is read by an agent on the user's computer; Cortex has none.
-    expect(codeOf(() => s.tasks.create({ projectId: project.id, sourceUrl: "PROJ-7" }))).toBe("NEEDS_RUNNER");
+    // Read by an agent on one of the user's machines (integrations/issueImport.ts): it waits here for one.
+    const imported = s.tasks.create({ projectId: project.id, sourceUrl: "PROJ-7" });
+    expect(s.tasks.detail(imported.id).import).toMatchObject({ status: "pending", machine: null, waiting: null });
     const task = s.tasks.create({
       projectId: project.id,
       title: "Fix it",

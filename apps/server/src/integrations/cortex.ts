@@ -74,7 +74,8 @@ export const CLOUD_STANDS = {
   linkStatus: { rejects: "Reading a session's status" },
   start: HERE,
   stop: HERE,
-  // A GitHub issue or milestone is read through GitHub's API. A ticket needs an agent; the imports service refuses it.
+  // A GitHub issue or milestone is read through GitHub's API; the agent that summarises it, or reads a ticket, runs on
+  // one of the user's machines.
   startImport: HERE,
   resumeImports: HERE,
   listT3Projects: { rejects: T3 },
@@ -315,7 +316,6 @@ export function withoutComputer(overrides: IntegrationOverrides): IntegrationOve
     headlessExecutor: { driverFor: headlessDriverFor, run: agent, realProcess: false },
     runAgent: agent,
     runHeadless: agent,
-    runImport: agent,
     sailRunner: { start: agent },
     runGit: projectGit,
     sailGit: projectGit,

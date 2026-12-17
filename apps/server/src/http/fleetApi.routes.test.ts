@@ -90,6 +90,7 @@ describe("machine descriptor", () => {
         "skills",
         "activityReports",
         "baseMergeChecks",
+        "imports",
         "checkouts",
         "t3Projects",
       ],

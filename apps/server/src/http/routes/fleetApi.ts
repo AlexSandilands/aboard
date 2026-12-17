@@ -112,6 +112,7 @@ export const CAPABILITIES: MachineCapability[] = [
   "skills",
   "activityReports",
   "baseMergeChecks",
+  "imports",
 ];
 
 /**

@@ -122,6 +122,11 @@ export const MachineCapability = z.enum([
    * verify step at the merged head (`PR_BASE_MERGE_CHECK_OPERATION`, docs/features/sail.md#review-prs).
    */
   "baseMergeChecks",
+  /**
+   * The `import.ticket` and `import.summarise` operations: an agent there reads a ticket through its own MCP servers,
+   * or summarises a GitHub issue Cortex read (docs/features/issue-import.md#on-a-machine).
+   */
+  "imports",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

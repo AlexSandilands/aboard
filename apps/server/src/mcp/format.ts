@@ -1113,7 +1113,11 @@ export function renderTaskDetail(
   if (task.blocks.length) lines.push(`Blocks: ${task.blocks.map(relationText).join("; ")}`);
   if (task.attention.length) lines.push(`Needs attention: ${task.attention.map((a) => a.message).join("; ")}`);
   if (task.import?.status === "pending") {
-    lines.push(`Import: pending. The title, description and labels are being filled in from ${task.import.sourceUrl}.`);
+    lines.push(
+      task.import.waiting
+        ? `Import: waiting. ${task.import.waiting} The title, description and labels are filled in from ${task.import.sourceUrl} once one of the user's machines reads it.`
+        : `Import: pending. The title, description and labels are being filled in from ${task.import.sourceUrl}.`,
+    );
   }
 
   if (task.description?.trim()) lines.push("", "Description:", task.description.trim());

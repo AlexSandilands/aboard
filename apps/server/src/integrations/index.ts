@@ -69,7 +69,7 @@ import { messageOf } from "./util.ts";
 import { mergeTaskPr } from "./mergeTaskPr.ts";
 import type { HeadlessDriver, RunAgent } from "./headlessAgent.ts";
 import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
-import type { ClaudeMcpListing, RunImport } from "./headlessImport.ts";
+import type { ClaudeMcpListing } from "./headlessImport.ts";
 import { createHeadlessReviewer, type RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
@@ -130,6 +130,8 @@ import { createBaseMergeChecks } from "./fleet/baseMergeChecks.ts";
 import { baseMergeCheckOperation } from "./fleet/baseMergeOperation.ts";
 import { reviewOnMachine, reviewTaskOperation } from "./fleet/reviewOperation.ts";
 import { projectChecklistOperation } from "./fleet/checklistOperation.ts";
+import { importOperations } from "./fleet/importOperations.ts";
+import { pickImportMachine } from "./fleet/importMachine.ts";
 import { settingsAskOperation } from "./fleet/settingsAskOperation.ts";
 import { skillOperations } from "./fleet/skillOperations.ts";
 import { createSkillSyncs } from "./fleet/skillSyncs.ts";
@@ -234,7 +236,6 @@ export interface IntegrationOverrides {
   backupSsh?: string;
   openSocket?: OpenSocket;
   runHeadless?: RunHeadless;
-  runImport?: RunImport;
   listMcpServers?: (cli: string | null, cwd: string) => Promise<string[] | ClaudeMcpListing>;
   /** The MCP servers in a provider's CLI, for a ticket import (listUserMcpServers); null when it can't say. */
   listUserMcpServers?: (provider: AgentHarness, cli: string | null, cwd?: string) => Promise<string[] | null>;
@@ -428,14 +429,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     userMcpLists.set(key, { at: now, list });
     return list;
   };
+  // An import's agent runs on one of the user's machines, which are connected further down: only called after.
   const importer = createIssueImporter({
     services: deps.services,
     issues: gitHostIssues(hosts),
-    executor: headless,
-    ...(overrides.runImport ? { runImport: overrides.runImport } : {}),
-    ...(overrides.listMcpServers ? { listMcpServers: overrides.listMcpServers } : {}),
-    ...(overrides.listUserMcpServers ? { listUserMcpServers: overrides.listUserMcpServers } : {}),
-    userHome: deps.config.userHome,
+    machines: {
+      pick: (need) => pickImportMachine(deps.services(), fleet, need),
+      run: (machineId, spec, args, jobId) =>
+        remoteWork.taskless(machineId, { scope: "machine" }, spec, args, { jobId }),
+    },
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const settingsAsker = createSettingsAsker({
@@ -896,6 +898,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       if (deps.config.pollers) skillSyncs.connected(machineId);
       // What was made there and what its agents used, for Stats and the task panels.
       if (deps.config.pollers) activityReports.connected(machineId);
+      // Imports waiting for a machine: this one may read them.
+      importer.retryWaiting();
     },
     onHeard: (machineId) => contact.heard(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -1110,6 +1114,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           threadWorkspace: (link) => ownT3.threadWorkspace(link),
         }),
         settingsAskOperation(settingsAsker),
+        ...importOperations({
+          agent: headless,
+          cliFor: (provider) => harnessCliSetting(deps.services().settings.get(), provider),
+          ...(overrides.listMcpServers ? { listClaudeMcp: overrides.listMcpServers } : {}),
+          userMcpServers: (provider) => userMcpServersOf(provider),
+          ...(overrides.log ? { log: overrides.log } : {}),
+        }),
         ...skillOperations(() => deps.services().skillSync),
         activityReadOperation({
           runGit: overrides.sailGit ?? defaultRunGit,
