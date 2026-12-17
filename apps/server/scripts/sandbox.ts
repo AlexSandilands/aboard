@@ -730,11 +730,25 @@ async function start(argv: string[]): Promise<void> {
   // takes nothing without signing in, so it has none.
   if (state.signIn === "local" && (seed === "showcase" || seed === "stats")) {
     const { demoProviderLimits } = await import("../src/dev/providerLimitsDemo.ts");
-    await fetch(`${serverUrl}/api/demo/provider-limits`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", Origin: url.replace(/\/$/, "") },
-      body: JSON.stringify({ providers: demoProviderLimits(Date.now()) }),
-    }).catch((error: Error) => console.error(`[sandbox] couldn't seed plan limits: ${error.message}`));
+    const body = JSON.stringify({ providers: demoProviderLimits(Date.now()) });
+    // Cortex has no CLIs: the page shows what each runner reads, so each of them answers the demo's too.
+    const servers = [
+      { at: serverUrl, origin: url.replace(/\/$/, "") },
+      ...(state.localRunner ? [`http://127.0.0.1:${state.localRunner.port}`] : []).map((at) => ({ at, origin: at })),
+      ...(state.runner ? [{ at: state.runner.url, origin: state.runner.url }] : []),
+    ];
+    for (const { at, origin } of servers) {
+      try {
+        const res = await fetch(`${at}/api/demo/provider-limits`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Origin: origin },
+          body,
+        });
+        if (!res.ok) throw new Error(`${at} answered ${res.status}`);
+      } catch (error) {
+        console.error(`[sandbox] couldn't seed plan limits: ${(error as Error).message}`);
+      }
+    }
   }
   console.log(`${READY_PREFIX} ${JSON.stringify(state)}`);
   const how =
