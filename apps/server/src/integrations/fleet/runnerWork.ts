@@ -201,8 +201,7 @@ export function createMachineRunner(deps: {
       const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults).runner;
       // The task's own pick for the run's operation over the board's runner, as the runner here applies it.
       const runner = effectiveRunner(configured, task, request.operation);
-      // A terminal run is the board's to open: here it runs headless, as the board sends it.
-      const wantsT3 = task !== null && runner !== "headless" && runner !== "terminal" && !needsHeadless(request);
+      const wantsT3 = task !== null && runner !== "headless" && !needsHeadless(request);
       const notes: string[] = [];
       if (request.kind === "nudge") {
         const thread = task ? implementingThread(task) : null;

@@ -289,19 +289,14 @@ its Advanced settings. The **runner**:
 - **Headless only**: a CLI in a git worktree of its own on the machine, never your checkout, on a new `sail/…`
   branch: `claude -p` unless the run's model says otherwise (below). It has a timeout, and on Claude Code a budget.
   Its session is linked on the card, so you can resume it where it stopped.
-- **In a terminal**: the CLI's interactive session, started on the machine the way the hand-off menu's **New
-  session** starts one, in a new worktree (or the PR's branch, for Fix PRs). You can watch it and step in. Unless the
-  T3 Code access is **Full access**, it keeps your CLI's own permission settings, so it may stop to ask before an edit
-  or a command; the agent is told you may answer there or be away. Nobody answering still counts against the
-  **Start grace period**. Its session is linked on the card, and the run ends once the terminal is open; Sail reads whether the agent is still at work
-  from the session. A CLI that can't say when it's idle (Codex, Copilot) counts as at work until its session
-  ends, and until then it takes one of Sail's agent slots and Fix PRs leaves that PR to it. Runs that need to be held to read-only or given extra tools (PR reviews, a custom
-  agent with tools) still run headless.
+
+Sail doesn't open runs in a terminal. An automation or a task still set to run **In a terminal** from an older
+version runs headless instead. To watch an agent and step in, start the session yourself from the card's hand-off
+menu.
 
 A task can pick its own model and place for each run Sail starts on it, in its panel's Sail section:
 **Start task**, **Fix PR** and **Automations** (your custom automations). Each is the same model picker. **Inherit**
-uses the automation's model and runner, and says what that comes down to. A provider's model adds **Runs: Headless |
-In a terminal** under its effort; a tier or custom model keeps the automation's runner. The **T3 Code** tab opens T3
+uses the automation's model and runner, and says what that comes down to. A provider's model runs headless; a tier or custom model keeps the automation's runner. The **T3 Code** tab opens T3
 Code's own model picker in its place, with a back button: a pick there starts a T3 Code thread on that model. The
 task's pick wins over the automation's settings for that task only. A nudge into the task's live T3 Code thread keeps
 that thread's model.
@@ -599,7 +594,7 @@ In **Settings → Sail → Limits & safety**:
 - **Agent runs at once**, a **daily run cap** and a **daily spend cap**.
 - **Quiet hours**: a window (it may cross midnight) in which no agent runs start. Automations that only change the
   board still run. Each machine goes by its own clock for this and for the daily caps.
-- **Defaults for agent runs**: where agents run (Auto, T3 Code, headless or in a terminal), the **budget** and **timeout** of a
+- **Defaults for agent runs**: where agents run (Auto, T3 Code or headless), the **budget** and **timeout** of a
   headless run ($5 and 60 minutes by default) and **T3 Code access**. Every automation that starts an agent uses
   these unless it overrides them. Models are set per kind of run in Settings → Agents → Operations.
 - Review PRs' rounds and Fix PRs' threshold and attempts are on those automations.

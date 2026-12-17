@@ -5,6 +5,7 @@ import {
   INHERIT,
   ModelChoice,
   RUNNER_CHOICES,
+  offeredRunner,
   T3_RUNTIME_MODES,
   taskChoiceRunner,
   taskOperationChoice,
@@ -127,15 +128,21 @@ export function readRunnerOptions(
     const parsed = RUNNER_OPTION_SHAPE[key].safeParse(config[key]);
     if (parsed.success) Object.assign(out, { [key]: parsed.data });
   }
+  // Old settings and migrated boards may hold "terminal", which is no longer offered: Sail opens no terminal.
+  if (out.runner) out.runner = offeredRunner(out.runner);
   return out;
 }
 
 /**
  * Where a run on `task` goes: the place the task's own pick for the operation names (a T3 Code model goes to T3 Code,
- * a CLI pick to its Runs), else the automation's `runner`.
+ * a CLI pick to its Runs), else the automation's `runner`. A stored "terminal" (old settings, migrated boards) runs
+ * headless: Sail opens no terminal.
  */
 export const effectiveRunner = (
   runner: RunnerChoice,
   task: Pick<TaskSummary, "operationModels"> | null,
   operation: OperationId,
-): RunnerChoice => taskChoiceRunner(taskOperationChoice(task, operation)) ?? runner;
+): Exclude<RunnerChoice, "terminal"> => {
+  const picked = taskChoiceRunner(taskOperationChoice(task, operation)) ?? runner;
+  return offeredRunner(picked);
+};

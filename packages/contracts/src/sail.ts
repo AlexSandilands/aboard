@@ -365,9 +365,9 @@ export type SailScopeEntry = z.infer<typeof SailScopeEntry>;
 const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM (24-hour)");
 
 /**
- * Where an agent run goes. Auto: a T3 Code thread when T3 is connected, else headless. Terminal: the CLI's interactive
- * session in a terminal here, as the hand-off menu opens one; a run that must be headless, or one on a machine, runs
- * headless instead.
+ * Where an agent run goes. Auto: a T3 Code thread when T3 is connected, else headless. Terminal is no longer offered
+ * (Sail opens no terminal): old settings and migrated boards may still hold it, and it runs headless
+ * (readRunnerOptions, effectiveRunner).
  */
 export const RunnerChoice = z.enum(["auto", "t3", "headless", "terminal"]);
 export type RunnerChoice = z.infer<typeof RunnerChoice>;
@@ -377,8 +377,19 @@ export const RUNNER_CHOICES: ReadonlyArray<{ value: RunnerChoice; label: string;
   { value: "auto", label: "Auto (T3 Code when connected, else headless)", short: "Auto" },
   { value: "t3", label: "T3 Code only", short: "T3 Code" },
   { value: "headless", label: "Headless only (a CLI in a worktree)", short: "Headless" },
-  { value: "terminal", label: "In a terminal (the CLI's interactive session)", short: "Terminal" },
 ];
+
+/** The runner a stored choice runs as: a stored "terminal" runs headless. */
+export const offeredRunner = (runner: RunnerChoice): Exclude<RunnerChoice, "terminal"> =>
+  runner === "terminal" ? "headless" : runner;
+
+/** A stored runner as one-line summaries name it ("Headless" for a stored "terminal"). */
+export const runnerShort = (runner: unknown): string => {
+  const parsed = RunnerChoice.safeParse(runner);
+  if (!parsed.success) return String(runner);
+  const value = offeredRunner(parsed.data);
+  return RUNNER_CHOICES.find((c) => c.value === value)?.short ?? value;
+};
 
 /** Where a run went, after "Started #12": "headless", "in T3 Code" or "in a terminal". */
 export const ranWhere = (runner: string | null | undefined): string =>

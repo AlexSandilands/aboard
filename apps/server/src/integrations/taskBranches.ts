@@ -1,5 +1,5 @@
 import { linkBranches, type TaskBranch, type TaskSummary } from "@repo/contracts";
-import { canonicalPath, isInside } from "../sail/worktrees.ts";
+import { canonicalPath, defaultBranchOf, isInside } from "../sail/worktrees.ts";
 import type { RunGit } from "./backup.ts";
 
 // The task's own branches for the hand-off dialogs' pickers: its links' branches (contracts' linkBranches), the
@@ -84,16 +84,34 @@ export async function taskBranches(input: {
   return branches.map((b) => ({ ...b, worktreePath: byBranch.get(b.name) ?? null }));
 }
 
-/** The worktree of the project with `branch` checked out at `path`, or null when there is no such live worktree. */
-export async function findWorktree(
+/**
+ * Local branches, then origin's (without origin/HEAD), and the default branch. Empty when the folder isn't a
+ * repository. The three git calls run side by side: one after another they made the dialog wait most of a second.
+ */
+export async function readBranches(
   runGit: RunGit,
   root: string,
-  path: string,
-  branch: string,
-): Promise<GitWorktree | null> {
-  const want = canonicalPath(path);
-  const worktrees = await worktreesOf(runGit, root);
-  // The project's own folder isn't a task's worktree: Current checkout runs there.
-  const own = worktreeAt(worktrees, root);
-  return worktrees.find((w) => w !== own && w.branch === branch && canonicalPath(w.path) === want) ?? null;
+): Promise<{ isRepo: boolean; branches: string[]; defaultBranch: string | null }> {
+  const [top, refs, defaultBranch] = await Promise.all([
+    runGit(["rev-parse", "--show-toplevel"], root).catch(() => null),
+    runGit(["for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin"], root).catch(() => null),
+    defaultBranchOf(runGit, root).catch(() => null),
+  ]);
+  if (top?.code !== 0) return { isRepo: false, branches: [], defaultBranch: null };
+  const names = refs?.code === 0 ? refs.stdout.split("\n").map((l) => l.trim()) : [];
+  return {
+    isRepo: true,
+    branches: names.filter((n) => n && n !== "origin" && n !== "origin/HEAD"),
+    defaultBranch,
+  };
+}
+
+/** The ref a new worktree starts from by default: origin's copy of the default branch first, as Sail's do. */
+export function defaultBaseRefOf(branches: readonly string[], defaultBranch: string | null): string | null {
+  return (
+    (defaultBranch &&
+      (branches.find((b) => b === `origin/${defaultBranch}`) ?? branches.find((b) => b === defaultBranch))) ??
+    branches[0] ??
+    null
+  );
 }

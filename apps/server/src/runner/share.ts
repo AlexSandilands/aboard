@@ -3,7 +3,6 @@ import {
   FIRST_STORE,
   runAgentWorking,
   UNSEEN_MS,
-  type AgentSessionSnapshot,
   type LinkStatusReply,
   type MachineLoad,
   type SailRun,
@@ -73,14 +72,13 @@ interface Seen<T> {
 }
 
 /**
- * What this runner last read of the T3 threads and sessions its runs started, each time Cortex asked (linkStatus, on
+ * What this runner last read of the T3 threads its runs started, each time Cortex asked (linkStatus, on
  * every hand-back pass for the tasks it holds here). A runner keeps no tasks and so no links (ADR 0042): this is how it
  * knows that an agent its run started is still at work.
  */
 export interface SeenAgents {
   record(reply: LinkStatusReply, at: Date): void;
   thread(threadId: string): Seen<T3ThreadSnapshot> | undefined;
-  session(sessionId: string): Seen<AgentSessionSnapshot> | undefined;
 }
 
 /** Past this many, the oldest readings go: one stops counting ten minutes after its last reading anyway (linksOf). */
@@ -88,7 +86,6 @@ const SEEN_MAX = 500;
 
 export function createSeenAgents(): SeenAgents {
   const threads = new Map<string, Seen<T3ThreadSnapshot>>();
-  const sessions = new Map<string, Seen<AgentSessionSnapshot>>();
   const put = <T>(map: Map<string, Seen<T>>, key: string, seen: Seen<T>) => {
     map.delete(key);
     map.set(key, seen);
@@ -98,11 +95,8 @@ export function createSeenAgents(): SeenAgents {
     record(reply, at) {
       const iso = at.toISOString();
       for (const { threadId, snapshot } of reply.threads) put(threads, threadId, { snapshot, at: iso });
-      for (const { sessionId, snapshot } of reply.sessions)
-        put(sessions, sessionId.toLowerCase(), { snapshot, at: iso });
     },
     thread: (threadId) => threads.get(threadId),
-    session: (sessionId) => sessions.get(sessionId.toLowerCase()),
   };
 }
 
@@ -110,8 +104,8 @@ export function createSeenAgents(): SeenAgents {
 const RECENT_RUNS = 200;
 
 /**
- * The agents this runner's Start planned and Task sessions runs started that are still at work: a T3 or terminal run
- * ends once its thread or terminal is up, so `usage` no longer counts it. Read as Cortex reads a task's run
+ * The agents this runner's Start planned and Task sessions runs started that are still at work: a T3 run ends once its
+ * thread is up, so `usage` no longer counts it. Read as Cortex reads a task's run
  * (`runAgentWorking`), from the runner's own runs and what it last read of their threads and sessions (SeenAgents),
  * with no task: a runner has none. So a Done task's thread that still works counts here, though Cortex's
  * `machineWorkingAgents` frees its slot: it still uses the machine until it stops.
@@ -125,7 +119,7 @@ export function runnerWorkingAgents(services: Services, seen: SeenAgents, at: Da
 }
 
 /**
- * The thread or session a run started, as the link a task would have on Cortex, with what was last read of it. A
+ * The thread a run started, as the link a task would have on Cortex, with what was last read of it. A
  * reading older than `UNSEEN_MS` is dropped: Cortex asks on every pass while it holds the task, so one it stopped asking
  * about (handed back, taken, deleted) would otherwise count as busy for good. With no reading, a run that ended over
  * ten minutes ago counts no more.
@@ -145,19 +139,6 @@ function linksOf(run: SailRun, seen: SeenAgents, now: number): TaskLink[] {
         kind: "t3_thread",
         url: run.threadUrl,
         ref: link.ref,
-        snapshot: read?.snapshot ?? null,
-        syncedAt: read?.at ?? null,
-      },
-    ] as unknown as TaskLink[];
-  }
-  if (run.runner === "terminal" && run.sessionId) {
-    const read = fresh(seen.session(run.sessionId));
-    return [
-      {
-        ...base,
-        kind: "agent_session",
-        url: "",
-        ref: { sessionId: run.sessionId },
         snapshot: read?.snapshot ?? null,
         syncedAt: read?.at ?? null,
       },

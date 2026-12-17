@@ -27,7 +27,6 @@ const options: SessionLaunchOptions = {
   efforts: { "claude-code": "high", codex: null, "copilot-cli": null, antigravity: null },
   tier: "deep",
   model: { name: "deep", source: "tier", label: null },
-  namedWindow: false,
 };
 
 const input = (patch: Partial<TaskLaunchInput>): TaskLaunchInput => ({

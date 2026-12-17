@@ -2,13 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AGENT_HARNESSES } from "./agentSessions.ts";
 import { OFFERED_HARNESSES } from "./providers.ts";
 import { BRAND } from "./brand.ts";
-import {
-  BUILTIN_PLAN_SKILL_BODY,
-  planningSessionLabel,
-  planTasksPrompt,
-  planTasksShortPrompt,
-  taskNumberList,
-} from "./planPrompt.ts";
+import { BUILTIN_PLAN_SKILL_BODY, planningSessionLabel, planTasksPrompt, taskNumberList } from "./planPrompt.ts";
 
 const project = { id: "p-1", title: "Billing API" };
 const tasks = [
@@ -38,30 +32,6 @@ describe("planTasksPrompt", () => {
     expect(prompt).not.toContain("# Planning tasks");
   });
 
-  it("tells a board-started session it is already linked", () => {
-    const prompt = planTasksPrompt({
-      project,
-      tasks,
-      skill: { source: "builtin" },
-      boardUrl: "http://x",
-      linked: true,
-    });
-    expect(prompt).toContain("already linked it to every task");
-    expect(prompt).not.toContain("link(task, t3Thread");
-    const codex = planTasksPrompt({
-      project,
-      tasks,
-      skill: { source: "builtin" },
-      boardUrl: "http://x",
-      linked: true,
-      harness: "codex",
-    });
-    expect(codex).toContain(
-      'link it to every task yourself first with link(task, agentSession: {harness: "codex", sessionId: $CODEX_THREAD_ID',
-    );
-    expect(codex).toContain('label: "Planning #3, #4, #7"');
-  });
-
   it("speaks of one task in the singular", () => {
     const prompt = planTasksPrompt({ project, tasks: tasks.slice(0, 1), skill: { source: "builtin" }, boardUrl: "x" });
     expect(prompt).toContain("Let's plan a task in the Billing API project");
@@ -73,16 +43,6 @@ describe("planning helpers", () => {
     expect(taskNumberList(tasks)).toBe("#3, #4 and #7");
     expect(taskNumberList(tasks.slice(0, 1))).toBe("#3");
     expect(planningSessionLabel(tasks)).toBe("Planning #3, #4, #7");
-  });
-
-  it("has a short prompt that fetches the full one over MCP", () => {
-    const short = planTasksShortPrompt(tasks);
-    expect(short).toContain('get_handoff_prompt(tasks: ["#3", "#4", "#7"], mode: "plan")');
-    expect(short).toContain("don't link it again");
-    expect(short).not.toMatch(/[%\n]/);
-    const codex = planTasksShortPrompt(tasks, "codex");
-    expect(codex).toContain("$CODEX_THREAD_ID");
-    expect(codex).not.toMatch(/[%\n]/);
   });
 
   it("prints the plan before asking, and restates it last", () => {

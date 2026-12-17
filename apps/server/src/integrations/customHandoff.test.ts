@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,17 +8,14 @@ import {
   type CustomHandoff,
   type SessionLaunchOptions,
   type StartCustomHandoffResult,
+  type StartSessionInput,
   type T3LaunchWorkspace,
   type TaskLink,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { canonicalPath } from "../sail/worktrees.ts";
-import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import type { TaskThreadInput } from "./t3.ts";
-import type { LaunchSpec, TerminalHost } from "./terminal.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -38,34 +35,14 @@ const handoff = (patch: Partial<CustomHandoff> = {}): CustomHandoff => ({
 });
 
 /**
- * A machine's runner with T3 Code and Claude Code set up, one project in a temp folder (or `repo`) and one task: a
- * hand-off starts on the machine with the folder, which Cortex hasn't (cortex.ts). T3 launches are recorded instead of
- * opening a socket; the terminal is a POSIX one that records what it would run.
+ * A machine's runner with T3 Code and Claude Code set up, one project in a temp folder and one task: a hand-off
+ * starts on the machine with the folder, which Cortex hasn't (cortex.ts). T3 launches are recorded instead of opening
+ * a socket; a CLI session goes to a fake machine (onMachine).
  */
-function appWith(handoffs: CustomHandoff[], opts: { repo?: string; worktrees?: string } = {}) {
+function appWith(handoffs: CustomHandoff[]) {
   const root = mkdtempSync(join(tmpdir(), "handoff-"));
   dirs.push(root);
-  const bin = join(root, "bin");
-  mkdirSync(bin);
-  writeFileSync(join(bin, "claude"), "");
-  const spawned: LaunchSpec[] = [];
-  const host: TerminalHost = {
-    platform: "linux",
-    env: { PATH: bin },
-    readFile: () => null,
-    which: (name) => (name === "x-terminal-emulator" ? "/usr/bin/x-terminal-emulator" : null),
-  };
-  const ctx = createTestHarness({
-    role: "runner",
-    ...(opts.worktrees ? { worktreesDir: opts.worktrees } : {}),
-    integrations: {
-      terminalHost: () => host,
-      spawnTerminal: (spec) => {
-        spawned.push(spec);
-        return Promise.resolve();
-      },
-    },
-  });
+  const ctx = createTestHarness({ role: "runner" });
   const s = ctx.services;
   s.settings.update({
     t3Token: "tok",
@@ -83,7 +60,7 @@ function appWith(handoffs: CustomHandoff[], opts: { repo?: string; worktrees?: s
     },
     customHandoffs: handoffs,
   });
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: opts.repo ?? root });
+  const project = s.projects.create({ title: "Alpha", workspaceRoot: root });
   const task = s.tasks.create({ projectId: project.id, title: "Work" });
 
   const launches: Array<{ input: TaskThreadInput; actor: string }> = [];
@@ -110,7 +87,7 @@ function appWith(handoffs: CustomHandoff[], opts: { repo?: string; worktrees?: s
     s.tasks
       .summary(task.id)
       .links.filter((l): l is Extract<TaskLink, { kind: "agent_session" }> => l.kind === "agent_session");
-  return { ...ctx, root, project, task, launches, spawned, start, sessionLinks };
+  return { ...ctx, root, project, task, launches, start, sessionLinks };
 }
 
 describe("starting a custom hand-off as a T3 Code thread", () => {
@@ -171,109 +148,127 @@ describe("starting a custom hand-off as a T3 Code thread", () => {
   });
 });
 
+/**
+ * The launcher with a fake machine holding the task: a CLI session starts there (Cortex has no terminal), so its
+ * options are the machine's and what `startSession` is asked is recorded.
+ */
+function onMachine(app: ReturnType<typeof appWith>, there: Partial<SessionLaunchOptions> = {}) {
+  const sessions: StartSessionInput[] = [];
+  const options: SessionLaunchOptions = {
+    clis: [{ harness: "claude-code", available: true, path: null }],
+    workspaceRoot: "/home/me/app",
+    isRepo: false,
+    branches: [],
+    defaultBaseRef: null,
+    taskBranches: [],
+    models: { "claude-code": null, codex: null, "copilot-cli": null, antigravity: null },
+    tier: null,
+    model: null,
+    machine: { name: "engine" },
+    ...there,
+  };
+  const launcher = createCustomHandoffLauncher({
+    services: () => app.services,
+    boardUrl: () => "http://127.0.0.1:4317",
+    launchThread: (taskId, input, actor) => app.integrations.launchT3TaskThread(taskId, input, actor),
+    taskBranches: () => Promise.resolve(options.taskBranches ?? []),
+    sessionOptions: () => Promise.resolve(options),
+    startSession: (_taskId, input) => {
+      sessions.push(input);
+      const branch = input.workspace.mode === "new_worktree" ? `${BRAND.id}/1-abcd1234` : null;
+      return Promise.resolve({
+        launched: true,
+        command: "tmux attach -t s",
+        error: null,
+        cwd: "/home/me/app",
+        branch,
+        shortPrompt: null,
+        shortReason: null,
+        linkId: null,
+        detached: { machine: "engine", tmux: "s" },
+      });
+    },
+  });
+  return { launcher, sessions };
+}
+
 describe("starting a custom hand-off as a CLI session", () => {
-  it("opens the CLI with the prompt on the hand-off's model, and links the session under the hand-off's name", async () => {
+  it("starts the CLI on the machine with the prompt on the hand-off's model, under the hand-off's name", async () => {
     const app = appWith([handoff({ target: "claude-code", model: { tier: "deep" } })]);
-    const { status, body } = await app.start("sandbox");
-    expect(status).toBe(201);
-    expect(body).toMatchObject({ target: "claude-code", link: null, workspace: "current", model: "opus", note: null });
-    expect(body.session).toMatchObject({ launched: true, cwd: app.root });
-    const command = body.session!.command;
-    expect(command).toContain("--model opus --effort high");
-    expect(command).toContain("Run the sandbox.");
-    expect(command).toContain("already linked it to the task");
-    expect(app.spawned).toHaveLength(1);
-    expect(app.sessionLinks().map((l) => l.label)).toEqual(["Sandbox check on #1"]);
+    const { launcher, sessions } = onMachine(app);
+    const started = await launcher.start(app.task.id, "sandbox", {}, "test");
+    expect(started).toMatchObject({
+      target: "claude-code",
+      link: null,
+      workspace: "current",
+      model: "opus",
+      note: null,
+    });
+    expect(started.session).toMatchObject({ launched: true, detached: { machine: "engine" } });
+    expect(sessions).toEqual([
+      expect.objectContaining({
+        harness: "claude-code",
+        model: "opus",
+        effort: "high",
+        workspace: { mode: "current" },
+        label: "Sandbox check on #1",
+        prompt: expect.stringContaining("Run the sandbox."),
+      }),
+    ]);
   });
 
   it("names the board's server as the machine gives it to a session, whatever this computer's CLI calls it", async () => {
     const app = appWith([handoff({ target: "claude-code" })]);
-    const named = await app.start("sandbox", app.task.id, { mcpName: "my-board" });
-    expect(named.body.prompt).toContain(`on the ${RUN_MCP_NAME} MCP server`);
-    expect(named.body.prompt).not.toContain("my-board");
-    expect((await app.start("sandbox", app.task.id, { mcpName: "not a name" })).status).toBe(400);
-  });
-
-  it("names the board's own server when the session starts on a machine, though the task isn't handed over yet", async () => {
-    // A Backlog task set to run on engine: its options name engine, where the session starts and the board goes by
-    // RUN_MCP_NAME, whatever this computer's CLI calls it.
-    const app = appWith([handoff({ target: "claude-code" })]);
-    const real = app.integrations;
-    const prompts: string[] = [];
-    const launcher = createCustomHandoffLauncher({
-      services: () => app.services,
-      boardUrl: () => "http://127.0.0.1:4317",
-      launchThread: () => Promise.reject(new Error("not a thread")),
-      taskBranches: () => Promise.resolve([]),
-      sessionOptions: async (taskId) => ({
-        ...(await real.sessionLaunchOptions(taskId)),
-        machine: { name: "engine" },
-      }),
-      startSession: (taskId, input, actor) => {
-        prompts.push(input.prompt ?? "");
-        return real.startSession(taskId, input, actor);
-      },
-    });
+    const { launcher, sessions } = onMachine(app);
     const started = await launcher.start(app.task.id, "sandbox", { mcpName: "my-board" }, "test");
     expect(started.prompt).toContain(`on the ${RUN_MCP_NAME} MCP server`);
     expect(started.prompt).not.toContain("my-board");
-    expect(prompts).toEqual([started.prompt]);
+    expect(sessions.map((s) => s.prompt)).toEqual([started.prompt]);
+    expect((await app.start("sandbox", app.task.id, { mcpName: "not a name" })).status).toBe(400);
   });
 
-  it("runs in the checkout when the folder isn't a repository, whatever the hand-off asked", async () => {
+  it("runs in the checkout when the machine's folder isn't a repository, whatever the hand-off asked", async () => {
     const app = appWith([handoff({ target: "claude-code", workspace: "task_worktree" })]);
-    const { body } = await app.start("sandbox");
-    expect(body).toMatchObject({ workspace: "current", fellBack: false, model: null });
-    expect(body.session?.cwd).toBe(app.root);
+    const { launcher, sessions } = onMachine(app);
+    const started = await launcher.start(app.task.id, "sandbox", {}, "test");
+    expect(started).toMatchObject({ workspace: "current", fellBack: false, model: null });
+    expect(sessions[0]!.workspace).toEqual({ mode: "current" });
   });
 
-  it("offers the hand-off's model in the dialog's launch options", async () => {
-    const app = appWith([handoff({ target: "claude-code", model: { tier: "deep" } })]);
-    const options = async (query: string) =>
-      (await (
-        await app.request(`/api/tasks/${app.task.id}/session-launch-options${query}`)
-      ).json()) as SessionLaunchOptions;
-    expect((await options("")).models["claude-code"]).toBeNull();
-    const preset = await options("?handoff=sandbox");
-    expect(preset.models["claude-code"]).toBe("opus");
-    expect(preset.efforts?.["claude-code"]).toBe("high");
+  it("is not found in the dialog's launch options under an unknown id", async () => {
+    const app = appWith([handoff({ target: "claude-code" })]);
     expect((await app.request(`/api/tasks/${app.task.id}/session-launch-options?handoff=nope`)).status).toBe(404);
   });
 });
 
-describe("a custom hand-off in a repository", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+describe("a custom hand-off in a repository", () => {
   it("makes a new worktree when the task has none and says so, then runs in the task's worktree once it has one", async () => {
-    const repo = createGitFixture();
-    try {
-      const app = appWith([handoff({ target: "claude-code", workspace: "task_worktree" })], {
-        repo: repo.checkout,
-        worktrees: repo.worktrees,
-      });
-      const { body } = await app.start("sandbox");
-      expect(body).toMatchObject({ workspace: "new_worktree", fellBack: true });
-      expect(body.branch).toMatch(new RegExp(`^${BRAND.id}/1-[0-9a-f]{8}$`));
-      expect(git(body.session!.cwd, "rev-parse", "HEAD")).toBe(git(repo.checkout, "rev-parse", "origin/main"));
+    const app = appWith([handoff({ target: "claude-code", workspace: "task_worktree" })]);
+    const fresh = onMachine(app, { isRepo: true, branches: ["main", "origin/main"], defaultBaseRef: "origin/main" });
+    const first = await fresh.launcher.start(app.task.id, "sandbox", {}, "test");
+    expect(first).toMatchObject({ workspace: "new_worktree", fellBack: true });
+    expect(first.branch).toMatch(new RegExp(`^${BRAND.id}/1-[0-9a-f]{8}$`));
+    expect(fresh.sessions[0]!.workspace).toEqual({ mode: "new_worktree", baseRef: "origin/main" });
 
-      // That session's worktree is now the task's own: the next start runs there.
-      const again = await app.start("sandbox");
-      expect(again.body).toMatchObject({ workspace: "task_worktree", fellBack: false, branch: body.branch });
-      // Git names the worktree its own way (long names and forward slashes on Windows), so compare the folders.
-      expect(canonicalPath(again.body.session!.cwd)).toBe(canonicalPath(body.session!.cwd));
+    // Once the task has a worktree of its own, the next start runs there, and so does a T3 Code thread.
+    const branch = first.branch!;
+    const own = {
+      name: branch,
+      sources: [{ kind: "t3_thread" as const, label: "T3 thread", inactive: false }],
+      worktreePath: "/home/me/wt",
+      inactive: false,
+    };
+    const again = onMachine(app, { isRepo: true, branches: ["origin/main"], taskBranches: [own] });
+    const second = await again.launcher.start(app.task.id, "sandbox", {}, "test");
+    expect(second).toMatchObject({ workspace: "task_worktree", fellBack: false });
+    expect(again.sessions[0]!.workspace).toEqual({ mode: "existing_worktree", worktreePath: "/home/me/wt", branch });
 
-      // A T3 Code thread for the same task runs in that worktree too, on its branch.
-      app.services.settings.update({
-        customHandoffs: [handoff({ id: "thread", target: "t3-code", workspace: "task_worktree" })],
-      });
-      const thread = await app.start("thread");
-      expect(app.launches[0]!.input.workspace).toMatchObject({ mode: "existing_worktree", branch: body.branch });
-      const launchedIn = app.launches[0]!.input.workspace;
-      expect(launchedIn?.mode === "existing_worktree" && canonicalPath(launchedIn.worktreePath)).toBe(
-        canonicalPath(body.session!.cwd),
-      );
-      expect(thread.body).toMatchObject({ workspace: "task_worktree", fellBack: false, branch: body.branch });
-    } finally {
-      repo.cleanup();
-    }
+    app.services.settings.update({
+      customHandoffs: [handoff({ id: "thread", target: "t3-code", workspace: "task_worktree" })],
+    });
+    const thread = await again.launcher.start(app.task.id, "thread", {}, "test");
+    expect(app.launches[0]!.input.workspace).toMatchObject({ mode: "existing_worktree", branch });
+    expect(thread).toMatchObject({ workspace: "task_worktree", fellBack: false, branch });
   });
 });
 
@@ -294,18 +289,6 @@ describe("a custom hand-off that can't start", () => {
     app.services.settings.update({ handoffMenus: { "t3-code": false } });
     expect((await message(app, "sandbox")).message).toContain("T3 Code is hidden from the hand-off menus");
     expect(app.launches).toHaveLength(0);
-  });
-
-  it("refuses a CLI that isn't installed, before anything is started", async () => {
-    const app = appWith([handoff({ target: "codex" })]);
-    app.services.settings.update({
-      providers: [
-        { id: "claude-code", enabled: true },
-        { id: "codex", enabled: true },
-      ],
-    });
-    expect((await message(app, "sandbox")).message).toContain("Codex isn't installed");
-    expect(app.spawned).toHaveLength(0);
   });
 
   it("refuses a project it isn't shown on, an epic and a manual task", async () => {

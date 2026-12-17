@@ -24,15 +24,7 @@ import {
   useSettingsSelect,
   useT3ModelCatalog,
 } from "~/state/queries";
-import {
-  choiceForModel,
-  choiceForRuns,
-  inheritText,
-  pickerValue,
-  runsGroups,
-  runsSuffix,
-  t3Choice,
-} from "./taskOperationPicker.logic";
+import { choiceForModel, inheritText, pickerValue, runsSuffix, t3Choice } from "./taskOperationPicker.logic";
 
 /** The automation whose runs an operation is, when one is: custom automations each have their own. */
 const AUTOMATION_OF: Record<TaskOperationId, string | null> = {
@@ -114,8 +106,7 @@ export function TaskOperationPicker({
       className="-ms-1.75 min-w-28"
       suffix={runsSuffix(choice)}
       display={picked ? { label: picked.label, icon: { kind: "t3code" }, suffix: null } : null}
-      onChange={(next) => pick(choiceForModel(next, choice))}
-      extraGroups={{ groups: runsGroups(choice), onPick: (_group, id) => pick(choiceForRuns(choice, id)) }}
+      onChange={(next) => pick(choiceForModel(next))}
       {...(t3Offered
         ? {
             drillIn: {

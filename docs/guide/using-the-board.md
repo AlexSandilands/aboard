@@ -292,12 +292,12 @@ Esc or a plain click drops the pick.
 ## Planning several tasks at once
 
 To plan a batch of tasks in one go, Ctrl-click (⌘-click on a Mac) their cards to pick them, then use **Plan tasks…**
-in the project's lane header (the button shows how many of the picked tasks can be planned; Esc or a plain click drops the pick). Choose a
-Claude Code, Codex or Antigravity session, or **Copy planning prompt**, tick the tasks you want in the list
-(picked cards are already ticked), and continue. One agent then walks you through a plan for each task: it looks into
+in the project's lane header (the button shows how many of the picked tasks can be planned; Esc or a plain click drops the pick). Choose
+**Copy planning prompt…**, tick the tasks you want in the list (picked cards are already ticked), copy the prompt and
+paste it into an agent session in the project's folder. The agent then walks you through a plan for each task: it looks into
 the code, shows you its draft and asks its questions, lets you approve simple tasks together and goes through bigger
-ones one at a time, and saves each plan with its suggested model and labels. The thread or session is linked to every
-task, and runs in the project's own folder since planning writes no code.
+ones one at a time, and saves each plan with its suggested model and labels. The agent links its session to every
+task, and works in the project's own folder since planning writes no code.
 
 Cortex can't start the planning thread or session itself yet, since no one machine has all the tasks: choose **Copy
 planning prompt** and paste it into an agent on a computer with the project.
