@@ -870,7 +870,7 @@ The owner sets it on the machine's row in Settings › Integrations › Fleet (`
 | Level | Its agents' tasks |
 | ----- | ----------------- |
 | Ask (the default) | Wait for the owner, as above |
-| Trusted | Approved as they are made (`how: "trusted"`), and land in Backlog. Only the owner moves one to Planned (`tasks.move` refuses anyone else): their move is the go |
+| Trusted | Approved as they are made (`how: "trusted"`), and land in Backlog. Only the owner moves one to Planned, on the board (`tasks.move` refuses anyone else, the connector too, whose instructions send the user to the board): their move is the go |
 | Full trust | Approved as they are made, and land where they would. Sail starts one once it is flagged; nothing turns the flag on for them |
 | This computer's (`self`) | With `local` sign-in, this computer's runner is the owner: its calls count as the owner's, and its level can't be set. Known by its instance id (`ownRunner()`). With any other sign-in it is a machine like the rest |
 

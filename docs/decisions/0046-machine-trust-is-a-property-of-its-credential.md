@@ -32,7 +32,8 @@ and they know what runs on it.
 - **Ask** is 0030: its agents' tasks wait for the owner.
 - **Trusted**: its agents' tasks are approved as they are made (`how: "trusted"`, with the machine, the credential and
   the level), but land in Backlog, and only the owner moves one to Planned: no agent can, the machine's own or
-  another's. The owner moving it there is the "go".
+  another's, and neither can the owner's connector, which sends the user to the board for it. The owner moving it
+  there, on the board, is the "go".
 - **Full trust**: its agents' tasks are approved and land where they would. Sail starts one only once it is flagged, and
   nothing turns the flag on for them: an agent sets it only when it was told to.
 - **A trust approval lasts while the trust does.** An edit by the machine whose trust approved the task keeps it; anyone

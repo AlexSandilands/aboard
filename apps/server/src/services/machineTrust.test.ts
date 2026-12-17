@@ -215,6 +215,12 @@ describe("what a machine's agents make", () => {
     expect(() => asMachine(other.id, () => services.tasks.move(task.id, { status: "planned" }, "agent"))).toThrow(
       "which is Trusted: the user moves it to Planned",
     );
+    // Nor by the owner's connector, which is told to send the user to the board.
+    expect(() =>
+      asRequester({ kind: "connector", id: "app", name: "Claude" }, () =>
+        services.tasks.move(task.id, { status: "planned" }, "agent"),
+      ),
+    ).toThrow("tell them to drag it to Planned on the board");
     expect(services.tasks.summary(task.id).status).toBe("backlog");
     // Other moves are anyone's, and the owner's into Planned is the go.
     asMachine(other.id, () => services.tasks.move(task.id, { status: "in_progress" }, "agent"));
