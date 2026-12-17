@@ -111,8 +111,8 @@ number from before the move is answered with where the task is now and its uuid.
    its option previews. Once the plan is saved, end the turn with a message that restates what was saved,
    making every tool call before it.
 
-   **Planning several tasks at once.** The user can pick a project's tasks on the board and start one
-   session that plans them all (a lane's **Plan tasks**). Its prompt lists the tasks and the planning skill
+   **Planning several tasks at once.** The user can pick a project's tasks on the board and copy one
+   prompt that plans them all (a lane's **Plan tasks**). It lists the tasks and the planning skill
    to follow; `get_handoff_prompt(tasks: ["#3", "#4"])` returns the same prompt. Plan simple tasks as one
    set the user approves together, complex ones one at a time, and save each with `set_plan` before moving
    it to `planned`.

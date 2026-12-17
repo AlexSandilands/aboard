@@ -40,7 +40,6 @@ import type {
   SessionLaunchOptions,
   StartCustomHandoffInput,
   StartCustomHandoffResult,
-  StartPlanningSessionInput,
   StartSessionInput,
   StartSessionResult,
   StartT3ThreadInput,
@@ -298,10 +297,8 @@ export interface Integrations {
     input: StartCustomHandoffInput,
     actor: string,
   ): Promise<StartCustomHandoffResult>;
-  /** Starts a new Claude Code or Copilot CLI session on a task in a terminal and links it. */
+  /** Starts a new CLI session on a task, in tmux on the machine that holds it (or is handed it), and links it. */
   startSession(taskId: string, input: StartSessionInput, actor: string): Promise<StartSessionResult>;
-  /** Starts a session that plans several of a project's tasks, in its checkout, and links it to each of them. */
-  startPlanningSession(projectId: string, input: StartPlanningSessionInput, actor: string): Promise<StartSessionResult>;
   /** LiteLLM's model prices: what usage pricing reads, the settings status and Refresh now. */
   modelPrices: ModelPriceService;
   /** A T3 thread's token usage from its projection; null when T3 isn't reachable or the board has no token. */

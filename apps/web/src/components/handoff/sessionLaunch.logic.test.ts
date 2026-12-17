@@ -117,7 +117,6 @@ const launchOptions = (model: string | null): SessionLaunchOptions => ({
   efforts: { "claude-code": model ? "high" : null, codex: null, "copilot-cli": null, antigravity: null },
   tier: "standard",
   model: null,
-  namedWindow: false,
 });
 
 describe("the session dialog's choices", () => {

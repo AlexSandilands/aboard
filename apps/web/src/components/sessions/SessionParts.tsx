@@ -3,9 +3,9 @@ import { CopyIcon, SquareTerminalIcon } from "lucide-react";
 import { Antigravity, ClaudeAI, CopilotCli, OpenAI, T3Code } from "~/components/handoff/providerIcons";
 import { MenuItem } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
-import { handoffClis, heldHandoffClis, type HandoffCli } from "~/components/handoff/handoff.logic";
+import { heldHandoffClis, type HandoffCli } from "~/components/handoff/handoff.logic";
 import { useFleet } from "~/state/fleet";
-import { useAgentClis, useSettings } from "~/state/queries";
+import { useSettings } from "~/state/queries";
 import type { SessionLink } from "./sessions.logic";
 import { copyResumeCommand } from "./useSessionActions";
 import { useReadOnly } from "~/state/connection";
@@ -27,11 +27,6 @@ export function HarnessIcon({ harness, className }: { harness: AgentHarness; cla
 /** T3 Code's mark, sized like HarnessIcon. */
 export function T3Icon({ className }: { className?: string }) {
   return <T3Code aria-hidden className={cn("size-3.5 shrink-0", className)} />;
-}
-
-/** The CLIs the hand-off menus offer a new session in (handoffClis). */
-export function useHandoffClis(): AgentHarness[] {
-  return handoffClis(useAgentClis().data, useSettings().data);
 }
 
 const NONE: HandoffCli[] = [];

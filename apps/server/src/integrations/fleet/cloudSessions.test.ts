@@ -168,9 +168,6 @@ describe("a CLI session on a cloud board's task", () => {
       code: "NEEDS_RUNNER",
       message: expect.stringContaining("Choose a connected machine under Run on first"),
     });
-    await expect(
-      asOwner(() => board.integrations.startPlanningSession(project.id, {} as never, "user")),
-    ).rejects.toMatchObject({ code: "NEEDS_RUNNER" });
   });
 
   it("links the session the machine started on Cortex, from the machine's answer", async () => {

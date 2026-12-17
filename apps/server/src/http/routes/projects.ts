@@ -3,7 +3,6 @@ import {
   SetProjectChecklistInput,
   type ProjectChecklistView,
   type ProjectIconCandidates,
-  StartPlanningSessionInput,
   UpdateProjectInput,
 } from "@repo/contracts";
 import type { Hono } from "hono";
@@ -11,7 +10,7 @@ import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { ownerAtBrowser } from "../caller.ts";
 import { forbidden } from "../guard.ts";
-import { actorOf, handle, noContent, parseBody, parseQuery, queryFlag, idParam } from "../respond.ts";
+import { handle, noContent, parseBody, parseQuery, queryFlag, idParam } from "../respond.ts";
 
 /** /api/projects */
 export function registerProjectRoutes(app: Hono, { services, integrations }: AppContext): void {
@@ -100,14 +99,6 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
       const { machine } = parseQuery(c, z.object({ machine: z.string().min(1).max(200).optional() }));
       const found = await integrations.machineProjects.icons(idParam(c), machine ?? null);
       return c.json(found satisfies ProjectIconCandidates);
-    }),
-  );
-  app.post(
-    "/api/projects/:id/plan-session",
-    handle(async (c) => {
-      const project = services.projects.get(idParam(c));
-      const input = await parseBody(c, StartPlanningSessionInput);
-      return c.json(await integrations.startPlanningSession(project.id, input, actorOf(c)), 201);
     }),
   );
 }

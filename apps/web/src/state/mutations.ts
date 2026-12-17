@@ -35,7 +35,6 @@ import type {
   ResumeResult,
   ReviewFinding,
   TaskReview,
-  StartPlanningSessionInput,
   StartSessionInput,
   StartSessionResult,
   StartT3ThreadInput,
@@ -479,13 +478,6 @@ export const useStartT3Thread = (opts?: MutationOpts) =>
   useApiMutation(
     ({ taskId, ...input }: StartT3ThreadInput & { taskId: string }) =>
       api<TaskLink>(`/api/tasks/${enc(taskId)}/t3-thread`, { body: input }),
-    opts,
-  );
-/** Starts a CLI session that plans several of a project's tasks, in its checkout; its links arrive over SSE. */
-export const useStartPlanningSession = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ projectId, ...input }: StartPlanningSessionInput & { projectId: string }) =>
-      api<StartSessionResult>(`/api/projects/${enc(projectId)}/plan-session`, { body: input }),
     opts,
   );
 /** Starts a Claude Code or Copilot CLI session on a task in a terminal; the link arrives over SSE. */

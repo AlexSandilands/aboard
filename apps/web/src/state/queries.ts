@@ -5,7 +5,6 @@ import {
   type SessionInfo,
   type ModelPricesStatus,
   type AgentHarness,
-  type AgentCliStatus,
   type AgentModels,
   type AppSettings,
   type OperationId,
@@ -241,9 +240,6 @@ export function useSessionInfo() {
   });
 }
 
-/** No CLI to start here: none, rather than not looked up yet, which the session menus read as available. */
-const NO_CLIS: { data: AgentCliStatus[] } = { data: [] };
-
 /** The whole board: projects, task summaries and T3 status. Kept live by useBoardEvents. */
 export function useBoard() {
   return useQuery(boardQuery);
@@ -464,14 +460,6 @@ export function useModelPrices(enabled = true) {
     enabled,
     staleTime: 30_000,
   });
-}
-
-/**
- * Whether the board can start each CLI on its server: never, since sessions start on a machine (heldHandoffClis). The
- * hand-off menus also leave out providers the user didn't add (handoffClis).
- */
-export function useAgentClis(): { data: AgentCliStatus[] | undefined } {
-  return NO_CLIS;
 }
 
 /**

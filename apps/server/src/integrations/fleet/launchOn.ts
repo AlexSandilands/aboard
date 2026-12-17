@@ -481,8 +481,9 @@ export function createLaunchHandOver(deps: {
       // What the launch would refuse wherever it runs (here too), before the task is moved for it.
       await validate?.();
       const label = () => taskLabel(deps.services().tasks.summary(taskId));
-      // Only from here: a move away from a machine is refused above, for a reassign to make.
-      if (!moving.to) return await launch();
+      // Only from Cortex to a machine: a move away from a machine is refused above, for a reassign to make, and Cortex
+      // has no folder for a task to move to.
+      if (!moving.to) throw new AppError("CONFLICT", `${label()} can't move to Cortex: it has no folder to run it in.`);
       await deps.sync().handOver(taskId, moving.to.id, actor);
       logInfo(log, "fleet", `moved ${label()} from this machine to ${moving.to.name}`);
       const to = moving.to;
