@@ -12,6 +12,7 @@ import {
   resolvesTo,
   typedRows,
   type ChoicePickerInput,
+  modelDetail,
 } from "./choicePicker.logic";
 import { CHOICES_TAB, rowDisabledReason, visibleRows } from "./modelPicker.logic";
 
@@ -364,5 +365,16 @@ describe("modelLevels", () => {
       "ultra",
     ]);
     expect(modelLevels(scanned, "claude-code", null)).toEqual([]);
+  });
+});
+
+describe("modelDetail", () => {
+  it("says which machines list a model when not all of them do", () => {
+    expect(modelDetail({ description: "Fast", machines: ["engine", "laptop"] })).toBe(
+      "Only on engine and laptop · Fast",
+    );
+    expect(modelDetail({ description: null, machines: ["engine"] })).toBe("Only on engine");
+    expect(modelDetail({ description: "Fast" })).toBe("Fast");
+    expect(modelDetail({ description: null })).toBeNull();
   });
 });

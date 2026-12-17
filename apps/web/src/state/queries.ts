@@ -113,6 +113,8 @@ export const queryKeys = {
   digests: ["digests"] as const,
   suggestions: ["suggestions"] as const,
   fleet: ["fleet"] as const,
+  /** Every machine's provider report, by the parts read (`["machineProviders", "providers,models"]`). */
+  machineProviders: ["machineProviders"] as const,
   boards: ["boards"] as const,
   serverMovePreview: ["serverMovePreview"] as const,
   currentServerMove: ["currentServerMove"] as const,
@@ -239,13 +241,6 @@ export function useSessionInfo() {
     staleTime: Infinity,
   });
 }
-
-/**
- * Whether to ask the server about the computer it is on (its CLIs, their models and MCP servers). Every page comes from a
- * Cortex, which runs nothing itself and refuses those routes (NEEDS_RUNNER), so the queries that read this stay off and
- * what shows them finds nothing.
- */
-const ASK_SERVER_COMPUTER = false;
 
 /** No CLI to start here: none, rather than not looked up yet, which the session menus read as available. */
 const NO_CLIS: { data: AgentCliStatus[] } = { data: [] };
@@ -481,9 +476,9 @@ export function useAgentClis(): { data: AgentCliStatus[] | undefined } {
 }
 
 /**
- * The models each CLI lists, for the pickers on the Models page. The server asks the CLIs (a few seconds) and
- * keeps the answer, asking again behind it after ten minutes, so this runs only where it is `enabled`; Rescan waits
- * for a new scan.
+ * The models each CLI lists on the connected machines, for the pickers on the Models page, with the machines that list a
+ * model only some do. Cortex asks the machines (a few seconds the first time) and keeps their answers for ten minutes, so
+ * this runs only where it is `enabled`.
  */
 const agentModelsQuery = {
   queryKey: queryKeys.agentModels,
@@ -494,18 +489,18 @@ const agentModelsQuery = {
 };
 
 export function useAgentModels(enabled: boolean) {
-  return useQuery({ ...agentModelsQuery, enabled: ASK_SERVER_COMPUTER && enabled });
+  return useQuery({ ...agentModelsQuery, enabled });
 }
 
 /**
- * The MCP servers the user set up in a provider's CLI, as it lists them (`servers: null` when it can't say), for the
- * warnings that a server a ticket system or automation names isn't there. Off with no provider.
+ * The MCP servers the user set up in a provider's CLI on any connected machine, as they list them (`servers: null` when
+ * none can say), for the warnings that a server a ticket system or automation names isn't there. Off with no provider.
  */
 export function useUserMcpServers(provider: AgentHarness | null) {
   return useQuery({
     queryKey: queryKeys.userMcpServers(provider ?? ""),
     queryFn: ({ signal }) => api<{ servers: string[] | null }>(`/api/providers/${provider}/mcp-servers`, { signal }),
-    enabled: ASK_SERVER_COMPUTER && provider !== null,
+    enabled: provider !== null,
     staleTime: 60_000,
   });
 }
@@ -897,6 +892,14 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: ["machinePick"] });
         // A machine connecting or dropping changes what Sail settings say of it.
         void queryClient.invalidateQueries({ queryKey: [...queryKeys.sail, "fleet"] });
+        // And whether its provider report is live or as it last said.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.machineProviders });
+      }
+      // A machine said again what its CLIs are, list and allow: every view built from the machines' reports follows.
+      if (event.type === "machineProviders.changed") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.machineProviders });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.agentModels });
+        void queryClient.invalidateQueries({ queryKey: ["providers", "mcpServers"] });
       }
       // A board was made, renamed, archived, restored or deleted.
       if (event.type === "boards.changed") {
@@ -908,6 +911,7 @@ export function useBoardEvents() {
           settings ? withPendingSettingsWrites(queryClient, { ...settings, providers: event.providers }) : settings,
         );
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentModels });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.machineProviders });
         // What a machine is ready for goes by the providers in use.
         void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
       }

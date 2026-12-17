@@ -13,7 +13,9 @@ import {
   KeybindingCommand,
   MODEL_TIERS,
   NOTIFICATION_KINDS,
+  OFFERED_PROVIDERS,
   OPERATIONS,
+  PROVIDERS,
 } from "@repo/contracts";
 import { OPERATION_DESCRIPTIONS, OPERATION_GROUPS, operationTarget } from "~/components/models/operations.logic";
 import { keybindingSectionId } from "./keybindings.logic";
@@ -58,6 +60,7 @@ export const DYNAMIC_ROW_PREFIXES: ReadonlyArray<string> = [
   "agents.handoffs.",
   "integrations.tickets.system-",
   "project.general.machine-folder.",
+  "agents.providers.machine-",
 ];
 
 /** Orchestrate's row in the Sail list, which opens its detail. */
@@ -451,6 +454,31 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Values custom automations read as {{vars.name}}, an environment variable or vars on stdin. An automation that needs one doesn't run in a project where it has no value. Not for secrets.",
     ["vars", "parameters", "environment variable", "stdin", "{{vars", "project", "per project", "override"],
   ),
+  // Agents › Providers
+  draft(
+    "agents.providers.t3-code.open-links-in",
+    "Open thread links in",
+    "Where “Open in T3 Code” goes. The other target stays in the link's menu.",
+    ["desktop app", "browser", "deep link"],
+  ),
+  draft(
+    "agents.providers.t3-code.agent-threads",
+    "Let agents start threads",
+    "An agent orchestrating an epic may start its tasks in new T3 threads and message them in your name.",
+    ["epic", "orchestrator", "subagent", "worktree", "permission"],
+  ),
+  draft(
+    "agents.providers.own-mcp",
+    "Your own MCP servers",
+    "The provider whose MCP servers ticket imports and automations with such tools run through. The board never installs one: set it up in that CLI on each machine.",
+    ["mcp", "mcp server", "ticket import", "jira", "tool slot", "own servers", "which provider"],
+  ),
+  draft(
+    "agents.providers.machines",
+    "Providers on each machine",
+    "What each machine has of the providers switched on: each CLI's version and path, the board's MCP server in it, its models and your own MCP servers, as the machine last said. Rescan asks again.",
+    ["machine", "fleet", "rescan", "version", "installed", "cli path", "offline", "last report", "this computer"],
+  ),
   // Integrations › GitHub, Ticket systems
   draft(
     "integrations.github.app",
@@ -696,6 +724,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["plan tasks", "planner", "skill", "per project", "override"],
   ),
   draft(
+    "project.overrides.reviewer",
+    "Project's reviewer model",
+    "The model that reviews this project's tasks, for the reviewer subagent and the board reviewer, instead of the board's.",
+    ["model", "reviewer", "board reviewer", "per project", "override"],
+  ),
+  draft(
     "project.danger-zone.archive",
     "Archive project",
     "Hides the lane and its tasks. Restore it any time from Board settings.",
@@ -726,6 +760,30 @@ function generated(): Draft[] {
         DEFAULT_KEYBINDINGS[command].title,
         `The shortcut for this, and when it applies. Default ${DEFAULT_KEYBINDINGS[command].key}.`,
         ["keybinding", "shortcut", "hotkey", "key", "rebind", "when"],
+      ),
+    ),
+    ...OFFERED_PROVIDERS.map((id) =>
+      draft(
+        `agents.providers.${id}`,
+        PROVIDERS[id].label,
+        `Switch ${PROVIDERS[id].label} on for the board's machines. ${PROVIDERS[id].blurb}`,
+        ["provider", "switch on", "enable", "agent"],
+      ),
+    ),
+    ...OFFERED_PROVIDERS.map((id) =>
+      draft(
+        `agents.providers.${id}.handoff-menus`,
+        `Show ${PROVIDERS[id].label} in hand-off menus`,
+        `Offer “${id === "t3-code" ? "New T3 Code thread" : `New ${PROVIDERS[id].label} session`}…” on tasks and lanes. Off hides it from the board's menus.`,
+        ["hide", "show", "menu", "hand off", "handoff", "new thread", "new session", "disable", "start"],
+      ),
+    ),
+    ...OFFERED_PROVIDERS.filter((id) => PROVIDERS[id].cli).map((id) =>
+      draft(
+        `agents.providers.${id}.cli-path`,
+        `${PROVIDERS[id].label} CLI path`,
+        `Where ${PROVIDERS[id].cli} is on each machine, and what that machine found: its version, the board's MCP server in it, its models. Empty runs ${PROVIDERS[id].cli} from the PATH there.`,
+        ["executable", "binary", "path", "version", "installed", "machine", "mcp", "register", "rescan", "status"],
       ),
     ),
     draft(
@@ -873,4 +931,25 @@ export function settingsLocation(entry: SettingsIndexEntry): string {
   // A sub-section named like its group (Sail's own) adds nothing.
   if (entry.kind === "section" || entry.sectionLabel === entry.groupLabel) return entry.groupLabel;
   return `${entry.groupLabel} › ${entry.sectionLabel}`;
+}
+
+/**
+ * The entry that opens `id`: its own, or for a row the index doesn't list (one on a machine's card,
+ * `agents.providers.machine-<id>.codex.cli-path`) the nearest entry it sits under, opened at `id`. Undefined when
+ * nothing holds it.
+ */
+export function entryAt(
+  entries: ReadonlyArray<SettingsIndexEntry>,
+  id: string | undefined,
+): SettingsIndexEntry | undefined {
+  if (!id) return undefined;
+  const own = entries.find((entry) => entry.id === id);
+  if (own) return own;
+  const holder = entries
+    .filter((entry) => id.startsWith(`${entry.id}.`))
+    .reduce<SettingsIndexEntry | undefined>(
+      (best, entry) => (best && best.id.length >= entry.id.length ? best : entry),
+      undefined,
+    );
+  return holder && { ...holder, id, kind: "row" };
 }

@@ -19,6 +19,12 @@ import {
   FLEET_JOBS_PATH,
   FLEET_SETTINGS_PATH,
   FLEET_TRANSCRIPT_PATH,
+  FLEET_PROVIDERS_PATH,
+  MachineProvidersRequest,
+  limitProviders,
+  type MachineProviderReport,
+  type ProviderReportPart,
+  type UserMcpServersReport,
   fleetLinkStatusPath,
   LinkStatusRequest,
   type LinkStatusReply,
@@ -62,7 +68,7 @@ import type { AppContext } from "../../app.ts";
 import { checkCheckout, shortenHome, suggestCheckouts } from "../../integrations/fleet/projectFolders.ts";
 import { machinePairingOf } from "../guard.ts";
 import { AppError } from "../../errors.ts";
-import { elapsed, logInfo } from "../../integrations/util.ts";
+import { elapsed, logInfo, messageOf } from "../../integrations/util.ts";
 import { errorResponse, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
 /**
@@ -99,6 +105,7 @@ export const CAPABILITIES: MachineCapability[] = [
   "detachedSessions",
   "boards",
   "goAhead",
+  "providerReports",
 ];
 
 /**
@@ -219,6 +226,36 @@ export function registerFleetApiRoutes(
       const request = await parseBody(c, CodeStateRequest);
       if (request.carried.task.id !== idParam(c)) throw new AppError("VALIDATION", "The task isn't the one named");
       return c.json(await integrations.runnerHost.release.codeState(request));
+    }),
+  );
+  // What this machine's agent CLIs are, the models they list and their plan limits, for the board's Settings and Stats
+  // (docs/features/plan-limits.md). Each part is read on its own: one that fails says why, and the others still answer.
+  app.post(
+    FLEET_PROVIDERS_PATH,
+    handle(async (c) => {
+      const { parts, refresh } = await parseBody(c, MachineProvidersRequest);
+      const readers: Record<ProviderReportPart, () => Promise<unknown>> = {
+        providers: () => integrations.providers(refresh, "all"),
+        models: () => integrations.agentModels(refresh),
+        limits: () => integrations.providerLimits(refresh),
+        userMcp: async () => {
+          const harnesses = limitProviders(services.settings.get());
+          const lists = await Promise.all(harnesses.map((h) => integrations.userMcpServers(h)));
+          return Object.fromEntries(harnesses.map((h, i) => [h, lists[i] ?? null])) satisfies UserMcpServersReport;
+        },
+      };
+      const report: Record<string, unknown> = {};
+      await Promise.all(
+        [...new Set(parts)].map(async (part) => {
+          try {
+            const value = await readers[part]();
+            report[part] = { ok: true, value, readAt: new Date().toISOString() };
+          } catch (error) {
+            report[part] = { ok: false, error: messageOf(error), readAt: new Date().toISOString() };
+          }
+        }),
+      );
+      return c.json(report as MachineProviderReport);
     }),
   );
   // Ends what works on a task here (fleet.md#stopping-a-running-task). The task stays. It comes with the stop: there is
@@ -409,8 +446,8 @@ export function registerFleetApiRoutes(
   app.put(
     FLEET_SETTINGS_PATH,
     handle(async (c) => {
-      const { settings, revision, configuredProviders } = await parseBody(c, MachineSettingsInput);
-      work.applySettings(settings);
+      const { settings, revision, configuredProviders, cliPaths } = await parseBody(c, MachineSettingsInput);
+      work.applySettings(settings, cliPaths);
       readiness.setConfiguredProviders(configuredProviders);
       if (revision !== undefined) copies.setSettingsRevision(revision);
       logInfo(console, "fleet", `took the board's settings${revision === undefined ? "" : ` (revision ${revision})`}`);

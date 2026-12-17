@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { defineMachineOperation } from "./machineOperations.ts";
 
 // The settings "Ask" (docs/features/board-layout.md#settings-page): a question in plain words, answered by a small
 // model that is shown the settings index. The web app owns the index (it is built from the page's own nav), so the
@@ -23,6 +24,11 @@ export type SettingsAskEntry = z.infer<typeof SettingsAskEntry>;
 export const AskSettingsInput = z.object({
   question: z.string().trim().min(1).max(SETTINGS_ASK_QUESTION_MAX),
   entries: z.array(SettingsAskEntry).min(1).max(SETTINGS_ASK_ENTRIES_MAX),
+  /**
+   * On Cortex, which has no CLIs, the machine that answers it; the first connected one when left out. A machine's own
+   * server answers itself and ignores it.
+   */
+  machineId: z.string().min(1).optional(),
 });
 export type AskSettingsInput = z.infer<typeof AskSettingsInput>;
 
@@ -38,3 +44,14 @@ export const AskSettingsResult = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);
 export type AskSettingsResult = z.infer<typeof AskSettingsResult>;
+
+/** The longest an Ask may take on a machine: its own run stops at a minute, and the job carries it there and back. */
+const ASK_SETTINGS_TIMEOUT_MS = 90_000;
+
+/** Cortex's Ask, answered by a machine (`settings.ask`): the machine runs its own headless Ask on the question. */
+export const ASK_SETTINGS_OPERATION = defineMachineOperation({
+  id: "settings.ask",
+  scopes: ["machine"],
+  args: AskSettingsInput.omit({ machineId: true }),
+  timeoutMs: ASK_SETTINGS_TIMEOUT_MS,
+});

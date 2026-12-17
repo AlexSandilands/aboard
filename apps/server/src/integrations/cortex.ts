@@ -60,6 +60,7 @@ export const CLOUD_STANDS = {
   heldFreshness: HERE,
   sailSync: HERE,
   remoteWork: HERE,
+  machineProviders: HERE,
   machineProjects: HERE,
   projectChecks: PARTLY,
   machineFixes: HERE,
@@ -98,12 +99,13 @@ export const CLOUD_STANDS = {
   resumeCommand: PARTLY,
   resumeSession: PARTLY,
   terminalInfo: { throws: "Opening a terminal" },
-  providers: { rejects: "Checking for agent apps" },
+  // Asked of the connected machines (machineProviders.ts).
+  providers: PARTLY,
   repairT3AntigravityLink: { throws: T3 },
-  agentModels: { rejects: "Listing an agent app's models" },
-  providerLimits: { rejects: "Reading plan limits" },
+  agentModels: PARTLY,
+  providerLimits: PARTLY,
   demoProviderLimits: HERE,
-  userMcpServers: { rejects: "Reading an agent app's MCP servers" },
+  userMcpServers: PARTLY,
   sessionLaunchOptions: PARTLY,
   startCustomHandoff: PARTLY,
   startSession: PARTLY,
@@ -112,7 +114,8 @@ export const CLOUD_STANDS = {
   modelPrices: HERE,
   t3ThreadUsage: PARTLY,
   sessionTranscript: { rejects: "Reading a session's transcript" },
-  askSettings: { rejects: "Asking about settings" },
+  // Answered by a connected machine (machineProviders.ts).
+  askSettings: PARTLY,
   sailPass: HERE,
   sailSettled: HERE,
   sailPlaces: HERE,
@@ -273,6 +276,14 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       if (mode === "resume" && ref.machine && ref.tmux) return { command: tmuxAttachCommand(ref.tmux), cwd: ref.cwd };
       return { command: copyCommand("sh", resumeArgv(ref, mode), ref.cwd), cwd: ref.cwd };
     },
+    // The machines' CLIs, models, limits and MCP servers, as they last said: the server has no CLIs of its own. These
+    // GETs are open to any credential, so their `?refresh=1` is ignored here: reading every machine past its caches is
+    // the owner's Rescan (POST /api/fleet/providers/rescan).
+    providers: () => all.machineProviders.providers(false),
+    agentModels: () => all.machineProviders.agentModels(false),
+    providerLimits: () => all.machineProviders.providerLimits(false),
+    userMcpServers: (provider) => all.machineProviders.userMcpServers(provider),
+    askSettings: (input) => all.machineProviders.askSettings(input),
     createBackupRepo: usesDeployKey,
     checkBackupRemote: usesDeployKey,
     // Read in the background for every task with a thread: nothing to read is an answer, not an error.

@@ -80,6 +80,7 @@ import type { ProjectChecks } from "./fleet/projectChecks.ts";
 import type { ReadinessDetector } from "./fleet/readiness.ts";
 import type { RunnerT3Projects } from "./fleet/t3Projects.ts";
 import type { RemoteWork } from "./fleet/remoteWork.ts";
+import type { MachineProvidersIntegration } from "./fleet/machineProviders.ts";
 import type { RunnerWork } from "./fleet/runnerWork.ts";
 import type { SailSync } from "./fleet/sailSync.ts";
 import type { RunnerInteractive } from "./fleet/runnerInteractive.ts";
@@ -159,6 +160,8 @@ export interface Integrations {
   readonly sailSync: SailSync;
   /** A board's work on its machines: runs, commands and transcripts for the tasks they hold. */
   readonly remoteWork: RemoteWork;
+  /** Each connected machine's agent CLIs, models and plan limits, as it last said (docs/features/plan-limits.md). */
+  readonly machineProviders: MachineProvidersIntegration;
   /** Each project's folder on a board's machines: what they report, checking a folder, setting one up (ADR 0019). */
   readonly machineProjects: MachineProjects;
   /** Each project's checklist: an agent proposing it, the board running it on each machine (docs/features/fleet.md#a-projects-checklist). */
