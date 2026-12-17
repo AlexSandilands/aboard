@@ -104,7 +104,7 @@ Sizes are non-test lines, 2026-11-06.
   second machine through an SSH tunnel, a phone on the LAN through a proxy, or `pnpm sandbox --live`. A GPUI-only
   board is only on the machine with the window. GPUI has an experimental web target (`gpui_web` in Zed's tree) but
   nothing to rely on.
-- **Our web tooling.** Vite hot reload, the sandbox's browser previews, `pnpm demo:record`, and agents checking
+- **Our web tooling.** Vite hot reload, the sandbox's browser previews and agents checking
   UI changes in a browser. GPUI rebuilds take seconds to minutes, and GPUI has headless test contexts but no
   equivalent of opening a page and looking.
 - **Agents' fluency.** Agents write React well. GPUI has far less code to learn from and breaks its API every few

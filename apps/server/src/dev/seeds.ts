@@ -983,8 +983,8 @@ const showcase: Scenario = (s, opts) => {
     true,
   );
 
-  // An epic for the README demo (scripts/demo): its blocker is In Progress with its last two steps open, so they
-  // can tick off live; finishing it frees three Sail-flagged tasks, two of which hold up a fourth.
+  // An epic with a dependency chain: its blocker is In Progress with its last two steps open; finishing it frees
+  // three Sail-flagged tasks, two of which hold up a fourth.
   const checkout = s.tasks.create({
     projectId: shop.id,
     title: "One-page checkout",
