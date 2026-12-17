@@ -64,6 +64,8 @@ export const CLOUD_STANDS = {
   machineProjects: HERE,
   // Run and proposed on the machines with the project's checkout.
   projectChecks: HERE,
+  // Sent to the connected machines (skillSyncs.ts).
+  skillSyncs: HERE,
   machineFixes: HERE,
   reattach: HERE,
   readSessionTranscript: { rejects: "Reading a session's transcript" },

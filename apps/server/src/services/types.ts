@@ -80,6 +80,7 @@ import type { WorkingCopiesService } from "./workingCopies.ts";
 import type { RunnerSailService } from "./runnerSail.ts";
 import type { NotificationsService } from "./notifications.ts";
 import type { SkillSyncService } from "./skillSync.ts";
+import type { SkillsService } from "./skills.ts";
 import type { SocialService } from "./social.ts";
 import type { SuggestionsService } from "./suggestions.ts";
 
@@ -119,6 +120,9 @@ export interface Services {
   notifications: NotificationsService;
   social: SocialService;
   suggestions: SuggestionsService;
+  /** The skills Cortex holds and installs on its machines. */
+  skills: SkillsService;
+  /** On a machine: installing the board's skills in its agent apps. */
   skillSync: SkillSyncService;
   attention: AttentionService;
   repoPrReviews: RepoPrReviewsService;

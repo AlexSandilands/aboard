@@ -190,7 +190,7 @@ comes with the work.
 
 `BoardEvent` (`packages/contracts/src/schemas.ts`) is `project.upserted`, `project.deleted`,
 `task.upserted` (a full `TaskSummary`), `task.deleted`, `task.detail_changed`, `integrations.changed`,
-`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `providers.changed`, `time_zone.changed`, `board.reset`, `fleet.changed` and `boards.changed`. Every `task.upserted` comes with a `task.detail_changed`.
+`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `providers.changed`, `skills.changed`, `time_zone.changed`, `board.reset`, `fleet.changed` and `boards.changed`. Every `task.upserted` comes with a `task.detail_changed`.
 
 ## Data model
 
@@ -236,6 +236,7 @@ ORM.
 | `sail_settings` | A Sail automation's mode and config at one scope (board, project) ([sail](features/sail.md))               |
 | `sail_recurring` | Recurring-task rules: project, template, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
 | `sail_custom` | Custom automations: name, trigger, filters, action and when it was armed ([sail](features/sail.md#custom-automations)) |
+| `skills`, `machine_skills` | The board's own skills (the user's and those automations brought; built-ins are the app's), and each machine's choice for one: off or its own text ([MCP](features/mcp.md#the-boards-skills)). Skills are in a backup; the choices aren't |
 | `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, runner details, cost, error, needs attention             |
 | `suggestions`     | Agents' suggested changes to prompts and skills: target, base text and hash, proposed text, rationale, evidence, status ([suggestions](features/suggestions.md)) |
 | `notifications`   | The attention inbox: kind, task, title, body, dedupe key, read state. Pruned after 30 days, not backed up ([notifications](features/notifications.md)) |

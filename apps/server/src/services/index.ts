@@ -72,6 +72,7 @@ import { taskRunsOn } from "./runOn.ts";
 import { createReviewsService } from "./reviews.ts";
 import { createSettingsService } from "./settings.ts";
 import { createSkillSyncService, type HarnessHomes } from "./skillSync.ts";
+import { createSkillsService } from "./skills.ts";
 import { createSocialService } from "./social.ts";
 import { createStatsService } from "./stats.ts";
 import { createUsageService, type ModelPrices, type UsageDirs } from "./usage.ts";
@@ -333,6 +334,7 @@ export function createServices(deps: ServiceDeps): Services {
     const { id: machineId, name: machineName } = where.machine;
     return { machineId, machineName, projectId, folder: deps.heldWork?.folder(machineId, projectId) ?? null };
   };
+  const skills = createSkillsService(core);
   const customAutomations = createCustomAutomationsService(core, {
     runScript: inCloud ? taskScript : runScriptFile,
     ...(inCloud ? { testOn } : {}),
@@ -341,6 +343,7 @@ export function createServices(deps: ServiceDeps): Services {
     boardVariables,
     notifications,
     builtIn: () => builtIn.map((a) => ({ key: a.key, title: a.title })),
+    skills,
   });
   // Outlives the catalogue entries, which are rebuilt on every call.
   const checkRuns = createCheckRuns();
@@ -529,6 +532,7 @@ export function createServices(deps: ServiceDeps): Services {
       sail,
       settings,
       notifications,
+      skills,
     }),
     suggestions: createSuggestionsService(core, {
       settings,
@@ -538,6 +542,7 @@ export function createServices(deps: ServiceDeps): Services {
       userHome: deps.userHome,
       skillFiles: !inCloud,
     }),
+    skills,
     skillSync: createSkillSyncService(core, { userHome: deps.userHome, harnessHomes: deps.harnessHomes }),
     logbook: createLogbookService(core, {
       automationTitle: (key) => automationTitleOf(automations(), key),

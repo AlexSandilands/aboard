@@ -104,6 +104,7 @@ describe("providers in the list", () => {
       "agents.providers",
       "agents.models",
       "agents.handoffs",
+      "agents.skills",
       "agents.operations",
     ]);
     expect(visibleSections(settingsGroup("tasks"), undefined)).toBe(settingsGroup("tasks").sections);

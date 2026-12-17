@@ -97,6 +97,8 @@ function seed() {
     action: { kind: "shell", command: "./notify.sh" },
   });
   s.sail.setScope("board", null, `custom:${custom.id}`, { mode: "on" });
+  // One of the user's skills: built-ins are the app's, and aren't in a dump.
+  s.skills.add({ body: "---\nname: triage\ndescription: Triage\n---\nLook at each defect." });
   s.customAutomations.create({
     name: "Check",
     trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 6 } },
@@ -163,6 +165,7 @@ const PRIMARY_KEYS: Record<string, string> = {
   sail_settings: "scope_kind, scope_id, automation",
   sail_recurring: "id",
   sail_custom: "id",
+  skills: "name",
   suggestions: "id",
   tasks: "id",
   plan_phases: "id",
@@ -534,6 +537,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       sail_settings: _a,
       sail_recurring: _rc,
       sail_custom: _cu,
+      skills: _sk,
       suggestions: _sg,
       task_relations: _rel,
       task_transfers: _tt,
@@ -554,6 +558,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       sail_settings: [],
       sail_recurring: [],
       sail_custom: [],
+      skills: [],
       suggestions: [],
       task_transfers: [],
       applied_transfers: [],

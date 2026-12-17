@@ -36,6 +36,7 @@ const TABLES = [
   "sail_recurring",
   // After sail_settings, so clearing it (whose trigger deletes its switches) comes first.
   "sail_custom",
+  "skills",
   "suggestions",
   "task_transfers",
   "applied_transfers",
@@ -63,6 +64,7 @@ const rowsByTable = (dump: BoardDump): Record<Table, BackupRow[]> => ({
   sail_settings: dump.sail_settings,
   sail_recurring: dump.sail_recurring,
   sail_custom: dump.sail_custom,
+  skills: dump.skills,
   suggestions: dump.suggestions,
   task_transfers: dump.task_transfers,
   applied_transfers: dump.applied_transfers,

@@ -107,6 +107,11 @@ export const MachineCapability = z.enum([
   "providerReports",
   /** The `project.checklist` operation: an agent proposes a project's checks from its checkout there. */
   "checklistProposals",
+  /**
+   * The `skills.sync` and `skill.read` operations: the board installs its skills in the machine's agent apps and reads
+   * one of the machine's own (docs/features/mcp.md#the-boards-skills), and a run carries its automation's skill.
+   */
+  "skills",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

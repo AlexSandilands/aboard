@@ -371,7 +371,7 @@ approve tasks and change what only the owner changes
 
 An approval is for a task, and a start is made of more than the task: the stored prompt of a custom hand-off, Sail's
 settings, the project's repository and checks, a machine's folders. So only a signed-in browser changes those, and a program's
-credential gets a 403 for a write to `/api/settings`, `/api/sail`, `/api/suggestions`, `/api/skill-sync`, `/api/templates`,
+credential gets a 403 for a write to `/api/settings`, `/api/sail`, `/api/suggestions`, `/api/skill-sync`, `/api/skill-library`, `/api/templates`,
 `/api/fleet`, `/api/projects/:id` and what is under it (recurring tasks apart: what they make waits for approval), and
 `/api/backup/restore-board`, which brings a backup's settings along (`OWNERS_WRITES` in `publicGuard.ts`). Reading them is
 open. A test lists every other route that writes, so a new one has to be put on one side or the other.
@@ -689,8 +689,8 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 | Where | What it refuses |
 | ----- | --------------- |
 | Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, terminals, transcripts, plan limits, agent apps and their models, and T3 Code but for a task's thread on a connected machine |
-| Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, saving a custom automation that brings a skill |
-| A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, the local review prompt |
+| Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill |
+| A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, the local review prompt |
 | MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread` and `get_session_transcript`, before their own checks, which would blame T3 Code or the task |
 
 Some of it is allowed in part (`PARTLY`). A task's CLI session starts, and opens again, on the machine that holds the
@@ -961,8 +961,9 @@ script really runs in it.
 - **One that was on before** goes back on where it was last on, epics included: everywhere, with the projects that were
   left out still left out, or only where it had been on by itself since (`sail_settings.last_on_at`). When none of that is left it can't be switched on this way,
   rather than going on everywhere.
-- **What couldn't work can't be switched on**: an empty tool slot, or a variable with no value in the projects it was asked for. One that brings a
-  skill isn't saved at all, as a skill is a file on a computer.
+- **What couldn't work can't be switched on**: an empty tool slot, or a variable with no value in the projects it was asked for.
+- **A skill it brings** waits with the proposal, shown in full on the review page and by `get_automation`, and the yes
+  keeps it in the board's skills ([MCP](mcp.md#the-boards-skills)), where every machine gets it.
 
 `services/automationRequests.ts` is the whole of it. The rest of `/api/sail` stays the owner's: any other credential gets a 403, and
 no tool switches an automation off. An automation that starts an agent on a task still waits for the

@@ -59,6 +59,7 @@ export function dumpBoard(db: Db): BoardDump {
     const sail = rowsOf(db, "sail_settings", "SELECT * FROM sail_settings ORDER BY scope_kind, scope_id, automation");
     const recurring = rowsOf(db, "sail_recurring", "SELECT * FROM sail_recurring ORDER BY project_id, created_at, id");
     const custom = rowsOf(db, "sail_custom", "SELECT * FROM sail_custom ORDER BY created_at, id");
+    const skills = rowsOf(db, "skills", "SELECT * FROM skills ORDER BY name");
     const suggestions = rowsOf(db, "suggestions", "SELECT * FROM suggestions ORDER BY created_at, id");
     const transfers = rowsOf(db, "task_transfers", "SELECT * FROM task_transfers ORDER BY at, transfer_id");
     const applied = rowsOf(db, "applied_transfers", "SELECT * FROM applied_transfers ORDER BY applied_at, transfer_id");
@@ -108,6 +109,7 @@ export function dumpBoard(db: Db): BoardDump {
       sail_settings: sail.length,
       sail_recurring: recurring.length,
       sail_custom: custom.length,
+      skills: skills.length,
       suggestions: suggestions.length,
       task_transfers: transfers.length,
       applied_transfers: applied.length,
@@ -142,6 +144,7 @@ export function dumpBoard(db: Db): BoardDump {
       sail_settings: sail,
       sail_recurring: recurring,
       sail_custom: custom,
+      skills,
       suggestions,
       task_transfers: transfers,
       applied_transfers: applied,

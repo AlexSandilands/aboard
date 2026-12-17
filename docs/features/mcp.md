@@ -496,35 +496,58 @@ The app ships both too: `packages/contracts/src/boardSkill.ts` holds their texts
 is added, and `SHIPPED_SKILLS` is what the rest of the app iterates), and `apps/server/src/skills.test.ts` fails while
 either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 
-**Skill sync** (`apps/server/src/services/skillSync.ts`, routes under `/api/skill-sync`) installs those texts as
-`<harness folder>/skills/<BRAND.id>/SKILL.md` and `<harness folder>/skills/<BRAND.id>-automations/SKILL.md` for each
-harness the user turns on (one switch, **Board skills**, for all of them). That switch was on the board's Providers
-page, removed in #401 and not on Cortex yet, so nothing in the web app calls these routes today; a runner still
-brings each enabled copy up to date when it starts (`syncAll` in `server.ts`), as Cortex has no agent apps of the
-user's. The harness folder is the one the harness itself reads: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` or `CODEX_HOME` when set,
-else `~/.claude`, `~/.copilot` or `~/.codex` (`harnessHomesFrom`, read once into `config.harnessHomes`). It is off
-by default, and per machine: its `skillSync` settings key isn't in backups.
-
-- It records, per skill, the hash of what it last wrote (line endings ignored; a record from when only the board skill
-  shipped holds one `installedHash`, read as that skill's) and only rewrites a file that still has that hash. On a
-  runner's start, and when a harness is turned on, it brings each enabled copy up to date, so a skill the app gained since is installed
-  on the next start (the harness shows **Out of date** until then). An edited skill doesn't hold back the others.
-- A harness's status combines its skills: `edited` while any is, else `out_of_date` while any differs or is missing,
-  else `up_to_date`; `skills` has each one's own state and path, and `path` is the harness's `skills/` folder.
-- A copy that matches the app's text already is adopted. Any other copy is **edited**: left alone until the user
-  chooses Overwrite. Keep mine turns sync off and leaves the file.
-- Turning sync off can delete the copies (and their folders, if nothing else is in them); deleting while any is
-  edited needs `force`. Other skill folders are never touched.
-- The snippet lives in the user's own file, so the board only records the hash of the snippet they last copied
-  and says when it changed.
-
-The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this there never writes the real
-`~/.claude`. With it set, the harnesses' env vars are ignored, since they point into the real home. Tests pass
-`userHome` (and `harnessHomes`) to the harness.
-
 `skills/aboard-review/SKILL.md` is different: it must match `BUILTIN_REVIEW_SKILL_BODY` in
 `packages/contracts/src/reviewPrompt.ts`, the review skill the server hands out, and
 `apps/server/src/skills.test.ts` enforces it. Change both together.
+
+### The board's skills
+
+Cortex holds the skills every machine's agents get, and sends them to the machines; nobody copies a skill by hand
+(`apps/server/src/services/skills.ts`, `integrations/fleet/skillSyncs.ts`). Settings › Agents › Skills lists them.
+
+- **Built in:** the shipped skills (`SHIPPED_SKILLS`) and the planning and review skills (`BUILTIN_PLAN_SKILL_BODY`,
+  `BUILTIN_REVIEW_SKILL_BODY` with the descriptions in `boardSkills.ts`), read from contracts at runtime by
+  `builtinSkills()`, never copied into a table, so an update ships new text. They can't be changed or deleted.
+- **Yours:** a `SKILL.md` the owner pasted or picked (Add skill), named by its frontmatter unless they gave a name.
+- **From automations:** the skill an automation's file brought, kept when it is imported or a draft applied, or when
+  the owner says yes to an agent's proposal that brought one (`keepFromAutomation`). The same text is reused; a name
+  taken by another skill gets `-2`, `-3`, and the automation is pointed at it. Deleting the automation leaves the
+  skill, the owner's now.
+
+Those two live in the board's `skills` table (migration 091; a project move copies the skills its automations
+brought). Each machine can have a skill **off** or give it **its own text** (`machine_skills`; the board's text,
+the default, is no row).
+
+**Sync.** Cortex sends each connected machine the whole list it should have, and the agent apps to install it in
+(those of the providers switched on, `skillHarnesses`), as the task-less job `skills.sync` (behind the machine
+capability `skills`, [fleet.md](fleet.md)). It does so when the machine connects (not again within half an hour),
+half a second after a skill, a machine's choice or the providers change, and from **Sync now**. The machine
+(`services/skillSync.ts`) installs each skill as `<harness folder>/skills/<name>/SKILL.md` (and the files beside it),
+and answers per agent app what is installed, what **differs** and what it took away, with the skills it has that the
+board didn't put there. Cortex keeps the last answer per machine in memory (`GET /api/skill-sync`), which the Fleet
+card ("Skills: up to date", "Skills: 2 differ") and Settings show.
+
+- The machine records, per board and agent app, the hash of what it wrote (line endings ignored, kept in that board's
+  settings, `skillInstalls`) and only rewrites a file that still has it. A copy changed by hand **differs** and is left
+  alone until the owner chooses Overwrite for it. A copy that matches the board's text already is adopted.
+- A skill the board no longer sends (deleted, switched off there, or its agent app switched off) is taken away if
+  the board wrote it and it is unchanged; a changed one is kept and becomes the user's. Other skill folders are never
+  touched, and one board's sync never takes away another's.
+- The harness folder is the one the harness reads: `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` or `CODEX_HOME` when set, else
+  `~/.claude`, `~/.copilot` or `~/.codex`; Antigravity's is always `~/.gemini/config` (`harnessHomesFrom`).
+
+**Runs.** A Sail run of an automation whose agent names a skill carries that machine's copy of it
+(`carriedSkills` in `remoteWork.ts`), and the machine installs it before the agent starts, never over a changed copy.
+A skill the board doesn't hold is the machine's own, and nothing is carried. **Export** puts the board's copy in the
+file; for a skill it doesn't hold, the share dialog asks which machine to read it from (`skill.read`), or exports
+without it. `GET /api/skills`, which the skill pickers read, lists the board's skills and each machine's own as it
+last said.
+
+The AGENTS.md snippet is in the same section, to copy by hand: it lives in the user's own file.
+
+The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this there never writes the real
+`~/.claude`. With it set, the harnesses' env vars are ignored, since they point into the real home. Tests pass
+`userHome` (and `harnessHomes`) to the harness, and `createBoardAndRunner` a `runnerUserHome`.
 
 ## Decisions
 
@@ -558,5 +581,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `skills/aboard/`                      | The skill and `AGENTS.md` snippet shipped to agents                  |
 | `skills/aboard-automations/`          | The skill for writing custom automations, shipped and synced like the board skill |
 | `packages/contracts/src/boardSkill.ts` | The same texts embedded for the app (`pnpm skill:embed`), and `SHIPPED_SKILLS` |
-| `apps/server/src/services/skillSync.ts` | Installs the skills into harnesses' skill folders and keeps them current |
+| `apps/server/src/services/skills.ts`, `db/repos/skills.ts` | The board's skills and each machine's choices |
+| `apps/server/src/integrations/fleet/skillSyncs.ts` | Cortex's side of sync: when each machine gets `skills.sync`, and its last answer |
+| `apps/server/src/services/skillSync.ts` | A machine's side: installs the skills into harnesses' skill folders and keeps them current |
 | `skills/aboard-review/SKILL.md`       | The review skill, kept identical to `BUILTIN_REVIEW_SKILL_BODY`      |

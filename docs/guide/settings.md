@@ -39,7 +39,7 @@ above instead.
 | **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the task's side nav, the Sail countdown on lanes, panel animations, fonts), Notifications, [Time zone](hosting.md#its-time-zone), [Desktop app](#updating-the-desktop-app) (desktop app only), Data ([backup](configuration.md#backup-and-restore) to GitHub and a bucket, archived projects, recently deleted tasks and how long they are kept) |
 | **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box |
 | **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes) |
-| **Agents**       | [Providers](#providers) (which agents your machines use), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), Operations (the model each kind of run uses) |
+| **Agents**       | [Providers](#providers) (which agents your machines use), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), [Skills](#skills) (the skills every machine's agents get), Operations (the model each kind of run uses) |
 | **Sail**    | [Automations](sail.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](sail.md#run-history), [Limits & safety](sail.md#limits) (caps, quiet hours, Preview everything, variables) |
 | **Integrations** | [GitHub](hosting.md#github), Ticket systems, Terminal, [Fleet](fleet.md), [Devices](hosting.md#your-devices), [Boards](boards.md), [Move server](hosting.md#moving-your-server), Model prices |
 | **Projects**     | General (name, icon, repository, its folder on a machine, the machine it runs on), This project's overrides, Danger zone, for the project chosen at the top |
@@ -171,10 +171,24 @@ added to it (with the command to add it when it isn't), how many models it lists
 have, leaving it empty runs the CLI from the PATH there. A machine that is offline is greyed out, read-only, and shows
 its last report with how old it is; one that didn't answer says why, and one that runs an
 older version offers **Update**. **Rescan** on a card asks that machine again; **Rescan all** asks every connected
-one. Board skills aren't here yet: [connecting agents](connect-agents.md) says what to do instead.
+one.
 
 Editing a template, a custom automation or a recurring rule opens it as a page of its own; the top bar shows where
 you are (**Settings / Tasks / Template: Bug**), and **Esc** or **Cancel** goes back to the list.
+
+## Skills
+
+**Agents → Skills** lists the skills the board installs on every machine, in the skills folder of each agent you
+switched on: **Built in** (the workflow, writing automations, planning and review, which change with each update),
+**Yours** and **From automations** (the skill an automation you imported or said yes to brought). **Add skill** takes
+a `SKILL.md` you paste or pick. Pick a skill to read or edit its text; **On each machine** switches it off on one, or
+gives it that machine's own text.
+
+**Machines** says how each one stands: **Up to date**, or how many skills **differ** because someone changed the copy
+on that machine. The board never writes over such a copy unless you choose **Overwrite** for it. **Sync now** sends the
+skills at once; otherwise a machine gets them when it connects and after any change. A skill you delete, or switch off
+on a machine, is taken away there unless it was changed by hand. For agents that read no skills, **Copy snippet** copies
+the `AGENTS.md` snippet.
 
 ## Appearance
 

@@ -8,8 +8,6 @@ import { errorResponse } from "./respond.ts";
  */
 const REFUSED: readonly (readonly [methods: string[], path: string, feature: string])[] = [
   [["GET"], "/api/fs/browse", "Browsing folders"],
-  [["GET", "POST"], "/api/skill-sync", "Installing the board's skill into agent apps"],
-  [["GET", "POST"], "/api/skill-sync/*", "Installing the board's skill into agent apps"],
   [["GET"], "/api/tasks/:id/review-prompt", "Local review"],
 ];
 

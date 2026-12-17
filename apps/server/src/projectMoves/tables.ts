@@ -45,6 +45,8 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
 
   label_colors: "copied",
   sail_custom: "copied",
+  // The skills of the custom automations that go along, unless the other board has one of that name already.
+  skills: "copied",
 
   // Held tasks are taken back before a move, so none of the project's is in these.
   task_holds: "stays",
@@ -58,6 +60,8 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   machine_uptime: "stays",
   // What each machine last said of its agent CLIs here.
   machine_reports: "stays",
+  // What each machine gets of the board's skills here.
+  machine_skills: "stays",
   // Moves through a git backup: what this board's folder in the repository says, read by other machines.
   task_transfers: "stays",
   applied_transfers: "stays",

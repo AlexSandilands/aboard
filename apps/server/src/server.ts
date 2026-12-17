@@ -154,8 +154,6 @@ export async function startServer(
   runtime.port = typeof address === "object" && address ? address.port : runtime.port;
   // Once for the computer, by its runner: Cortex has no agent apps of the user's.
   const onUsersComputer = runtime.role === "runner";
-  // After an update, installed copies of the board skill catch up with the app.
-  if (onUsersComputer) served.ctx().services.skillSync.syncAll();
   // The folders ACP runs of a process that is gone left in the temp folder; before any run of this one starts.
   const acpTempDir = overrides?.acpTempDir === undefined ? tmpdir() : overrides.acpTempDir;
   if (acpTempDir && onUsersComputer) await sweepStaleAcpDirs(acpTempDir, isPidAlive);

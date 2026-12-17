@@ -1,55 +1,124 @@
 import { z } from "zod";
+import { defineMachineOperation } from "./machineOperations.ts";
+
+// Installing the board's skills on its machines (docs/features/mcp.md#the-boards-skills): Cortex holds the skills
+// (boardSkills.ts) and sends each machine the whole list it should have; the machine writes them into its agent apps'
+// global skill folders and says what it found there.
 
 /** The harnesses the board can install its skills for, each reading global skills from its own folder. */
 export const SkillSyncHarness = z.enum(["claude", "copilot", "codex", "antigravity"]);
 export type SkillSyncHarness = z.infer<typeof SkillSyncHarness>;
 
+/** A skill's name, which is also its folder's: no path characters. */
+export const SkillName = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, "Use letters, digits, - and _ in a skill's name");
+export type SkillName = z.infer<typeof SkillName>;
+
+/** The longest `SKILL.md` the board keeps or installs. */
+export const SKILL_BODY_MAX = 100_000;
+export const SkillBody = z.string().min(1).max(SKILL_BODY_MAX);
+
+/** The folder's own `SKILL.md`, which a file beside it may not replace. */
+const SKILL_FILE = /^skill\.md$/i;
+
 /**
- * The installed copy against the app's: `edited` when it is neither the app's text nor the text the board last wrote,
- * so the board leaves it alone until the user chooses to overwrite it.
+ * Files beside a skill's `SKILL.md`, by their path in its folder (`reference/api.md`): plain segments only, so none
+ * can climb out of the folder or replace the skill itself.
  */
-export type SkillSyncState = "not_installed" | "up_to_date" | "out_of_date" | "edited";
+export const SkillFiles = z
+  .record(
+    z
+      .string()
+      .regex(/^[A-Za-z0-9_][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_][A-Za-z0-9._-]*)*$/, "Not a path inside the skill's folder")
+      .max(200)
+      .refine((path) => !SKILL_FILE.test(path), "SKILL.md is the skill's own text"),
+    z.string().max(SKILL_BODY_MAX),
+  )
+  .refine((files) => Object.keys(files).length <= 20, "At most 20 files beside a skill");
+export type SkillFiles = z.infer<typeof SkillFiles>;
 
-/** One shipped skill's installed copy in a harness. */
-export interface SkillSyncSkillStatus {
-  /** The skill's folder name under the harness's `skills/`. */
-  id: string;
-  state: SkillSyncState;
-  /**
-   * The board wrote (or adopted) a copy here. An `edited` copy it never wrote is one put there by hand, often an older
-   * version from before sync existed, rather than one the user changed.
-   */
-  installedByBoard: boolean;
-  /** The installed `SKILL.md`'s absolute path. */
-  path: string;
-}
-
-export interface SkillSyncHarnessStatus {
-  harness: SkillSyncHarness;
-  /** The user turned sync on for this harness: the board installs its skills and rewrites them when the app changes. */
-  enabled: boolean;
-  /**
-   * All the skills together: `edited` while any is, else `out_of_date` while any differs or is missing from an
-   * otherwise installed set (sync installs it on the next start), else `not_installed` when none is.
-   */
-  state: SkillSyncState;
-  /** For `edited`: every edited skill was written by the board. Otherwise: the board wrote any of them. */
-  installedByBoard: boolean;
-  /** The harness's `skills/` folder, which holds each skill's own folder. */
-  path: string;
-  skills: SkillSyncSkillStatus[];
-}
-
-export interface SkillSyncStatus {
-  harnesses: SkillSyncHarnessStatus[];
-  /** The AGENTS.md snippet: whether the user copied it, and whether it changed since. */
-  snippet: { copied: boolean; changedSinceCopied: boolean };
-}
-
-export const SkillSyncDisableBody = z.object({
-  /** Delete the installed copy too. */
-  remove: z.boolean(),
-  /** Delete it even when the user edited it. */
-  force: z.boolean().optional(),
+/** One skill as a machine should have it: the text it writes, for this machine (its own override, if any). */
+export const SyncedSkill = z.object({
+  name: SkillName,
+  /** The whole `SKILL.md`. */
+  body: SkillBody,
+  files: SkillFiles.default({}),
 });
-export type SkillSyncDisableBody = z.infer<typeof SkillSyncDisableBody>;
+export type SyncedSkill = z.infer<typeof SyncedSkill>;
+
+/**
+ * `skills.sync`: the whole list of skills the machine should have from the board, and the agent apps to put them in.
+ * The machine writes each one that is missing or still as the board last wrote it, leaves a copy changed there by hand
+ * alone unless it is in `overwrite`, and takes away what the board installed before and no longer sends (or put in an
+ * app no longer listed), again unless it was changed there.
+ */
+export const SKILLS_SYNC_OPERATION = defineMachineOperation({
+  id: "skills.sync",
+  scopes: ["machine"],
+  args: z.object({
+    skills: z.array(SyncedSkill).max(200),
+    harnesses: z.array(SkillSyncHarness),
+    /** Skills to write even where the copy there was changed by hand: Overwrite. */
+    overwrite: z.array(SkillName).default([]),
+  }),
+  timeoutMs: 60_000,
+});
+export type SkillsSyncArgs = z.input<typeof SKILLS_SYNC_OPERATION.args>;
+
+/** What one agent app has of the board's skills after a sync. */
+export const SkillSyncHarnessResult = z.object({
+  harness: SkillSyncHarness,
+  /** Its global `skills/` folder on the machine. */
+  path: z.string(),
+  /** Skills there as the board sent them. */
+  installed: z.array(z.string()),
+  /** Skills the board sent whose copy there was changed by hand: left as they are until overwritten. */
+  differs: z.array(z.string()),
+  /** Skills the board installed before and no longer sends, taken away now. */
+  removed: z.array(z.string()),
+  /** Of those, ones changed there by hand, so left in place. */
+  kept: z.array(z.string()),
+});
+export type SkillSyncHarnessResult = z.infer<typeof SkillSyncHarnessResult>;
+
+/** A skill on the machine the board didn't put there: the user's own, which an automation may name. */
+export const ReportedSkill = z.object({
+  name: z.string(),
+  description: z.string().nullable(),
+  /** The folder it is in, for display (`~/.claude/skills`). */
+  root: z.string(),
+});
+export type ReportedSkill = z.infer<typeof ReportedSkill>;
+
+export const SkillsSyncResult = z.object({
+  harnesses: z.array(SkillSyncHarnessResult),
+  /** The machine's own global skills, beside the board's. */
+  others: z.array(ReportedSkill),
+});
+export type SkillsSyncResult = z.infer<typeof SkillsSyncResult>;
+
+/** `skill.read`: one of the machine's own skills, by its name, for an automation shared with it. */
+export const SKILL_READ_OPERATION = defineMachineOperation({
+  id: "skill.read",
+  scopes: ["machine"],
+  args: z.object({ name: SkillName }),
+  timeoutMs: 15_000,
+});
+
+/** The skill's whole `SKILL.md`; null when the machine has none of that name. */
+export const SkillReadResult = z.object({
+  skill: z.object({ name: SkillName, body: SkillBody }).nullable(),
+});
+export type SkillReadResult = z.infer<typeof SkillReadResult>;
+
+/**
+ * The skill a Sail run sent to a machine uses (a custom automation's), as that machine should have it, and the agent
+ * apps to put it in: the machine installs it before the agent starts, as a sync would.
+ */
+export const CarriedSkills = z.object({
+  skills: z.array(SyncedSkill).max(20),
+  harnesses: z.array(SkillSyncHarness),
+});
+export type CarriedSkills = z.infer<typeof CarriedSkills>;

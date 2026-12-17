@@ -32,6 +32,7 @@ counters.json
 sail.json       Sail switches and config per scope (optional: older dumps have none, or `autopilot.json`)
 recurring.json       recurring-task rules (optional: absent before Recurring tasks)
 custom-automations.json  custom Sail automations (optional: absent before them)
+skills.json          the board's own skills, the user's and those automations brought (optional: absent before them)
 suggestions.json     suggested changes to prompts and skills, open and decided (optional: absent before them)
 transfers.json       tasks this board moved in from other machines (optional: absent before moving tasks)
 applied-transfers.json  other boards' moves of this board's tasks that it has acted on (optional, likewise)

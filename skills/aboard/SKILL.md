@@ -435,5 +435,5 @@ code --add-mcp '{"name":"cortex","type":"http","url":"http://127.0.0.1:4318/mcp"
 An agent on a computer with no runner calls Cortex's own `/mcp` with a credential from the board's Settings, under
 Devices, and names projects by `repository`.
 
-Install this skill by copying its folder to `~/.claude/skills/aboard/` (and `aboard-automations`, for writing custom
-automations, beside it).
+The board installs this skill (and `aboard-automations`, for writing custom automations) on each of its machines and
+keeps it current. On a computer that isn't one of them, copy its folder to `~/.claude/skills/aboard/`.

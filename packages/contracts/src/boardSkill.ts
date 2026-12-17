@@ -439,8 +439,8 @@ code --add-mcp '{"name":"cortex","type":"http","url":"http://127.0.0.1:4318/mcp"
 An agent on a computer with no runner calls Cortex's own \`/mcp\` with a credential from the board's Settings, under
 Devices, and names projects by \`repository\`.
 
-Install this skill by copying its folder to \`~/.claude/skills/${BRAND.id}/\` (and \`${BRAND.id}-automations\`, for writing custom
-automations, beside it).
+The board installs this skill (and \`${BRAND.id}-automations\`, for writing custom automations) on each of its machines and
+keeps it current. On a computer that isn't one of them, copy its folder to \`~/.claude/skills/${BRAND.id}/\`.
 `;
 
 /** The installed `SKILL.md`: frontmatter named after the folder it goes in, then the body. */
@@ -477,7 +477,8 @@ Three things to know when you write one:
   \`slots\`, all as the user said. It can't be switched on with an empty slot or a variable that has no value.
 - It runs on one of the user's machines: the project's, or for a schedule the one named in \`machine\`, or \`"any"\` for
   whichever has room at each run. Pass that only when the user says so. A schedule goes by the board's time zone.
-- It can't bring a skill of its own. Put what the skill says in the prompt.
+- It can bring a skill of its own (\`skill\`, named by its agent action's \`skill\`): the user sees it with the
+  automation, and their yes keeps it in the board's skills, which go to each of their machines.
 
 Read what is there with \`get_automation\`. To correct one that still waits, call \`draft_automation\` again with \`replaces\`.
 

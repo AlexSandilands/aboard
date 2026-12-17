@@ -1,22 +1,11 @@
 import { ResolveFindingInput, reviewFixInstructions, reviewLoopInstructions } from "@repo/contracts";
 import type { Context, Hono } from "hono";
-import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { discoverSkills } from "../../skills.ts";
-import { actorOf, handle, idParam, parseBody, parseQuery } from "../respond.ts";
+import { actorOf, handle, idParam, parseBody } from "../respond.ts";
 
-/** Local review: rounds, findings, the review prompt and the skills a reviewer can follow. */
-export function registerReviewRoutes(app: Hono, { services, config }: AppContext): void {
+/** Local review: rounds, findings and the review prompt. The skills a reviewer can follow are in skillSync.ts. */
+export function registerReviewRoutes(app: Hono, { services }: AppContext): void {
   const taskId = (c: Context) => services.tasks.resolveId(idParam(c));
-
-  app.get(
-    "/api/skills",
-    handle((c) => {
-      const { projectId } = parseQuery(c, z.object({ projectId: z.string().optional() }));
-      const workspaceRoot = projectId ? services.projects.get(projectId).workspaceRoot : null;
-      return c.json(discoverSkills({ homeDir: config.userHome, workspaceRoot }));
-    }),
-  );
 
   app.get(
     "/api/tasks/:id/reviews",

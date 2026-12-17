@@ -15,9 +15,8 @@ import {
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { AppError, needsRunner } from "../../errors.ts";
-import { installSkill, readInstalledSkill } from "../../skills.ts";
-import { handle, idParam, noContent, parseBody } from "../respond.ts";
+import { AppError } from "../../errors.ts";
+import { handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
 /**
  * A shell command, script or check script runs whatever it says, so only the board's own page may write one: browsers
@@ -35,12 +34,8 @@ function assertShellFromBrowser(c: Context, action: CustomAction | undefined): v
  * agent can only draft one (draft_automation), which the user reviews and imports here, so it can't define work for
  * itself or a command to run.
  */
-export function registerCustomAutomationRoutes(app: Hono, { services, integrations, config }: AppContext): void {
+export function registerCustomAutomationRoutes(app: Hono, { services, integrations }: AppContext): void {
   const custom = services.customAutomations;
-  const install = (skill: BundleSkill) => {
-    if (config.role === "cortex") throw needsRunner("Installing a skill");
-    return installSkill(config.userHome, skill);
-  };
 
   app.get(
     "/api/sail/custom",
@@ -81,13 +76,23 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
       return c.json(custom.setMachine(idParam(c), machineId));
     }),
   );
+  // The skill comes from the board's skills; one the board doesn't hold (the user's own, on a machine) is read from the
+  // machine `machineId` names, which the share dialog asks for. Without one, the file goes without it.
   app.get(
     "/api/sail/custom/:id/export",
-    handle((c) => {
+    handle(async (c) => {
+      const { machineId } = parseQuery(c, z.object({ machineId: z.string().min(1).optional() }));
       const automation = custom.get(idParam(c));
       const name = automation.action.kind === "agent" ? automation.action.skill : "";
-      const body = name ? readInstalledSkill(config.userHome, name) : null;
-      const skill = body && body.length <= BUNDLE_SKILL_BODY_MAX ? BundleSkill.safeParse({ name, body }) : null;
+      const held = name ? services.skills.find(name) : null;
+      let body = held?.body ?? null;
+      if (name && !held && machineId) {
+        const read = await integrations.skillSyncs.read(machineId, name);
+        if (!read) throw new AppError("NOT_FOUND", `${services.fleet.get(machineId).name} has no skill called ${name}`);
+        body = read.body;
+      }
+      const skill =
+        body && body.length <= BUNDLE_SKILL_BODY_MAX ? BundleSkill.safeParse({ name: held?.name ?? name, body }) : null;
       return c.json(automationBundle(automation, skill?.success ? skill.data : null));
     }),
   );
@@ -98,11 +103,11 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
       // A file's shell command or script runs on this machine, so, as when writing one by hand, only the board's page may import it.
       const parsed = parseAutomationBundle(input.bundle);
       if (parsed.ok) assertShellFromBrowser(c, parsed.bundle.action);
-      // A skill persists into every later session that reads the user's skills, so it is held to the same rail.
+      // A skill goes to every machine and into every later session there, so it is held to the same rail.
       if (parsed.ok && parsed.bundle.skill && input.installSkill && !c.req.header("origin")) {
         throw new AppError("VALIDATION", "Skills can only be installed from the board's settings page");
       }
-      return c.json(custom.importBundle(input, install), 201);
+      return c.json(custom.importBundle(input), 201);
     }),
   );
   // Drafts agents wrote (docs/features/sail.md#drafts). Reading and dismissing one saves nothing; importing goes
@@ -126,7 +131,7 @@ export function registerCustomAutomationRoutes(app: Hono, { services, integratio
       if (bundle.skill && input.installSkill && !c.req.header("origin")) {
         throw new AppError("VALIDATION", "Skills can only be installed from the board's settings page");
       }
-      return c.json(custom.applyDraft(idParam(c), input, install));
+      return c.json(custom.applyDraft(idParam(c), input));
     }),
   );
   app.delete(
