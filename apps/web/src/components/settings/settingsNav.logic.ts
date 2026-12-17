@@ -1,6 +1,6 @@
 // Pure helpers for the settings page: its groups and sub-sections, scroll-spy, where old targets moved, and the
 // provider its Providers page edits.
-import { SAIL_RECURRING, ProviderId } from "@repo/contracts";
+import { PROVIDERS, SAIL_RECURRING, ProviderId } from "@repo/contracts";
 import { keybindingGroups } from "./keybindings.logic";
 
 export const SETTINGS_GROUP_IDS = [
@@ -279,11 +279,22 @@ const MOVED_PROVIDER_SECTIONS: Record<string, ProviderId> = {
   "integrations.codex": "codex",
 };
 
-/** Rows that were renamed when they moved, by their old id after the section. */
-const MOVED_PROVIDER_ROWS: Record<string, string> = {
-  "providers.t3-code.connection": "providers.t3-code.status",
-  "providers.copilot-cli.cli": "providers.copilot-cli.mcp",
-};
+/** A provider's rows that are still where they were; the board-wide ones for T3 Code too. */
+const PROVIDER_ROWS: ReadonlySet<string> = new Set(["cli-path", "handoff-menus", "open-links-in", "agent-threads"]);
+
+/**
+ * A provider's row as it is now. Its status, version, MCP command, skills and pairing rows went with each machine's
+ * card, which the CLI path row opens; a provider with no CLI (T3 Code) has its switch row, and one the board no longer
+ * offers, the Providers section.
+ */
+function providerRow(target: string): string {
+  const [group, page, id, row] = target.split(".");
+  const provider = ProviderId.safeParse(id);
+  if (group !== "agents" || page !== "providers" || !provider.success) return target;
+  if (!PROVIDERS[provider.data].offered) return "agents.providers";
+  if (row === undefined || PROVIDER_ROWS.has(row)) return target;
+  return PROVIDERS[provider.data].cli ? `agents.providers.${id}.cli-path` : `agents.providers.${id}`;
+}
 
 /**
  * Targets that moved to the Models page, or to their own section, by their old id; one ending in "." moves every row
@@ -299,7 +310,8 @@ const MOVED_TARGETS: ReadonlyArray<[string, string]> = [
   ["project.review-skill.model", "project.overrides.reviewer"],
   ["project.models.reviewer", "project.overrides.reviewer"],
   ["project.models", "project.overrides"],
-  ["project.review-skill.skill", "project.overrides.review-skill"],
+  // The project's own review skill has no row on Cortex yet, so it lands on the overrides it would be among.
+  ["project.review-skill.skill", "project.overrides"],
   ["project.review-skill", "project.overrides"],
   ["project.plan-skill.skill", "project.overrides.plan-skill"],
   ["project.plan-skill", "project.overrides"],
@@ -353,7 +365,6 @@ export function automationOfTarget(target: string | null | undefined): string | 
  */
 const PROJECT_OVERRIDE_ROWS: ReadonlyArray<[string, string]> = [
   ["tasks.planning.skill", "project.overrides.plan-skill"],
-  ["tasks.review.skill", "project.overrides.review-skill"],
   ["agents.operations.reviewer", "project.overrides.reviewer"],
 ];
 
@@ -377,10 +388,9 @@ function movedTarget(target: string): string {
   }
   for (const [old, provider] of Object.entries(MOVED_PROVIDER_SECTIONS)) {
     if (target !== old && !target.startsWith(`${old}.`)) continue;
-    const moved = `providers.${provider}${target.slice(old.length)}`;
-    return movedToAgents(MOVED_PROVIDER_ROWS[moved] ?? moved);
+    return providerRow(movedToAgents(`providers.${provider}${target.slice(old.length)}`));
   }
-  return movedToAgents(MOVED_PROVIDER_ROWS[target] ?? target);
+  return providerRow(movedToAgents(target));
 }
 
 /**

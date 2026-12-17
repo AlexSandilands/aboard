@@ -724,6 +724,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["plan tasks", "planner", "skill", "per project", "override"],
   ),
   draft(
+    "project.overrides.reviewer",
+    "Project's reviewer model",
+    "The model that reviews this project's tasks, for the reviewer subagent and the board reviewer, instead of the board's.",
+    ["model", "reviewer", "board reviewer", "per project", "override"],
+  ),
+  draft(
     "project.danger-zone.archive",
     "Archive project",
     "Hides the lane and its tasks. Restore it any time from Board settings.",
