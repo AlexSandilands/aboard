@@ -1173,8 +1173,11 @@ task goes, instead of the user naming one
 - **What a machine reports.** Its heartbeat carries `load` (`MachineLoad`): processor busy and count, free and total
   memory, read by `runner/load.ts`, and each board's store's free slots (`byBoard`): how many more agents that store
   could start now by its own limits, quiet hours, caps and pause, less its agents at work, T3 threads and terminal
-  sessions whose run ended included (`workingAgents`), within its turn of the machine's limit (`freeSlotsOnMachine` in
-  `runner/share.ts`). They are keyed by board id, and `FIRST_STORE` for the store at the machine's own address. Each
+  sessions whose run ended included (`runnerWorkingAgents`, from its own runs and what it last read of their threads and
+  sessions), within its turn of the machine's limit (`freeSlotsOnMachine` in `runner/share.ts`). Having no tasks, it
+  can't tell a Done task's thread that still works from an open one's, so it counts both: that thread still uses the
+  machine. Cortex's own room (`machineWorkingAgents`) frees a Done task's slot, so the two can differ by such threads
+  until they stop. They are keyed by board id, and `FIRST_STORE` for the store at the machine's own address. Each
   board keeps only its own store's (`ownReading`, by `addressOn`); with no store of the board there yet, it has none,
   and Cortex's room decides. Cortex keeps the last reading in memory with when it arrived, by its own clock
   (`integrations.fleet.reading`).

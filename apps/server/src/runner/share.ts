@@ -112,7 +112,8 @@ const RECENT_RUNS = 200;
  * The agents this runner's Start planned and Task sessions runs started that are still at work: a T3 or terminal run
  * ends once its thread or terminal is up, so `usage` no longer counts it. Read as Cortex reads a task's run
  * (`runAgentWorking`), from the runner's own runs and what it last read of their threads and sessions (SeenAgents),
- * with no task: a runner has none.
+ * with no task: a runner has none. So a Done task's thread that still works counts here, though Cortex's
+ * `machineWorkingAgents` frees its slot: it still uses the machine until it stops.
  */
 export function runnerWorkingAgents(services: Services, seen: SeenAgents, at: Date): number {
   const now = at.getTime();
