@@ -62,10 +62,12 @@ export const CHECKLIST_OUTPUT_SCHEMA = {
         command: {
           type: "array",
           items: { type: "string" },
-          description: 'The program, then its arguments, run in the repository root with no shell: ["pnpm", "check"].',
+          description:
+            "The program, then its arguments, run in the repository root with no shell, in a fresh checkout with " +
+            'nothing installed, so it must install dependencies first: ["sh", "scripts/ci.sh"].',
         },
         timeoutMinutes: { type: "integer", description: "How long it may take, 1 to 60 minutes; 20 if unsure." },
-        why: { type: "string", description: "Where it comes from, in a sentence." },
+        why: { type: "string", description: "Where it comes from and how it installs what it needs, in a sentence." },
       },
       required: ["command", "timeoutMinutes", "why"],
     },

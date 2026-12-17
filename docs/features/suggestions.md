@@ -110,8 +110,12 @@ how it runs as an automation: [sail.md](sail.md#automations).
   goes to another. Its prompt names the machine and the opted-in automations it ran there, and its handover is that
   machine's (`lastHandover(…, sentTo)`).
 - **It reads that machine's runs only.** The run's tools are served by Cortex (`mcp/sentRunTools.ts`,
-  `improveRunTools`), with the board slice's `machineId` set: `board_logbook` lists only the Sail runs that worked on
-  that machine (`logbook.between(…, machineId)`), and `get_session_transcript` reads only the task's sessions that ran
+  `improveRunTools`), with the board slice's `machineId` set (`ToolContext.onlyMachine`): `board_logbook` lists only
+  the Sail runs that worked on that machine, its PR review rounds and the usage it reported, and none of the inbox's
+  stalls, which don't say where they happened (`logbook.between(…, machineId)`). `get_task`, `list_tasks`,
+  `board_overview` and `epic_overview` leave other machines' Sail runs out of the Logbook (a `sail_run` entry names
+  its run by `runId`) and out of the needs-attention flags, which fall back to the latest flagged run on its own
+  machine (`machineScoped` in `mcp/shared.ts`). `get_session_transcript` reads only the task's sessions that ran
   there, refusing the others with NOT_FOUND. Each machine reviews its own, so one machine's run never sees what
   another did.
 - **The skill is in the prompt.** The built-in skill text (`BUILTIN_IMPROVE_SKILL_BODY`, `contracts/improveSkill.ts`)
@@ -133,7 +137,10 @@ how it runs as an automation: [sail.md](sail.md#automations).
   another machine's or project's run, a custom automation or the user's own session is never touched. It rejects,
   oldest first, those for a kind of target the `targets` setting doesn't allow, those for the prompt of an automation
   that isn't one of the opted-in ones this machine ran (`improveTargetAllowed`; built-in automations have no editable
-  prompt, so their runs lead to skill suggestions), and those past the first `max`, each with an `outcome` saying why
+  prompt, so their runs lead to skill suggestions), those for a skill those automations don't run with
+  (`improveSkills`: a custom agent automation's skill, and the skill chosen in a built-in's settings, such as Start
+  planned's Implement skill; a built-in's own built-in skill isn't one, as accepting a change to it switches the
+  board's review and planning settings instead), and those past the first `max`, each with an `outcome` saying why
   (not a verdict of the user's). A rejected suggestion that had replaced the target's open one (`suggest` supersedes
   it) gives that one back, if nothing else is open for the target. Its `suggestion` notification has already been
   sent. The run's summary says how many it kept and dropped.

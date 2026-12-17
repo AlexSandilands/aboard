@@ -164,12 +164,15 @@ A project can need more than the machine's own tools: a pnpm or Node version, a 
   the project's lockfiles, version files or CI workflows change in a machine's folder, the page says the checklist may
   be out of date; it never changes by itself. Proposing again keeps the checks you accepted and replaces only the
   proposals.
-- **A verify step.** The agent also looks for the one command that proves a branch builds and its tests pass (what CI
-  runs, a `check` or `test` script) and suggests it as a small file, with **Copy file** and the path to commit it at
+- **A verify step.** The agent also looks for the one command that proves a branch builds and its tests pass, and
+  installs what the project needs first (a script that CI runs, a `make` target that installs and then tests), and
+  suggests it as a small file, with **Copy file** and the path to commit it at
   in your repository. Nothing writes it there for you. Once it is committed, the page shows it instead; after a base
   merge, a PR keeps its review verdict only if that command passes on the merged branch
   ([Review PRs](sail.md#review-prs)). It runs there in a fresh copy of the branch with nothing installed, so the
-  command must install what it needs. The page shows its last run: on which machine and PR, whether it passed, and
+  command must install what it needs: `pnpm check` on its own would fail every time, while a script that runs
+  `pnpm install --frozen-lockfile` and then `pnpm check` works. When the repository has no such command, the agent
+  suggests none; add a script that does both and commit the file yourself. The page shows its last run: on which machine and PR, whether it passed, and
   the end of its output when it failed.
 - The agent's run uses **Project checklists** in Settings › Agents › Models (the light tier unless you choose another)
   and its cost shows in Usage. Turn the checklist off with its switch to stop the checks and hide them from the cards.

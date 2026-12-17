@@ -526,4 +526,38 @@ describe("logbook.between", () => {
     expect(text).toMatch(/Top tasks:\n {4}#\d+ First — \$4\.00/);
     expect(s.logbook.between(at(12, 0), at(19, 0), beta.id).spend.costUsd).toBeCloseTo(0.1);
   });
+
+  it("limited to one machine, counts only its usage and runs, and leaves the inbox's stalls out", () => {
+    const { s, db, alpha, task, clock, run } = setup();
+    const engine = s.fleet.add({ instanceId: "engine-1", name: "engine", routes: [{ kind: "socket", deviceId: "d" }] });
+    const spare = s.fleet.add({ instanceId: "spare-1", name: "spare", routes: [{ kind: "socket", deviceId: "e" }] });
+    const t = task(alpha.id, "Shared");
+    clock(at(13));
+    s.notifications.notify({ kind: "task_quiet", taskId: t.id, title: "Quiet", body: "Gone quiet", dedupeKey: "q1" });
+    run({ projectId: alpha.id, key: "here", status: "failed", error: "Broke on the board" });
+    const usage = createRepos(db).sessionUsage;
+    const row = (sessionId: string) => ({
+      harness: "claude-code" as const,
+      sessionId,
+      sourceFile: "s.jsonl",
+      source: "transcript" as const,
+      taskId: null,
+      purpose: null,
+      reportedCostUsd: null,
+      day: "2026-10-13",
+      model: "claude-opus-5-5",
+      tokens: { ...EMPTY_TOKEN_USAGE, input: 1_000_000 },
+      ofTask: true,
+    });
+    usage.replaceFromMachine(engine.id, t.id, [row("00000000-0000-4000-8000-00000000000e")]);
+    usage.replaceFromMachine(spare.id, t.id, [row("00000000-0000-4000-8000-00000000000f")]);
+
+    const all = s.logbook.between(at(12, 0), at(19, 0));
+    expect(all.spend.tokens).toBe(2_000_000);
+    expect(all.stalls).toHaveLength(1);
+    const mine = s.logbook.between(at(12, 0), at(19, 0), undefined, engine.id);
+    expect(mine.spend.tokens).toBe(1_000_000);
+    expect(mine.stalls).toEqual([]);
+    expect(mine.runs).toEqual([]);
+  });
 });

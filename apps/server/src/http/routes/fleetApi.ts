@@ -468,8 +468,10 @@ export function registerFleetApiRoutes(
     }),
   );
   // A session that ran here, read where its files are. Found under the harness's own folder by its id, never by a
-  // path the request names. Refused here too while the owner keeps this machine's session history to itself: Cortex
-  // checks first, but whoever runs it may not be the one who owns this machine.
+  // path the request names. Refused here too while this machine's copy of Share session history is off. That copy is
+  // what Cortex last sent and holds across a restart, so the machine still refuses a read Cortex's own check missed.
+  // It mirrors Cortex's choice: whoever runs Cortex sets it, so it doesn't keep the sessions from them
+  // (fleet.md#sessions-usage-and-transcripts).
   app.post(
     FLEET_TRANSCRIPT_PATH,
     handle(async (c) => {

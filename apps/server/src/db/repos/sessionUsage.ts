@@ -169,6 +169,16 @@ export function createSessionUsageRepo(sql: Sql) {
         );
       }
     },
+    /** Whether a connected machine has reported rows of the session (`replaceFromMachine`). */
+    reportedByMachine(harness: string, sessionId: string): boolean {
+      return (
+        sql.get(
+          "SELECT 1 FROM session_usage WHERE harness = ? AND lower(session_id) = lower(?) AND machine_id IS NOT NULL LIMIT 1",
+          harness,
+          sessionId,
+        ) !== undefined
+      );
+    },
     /** Replaces everything read from one source file: for a file that shrank or was replaced, or a full reread. */
     replaceFile(key: SessionKey, sourceFile: string, rows: readonly UsageRow[]): void {
       sql.run(

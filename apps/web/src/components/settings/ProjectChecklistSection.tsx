@@ -1,5 +1,6 @@
 import {
   checkCommand,
+  listedChecklist,
   PROJECT_CHECKS_MAX,
   PROJECT_PROPOSAL_MAX as PROPOSED_SHOWN,
   type MachineCheckState,
@@ -288,6 +289,8 @@ function VerifyStepNote({ verify, lastRun }: { verify: VerifyStepView | null; la
       <span className="text-muted-foreground">
         After a base merge, a PR keeps its review verdict only with no conflicts and every gate passing on the merged
         branch: CI when it has CI, and the verify step when the repository has one. With neither, it is reviewed again.
+        The verify step runs in a fresh checkout with nothing installed, so its command must install the project's
+        dependencies first: a script in the repository that installs and then checks.
       </span>
     </div>
   );
@@ -305,8 +308,7 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
   const proposed = proposedLine(checklist, formatRelativeTimeLabel);
   const verify = verifyStepView(checklist);
   const lastRun = lastVerifyView(checklist, formatRelativeTimeLabel);
-  // A base merge's check keeps its verify run on a checklist nobody has proposed or edited yet: that is no list.
-  const listed = checklist && (checklist.checks.length > 0 || checklist.generatedAt !== null) ? checklist : null;
+  const listed = listedChecklist(checklist);
   const change = (fn: CheckChange) => save.mutate(checklistInput(checklist, fn));
   const done = { onSuccess: () => setEditing(null) };
   const checksRan = lastRunLine(view);

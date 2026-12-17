@@ -1,6 +1,6 @@
 import { AGENT_HARNESSES, taskNumberValue, taskLabel } from "@repo/contracts";
 import type { AgentSessionRef, TaskLink } from "@repo/contracts";
-import { AppError, needsRunner } from "../errors.ts";
+import { AppError } from "../errors.ts";
 import type { Services } from "../services/types.ts";
 import {
   condenseTranscriptFile,
@@ -54,6 +54,16 @@ const describe = (link: SessionLink) =>
   );
 
 /**
+ * A session whose link doesn't say which machine it ran on (an old link, or one brought in from the old board server):
+ * on Cortex, which has no sessions of its own, its files are nowhere to be read, wherever the caller is.
+ */
+export const noMachineRecorded = (sessionId: string): AppError =>
+  new AppError(
+    "NOT_FOUND",
+    `Session ${sessionId}'s link doesn't record which machine it ran on, so its transcript can't be read.`,
+  );
+
+/**
  * Only sessions linked to the task are read, by the id the link holds, never by a path an agent gives: the transcript
  * is found under the Claude Code folder the way session titles are.
  */
@@ -72,7 +82,7 @@ export function createSessionTranscriptReader(deps: {
     const remote = ref.machine ? (deps.onMachine?.(ref, offset) ?? null) : null;
     if (remote) return remote;
     if (deps.readsHere === false) {
-      throw needsRunner(`Reading session ${ref.sessionId}, which names no machine it ran on,`);
+      throw noMachineRecorded(ref.sessionId);
     }
     const path = transcriptPath(deps.claudeDir, ref.sessionId, ref.cwd);
     if (!path) {

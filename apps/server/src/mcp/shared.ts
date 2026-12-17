@@ -54,7 +54,9 @@ export interface ToolContext {
   passedOn?: PassedOnCall;
   /**
    * A run that may read only one machine's runs and sessions (by its id on the board): board_logbook lists only the
-   * Sail runs on it, and get_session_transcript reads only sessions that ran there (`BoardSlice.machineId`).
+   * Sail runs on it and its usage, get_task, list_tasks, board_overview and epic_overview leave other machines' Sail
+   * runs out of Logbooks and needs-attention flags (`machineScoped`), and get_session_transcript reads only sessions
+   * that ran there (`BoardSlice.machineId`).
    */
   onlyMachine?: string;
 }
@@ -504,13 +506,59 @@ export function findProject(services: Services, args: ProjectRefArgs, caller?: C
   }
 }
 
-/** Each child's newest Logbook entry, for an epic's overview. */
-export function childLogbook(services: Services, epic: TaskDetail): ChildLogbook {
+/**
+ * The tasks as a run limited to one machine's runs (`onlyMachine`) may see them: without other machines' Sail runs,
+ * neither their Logbook entries (a `sail_run` entry names its run) nor their needs-attention flag, which falls back to
+ * the latest flagged run on its own machine, if any. An epic's tasks are limited the same way. Unchanged without
+ * `machineId`.
+ */
+export function machineScoped<T extends TaskSummary>(
+  services: Services,
+  tasks: readonly T[],
+  machineId: string | undefined,
+): T[] {
+  if (!machineId || tasks.length === 0) return [...tasks];
+  const scope = services.sail.onMachine(machineId);
+  const details: TaskDetail[] = tasks.flatMap((t) => (isDetail(t) ? [t] : []));
+  const all: TaskSummary[] = [...tasks, ...details.flatMap((t) => t.children)];
+  const flagged = all.some((t) => t.attention.some((a) => a.kind === "sail"))
+    ? scope.attention(all.map((t) => t.id))
+    : new Map<string, string>();
+  const own = scope.runs(details.flatMap((t) => t.events.flatMap((e) => sailRunOf(e) ?? [])));
+  const limitFlag = <S extends TaskSummary>(task: S): S => {
+    const message = flagged.get(task.id);
+    const attention = task.attention.flatMap((a) =>
+      a.kind !== "sail" ? [a] : message ? [{ ...a, message, fingerprint: message }] : [],
+    );
+    return { ...task, attention };
+  };
+  return tasks.map((task) => {
+    const limited = limitFlag(task);
+    if (!isDetail(limited)) return limited;
+    limited.events = limited.events.filter((e) => {
+      const runId = sailRunOf(e);
+      return e.type !== "sail_run" || (runId !== null && own.has(runId));
+    });
+    limited.children = limited.children.map(limitFlag);
+    return limited;
+  });
+}
+
+const isDetail = (task: TaskSummary): task is TaskDetail => "events" in task && "children" in task;
+
+/** The run a `sail_run` Logbook entry is about; null for any other entry, or one that doesn't say. */
+const sailRunOf = (entry: LogbookEntry): string | null =>
+  entry.type === "sail_run" && typeof entry.payload.runId === "string" ? entry.payload.runId : null;
+
+/** Each child's newest Logbook entry, for an epic's overview; limited to one machine's Sail runs with `machineId`. */
+export function childLogbook(services: Services, epic: TaskDetail, machineId?: string): ChildLogbook {
   const entries = new Map<string, LogbookEntry>();
   for (const child of epic.children) {
-    const newest = services.tasks
-      .detail(child.id)
-      .events.reduce<LogbookEntry | null>((latest, e) => (!latest || e.id > latest.id ? e : latest), null);
+    const [detail] = machineScoped(services, [services.tasks.detail(child.id)], machineId);
+    const newest = detail!.events.reduce<LogbookEntry | null>(
+      (latest, e) => (!latest || e.id > latest.id ? e : latest),
+      null,
+    );
     if (newest) entries.set(child.id, newest);
   }
   return entries;

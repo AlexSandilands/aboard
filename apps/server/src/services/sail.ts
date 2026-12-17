@@ -297,6 +297,14 @@ export interface SailService {
    * automations sends its runs, one to each.
    */
   machinesThatRan(projectId: string, automations: readonly string[], since: string): string[];
+  /**
+   * For a reader limited to one machine's runs (an Improve run): which of these runs worked on it, and per task the
+   * needs-attention message of its runs there alone.
+   */
+  onMachine(machineId: string): {
+    runs(ids: readonly string[]): Set<string>;
+    attention(taskIds: readonly string[]): Map<string, string>;
+  };
   /** The run that made this headless session; null when Sail didn't. */
   runForSession(sessionId: string): SailRun | null;
   /**
@@ -730,6 +738,7 @@ export function createSailService(
   const logRun = (fx: Effects, run: SailRun) => {
     if (!run.taskId) return;
     fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+      runId: run.id,
       automation: run.automation,
       title: titleOf(run.automation),
       status: run.status,
@@ -794,6 +803,7 @@ export function createSailService(
     written(retired);
     if (run.taskId) {
       fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+        runId: run.id,
         automation: run.automation,
         title: titleOf(run.automation),
         status: "retried",
@@ -1468,6 +1478,10 @@ export function createSailService(
       return parsed.success && parsed.data.handover ? capHandover(parsed.data.handover) : null;
     },
     machinesThatRan: (projectId, automations, since) => repos.sailRuns.machinesSince(projectId, automations, since),
+    onMachine: (machineId) => ({
+      runs: (ids) => repos.sailRuns.onMachine(ids, machineId),
+      attention: (taskIds) => repos.sailRuns.attentionFor(taskIds, machineId),
+    }),
     runForSession: (sessionId) => repos.sailRuns.forSession(sessionId),
     settingChangedAt,
     finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),
@@ -1543,6 +1557,7 @@ export function createSailService(
         repos.sailRuns.update(retired);
         if (run.taskId) {
           fx.log(run.taskId, actor, "sail_run", {
+            runId: run.id,
             automation: run.automation,
             title: titleOf(run.automation),
             status: "retried",
@@ -1565,6 +1580,7 @@ export function createSailService(
       core.write((fx) => {
         repos.sailRuns.dismissFlagged(run.taskId!, at);
         fx.log(run.taskId!, actor, "sail_run", {
+          runId: run.id,
           automation: run.automation,
           title: titleOf(run.automation),
           status: "dismissed",
@@ -1640,6 +1656,7 @@ export function createSailService(
             written(retired);
             if (run.taskId) {
               fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+                runId: run.id,
                 automation: run.automation,
                 title: titleOf(run.automation),
                 status: "retried",
@@ -1689,6 +1706,7 @@ export function createSailService(
         written(corrected);
         if (run.taskId) {
           fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+            runId: run.id,
             automation: run.automation,
             title: titleOf(run.automation),
             status: "corrected",

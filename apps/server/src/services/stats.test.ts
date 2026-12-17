@@ -708,6 +708,8 @@ describe("stats.weekly commits", () => {
     ...over,
   });
   const report = (commits: ActivityCommit[]) => ({ commits, usage: [], readTo: new Date().toISOString() });
+  /** What a read asks of a project with no links: only commits come back. */
+  const asked = { since: null, branches: {}, sessions: [], threads: [] };
 
   function setupCommits() {
     const h = setup();
@@ -723,6 +725,7 @@ describe("stats.weekly commits", () => {
       engine.id,
       alpha.id,
       report([made(1, at(1, 9, 7)), made(2, at(8, 10)), made(3, at(13, 10)), made(4, at(13, 11))]),
+      asked,
     );
     expect(await values("commits")).toEqual({ unit: "count", values: [0, 0, 1, 2], total: 3, previousTotal: 0 });
     expect(s.activity.lastStored(engine.id, alpha.id)).not.toBeNull();
@@ -731,23 +734,23 @@ describe("stats.weekly commits", () => {
   it("counts the same patch once, though two machines made it or it was picked or rebased later", async () => {
     const { s, alpha, beta, machine, values } = setupCommits();
     const [engine, laptop] = [machine("engine"), machine("laptop")];
-    s.activity.store(engine.id, alpha.id, report([made(1, at(8, 10))]));
+    s.activity.store(engine.id, alpha.id, report([made(1, at(8, 10))]), asked);
     // The same commit read again, the same patch picked on another machine, and rebased into this week.
-    s.activity.store(engine.id, alpha.id, report([made(1, at(8, 10))]));
-    s.activity.store(laptop.id, alpha.id, report([made(2, at(9, 10), { patchId: hex(1, "b") })]));
-    s.activity.store(laptop.id, alpha.id, report([made(3, at(13, 10), { patchId: hex(1, "b") })]));
+    s.activity.store(engine.id, alpha.id, report([made(1, at(8, 10))]), asked);
+    s.activity.store(laptop.id, alpha.id, report([made(2, at(9, 10), { patchId: hex(1, "b") })]), asked);
+    s.activity.store(laptop.id, alpha.id, report([made(3, at(13, 10), { patchId: hex(1, "b") })]), asked);
     expect(await values("commits")).toMatchObject({ values: [0, 0, 1, 0], total: 1 });
     // Each project counts its own.
-    s.activity.store(laptop.id, beta.id, report([made(4, at(13, 10), { patchId: hex(1, "b") })]));
+    s.activity.store(laptop.id, beta.id, report([made(4, at(13, 10), { patchId: hex(1, "b") })]), asked);
     expect(await values("commits")).toMatchObject({ values: [0, 0, 1, 1], total: 2 });
   });
 
   it("drops the commit an amend replaced, and reads only the projects asked for", async () => {
     const { s, alpha, beta, machine, values } = setupCommits();
     const engine = machine("engine");
-    s.activity.store(engine.id, alpha.id, report([made(1, at(13, 9))]));
-    s.activity.store(engine.id, alpha.id, report([made(2, at(13, 9), { replaces: hex(1) })]));
-    s.activity.store(engine.id, beta.id, report([made(3, at(13, 9)), made(4, at(13, 10))]));
+    s.activity.store(engine.id, alpha.id, report([made(1, at(13, 9))]), asked);
+    s.activity.store(engine.id, alpha.id, report([made(2, at(13, 9), { replaces: hex(1) })]), asked);
+    s.activity.store(engine.id, beta.id, report([made(3, at(13, 9)), made(4, at(13, 10))]), asked);
     expect((await values("commits")).total).toBe(3);
     expect((await values("commits", 4, alpha.id)).total).toBe(1);
     expect((await values("commits", 4, beta.id)).total).toBe(2);
@@ -757,7 +760,7 @@ describe("stats.weekly commits", () => {
     const { s, machine, stats } = setupCommits();
     const engine = machine("engine");
     const plain = s.projects.create({ title: "Notes" });
-    s.activity.store(engine.id, plain.id, report([made(1, at(13, 9))]));
+    s.activity.store(engine.id, plain.id, report([made(1, at(13, 9))]), asked);
     const res = await stats(4, plain.id);
     expect(res.series.commits!.total).toBe(1);
     expect(res.notes).toEqual([]);

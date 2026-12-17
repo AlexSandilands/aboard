@@ -1550,7 +1550,8 @@ CLI there, read-only, isolated and under the untrusted lockdown, since a reposit
 access wrote, with a $0.25 budget and four minutes (the operation six). It answers the agent's rows unjudged, the
 fingerprint, the run's token usage and cost, and the verify step. Cortex records the cost as the run `checklist` (Usage
 and Stats show it as Project checklists). It starts by itself the first time a project with no checklist is set up on a
-machine (`projectChecks.checkoutSet`, from Set up and after a clone), one run per project at a time, so a second folder
+machine (`projectChecks.checkoutSet`, from Set up and after a clone; a checklist that only holds a base merge's
+`lastVerify`, never proposed or edited, counts as none: `listedChecklist`), one run per project at a time, so a second folder
 set meanwhile sends none; and again only on Propose again (`POST /api/projects/:id/checklist/generate`, which answers
 409 with why when no machine can take it now). While it runs, `generation.machine` names the machine. Its answer is
 read row by row against the same rules as the user's checks: a row that breaks them
@@ -1572,7 +1573,10 @@ step". Cortex never sends a command line: a machine reads the file from the comm
 The checklist proposal reports it. When the checkout has the file, the machine sends what it read (`verifyFile`: the
 step, or why it isn't one) and nothing is suggested. When it hasn't, the agent may suggest one from package.json's
 scripts, a Makefile, a justfile or the CI workflows (`suggestedVerify`: the command, its timeout and why), held to
-`RepoVerifyStep`; one that isn't is dropped. A suggestion only reaches the user as a file to copy and commit: neither
+`RepoVerifyStep`; one that isn't is dropped. The prompt tells it the command runs in a fresh worktree with nothing
+installed and no shell, so it asks for one that installs the dependencies itself (a repository script, a target that
+installs first, or a tool that fetches as it builds) and to suggest none rather than a bare `pnpm check`, which would
+fail every base merge's check and so cost a fresh review each time. A suggestion only reaches the user as a file to copy and commit: neither
 the agent nor Cortex writes it into the repository.
 
 Once committed, it is a gate on Review PRs keeping a verdict across a base merge
@@ -1888,13 +1892,19 @@ the task is taken back, for as long as the machine is connected.
 `get_session_transcript` goes to Cortex from whichever machine the agent is on, so an agent on one machine reads a
 session that ran on another; Cortex asks the machine the session ran on (`sessionTranscript` and
 `readSessionTranscript` are `PARTLY` in `CLOUD_STANDS`, `remoteWork.transcript`). A link that names no machine can't
-be read: Cortex has no sessions of its own. **Share session history**, a switch on each machine's row under Fleet, on
+be read: Cortex has no sessions of its own, so it answers `NOT_FOUND` saying the link doesn't record the machine
+(`noMachineRecorded`), whichever machine asks. **Share session history**, a switch on each machine's row under Fleet, on
 by default, lets the owner keep a machine's sessions to itself. It is the machine's for every board
 (`machines.share_sessions` in the server's database, `Machine.shareSessions`, set with `PATCH /api/fleet/:id`), and
 Cortex sends it to the machine with its settings (`shareSessions` in `PUT /fleet/settings`), which keeps its own copy
 (`runner_state`, so it holds across a restart). Off, both refuse, with "<machine> doesn't share its session history":
-Cortex before it asks, and the machine when asked, as whoever runs Cortex may not be the machine's owner. The
-machine's refusal carries `details: { sessions: "not-shared" }`, so Cortex says it with its own name for the machine.
+Cortex before it asks, and the machine when asked. The machine's check mirrors Cortex's choice: it catches a read that
+Cortex's own check missed, but whoever runs Cortex sets the switch and can turn it back on, so it doesn't keep a
+machine's sessions from them. That is enough while Cortex has one user, who owns every machine; a Cortex with users
+who don't own its machines would need a switch only the machine's owner can set, on the machine. The machine's refusal
+carries `details: { sessions: "not-shared" }`, so Cortex says it with its own name for the machine. A machine that
+isn't on the server's list of machines (a second board's row for one that works for the first) can't be switched:
+`PATCH /api/fleet/:id` answers `CONFLICT` rather than leaving it sharing.
 
 #### Images
 

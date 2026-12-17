@@ -38,6 +38,7 @@ import {
   epicBranchOf,
   findProject,
   isConnector,
+  machineScoped,
   hasProjectRef,
   projectFields,
   projectRefText,
@@ -107,7 +108,11 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
     (args) =>
       run(() => {
         const snapshot = services.board.snapshot();
-        const active = snapshot.tasks.filter((t) => !t.archivedAt);
+        const active = machineScoped(
+          services,
+          snapshot.tasks.filter((t) => !t.archivedAt),
+          tc.onlyMachine,
+        );
         const lines: string[] = [];
         if (snapshot.projects.length === 0) {
           lines.push(
@@ -267,7 +272,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           if (!project) return textResult(`No tasks yet for ${projectRefText(args)}.`);
           projectId = project.id;
         }
-        const tasks = services.tasks.summaries({
+        const all = services.tasks.summaries({
           ...(projectId ? { projectId } : {}),
           ...(args.status ? { status: args.status } : {}),
           ...(args.query ? { query: args.query } : {}),
@@ -276,6 +281,10 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           ...(args.includeArchived ? { includeArchived: true } : {}),
           ...(args.epic ? { epicId: services.tasks.resolveId(args.epic) } : {}),
         });
+        // attentionOnly matched every flag; a run limited to one machine's runs doesn't see the others' Sail flags.
+        const tasks = machineScoped(services, all, tc.onlyMachine).filter(
+          (t) => !args.attentionOnly || t.attention.length > 0,
+        );
         if (tasks.length === 0) return textResult("No matching tasks.");
         const limit = args.limit ?? 100;
         const shown = tasks.slice(0, limit);
@@ -325,7 +334,11 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
     },
     (args) =>
       run(() => {
-        const task = services.tasks.detail(services.tasks.resolveId(args.task));
+        const [task] = machineScoped(
+          services,
+          [services.tasks.detail(services.tasks.resolveId(args.task))],
+          tc.onlyMachine,
+        ) as [TaskDetail];
         const detail = renderTaskDetail(task, safeProject(services, task.projectId), {
           logbook: args.logbook ?? 10,
           labelsInUse: services.labels.usage(),
@@ -350,7 +363,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           machineLine: machineLine(ctx, task),
           // Only an agent on a machine has a session or thread the board can open there.
           selfLinkHints: Boolean(tc.passedOn),
-          ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task) } : {}),
+          ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task, tc.onlyMachine) } : {}),
         });
         return textResult(withOpenRoundPointer(detail, task));
       }),
@@ -371,7 +384,11 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
     },
     (args) =>
       run(() => {
-        const epic = services.tasks.detail(services.tasks.resolveId(args.task));
+        const [epic] = machineScoped(
+          services,
+          [services.tasks.detail(services.tasks.resolveId(args.task))],
+          tc.onlyMachine,
+        ) as [TaskDetail];
         if (epic.kind !== "epic") {
           throw new AppError(
             "VALIDATION",
@@ -388,7 +405,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         const hint = epicDeliveryHint(ctx, epic.id);
         const ask = hint ? `\n\nEpic delivery not chosen:\n- ${hint}` : "";
         return textResult(
-          `${header}\n${delivery}\n${t3}\n\n${renderEpicChildren(epic, childLogbook(services, epic), services.settings.get())}${ask}`,
+          `${header}\n${delivery}\n${t3}\n\n${renderEpicChildren(epic, childLogbook(services, epic, tc.onlyMachine), services.settings.get())}${ask}`,
         );
       }),
   );

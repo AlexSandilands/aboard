@@ -350,7 +350,8 @@ text when both are present.
   one-line entries and the `offset` to call again with when more follows (`renderTranscript`). Credential-shaped text
   is redacted first ([agent-sessions.md](agent-sessions.md#transcripts)). Cortex reads the session on the machine it
   ran on, so an agent on any machine reads a session of another; that machine must be connected and share its session
-  history ([Fleet](fleet.md#sessions-usage-and-transcripts)), or the call is refused saying so.
+  history ([Fleet](fleet.md#sessions-usage-and-transcripts)), or the call is refused saying so. A session whose link
+  doesn't record its machine (an older link) answers `NOT_FOUND`, which the tool's description warns of.
 - `resolve_finding` is where the loop moves on: resolving the last open blocking or major finding of a round makes
   the board open the next round (under the limit), and the result says so and points to `start_review` for its
   brief. `move_task` to Review with a PR already linked adds that the loop must finish first and fixes go to that PR;

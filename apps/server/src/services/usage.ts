@@ -59,6 +59,11 @@ export interface RunUsageRecord {
   costUsd: number | null;
   /** When it ended. */
   at: string;
+  /**
+   * Run on a connected machine, which reads the session's files itself and reports them (activity reports): no files
+   * here are looked for, and nothing is stored when that machine has reported the session already.
+   */
+  fromMachine?: boolean;
 }
 
 /**
@@ -358,8 +363,12 @@ export function createUsageService(
 
   const recordRun: UsageService["recordRun"] = async (run) => {
     if (run.usage.length === 0 && run.costUsd === null) return;
-    // A run whose session keeps a transcript is counted from it, never twice.
+    // A run on a machine whose activity report brought its session already: counted from that, never twice, whichever
+    // came first.
+    if (run.fromMachine && run.sessionId && usage.reportedByMachine(run.harness, run.sessionId)) return;
+    // A run whose session keeps a transcript here is counted from it, never twice.
     if (
+      !run.fromMachine &&
       run.sessionId &&
       (await locator.files(run.harness, run.sessionId.toLowerCase(), null, { fresh: true })).length > 0
     ) {

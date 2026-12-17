@@ -353,6 +353,48 @@ describe("usage service", () => {
     usage.stop();
   });
 
+  it("doesn't count a machine's run twice when its activity report came before the run's result", async () => {
+    const { task, usage, linkSession, stored, repos, s } = setup();
+    const a = task("A");
+    linkSession(a.id, S2);
+    const machine = s.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d" }],
+    });
+    const read = { ...EMPTY_TOKEN_USAGE, input: 1_000 };
+    repos.sessionUsage.replaceFromMachine(machine.id, a.id, [
+      {
+        harness: "claude-code",
+        sessionId: S2,
+        sourceFile: "s.jsonl",
+        day: "2026-01-05",
+        model: "claude-sonnet-5-5",
+        source: "transcript",
+        taskId: null,
+        purpose: null,
+        tokens: read,
+        reportedCostUsd: null,
+        ofTask: false,
+      },
+    ]);
+    // The run's own result lands afterwards, as after a restart's re-attach.
+    await usage.recordRun({
+      harness: "claude-code",
+      sessionId: S2,
+      runId: "run-3",
+      taskId: a.id,
+      purpose: "start_planned",
+      model: null,
+      usage: [{ model: "claude-sonnet-5-5", tokens: read }],
+      costUsd: 5,
+      at: AT,
+      fromMachine: true,
+    });
+    expect(stored().filter((r) => r.sessionId === S2)).toMatchObject([{ source: "transcript", machineId: machine.id }]);
+    usage.stop();
+  });
+
   it("prices an Antigravity run from its ACP usage, while a session linked by hand stays not tracked", async () => {
     const { s, task, usage } = setup();
     const a = task("A");

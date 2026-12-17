@@ -1,4 +1,4 @@
-import type { Machine, MachineCheckout, Project, ProjectCheck } from "@repo/contracts";
+import { withLastVerify, type Machine, type MachineCheckout, type Project, type ProjectCheck } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
@@ -158,6 +158,20 @@ describe("the board running a project's checks", () => {
     project.checklist = null;
     checks.checkoutSet("m", "p");
     // On the machine just set up, whose checkout the agent reads.
+    expect(generator.start).toHaveBeenCalledWith("p", "m");
+  });
+
+  it("still proposes one when a base merge's verify run is all the project's checklist holds", async () => {
+    const { project, generator, checks } = setup();
+    project.checklist = withLastVerify(null, {
+      at: "2026-01-05T12:00:00.000Z",
+      machine: { machineId: "m", name: "engine" },
+      branch: "feat/x",
+      pr: 7,
+      run: { declared: false },
+    });
+    checks.checkoutSet("m", "p");
+    await checks.idle();
     expect(generator.start).toHaveBeenCalledWith("p", "m");
   });
 });

@@ -551,6 +551,8 @@ export function createRemoteWork(deps: {
           usage,
           costUsd: result.costUsd ?? null,
           at: new Date(now()).toISOString(),
+          // The session's files are on the machine: its activity report, before or after this, is what counts.
+          fromMachine: true,
         });
       }
     } catch (error) {

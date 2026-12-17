@@ -349,6 +349,10 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(machinesOn(other)[0]?.shareSessions).toBe(true);
     await main.integrations.remoteWork.syncSettings(machine.id);
     await until(() => expect(storeOf(runner, null)?.services.workingCopies.sessionsShared()).toBe(true));
+    // A machine that isn't on the server's list can't be switched: answering as if it were would leave it sharing.
+    expect(() => server.ctx.server!.machines.setSharesSessions("not-listed", false)).toThrow(
+      "isn't on the server's list of machines",
+    );
   });
 
   it("goes by the machine alone again for the board that is left running, and keeps what was set for later", async () => {

@@ -135,6 +135,9 @@ describe("a project's checklist from its repository", () => {
     expect(jobs[0]?.cwd).toBe(folder);
     expect(jobs[0]?.args).toEqual(expect.arrayContaining(["--model", "haiku"]));
     expect(jobs[0]?.prompt).toBe(checklistPrompt("App"));
+    // The verify step runs where nothing is installed: the agent is told, so it doesn't suggest a bare `pnpm check`.
+    expect(jobs[0]?.prompt).toContain("fresh checkout of the branch with nothing installed");
+    expect(jobs[0]?.prompt).toContain("must install the project's dependencies itself");
     const checklist = view().checklist!;
     expect(checklist).toMatchObject({
       fingerprint: stackFingerprint(folder),

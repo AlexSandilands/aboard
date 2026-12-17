@@ -537,8 +537,10 @@ export function proposeChecks(
   };
 }
 
-/** The checks that run: accepted ones, and none while the checklist is off. */
-/** The checklist with the verify step's last run on a merged branch; a project with none yet gets an empty one. */
+/**
+ * The checklist with the verify step's last run on a merged branch; a project with none yet gets an empty one, which
+ * `listedChecklist` still reads as none.
+ */
 export const withLastVerify = (current: ProjectChecklist | null, lastVerify: LastVerifyRun): ProjectChecklist => ({
   ...(current ?? {
     enabled: true,
@@ -552,5 +554,14 @@ export const withLastVerify = (current: ProjectChecklist | null, lastVerify: Las
   lastVerify,
 });
 
+/**
+ * The checklist when it was proposed or edited; null while it only holds the verify step's last run, which a base
+ * merge's check keeps on a project with no checklist yet. That is no list: the first proposal still goes out, and the
+ * section offers one.
+ */
+export const listedChecklist = (checklist: ProjectChecklist | null | undefined): ProjectChecklist | null =>
+  checklist && (checklist.checks.length > 0 || checklist.generatedAt !== null) ? checklist : null;
+
+/** The checks that run: accepted ones, and none while the checklist is off. */
 export const runnableChecks = (checklist: ProjectChecklist | null | undefined): ProjectCheck[] =>
   checklist?.enabled ? checklist.checks.filter((c) => c.accepted) : [];
