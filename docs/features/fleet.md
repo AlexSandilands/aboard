@@ -1656,6 +1656,14 @@ checks (#228), the board reviewer's run for a task's review round. It goes as a 
 "project", projectId}` (the board's id) runs in the project's folder on the machine
   ([projects on a machine](#projects-on-a-machine)); a project it has no folder for is refused with a CONFLICT saying
   so.
+- **Which machine.** When nobody named one, Cortex picks with `operationMachine` (`integrations/fleet/operationMachine.ts`):
+  [Any machine](#any-machine)'s rules plus the operation's need (`tasklessJobs` and any capability of its own, a
+  checkout for a project scope, a signed-in agent for one that runs an agent), with the machine that holds the task or
+  that the user picked first whenever it can take it; with none it refuses with a CONFLICT naming why. Where the user
+  picks, the web's `MachinePicker` (`components/machines/`) lists the board's machines with offline, out-of-date and
+  caller-filtered ones disabled and their reason, starts on this computer in the desktop app (its runner's
+  `instanceId`), else the first that can take the work, and says so in its place when none can. The server checks the
+  pick again, as the machine may have gone since.
 - **Timeout and cancel.** Each job runs for at most the shorter of what Cortex asks and its spec's time (an hour
   at most). Past it, or when Cortex cancels (`DELETE` while it runs), the job's signal aborts: what it started
   through `exec` is killed with its whole tree (SIGTERM, then SIGKILL 5 seconds on), and the job ends `failed`

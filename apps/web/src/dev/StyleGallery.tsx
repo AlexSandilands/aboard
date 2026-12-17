@@ -1,5 +1,5 @@
 // Dev-only gallery of every ported primitive, mounted at /__gallery for visual parity checks.
-import { BRAND, deriveProjectIdentity, storageKey, type ProjectIcon } from "@repo/contracts";
+import { BRAND, deriveProjectIdentity, storageKey, type Machine, type ProjectIcon } from "@repo/contracts";
 import {
   BellIcon,
   CheckIcon,
@@ -15,6 +15,7 @@ import { useState, type ReactNode } from "react";
 import { BellBadge, NotificationRow } from "~/components/notifications/NotificationsBell";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { HarnessIcon, T3Icon } from "~/components/sessions/SessionParts";
+import { MachinePicker } from "~/components/machines/MachinePicker";
 import { AppRouteModal, AppRouteModalClose } from "~/components/layout/AppRouteModal";
 import { ProjectIconPickerDialog } from "~/components/project/ProjectIconPickerDialog";
 import { SidebarStageBackdrop } from "~/components/SidebarStageBackdrop";
@@ -150,6 +151,65 @@ const SAMPLE_ICONS: ReadonlyArray<{ title: string; icon: ProjectIcon }> = [
     },
   },
 ];
+
+function sampleMachine(id: string, over: Partial<Machine> = {}): Machine {
+  return {
+    id,
+    instanceId: "00000000-0000-4000-8000-000000000000",
+    name: id,
+    prefix: id.slice(0, 1).toUpperCase(),
+    prefixFixed: false,
+    routes: [],
+    connection: "connected",
+    error: null,
+    activeRoute: null,
+    routeStates: [],
+    version: null,
+    protocolVersion: null,
+    platform: null,
+    logins: null,
+    runsInFlight: null,
+    selfUpdate: null,
+    t3: null,
+    pushes: null,
+    os: null,
+    readiness: null,
+    fixes: null,
+    updatesWithApp: false,
+    clonesProjects: false,
+    update: null,
+    versionState: null,
+    note: null,
+    runsSail: null,
+    projectsSetUp: null,
+    timeZone: null,
+    lastSeenAt: SAMPLE_UPDATED_AT,
+    createdAt: SAMPLE_STARTED_AT,
+    replaces: null,
+    worksHere: true,
+    boards: null,
+    ...over,
+  };
+}
+const SAMPLE_MACHINES: readonly Machine[] = [
+  sampleMachine("engine"),
+  sampleMachine("laptop", { connection: "unreachable" }),
+  sampleMachine("studio", { connection: "needs-update" }),
+  sampleMachine("spare"),
+];
+const SAMPLE_OFFLINE_MACHINES: readonly Machine[] = SAMPLE_MACHINES.slice(1, 3);
+const noCheckoutOnSpare = (machine: Machine) => (machine.id === "spare" ? "No checkout of storefront" : null);
+
+function MachinePickerSample() {
+  const [picked, setPicked] = useState<string | null>(null);
+  const [none, setNone] = useState<string | null>(null);
+  return (
+    <>
+      <MachinePicker machines={SAMPLE_MACHINES} value={picked} onChange={setPicked} unavailable={noCheckoutOnSpare} />
+      <MachinePicker machines={SAMPLE_OFFLINE_MACHINES} value={none} onChange={setNone} />
+    </>
+  );
+}
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -731,6 +791,10 @@ export function StyleGallery() {
             value={pickedIcon}
             onSave={setPickedIcon}
           />
+        </Section>
+
+        <Section title="Machine picker: offline, out of date and filtered out; none can be chosen">
+          <MachinePickerSample />
         </Section>
 
         <Section title="Sidebar banners">
