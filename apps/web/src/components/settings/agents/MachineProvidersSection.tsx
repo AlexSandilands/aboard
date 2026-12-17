@@ -18,7 +18,7 @@ import {
 } from "~/state/fleet";
 import { BlurInput } from "../BlurInput";
 import { useThisComputerInstanceId } from "../fleet/ThisComputerRow";
-import { versionOf } from "../providers.logic";
+import { cliPathRowId, versionOf } from "../providers.logic";
 import {
   CommandSnippet,
   SettingsGroup,
@@ -92,7 +92,7 @@ export function MachineProvidersSection({ providers }: { providers: AppSettings[
             entry={entry}
             providers={providers}
             thisComputer={thisComputer !== null && entry.machine.instanceId === thisComputer}
-            // Links to a provider's row (`agents.providers.codex.cli-path`) open the first card's.
+            // Links to a provider's row (`agents.providers.codex.cli-path`) open the first card's (cliPathRowId).
             primary={index === 0}
             rescanningAll={rescanAll.isPending}
           />
@@ -257,18 +257,14 @@ function ProviderOnMachine({
       <CommandSnippet command={command} />
     </div>
   ) : null;
-  return primary ? (
+  return (
     <SettingsRow
-      id={`agents.providers.${row.id}.cli-path`}
+      id={cliPathRowId(row.id, machineId, primary)}
       title={title}
       description={description}
       status={status}
       control={control}
     >
-      {children}
-    </SettingsRow>
-  ) : (
-    <SettingsRow title={title} description={description} status={status} control={control}>
       {children}
     </SettingsRow>
   );
@@ -306,7 +302,8 @@ function Found({
         )
       ) : null}
       {cli?.found && mcp ? <McpLine mcp={mcp} /> : null}
-      {models ? (
+      {/* A CLI that doesn't run can't list models either: its Not working line already says why. */}
+      {models && !(cli?.found === false && models.error) ? (
         models.error ? (
           <StatusLine badge={<Badge variant="warning">Models not listed</Badge>}>{models.error}</StatusLine>
         ) : (

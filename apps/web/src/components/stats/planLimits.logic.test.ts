@@ -227,26 +227,37 @@ describe("machineLimits", () => {
     expect(block.rows?.map((r) => r.provider)).toEqual(["claude-code", "codex"]);
   });
 
-  it("holds Refresh only while every online machine waits out its minute", () => {
+  it("holds Refresh only while every machine it can ask waits out its minute", () => {
     const soon = inMs(30_000);
     expect(
       refreshWaits(
         [
-          { tone: "success", refreshAfter: soon },
-          { tone: "muted", refreshAfter: null },
+          { connected: true, refreshAfter: soon },
+          { connected: false, refreshAfter: null },
         ],
         now,
       ),
     ).toBe(true);
+    // A second online machine, or one that didn't answer, has no minute to wait out.
     expect(
       refreshWaits(
         [
-          { tone: "success", refreshAfter: soon },
-          { tone: "success", refreshAfter: null },
+          { connected: true, refreshAfter: soon },
+          { connected: true, refreshAfter: null },
         ],
         now,
       ),
     ).toBe(false);
-    expect(refreshWaits([{ tone: "muted", refreshAfter: null }], now)).toBe(false);
+    expect(refreshWaits([{ connected: false, refreshAfter: null }], now)).toBe(false);
+  });
+
+  it("counts a machine that didn't answer as one Refresh can ask, not an offline one or one to update", () => {
+    const of = (state: MachineProviders["state"]) => machineLimits(machine("desk", state, {}), ["claude-code"], now);
+    expect([of("live"), of("unanswered"), of("offline"), of("needsUpdate")].map((b) => b.connected)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });

@@ -35,7 +35,7 @@ export function t3Dot(t3: ProviderStatus["t3"] | undefined): IntegrationDot {
 
 /**
  * A CLI provider: green when its CLI runs and the board's MCP server is registered with it, amber with the reason when
- * either is missing. Whether the harness reports the server as connected is detail, not a condition: it can't always
+ * either is missing. A CLI that doesn't run is only named: the card's Not working line under it says why. Whether the harness reports the server as connected is detail, not a condition: it can't always
  * tell.
  */
 export function cliDot(
@@ -46,7 +46,7 @@ export function cliDot(
 ): IntegrationDot {
   if (!status?.cli) return failed ? dot("warning", `Couldn't check ${name}`) : dot("muted", "Checking");
   if (!status.cli.found) {
-    return dot("warning", `${name} CLI not working${status.cli.error ? `: ${status.cli.error}` : ""}`);
+    return dot("warning", `${name} CLI not working`);
   }
   const mcp = status.mcp;
   if (!mcp) return dot("success", "Ready");
@@ -210,12 +210,24 @@ export function askMachine(machines: readonly MachineProviders[], chosen?: strin
 }
 
 /**
+ * The id of a provider's CLI path row on a machine's card. The first card's is the provider's own
+ * (`agents.providers.codex.cli-path`), which links and search open; every other card's names its machine.
+ */
+export function cliPathRowId(provider: ProviderId, machineId: string, primary: boolean): string {
+  return primary
+    ? `agents.providers.${provider}.cli-path`
+    : `agents.providers.machine-${machineId}.${provider}.cli-path`;
+}
+
+/**
  * What the settings Ask runs on, or why it can't: the Ask operation's provider and model, on `machine` (askMachine),
- * since the server runs no agent itself. `machine` undefined while the machines load.
+ * since the server runs no agent itself. `machine` undefined while the machines load. `primaryId` is the machine whose
+ * card comes first (orderMachines), so a missing CLI's button opens the card of the machine that lacks it.
  */
 export function askStatus(
   settings: OperationSettings | undefined,
   machine: MachineProviders | null | undefined,
+  primaryId?: string | null,
 ): AskStatus {
   const none = { provider: null, runsOn: null, warning: null, setUp: OPEN_PROVIDERS };
   // Until both load the row is shown as available: a miss only shows when the question is asked.
@@ -239,7 +251,14 @@ export function askStatus(
       ? `The ${label} CLI wasn't found at ${path} on ${name}.`
       : `The ${label} CLI (${PROVIDERS[resolved.provider].cli}) wasn't found on ${name}'s PATH.`,
     ...available,
-    setUp: { entryId: `agents.providers.${resolved.provider}.cli-path`, label: `Set the ${label} CLI path` },
+    setUp: {
+      entryId: cliPathRowId(
+        resolved.provider,
+        machine.machine.id,
+        (primaryId ?? machine.machine.id) === machine.machine.id,
+      ),
+      label: `Set the ${label} CLI path`,
+    },
   };
 }
 

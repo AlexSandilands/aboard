@@ -286,6 +286,18 @@ describe("a cloud server's routes", () => {
     expect((await h.request("/api/fleet/providers?parts=nope")).status).toBe(400);
   });
 
+  it("reads its machines within their caches, whatever ?refresh says: past them is the owner's Rescan", async () => {
+    const h = cloud();
+    const machines = h.integrations.machineProviders;
+    const providers = vi.spyOn(machines, "providers");
+    const models = vi.spyOn(machines, "agentModels");
+    const limits = vi.spyOn(machines, "providerLimits");
+    for (const path of ["/api/providers", "/api/agent-models", "/api/provider-limits"]) {
+      expect((await h.request(`${path}?refresh=1`)).status).toBe(200);
+    }
+    expect([providers.mock.calls, models.mock.calls, limits.mock.calls]).toEqual([[[false]], [[false]], [[false]]]);
+  });
+
   it("serves the board, its health and its role", async () => {
     const h = cloud();
     expect(await (await h.request("/api/health")).json()).toMatchObject({ ok: true, role: "cortex" });

@@ -11,7 +11,7 @@ import { useMachineProviders } from "~/state/fleet";
 import { useAskSettings } from "~/state/mutations";
 import { useOperationSettings } from "~/state/queries";
 import { usePalette } from "~/state/ui";
-import { settingsIndex, settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
+import { entryAt, settingsIndex, settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
 import { SettingsAskRow, type AskState } from "./SettingsAskRow";
 import { askMachine, askMachines, askStatus } from "./providers.logic";
 import { orderMachines } from "./agents/machineProviders.logic";
@@ -78,8 +78,8 @@ export function SettingsSearch({
     () => (ordered ? askMachines(ordered).map((m) => ({ id: m.machine.id, name: m.machine.name })) : []),
     [ordered],
   );
-  const ask = askStatus(useOperationSettings("ask"), machine);
-  const askSetUp = ENTRIES.find((entry) => entry.id === ask.setUp?.entryId);
+  const ask = askStatus(useOperationSettings("ask"), machine, ordered?.[0]?.machine.id);
+  const askSetUp = entryAt(ENTRIES, ask.setUp?.entryId);
 
   const focusBox = () => {
     onExpandedChange(true);

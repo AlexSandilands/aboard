@@ -932,3 +932,24 @@ export function settingsLocation(entry: SettingsIndexEntry): string {
   if (entry.kind === "section" || entry.sectionLabel === entry.groupLabel) return entry.groupLabel;
   return `${entry.groupLabel} › ${entry.sectionLabel}`;
 }
+
+/**
+ * The entry that opens `id`: its own, or for a row the index doesn't list (one on a machine's card,
+ * `agents.providers.machine-<id>.codex.cli-path`) the nearest entry it sits under, opened at `id`. Undefined when
+ * nothing holds it.
+ */
+export function entryAt(
+  entries: ReadonlyArray<SettingsIndexEntry>,
+  id: string | undefined,
+): SettingsIndexEntry | undefined {
+  if (!id) return undefined;
+  const own = entries.find((entry) => entry.id === id);
+  if (own) return own;
+  const holder = entries
+    .filter((entry) => id.startsWith(`${entry.id}.`))
+    .reduce<SettingsIndexEntry | undefined>(
+      (best, entry) => (best && best.id.length >= entry.id.length ? best : entry),
+      undefined,
+    );
+  return holder && { ...holder, id, kind: "row" };
+}

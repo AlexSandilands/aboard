@@ -17,7 +17,7 @@ said ([Each machine's report](#each-machines-report)); the Stats page's Plan lim
 A machine reads its CLIs with `integrations/providerLimits.ts`, which answers `ProviderLimitsResponse`
 (`packages/contracts/src/providerLimits.ts`): one `ProviderLimits` per **enabled** provider, in the user's Providers
 order, and `refreshAfter`. Cortex gets that as the `limits` part of the machine's report. `GET /api/provider-limits`
-(`apps/server/src/http/routes/system.ts`, `?refresh=1` reads again) still answers one list: on Cortex, for each
+(`apps/server/src/http/routes/system.ts`, where `?refresh=1` reads again on a machine) still answers one list: on Cortex, for each
 enabled provider the limits of the first machine that could read them (`providerLimits: PARTLY` in `CLOUD_STANDS`,
 `integrations/cortex.ts`). The Stats page reads the reports instead, so it can show every machine.
 
@@ -103,7 +103,9 @@ caught on its own:
 
 `GET /api/providers`, `/api/agent-models` and `/api/providers/:id/mcp-servers` answer on Cortex from the same reports
 (`PARTLY` in `CLOUD_STANDS`): a provider as the first machine that found its CLI has it; every model any machine
-lists, with `machines` on one only some of them list; the MCP servers set up on any machine.
+lists, with `machines` on one only some of them list; the MCP servers set up on any machine. Their `?refresh=1` is
+ignored there: any device that can read the board can send it, and reading every machine past its caches is the owner's
+Rescan.
 
 **A CLI's path is per machine.** `PUT /api/fleet/:id/cli-path` (`{provider, path}`, owner-only) keeps it in
 `fleet.cli_paths_json`, sends it to that machine with the board's settings (`cliPaths` beside them; the settings'
@@ -127,7 +129,8 @@ under it (`machineLimits` in `planLimits.logic.ts`):
 
 Each provider's row shows the window nearest its limit and opens in place to every window, grouped by model group;
 bars turn amber from 75% used and red from 90%. **Refresh** rescans the limits of every connected machine; it waits
-while every online machine is inside its minute (`refreshWaits`), and with none online it is off.
+while every machine it can ask is inside its minute (`refreshWaits`), and with none connected it is off. A machine that
+didn't answer counts as connected, so Refresh can ask it again.
 
 ### The sandbox
 

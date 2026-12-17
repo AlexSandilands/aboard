@@ -113,6 +113,8 @@ export interface MachineLimits {
   /** How the machine stands: the dot beside its name. */
   tone: "success" | "muted" | "warning";
   label: string;
+  /** Refresh can ask it: it is connected and can read its limits, whether or not it answered last time. */
+  connected: boolean;
   /** Under the name: when its limits were read, or since when they are as they were. Null while they are read. */
   line: string | null;
   /** Its providers' limits, in the board's order, or null when it has none to show (`message` says why). */
@@ -148,6 +150,7 @@ export function machineLimits(
     failed: part?.ok === false,
     message: part && !part.ok ? part.error : null,
     refreshAfter: read && entry.state === "live" ? read.value.refreshAfter : null,
+    connected: entry.state === "live" || entry.state === "unanswered",
   };
   switch (entry.state) {
     case "live":
@@ -183,10 +186,14 @@ export function machineLimits(
   }
 }
 
-/** Whether Refresh has to wait: every online machine read its CLIs less than a minute ago. */
-export function refreshWaits(blocks: ReadonlyArray<Pick<MachineLimits, "tone" | "refreshAfter">>, now: Date): boolean {
-  const online = blocks.filter((b) => b.tone === "success");
-  return (
-    online.length > 0 && online.every((b) => b.refreshAfter !== null && Date.parse(b.refreshAfter) > now.getTime())
-  );
+/**
+ * Whether Refresh has to wait: every machine it could ask read its CLIs less than a minute ago. One that didn't answer
+ * has nothing to wait out, so it can always be asked again.
+ */
+export function refreshWaits(
+  blocks: ReadonlyArray<Pick<MachineLimits, "connected" | "refreshAfter">>,
+  now: Date,
+): boolean {
+  const asked = blocks.filter((b) => b.connected);
+  return asked.length > 0 && asked.every((b) => b.refreshAfter !== null && Date.parse(b.refreshAfter) > now.getTime());
 }

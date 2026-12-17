@@ -276,10 +276,12 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       if (mode === "resume" && ref.machine && ref.tmux) return { command: tmuxAttachCommand(ref.tmux), cwd: ref.cwd };
       return { command: copyCommand("sh", resumeArgv(ref, mode), ref.cwd), cwd: ref.cwd };
     },
-    // The machines' CLIs, models, limits and MCP servers, as they last said: the server has no CLIs of its own.
-    providers: (refresh) => all.machineProviders.providers(refresh),
-    agentModels: (refresh) => all.machineProviders.agentModels(refresh),
-    providerLimits: (refresh) => all.machineProviders.providerLimits(refresh),
+    // The machines' CLIs, models, limits and MCP servers, as they last said: the server has no CLIs of its own. These
+    // GETs are open to any credential, so their `?refresh=1` is ignored here: reading every machine past its caches is
+    // the owner's Rescan (POST /api/fleet/providers/rescan).
+    providers: () => all.machineProviders.providers(false),
+    agentModels: () => all.machineProviders.agentModels(false),
+    providerLimits: () => all.machineProviders.providerLimits(false),
     userMcpServers: (provider) => all.machineProviders.userMcpServers(provider),
     askSettings: (input) => all.machineProviders.askSettings(input),
     createBackupRepo: usesDeployKey,

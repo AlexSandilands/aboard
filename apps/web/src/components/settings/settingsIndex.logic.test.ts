@@ -1,7 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { AUTOMATION_ENTRIES, DYNAMIC_ROW_PREFIXES, settingsIndex, settingsLocation } from "./settingsIndex.logic";
+import {
+  AUTOMATION_ENTRIES,
+  DYNAMIC_ROW_PREFIXES,
+  entryAt,
+  settingsIndex,
+  settingsLocation,
+} from "./settingsIndex.logic";
 import { redirectSettingsTarget, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "./settingsNav.logic";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
@@ -138,6 +144,24 @@ describe("settings links", () => {
   it("links only to settings that are there, once an old target is read as where it moved", () => {
     const dead = [...targetLiterals()].filter(([target]) => !resolves(target)).map(([t, file]) => `${t} (${file})`);
     expect(dead).toEqual([]);
+  });
+});
+
+describe("entryAt", () => {
+  it("opens an indexed id as its own entry", () => {
+    expect(entryAt(entries, "sail.limits.quiet-hours")?.title).toBe(
+      entries.find((entry) => entry.id === "sail.limits.quiet-hours")!.title,
+    );
+  });
+
+  it("opens a row on a machine's card through the section it is in, at the row", () => {
+    const id = "agents.providers.machine-devbox.claude-code.cli-path";
+    expect(entryAt(entries, id)).toMatchObject({ id, kind: "row", sectionId: "agents.providers" });
+  });
+
+  it("finds nothing for an id outside every entry, or none", () => {
+    expect(entryAt(entries, "nowhere.at-all")).toBeUndefined();
+    expect(entryAt(entries, undefined)).toBeUndefined();
   });
 });
 

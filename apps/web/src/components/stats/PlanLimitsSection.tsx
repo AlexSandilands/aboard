@@ -81,7 +81,8 @@ export function PlanLimitsSection({ providers }: { providers: ReadonlyArray<Agen
   }));
   const waits = refreshWaits(blocks, now);
   const reading = reports.isFetching || refresh.isPending;
-  const anyOnline = blocks.some((b) => b.tone === "success");
+  // A machine that didn't answer is still connected, and Refresh asks it again.
+  const anyConnected = blocks.some((b) => b.connected);
 
   return (
     <section
@@ -111,11 +112,11 @@ export function PlanLimitsSection({ providers }: { providers: ReadonlyArray<Agen
             variant="outline"
             size="sm"
             // After a failed first read, Refresh asks again; otherwise it has the machines read their CLIs again.
-            disabled={reading || waits || (reports.data !== undefined && !anyOnline)}
+            disabled={reading || waits || (reports.data !== undefined && !anyConnected)}
             title={
               waits
                 ? "Refresh reads the CLIs again at most once a minute"
-                : reports.data && !anyOnline
+                : reports.data && !anyConnected
                   ? "None of your machines is connected"
                   : undefined
             }

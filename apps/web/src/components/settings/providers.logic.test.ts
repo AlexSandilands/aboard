@@ -67,7 +67,8 @@ describe("provider dots", () => {
     expect(cliDot("Claude Code", agent())).toEqual({ tone: "success", label: "Ready" });
     expect(cliDot("Claude Code", agent({ cli: { found: false, error: "claude isn't on PATH" } }))).toEqual({
       tone: "warning",
-      label: "Claude Code CLI not working: claude isn't on PATH",
+      // Only named: the card's Not working line says why.
+      label: "Claude Code CLI not working",
     });
     expect(cliDot("Claude Code", agent({ mcp: { registered: false, connected: null } }))).toEqual({
       tone: "warning",
@@ -286,6 +287,17 @@ describe("askStatus", () => {
     });
     expect(askStatus(settings([on("claude-code")]), machine("engine", false)).unavailable).toBe(
       "The Claude Code CLI (claude) wasn't found on engine's PATH.",
+    );
+  });
+
+  it("opens the CLI path on the card of the machine picked, when it isn't the first", () => {
+    // engine's card comes first and carries the provider's own row; devbox, picked and without the CLI, has its own.
+    expect(askStatus(settings([on("claude-code")]), machine("devbox", false), "engine")).toMatchObject({
+      unavailable: "The Claude Code CLI (claude) wasn't found on devbox's PATH.",
+      setUp: { entryId: "agents.providers.machine-devbox.claude-code.cli-path" },
+    });
+    expect(askStatus(settings([on("claude-code")]), machine("engine", false), "engine").setUp?.entryId).toBe(
+      "agents.providers.claude-code.cli-path",
     );
   });
 
