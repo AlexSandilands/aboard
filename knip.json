@@ -15,5 +15,5 @@
     },
     "packages/contracts": {}
   },
-  "ignoreBinaries": ["ffmpeg", "gifski", "vercmp"]
+  "ignoreBinaries": ["vercmp"]
 }

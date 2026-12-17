@@ -148,8 +148,9 @@ ends a fix that is still running.
 A project can need more than the machine's own tools: a pnpm or Node version, a Rust toolchain. Each project has a
 **checklist** of those, under Settings › Projects › **Checks on each machine**.
 
-- **The first time you set a project up on a machine**, an agent reads its repository once (`package.json`, lockfiles,
-  version files, CI workflows, `AGENTS.md`) and proposes checks, such as "pnpm 11: `pnpm --version` prints 11 or later".
+- **The first time you set a project up on a machine**, an agent on that machine reads its folder of the project once
+  (`package.json`, lockfiles, version files, CI workflows, `AGENTS.md`) and proposes checks, such as "pnpm 11:
+  `pnpm --version` prints 11 or later". The page says which machine's folder it read, and when.
   They show dashed, marked **Proposed**, with the exact program, what it must print and the fix. **Nothing runs until
   you accept it.** **Accept**, **Edit** or **Discard** each one, or **Add a check** of your own.
 - **The board runs the accepted checks** on every machine the project is set up on, every 10 minutes, whenever you
@@ -159,9 +160,22 @@ A project can need more than the machine's own tools: a pnpm or Node version, a 
   badge per machine.
 - **On the machine's card**, each project's row says how its checks stand ("2 of 3 checks pass"), with every check
   behind **Show checks**, and a check that fails joins **Needs you** with its fix to copy and the folder to run it in.
-- **Regenerate** has the agent read the repository again. When the project's lockfiles, version files or CI workflows
-  change in the machine's folder, the page says the checklist may be out of date; it never changes by itself.
-  Regenerating keeps the checks you accepted and replaces only the proposals.
+- **Propose again** has an agent read the repository again, on a connected machine where the project is set up. When
+  the project's lockfiles, version files or CI workflows change in a machine's folder, the page says the checklist may
+  be out of date; it never changes by itself. Proposing again keeps the checks you accepted and replaces only the
+  proposals.
+- **A verify step.** The agent also looks for the one command that proves a branch builds and its tests pass, and
+  installs what the project needs first (a script that CI runs, a `make` target that installs and then tests), and
+  suggests it as a small file, with **Copy file** and the path to commit it at
+  in your repository. Nothing writes it there for you. Once it is committed, the page shows it instead; after a base
+  merge, a PR keeps its review verdict only if that command passes on the merged branch
+  ([Review PRs](sail.md#review-prs)). It runs there in a fresh copy of the branch with nothing installed, so the
+  command must install what it needs: `pnpm check` on its own would fail every time, while a script that runs
+  `pnpm install --frozen-lockfile` and then `pnpm check` works. When the repository has no such command, the agent
+  suggests none; add a script that does both and commit the file yourself. Name that script in the file itself
+  (`["sh", "scripts/verify.sh"]`, not `["pnpm", "verify"]`): a pull request that edits a script the file names gets a
+  new review rather than vouching for itself with its own version ([Review PRs](sail.md#review-prs)). The page shows its last run: on which machine and PR, whether it passed, and
+  the end of its output when it failed.
 - The agent's run uses **Project checklists** in Settings › Agents › Models (the light tier unless you choose another)
   and its cost shows in Usage. Turn the checklist off with its switch to stop the checks and hide them from the cards.
 
@@ -250,7 +264,8 @@ its panel says where it is: **On devbox**.
 - **A custom automation's command or script** runs on the machine, in the project's folder there, as the user the runner
   runs as. The run says "on devbox".
 - **Sessions and tokens** of work on the machine show on the task: a session's status, its tokens (marked "on devbox"
-  in Usage) and, for agents, its transcript.
+  in Usage) and, for agents, its transcript. Agents on your other machines can read that transcript too, to audit how
+  a task went. To keep a machine's sessions to itself, switch off **Share session history** on its card.
 - **New Claude Code, Codex or Antigravity sessions** from the hand-off menu start on the machine, in `tmux`, so they
   keep going with no terminal open; attach to them on the machine. They need `tmux` and the CLI installed there. The
   hand-off menu shows a session that can't open there greyed, with what's missing and a link to the machine's card.

@@ -377,6 +377,91 @@ describe("choosing a machine for a project's tasks", () => {
   });
 });
 
+describe("the board's map of each project's folder on each machine", () => {
+  /** As after Cortex restarts with the machine away: nothing in memory of what it reported. */
+  const notHeardFrom = (pair: Awaited<ReturnType<typeof setup>>) => {
+    pair.net.up = false;
+    vi.spyOn(pair.board.integrations.fleet, "checkouts").mockReturnValue(null);
+  };
+
+  it("keeps a folder set up there, and shows it with when it was seen while the machine can't be asked", async () => {
+    const pair = await setup();
+    const { board, machine, project, task, projects } = pair;
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    expect(board.services.projectFolders.forProject(project.id)).toEqual([
+      {
+        projectId: project.id,
+        machineId: machine.id,
+        path: "~/Projects/app",
+        remote: "github.com/acme/app",
+        state: "ready",
+        seenAt: expect.any(String),
+      },
+    ]);
+
+    notHeardFrom(pair);
+    expect((await projects.view(machine.id)).projects[0]).toMatchObject({
+      state: "ready",
+      path: "~/Projects/app",
+      seenAt: expect.any(String),
+    });
+    // Placement goes by it: the machine can be chosen for the project's tasks without being asked.
+    expect(projects.state(machine.id, project.id)).toBe("ready");
+    expect(board.services.tasks.setRunOn(task.id, machine.id, "user").runOn).toBe(machine.id);
+  });
+
+  it("says a folder chosen there was seen only once the machine reports it", async () => {
+    const { board, machine, project } = await setup();
+    board.services.projectFolders.chosen(machine.id, project.id, "~/Projects/app", "github.com/acme/app");
+    expect(board.services.projectFolders.get(machine.id, project.id)).toMatchObject({ state: "ready", seenAt: null });
+  });
+
+  it("follows what the machine reports: a folder gone is missing, and placement goes by it while away", async () => {
+    const pair = await setup();
+    const { board, machine, project, projects } = pair;
+    const gone = repo(join(home, "Projects", "app-map"), "https://github.com/acme/app.git");
+    await projects.set(machine.id, project.id, "~/Projects/app-map");
+    rmSync(gone, { recursive: true, force: true });
+    await board.integrations.fleet.refresh(machine.id);
+    expect(board.services.projectFolders.get(machine.id, project.id)).toMatchObject({ state: "missing" });
+
+    notHeardFrom(pair);
+    expect(projects.state(machine.id, project.id)).toBe("missing");
+    expect(() => board.services.projects.update(project.id, { runOn: machine.id })).toThrow(
+      "App's folder on engine isn't there any more: set it up again first",
+    );
+  });
+
+  it("drops a folder the machine no longer has for the project", async () => {
+    const { board, runner, machine, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    runner.services.workingCopies.forgetProject(project.id);
+    await board.integrations.fleet.refresh(machine.id);
+    expect(board.services.projectFolders.forProject(project.id)).toEqual([]);
+  });
+
+  it("knows nothing of a machine that never reported the project, which stays unknown", async () => {
+    const pair = await setup();
+    notHeardFrom(pair);
+    expect(pair.projects.state(pair.machine.id, pair.project.id)).toBe("unknown");
+    expect((await pair.projects.view(pair.machine.id)).projects[0]).toMatchObject({ state: "unknown", path: null });
+  });
+
+  it("has a folder project's key as its machine's row, following a change of its folder", async () => {
+    const { board, machine } = await setup();
+    const s = board.services;
+    const notes = asOwner(() => s.projects.create({ onMachine: { machineId: machine.id, folder: "/home/me/notes" } }));
+    expect(s.projectFolders.forProject(notes.id)).toMatchObject([
+      { machineId: machine.id, path: "/home/me/notes", state: "ready", seenAt: null },
+    ]);
+    // A report that doesn't list it yet (the machine takes it up with its first job) leaves the key in place.
+    await board.integrations.fleet.refresh(machine.id);
+    expect(s.projectFolders.forProject(notes.id)).toHaveLength(1);
+    s.projects.update(notes.id, { onMachine: { machineId: machine.id, folder: "/home/me/notes-2" } });
+    expect(s.projectFolders.forProject(notes.id)).toMatchObject([{ path: "/home/me/notes-2", remote: null }]);
+  });
+});
+
 describe("a project's folder on a machine, in that machine's T3 Code", () => {
   const withT3 = async () => {
     const t3 = fakeMachineT3();

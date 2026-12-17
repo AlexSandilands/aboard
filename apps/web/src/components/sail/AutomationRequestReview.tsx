@@ -116,6 +116,20 @@ export function AutomationRequestReview({
           </EditorPanel>
         )}
 
+        {request.skill ? (
+          <EditorPanel className="flex flex-col gap-1.5">
+            <h2 className="text-xs font-medium text-foreground/80">Skill: {request.skill.name}</h2>
+            {/* Read in full like the script: the yes keeps it, and every machine's agents get it. */}
+            <pre className="rounded-md bg-muted/60 px-3 py-2 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/85">
+              {request.skill.body}
+            </pre>
+            <p className="text-2xs text-muted-foreground">
+              Your yes keeps it in the board&apos;s skills, which go to each of your machines; a name you use already is
+              kept apart.
+            </p>
+          </EditorPanel>
+        ) : null}
+
         <EditorPanel className="space-y-2">
           <h2 className="text-xs font-medium text-foreground/80">Where it runs</h2>
           <p className="text-sm">{places.heading}</p>

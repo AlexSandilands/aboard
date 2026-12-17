@@ -7,7 +7,6 @@ import {
   prReviewOutput,
   reviewRunGaveUp,
   type SailRun,
-  type Project,
   type StatsBreakdown,
   type StatsMachineRow,
   type StatsPeriod,
@@ -19,8 +18,6 @@ import {
 import { toLink, type LinkRow } from "../db/repos/links.ts";
 import { notFound } from "../errors.ts";
 import { localDay } from "../integrations/usageFiles.ts";
-import { defaultBranchCommits, type DefaultBranchCommit } from "../integrations/commitLog.ts";
-import type { RunGit } from "../integrations/backup.ts";
 import { OPEN_STATUSES, stallKind, statusStays, wasRestarted } from "./logbook.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import type { Core } from "./core.ts";
@@ -38,8 +35,8 @@ import {
 import type { AttributedUsage, UsageService } from "./usage.ts";
 
 /**
- * Weekly trends over the board's history, read from the Logbook, reviews, Sail runs and links, and from git
- * for commits.
+ * Weekly trends over the board's history, read from the Logbook, reviews, Sail runs and links, and from what the
+ * machines said was made in their checkouts for commits.
  */
 export interface StatsService {
   /**
@@ -48,17 +45,6 @@ export interface StatsService {
    * those projects (a 404 for an unknown one); none is the whole board.
    */
   weekly(weeks: StatsPeriod, projectIds?: ReadonlyArray<string>): Promise<StatsResponse>;
-}
-
-/** How long a project's commit times are reused: reading them is a git process per project. */
-const COMMITS_TTL_MS = 10 * 60_000;
-/** The same for a read that failed. */
-const FAILED_TTL_MS = 30_000;
-
-interface ProjectCommits {
-  /** Empty when git couldn't be read. */
-  commits: DefaultBranchCommit[];
-  note: string | null;
 }
 
 type Aggregate = "sum" | "median" | "mean";
@@ -159,37 +145,9 @@ function reduce(aggregate: Aggregate, xs: readonly number[]): number | null {
 
 export function createStatsService(
   core: Core,
-  deps: { runGit: RunGit; usage: Pick<UsageService, "attributed" | "prices"> },
+  deps: { usage: Pick<UsageService, "attributed" | "prices"> },
 ): StatsService {
   const { repos } = core;
-
-  // Keyed by project, folder and period start, so a moved folder or a new week reads again.
-  const commitCache = new Map<string, { expires: number; commits: Promise<ProjectCommits> }>();
-  const commitsOf = (project: Project & { workspaceRoot: string }, since: Date): Promise<ProjectCommits> => {
-    const now = core.now().getTime();
-    for (const [key, entry] of commitCache) if (entry.expires <= now) commitCache.delete(key);
-    const key = `${project.id}\0${project.workspaceRoot}\0${since.getTime()}`;
-    let entry = commitCache.get(key);
-    if (!entry) {
-      const created: { expires: number; commits: Promise<ProjectCommits> } = {
-        expires: now + COMMITS_TTL_MS,
-        commits: Promise.resolve({ commits: [], note: null }),
-      };
-      // A folder git can't read is an empty series with a note, never an error: stats still answer. A failure may be
-      // a timeout or a lock that passes, so it is asked again sooner than a success.
-      created.commits = defaultBranchCommits(deps.runGit, project.workspaceRoot, since).then(
-        (commits): ProjectCommits => ({ commits, note: null }),
-        (error: unknown): ProjectCommits => {
-          created.expires = core.now().getTime() + FAILED_TTL_MS;
-          const why = error instanceof Error ? error.message : String(error);
-          return { commits: [], note: `Commits in ${project.title} weren't counted: ${why}` };
-        },
-      );
-      entry = created;
-      commitCache.set(key, entry);
-    }
-    return entry.commits;
-  };
 
   /**
    * Where the period's work ran: this board, then each machine set up, then any removed since that did something. A
@@ -738,24 +696,11 @@ export function createStatsService(
         cost: machineCost,
       });
 
-      // Commits that reached each project's default branch, by when they landed. A project without a folder has no
-      // history to read (said so for the ones asked for; on the whole board it is just not counted).
+      // Commits the machines said were made in each project's checkouts (stats.md#commits), each patch once per
+      // project, by when it was first written.
       const notes: string[] = [];
-      const inFolders = (chosen.length ? chosen : repos.projects.list(true)).filter(
-        (p): p is Project & { workspaceRoot: string } => p.workspaceRoot !== null,
-      );
-      for (const p of chosen) {
-        if (p.workspaceRoot === null) notes.push(`${p.title} has no folder, so its commits aren't counted`);
-      }
-      // Projects on one repository (another folder in it, or a second clone) share its commits: each counts once.
-      const seenCommits = new Set<string>();
-      for (const commits of await Promise.all(inFolders.map((p) => commitsOf(p, bounds[0]!)))) {
-        for (const commit of commits.commits) {
-          if (seenCommits.has(commit.hash)) continue;
-          seenCommits.add(commit.hash);
-          count("commits", commit.at);
-        }
-        if (commits.note) notes.push(commits.note);
+      for (const patch of repos.activity.patches(chosen.length ? chosen.map((p) => p.id) : null, start)) {
+        count("commits", patch.at);
       }
 
       const computed = new Map<string, StatsSeries>();

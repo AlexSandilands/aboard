@@ -39,7 +39,7 @@ above instead.
 | **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the task's side nav, the Sail countdown on lanes, panel animations, fonts), Notifications, [Time zone](hosting.md#its-time-zone), [Desktop app](#updating-the-desktop-app) (desktop app only), Data ([backup](configuration.md#backup-and-restore) to GitHub and a bucket, archived projects, recently deleted tasks and how long they are kept) |
 | **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box |
 | **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes) |
-| **Agents**       | [Providers](#providers) (which agents your machines use), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), Operations (the model each kind of run uses) |
+| **Agents**       | [Providers](#providers) (which agents your machines use), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), [Skills](#skills) (the skills every machine's agents get), Operations (the model each kind of run uses) |
 | **Sail**    | [Automations](sail.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](sail.md#run-history), [Limits & safety](sail.md#limits) (caps, quiet hours, Preview everything, variables) |
 | **Integrations** | [GitHub](hosting.md#github), Ticket systems, Terminal, [Fleet](fleet.md), [Devices](hosting.md#your-devices), [Boards](boards.md), [Move server](hosting.md#moving-your-server), Model prices |
 | **Projects**     | General (name, icon, repository, its folder on a machine, the machine it runs on), This project's overrides, Danger zone, for the project chosen at the top |
@@ -136,7 +136,7 @@ models it runs; pick one to edit it on the right.
 - **Custom models**: **Add model** adds one: a name, the task labels that pick it whatever the task's tier, and the
   same per-provider rows.
 - **Operations**: the model for each kind of run, in three groups: Review (the reviewer subagent, the board reviewer,
-  PR review and fixes), Sail (task runs, Orchestrate, the digest, custom automations) and Board tools (new
+  PR review and fixes), Sail (task runs, Orchestrate, Improve automations, custom automations) and Board tools (new
   sessions, issue import, Ask). **Default** keeps the built-in choice. Under each row is what it resolves to right now,
   on which provider and why, or why nothing can run it. Until a Claude Code, Codex or Antigravity provider is switched
   on, nothing here can run, so the rows are greyed out under one note saying so. A project (under **Projects**)
@@ -171,10 +171,24 @@ added to it (with the command to add it when it isn't), how many models it lists
 have, leaving it empty runs the CLI from the PATH there. A machine that is offline is greyed out, read-only, and shows
 its last report with how old it is; one that didn't answer says why, and one that runs an
 older version offers **Update**. **Rescan** on a card asks that machine again; **Rescan all** asks every connected
-one. Board skills aren't here yet: [connecting agents](connect-agents.md) says what to do instead.
+one.
 
 Editing a template, a custom automation or a recurring rule opens it as a page of its own; the top bar shows where
 you are (**Settings / Tasks / Template: Bug**), and **Esc** or **Cancel** goes back to the list.
+
+## Skills
+
+**Agents → Skills** lists the skills the board installs on every machine, in the skills folder of each agent you
+switched on: **Built in** (the workflow, writing automations, planning and review, which change with each update),
+**Yours** and **From automations** (the skill an automation you imported or said yes to brought). **Add skill** takes
+a `SKILL.md` you paste or pick. Pick a skill to read or edit its text; **On each machine** switches it off on one, or
+gives it that machine's own text.
+
+**Machines** says how each one stands: **Up to date**, or how many skills **differ** because someone changed the copy
+on that machine. The board never writes over such a copy unless you choose **Overwrite** for it. **Sync now** sends the
+skills at once; otherwise a machine gets them when it connects and after any change. A skill you delete, or switch off
+on a machine, is taken away there unless it was changed by hand. For agents that read no skills, **Copy snippet** copies
+the `AGENTS.md` snippet.
 
 ## Appearance
 
@@ -224,7 +238,8 @@ kept in this browser, not on the server: another browser (or the desktop app) ha
 ## Suggested changes
 
 Agents can suggest changes to the prompts and skills the board runs them with: the review and planning skills you
-chose (on the board or a project), your custom automations' prompts, and the skills those automations name. Each
+chose (on the board or a project), the skills you chose in Sail's automations (Start planned's Implement skill, Review
+PRs' and Fix PRs' skill), your custom automations' prompts, and the skills those automations name. Each
 suggestion waits under **Settings → Tasks → Suggestions**, with a count beside the section in the list and a
 notification when a new one arrives. Nothing changes until you decide. The
 [Improve automations](sail.md#improve-automations) automation can make them every week.
@@ -233,10 +248,12 @@ Each one shows why the agent suggests it, the evidence (tasks open on the board,
 change as a diff; **Show the whole proposed text** shows all of it. Read it before you accept: it is an agent's
 text, and it will steer later agents.
 
-- **Accept** writes the change to the automation's prompt. A change to a skill is a file on a computer of yours, which
-  Cortex can't write: accepting one isn't available on Cortex yet, so make the change in the skill yourself.
+- **Accept** writes the change: to the automation's prompt, or to the board's copy of the skill, which every machine
+  gets with its next skill sync. A built-in skill changes with the app, so accepting a change to one keeps it as your
+  own skill (**Settings → Agents → Skills**), named after the built-in with `-custom`, and switches the settings and
+  automations that used the built-in to it.
 - **Reject** drops it.
-- If the text changed after the agent read it (you edited the file, say), the suggestion can't be applied: it says
+- If the text changed after the agent read it (you edited the skill, say), the suggestion can't be applied: it says
   so, and accepting marks it out of date. An agent can suggest it again on the new text.
 - A new suggestion for the same prompt or skill replaces the open one.
 

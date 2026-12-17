@@ -607,6 +607,10 @@ export const TaskImport = z.object({
   sourceUrl: z.string(),
   /** When the import last changed (its last attempt), so a dismissed failure returns when a retry fails again. */
   updatedAt: IsoDate.optional(),
+  /** While it is pending: the machine whose agent reads it, once it was sent to one. */
+  machine: z.string().nullable().optional(),
+  /** While it is pending: why it waits, when no machine can run it now. */
+  waiting: z.string().nullable().optional(),
 });
 export type TaskImport = z.infer<typeof TaskImport>;
 
@@ -901,6 +905,8 @@ export const BoardEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("providers.changed"), providers: ProviderSettings }),
   /** A connected machine's report of its agent CLIs, models or plan limits was read again (machineProviders.ts). */
   z.object({ type: z.literal("machineProviders.changed"), machineId: z.string() }),
+  /** One of the board's skills was added, changed or removed, or a machine's choice for one (Settings › Agents › Skills). */
+  z.object({ type: z.literal("skills.changed") }),
   /** A cloud board's time zone was set: its times show in it, in every window. */
   z.object({ type: z.literal("time_zone.changed"), timeZone: TimeZone }),
   /** The whole board was replaced (restored from a backup); clients refetch everything. */

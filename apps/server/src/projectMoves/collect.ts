@@ -59,6 +59,8 @@ export interface ProjectRows {
   labelColors: Row[];
   /** Custom automations switched on, or in Preview, for it. */
   customAutomations: Row[];
+  /** The skills those automations brought. */
+  automationSkills: Row[];
   crossLinks: CrossLink[];
 }
 
@@ -132,6 +134,7 @@ export function collectProject(db: Db, projectId: string): ProjectRows {
     projectId,
     T,
   );
+  const custom = customInUse(db, projectId, switches);
   const labels = byTask("task_labels", "task_id, label");
 
   return {
@@ -176,7 +179,12 @@ export function collectProject(db: Db, projectId: string): ProjectRows {
       `SELECT * FROM label_colors WHERE label ${IN} ORDER BY label`,
       JSON.stringify([...new Set(labels.map((l) => String(l.label)))]),
     ),
-    customAutomations: customInUse(db, projectId, switches),
+    customAutomations: custom,
+    automationSkills: all(
+      db,
+      `SELECT * FROM skills WHERE automation_id ${IN} ORDER BY name`,
+      JSON.stringify(custom.map((r) => String(r.id))),
+    ),
     crossLinks,
   };
 }

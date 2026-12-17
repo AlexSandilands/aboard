@@ -85,7 +85,11 @@ export const registerPlanTools: ToolRegistrar = (server, { services, ctx, actor,
               ? `
 Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`
               : "";
-          return taskResult(ctx, task.id, `Plan set for ${taskLabel(task)}.${dropped}`, { planningHints: true });
+          return taskResult(ctx, task.id, `Plan set for ${taskLabel(task)}.${dropped}`, {
+            planningHints: true,
+            passedOn,
+            selfLink: `Planning ${taskLabel(task)}`,
+          });
         },
         {
           CONFLICT:
@@ -174,7 +178,10 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
         // Only mid-work: at Review or Done the open-steps hint asks for exactly this catch-up.
         const batched =
           after.status === "in_progress" ? batchedCompletionHint(before, after.phases, `"${taskLabel(after)}"`) : null;
-        return taskResult(ctx, id, `Updated ${counts} in the plan.${batched ? `\n\n${batched}` : ""}`);
+        return taskResult(ctx, id, `Updated ${counts} in the plan.${batched ? `\n\n${batched}` : ""}`, {
+          passedOn,
+          captureHint: true,
+        });
       }),
   );
 
@@ -230,7 +237,7 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
           })),
           who,
         );
-        return taskResult(ctx, id, `Added ${args.steps.length} step(s).`);
+        return taskResult(ctx, id, `Added ${args.steps.length} step(s).`, { passedOn });
       }),
   );
 
@@ -290,7 +297,9 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
           throw error;
         }
         const attached = images.length ? ` Attached ${images.length} image(s) to the task.` : "";
-        return taskResult(ctx, id, `Step ${args.step} updated${args.status ? ` to ${args.status}` : ""}.${attached}`);
+        return taskResult(ctx, id, `Step ${args.step} updated${args.status ? ` to ${args.status}` : ""}.${attached}`, {
+          passedOn,
+        });
       }),
   );
 };

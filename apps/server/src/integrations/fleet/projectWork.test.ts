@@ -517,6 +517,27 @@ describe("an automation set off by a task no machine holds", () => {
     expect(did.agents).toHaveLength(1);
   });
 
+  it("carries the skill its agent names, as the board holds it for that machine, installed before the agent starts", async () => {
+    const { board, runner, machine, did, runOn, automation, passes, task, finish, later } = await setup();
+    runOn(machine.id);
+    board.services.skills.add({ body: "---\nname: triage\ndescription: Triage\n---\nLook at each defect." });
+    board.services.skills.setChoice(machine.id, "triage", { mode: "override", body: "Mine here." });
+    const installed: string[] = [];
+    vi.spyOn(runner.services.skillSync, "install").mockImplementation(({ skills }) => {
+      installed.push(...skills.map((s) => `${s.name}: ${s.body}`));
+      // Before the agent: none has started yet.
+      expect(did.agents).toEqual([]);
+    });
+    automation("Triage", ON_DONE, CustomAction.parse({ kind: "agent", prompt: "Triage it", skill: "triage" }));
+    const done = task("One");
+    later(1);
+    finish(done.id);
+    await passes(board);
+    expect(did.agents).toMatchObject([{ skill: "triage" }]);
+    // The machine's own text, named as its SKILL.md must be.
+    expect(installed).toEqual(["triage: ---\nname: triage\n---\nMine here."]);
+  });
+
   it("starts no agent on a task nobody approved", async () => {
     const { board, machine, project, did, runOn, automation, passes, later, runs } = await setup();
     runOn(machine.id);

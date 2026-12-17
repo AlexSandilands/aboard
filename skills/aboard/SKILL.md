@@ -22,7 +22,7 @@ You may instead be connected to Cortex itself; its server instructions say so wh
 your folders, so pass `repository` (the output of `git remote get-url origin`) wherever this says `workspacePath`. A
 folder with no git remote is a project of its own, known by its machine and folder, whose tasks run on that machine
 only: `workspacePath` names it when you call through the runner on that machine, and `projectId` names it anywhere.
-What needs a computer (threads, session transcripts, local review rounds of a task that runs on no machine,
+What needs a computer (threads, local review rounds of a task that runs on no machine,
 `update_step`'s `images`) answers `NEEDS_RUNNER` there: don't retry it, and don't link your own session or thread. Put
 a UI change's screenshots in the PR instead.
 
@@ -84,8 +84,8 @@ number from before the move is answered with where the task is now and its uuid.
    stalls and notes, each section capped, with task numbers to open with `get_task`.
 2. **Resume.** Before continuing an existing task, call `get_task`. It shows the plan with statuses,
    the current step, linked PRs/threads and the latest handover notes. Pick up from there. If it lists
-   **Missing links**, add them now. If you're working on it, link your own thread or session too; no result asks
-   for it (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
+   **Missing links**, add them now: the task's ticket and, if you're working on it, your own thread or session
+   (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
    text, shown there as `![..](attachment:id)`), open each file path with your file tools: they are often the bug.
 3. **The backlog is cheap.** When something worth doing comes up mid-task (a bug you noticed, a refactor, a
    follow-up, a ticket for later), call `add_to_backlog` once and carry on with your current work.
@@ -191,7 +191,8 @@ number from before the move is answered with where the task is now and its uuid.
 
    Only the connector has `approve_automation`: it says in plain words what the automation does, when, where, and that
    it runs a command or script on their machine if it does, and calls the tool, with the version `get_automation` gave,
-   only once the user has said yes to that automation.
+   only once the user has said yes to that automation. One that brings a skill is said yes to on its page on the board
+   only, where the skill's text is shown.
 
 5. **Keep steps current.** `update_step` to `in_progress` when you start a step and `done` as soon as
    it's finished: one call per step, the moment it changes, never saved up for the end of a phase. The
@@ -215,7 +216,8 @@ number from before the move is answered with where the task is now and its uuid.
    again before moving to Review. Attach them in the same call that finishes the step:
    `update_step(task, "4.2", status: "done", images: ["/abs/path/menu-open.jpg", ...])` (absolute paths, up to
    10, PNG/JPEG/WebP/GIF; a bad path attaches nothing). They show under the step and in `get_task`'s Images.
-   A capture you didn't look at doesn't count, and the reviewer checks them.
+   A capture you didn't look at doesn't count; moving a `ui` task to Review without screenshots draws a
+   warning, and the reviewer checks them.
 
    Several things to change at once (add notes, move a step, rename a phase)? One `update_plan` call,
    with `steps: [{step: "2.3", notes: "…"}, …]`; labels refer to the plan as it was before the call.
@@ -336,8 +338,8 @@ hovering a card draws green lines to the tasks it unblocks and red lines to its 
 
 ## Suggesting changes to prompts and skills
 
-The review and planning skills the user chose, and their custom automations' prompts, steer every agent the board
-starts. When you have evidence that one of them misleads agents or wastes their time (reviews missing the same kind of
+The review and planning skills the user chose, the skills chosen in Sail's automations, their custom automations'
+prompts and the skills those name steer every agent the board starts. The board holds those skills and installs them on every machine. When you have evidence that one of them misleads agents or wastes their time (reviews missing the same kind of
 bug, a prompt that keeps sending agents the wrong way), suggest a change instead of editing it:
 
 1. `list_editable_prompts` lists what can be changed, each with a `target` key and where it is used.
@@ -348,7 +350,8 @@ bug, a prompt that keeps sending agents the wrong way), suggest a change instead
 
 The user reads the diff in Settings and accepts or rejects it; nothing changes until then. A `CONFLICT` means the
 text changed since you read it: read it again and rework your change. A newer suggestion for the same target
-replaces your open one. Never edit those skill files yourself, and never ask the user to accept a change unseen.
+replaces your open one. Never edit those skills or prompts yourself (an installed copy is overwritten by the board's
+anyway), and never ask the user to accept a change unseen.
 
 ## Local review
 
@@ -380,7 +383,8 @@ review as a separate pass yourself and `submit_review` with actor `self-review`.
 ## Linking your session or thread
 
 Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one.
-No result reminds you, so do it as you start. Linking
+Through the runner on your machine, `set_plan` and `move_task` to `in_progress` remind you how, and `get_task` asks on a
+task already in progress. Linking
 again is harmless, even when someone else's thread or session is already linked, and a task can have several. A
 thread or session the board started says so in its first message.
 
@@ -439,5 +443,5 @@ code --add-mcp '{"name":"cortex","type":"http","url":"http://127.0.0.1:4318/mcp"
 An agent on a computer with no runner calls Cortex's own `/mcp` with a credential from the board's Settings, under
 Devices, and names projects by `repository`.
 
-Install this skill by copying its folder to `~/.claude/skills/aboard/` (and `aboard-automations`, for writing custom
-automations, beside it).
+The board installs this skill (and `aboard-automations`, for writing custom automations) on each of its machines and
+keeps it current. On a computer that isn't one of them, copy its folder to `~/.claude/skills/aboard/`.

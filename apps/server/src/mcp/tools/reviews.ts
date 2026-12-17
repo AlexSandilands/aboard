@@ -26,7 +26,7 @@ export function openRoundInstructions(services: Services, taskId: string): strin
     // The summary counts the current cycle's rounds, this open one included.
     cycleRound: task.review?.round ?? 1,
     maxRounds: task.review?.maxRounds ?? services.settings.get().reviewMaxRounds,
-    skill: services.reviews.skillFor(taskId),
+    skill: services.reviews.briefSkillFor(taskId),
     modelLine: services.reviews.modelLineFor(taskId),
   });
 }
@@ -55,7 +55,7 @@ const findingField = z.object({
 });
 
 /** Local review tools: start_review, submit_review, resolve_finding. */
-export const registerReviewTools: ToolRegistrar = (server, { services, ctx, actor }) => {
+export const registerReviewTools: ToolRegistrar = (server, { services, ctx, actor, passedOn }) => {
   server.registerTool(
     "start_review",
     {
@@ -176,7 +176,7 @@ export const registerReviewTools: ToolRegistrar = (server, { services, ctx, acto
         } else if (reviewIsDone(review)) {
           next = `No blocking or major findings are open. ${REVIEW_DONE_NEXT}`;
         } else next = "No blocking or major findings are open.";
-        return taskResult(ctx, id, `${finding.label} marked ${finding.status}. ${next}`);
+        return taskResult(ctx, id, `${finding.label} marked ${finding.status}. ${next}`, { passedOn });
       }),
   );
 };

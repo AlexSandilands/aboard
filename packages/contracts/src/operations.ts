@@ -124,7 +124,7 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
     // folder of its own instead (docs/features/sail.md#no-tools-runs).
     noTools: {
       relaxed:
-        "Codex can't be started with no tools, so a run that needs none (a digest, an import, Ask) runs read-only and apart from your setup in an empty folder, where it could still read your files and put them in its answer.",
+        "Codex can't be started with no tools, so a run that needs none (an import, Ask) runs read-only and apart from your setup in an empty folder, where it could still read your files and put them in its answer.",
     },
     // Keeps the user's config.toml. A read-only run switches every other server off and enables only the named tools
     // (`enabled_tools`, exact names only), each approved (`tools.<tool>.approval_mode`). An edit run keeps every server
@@ -285,7 +285,6 @@ export const OperationId = z.enum([
   "taskRun",
   "orchestrate",
   "improve",
-  "digest",
   "customTask",
   "customDetached",
   "issueImport",
@@ -351,7 +350,6 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
     taskScoped: false,
     default: { tier: "deep" },
   },
-  digest: { label: "Digest", needs: ["noTools"], taskScoped: false, default: { tier: "light" } },
   customTask: {
     label: "Custom automations on a task",
     needs: ["edit"],

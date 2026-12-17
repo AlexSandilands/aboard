@@ -1822,19 +1822,24 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(h.services.tasks.summary(task.id).links.filter((l) => l.kind === "agent_session")).toEqual([]);
       });
 
-      it("runs a no-tools digest on Codex alone, read-only in an empty folder, with the note in the run's detail", async () => {
+      it("runs a no-tools run on Codex alone, read-only in an empty folder, with the note in the run's detail", async () => {
         const { h, run, jobs, start, patches } = setup({
           t3: T3_UP,
           agent: async () =>
             [
               JSON.stringify({ type: "thread.started", thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53" }),
-              JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "Digest" } }),
+              JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "Done" } }),
               JSON.stringify({ type: "turn.completed" }),
             ].join("\n"),
         });
         h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
-        const out = await start({ run: { ...run, taskId: null }, access: "none", operation: "digest", options: {} });
-        expect(out).toMatchObject({ runner: "headless", result: "Digest" });
+        const out = await start({
+          run: { ...run, taskId: null },
+          access: "none",
+          operation: "customDetached",
+          options: {},
+        });
+        expect(out).toMatchObject({ runner: "headless", result: "Done" });
         const job = jobs[0]!;
         expect(job.command).toBe("codex");
         expect(job.cwd).toContain("-no-tools-");
@@ -1918,25 +1923,25 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         const { run, jobs, start } = setup({ t3: T3_UP });
         const detached = { ...run, taskId: null };
         await expect(
-          start({ run: detached, operation: "digest", shape: "digest", access: "read-only", options: {} }),
+          start({ run: detached, operation: "prFix", shape: "prFix", access: "read-only", options: {} }),
         ).rejects.toThrow(
-          "This request doesn't match its request shape digest in REQUEST_SHAPES: it needs nothing, and digest says noTools",
+          "This request doesn't match its request shape prFix in REQUEST_SHAPES: it needs nothing, and prFix says edit",
         );
         await expect(
-          start({ run: detached, operation: "ask", shape: "digest", access: "none", options: {} }),
-        ).rejects.toThrow("it is a ask request, and digest is digest's");
+          start({ run: detached, operation: "taskRun", shape: "prFix", access: "edit", options: {} }),
+        ).rejects.toThrow("it is a taskRun request, and prFix is prFix's");
         // A newer board's shape, on a machine that hasn't updated.
         await expect(
-          start({ run: detached, operation: "digest", shape: "newShape" as never, access: "none", options: {} }),
+          start({ run: detached, operation: "prFix", shape: "newShape" as never, access: "edit", options: {} }),
         ).rejects.toThrow(`This version doesn't know the request shape "newShape"; update it`);
         expect(jobs).toEqual([]);
-        await start({ run: detached, operation: "digest", shape: "digest", access: "none", options: {} });
+        await start({ run: detached, operation: "prFix", shape: "prFix", access: "edit", options: {} });
         expect(jobs).toHaveLength(1);
       });
 
       it("gives a read-only or no-tools run with no task no push guard: it can't push", async () => {
         const { run, jobs, start } = setup({ t3: T3_UP });
-        await start({ run: { ...run, taskId: null }, access: "none", operation: "digest", options: {} });
+        await start({ run: { ...run, taskId: null }, access: "none", operation: "customDetached", options: {} });
         await start({ run: { ...run, taskId: null }, access: "read-only", operation: "customDetached", options: {} });
         expect(jobs.map((j) => j.env?.GIT_CONFIG_PARAMETERS)).toEqual([undefined, undefined]);
       });

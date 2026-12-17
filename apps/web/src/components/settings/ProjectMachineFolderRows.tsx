@@ -11,13 +11,19 @@ import { useMachineProjects, useFleet } from "~/state/fleet";
 
 const NO_MACHINES: Machine[] = [];
 
+/** "As devbox last said, Dec 3": the folder comes from the board's map while the machine can't be asked. */
+const lastSaid = (name: string, seenAt: string) =>
+  `As ${name} last said, ${new Date(seenAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+
 /** The project's folder on one machine, from that machine's Projects view; nothing until the machine can say. */
 function MachineFolderRow({ project, machine }: { project: Project; machine: Machine }) {
   const projects = useMachineProjects(machine.id);
   const [open, setOpen] = useState(false);
   const view = projects.data?.projects.find((p) => p.projectId === project.id);
-  // A board's own runner, an older one or a project with no repository: nothing to choose here.
-  if (!view || projects.data?.blocked || view.state === "unknown") return null;
+  // A board's own runner, an older one, one never heard from or a project with no repository: nothing to show here.
+  if (!view || view.state === "unknown") return null;
+  // While the machine can't be asked, its folder as it last said (the board's map), with nothing to change from here.
+  const away = Boolean(projects.data?.blocked) || machine.connection !== "connected";
   const line = checkoutLine(view, machine.name);
   const badge = CHECKOUT_BADGES[view.state];
   const cloning = view.clone?.state === "running";
@@ -35,7 +41,11 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
               {line.text}
             </span>
           ) : null}
-          <CheckoutT3Line machine={machine} view={view} />
+          {view.seenAt ? (
+            <span className="text-muted-foreground">{lastSaid(machine.name, view.seenAt)}</span>
+          ) : away ? null : (
+            <CheckoutT3Line machine={machine} view={view} />
+          )}
         </span>
       }
       control={
@@ -43,7 +53,7 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
           <Button
             size="xs"
             variant={view.state === "not-set-up" ? "default" : "outline"}
-            disabled={machine.connection !== "connected"}
+            disabled={away}
             onClick={() => setOpen(true)}
           >
             {line.action}

@@ -7,12 +7,12 @@ import { AppError } from "./errors.ts";
 /** Pseudo-path that lists drive roots on Windows. */
 const DRIVES_PATH = "/";
 
-function expandPath(raw: string): string {
+function expandPath(raw: string, home: string): string {
   const path = raw.trim();
-  if (!path) return homedir();
-  if (path === "~") return homedir();
-  if (path.startsWith("~/") || path.startsWith("~\\")) return join(homedir(), path.slice(2));
-  return resolve(path);
+  if (!path) return home;
+  if (path === "~") return home;
+  if (path.startsWith("~/") || path.startsWith("~\\")) return join(home, path.slice(2));
+  return resolve(home, path);
 }
 
 let driveCache: { at: number; result: FsBrowseResult } | null = null;
@@ -41,17 +41,19 @@ function isDirectory(dir: string, entry: Dirent): boolean {
 }
 
 /**
- * Lists the sub-directories of `rawPath` for the folder picker: hidden (dot) directories are
- * skipped, `~` expands to the home directory, and on Windows "/" lists the drive roots.
+ * Lists the sub-directories of `rawPath` for the folder picker (the `fs.browse` operation, which a machine runs for
+ * Cortex): hidden (dot) directories are skipped, `~` and a relative path start from `home`, and on Windows "/" lists
+ * the drive roots.
  */
 export function browseDirectory(
   rawPath: string | undefined,
   platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
 ): FsBrowseResult {
   const trimmed = (rawPath ?? "").trim();
   if (platform === "win32" && (trimmed === "/" || trimmed === "\\")) return listDrives();
 
-  const path = expandPath(trimmed);
+  const path = expandPath(trimmed, home);
   let stats;
   try {
     stats = statSync(path);

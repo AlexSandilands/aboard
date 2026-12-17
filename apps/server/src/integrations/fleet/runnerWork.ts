@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import {
+  CarriedSkills,
   SailRun,
   MACHINE_OPERATION_KIND,
   MAX_OPERATION_TIMEOUT_MS,
@@ -62,7 +63,11 @@ export const MACHINE_SETTING_KEYS = [
   "ticketSystems",
 ] as const satisfies ReadonlyArray<keyof AppSettings & keyof UpdateSettingsInput>;
 
-/** What a board sends a machine of its settings. A review skill kept in a file here isn't on the machine: it keeps its own. */
+/**
+ * What a board sends a machine of its settings. Only a built-in review skill goes: every review prompt is written on
+ * Cortex with the chosen skill's text in it (`briefSkillFor` in services/reviews.ts, `heldSkillText` in Sail), so a
+ * machine reads none of its own by that setting.
+ */
 export function machineSettingsOf(settings: AppSettings): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of MACHINE_SETTING_KEYS) {
@@ -308,13 +313,17 @@ export function createRunnerWork(deps: {
   /** The folder an operation runs in: home, or this machine's checkout of one of the board's projects. */
   const operationCwd = (target: MachineOperationRequest["target"]): string => {
     if (target.scope === "machine") return (deps.home ?? homedir)();
-    const project = deps.services().workingCopies.projectFor({
-      id: target.projectId,
-      // Found by the board's id alone: the copy of it this machine made when it first had one of its tasks.
-      title: "",
-      remote: null,
-      remoteUrl: null,
-    });
+    const copies = deps.services().workingCopies;
+    const project =
+      target.project?.folder && target.project.remote === null && target.project.id === target.projectId
+        ? copies.folderProject(target.project)
+        : copies.projectFor({
+            id: target.projectId,
+            // Found by the board's id alone: the copy of it this machine made when it first had one of its tasks.
+            title: "",
+            remote: null,
+            remoteUrl: null,
+          });
     if (!project) {
       throw new AppError("CONFLICT", `That project isn't set up on ${machineName()}, so nothing runs for it here`);
     }
@@ -439,6 +448,9 @@ export function createRunnerWork(deps: {
         update({ checkoutPath });
         try {
           if (task) await deps.ensureEpicBranch?.(task);
+          // The skill its automation names, as Cortex says this machine should have it: in place before the agent looks.
+          const skills = CarriedSkills.safeParse(sent.carriedSkills);
+          if (skills.success) s.skillSync.install(skills.data);
           const request = asRunnerRequest(
             {
               ...sent,
@@ -464,7 +476,7 @@ export function createRunnerWork(deps: {
             task !== null,
           );
           const result = await deps.runner.start(request, record);
-          const { result: _text, output: _output, ...patch } = result;
+          const { result: _text, output: _output, usage: _usage, ...patch } = result;
           s.sail.settle(adopted.id, "succeeded", patch);
           return result;
         } catch (error) {

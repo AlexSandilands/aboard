@@ -5,6 +5,8 @@ import {
   fixTitle,
   machineReadiness,
   MachineFixResult,
+  T3_LINKS_FIX,
+  T3_LINKS_REPAIR_OPERATION,
   type MachineFixId,
   type MachineFixProgress,
   type StartMachineFixInput,
@@ -19,7 +21,8 @@ import type { RemoteWork } from "./remoteWork.ts";
 // The board's side of fixing what a machine is missing (docs/features/fleet.md#fixing-from-the-board): the
 // card's Fix and Fix with agent. The board names the fix by its id as a task-less job, follows it, and reads the
 // machine's status again when it ends, so the card shows the check's new answer. It offers only what fixOffer allows
-// and refuses anything else before sending it; the machine checks again with its own OS and sudo.
+// and refuses anything else before sending it; the machine checks again with its own OS and sudo. The T3 link repair
+// goes as its own operation: it is the runner's code, not a command.
 
 /**
  * Why a fix failed, as the card says it. A runner older than the fix doesn't know its id and refuses the job's
@@ -87,7 +90,7 @@ export function createMachineFixes(deps: {
     if (!row) throw new AppError("CONFLICT", `${machine.name} doesn't need that fixed`);
     const failed = commandFailures.get(failureKey(machineId, input.fix));
     const offer = fixOffer(machine, row, failed !== undefined);
-    if (input.mode === "command" && !offer.command) {
+    if (input.mode === "command" && !offer.command && !offer.repair) {
       throw new AppError("CONFLICT", `The board can't run ${fixTitle(input.fix)} on ${machine.name}; run it yourself`);
     }
     if (input.mode === "agent" && !offer.agent) {
@@ -99,15 +102,17 @@ export function createMachineFixes(deps: {
   const run = async (machineId: string, machineName: string, entry: Entry, failedOutput: string | null) => {
     const opts = { signal: entry.abort.signal };
     const raw =
-      entry.mode === "command"
-        ? await deps.work.taskless(machineId, { scope: "machine" }, FIX_COMMAND_OPERATION, { fix: entry.fix }, opts)
-        : await deps.work.taskless(
-            machineId,
-            { scope: "machine" },
-            FIX_WITH_AGENT_OPERATION,
-            { fix: entry.fix, machineName, ...(failedOutput ? { failedOutput: failedOutput.slice(-8_000) } : {}) },
-            opts,
-          );
+      entry.fix === T3_LINKS_FIX
+        ? await deps.work.taskless(machineId, { scope: "machine" }, T3_LINKS_REPAIR_OPERATION, {}, opts)
+        : entry.mode === "command"
+          ? await deps.work.taskless(machineId, { scope: "machine" }, FIX_COMMAND_OPERATION, { fix: entry.fix }, opts)
+          : await deps.work.taskless(
+              machineId,
+              { scope: "machine" },
+              FIX_WITH_AGENT_OPERATION,
+              { fix: entry.fix, machineName, ...(failedOutput ? { failedOutput: failedOutput.slice(-8_000) } : {}) },
+              opts,
+            );
     const result = MachineFixResult.parse(raw);
     // A command that exits 0 but leaves the check failing (npm installing outside the login shell's PATH) didn't
     // fix it: it counts as a failed Fix, so the agent is offered next.
@@ -119,9 +124,11 @@ export function createMachineFixes(deps: {
       ? null
       : result.exitCode !== null && result.exitCode !== 0
         ? `It exited ${result.exitCode}`
-        : result.verified === false
-          ? "It ended, but the check still fails"
-          : "It didn't finish";
+        : entry.fix === T3_LINKS_FIX
+          ? "Some links are still broken"
+          : result.verified === false
+            ? "It ended, but the check still fails"
+            : "It didn't finish";
   };
 
   return {

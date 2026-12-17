@@ -1,6 +1,6 @@
 # 0022 A provider the board offers runs every operation by itself, or isn't offered
 
-Status: Accepted
+Status: Accepted. The digest it names was removed in #E15.
 
 ## Context
 

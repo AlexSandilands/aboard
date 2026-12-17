@@ -27,8 +27,14 @@ describe("import labels", () => {
     expect(isMilestoneImport("https://github.com/acme/app/issues/7")).toBe(false);
   });
 
-  it("shows fetching only while pending", () => {
+  it("shows fetching only while pending, with the machine that reads it or that it waits for one", () => {
     expect(importPendingLabel(imp("pending"))).toBe("Fetching details…");
+    expect(importPendingLabel({ import: { ...imp("pending").import, machine: "engine" } })).toBe("Importing on engine");
+    expect(
+      importPendingLabel({
+        import: { ...imp("pending").import, waiting: "No machine can read it now: engine is offline." },
+      }),
+    ).toBe("Waiting for a machine");
     expect(importPendingLabel(imp("done"))).toBeNull();
     expect(importPendingLabel({ import: null })).toBeNull();
   });

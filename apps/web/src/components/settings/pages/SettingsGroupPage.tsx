@@ -14,6 +14,7 @@ import { ArchivedProjectsSection } from "../ArchivedProjectsSection";
 import { RecentlyDeletedSection } from "../RecentlyDeletedSection";
 import { CloudBackupSection } from "../CloudBackupSection";
 import { GithubAppSection } from "../IntegrationsSections";
+import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
 import { BoardsSection } from "../boards/BoardsSection";
 import { BoardFilesSection } from "../boards/BoardFilesSection";
@@ -22,6 +23,7 @@ import { FleetSection } from "../fleet/FleetSection";
 import { NeedsRunnerSection } from "../NeedsRunnerSection";
 import { MoveServerSection } from "../serverMove/MoveServerSection";
 import { PlanSkillSection } from "../PlanSkillSection";
+import { ReviewSettingsSection } from "../ReviewSettingsSection";
 import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
 import { SettingsSubsection } from "../settingsLayout";
 import { SuggestionsSection } from "../SuggestionsSection";
@@ -107,19 +109,13 @@ function TasksContent() {
     <>
       <SettingsSubsection id="tasks.new-tasks">
         <TemplatesSection />
-        <NeedsRunnerSection id="tasks.new-tasks.issue-import" title="Issue import">
-          Paste a GitHub issue or milestone URL as a new task&apos;s title and it is imported as it is written, with no
-          agent. A ticket needs a runner: an agent reads it through your own MCP server.
-        </NeedsRunnerSection>
+        <WithSettings>{(settings) => <IssueImportSection settings={settings} />}</WithSettings>
       </SettingsSubsection>
       <SettingsSubsection id="tasks.planning">
         <WithSettings>{(settings) => <PlanSkillSection settings={settings} />}</WithSettings>
       </SettingsSubsection>
       <SettingsSubsection id="tasks.review">
-        <NeedsRunnerSection title="Local review">
-          Needs a runner. A local review reads the changes in the project&apos;s folder, so the server opens none. Pull
-          requests are reviewed on their host.
-        </NeedsRunnerSection>
+        <WithSettings>{(settings) => <ReviewSettingsSection settings={settings} />}</WithSettings>
       </SettingsSubsection>
       <SettingsSubsection id="tasks.suggestions">
         <SuggestionsSection />

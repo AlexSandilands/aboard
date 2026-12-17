@@ -498,7 +498,13 @@ function askingServer(server: McpServer, grant: RunGrant, app: AppContext): void
 function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext): void {
   const slice = grant.board!;
   const allowed = new Set(slice.tools);
-  const tc: ToolContext = { ctx: app, services: app.services, actor: () => slice.actor, client: () => undefined };
+  const tc: ToolContext = {
+    ctx: app,
+    services: app.services,
+    actor: () => slice.actor,
+    client: () => undefined,
+    ...(slice.machineId ? { onlyMachine: slice.machineId } : {}),
+  };
   if (slice.onServer) {
     askingServer(server, grant, app);
     onlyNamed(server, allowed);

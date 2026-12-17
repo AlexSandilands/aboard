@@ -505,9 +505,9 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     );
   });
 
-  it("gives a digest (no tools, no schema) no server at all", async () => {
-    const { outcome, log } = await runPlan({ turns: [[{ say: "# Digest" }]] }, { access: "none", untrusted: false });
-    expect(outcome).toMatchObject({ ok: true, result: "# Digest" });
+  it("gives a no-tools run with no schema no server at all", async () => {
+    const { outcome, log } = await runPlan({ turns: [[{ say: "# Summary" }]] }, { access: "none", untrusted: false });
+    expect(outcome).toMatchObject({ ok: true, result: "# Summary" });
     const session = request(log, "session/new")!;
     expect(session.mcpServers).toEqual([]);
     expect((session[META] as { antigravity: object }).antigravity).not.toHaveProperty("eagerMcpServers");

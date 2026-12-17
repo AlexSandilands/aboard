@@ -115,6 +115,26 @@ describe("usage service", () => {
     usage.stop();
   });
 
+  it("reports to the board the sessions that changed since its last read, each whole", async () => {
+    const { transcript, usage } = setup();
+    transcript(S1, message(S1, "m1", 5));
+    transcript(S2, message(S2, "m2", 6));
+    const sessions = [S1, S2].map((sessionId) => ({ harness: "claude-code" as const, sessionId, cwd: CWD }));
+    const first = await usage.report({ sessions, threads: [], since: null });
+    expect(first.map((r) => [r.key.sessionId, r.rows.length])).toEqual([
+      [S1, 1],
+      [S2, 1],
+    ]);
+    const since = new Date(Date.now() + 1).toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await usage.report({ sessions, threads: [], since })).toEqual([]);
+    transcript(S2, message(S2, "m3", 7));
+    const later = await usage.report({ sessions, threads: [], since });
+    expect(later.map((r) => r.key.sessionId)).toEqual([S2]);
+    expect(sum(later[0]!.rows)).toBe(110 + 6 + 110 + 7);
+    usage.stop();
+  });
+
   it("adds nothing on a reread, only what was appended after", async () => {
     const { task, transcript, usage, linkSession, stored } = setup();
     const a = task("A");
@@ -330,6 +350,48 @@ describe("usage service", () => {
         .filter((r) => r.sessionId === S2)
         .map((r) => r.source),
     ).toEqual(["transcript"]);
+    usage.stop();
+  });
+
+  it("doesn't count a machine's run twice when its activity report came before the run's result", async () => {
+    const { task, usage, linkSession, stored, repos, s } = setup();
+    const a = task("A");
+    linkSession(a.id, S2);
+    const machine = s.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d" }],
+    });
+    const read = { ...EMPTY_TOKEN_USAGE, input: 1_000 };
+    repos.sessionUsage.replaceFromMachine(machine.id, a.id, [
+      {
+        harness: "claude-code",
+        sessionId: S2,
+        sourceFile: "s.jsonl",
+        day: "2026-01-05",
+        model: "claude-sonnet-5-5",
+        source: "transcript",
+        taskId: null,
+        purpose: null,
+        tokens: read,
+        reportedCostUsd: null,
+        ofTask: false,
+      },
+    ]);
+    // The run's own result lands afterwards, as after a restart's re-attach.
+    await usage.recordRun({
+      harness: "claude-code",
+      sessionId: S2,
+      runId: "run-3",
+      taskId: a.id,
+      purpose: "start_planned",
+      model: null,
+      usage: [{ model: "claude-sonnet-5-5", tokens: read }],
+      costUsd: 5,
+      at: AT,
+      fromMachine: true,
+    });
+    expect(stored().filter((r) => r.sessionId === S2)).toMatchObject([{ source: "transcript", machineId: machine.id }]);
     usage.stop();
   });
 

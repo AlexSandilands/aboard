@@ -66,7 +66,7 @@ Sizes are non-test lines, 2026-11-06.
 | Hono routes, the localhost guard, static files                 | `axum` 0.8 with a guard layer                                                                  |
 | SSE bus (11 event types, no replay)                            | `axum::response::sse` over a `tokio::sync::broadcast` channel                                   |
 | `node:sqlite`, WAL, `BEGIN IMMEDIATE`, the 40 migrations       | `rusqlite` with `bundled` SQLite on the same database file; the 38 `.sql` migrations run as they are, the two code migrations (008, 036) are ported |
-| Services, repos, Autopilot rules, digest, stats, review rounds | Plain Rust. Most of the work by volume, but no unknowns                                         |
+| Services, repos, Autopilot rules, stats, review rounds | Plain Rust. Most of the work by volume, but no unknowns                                         |
 | zod schemas in contracts                                       | `serde` types with validation; one crate shared by server and UI, as contracts is now           |
 | `child_process` for git, gh, claude, codex, copilot, scripts   | `tokio::process`; process-tree kill with `taskkill /T` / process groups as now                 |
 | fetch (GitHub GraphQL), WebSocket (T3 RPC)                     | `reqwest`, `tokio-tungstenite`                                                                 |
@@ -104,7 +104,7 @@ Sizes are non-test lines, 2026-11-06.
   second machine through an SSH tunnel, a phone on the LAN through a proxy, or `pnpm sandbox --live`. A GPUI-only
   board is only on the machine with the window. GPUI has an experimental web target (`gpui_web` in Zed's tree) but
   nothing to rely on.
-- **Our web tooling.** Vite hot reload, the sandbox's browser previews, `pnpm demo:record`, and agents checking
+- **Our web tooling.** Vite hot reload, the sandbox's browser previews and agents checking
   UI changes in a browser. GPUI rebuilds take seconds to minutes, and GPUI has headless test contexts but no
   equivalent of opening a page and looking.
 - **Agents' fluency.** Agents write React well. GPUI has far less code to learn from and breaks its API every few

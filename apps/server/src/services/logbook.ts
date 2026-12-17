@@ -183,8 +183,12 @@ export interface BoardLogbook {
 
 /** What happened on the board in a window, read from the Logbook, reviews and Sail runs. */
 export interface LogbookService {
-  /** Everything in `[from, to)`, for one project or all of them. */
-  between(from: Date, to: Date, projectId?: string): BoardLogbook;
+  /**
+   * Everything in `[from, to)`, for one project or all of them. With `machineId`, only the Sail runs that worked on
+   * that machine (PR review rounds counted from them alone) and the usage it reported, and no stalls from the inbox,
+   * which don't say where they happened: an Improve automations run reviews its own machine's.
+   */
+  between(from: Date, to: Date, projectId?: string, machineId?: string): BoardLogbook;
 }
 
 export function createLogbookService(
@@ -194,7 +198,7 @@ export function createLogbookService(
   const { repos } = core;
 
   return {
-    between(from, to, projectId) {
+    between(from, to, projectId, machineId) {
       const [start, end] = [from.toISOString(), to.toISOString()];
       const project = projectId ? repos.projects.get(projectId) : null;
       const projectOf = new Map<string, string>();
@@ -248,8 +252,15 @@ export function createLogbookService(
           }
         }
         const steps = mine.filter((e) => e.type === "step_updated");
-        const prRounds = repos.sailRuns
-          .forTask(id, 200)
+        const taskRuns = repos.sailRuns.forTask(id, 200);
+        const counted = machineId
+          ? repos.sailRuns.onMachine(
+              taskRuns.map((r) => r.id),
+              machineId,
+            )
+          : null;
+        const prRounds = taskRuns
+          .filter((run) => !counted || counted.has(run.id))
           .reduce((max, run) => Math.max(max, prReviewOutput(run)?.round ?? 0), 0);
         finished.push({
           number: task.number,
@@ -294,7 +305,7 @@ export function createLogbookService(
         if (!stalls.has(key)) stalls.set(key, stall);
       };
       let sailReportedUsd = 0;
-      for (const run of repos.sailRuns.between(start, end, [])) {
+      for (const run of repos.sailRuns.between(start, end, [], machineId ?? null)) {
         if (!inScope(run.taskId, run.projectId)) continue;
         sailReportedUsd += run.costUsd ?? 0;
         const ref = taskRef(run.taskId);
@@ -358,11 +369,9 @@ export function createLogbookService(
         thread_waited: "waiting",
         task_quiet: "stale",
       } as const;
-      for (const n of repos.notifications.between(
-        Object.keys(stallKinds) as Array<keyof typeof stallKinds>,
-        start,
-        end,
-      )) {
+      for (const n of machineId
+        ? []
+        : repos.notifications.between(Object.keys(stallKinds) as Array<keyof typeof stallKinds>, start, end)) {
         const ref = n.taskId && inScope(n.taskId) ? taskRef(n.taskId) : null;
         if (ref)
           addStall({
@@ -414,6 +423,7 @@ export function createLogbookService(
         localDayOf(nextDay),
       )) {
         if (projectId && !(taskId && inScope(taskId))) continue;
+        if (machineId && row.machineId !== machineId) continue;
         spend.tokens += tokens;
         if (cost === null) {
           spend.unpricedTokens += tokens;

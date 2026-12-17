@@ -617,7 +617,7 @@ async function start(argv: string[]): Promise<void> {
     const cortexEnv: NodeJS.ProcessEnv = {
       ...env,
       [brandEnv("HOME")]: dataDir,
-      // With the pollers off, /api/demo stands in for them so the README demo can show PR checks and Sail runs.
+      // /api/demo stands in for what machines and the providers' CLIs report, so each state can be shown.
       [brandEnv("DEMO")]: "1",
       // The old board server's data dir it would bring boards in from: none, never the user's own.
       [brandEnv("BOARD_HOME")]: join(home, "no-old-board"),

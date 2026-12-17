@@ -68,9 +68,14 @@ export const useImportCustomAutomation = () =>
     api<ImportedAutomation>("/api/sail/custom/import", { body: input }),
   );
 
-/** The file for an automation: what it shares, without its projects and the tools filling its slots. */
+/**
+ * The file for an automation: what it shares, without its projects and the tools filling its slots. A skill the board
+ * doesn't hold is read from `machineId`, when given.
+ */
 export const useExportCustomAutomation = () =>
-  useCustomMutation((id: string) => api<AutomationBundle>(`/api/sail/custom/${enc(id)}/export`));
+  useCustomMutation(({ id, machineId }: { id: string; machineId?: string | null }) =>
+    api<AutomationBundle>(`/api/sail/custom/${enc(id)}/export${machineId ? `?machineId=${enc(machineId)}` : ""}`),
+  );
 
 export const useDeleteCustomAutomation = () =>
   useCustomMutation((id: string) => api<void>(`/api/sail/custom/${enc(id)}`, { method: "DELETE" }));

@@ -30,7 +30,7 @@ import {
 } from "@repo/contracts";
 import { currentRequester } from "../services/requester.ts";
 import { machineLine } from "./machines.ts";
-import { deliveryHint, renderTaskShort, type ChildLogbook } from "./format.ts";
+import { deliveryHint, harnessOfClient, renderTaskShort, type ChildLogbook } from "./format.ts";
 import { fixPrsTrustedBots } from "../sail/automations/fixPrs.ts";
 import type { AppContext } from "../app.ts";
 import { boardUrlOf } from "../config.ts";
@@ -52,6 +52,14 @@ export interface ToolContext {
    * it says of its own files and sessions is its, and the image files the call names by path came with it.
    */
   passedOn?: PassedOnCall;
+  /**
+   * A run held to one machine's Sail runs and sessions (by its id on the board): board_logbook lists only the Sail runs
+   * on it, its PR review rounds and its usage, and no stalls; get_task, list_tasks, board_overview and epic_overview
+   * leave other machines' Sail runs out of Logbooks and needs-attention flags (`machineScoped`); and
+   * get_session_transcript reads only sessions that ran there (`BoardSlice.machineId`). Nothing else is limited: notes,
+   * finished tasks, local review rounds, a task's usage line, attention requests and session links still show.
+   */
+  onlyMachine?: string;
 }
 
 /** A call a runner of a Cortex passed on from one of its agents. */
@@ -66,6 +74,11 @@ export interface PassedOnCall {
   tmux?: string;
   /** The git remote the machine read for each folder the arguments name, by folder; not the agent's `repository`. */
   origins?: Readonly<Record<string, string>>;
+  /**
+   * The agent's MCP client name, as the machine read it. The call reaches Cortex as the machine's, so `client()` names
+   * no agent here: this says which harness to ask to link its session (harnessOfClient).
+   */
+  client?: string;
 }
 
 /** The machine a call was passed on from, and what it read of the folders it names. */
@@ -494,13 +507,59 @@ export function findProject(services: Services, args: ProjectRefArgs, caller?: C
   }
 }
 
-/** Each child's newest Logbook entry, for an epic's overview. */
-export function childLogbook(services: Services, epic: TaskDetail): ChildLogbook {
+/**
+ * The tasks as a run limited to one machine's runs (`onlyMachine`) may see them: without other machines' Sail runs,
+ * neither their Logbook entries (a `sail_run` entry names its run) nor their needs-attention flag, which falls back to
+ * the latest flagged run on its own machine, if any. An epic's tasks are limited the same way. Unchanged without
+ * `machineId`.
+ */
+export function machineScoped<T extends TaskSummary>(
+  services: Services,
+  tasks: readonly T[],
+  machineId: string | undefined,
+): T[] {
+  if (!machineId || tasks.length === 0) return [...tasks];
+  const scope = services.sail.onMachine(machineId);
+  const details: TaskDetail[] = tasks.flatMap((t) => (isDetail(t) ? [t] : []));
+  const all: TaskSummary[] = [...tasks, ...details.flatMap((t) => t.children)];
+  const flagged = all.some((t) => t.attention.some((a) => a.kind === "sail"))
+    ? scope.attention(all.map((t) => t.id))
+    : new Map<string, string>();
+  const own = scope.runs(details.flatMap((t) => t.events.flatMap((e) => sailRunOf(e) ?? [])));
+  const limitFlag = <S extends TaskSummary>(task: S): S => {
+    const message = flagged.get(task.id);
+    const attention = task.attention.flatMap((a) =>
+      a.kind !== "sail" ? [a] : message ? [{ ...a, message, fingerprint: message }] : [],
+    );
+    return { ...task, attention };
+  };
+  return tasks.map((task) => {
+    const limited = limitFlag(task);
+    if (!isDetail(limited)) return limited;
+    limited.events = limited.events.filter((e) => {
+      const runId = sailRunOf(e);
+      return e.type !== "sail_run" || (runId !== null && own.has(runId));
+    });
+    limited.children = limited.children.map(limitFlag);
+    return limited;
+  });
+}
+
+const isDetail = (task: TaskSummary): task is TaskDetail => "events" in task && "children" in task;
+
+/** The run a `sail_run` Logbook entry is about; null for any other entry, or one that doesn't say. */
+const sailRunOf = (entry: LogbookEntry): string | null =>
+  entry.type === "sail_run" && typeof entry.payload.runId === "string" ? entry.payload.runId : null;
+
+/** Each child's newest Logbook entry, for an epic's overview; limited to one machine's Sail runs with `machineId`. */
+export function childLogbook(services: Services, epic: TaskDetail, machineId?: string): ChildLogbook {
   const entries = new Map<string, LogbookEntry>();
   for (const child of epic.children) {
-    const newest = services.tasks
-      .detail(child.id)
-      .events.reduce<LogbookEntry | null>((latest, e) => (!latest || e.id > latest.id ? e : latest), null);
+    const [detail] = machineScoped(services, [services.tasks.detail(child.id)], machineId);
+    const newest = detail!.events.reduce<LogbookEntry | null>(
+      (latest, e) => (!latest || e.id > latest.id ? e : latest),
+      null,
+    );
     if (newest) entries.set(child.id, newest);
   }
   return entries;
@@ -547,10 +606,14 @@ export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string
 
 /**
  * Mutating tools answer with a one-line confirmation plus the task's new state. `planningHints` adds the
- * "Missing labels", "Suggested model" and (when Start planned tasks is on) "Sail flag" nudges; only the planning
- * moments (set_plan, create_task) ask for them, so they aren't noise elsewhere. Every result carries the "Plan progress"
- * nudges; `closing` (the move to Done) adds the open-steps one, which get_task never shows for a task that is already
- * Done.
+ * "Missing labels", "Suggested model", "Missing screen capture step" and (when Start planned tasks is on) "Sail flag"
+ * nudges; only the planning moments (set_plan, create_task) ask for them, so they aren't noise elsewhere. Every result
+ * carries the "Plan progress" nudges; `closing` (the move to Done) adds the open-steps one, which get_task never shows
+ * for a task that is already Done.
+ *
+ * What concerns the agent's own session, thread and files (Missing links' self-link hints, "Link your work", the screen
+ * capture step) is only for a call a runner passed on (`passedOn`): its agent is on a machine, where the board opens a
+ * linked session or thread and the runner reads the screenshots it names. An agent calling Cortex itself has neither.
  */
 export function taskResult(
   ctx: AppContext,
@@ -560,6 +623,11 @@ export function taskResult(
     planningHints?: boolean;
     closing?: boolean;
     deliveryHint?: boolean;
+    /** The call a runner passed on, when it was one (ToolContext's `passedOn`). */
+    passedOn?: PassedOnCall | undefined;
+    captureHint?: boolean;
+    /** The caller is starting work: the result says how to link its own session or thread, by this label. */
+    selfLink?: string;
   } = {},
 ): CallToolResult {
   const { services } = ctx;
@@ -574,13 +642,19 @@ export function taskResult(
     opts.deliveryHint || opts.planningHints
       ? epicDeliveryHint(ctx, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
       : null;
-  // The board can't read the agent's files or link its session, so it asks for neither.
-  const shared = { machineLine: machineLine(ctx, task), canApprove: isConnector(), selfLinkHints: false };
+  const { passedOn } = opts;
+  const own = passedOn
+    ? opts.selfLink
+      ? { selfLink: { harness: harnessOfClient(passedOn.client), label: opts.selfLink } }
+      : {}
+    : { selfLinkHints: false };
+  const shared = { ...own, machineLine: machineLine(ctx, task), canApprove: isConnector() };
   const body = opts.planningHints
     ? renderTaskShort(task, project, {
         ...shared,
         labelsInUse: services.labels.usage(),
         modelHint: true,
+        captureHint: Boolean(passedOn),
         sailHint: startPlannedOn(services, task.projectId, task.parent?.id ?? null),
         deliveryHint: delivery,
         progress,
@@ -595,6 +669,7 @@ export function taskResult(
         deliveryHint: delivery,
         ticketSystems,
         trustedBots,
+        ...(opts.captureHint && passedOn ? { captureHint: true } : {}),
       });
   return textResult(`${headline}\n\n${body}`);
 }

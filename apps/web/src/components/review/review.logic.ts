@@ -6,6 +6,7 @@ import {
   type ReviewFinding,
   type ReviewSkillRef,
   type SkillInfo,
+  type TaskDetail,
   type TaskReview,
   type TaskReviewSummary,
 } from "@repo/contracts";
@@ -63,12 +64,47 @@ export function sortFindings(findings: ReadonlyArray<ReviewFinding>): ReviewFind
 export const hasOpenGating = (findings: ReadonlyArray<ReviewFinding>): boolean =>
   findings.some((f) => f.status === "open" && isGatingSeverity(f.severity));
 
+// ── The task's controls ──────────────────────────────────────────────────
+
+export interface ReviewControls {
+  /** Copy prompt: the loop to paste into any agent session. */
+  copyPrompt: boolean;
+  /** Run review: only while a machine holds the task, where its checkout is and its reviewer runs (the server refuses otherwise). */
+  runReview: boolean;
+  /** A round is already waiting or being reviewed, so Run review would open nothing new. */
+  runBusy: boolean;
+  /** The Auto-review switch and reviewer model: a closed task or one for a person gets no new round. */
+  settings: boolean;
+}
+
+export function reviewControls(task: Pick<TaskDetail, "manual" | "resolution" | "hold" | "reviews">): ReviewControls {
+  const latest = task.reviews.at(-1);
+  return {
+    copyPrompt: !task.manual,
+    runReview: !task.manual && Boolean(task.hold),
+    runBusy: latest?.status === "pending" || latest?.status === "running",
+    settings: !task.manual && task.resolution === null,
+  };
+}
+
+/** What the section says before the first round. */
+export function notReviewedText(autoReviewOn: boolean, held: boolean): string {
+  if (autoReviewOn) return "Not reviewed yet. A review round opens when the task moves to Review.";
+  return held
+    ? "Not reviewed yet. Turn auto-review on, or run a review now."
+    : "Not reviewed yet. Turn auto-review on, or run a review once a machine has the task.";
+}
+
 // ── Skill picker ─────────────────────────────────────────────────────────
 
-/** Select values: "builtin", or "skill:<path>". Paths are unique, names may not be. */
+/**
+ * Select values: "builtin", or "skill:<name>" in lower case. A skill is chosen by its name, as the server finds it
+ * (`services.skills`, or the agent's own skills folder): the board's own have no file on Cortex, so their path is only
+ * where a machine keeps them. The list names each skill once, in any case.
+ */
 export function skillKey(skill: ReviewSkillRef | null): string {
   if (!skill) return "inherit";
-  return skill.source === "builtin" ? "builtin" : `skill:${skill.path}`;
+  return skill.source === "builtin" ? "builtin" : `skill:${skill.name.toLowerCase()}`;
 }
 
 export interface SkillOption {
@@ -80,8 +116,8 @@ export interface SkillOption {
 }
 
 /**
- * Options for a skill select: optionally "inherit" (project override), the built-in skill, then the discovered
- * skills. A configured skill that is no longer on disk stays listed so the select can show it.
+ * Options for a skill select: optionally "inherit" (project override), the built-in skill, then the skills the board
+ * and its machines have. A configured skill that is no longer among them stays listed so the select can show it.
  */
 export function skillOptions(
   discovered: ReadonlyArray<SkillInfo>,
@@ -99,11 +135,14 @@ export function skillOptions(
     skill: { source: "builtin" },
   });
   for (const s of discovered) {
+    const ref = { source: s.source, name: s.name, path: s.path };
+    // A name listed twice (a project's skill and the user's) is the first one's.
+    if (options.some((o) => o.value === skillKey(ref))) continue;
     options.push({
-      value: `skill:${s.path}`,
+      value: skillKey(ref),
       label: s.name,
       detail: s.root,
-      skill: { source: s.source, name: s.name, path: s.path },
+      skill: ref,
     });
   }
   if (current && current.source !== "builtin" && !options.some((o) => o.value === skillKey(current))) {

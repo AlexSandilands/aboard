@@ -1,15 +1,34 @@
-import { reviewBadgeLabel, type ReviewFinding, type TaskDetail, type TaskReview } from "@repo/contracts";
-import { CheckIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import {
+  reviewBadgeLabel,
+  type AppSettings,
+  type ReviewFinding,
+  type TaskDetail,
+  type TaskReview,
+} from "@repo/contracts";
+import { CheckIcon, CopyIcon, PlayIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { Markdown } from "~/components/markdown/Markdown";
-import { InlineInput } from "~/components/task/InlineInput";
+import { copyPrompt, InlineInput } from "~/components/task/InlineInput";
+import { ReviewModelPicker, Row } from "~/components/task/SailFlags";
+import { automationUpdate, mayState, type AutomationChange } from "~/components/task/automation.logic";
 import { PanelControl, ROW_HOVER_ACTION_CLASS } from "~/components/task/PanelControl";
 import { TaskSection } from "~/components/task/TaskSection";
 import { ReviewBadge } from "./ReviewBadge";
 import { Badge } from "~/components/ui/badge";
+import { Switch } from "~/components/ui/switch";
+import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
-import { useResolveFinding } from "~/state/mutations";
-import { findingLocation, reviewBadgeVariant, SEVERITY_VARIANT, sortFindings, visibleFindings } from "./review.logic";
+import { fetchReviewPrompt, useResolveFinding, useStartReview, useUpdateTask } from "~/state/mutations";
+import { useSettingsSelect } from "~/state/queries";
+import {
+  findingLocation,
+  notReviewedText,
+  reviewBadgeVariant,
+  reviewControls,
+  SEVERITY_VARIANT,
+  sortFindings,
+  visibleFindings,
+} from "./review.logic";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 
 const STATUS_LABEL: Record<ReviewFinding["status"], string> = {
@@ -18,16 +37,87 @@ const STATUS_LABEL: Record<ReviewFinding["status"], string> = {
   wont_fix: "Won't fix",
 };
 
+const autoReviewOf = (settings: AppSettings) => settings.autoReview;
+
+const copyReviewPrompt = (taskId: string) =>
+  void fetchReviewPrompt(taskId).then(
+    (prompt) => copyPrompt(prompt, "review prompt"),
+    (error: unknown) =>
+      toastManager.add({
+        type: "error",
+        title: "Couldn't load the review prompt",
+        description: error instanceof Error ? error.message : String(error),
+      }),
+  );
+
 /**
- * The task's past local review rounds: the latest round's findings and anything still open from earlier rounds. No
- * new round opens, since the server has no working tree to review (`sectionApplies` shows the section only for past ones).
+ * The task's local review: Run review (while a machine holds the task, where the reviewer works) and Copy prompt, its
+ * Auto-review switch and reviewer model, the latest round's findings and anything still open from earlier rounds.
  */
 export function ReviewSection({ task }: { task: TaskDetail }) {
+  const globalReview = useSettingsSelect(autoReviewOf) ?? false;
+  const { mutate: startReview, isPending: starting } = useStartReview();
+  const { mutate: updateTask } = useUpdateTask();
+  const controls = reviewControls(task);
+
   const latest = task.reviews.at(-1);
   const earlierOpen = task.reviews.slice(0, -1).flatMap((r) => visibleFindings(r, false));
+  const effectiveOn = mayState(task, globalReview).review;
+  const change = (next: AutomationChange) => updateTask({ id: task.id, ...automationUpdate(next, globalReview) });
 
   return (
-    <TaskSection title="Local review" summary={task.review && <ReviewBadge summary={task.review} />}>
+    <TaskSection
+      title="Local review"
+      summary={task.review && <ReviewBadge summary={task.review} />}
+      actions={
+        <EditingControls>
+          {controls.copyPrompt ? (
+            <PanelControl
+              part="meta"
+              title="Copy the review loop prompt, to run it in an agent session on the machine with the task's checkout"
+              onClick={() => copyReviewPrompt(task.id)}
+            >
+              <CopyIcon className="size-3.5" />
+              Copy prompt
+            </PanelControl>
+          ) : null}
+          {controls.runReview ? (
+            <PanelControl
+              part="meta"
+              title={`Open a new review round; an agent or the board's reviewer on ${task.hold?.machineName ?? "the machine"} picks it up`}
+              disabled={starting || controls.runBusy}
+              onClick={() => startReview(task.id)}
+            >
+              <PlayIcon className="size-3.5" />
+              Run review
+            </PanelControl>
+          ) : null}
+        </EditingControls>
+      }
+    >
+      {controls.settings ? (
+        <EditingControls>
+          <div className="flex flex-col gap-1 px-1.5 pb-1">
+            <Row
+              label="Auto-review"
+              hint="Open a review round when the task moves to Review. It follows the board's Auto-review setting until you change it here"
+            >
+              <Switch
+                size="sm"
+                checked={effectiveOn}
+                aria-label="Auto-review"
+                onCheckedChange={(on) => change({ setting: "may", flag: "review", on })}
+              />
+            </Row>
+            <Row
+              label="Reviewer"
+              hint="The model that reviews this task: a tier, a custom model or a provider's model. Inherit follows the project, then the board"
+            >
+              <ReviewModelPicker task={task} onChange={(model) => change({ setting: "reviewModel", model })} />
+            </Row>
+          </div>
+        </EditingControls>
+      ) : null}
       {latest && task.review ? (
         <div className="flex flex-col gap-1 px-1.5">
           <RoundHeader review={latest} badge={task.review} />
@@ -43,7 +133,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
           ) : null}
         </div>
       ) : (
-        <p className="px-3 pb-1 text-xs text-muted-foreground">Not reviewed yet.</p>
+        <p className="px-3 pb-1 text-xs text-muted-foreground">{notReviewedText(effectiveOn, Boolean(task.hold))}</p>
       )}
     </TaskSection>
   );

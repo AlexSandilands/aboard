@@ -75,7 +75,7 @@ const instructionsFor = (
 - An epic is delivered through pull requests to main (the default: each task's PR goes to the default branch and the user merges it) or an integration branch (its tasks start from epic/<number>-<slug> and open their PRs against it, Sail merges each one there once it is reviewed and green, and the user merges the epic's one PR into the default branch; the epic stays in Review after its tasks are done until that branch has merged, which the board sees from the epic's PR linked on it, or from move_task(epic, done) once the user says it merged). When a result says "Epic delivery not chosen", ask the user which they want and set it with update_task(epic, delivery) only once they've answered; never choose unasked. In an integration epic, branch from its branch and open your PR against it, as get_task's Delivery line says, and don't merge it yourself. Sail merges into the default branch only through merge_task_pr, for tasks flagged for auto-merge.
 - Templates: the user keeps task templates (Bug, Spike, Feature, their own). list_templates shows them; pass template (a name) to add_to_backlog or create_task to start from one: its description, labels and plan fill in what you leave out, and what you pass wins. A template with a plan makes create_task's own plan optional. You can't create or edit templates.
 - Tasks can block each other, across projects: pass blockedBy on create_task/add_to_backlog, or addBlockedBy / removeBlockedBy on update_task. A task is blocked while any blocker isn't Done (get_task lists "Blocked by" and "Blocks", list_tasks and epic_overview show "blocked by #N"). Don't start a blocked task: tell the user what it waits on, or work a blocker. Cycles are refused.
-- Suggested changes: when you have evidence that one of the prompts or skills the board runs agents with (the review and planning skills, custom automations' prompts) misleads agents or wastes their time, list_editable_prompts, read it with get_editable_prompt and propose a rewrite with suggest_change, passing its hash and your evidence. The user accepts or rejects it in Settings; never edit those files yourself.
+- Suggested changes: when you have evidence that one of the prompts or skills the board runs agents with (the review and planning skills, the skills Sail's automations are set to use, custom automations' prompts) misleads agents or wastes their time, list_editable_prompts, read it with get_editable_prompt and propose a rewrite with suggest_change, passing its hash and your evidence. The user accepts or rejects it in Settings; never edit those files yourself.
 - Already delivered by another task, a duplicate, or no longer wanted? close_task (no plan needed) instead of archiving.
 - Manual tasks (marked "manual" in results) are to-dos for a person, not code: they need no plan, and agents and Sail leave them alone, so never work on one, hand it off or link a session or thread to it. When your work waits on something only a person can do (an access request, a sign-off), add it with manual: true on add_to_backlog or create_task and pass it as blockedBy on your task.
 - request_attention(task, message) flags a task for the user (Needs attention plus a notification) when you can't go on without them or they should look at something: you are blocked, unsure, found a problem, or have work ready to review. Say exactly what to look at. It interrupts them, so don't use it for progress (add_note) or when nothing is for them to act on; clear: true removes it once resolved.
@@ -182,7 +182,7 @@ const machineCalls = new WeakMap<Request, PassedOnCall>();
  * machine's credential: every tool, as `<agent> on <machine>`, its approvals the machine's.
  */
 export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
-  return async ({ name, arguments: args, actor, files, tmux, origins }, machineId) => {
+  return async ({ name, arguments: args, actor, files, tmux, origins, client }, machineId) => {
     const record = ctx.services.fleet.list().find((m) => m.id === machineId);
     if (!record) return { text: "CONFLICT: This board doesn't have that machine any more", isError: true };
     const who = `${actor?.trim() || "agent"} on ${record.name}`.slice(0, 64);
@@ -205,6 +205,7 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       files: (files ?? []).map((file) => ({ ...file, bytes: new Uint8Array(Buffer.from(file.data, "base64")) })),
       ...(tmux ? { tmux } : {}),
       ...(origins ? { origins } : {}),
+      ...(client ? { client } : {}),
     };
     machineCalls.set(request, passedOn);
     // As far trusted as the machine's credential is now (ADR 0046): never by its name.

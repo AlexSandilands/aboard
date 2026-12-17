@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import {
+  AgentHarness,
   AgentSessionRef,
   ApiErrorBody,
+  MachineRunUsage,
   CarriedThread,
   T3ThreadRef,
   type CarriedTask,
@@ -15,6 +17,8 @@ import {
   FLEET_SETTINGS_PATH,
   FLEET_T3_PATH,
   FLEET_TRANSCRIPT_PATH,
+  notSharingSessions,
+  SessionsNotShared,
   FLEET_PROVIDERS_PATH,
   MachineProviderReport,
   type MachineProvidersRequest,
@@ -39,6 +43,8 @@ import {
   type MachineT3Request,
   type ProviderId,
   taskLabel,
+  skillHarnesses,
+  type CarriedSkills,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
@@ -47,7 +53,7 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "../scriptRunner.ts";
-import type { TranscriptRead } from "../sessionTranscript.ts";
+import type { TranscriptRead, TranscriptRef } from "../sessionTranscript.ts";
 import type { CarriedThreadLaunch, TaskThreadLaunch } from "../t3.ts";
 import type { SentWork, ShellRequest, ShellResult } from "../shellCommand.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
@@ -178,7 +184,7 @@ export interface RemoteWork {
    */
   providerReport(machineId: string, request: MachineProvidersRequest): Promise<MachineProviderAnswer>;
   /** Reads a page of the transcript of a session that ran on a connected machine; null when it ran here. */
-  transcript(ref: AgentSessionRef, offset: number): Promise<TranscriptRead> | null;
+  transcript(ref: TranscriptRef, offset: number): Promise<TranscriptRead> | null;
   /**
    * Reads again the job a run sent to a machine (its id is the run's), applying what it recorded from the start, until
    * it ends: after the board restarted, or once a machine that couldn't be reached is again. GET only, since a POST of
@@ -516,6 +522,45 @@ export function createRemoteWork(deps: {
     return state.result;
   }
 
+  /**
+   * Stores the tokens a run's job brought back as the run's usage here: its session's files are on the machine, which
+   * reads them in its activity reports, and these give way to that (sessionUsage.replaceFromMachine). Answers the
+   * result without them, as a run records nothing of them itself. Never throws.
+   */
+  const keepUsage = async (
+    runId: string,
+    result: RunnerResult,
+    said: RunPatch["model"] = null,
+  ): Promise<RunnerResult> => {
+    const { usage: _sent, ...rest } = result;
+    const usage = MachineRunUsage.safeParse(result).data?.usage ?? [];
+    try {
+      const s = services();
+      const run = s.sail.run(runId);
+      // What the machine said it ran on, as it went; the run's record has it too once that was applied.
+      const model = said ?? run.model;
+      const harness = AgentHarness.safeParse(model?.provider);
+      if (harness.success) {
+        await s.usage.recordRun({
+          harness: harness.data,
+          sessionId: result.sessionId ?? run.sessionId,
+          runId,
+          taskId: run.taskId,
+          purpose: run.automation,
+          model: model?.model ?? null,
+          usage,
+          costUsd: result.costUsd ?? null,
+          at: new Date(now()).toISOString(),
+          // The session's files are on the machine: its activity report, before or after this, is what counts.
+          fromMachine: true,
+        });
+      }
+    } catch (error) {
+      log.warn(`[fleet] couldn't record the usage of run ${runId}: ${messageOf(error)}`);
+    }
+    return rest;
+  };
+
   const reattach: RemoteWork["reattach"] = async (machineId, runId, onUpdate) => {
     const machine = { id: machineId, name: services().fleet.get(machineId).name };
     const label = `run ${runId}`;
@@ -528,7 +573,7 @@ export function createRemoteWork(deps: {
       "fleet",
       `${label} on ${machine.name} read again: ${ending.kind}${"error" in ending ? ` (${ending.error})` : ""}`,
     );
-    return ending;
+    return ending.kind === "done" ? { kind: "done", result: await keepUsage(runId, ending.result) } : ending;
   };
 
   const readAgain = async (
@@ -633,14 +678,16 @@ export function createRemoteWork(deps: {
     // Where its CLIs are on it, as set from here (beside the settings, like the providers in use): absent while none
     // was set, so it keeps its own.
     const cliPaths = services().fleet.cliPaths(machineId);
-    const text = `${instanceId}\n${version ?? ""}\n${JSON.stringify(settings)}\n${configuredProviders.join(",")}\n${JSON.stringify(cliPaths)}`;
+    // The machine's own Share session history, which it checks before it serves a transcript.
+    const shareSessions = services().fleet.sharesSessions(machineId);
+    const text = `${instanceId}\n${version ?? ""}\n${JSON.stringify(settings)}\n${configuredProviders.join(",")}\n${JSON.stringify(cliPaths)}\n${shareSessions}`;
     // Also when a machine that says what it has has something else: its database was replaced at the same version.
     const lost = heldSettings.has(machineId) && heldSettings.get(machineId) !== revision;
     if (sentSettings.get(machineId) === text && !lost) return;
     const res = await deps.fleet.request(
       machineId,
       FLEET_SETTINGS_PATH,
-      json("PUT", { settings, revision, configuredProviders, ...(cliPaths ? { cliPaths } : {}) }),
+      json("PUT", { settings, revision, configuredProviders, shareSessions, ...(cliPaths ? { cliPaths } : {}) }),
     );
     // A machine from before this (a 404) works by its own settings until it is updated, which changes its version.
     if (res.ok || res.status === 404) {
@@ -734,6 +781,17 @@ export function createRemoteWork(deps: {
     };
   };
 
+  /**
+   * The skill a run names, as the machine should have it, for it to install before the agent starts: nothing for one
+   * the board doesn't hold (the machine's own), one switched off there, or a machine from before skill sync.
+   */
+  const carriedSkills = (machineId: string, name: string | undefined): { carriedSkills?: CarriedSkills } => {
+    if (!name || deps.fleet.can(machineId, "skills") === false) return {};
+    const skill = services().skills.forRun(machineId, name);
+    const harnesses = skillHarnesses(services().settings.get());
+    return skill && harnesses.length > 0 ? { carriedSkills: { skills: [skill], harnesses } } : {};
+  };
+
   /** Sends an agent run that no machine holds a task for to the machine it was recorded for (ADR 0032). */
   const sendRun = async (
     machine: { id: string; name: string },
@@ -763,6 +821,7 @@ export function createRemoteWork(deps: {
         ...sent,
         options: { ...request.options, ...options },
         ...(task ? { carriedTask: task } : {}),
+        ...carriedSkills(machine.id, request.skill),
       },
     });
     if (task) job.taskId = task.id;
@@ -770,9 +829,13 @@ export function createRemoteWork(deps: {
       // The job's own request says what is wrong with the machine.
     });
     try {
-      return (await runJob(machine, job, RUN_GRACE_MS, linkingSession(run.id, update))) as Awaited<
-        ReturnType<Runner["start"]>
-      >;
+      let model: RunPatch["model"] = null;
+      const recording = (patch: RunPatch) => {
+        if (patch.model) model = patch.model;
+        update(patch);
+      };
+      const result = (await runJob(machine, job, RUN_GRACE_MS, linkingSession(run.id, recording))) as RunnerResult;
+      return await keepUsage(run.id, result, model);
     } catch (error) {
       if (error instanceof MachineUnreachableError) markUnreachable(run.id, machine.id);
       throw error;
@@ -998,6 +1061,10 @@ export function createRemoteWork(deps: {
           ),
         );
       }
+      // Checked here first; the machine's copy mirrors this one and catches a read this check missed.
+      if (!services().fleet.sharesSessions(machine.id)) {
+        return Promise.reject(new AppError("CONFLICT", notSharingSessions(name)));
+      }
       return (async () => {
         let res: Response;
         try {
@@ -1013,6 +1080,16 @@ export function createRemoteWork(deps: {
           );
         }
         if (!res.ok) {
+          const body = ApiErrorBody.safeParse(
+            await res
+              .clone()
+              .json()
+              .catch(() => null),
+          );
+          // Its own copy of the switch is off: said with the name this board knows it by.
+          if (SessionsNotShared.safeParse(body.data?.error.details).success) {
+            throw new AppError("CONFLICT", notSharingSessions(name));
+          }
           throw new AppError(
             res.status === 404 ? "NOT_FOUND" : "CONFLICT",
             await refusal(res, name, "serve transcripts"),

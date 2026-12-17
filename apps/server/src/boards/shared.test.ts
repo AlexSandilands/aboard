@@ -366,7 +366,7 @@ describe("the clock of a cloud server", TIMEOUT, () => {
     expect(localTimeZone()).toBe("America/New_York");
     for (const [i, base] of bases.entries()) {
       expect((await read<AppSettings>(browser.request(`${base}/api/settings`))).timeZone).toBe("America/New_York");
-      // The digest goes by the same instant.
+      // Every schedule goes by the same instant.
       expect(first.host.contexts()[i]!.services.settings.timeZoneChangedAt()).not.toBeNull();
     }
     expect(dueOf(first, 0)).not.toBe(before[0]);

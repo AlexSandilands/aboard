@@ -166,4 +166,31 @@ describe("what the card offers to fix", () => {
     });
     expect(fixOffer(noGh, row(noGh, "login:git"))).toEqual({ command: null, agent: false, agentOff: null });
   });
+
+  it("offers Repair for broken T3 Code links on any OS, never the agent, and makes the T3 group partial", () => {
+    const links = (state: MachineReadinessItem["state"]) => ({
+      ...item("t3:antigravity-links", state),
+      group: "t3" as const,
+    });
+    const m = engine({
+      os: { id: "windows", name: "Windows", packageManager: null },
+      t3: { state: "connected", detail: null },
+      readiness: [links("failing")],
+    });
+    const view = machineReadiness(m, ["t3-code"]);
+    const t3 = view.groups.find((g) => g.id === "t3")!;
+    expect(t3.state).toBe("partial");
+    const broken = t3.rows.find((r) => r.id === "t3:antigravity-links")!;
+    expect(broken).toMatchObject({ state: "failing", fixId: "repair-t3-antigravity-links" });
+    expect(fixOffer(m, broken)).toEqual({ command: null, agent: false, agentOff: null, repair: true });
+    expect(fixPlan("repair-t3-antigravity-links", null)).toMatchObject({ kind: "repair", command: null });
+
+    const fixed = engine({ t3: { state: "connected", detail: null }, readiness: [links("ok")] });
+    const group = machineReadiness(fixed, ["t3-code"]).groups.find((g) => g.id === "t3")!;
+    expect(group.state).toBe("ready");
+    expect(group.rows.find((r) => r.id === "t3:antigravity-links")?.fixId).toBeNull();
+    // No profile there: no row.
+    const none = engine({ t3: { state: "connected", detail: null }, readiness: [] });
+    expect(machineReadiness(none, ["t3-code"]).groups.find((g) => g.id === "t3")!.rows).toHaveLength(1);
+  });
 });

@@ -1,6 +1,5 @@
 import {
   AgentHarness,
-  SAIL_DIGEST,
   SAIL_FIX_PRS,
   SAIL_MERGE_EPIC_PRS,
   SAIL_ORCHESTRATE,
@@ -30,6 +29,9 @@ import {
   type TicketSystem,
 } from "@repo/contracts";
 import type { Db } from "./database.ts";
+
+/** The digest automation's key, which the migrations before 092 (092_no_digest.sql drops it) still move. */
+const OLD_DIGEST = "digest";
 
 /**
  * Migrations that need code rather than SQL, such as parsing a URL. Each runs once, in name order
@@ -258,7 +260,7 @@ function operationModels(db: Db): void {
     const harness = AgentHarness.safeParse((setting as { headless?: unknown } | null | undefined)?.headless);
     return harness.success ? harness.data : "claude-code";
   };
-  const claudeOnly = new Set([SAIL_REVIEW_PRS, SAIL_ORCHESTRATE, SAIL_DIGEST]);
+  const claudeOnly = new Set([SAIL_REVIEW_PRS, SAIL_ORCHESTRATE, OLD_DIGEST]);
   const configs = db
     .prepare("SELECT scope_kind, scope_id, automation, config_json FROM autopilot_settings")
     .all() as Array<{ scope_kind: string; scope_id: string; automation: string; config_json: string }>;
@@ -413,7 +415,7 @@ function autopilotAgentDefaults(db: Db): void {
     [SAIL_REVIEW_PRS, { budgetUsd: 2, timeoutMinutes: 20 }],
     [SAIL_FIX_PRS, { budgetUsd: 3, timeoutMinutes: 30 }],
     [SAIL_ORCHESTRATE, { budgetUsd: 3, timeoutMinutes: 30 }],
-    [SAIL_DIGEST, { budgetUsd: 1, timeoutMinutes: 15 }],
+    [OLD_DIGEST, { budgetUsd: 1, timeoutMinutes: 15 }],
   ];
   // Before anything below adds a row.
   const inUse = new Set(ownLimits.map(([automation]) => automation).filter((a) => anyRow.get(a) !== undefined));

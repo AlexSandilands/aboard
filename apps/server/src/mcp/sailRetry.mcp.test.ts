@@ -2,13 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import {
-  CONFLICT_REVIEWS_USED_UP,
-  prReviewDedupeKey,
-  REVIEW_ROUNDS_USED_UP,
-  reviewHandoffKey,
-  SAIL_REVIEW_PRS,
-} from "@repo/contracts";
+import { prReviewDedupeKey, REVIEW_ROUNDS_USED_UP, reviewHandoffKey, SAIL_REVIEW_PRS } from "@repo/contracts";
 import { SAIL_FIX_PRS, fixPrs } from "../sail/automations/fixPrs.ts";
 import { reviewPrs } from "../sail/automations/reviewPrs.ts";
 import { SAIL_START_PLANNED, startPlanned } from "../sail/automations/startPlanned.ts";
@@ -161,16 +155,13 @@ describe("retrying a Sail run", () => {
   });
 
   it("takes a failed run before a newer notice that the reviews are used up, which grants one more", async () => {
-    for (const [i, usedUp] of [REVIEW_ROUNDS_USED_UP, CONFLICT_REVIEWS_USED_UP].entries()) {
-      const link = `L${i + 1}`;
-      const codex = prReviewDedupeKey(link, HEAD, "codex");
-      const claude = prReviewDedupeKey(link, HEAD, "claude");
-      endedRun(SAIL_REVIEW_PRS, codex, "failed");
-      endedRun(SAIL_REVIEW_PRS, claude, "skipped", { [usedUp]: true });
-      expect((await call("retry_sail_run", { task: "#1" })).text).toContain(`try again (do ${codex})`);
-      // With nothing else left, the notice is picked as before.
-      expect((await call("retry_sail_run", { task: "#1" })).text).toContain(`try again (do ${claude})`);
-    }
+    const codex = prReviewDedupeKey("L1", HEAD, "codex");
+    const claude = prReviewDedupeKey("L1", HEAD, "claude");
+    endedRun(SAIL_REVIEW_PRS, codex, "failed");
+    endedRun(SAIL_REVIEW_PRS, claude, "skipped", { [REVIEW_ROUNDS_USED_UP]: true });
+    expect((await call("retry_sail_run", { task: "#1" })).text).toContain(`try again (do ${codex})`);
+    // With nothing else left, the notice is picked as before.
+    expect((await call("retry_sail_run", { task: "#1" })).text).toContain(`try again (do ${claude})`);
   });
 
   it("retries over REST, once, and never a dry run", async () => {

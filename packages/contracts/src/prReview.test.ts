@@ -121,12 +121,12 @@ describe("currentPrReview with verdicts that cost no round", () => {
 
   it("takes a carried verdict at the new head over the counted one it keeps the round of, newest run first", () => {
     const runs = [
-      run(verdict(3, "c", { basis: "conflict_review", carriedFrom: "b" })),
+      run(verdict(3, "c", { basis: "carried", carriedFrom: "b" })),
       run(verdict(3, "b", { basis: "carried", carriedFrom: "a" })),
       run(verdict(3, "a")),
       run(verdict(2, "z")),
     ];
-    expect(currentPrReview(runs, "l1", "c")?.basis).toBe("conflict_review");
+    expect(currentPrReview(runs, "l1", "c")?.carriedFrom).toBe("b");
     expect(currentPrReview(runs, "l1", "b")).toBeNull();
     expect(currentPrReview(runs.slice(1), "l1", "b")?.carriedFrom).toBe("a");
     expect(latestPrReview(runs, "l1")?.headOid).toBe("c");

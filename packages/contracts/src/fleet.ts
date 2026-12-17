@@ -106,6 +106,32 @@ export const MachineCapability = z.enum([
    * (`MachineProviderReport`), and `cliPaths` in `PUT /fleet/settings`.
    */
   "providerReports",
+  /** The `project.checklist` operation: an agent proposes a project's checks from its checkout there. */
+  "checklistProposals",
+  /**
+   * The `skills.sync` and `skill.read` operations: the board installs its skills in the machine's agent apps and reads
+   * one of the machine's own (docs/features/mcp.md#the-boards-skills), and a run carries its automation's skill.
+   */
+  "skills",
+  /**
+   * The `activity.read` operation: the commits made in its checkouts and its agents' token usage
+   * (`ACTIVITY_READ_OPERATION`, docs/features/stats.md#commits).
+   */
+  "activityReports",
+  /**
+   * The `pr.baseMergeCheck` operation: how a PR's head moved, and on a clean base merge the checklist and the repo's
+   * verify step at the merged head (`PR_BASE_MERGE_CHECK_OPERATION`, docs/features/sail.md#review-prs).
+   */
+  "baseMergeChecks",
+  /**
+   * The `import.ticket` and `import.summarise` operations: an agent there reads a ticket through its own MCP servers,
+   * or summarises a GitHub issue Cortex read (docs/features/issue-import.md#on-a-machine).
+   */
+  "imports",
+  /** The `fs.browse` operation: its folders, for the board's folder pickers (`FS_BROWSE_OPERATION`). */
+  "fsBrowse",
+  /** The `project.icons` operation: the images in a project's folder, with their bytes, for the icon picker. */
+  "projectIcons",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
@@ -293,7 +319,7 @@ export type MachineFix = z.infer<typeof MachineFix>;
 
 /**
  * One thing the runner checked for a group, beyond its logins: `tmux`, or `cli:<harness>` for a CLI on a login
- * shell's PATH (what an ssh session there finds).
+ * shell's PATH (what an ssh session there finds), or `t3:antigravity-links` for T3 Code's Antigravity skill links.
  */
 export const MachineReadinessItem = z.object({
   id: z.string().min(1).max(64),
@@ -602,6 +628,11 @@ export const Machine = z.object({
   replaces: z.object({ id: z.string(), name: z.string(), refusal: z.string().nullable() }).nullable(),
   /** Whether it takes new work from this board (ADR 0038). Switched off, it finishes what it holds for it. */
   worksHere: z.boolean(),
+  /**
+   * Whether other machines' agents and the board may read the transcripts of the agent sessions that ran on it (Share
+   * session history). The machine's, for every board; on unless the owner switched it off.
+   */
+  shareSessions: z.boolean(),
   /** The boards of the server it may work for, this one among them; null on a server with one board. */
   boards: z.array(MachineBoardState).nullable(),
   /** How far the owner trusts its agents, from its credential (ADR 0046); `self` for this computer's own runner. */
@@ -615,6 +646,14 @@ const MachineDisplayName = z.string().trim().min(1).max(100);
 
 export const MACHINE_NOTE_MAX = 120;
 
+/** Why a session's transcript isn't read: its machine's Share session history is off. Cortex and the machine both say it. */
+export const notSharingSessions = (machine: string): string =>
+  `${machine} doesn't share its session history: Share session history is off for it under Fleet in Settings.`;
+
+/** The `details` of a machine's refusal to serve a transcript for that reason, so Cortex says it with its own name for it. */
+export const SessionsNotShared = z.object({ sessions: z.literal("not-shared") });
+export type SessionsNotShared = z.infer<typeof SessionsNotShared>;
+
 /** `PATCH /api/fleet/:id`. `routes` replaces the list, in the order to try them. */
 export const UpdateMachineInput = z.object({
   name: MachineDisplayName.optional(),
@@ -627,6 +666,8 @@ export const UpdateMachineInput = z.object({
     .nullable()
     .transform((note) => note || null)
     .optional(),
+  /** Share session history: whether its sessions' transcripts may be read from elsewhere. */
+  shareSessions: z.boolean().optional(),
 });
 export type UpdateMachineInput = z.infer<typeof UpdateMachineInput>;
 

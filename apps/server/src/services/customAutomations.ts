@@ -25,13 +25,11 @@ import {
   type AutomationDraft,
   type AutomationProposal,
   type AutomationVariable,
-  type BundleSkill,
   variableHasValue,
   variablesNamedBy,
   type CustomAutomation,
   type CustomDefinition,
   type ImportedAutomation,
-  type InstalledSkill,
   type TaskSummary,
   type TestScriptInput,
   type TestScriptResult,
@@ -42,6 +40,7 @@ import type { RepoUrls } from "../integrations/gitRemote.ts";
 import type { RunScript } from "../integrations/scriptRunner.ts";
 import type { Core } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
+import type { SkillsService } from "./skills.ts";
 import { createTestScript } from "./testScript.ts";
 
 /**
@@ -60,11 +59,11 @@ export interface CustomAutomationsService {
   create(input: CreateCustomAutomationInput): CustomAutomation;
   /**
    * Saves an automation from a shared file, in Preview like any new one: its inputs and slots filled in as given,
-   * only in `projectIds` when there are any, under a free name ("Name (2)" when taken). The skill in the file is written with
-   * `installSkill` only when the importer asked for it, and the automation names the name it got. Throws VALIDATION
+   * only in `projectIds` when there are any, under a free name ("Name (2)" when taken). The skill in the file is kept in
+   * the board's skills only when the importer asked for it, and the automation names the name it got. Throws VALIDATION
    * for a file that isn't one, is from a newer version or doesn't make a definition that can run.
    */
-  importBundle(input: ImportAutomationInput, installSkill?: (skill: BundleSkill) => InstalledSkill): ImportedAutomation;
+  importBundle(input: ImportAutomationInput): ImportedAutomation;
   /**
    * Keeps an automation an agent drafted for the user to review and import (docs/features/sail.md#drafts). Saves
    * no automation: only the user's import does. Throws VALIDATION listing every problem, so the agent can fix them all.
@@ -81,11 +80,7 @@ export interface CustomAutomationsService {
    * the draft. Throws VALIDATION for a draft that makes a new automation or changes a script not confirmed, NOT_FOUND
    * when the draft or its automation is gone.
    */
-  applyDraft(
-    id: string,
-    input: ApplyAutomationDraftInput,
-    installSkill?: (skill: BundleSkill) => InstalledSkill,
-  ): ImportedAutomation;
+  applyDraft(id: string, input: ApplyAutomationDraftInput): ImportedAutomation;
   /**
    * On a cloud board: what an agent's file makes (docs/features/cortex.md#automations-agents-write). A new automation is
    * saved with no switch set, so it is off, and waits for the owner's yes; a change is kept beside the automation it is
@@ -94,7 +89,7 @@ export interface CustomAutomationsService {
   propose(
     input: DraftAutomationInput,
     filled: { inputs: Record<string, string>; slots: Record<string, string[]> },
-    asked: Omit<AutomationProposal, "definition" | "note" | "at" | "projectIds"> & { projectIds?: string[] },
+    asked: Omit<AutomationProposal, "definition" | "note" | "skill" | "at" | "projectIds"> & { projectIds?: string[] },
   ): CustomAutomation;
   /** Takes what waits away, or records the yes that took it; nothing else of the automation changes. */
   setProposal(id: string, patch: { proposal: null; approval?: AutomationApproval }): CustomAutomation;
@@ -156,6 +151,8 @@ export function createCustomAutomationsService(
     notifications?: NotificationsService;
     /** The built-in automations, so a draft that tries to replace one is told it can't. */
     builtIn?: () => readonly { key: string; title: string }[];
+    /** The board's skills, where a skill a file brings is kept. */
+    skills: Pick<SkillsService, "keepFromAutomation" | "forgetAutomation">;
   },
 ): CustomAutomationsService {
   const { repos } = core;
@@ -221,13 +218,13 @@ export function createCustomAutomationsService(
    * Saves a checked definition as a new automation, armed from now, in Preview for the board (or for `projectIds`
    * only): it records what it would do until the user turns it on (docs/features/sail.md#preview).
    */
-  const insert = (input: CustomDefinition & { projectIds?: readonly string[] }): CustomAutomation =>
+  const insert = (input: CustomDefinition & { projectIds?: readonly string[] }, id = randomUUID()): CustomAutomation =>
     core.write((fx) => {
       const { projectIds = [], ...def } = input;
       checkProjects(projectIds);
       const now = nowIso();
       const custom: CustomAutomation = {
-        id: randomUUID(),
+        id,
         ...checked(def),
         armedAt: now,
         armedProjects: {},
@@ -238,7 +235,9 @@ export function createCustomAutomationsService(
       // Everywhere is the board in Preview; Only in… is those projects in Preview with the board off, as the Where it
       // runs widget writes it.
       const scopes =
-        projectIds.length > 0 ? projectIds.map((id) => ["project", id] as const) : [["board", null] as const];
+        projectIds.length > 0
+          ? projectIds.map((projectId) => ["project", projectId] as const)
+          : [["board", null] as const];
       for (const [scopeKind, scopeId] of new Map(scopes.map((s) => [s[1], s])).values()) {
         repos.sailSettings.upsert({
           scopeKind,
@@ -352,7 +351,7 @@ export function createCustomAutomationsService(
 
     create: (input) => insert(CreateCustomAutomationInput.parse(input)),
 
-    importBundle(input, installSkill) {
+    importBundle(input) {
       const {
         bundle: file,
         inputs,
@@ -378,17 +377,16 @@ export function createCustomAutomationsService(
           ...bundleToDefinition(bundle, { ...fill, ...(skill === undefined ? {} : { skill }) }),
           name: freeName(bundle.name),
         });
-      // Check everything before writing a skill, so a file that can't run leaves nothing behind.
+      // Check everything before keeping a skill, so a file that can't run leaves nothing behind.
       checked(named(bundle.skill?.name));
       checkProjects(projectIds);
-      const installed = bundle.skill && wantSkill && installSkill ? installSkill(bundle.skill) : null;
-      const automation = insert(named(installed?.name));
-      if (draftId) {
-        core.write((fx) => {
-          if (repos.sailDrafts.delete(draftId)) fx.sail();
-        });
-      }
-      return { automation, skill: installed };
+      return core.write((fx) => {
+        const id = randomUUID();
+        const kept = bundle.skill && wantSkill ? deps.skills.keepFromAutomation(bundle.skill, id) : null;
+        const automation = insert(named(kept?.name), id);
+        if (draftId && repos.sailDrafts.delete(draftId)) fx.sail();
+        return { automation, skill: kept };
+      });
     },
 
     draft(input, createdBy) {
@@ -426,12 +424,6 @@ export function createCustomAutomationsService(
       const { automation, note, replaces } = DraftAutomationInput.parse(input);
       const target = replaces ? replaced(replaces) : null;
       const bundle = draftedBundle(automation);
-      if (bundle.skill) {
-        throw new AppError(
-          "VALIDATION",
-          "The automation brings a skill, which is a file on a computer, and this board runs in the cloud. Leave `skill` out, and put what it says in the prompt.",
-        );
-      }
       checkProjects(asked.projectIds ?? []);
       const taken = repos.sailCustom.byName(bundle.name);
       if (taken && !target) {
@@ -441,7 +433,8 @@ export function createCustomAutomationsService(
         );
       }
       const now = core.now().toISOString();
-      const waiting = { ...asked, note, at: now };
+      // The skill waits with it, and is kept in the board's skills only on the owner's yes (automationRequests.approve).
+      const waiting = { ...asked, note, skill: bundle.skill ?? null, at: now };
       return core.write((fx) => {
         fx.sail();
         const fresh = target !== null && awaitsFirstYes(target);
@@ -510,7 +503,7 @@ export function createCustomAutomationsService(
       });
     },
 
-    applyDraft(id, input, installSkill) {
+    applyDraft(id, input) {
       const { inputs, slots, installSkill: wantSkill, confirmScript } = ApplyAutomationDraftInput.parse(input);
       const draft = getDraft(id);
       if (!draft.replaces) {
@@ -534,19 +527,19 @@ export function createCustomAutomationsService(
         );
       }
       const define = (skill?: string | null) => changeOf(current, bundle, { inputs, slots }, skill);
-      // A skill the draft carries is written only with consent, and never over one of the user's (installSkill keeps a
-      // taken name apart). Without it the automation keeps naming its own skill when the draft names the same one, and
-      // names none for a skill it would have needed the draft's copy of, as an import does.
+      // A skill the draft carries is kept only with consent: in place of the one this automation brought, else never
+      // over another skill (a taken name is kept apart). Without it the automation keeps naming its own skill when the
+      // draft names the same one, and names none for a skill it would have needed the draft's copy of, as an import does.
       const keepSkill = current.action.kind === "agent" && bundle.skill?.name === current.action.skill;
-      // Check everything before writing a skill, so a change that can't be saved leaves nothing behind.
+      // Check everything before keeping a skill, so a change that can't be saved leaves nothing behind.
       checked(define(bundle.skill?.name), current.id);
-      const installed = bundle.skill && wantSkill && installSkill ? installSkill(bundle.skill) : null;
-      const def = define(installed ? installed.name : keepSkill ? bundle.skill!.name : undefined);
-      const automation = service.update(current.id, def);
-      core.write((fx) => {
+      return core.write((fx) => {
+        const kept = bundle.skill && wantSkill ? deps.skills.keepFromAutomation(bundle.skill, current.id) : null;
+        const def = define(kept ? kept.name : keepSkill ? bundle.skill!.name : undefined);
+        const automation = service.update(current.id, def);
         if (repos.sailDrafts.delete(draft.id)) fx.sail();
+        return { automation, skill: kept };
       });
-      return { automation, skill: installed };
     },
 
     setMachine(id, machineId) {
@@ -609,6 +602,8 @@ export function createCustomAutomationsService(
         get(id);
         // The table's trigger deletes its settings rows.
         repos.sailCustom.delete(id);
+        // A skill it brought stays, as the user's: other automations or sessions may use it.
+        deps.skills.forgetAutomation(id);
         deps.notifications?.resolve({ keyPrefix: `automation_request:${id}:` });
         fx.sail();
       });

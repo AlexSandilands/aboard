@@ -1,6 +1,6 @@
 # 0012 One model choice per operation, with no provider assumed
 
-Status: Accepted
+Status: Accepted. The digest it names, and its `digest` operation, were removed in #E15.
 
 ## Context
 

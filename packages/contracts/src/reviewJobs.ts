@@ -4,7 +4,7 @@ import { CarriedTask } from "./carriedTask.ts";
 import { defineMachineOperation } from "./machineOperations.ts";
 import { CliEffort } from "./modelTiers.ts";
 import { ReviewFindingInput } from "./reviews.ts";
-import { TokenUsage } from "./usage.ts";
+import { ModelTokenUsage } from "./usage.ts";
 
 // A Cortex's board review of a task that runs on a machine (ADR 0042): the change is in the task's worktree there, so
 // the machine runs the headless reviewer and Cortex submits what it found, as for a review of its own.
@@ -63,6 +63,6 @@ export const MachineReview = z.object({
   summary: z.string(),
   findings: z.array(ReviewFindingInput),
   costUsd: z.number().nullable(),
-  usage: z.array(z.object({ model: z.string().nullable(), tokens: TokenUsage })).default([]),
+  usage: z.array(ModelTokenUsage).default([]),
 });
 export type MachineReview = z.infer<typeof MachineReview>;

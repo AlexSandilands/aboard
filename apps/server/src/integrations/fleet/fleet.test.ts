@@ -1,4 +1,5 @@
 import {
+  FLEET_SETTINGS_PATH,
   BRAND,
   FLEET_DESCRIPTOR_PATH,
   MACHINE_PROTOCOL_VERSION,
@@ -243,7 +244,7 @@ describe("a machine that connects", () => {
 
 describe("the Fleet API", () => {
   it("lists machines with the command for installing by hand, and checks, renames and removes one", async () => {
-    const { board, id } = await setup();
+    const { board, id, net } = await setup();
     const list = FleetResponse.parse(await (await board.request("/api/fleet")).json());
     expect(list).toMatchObject({ machines: [{ id }], releaseAvailable: false });
     expect(list.installCommand).toContain(`/v${BRAND.version}/install-runner.sh | sh`);
@@ -254,6 +255,13 @@ describe("the Fleet API", () => {
     expect(await checked.json()).toMatchObject({ connection: "connected" });
     const renamed = await owner.request(`/api/fleet/${id}`, { method: "PATCH", json: { prefix: "x9" } });
     expect(await renamed.json()).toMatchObject({ prefix: "X9" });
+    // Share session history goes to the machine with the board's settings at once.
+    net.sent.length = 0;
+    const unshared = await owner.request(`/api/fleet/${id}`, { method: "PATCH", json: { shareSessions: false } });
+    expect(await unshared.json()).toMatchObject({ shareSessions: false });
+    await expect
+      .poll(() => net.sent.find((s) => s.path === FLEET_SETTINGS_PATH)?.body)
+      .toContain('"shareSessions":false');
     expect((await owner.request(`/api/fleet/${id}`, { method: "DELETE" })).status).toBe(204);
     expect((await owner.request("/api/fleet/nope/check", { method: "POST" })).status).toBe(404);
   });

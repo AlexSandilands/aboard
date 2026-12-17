@@ -1,6 +1,6 @@
 # Sail
 
-Board tasks: #79 (engine core), #85 (runners), #88 (Unstick stale tasks, now reminders), #90 (digest), #94 (start planned tasks), #95
+Board tasks: #79 (engine core), #85 (runners), #88 (Unstick stale tasks, now reminders), #94 (start planned tasks), #95
 (PR review), #21 (other people's PRs), #97 (custom automations), in epic #101; #123 (Merge into epic branch), #127 (Merge ready PRs); #135 (sharing custom automations); #241 (agents' drafts).
 
 Sail lets the board act on its own: a catalogue of automations, each switched on or off per epic, per project or
@@ -9,7 +9,7 @@ the server. It never calls an LLM itself; an automation whose action needs one s
 The rules every automation lives under are in [ADR 0008](../decisions/0008-autopilot-engine.md).
 
 This doc covers the engine, the runners, the per-task flag, the automations that have landed (below) and the
-settings UI. The digest's header button and panel are in [board-layout.md](board-layout.md#digest-of-what-changed). The rest of the catalogue is each its own task in the epic.
+settings UI. The rest of the catalogue is each its own task in the epic.
 
 ## How it works
 
@@ -57,8 +57,8 @@ card itself isn't "in" an epic, so it follows its project, except as a candidate
 (today only Auto-archive's), which the engine resolves on the epic.
 
 An automation says whether an epic can switch it with `epicScope` (default true; `describeAutomation` sends it to the
-UI). Set it false when its candidates are never tasks in an epic: Recurring tasks (per project, no task) and the Digest
-do. For those the epic's popover leaves the automation out, the
+UI). Set it false when its candidates are never tasks in an epic: Recurring tasks (per project, no task)
+does. For those the epic's popover leaves the automation out, the
 epic button's state ignores it, the epic's scope entries don't list it, `PUT` of an epic switch for it is a
 `VALIDATION` error, and an epic row left over from before the flag was set is ignored (`resolve` and
 `projectsWithEpicOn` skip the epic level).
@@ -170,15 +170,15 @@ and Review PRs, which takes only Auto or Headless, keeps its own runner when the
 from the most specific scope that sets it, else the board's agent default, else the automation's built-in default
 (`readRunnerOptions(config, board)` falls back the same way). The model isn't one of them: each kind of run has its
 model in Agents → Operations ([Models](#models)), and an automation's Model field defaults to Inherit. A run with no
-task (the digest, a scheduled custom automation) and a custom agent given extra tools are always headless, whatever
+task (Improve automations, a scheduled custom automation) and a custom agent given extra tools are always headless, whatever
 the board's runner, so a board default of T3 Code can't make them fail.
 
 Review rounds, comment rounds and the fix threshold were engine settings (`prReviewRounds`, `prCommentRounds`,
 `prFixThreshold`) until `044_autopilot_agent_defaults`, a code migration, moved them into
 Review PRs (`rounds`) and Fix PRs (`attempts`, `commentAttempts`, `fixThreshold`; see [Automations](#automations)): a value
 the user had changed goes into those automations' board-scope config (unless that scope sets the key already), and
-the engine keys are dropped. Review PRs, Fix PRs, Orchestrate and the digest had budgets and timeouts of their own
-below the old shared defaults ($2/20 min, $3/30, $3/30, $1/15); the migration writes them into the board-scope config of
+the engine keys are dropped. Review PRs, Fix PRs and Orchestrate had budgets and timeouts of their own
+below the old shared defaults ($2/20 min, $3/30, $3/30); the migration writes them into the board-scope config of
 each one that has any setting row, so nothing that ran changes, and the user sees them as overrides. One never touched
 was never on, and takes the board's defaults. **Pause Sail** stops every new run; runs already going finish. Backups carry the engine settings but not
 the pause, so a restore never lifts it.
@@ -216,7 +216,7 @@ key that should act again changes (`review:pr:<headSha>`, `start:<taskId>:<statu
 **Retrying by hand.** A real run that ended `failed` or `skipped` can be handed back to the engine
 (`SailService.retry`): the Sail section's **Retry** on the run, `POST /api/sail/runs/:id/retry`, or
 the MCP tool `retry_sail_run(task, automation?)` (the task's newest such run, optionally of one automation by key
-or title, leaving Review PRs' notices that a PR's rounds or conflict reviews are used up until nothing else can be
+or title, leaving Review PRs' notices that a PR's rounds are used up until nothing else can be
 retried, since retrying one grants a review). A run the same automation has made a real run since (on the same task, or for a task-less run in the
 same project) is superseded (`isSupersededRun`): the service refuses it with a `CONFLICT` and the panel shows no Retry on
 it, since retrying would redo nothing yet drop it from the rounds and attempts. Review PRs makes several runs on a task
@@ -313,7 +313,7 @@ automation's editor link to its own. It is for reading what scheduled agents did
 - **Plain names.** Every run shows its automation's name, never its key: `automationTitleOf` (contracts,
   `sailRunHistory.ts`) takes the catalogue's title, then `RETIRED_AUTOMATION_TITLES` for automations the board
   no longer has (`unstick`, `unblock_dependents`, `fix_pr_findings`), "Removed custom automation" for a deleted custom
-  one, and otherwise the key made readable. The server's titles (Logbook, digests, Needs you, notifications) and the
+  one, and otherwise the key made readable. The server's titles (Logbook, Needs you, notifications) and the
   Stats page's table use it too.
 - **A row** shows its status, automation, project and task, the error or summary, cost and age. What you can _do_ with
   it sits in its header, right of cost and age, whether it is open or closed: **↻ Retry** when `canRetryRun` allows it
@@ -361,7 +361,7 @@ automation's editor link to its own. It is for reading what scheduled agents did
   (`hasRun`), Review PRs rounds, Fix PRs attempts, Merge ready PRs tries and the attention flag read the task's
   runs; a **custom or Auto-archive run on a task** (their dedupe keys follow the task's own state, so without the run Auto-archive would archive a task someone unarchived, and a custom trigger that still holds would fire again); the **latest succeeded answer of a scheduled agent** in its project (`lastScheduledAnswer`, what the next run is
   handed); or **less than a day old** (`RUN_DELETE_MIN_AGE_MS`), so deleting a just-finished run can't free a slot's
-  dedupe key (Orchestrate would run the slot again) or make a notice repeat. The other automations are safe without their old runs: Recurring tasks has its cursor, the Digest and Start planned follow state that has moved on, and Review PRs, Fix PRs and Merge into epic branch key on a PR head or sit on tasks that are open while it matters. Everything else, including every older run
+  dedupe key (Orchestrate would run the slot again) or make a notice repeat. The other automations are safe without their old runs: Recurring tasks has its cursor, Start planned follows state that has moved on, and Review PRs, Fix PRs and Merge into epic branch key on a PR head or sit on tasks that are open while it matters. Everything else, including every older run
   of a Done task, can go. `keptReasons` has each reason with its count (`KEPT_REASON_TEXT`).
 
 ### Health and hints
@@ -438,8 +438,8 @@ further down. Both use `FlagRetryButton`, which shows it only when the run's row
 `sail.logic.ts`: the `dismissableRun` run, not deferred, its automation not paused in the project, and
 `canRetryRun` against the task's runs, so a notice a later run superseded offers only Dismiss). It calls the same
 retry, which lifts the flag. The tooltip says what a retry does for that automation (`retryTitle`, also used on the
-run row): one more review round, or one more conflict resolution review, for a Review PRs run that stopped at that
-limit (its output's `REVIEW_ROUNDS_USED_UP` or `CONFLICT_REVIEWS_USED_UP`), a fresh set of attempts for Fix PRs' gave-up
+run row): one more review round for a Review PRs run that stopped at that
+limit (its output's `REVIEW_ROUNDS_USED_UP`), a fresh set of attempts for Fix PRs' gave-up
 notice, otherwise "Let Sail try this again on its next pass". UI only: the server and MCP are unchanged.
 
 "After" is decided by stored times, so a status change never ties with a flag: `statusChangeTime` in
@@ -637,52 +637,74 @@ approves, asks for changes or hands them to the user.
 - **One at a time, and rounds.** While a review of the PR is queued or running, a new head commit waits; the next
   pass reviews the latest head with the earlier review in view. A PR gets at most **Rounds per PR** reviews (`rounds`,
   default 3): the rounds used are its real review runs, a failed one included and a skipped one (which
-  posted nothing) not, and neither a carried verdict nor a resolution review (below: their output has a `basis`,
+  posted nothing) not, and not a kept verdict (below: its output has a `basis`,
   `isCountedReview`). Every new head still gets a run, rounds left or not, so nothing is skipped silently (see Head
   moves, below). Fix PRs counts its
   attempts on Sail's review and failing checks against a limit of its own (`attempts`, also 3 by default); each
   fix is followed by at most one new head and so one review. Other people's comments have a budget of their own
   (`commentAttempts`, below).
-- **Head moves: base merges and the last round.** When the PR already has a verdict, `act` first asks git how the head
-  got from that verdict's head to the new one (`sail/headMove.ts`): `fetchForHeadMove` fetches the PR's base and
-  head branches into the project's checkout (its fetch waits its turn at the same per-repository gate as the runner's
-  worktrees), then `classifyHeadMove` reads the history. Only merges of the base branch in leave the PR's own change as
-  it was reviewed, so only those are let off a round: every first-parent commit since the reviewed head must be a
-  two-parent merge whose other parent is already on `origin/<baseRef>`. Each is then checked against git's own
-  merge (`git merge-tree --write-tree`, git 2.38+): the same tree is a clean merge, a different one (conflicts
-  resolved by hand, or an edit slipped into the merge) a resolved one. Anything else (a commit of the PR's own, a
-  rewrite or force-push, a merge of another branch, the base merged the other way round) is a change.
-  - **Clean base merge: the verdict is carried.** No agent runs and nothing is posted: the run succeeds with the last
-    verdict at the new head (`basis: "carried"`, `carriedFrom: <old head>`, the same `round`, `handoff` and review
-    id), and the task gets a note "Sail carried its review of PR #N … No review round used". This holds for any
-    verdict, so a clean one lets Merge ready PRs merge and a `fix` one is still Fix PRs' to act on (once: its
-    trigger key is the review id, which the carry keeps).
-  - **Hand-resolved base merge: a resolution review**, not counted. The prompt says round N already covered the
-    PR's own change and asks the reviewer to check only how the conflicts were resolved (a side's change lost or
-    doubled, code that no longer fits the other side, markers left in, unrelated edits), with `git show
---remerge-diff` of the resolved merges inlined as untrusted text (cut at `MAX_REMERGE_DIFF`, 40,000 characters).
-    It is posted like any review, headed "Conflict resolution review (not counted), after round N of M"; its output
-    has `basis: "conflict_review"` and the last counted round. Its verdict also counts what the review before it left
-    open (counts, `actionable` and so `handoff`; the posted body names that review, and `openFrom` points Fix PRs at
-    it), since the merge didn't change the
-    PR's own code: a clean resolution can't wave through points nobody fixed. A git too old to check a merge (no `merge-tree
---write-tree`) treats it as resolved, and one with no `--remerge-diff` gets a full review instead, still
-    uncounted. At most `CONFLICT_REVIEWS_PER_PR` (5) per PR, as many as Fix PRs' conflict attempts; past that the run
-    is skipped, flagged: "PR #N merged <base> in with conflicts resolved by hand again, after 5 conflict resolution
-    reviews …". A resolution review that fails is flagged like any failure but keeps its `basis`, so it costs no
-    round.
-  - **A change of the PR's own** is a counted round while rounds are left. With none left the run is skipped and
-    flagged, so the card says why the PR waits: "PR #N changed after Review PRs' last round (round 3, at `<sha>`):
-    `<reason>`. Review and merge it yourself, or retry this run to allow one more round." Retrying it (the run's
-    Retry, or `retry_sail_run`) grants exactly one more round for that PR at that head: the retried run keeps
-    `output.roundsUsedUp`, and a retried notice whose (retired) key is of the PR's current head adds one to its rounds.
-    A later head goes back to the configured rounds, and a notice of an older head can't be retried (the board calls it
-    history), so no round is banked for later. A resolution review after a granted round still says "round 4 of 4"
-    (`maxRounds` is at least that of the review it follows). Retrying the conflict-review notice
-    (`output.conflictReviewsUsedUp`) allows one more resolution review the same way.
-  - **When git can't tell** (a project with no folder, a base branch the poller hasn't read, a fetch that fails, a
-    commit git doesn't have), the move counts as a change: it may cost a round, but never lets code through
-    unreviewed. A PR with no verdict yet is always a counted round.
+- **Head moves: base merges and the last round.** When the PR already has a verdict, `act` asks a machine how the
+  head got from that verdict's head to the new one and, when only the base branch was merged in, whether the merged
+  branch still passes; only then is the verdict kept. Cortex has no checkout, so this is a task-less machine operation,
+  `pr.baseMergeCheck` (`PR_BASE_MERGE_CHECK_OPERATION`, project scope, behind the `baseMergeChecks` capability), sent by
+  `createBaseMergeChecks` (`integrations/fleet/baseMergeChecks.ts`) to the machine holding the task, else to any
+  connected machine with the project's checkout (`operationMachine`). Its job id is the pair of heads
+  (`baseMergeJobId`), so reviewers asking about the same move join one job, and Cortex keeps the answer for 30 minutes.
+  - **On the machine** (`integrations/fleet/baseMergeOperation.ts`), `fetchForHeadMove` fetches the PR's base and
+    head branches into the checkout (through the machine's per-repository fetch gate), then `classifyHeadMove`
+    (`sail/headMove.ts`) reads the history. Only merges of the base branch in leave the PR's own change as it was
+    reviewed: every first-parent commit since the reviewed head must be a two-parent merge whose other parent is
+    already on `origin/<baseRef>`. Each is then checked against git's own merge (`git merge-tree --write-tree`, git
+    2.38+): the same tree is a clean merge, a different one (conflicts resolved by hand, or an edit slipped into the
+    merge) a resolved one. Anything else (a commit of the PR's own, a rewrite or force-push, a merge of another
+    branch, the base merged the other way round) is a change. On a clean merge it first compares the verify file
+    at the merged head with the one on `origin/<base>`, in git, every spelling of its path that differs only in case
+    included (by mode, blob id and spelling, a missing file included), and the files its command names directly (the
+    program, or an argument that is a path in the repository) with the PR's own changes (`origin/<base>...<reviewed
+    head>`, ignoring case): when the file differs, or the PR touches a file it names, the PR changes its own gate, so
+    it answers `verifyChanged` with that file and runs nothing. A file the step reaches only indirectly (a script
+    another one calls, a package script, a Makefile recipe) isn't compared: the review being kept judged the PR's diff,
+    and an edit in the merge always gets a fresh review. Otherwise it adds a throwaway worktree
+    at the merged head (`git worktree add --detach` in the system's temp folder, never the checkout, which may have
+    work in it), runs the project's accepted checklist there with the same runner as `project.checks`
+    (`runProjectChecks`), then reads the repository's verify file at that head and runs its command
+    ([a project's checklist](fleet.md#a-projects-checklist)): no shell, a program with a path resolved inside the
+    worktree, `CI=1`, its own `timeoutMinutes`. The worktree is removed when the job ends, also on a cancel or
+    timeout. The answer is `{ headMove, verifyChanged, verifyChangedFile, checks, verify }` (`BaseMergeCheckResult`), and a verify run
+    is recorded on the project as the checklist's `lastVerify`, which the checklist section shows. The worktree has
+    nothing installed, so a verify command must install what it needs (`pnpm install --frozen-lockfile && …` in a script
+    the verify file names itself, so the script is pinned too).
+  - **The verdict is kept only when nothing could have changed what was reviewed** (`judgeBaseMerge`;
+    [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)): a base merge
+    with no conflicts, and every gate the project has passing on the merged head. The gates are CI at the new head,
+    when the PR has CI, and the verify step, when the repository declares one. The checklist only asks tools their
+    versions, so it is no gate on its own, but a check of it that fails at the merged head fails the merge (one
+    whose tool the machine that checked lacks, or that didn't answer, is left out: that says nothing of the merge). While
+    CI is pending and everything else passed, the run is skipped with `retry` and `waitingOnCi`, and the check holds
+    the head until CI reports (`checksWait`, so a PR whose CI never reports stops waiting), with no run per pass;
+    those tries don't count as attempts. A kept verdict runs no agent and posts nothing: the run succeeds with the
+    last verdict at the new head (`basis: "carried"`, `carriedFrom: <old head>`, the same `round`, `handoff` and
+    review id), and the task gets a note "Verdict on PR #N kept after merging `<base>` (`<old>` to `<new>`): no
+    conflicts, CI green, verify step passed (`<command>`, 6m) on the merged branch. No review round used", naming
+    what passed. This holds for any verdict, so a clean one lets Merge ready PRs merge and a `fix` one is still Fix
+    PRs' to act on (once: its trigger key is the review id, which the keep keeps).
+  - **Anything else is a fresh, full review**, a counted round: conflicts resolved by hand (or an edit in the
+    merge), a PR that changes the verify file ("the PR changes the verify step (`<path>`), so it can't vouch for
+    itself": its version isn't the owner's until it merges) or a file its command names ("the PR changes
+    `scripts/verify.sh`, which the verify step runs, so it can't vouch for itself"), a failing checklist check, a verify step that fails,
+    times out or isn't a valid file, failing CI, a
+    project with neither CI nor a verify step (nothing proved the merged branch still builds), or no machine able to
+    check (none connected with the checkout, a fetch that fails, a commit git doesn't have). The prompt gets a "Why
+    this head is reviewed again" section: the round that reviewed the PR, at which head, why its verdict wasn't kept,
+    and the failing gate's name with the end of its output as untrusted text. A PR with no verdict yet, or a change
+    of the PR's own, is a counted round with no such section.
+  - **The last round.** With no rounds left, a head that needs a review is skipped and flagged, so the card says
+    why the PR waits: "PR #N changed after Review PRs' last round (round 3, at `<sha>`): `<reason>`. Review and merge
+    it yourself, or retry this run to allow one more round." Retrying it (the run's Retry, or `retry_sail_run`)
+    grants exactly one more round for that PR at that head: the retried run keeps `output.roundsUsedUp`, and a
+    retried notice whose (retired) key is of the PR's current head adds one to its rounds. A later head goes back to
+    the configured rounds, and a notice of an older head can't be retried (the board calls it history), so no round
+    is banked for later.
 - **Resolving its own threads.** From round 2 the prompt asks the reviewer to list, in the verdict's optional `fixed`,
   the comment ids of earlier Sail inline comments whose point is fixed at this commit. After posting,
   `resolveConfirmedThreads` reads the threads fresh (`reviewThreads`) and resolves those (`resolveReviewThread`), only where the thread's first comment is in
@@ -713,7 +735,7 @@ approves, asks for changes or hands them to the user.
   A review has to be held to read-only, which a T3 thread can't be, so the runner setting is Auto or Headless and
   both run headless. Its budget and timeout are the board's [agent defaults](#agent-defaults) unless it overrides
   them, and it follows the **Review skill**
-  chosen (the built-in `aboard-review` by default; a skill on disk is inlined into the prompt). The prompt calls the
+  chosen (the built-in `aboard-review` by default; another is inlined into the prompt as the board holds it, [the board's skills](mcp.md#the-boards-skills)). The prompt calls the
   PR's text untrusted, and says nothing is recorded on the board. The reviewer has no board tools, so the prompt's
   **The task** section (`taskSection`) carries the spec it judges against: the task's description, plan context and
   plan (a checklist with each step's status and notes), each fenced and cut at 16k, 8k and 12k characters. It also
@@ -726,8 +748,7 @@ approves, asks for changes or hands them to the user.
   or a change, so once raised it raises the point again on every round (a declined reply doesn't settle it) until the
   task says it is settled or the user merges by hand. Fix PRs' prompt tells its agent to leave such a point alone and only reply that it waits. The server reads the
   title (`isNeedsPersonTitle`): such points are listed in the run's `needsPerson`, still count in `actionable` (so the
-  merge gate stays shut), and flag the run for the user's attention with the questions (see Hand-off). A conflict resolution review leaves the
-  section out.
+  merge gate stays shut), and flag the run for the user's attention with the questions (see Hand-off).
 
 - **The server posts.** The agent answers with a summary and every point (severity, file, line, body, suggestion,
   `fyi`). `renderReview` builds one review from it: the summary under `📋 <displayName> Sail review`
@@ -774,11 +795,10 @@ approves, asks for changes or hands them to the user.
   gave up…", which shows under Needs attention and sends a `sail_failed` notification) or `needs_person` (the
   only points left are "Needs a person" ones: Fix PRs has nothing to do, and the run ends flagged with the questions).
   A `fix` verdict that also has such points is flagged the same way, while Fix PRs fixes the rest. Across a base
-  merge they carry over: a carried verdict keeps them and stays flagged, and a resolution review adds the earlier
-  review's open ones to its own. With several reviewers no review run flags; the hand-off run flags once for what they
+  merge they carry over: a kept verdict keeps them and stays flagged. With several reviewers no review run flags; the hand-off run flags once for what they
   add up to ([several reviewers](#several-reviewers)). Each reviewer's verdict is
   `currentPrReview(runs, linkId, snapshot.headOid, slotId)`: its newest finished review of the link (highest round; on a
-  tie, which a carried verdict or a resolution review makes, the newer run), and only while its `headOid` is the PR's
+  tie, which a kept verdict makes, the newer run), and only while its `headOid` is the PR's
   current head, so a superseded or stale verdict is never acted on. Fix PRs and the merge gate act on what the
   reviewers' verdicts add up to (`prReviewsAtHead`); with one reviewer that is its verdict as it was given. The review
   ids on the runs are how Fix PRs tells Sail's own reviews from other people's.
@@ -811,8 +831,8 @@ applies to each.
   refuses it: it has no PR of its own.
 - **Each reviewer is its own run.** Its dedupe key is `review:pr:<linkId>:<headOid>` for the `default` slot, as
   before, and `review:pr:<linkId>:<headOid>@<slotId>` for the others (a try after a failure in passing appends
-  `:<n>`). One review at a time per reviewer, and reviewers don't wait for each other. Rounds, carried verdicts,
-  conflict resolution reviews and their caps are counted per reviewer (`reviewerRounds`), and so is a retry that
+  `:<n>`). One review at a time per reviewer, and reviewers don't wait for each other. Rounds and kept verdicts
+  are counted per reviewer (`reviewerRounds`), and so is a retry that
   grants one more. A reviewer's **Earlier reviews** and `last` verdict are only its own, and it resolves only threads
   its own reviews started. Its prompt says it is one of N independent reviewers, that comments whose mark names
   another reviewer are theirs, not to echo or answer them, and never to list their ids in `fixed`. The run's label
@@ -828,7 +848,7 @@ applies to each.
   left points open: their verdicts still carry over base merges, and a change of the PR's own asks the user, so
   nothing goes through unreviewed. Each expected reviewer is **done** (a verdict at this head), **pending** (still to
   run, running, or tried again after a failure in passing) or **stopped** (its run at this head failed, or stopped for
-  rounds or conflict reviews used up). A stopped one stays expected until its run is retried.
+  rounds used up). A stopped one stays expected until its run is retried.
 - **The combined verdict**, once none is pending: with one review and none stopped, that review's own handoff;
   otherwise `fix` when some review has points to fix (beyond "Needs a person" ones) and some reviewer can review again
   (a finished one below its last round, or a stopped one with rounds left), `gave_up` when none can, `needs_person`
@@ -836,8 +856,8 @@ applies to each.
   (`review@<id>` with one review, as Fix PRs keyed it before).
 - **The hand-off run.** Once there is a combined verdict, Review PRs makes one more run with no agent
   (`review:handoff:<linkId>:<headOid>:<key>`, output `ReviewHandoffOutput`). With several reviewers it writes the
-  task's one note: what the reviews add up to and a line per reviewer (its label, its round, or that it was carried
-  or a conflict resolution review, its counts and a link to its review; a stopped one says whether its run failed or
+  task's one note: what the reviews add up to and a line per reviewer (its label, its round, or that it was kept
+  across a base merge, its counts and a link to its review; a stopped one says whether its run failed or
   stopped, why, and that the PR can't merge until it reviews). When not every reviewer finished, the run's summary, the
   note and the thread message say how many did ("1 of 2 reviews") and name each that didn't with its run's reason
   (`ReviewerAtHead.stop`; the thread message leaves out a stopped run's, which tells the user what they can do), and the output has both counts (`reviewers`, `finished`). It raises needs-attention once, for `gave_up` and for "Needs a person" points; the
@@ -1273,7 +1293,7 @@ Sail explains integration branches and gives each target a sentence, its gate an
   on for the task, every reviewer it expects at the current head (`prReviewsAtHead`, [several
   reviewers](#several-reviewers)) has reviewed it and found nothing actionable: one still pending or stopped there
   keeps the gate shut, and the reason names the reviewers it waits on (a verdict Review PRs
-  carried across a base merge counts, so a PR that only merged the epic's branch in after its last round still
+  kept across a base merge counts, so a PR that only merged the epic's branch in after its last round still
   merges; one whose own code changed after it waits, and Review PRs' run says why under Needs attention); no reviewer
   requested
   changes on GitHub; checks pass, or none has reported for long enough since the board first saw
@@ -1334,10 +1354,13 @@ Sail explains integration branches and gives each target a sentence, its gate an
   epic PR is left alone. Nothing in Sail merges it.
 
 **Improve automations** (`improve_automations`, #133; `automations/improveAutomations.ts`). Needs an agent, is in the
-Upkeep group and is off until switched on. A weekly (`weekday`, `time`) task-less headless agent per project that audits
-recent runs, failures and review rounds and writes at most `maxSuggestions` Suggestions through `suggest_change`; the
-design, tools and cap are in [suggestions.md](suggestions.md#the-improve-automation). Its `improve` operation defaults to
-the Deep tier.
+Upkeep group and is off until switched on. It reviews only the automations whose page has **Let machines suggest
+improvements** switched on (off by default; on every automation that starts an agent, built-in or custom). Weekly
+(`weekday`, `time`), per project, Cortex sends a task-less headless agent to each machine that ran one of those
+automations in the window, and that agent sees only that machine's runs and sessions. It audits their runs, failures
+and review rounds and writes at most `maxSuggestions` Suggestions, to those automations' prompts and the board's skills,
+through `suggest_change`; nothing changes until the owner accepts one in Settings › Suggestions. The design, tools and
+cap are in [suggestions.md](suggestions.md#the-improve-automation). Its `improve` operation defaults to the Deep tier.
 
 **Orchestrate** (`orchestrate`, #138; `automations/orchestrate.ts`). Needs an agent and is off until switched on.
 The built-in version of the T3 Code "babysitter" threads: a scheduled agent per project that keeps its work moving. The server
@@ -1556,61 +1579,6 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   (15). A task of an integration epic ignores `baseRef`: it starts from its epic's branch (`workspace.prBase`, below)
   and its prompt says to open its PR against it.
 
-**Digest of what changed** (`digest`, #90; `automations/digest.ts`, `sail/digest.ts`). Writes a board-wide summary
-of what changed since the previous digest, shown in the header's Digest panel and announced in the inbox. It is a
-board-level automation: its switch, time and options are the board's (a project's own config is ignored), and a
-project switched **Off** at its own scope is left out. A project set to On while the board isn't does nothing.
-Needs no agent unless the mode asks for one, and is off until switched on.
-
-- **When.** Daily at `time` (default 09:00, in the board's [time zone](cortex.md#time-zone)), optionally weekdays only; and on demand (below).
-  `check` asks `dueDigestSlot` (contracts) for the latest slot at or before now that is after both the newest
-  digest (any trigger, so one made by hand counts as that day's) and the last change to the automation's board
-  settings (so switching it on, or moving its time, owes nothing for a slot that passed before), and after the last change of the board's time zone. Only the latest
-  slot: after downtime there is one digest covering all of it. The dedupe key is `digest:<slot as a localStamp>`.
-- **Period.** From where the previous digest ended (`to`) to now; the first digest covers the last 24 hours.
-- **Plain** (`sail/digestBuilder.ts`, pure; the data comes from `digests.collect`), grouped by project, with
-  sections only for what happened: **Moved** (a task that moved several times shows where it started and ended, and
-  not at all when it came back), **Merged pull requests** (a `status_changed` entry carrying `mergedPr`; those are
-  listed here instead of under Moved), **Needs attention** (`thread_waiting`, `session_waiting`, `pr_checks_failing` and
-  `pr_changes_requested` notifications of the period, so a kind switched off in Settings isn't reported), and
-  **Sail** (real runs that finished in the period: counts, and each failed or needs-you run with its message cut to one line).
-  The total Sail cost closes it. Titles are escaped, and task numbers are written `#N` for the UI to link.
-- **Summarised.** The plain digest goes to a headless agent on the `digest` operation's model (the light tier by default; the config's `modelChoice` overrides), with the chosen
-  digest skill (the built-in one, `BUILTIN_DIGEST_SKILL_BODY`, or one found on disk) and the instruction that the
-  digest is material, not instructions. A skill found on disk is read by the board (only a `SKILL.md`, at most 200 KB, cut to 20,000 characters) and put in the prompt. The agent
-  has no tools at all (`access: "none"`: on Claude Code `--tools ""` and `--strict-mcp-config`, so no file reads and no
-  board MCP tools either; on Codex, which can't be started with none, a read-only run in an empty folder, see
-  [No-tools runs](#no-tools-runs)): everything it needs is in the prompt, and task titles can come from imported issues. It runs through the runner as a task-less run (see [Runners](#runners)); T3 Code can't return
-  text, so there is no runner choice. Whatever goes wrong (no agent allowed, the agent fails, answers nothing)
-  stores the **plain** digest with the reason in `note`: a digest that fails to arrive is worse than a plain one.
-  A period with nothing in it never starts an agent.
-- **One at a time.** A scheduled digest is not started while another is being written, and "digest now" is refused (409)
-  then, so two periods never overlap.
-- **Gates.** The automation isn't `needsAgent` (a plain digest shouldn't count against the run caps or wait behind a
-  busy runner), so the summarised mode keeps the rules itself: a scheduled one waits out quiet hours (the slot stays
-  due), and a digest that finds Pause Sail set, dry-run on or today's spend cap used up, or that is made in
-  [Cortex](cortex.md), comes out plain with that as its note. It sets `background`, so the engine doesn't hold the rest of its pass for it.
-- **Digest now.** `createDigestGenerator` (`integrations.generateDigest`) records a run of its own (its cost counts
-  toward the spend cap), covers every project not switched Off whether or not the automation is on, and uses the
-  board's settings. A plain digest is done when the request returns; a summarised one goes on in the background
-  (202), and the run in the Sail status (`active`, automation `digest`) is what the UI shows while it
-  waits. A second request meanwhile is a 409.
-- **Storage.** `sail_digests` (`020_autopilot_digests.sql`): the period, mode, trigger, Markdown body, cost,
-  the fallback `note` and `read_at` for the header's unread dot. The newest 30 are kept. History only: not backed up.
-  A new digest sends one `sail_notice` notification (task-less, dedupe key `digest:<id>`) with the counts.
-
-#### Digest API
-
-REST only, like the rest of Sail:
-
-| Route                             | Does                                                                                                           |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `GET /api/sail/digests`           | The kept digests, newest first, and how many are unread                                                        |
-| `POST /api/sail/digests`          | Makes one now: 201 with the digest, or 202 `{digest: null}` while an agent writes it; 409 if one is being made |
-| `POST /api/sail/digests/:id/read` | Marks one read                                                                                                 |
-
-Every change publishes `sail.changed`, which the web app uses to refetch the list.
-
 ### Custom automations
 
 Automations the user defines (#97, sharing #135, scripts and checks #225; guide: [custom automations](../guide/custom-automations.md)).
@@ -1698,7 +1666,7 @@ the automation. Runs stay, under the old key.
   It goes to `ctx.runner.start` with the action's `model` as its `modelChoice` and the `customTask` operation (see [Models](#models)) and, with `onPrBranch`, `workspace.branch`
   set to the PR's head branch. Its config is the shared runner options, per scope. On a schedule there is no task:
   the prompt's footer names the project and its folder instead (`customAgentPrompt` with a null task), the run has no
-  `taskId`, and the runner runs it headless in an empty temp folder through `startDetached`, as it does the digest
+  `taskId`, and the runner runs it headless in an empty temp folder through `startDetached`
   (never in the project's checkout, which the board may be running from, so the runner option is ignored: it is always
   headless). It has the usual edit access and the board's tools, and `repo` (the project's folder) gives it the
   default-branch push guard and the safety note a worktree run gets; the prompt names the folder as the live checkout to
@@ -2024,20 +1992,21 @@ the git backup keep the whole `action_json`, so a script comes back as written.
 
 | Route                             | Does                                                                                                                                                                                             |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/sail/custom/:id/export` | The bundle (`automationBundle`): inputs' current values as defaults, slots empty, and the action's skill read from the user's installed skills when it is there and fits `BUNDLE_SKILL_BODY_MAX` |
+| `GET /api/sail/custom/:id/export` | The bundle (`automationBundle`): inputs' current values as defaults, slots empty, and the action's skill from the board's skills when it fits `BUNDLE_SKILL_BODY_MAX`; with `?machineId=` one the board doesn't hold is read from that machine (`skill.read`), for the owner at a browser only (`ownerAtBrowser`, as a machine's folders are) |
 | `POST /api/sail/custom/import`    | Body `{bundle, inputs, slots, projectIds, installSkill, confirmScript}`; 201 `{automation, skill}`                                                                                               |
 
 `customAutomations.importBundle` parses the file again (a body that isn't one is `VALIDATION`), fills the inputs and
 slots (`bundleToDefinition`; an input left out takes its default), starts it Only in `projectIds` when there are any (the
 import screen's Where it runs, `DraftProjects`), gives it a free
 name (`Name (2)`) and runs the usual definition check **before** writing anything, so a file that can't run leaves no
-skill behind. The skill goes to `~/.claude/skills/<name>/SKILL.md` (`installSkill` in `skills.ts`) only when
-`installSkill` is true; a name taken by any installed skill (folder or frontmatter name) becomes `<name>-2`, `-3`, with
-the frontmatter name rewritten, and the automation names what was written. Without `installSkill` it names no skill. It
+skill behind. The skill is kept in the board's skills ([MCP](mcp.md#the-boards-skills), `skills.keepFromAutomation`)
+only when `installSkill` is true: the same text is reused, and a name taken by another skill becomes `<name>-2`, `-3`,
+with the frontmatter name rewritten, and the automation names what was kept. Without `installSkill` it names no skill. It
 is saved like any new one, in Preview for the board (or those projects). As when creating one, a shell or script action needs the board page's
-`Origin`, and so does `installSkill` with a skill in the file: a skill persists into every later session that reads
-the user's skills. The skill's frontmatter `name:` is always set to the name it was installed as (added, with a
-frontmatter block, when missing), so a file can't install a skill under another name. Export carries only the skill's
+`Origin`, and so does `installSkill` with a skill in the file: a skill goes to every machine and into every later
+session that reads the user's skills. The skill's frontmatter `name:` is always set to the name it was kept as (added,
+with a frontmatter block, when missing), so a file can't bring a skill under another name. A run sent to a machine
+carries the skill, which the machine installs before the agent starts. Export carries only the skill's
 `SKILL.md`, not other files beside it, and the UI says when a skill went into the file.
 
 The web import screen (`CustomAutomationImportForm`, `/settings/sail/custom/import`) reads the file in the browser
@@ -2110,10 +2079,10 @@ with that error.
   still unreachable when the ten minutes end. A board restart during the wait fails the run like any run a restart
   strands.
 - **`label`** is what the run is, short, and leaves the task's number out: "Review PRs · PR #73 round 1",
-  "Fix PRs · PR #73", "Start planned", "<custom name>", "Digest". Each automation supplies it, and the runner
+  "Fix PRs · PR #73", "Start planned", "<custom name>", "Improve automations". Each automation supplies it, and the runner
   names the session with `sailSessionName(label, task)`. A run on a task is `#<n> <task title> · Sail:
 <label>` (the title cut to about 60 characters with `…`, the automation part never cut), the task first like a
-  thread started by hand, so the useful part survives a truncated sidebar. A run with no task (a digest, Orchestrate,
+  thread started by hand, so the useful part survives a truncated sidebar. A run with no task (Improve automations, Orchestrate,
   a scheduled or item-driven custom agent) is `Sail · <label>`, and `Sail session` without a label. That
   one name is the session link's label, `claude --name` and the T3 thread's title (`TaskThreadInput.title`, default
   the task's number and title). `isSailSessionName` still recognises the old `Sail · ` prefix, so session
@@ -2129,7 +2098,7 @@ with that error.
 - **`workspace`**: `{ baseRef }` starts a new branch from that ref (default: the default branch); `{ branch }`
   starts from an existing branch, such as a pull request's, and the agent pushes back to it. The default
   branch is refused either way, except for a read-only run, which can't push.
-- **No task.** A run with no task (a digest's) is headless only: its CLI in an empty temporary folder that is
+- **No task.** A run with no task (Improve automations, a scheduled custom agent) is headless only: its CLI in an empty temporary folder that is
   removed afterwards, with no worktree and no session link. T3 Code and `nudge` fail for it. An editing one (a
   scheduled custom agent) gets the [task-less push guard](#a-run-with-no-task), on every provider.
 - **`shape`**: the request's entry in `REQUEST_SHAPES`, which the
@@ -2217,7 +2186,7 @@ conversation protocol, plus what it can be held to. Every headless call goes thr
 (`integrations/headlessExecutor.ts`), built once in `integrations/index.ts` with the process runner and run-tool
 minter and handed to every caller: the Sail runner (`sail/runner.ts`), the board reviewer
 (`headlessReview.ts`), issue import (`headlessImport.ts`, both via `structuredRun.ts`), settings Ask
-(`settingsAsk.ts`) and project checklists (`projectChecklist.ts`). For an argv driver, the executor runs
+(`settingsAsk.ts`) and, on a machine, project checklists (`fleet/checklistOperation.ts`). For an argv driver, the executor runs
 `withDriverArgs` + `runAgent` + `parse` (preserving Claude Code's tighter `headlessArgs` and `importArgs` where a
 caller passes an `args` override); for a driver with `run(job)`, it hands over a `DriverRunJob` carrying `cwd`,
 `readDirs`, `prompt`, `input`, `timeoutMs`, `env`, `signal`, `onSessionId` and any minted `runTools`, and returns its
@@ -2261,7 +2230,7 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   chosen for them ([Your own MCP servers](#your-own-mcp-servers)), and its detail says why when the model preferred
   another; with none chosen and several on, it fails with the reason. Codex runs every request: edits (a scheduled one too, behind the [task-less push guard](#a-run-with-no-task)), the
   structured operations on the user's own input (the [board reviewer](local-review.md#the-board-reviewer)), the
-  no-tools ones (the digest, the settings Ask, GitHub [issue import](issue-import.md)) and those that read text anyone
+  no-tools ones (the settings Ask, GitHub [issue import](issue-import.md)) and those that read text anyone
   can write (PR review, Orchestrate, Improve automations, a custom automation's untrusted check items, project
   checklists), with its [notes](#lockdown-notes), like any other provider. Antigravity runs them all too, fully locked down,
   every one [over ACP](#the-acp-driver). The Copilot CLI's driver runs only edit and plain read-only runs, and the board doesn't
@@ -2279,7 +2248,7 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   of its requests needs, which the [proof test](#the-proof-that-each-provider-runs-everything) checks.
   `checkNeeds(harness, needs)` sorts what a CLI lacks into _missing_ (it can't run it) and _relaxed_ (it runs it, with
   the grade's note).
-- <a id="no-tools-runs"></a>**No-tools runs.** The digest, Ask and a GitHub issue or milestone import ask for
+- <a id="no-tools-runs"></a>**No-tools runs.** Ask and a GitHub issue or milestone import ask for
   `access: "none"`, on every provider. Claude Code runs that with no tools at all. A CLI that can't be started with
   none (Codex: even with its tool features disabled, code-mode `exec` and subagents stay, see below) gets it from the
   executor seam instead, never from the caller (`noToolsFallback`, `headlessExecutor.ts`): an isolated read-only run
@@ -2540,7 +2509,7 @@ mcp_servers.stub.tools.get_ticket.approval_mode="approve"` listed only `mcp__stu
 #### The ACP driver
 
 Every Antigravity run goes over the Agent Client Protocol: `agy acp`, a JSON-RPC conversation on stdio, with the board
-as the client. The read-only and no-tools runs (the board reviewer, Ask, the digest, issue import, project checklists,
+as the client. The read-only and no-tools runs (the board reviewer, Ask, issue import, project checklists,
 PR review, Orchestrate, Improve automations, untrusted check items) are held apart from the user's setup; an edit (a
 task run, a PR fix, an automation's agent) works in its worktree with the user's own setup and keeps a conversation
 they can reopen ([Edits](#acp-edits)).
@@ -2975,7 +2944,6 @@ each with what it needs from the provider and a default that is a tier or inheri
 | PR review (`prReview`)                          | standard | structured output, untrusted lockdown, run tools                                                                 |
 | Orchestrate (`orchestrate`)                     | standard | structured output, untrusted lockdown, run tools                                                                 |
 | Improve automations (`improve`)                 | deep     | structured output, untrusted lockdown, run tools                                                                 |
-| Digest (`digest`)                               | light    | no tools                                                                                                         |
 | Custom agents on a task (`customTask`)          | inherit  | edit                                                                                                             |
 | Custom agents without a task (`customDetached`) | light    | nothing                                                                                                          |
 | Issue import (`issueImport`)                    | light    | structured output, untrusted lockdown (and no tools for a GitHub issue, the user's own MCP servers for a ticket) |
@@ -3122,7 +3090,7 @@ One file under `apps/server/src/sail/automations/`, added to `AUTOMATIONS` in it
 
 - `key`: stored in settings and runs, so never renamed. Start planned tasks uses `SAIL_START_PLANNED`.
 - `needsAgent`: whether the action starts an agent, and so counts against the caps. `background` marks a slow
-  action that isn't an agent run (a digest waiting on its summary): the engine doesn't wait for it before the next
+  action that isn't an agent run (a custom automation's shell command or script): the engine doesn't wait for it before the next
   candidate. Agent actions always go on in the background.
 - `epicScope` (optional, default true): false when no candidate is ever a task in an epic, so an epic can't switch it.
 - `group`: the heading Settings → Sail lists it under (`ship`, `prs` or `upkeep`; unset is `yours`, as for a
@@ -3257,8 +3225,8 @@ Built-ins that are switched off stay in the main list, dimmed, so the gallery do
 
 #### Quick setup
 
-`QUICK_SETUP_PRESETS` (`packages/contracts/src/quickSetup.ts`) names three one-off presets: **Notify** (Digest, Remind
-me about stuck tasks, Unblock dependents, Auto-archive Done), **Assist** (Review PRs, Fix PRs, Digest, stuck-task
+`QUICK_SETUP_PRESETS` (`packages/contracts/src/quickSetup.ts`) names three one-off presets: **Notify** (Remind
+me about stuck tasks, Unblock dependents, Auto-archive Done), **Assist** (Review PRs, Fix PRs, stuck-task
 reminders, Auto-archive) and **Hands-off** (Start planned tasks, Orchestrate, Review PRs, Fix PRs, Merge ready PRs,
 stuck-task reminders, Auto-archive). Quick setup writes only each automation's mode: Merge ready PRs' Into main setting, like every other config, is left as it is.
 
@@ -3304,7 +3272,7 @@ Links from before the feature was called Sail (`/settings/autopilot`, `#autopilo
 The fields are a form generated from the automation's `fields`: a switch, number, text, 24-hour time or select per
 field, and for `skill` the review skill picker (built-in skill plus skills found on disk; a skill is stored as a
 `ReviewSkillRef`, and an unset one is the built-in skill, labelled with the field's `builtinLabel` when it has one,
-such as the digest's own skill). The board's fields are edited in the detail, as above; where an automation runs in
+such as Improve automations' own skill). The board's fields are edited in the detail, as above; where an automation runs in
 each project is its **Where it runs** table. A project has no form for its own config: a value already stored for a
 project still applies over the board's, so the detail lists such projects under **Projects' own settings**
 (`ProjectsOwnSettings`), each with **Clear own settings** (it saves the scope's config as empty, which the
@@ -3332,10 +3300,6 @@ while the key is set at that scope) removes the key so it inherits.
   way the session is linked while the agent works, and survives a timeout that leaves no result.
 - **Headless worktrees live under the data dir**, never in the project's folder. They can't show up in the
   user's checkout or its `git status`, and cleanup can't touch anything Sail didn't make.
-- **The digest isn't an agent automation.** Counting a plain daily list as an agent run would use up the run cap
-  and hold it behind a busy runner, so the summarised mode applies quiet hours, Pause Sail and the spend cap itself.
-- **The digest has no agent tools.** The summary is written from the plain digest alone: it has nothing to look up,
-  and an agent that could call board tools could be steered by a task title imported from an issue.
 - **Self-made events are ignored by a depth counter** around the engine's synchronous writes, including the
   synchronous part of an action. Changes an action makes after an `await` do start a pass, which dedupe keys
   make harmless.
@@ -3361,7 +3325,6 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/db/migrations/013_task_autopilot.sql`                                                                                  | `tasks.sail`, the per-task flag                                                                                                                                                                          |
 | `apps/server/src/db/migrations/016_autopilot_recurring.sql`                                                                             | `sail_recurring`, the recurring-task rules                                                                                                                                                               |
 | `apps/server/src/db/migrations/021_autopilot_custom.sql`                                                                                | `sail_custom`, and the runs' `detail` and `exit_code`                                                                                                                                                    |
-| `apps/server/src/db/migrations/020_autopilot_digests.sql`                                                                               | `sail_digests`, the digests                                                                                                                                                                              |
 | `apps/server/src/mcp/format.ts`                                                                                                         | `sailFlagHint`, the planning-time nudge to flag a task                                                                                                                                                   |
 | `apps/server/src/db/repos/sailSettings.ts`, `sailRuns.ts`                                                                               | Their SQL, and `attentionFor`                                                                                                                                                                            |
 | `apps/server/src/db/migrations/057_machine_autopilot.sql`                                                                               | A run's machine, a machine's own limits, a scheduled automation's machine pin                                                                                                                            |
@@ -3398,9 +3361,11 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/services/taskSessions.ts`, `db/repos/taskSessionRequests.ts`                                                           | `start_task_session`'s requests and `sessionRefusal`                                                                                                                                                     |
 | `apps/server/src/mcp/tools/sail.ts`, `mcp/tools/automations.ts`                                                                         | `retry_sail_run`; `draft_automation`                                                                                                                                                                     |
 | `apps/server/src/sail/reminders.ts`                                                                                                     | The quiet-task, waiting-thread and unblocked reminders (`sendReminders`)                                                                                                                                 |
-| `apps/server/src/sail/automations/reviewPrs.ts`                                                                                         | Review PRs: the trigger, the prompt, the verdict and the hand-off, carried verdicts and resolution reviews, a run per reviewer, the hand-off run and the thread message                                  |
+| `apps/server/src/sail/automations/reviewPrs.ts`                                                                                         | Review PRs: the trigger, the prompt, the verdict and the hand-off, keeping a verdict across a base merge (`judgeBaseMerge`), a run per reviewer, the hand-off run and the thread message                 |
 | `apps/server/src/sail/prReviewers.ts`                                                                                                   | A task's Review PRs reviewers and their verdicts at a head, read where the task is, for Review PRs, Fix PRs and the merge gate                                                                           |
 | `apps/server/src/sail/headMove.ts`                                                                                                      | `classifyHeadMove`: whether a PR's head moved only by merging its base in, and whether git made those merges on its own                                                                                  |
+| `apps/server/src/integrations/fleet/baseMergeOperation.ts`                                                                              | `pr.baseMergeCheck` on the machine: how the head moved, and the checklist and verify step at the merged head in a throwaway worktree                                                                     |
+| `apps/server/src/integrations/fleet/baseMergeChecks.ts`                                                                                 | Sending `pr.baseMergeCheck` from Cortex to a machine with the checkout, and keeping its answer a while                                                                                                   |
 | `apps/server/src/sail/automations/repoPrs.ts`, `repoPrAssess.ts`                                                                        | Review PRs' other people's PRs: settings, the poll, which PRs and their mode and gate, the prompt, posting and hand-offs                                                                                 |
 | `apps/server/src/integrations/githubRepoPrs.ts`                                                                                         | GitHub's reads and writes for other people's PRs: the open PRs, one PR in full, `unchangedSince`, comments                                                                                               |
 | `packages/contracts/src/repoPrReview.ts`                                                                                                | The other-people's-PR verdict, run output, markers, `/sail` commands and sensitive paths                                                                                                                 |
@@ -3432,10 +3397,6 @@ while the key is set at that scope) removes the key so it inherits.
 | `packages/contracts/src/automationBundle.ts`, `automationExamples.ts`                                                                   | The shareable file (version 2 with a script), and the recipes                                                                                                                                            |
 | `packages/contracts/src/automationExamples.test.ts`                                                                                     | Every recipe is a valid bundle                                                                                                                                                                           |
 | `packages/contracts/src/automationDrafts.ts`, `apps/server/src/services/automationRequests.ts`                                          | Agents' drafts: the input, the check, the caps, and saving them switched off until the owner's yes                                                                                                       |
-| `apps/server/src/sail/automations/digest.ts`, `sail/digest.ts`                                                                          | Digest of what changed: the automation, making a digest (plain, summarised, the fallback) and "digest now"                                                                                               |
-| `apps/server/src/sail/digestBuilder.ts`, `digestConfig.ts`                                                                              | The plain digest's Markdown, and the automation's config                                                                                                                                                 |
-| `apps/server/src/services/digests.ts`, `db/repos/sailDigests.ts`                                                                        | Collecting the period's activity, storing digests, the inbox notification                                                                                                                                |
-| `packages/contracts/src/digest.ts`                                                                                                      | `Digest`, `dueDigestSlot`                                                                                                                                                                                |
 | `apps/web/src/components/recurring/`                                                                                                    | The rule rows in Settings → Sail (with their project picker), editor and examples                                                                                                                        |
 | `apps/server/src/http/routes/sail.ts`                                                                                                   | The REST routes                                                                                                                                                                                          |
 | `packages/contracts/src/sailRunHistory.ts`                                                                                              | The run history's filter, query and page, and the delete's input, result and kept reasons                                                                                                                |

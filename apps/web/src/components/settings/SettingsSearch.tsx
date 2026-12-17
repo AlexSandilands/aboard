@@ -16,13 +16,11 @@ import { SettingsAskRow, type AskState } from "./SettingsAskRow";
 import { askMachine, askMachines, askStatus } from "./providers.logic";
 import { orderMachines } from "./agents/machineProviders.logic";
 import { useThisComputerInstanceId } from "./fleet/ThisComputerRow";
-import { DESKTOP_ONLY_SECTIONS, rowIsShown } from "./settingsNav.logic";
+import { DESKTOP_ONLY_SECTIONS } from "./settingsNav.logic";
 import { askEntries, initialActive, isSearchShortcut, moveResult, searchSettings } from "./settingsSearch.logic";
 
 // The Desktop app section only exists in the desktop shell; the preload runs before any of the page does.
-const ENTRIES = settingsIndex().filter(
-  (entry) => (desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.sectionId)) && rowIsShown(entry.id),
-);
+const ENTRIES = settingsIndex().filter((entry) => desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.sectionId));
 
 /**
  * The settings list with a search box above it. While something is typed the results take the list's place: the

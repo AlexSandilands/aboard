@@ -111,9 +111,7 @@ describe("review rounds of a Cortex task on a machine", () => {
           nudged.push({ machine: link.ref.machine?.name, text });
           return Promise.resolve();
         },
-        threadWorkspace: () => Promise.resolve(null),
       },
-      runHeadless: () => Promise.reject(new Error("Cortex runs no reviewer of its own")),
       reviewOn: reviewOnMachine(board.integrations.remoteWork),
       graceMs: 0,
       agentGraceMs: 0,

@@ -1,6 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AgentJob } from "./headlessAgent.ts";
 import { createHeadlessReviewer, headlessArgs, headlessPrompt } from "./headlessReview.ts";
@@ -51,7 +49,7 @@ describe("headless review", () => {
       taskNumber: 7,
       round: 1,
       taskText: "#7",
-      skill: { source: "global" as const, name: "review-loop", path: "/h/SKILL.md" },
+      skill: { source: "builtin" as const },
       baseRef: null,
     };
     expect(headlessPrompt({ ...input, hasImages: true })).toContain("Open each one (with the Read tool");
@@ -63,35 +61,29 @@ describe("headless review", () => {
       taskNumber: 7,
       round: 2,
       taskText: "#7 Add exports [Review]",
-      skill: { source: "global", name: "review-loop", path: "/h/skills/review-loop/SKILL.md" },
+      skill: { source: "machine", name: "review-loop" },
       baseRef: "origin/main",
     });
     expect(prompt).toContain("review round 2");
     expect(prompt).toContain("`git merge-base HEAD origin/main`");
     expect(prompt.split("\n").find((l) => l.includes("git merge-base"))).not.toContain("$(");
-    // The skill can't be read here, so the built-in one stands in.
-    expect(prompt).toContain('The review skill "review-loop" couldn\'t be read');
+    // Only the machine has the skill, outside the checkout, so the built-in one stands in.
+    expect(prompt).toContain('The review skill "review-loop" is the machine\'s own');
+    expect(prompt).toContain("# Local review");
     expect(prompt).toContain("#7 Add exports [Review]");
   });
 
-  it("puts a custom review skill's text in the prompt rather than its path", () => {
-    const dir = mkdtempSync(join(tmpdir(), "review-skill-"));
-    try {
-      const path = join(dir, "SKILL.md");
-      writeFileSync(path, "---\nname: strict\n---\nLook for off-by-one errors first.\n");
-      const prompt = headlessPrompt({
-        taskNumber: 7,
-        round: 1,
-        taskText: "#7",
-        skill: { source: "global", name: "strict", path },
-        baseRef: null,
-      });
-      expect(prompt).toContain('follow the skill "strict" below');
-      expect(prompt).toContain("Look for off-by-one errors first.");
-      expect(prompt).not.toContain(path);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  it("puts the board's review skill's text in the prompt", () => {
+    const prompt = headlessPrompt({
+      taskNumber: 7,
+      round: 1,
+      taskText: "#7",
+      skill: { source: "board", name: "strict", body: "Look for off-by-one errors first." },
+      baseRef: null,
+    });
+    expect(prompt).toContain('follow the skill "strict" below');
+    expect(prompt).toContain("Look for off-by-one errors first.");
+    expect(prompt).not.toContain("# Local review");
   });
 
   it("reviews on Codex, read-only and isolated, with the findings schema in strict form", async () => {

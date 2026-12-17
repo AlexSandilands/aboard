@@ -20,6 +20,8 @@ import type {
   PlanStep,
   PlanStepInput,
   Project,
+  ChecklistSource,
+  LastVerifyRun,
   ProjectCheckFields,
   SetProjectChecklistInput,
   PrChanges,
@@ -27,6 +29,7 @@ import type {
   ResolveFindingInput,
   ReviewFinding,
   ReviewRoundStatus,
+  ReviewBriefSkill,
   ReviewSkillRef,
   ReviewTrigger,
   StepPatch,
@@ -61,8 +64,9 @@ import type { CustomAutomationsService } from "./customAutomations.ts";
 import type { AutomationRequestsService } from "./automationRequests.ts";
 import type { RecurringService } from "./recurring.ts";
 import type { LogbookService } from "./logbook.ts";
-import type { DigestsService } from "./digests.ts";
 import type { StatsService } from "./stats.ts";
+import type { ActivityService } from "./activity.ts";
+import type { ProjectFoldersService } from "./projectFolders.ts";
 import type { Effects } from "./core.ts";
 import type { AttentionService } from "./attention.ts";
 import type { ConnectorAccess } from "./connectorAccess.ts";
@@ -81,6 +85,7 @@ import type { WorkingCopiesService } from "./workingCopies.ts";
 import type { RunnerSailService } from "./runnerSail.ts";
 import type { NotificationsService } from "./notifications.ts";
 import type { SkillSyncService } from "./skillSync.ts";
+import type { SkillsService } from "./skills.ts";
 import type { SocialService } from "./social.ts";
 import type { SuggestionsService } from "./suggestions.ts";
 
@@ -115,12 +120,18 @@ export interface Services {
   recurring: RecurringService;
   customAutomations: CustomAutomationsService;
   automationRequests: AutomationRequestsService;
-  digests: DigestsService;
   logbook: LogbookService;
   stats: StatsService;
+  /** What machines said was made in their checkouts and what their agents used (activity reports). */
+  activity: ActivityService;
+  /** Where each project is on each machine, as the machines last reported (project_folders). */
+  projectFolders: ProjectFoldersService;
   notifications: NotificationsService;
   social: SocialService;
   suggestions: SuggestionsService;
+  /** The skills Cortex holds and installs on its machines. */
+  skills: SkillsService;
+  /** On a machine: installing the board's skills in its agent apps. */
   skillSync: SkillSyncService;
   attention: AttentionService;
   repoPrReviews: RepoPrReviewsService;
@@ -225,12 +236,17 @@ export interface ProjectsService {
    * `update`, so nothing an agent can call writes it: only the board's own REST route does.
    */
   setChecklist(id: string, input: SetProjectChecklistInput): Project;
-  /** Adds what the agent proposed as drafts (proposeChecks), from the stack it read (`fingerprint`). */
+  /**
+   * Adds what the agent proposed as drafts (proposeChecks), with where it came from: the stack it read, the machine
+   * whose checkout that was, and the verify step it found or suggested.
+   */
   proposeChecks(
     id: string,
     proposed: readonly ProjectCheckFields[],
-    fingerprint: string | null,
+    source: ChecklistSource,
   ): { project: Project; capped: number };
+  /** Keeps the verify step's last run on a merged branch with the checklist (Review PRs' base-merge check). */
+  recordLastVerify(id: string, lastVerify: LastVerifyRun): void;
   /**
    * The General project, a lane with no folder for work that belongs to no code project. Unarchives it, and
    * creates it again when it was deleted (or never made).
@@ -500,6 +516,11 @@ export interface ReviewsService {
   effectiveAutoReview(taskId: string): boolean;
   /** The project's override, else the global setting. */
   skillFor(taskId: string): ReviewSkillRef;
+  /**
+   * That skill as the review prompts give it, found by its name: the board's text (the copy the machine holding the
+   * task has), else one only a machine has, by name.
+   */
+  briefSkillFor(taskId: string): ReviewBriefSkill;
   /** The board reviewer's model and provider for the task (its override, the project's, the board's), or a refusal. */
   boardReviewerModel(taskId: string): OperationResolution;
   /** What the review brief says about the reviewer subagent's model, or null while nothing above the task's sets one. */
@@ -573,6 +594,13 @@ export interface ImportsService {
   pending(): ImportRecord[];
   /** Counts a run against the import. Null when it is no longer pending (finished, or its task is gone). */
   claim(taskId: string): ImportRecord | null;
+  /** Records the machine a pending import was sent to, which the task shows. */
+  sentTo(taskId: string, machine: { machineId: string; name: string }): void;
+  /**
+   * Records why a pending import waits, while no machine can run it; it starts again when one can. Nothing changes when
+   * it already waits for that reason. The machine it was sent to before stays recorded (`machineId`).
+   */
+  wait(taskId: string, reason: string): void;
   /**
    * Applies the result and marks the import done. The title is replaced only while it is still the placeholder and
    * the description only while empty, so edits made during the fetch stand; labels are added to the task's. An

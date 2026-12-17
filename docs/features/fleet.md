@@ -381,7 +381,8 @@ polls.
   trust](cortex.md#machine-trust): Ask, Trusted or Full trust, with a line saying what the chosen one does; raising it to
   Full trust asks first; this computer's runner shows that it is always trusted), Tasks at once (or, with several boards, the
   boards table), Version, Projects (each project's folder there, with Set up: [projects on a
-  machine](#projects-on-a-machine)), [Ready for](#ready-for), T3 Code on the machine, and Name and prefix with Remove.
+  machine](#projects-on-a-machine)), [Ready for](#ready-for), T3 Code on the machine, **Share session history**
+  ([transcripts](#sessions-usage-and-transcripts)), and Name and prefix with Remove.
   Settings › Projects › General has the same row per machine, **Folder on <machine>**.
 - **A row opens by itself** when the machine needs the user: unreachable, needs updating, a login missing or an update
   that failed. Once the user opens or closes a row, that choice holds until the page is left.
@@ -753,9 +754,12 @@ config.fish, zsh's .zshenv) reaches it, starting from only what sshd gives a ses
 folders installers use on `PATH` (`~/.local/bin`, `~/bin`, `~/.npm-global/bin`, `/opt/homebrew/bin`, `/usr/local/bin`)
 and prints a `key=value` line per finding: `tmux`, each CLI in use, the OS (os-release's `ID` and `PRETTY_NAME`, or
 macOS) and the first package manager found (pacman, apt-get, dnf, zypper, apk, brew), then `checked`. The status gains
-`os` and `readiness` (items `{id, group, state, detail, fix}`: `tmux`, `cli:<harness>`), both read tolerantly: null
-from an older runner, an item Cortex can't read dropped. On Windows nothing runs: tmux reads as missing, since sessions
-there can't hold one.
+`os` and `readiness` (items `{id, group, state, detail, fix}`: `tmux`, `cli:<harness>`, and
+`t3:antigravity-links`), both read tolerantly: null from an older runner, an item Cortex can't read dropped. The last
+is T3 Code's Antigravity skill links ([Antigravity in T3 Code](agent-sessions.md#antigravity-in-t3-code)): reported
+only where T3 Code has an Antigravity profile, `failing` while a stray file blocks a link, and read afresh at each
+status rather than once a minute (`liveItems`: a few `lstat`s), so a repair shows at once. A failing one makes the T3
+Code threads group partial. On Windows nothing runs: tmux reads as missing, since sessions there can't hold one.
 
 **Fix commands** come from one table, `installFix` (`packages/contracts/src/machineFixes.ts`): `sudo pacman -S tmux`,
 `sudo apt install tmux`, `sudo dnf install tmux`, `sudo zypper install tmux`, `sudo apk add tmux`, `brew install tmux`
@@ -775,7 +779,8 @@ Some of those commands Cortex can have the machine run (**Fix**), and some an ag
 shown only as the command to copy.
 
 - **A fix id, never a command.** A row that has one carries `fixId` (`MachineFixId`: `install-tmux`, `install-gh`,
-  `install-git`, `install-claude-code`, `install-codex`, `install-copilot-cli`, `install-antigravity`, `gh-setup-git`).
+  `install-git`, `install-claude-code`, `install-codex`, `install-copilot-cli`, `install-antigravity`, `gh-setup-git`,
+  `repair-t3-antigravity-links`).
   Cortex sends the id as a task-less job ([jobs without a task](#jobs-without-a-task)); the runner looks it up in the
   same table with its own OS (`fixPlan`) and runs only a command that starts with neither `sudo`, `su`, `doas`,
   `pkexec` nor `run0`: Homebrew installs, npm installs of the CLIs, Google's installer for agy, and
@@ -789,6 +794,13 @@ shown only as the command to copy.
   Then the runner forgets its readiness and login checks and runs the fix's check (`fixVerifyCommand`:
   `command -v tmux`, or gh's credential helper in git's config). The result is `{ok, exitCode, output, verified}`, with
   the end of the output, secrets taken out.
+- **The T3 link repair** (`repair-t3-antigravity-links`) is the one fix that is no command. Its row ("T3 Code's
+  Antigravity skill links are broken") offers only **Repair**, on any OS (the `IntxLNK` placeholders are a Windows
+  thing), never Fix with agent or Copy. Cortex sends it as its own operation, `t3.antigravity-links.repair`
+  (`t3LinksRepairOperation`), which takes no arguments: the runner finds the stray files at T3 Code's fixed link paths
+  itself, checks each again and deletes it ([how narrow it is](agent-sessions.md#antigravity-in-t3-code)). Its result
+  is `{ok, exitCode: null, output, verified}`, with `verified` true when no broken link is left. `fix-command` and
+  `fix-with-agent` refuse its id.
 - **`fix-with-agent`** runs Claude Code (`claude -p`) in the user's home with Bash and the file tools, deny rules for
   the ways of writing those five commands the rules can see (`Bash(sudo *)`, `Bash(* sudo *)`, `Bash(*/sudo *)`,
   `Bash(*"sudo *)`, …), no MCP servers (`--strict-mcp-config`, so not the board's either), only the user's own
@@ -1400,16 +1412,38 @@ Each of the board's projects has one folder on each machine, which the user choo
 ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)); a runner never clones on its own. A project
 with no repository is a folder on one machine instead ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)):
 Cortex sends that folder with the project to its machine only (`CopiedProject.folder`), which adopts it
-(`workingCopies.folderProject`), and no other machine is set up for it. The runner records each folder in its mapping
-of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth; Cortex keeps
-what the runner last reported in memory, from `checkouts` in `/fleet/status`, beside `pushes`, so it is in no backup.
+(`workingCopies.folderProject`), and no other machine is set up for it. A job without a task for it (its checks, a checklist proposal, an
+activity read, its icons, a review) carries that folder too (`folderTarget` in `fleet/repositoryOf.ts`), so a machine that
+has run none of its tasks adopts it first rather than refusing it as not set up. The runner records each folder in its mapping
+of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth. Cortex
+reads what the runner reports, `checkouts` in `/fleet/status` beside `pushes`, live in memory, and keeps a copy too.
+
+**The board's map** (`project_folders`, migration 097; `services/projectFolders.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)) holds what Cortex last knew of each
+project's folder on each machine: the path as the machine reports it (with `~`), the repository, `ready` or `missing`,
+and when it was last said (`seen_at`). It is what placement and the web read while a machine isn't heard from, so a
+project set up on a machine that is offline still shows its folder, "as engine last said", and a task still goes
+there when it comes back. It is filled from:
+
+- each report (`projectFolders.report` from `reached()` in `integrations/fleet/index.ts`): rows the report no longer
+  lists are dropped, the rest updated, and nothing written unless something changed or the row is ten minutes old;
+- a set-up or a clone from the board (`machineProjects.set` and `startClone`, `projectFolders.chosen`), at once, with
+  `seen_at` empty until the machine's next report lists it;
+- a project keyed by a folder on a machine: its key (`projects.machine_id`, `machine_folder`, which stay: they are the
+  folder as agents name it and its unique index) is also that machine's row, written whenever the key changes
+  (`keepKeyFolder` in `services/projects.ts`) and never dropped by a report. 097 copied the existing keys in.
+
+`machineProjects.state` and `view` read the live report first and the map when there is none; `view` then says when
+(`seenAt`). A machine's rows go with it (`ON DELETE CASCADE`) and move with its replacement (`NAMES_A_MACHINE`); a
+project's go with it, and stay behind on a [project move](project-moves.md) (the new project is set up afresh; a
+folder project's key is written as its machine's row on the other board, `loadInto`). The map
+is in no backup, as the machines say it again ([Backup](backup.md)).
 
 | State        | Means                                                                                       |
 | ------------ | ------------------------------------------------------------------------------------------- |
 | `ready`      | The folder the user chose is there                                                          |
 | `missing`    | It was chosen and isn't there any more                                                      |
 | `not-set-up` | None was chosen, including a project the runner cloned by itself before ADR 0019            |
-| `unknown`    | Cortex's only: not heard from the machine since it started, or a runner without `checkouts` |
+| `unknown`    | Cortex's only: no report from the machine nor row in the map, or a runner without `checkouts` |
 
 **Setting one up** (`integrations/fleet/projects.ts` on Cortex, `projectFolders.ts` on the runner):
 
@@ -1431,6 +1465,20 @@ what the runner last reported in memory, from `checkouts` in `/fleet/status`, be
 - Cortex sends what it calls the machine (`machineName`) with a set-up, so the runner's sentences name it as the user
   does.
 
+**Picking the folder.** Cortex has no disk of the user's, so its folder pickers ask the machine: the web picks a
+machine first (`MachinePicker`: this computer in the desktop app, offline machines disabled with "Offline since …"),
+then browses it (`FolderBrowser` in `components/machines/`, over `GET /api/fleet/:id/fs/browse?path=`, the owner's at
+a browser), which is the task-less operation `fs.browse` (scope `machine`, capability `fsBrowse`, 15 seconds): the
+folders only, no files, of `path` (from the home folder when relative or absent, `~` expanded), hidden ones left out, in name order. The
+Set up dialog, a project's Folder row (machine and folder for a project keyed by one) and the palette's "add a folder
+as a project" all use it; what is chosen goes to the map as above.
+
+**Its images** for the icon picker are the operation `project.icons` (scope `project`, capability `projectIcons`, 30
+seconds; `GET /api/projects/:id/icon-candidates?machine=`, the owner's at a browser): the candidates
+`projectIcons.ts` finds in the project's folder there, each with its bytes as a data URL, at most 512 KiB each, 4 MiB
+and 40 in all. The picker picks a machine first (one where the project is set up and there), then the image, which it
+resizes and saves inline with the project, so the icon shows with every machine offline.
+
 **Forgetting one** (`machineProjects.forget`, `DELETE /fleet/projects/:id?machineName=`): when the board no longer has
 a project, because it was deleted or moved to another board of the server ([Project moves](project-moves.md#machines)),
 it asks each machine whose report lists it to forget it. The runner (`workingCopies.forgetProject`) drops the mapping,
@@ -1451,14 +1499,16 @@ choose its folder there under Settings › Fleet › engine › Projects"). A pr
 
 What a project needs on a machine beyond the machine's own tools ([Ready for](#ready-for)) depends on its stack: a
 pnpm version, a Node version, a Rust toolchain. Engine had no pnpm, and the agent on #198 fell back to
-`npx -y pnpm@11.10.0`. So each project has a checklist of **checks**, which an agent proposes once from the
-repository and Cortex then runs on every machine the project is set up on, with no agent
+`npx -y pnpm@11.10.0`. So each project has a checklist of **checks**, which an agent on a machine proposes once from
+its checkout of the repository and Cortex then runs on every machine the project is set up on, with no agent
 ([ADR 0021](../decisions/0021-project-checks-are-typed-and-accepted.md)).
 
 ```text
  Cortex                                                         runner
  the user sets the project's folder up on a machine
-   └─ no checklist yet: the Project checklists operation reads the repository ─────► drafts on the project
+   └─ no checklist yet: remoteWork.taskless(project.checklist, prompt, model) ──► an agent reads the checkout
+        ◄── its rows, the stack it read, what it used, the verify step ──────────  (read-only, locked down)
+   rows held to the rules ─────────────────────────────────────────────────────► drafts on the project
  the user accepts each draft (PUT /api/projects/:id/checklist)
  every 10 minutes, on demand, after an edit, when a folder is set
    └─ remoteWork.taskless(project.checks, accepted checks) ──────► each program found on a login shell's PATH,
@@ -1487,22 +1537,81 @@ and so does `project.checks` on the machine ([ADR 0021](../decisions/0021-projec
 says why). A stored list keeps its other checks when one no longer passes (`readChecklist`).
 
 The checklist (`projects.checklist_json`, migration 065) holds up to 20 checks, whether it is on, when an agent last
-proposed checks and the **stack fingerprint** it read then. It is written only through the REST routes;
+proposed checks, the **stack fingerprint** it read then, the machine whose checkout that was (`proposedOn`), the
+repository's [verify step](#the-verify-step) as that proposal found it, and the step's last run on a merged branch
+(`lastVerify`). It is written only through the REST routes;
 `projects.update` doesn't take it and no MCP tool writes it, since what runs on the user's machines is theirs to choose.
 
-**Proposing checks** (`integrations/projectChecklist.ts`) is the `projectChecklist` operation (Settings → Agents →
-Models → Board tools, light tier by default): read-only, isolated and under the untrusted lockdown, since a
-repository's files are text anyone with commit access wrote; with a $0.25 budget and four minutes; ephemeral, its cost
-recorded as the run `checklist` (Usage and Stats show it as Project checklists). It starts by itself the first time a
-project with no checklist is set up on a machine (`projectChecks.checkoutSet`, from Set up and after a clone), and again
-only on Regenerate. Its answer is read row by row against the same rules as the user's checks: a row that breaks them
+**Proposing checks** needs a checkout, which Cortex doesn't have, so it is the task-less operation
+`project.checklist` ([jobs without a task](#jobs-without-a-task), behind the `checklistProposals` capability) on a
+connected machine where the project is set up and an agent is signed in (`operationMachine`, the machine just set up
+first). Cortex writes the prompt (`checklistPrompt` in `integrations/projectChecklist.ts`) and resolves the
+`projectChecklist` operation's model (Settings → Agents → Models → Board tools, light tier by default); the machine
+(`fleet/checklistOperation.ts`, on `runAgentOperation`) takes the stack fingerprint of its checkout and runs its own
+CLI there, read-only, isolated and under the untrusted lockdown, since a repository's files are text anyone with commit
+access wrote, with a $0.25 budget and four minutes (the operation six). It answers the agent's rows unjudged, the
+fingerprint, the run's token usage and cost, and the verify step. Cortex records the cost as the run `checklist` (Usage
+and Stats show it as Project checklists). It starts by itself the first time a project with no checklist is set up on a
+machine (`projectChecks.checkoutSet`, from Set up and after a clone; a checklist that only holds a base merge's
+`lastVerify`, never proposed or edited, counts as none: `listedChecklist`), one run per project at a time, so a second folder
+set meanwhile sends none; and again only on Propose again (`POST /api/projects/:id/checklist/generate`, which answers
+409 with why when no machine can take it now). While it runs, `generation.machine` names the machine. Its answer is
+read row by row against the same rules as the user's checks: a row that breaks them
 is dropped and counted (`generation.dropped`), and a run whose every row broke them fails with that. A proposal keeps at
 most 10 checks (`PROJECT_PROPOSAL_MAX`), and the list at most 20; what doesn't fit is counted apart
 (`generation.capped`), and the page says both. What is kept goes in as drafts (`proposeChecks`): the user's accepted
 checks stay, the drafts from before go, and a proposal that repeats an accepted check is left out.
 
+#### The verify step
+
+A version-only checklist proves the tools are there, not that a branch builds. That proof is the repository's own
+**verify step**: a file its owner commits at `verifyFilePath()` (in contracts `brand.ts`: `.<product id>/verify.json`)
+holding `RepoVerifyStep` (`packages/contracts/src/repoVerify.ts`): `command`, the program and its arguments, run in
+the repository's root with no shell, and `timeoutMinutes` (20 unless it says, 60 at most). The schema is strict, so a
+misspelt key makes the file invalid rather than quietly the default, and an invalid file is never read as "no verify
+step". A machine never reads it through a symbolic link (the file or its folder: one is an invalid file), and an
+invalid file's reason never quotes it, as that reason goes to Cortex; Cortex holds what a machine reports of it to
+the contract's bounds (`VERIFY_TAIL_MAX`, `VERIFY_ERROR_MAX`, the file's own limits on the command). Cortex never sends
+a command line: a machine reads the file from the commit it works on
+([ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md) says why the command is in the repository).
+
+The checklist proposal reports it. When the checkout has the file, the machine sends what it read (`verifyFile`: the
+step, or why it isn't one) and nothing is suggested. When it hasn't, the agent may suggest one from package.json's
+scripts, a Makefile, a justfile or the CI workflows (`suggestedVerify`: the command, its timeout and why), held to
+`RepoVerifyStep`; one that isn't is dropped. The prompt tells it the command runs in a fresh worktree with nothing
+installed and no shell, so it asks for one that installs the dependencies itself (a repository script, a target that
+installs first, or a tool that fetches as it builds; the script named itself rather than through a target, so the base
+merge check pins it) and to suggest none rather than a bare `pnpm check`, which would
+fail every base merge's check and so cost a fresh review each time. A suggestion only reaches the user as a file to copy and commit: neither
+the agent nor Cortex writes it into the repository.
+
+Once committed, it is a gate on Review PRs keeping a verdict across a base merge
+([sail.md](sail.md#review-prs)): the machine running `pr.baseMergeCheck` reads the file at the PR's merged head, not
+the checkout's branch, and runs its command in a throwaway worktree of that head (`runVerifyStep` in
+`fleet/baseMergeOperation.ts`). It reads the file from git, never the worktree's disk, and also as it is on the base
+branch being merged in (`origin/<base>`, the base the check is given). Both sides list every entry at the path ignoring
+case, folder included (`entriesIgnoringCase`), because a Mac's or Windows' disk reads `.ABOARD/verify.json` as the
+verify file too, and compare them by mode, blob id and spelling (`verifyFileChange`). When they differ (the PR added,
+removed, changed or respelt the file, or the head holds two spellings), it runs nothing and answers `verifyChanged`
+with the file (`verifyChangedFile`): the PR changes the verify step, so it can't vouch for itself, and Review PRs gives
+the head a fresh full review. The same goes for a file the command names directly: the program, or an argument that is
+a path in the repository (`namedRepoPaths`), which the PR's own changes touch (`git diff --name-only
+origin/<base>...<reviewed head>`, compared ignoring case): "the PR changes `scripts/verify.sh`, which the verify step
+runs". A file the step reaches only indirectly (a script another script calls, a `package.json` script, a Makefile
+recipe, a file behind a link) isn't compared: the review whose verdict is kept judged the PR's diff, those files
+included, and an edit in the merge always gets a fresh review
+([ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md#the-repositorys-verify-step)). So
+the verify file should name the script that does the checking itself. The step only counts once the owner has
+committed it to the base. The program is found as a check's is, or inside the worktree when it has a path; it runs
+with no shell, `CI=1` and the file's timeout, and the end of what it printed comes back (`VerifyRun`, cut at
+`VERIFY_TAIL_MAX`). The worktree has nothing installed, so the command installs what it needs. Each run is recorded on
+the checklist as `lastVerify` (`recordLastVerify`: when, which machine, which PR and branch, the run), and the checklist
+section shows it: the step as that merged head had it, where it was found ("at PR #7's merged head on desk"), and the
+last run, passed or failed, with the end of its output when it failed. A last run newer than the proposal is what the
+section reads the step from; otherwise the proposal's ("in desk's checkout").
+
 **Running them** is the task-less operation `project.checks` ([jobs without a task](#jobs-without-a-task)), scoped to
-the project, so it runs in its checkout there. The runner finds each program on the PATH a login shell has (the
+the project, so it runs in its checkout there, and answers the checkout's stack fingerprint with the results. The runner finds each program on the PATH a login shell has (the
 readiness check's shell, with `EXTRA_PATH` in front; `createLoginPath`, read at most once a minute; the server's own
 on Windows, with `PATHEXT`), runs it with no shell and 15 seconds at most, one after another, and sends back whether it
 was found, its exit code, the start of its stdout (2,000 characters) and the end of what it printed. A Windows `.cmd`
@@ -1520,7 +1629,8 @@ version and the regular expression are looked for in stdout first, then in the e
 included, since some tools report there (`java -version`).
 
 **The schedule** (`integrations/fleet/projectChecks.ts`) looks every minute, with background work on, for a
-project with accepted checks and a machine where its folder is `ready` and connected, last tried over 10 minutes ago.
+project with accepted checks and a machine where its folder is `ready` (or, for a project with no repository, the
+machine its folder is on) and connected, last tried over 10 minutes ago.
 `POST /api/projects/:id/checklist/run` runs them now, and so do every save, a folder just set and the card's Check now
 (`POST /api/fleet/:id/project-checks`, every project on that machine). Asked again while a run is going there, Cortex
 runs once more when it ends, with the checklist as it is then. Results are kept in memory, like the checkouts, and
@@ -1530,23 +1640,27 @@ each run publishes `fleet.changed`. A runner from before #228 refuses the operat
 **Out of date.** The fingerprint (`integrations/stackFingerprint.ts`) is a hash of which lockfiles the checkout has
 (by name: their contents change with every dependency bump), the contents of its version files (`.nvmrc`,
 `.tool-versions`, `mise.toml`, `rust-toolchain.toml`, …) and CI workflows, and package.json's `packageManager`,
-`engines` and `volta`, and go.mod's `go` and `toolchain` lines. When the checkout no longer matches the one the
-checklist was proposed from, the view says it may be out of date (`stale`). Regenerate clears it. Nothing proposes
-checks again by itself.
+`engines` and `volta`, and go.mod's `go` and `toolchain` lines. The proposal takes it in the checkout the agent reads,
+and every `project.checks` run in the checkout it runs in. When a run finished since the proposal reports another
+fingerprint (the proposing machine's when it has reported, else any set-up machine's), the view says the checklist
+may be out of date (`stale`). Propose again clears it. Nothing proposes checks again by itself.
 
 | Route                                       | Does                                                                                 |
 | ------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `GET /api/projects/:id/checklist`           | `ProjectChecklistView`: the checklist, the agent's run, `stale`, each machine's rows |
 | `PUT /api/projects/:id/checklist`           | The user's whole list (`SetProjectChecklistInput`); a check without an id is new     |
-| `POST /api/projects/:id/checklist/generate` | Regenerate: an agent reads the repository again (202)                                |
+| `POST /api/projects/:id/checklist/generate` | Propose again: an agent on a machine reads the repository (202; 409 with no machine) |
 | `POST /api/projects/:id/checklist/run`      | Runs the accepted checks on each machine now                                         |
 
 `GET /api/fleet/:id/projects` gives each project's rows on that machine as `checks` (null while the checklist is
 off or has no accepted check, or the folder isn't set up there).
 
 **Where it shows.** Settings › Projects › **Checks on each machine** (`ProjectChecklistSection.tsx`, for a project with
-a folder): Regenerate and the on/off switch, the agent's run and the out-of-date callout, then the checks, drafts dashed
-with Accept / Edit / Discard, accepted ones with a badge per machine. On a machine's card, the project's row in
+a repository): Propose checks (Propose again once there is a list) and the on/off switch, the agent's run and which
+machine's checkout it read when ("Proposed by an agent from engine's checkout 3 hours ago"), and the out-of-date
+callout, then the checks, drafts dashed with Accept / Edit / Discard, accepted ones with a badge per machine, then the
+verify step: the committed one, why the file isn't one, or the suggestion with Copy file, the path to commit it at and
+the line saying it gates keeping a review verdict after a base merge. On a machine's card, the project's row in
 [Projects](#projects-on-a-machine) gets a badge (`checksBadge`: "2 of 3 checks pass") and Show checks; a check that
 fails or is missing joins [Ready for](#ready-for)'s Needs you (`projectNeeds`), named with its project and with its
 fix to run in the project's folder there. There is no tile per project: the list grows only with what is wrong.
@@ -1636,7 +1750,8 @@ the project, as the user the runner runs as, with the values in its environment.
 #### Jobs without a task
 
 Some work on a machine belongs to no task: a project's clone (#202), a missing prerequisite's fix (#203), a project's
-checks (#228), the board reviewer's run for a task's review round. It goes as a job of the kind `operation`, behind the
+checks (#228), the board reviewer's run for a task's review round, the hourly activity report (`activity.read`:
+commits and token usage, [stats.md](stats.md#commits)). It goes as a job of the kind `operation`, behind the
 `tasklessJobs` capability:
 
 ```text
@@ -1658,7 +1773,24 @@ checks (#228), the board reviewer's run for a task's review round. It goes as a 
 - **Where it runs.** `{scope: "machine"}` runs in the home folder of the user the runner runs as. `{scope:
 "project", projectId}` (the board's id) runs in the project's folder on the machine
   ([projects on a machine](#projects-on-a-machine)); a project it has no folder for is refused with a CONFLICT saying
-  so.
+  so. For a project keyed by a folder on that machine, the target carries the project with its folder
+  (`folderTarget`), so a machine that hasn't run one of its tasks yet makes its copy there first, as carried work
+  does.
+- **Which machine.** When nobody named one, Cortex picks with `operationMachine` (`integrations/fleet/operationMachine.ts`):
+  [Any machine](#any-machine)'s rules plus the operation's need (`tasklessJobs` and any capability of its own, a
+  checkout for a project scope, a signed-in agent for one that runs an agent), with the machine that holds the task or
+  that the user picked first whenever it can take it; with none it refuses with a CONFLICT naming why. Where the user
+  picks, the web's `MachinePicker` (`components/machines/`) lists the board's machines with offline, out-of-date and
+  caller-filtered ones disabled and their reason, starts on this computer in the desktop app (its runner's
+  `instanceId`), else the first that can take the work, and says so in its place when none can. The server checks the
+  pick again, as the machine may have gone since.
+- **An agent.** An operation that runs an agent (the board reviewer's round, `review.task`) runs it with
+  `runAgentOperation` (`integrations/fleet/agentOperation.ts`): Cortex's prompt, provider, model, effort and budget, on
+  the machine's own CLI (its path from the machine's settings), in the operation's folder, under the request shape's
+  lockdown (`requestLockdown`), keeping no session. Images Cortex sent go to a folder of the run's own that the agent
+  may read, named in the prompt by their path there (`MACHINE_IMAGE_PREFIX<id>`), and removed when the run ends. The
+  answer is checked against the job's schema and comes back with the tokens and cost the run reported, as Cortex has no
+  session to read them from.
 - **Timeout and cancel.** Each job runs for at most the shorter of what Cortex asks and its spec's time (an hour
   at most). Past it, or when Cortex cancels (`DELETE` while it runs), the job's signal aborts: what it started
   through `exec` is killed with its whole tree (SIGTERM, then SIGKILL 5 seconds on), and the job ends `failed`
@@ -1672,6 +1804,18 @@ checks (#228), the board reviewer's run for a task's review round. It goes as a 
 - **The settings Ask** is one too, `settings.ask` (`ASK_SETTINGS_OPERATION` in contracts, scope `machine`, 90
   seconds): Cortex has no agent to put the question to, so `askSettings` sends it to the machine named, else the first
   connected one, and the machine runs its own Ask (`settingsAskOperation.ts`).
+- **The board's skills** are two, behind the capability `skills`: `skills.sync` (scope `machine`, 60 seconds), the
+  whole list of skills the machine should have and the agent apps to put them in, answered with what each has and what
+  differs; and `skill.read` (15 seconds), one of the machine's own skills by name, for an export
+  ([MCP](mcp.md#the-boards-skills)). A run of an automation that names a skill carries it in the run's request
+  (`carriedSkills`), installed before the agent starts.
+- **Imports** are two, behind the capability `imports`: `import.ticket` (6 minutes), a ticket read through the
+  machine's own MCP servers, and `import.summarise` (3 minutes), a GitHub issue's summary with no tools, both on the
+  machine's own CLI with Cortex's prompt ([issue-import.md](issue-import.md#on-a-machine)). A ticket system can name
+  the machine; the `MachinePicker` takes it with `anyLabel` ("Any connected machine" as null), which keeps a choice
+  whose machine is offline.
+- **Folders and images** for the pickers on Cortex: `fs.browse` and `project.icons`
+  (`integrations/fleet/folderOperations.ts`, [projects on a machine](#projects-on-a-machine)).
 - **Refusals.** Cortex refuses a machine without `tasklessJobs` (an older runner: "update it first") and one that
   hasn't answered yet, before sending anything. What the runner refuses (an operation its version doesn't know,
   arguments it can't take, a project it hasn't got) comes back as an AppError with the runner's code and sentence.
@@ -1757,13 +1901,30 @@ id and name, set as Cortex links what the job or the machine answered, and by `l
 | What             | Where it is read                             | How Cortex gets it                                                                                      |
 | ---------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Status and title | On the machine, as its own pollers read them | `POST /fleet/links/status` in each hand-back pass ([tasks on a machine](#tasks-on-a-machine-of-cortex)) |
-| Token usage      | The run's own output                         | With the job's result                                                                                   |
+| Token usage      | On the machine, by its own readers           | A run's with the job's result; linked sessions' and threads' in `activity.read`                         |
 | Transcript       | On the runner, by session id and folder      | `POST /fleet/transcript`, when `get_session_transcript` asks                                            |
 
 Cortex never reads or polls a session whose link names another machine. A T3 Code thread started on the machine is
 the same: `ref.machine` on the thread, its status read the same way. Usage rows are stored with
 `session_usage.machine_id` ([token usage](token-usage.md#on-a-connected-machine)). A transcript can still be read after
 the task is taken back, for as long as the machine is connected.
+
+`get_session_transcript` goes to Cortex from whichever machine the agent is on, so an agent on one machine reads a
+session that ran on another; Cortex asks the machine the session ran on (`sessionTranscript` and
+`readSessionTranscript` are `PARTLY` in `CLOUD_STANDS`, `remoteWork.transcript`). A link that names no machine can't
+be read: Cortex has no sessions of its own, so it answers `NOT_FOUND` saying the link doesn't record the machine
+(`noMachineRecorded`), whichever machine asks. **Share session history**, a switch on each machine's row under Fleet, on
+by default, lets the owner keep a machine's sessions to itself. It is the machine's for every board
+(`machines.share_sessions` in the server's database, `Machine.shareSessions`, set with `PATCH /api/fleet/:id`), and
+Cortex sends it to the machine with its settings (`shareSessions` in `PUT /fleet/settings`), which keeps its own copy
+(`runner_state`, so it holds across a restart). Off, both refuse, with "<machine> doesn't share its session history":
+Cortex before it asks, and the machine when asked. The machine's check mirrors Cortex's choice: it catches a read that
+Cortex's own check missed, but whoever runs Cortex sets the switch and can turn it back on, so it doesn't keep a
+machine's sessions from them. That is enough while Cortex has one user, who owns every machine; a Cortex with users
+who don't own its machines would need a switch only the machine's owner can set, on the machine. The machine's refusal
+carries `details: { sessions: "not-shared" }`, so Cortex says it with its own name for the machine. A machine that
+isn't on the server's list of machines (a second board's row for one that works for the first) can't be switched:
+`PATCH /api/fleet/:id` answers `CONFLICT` rather than leaving it sharing.
 
 #### Images
 
@@ -1999,8 +2160,9 @@ way:
   thread goes as the new task's `t3Thread`, and Cortex records it as on the calling machine, as on `link`.
 - The tools and fields Cortex offers are offered here too: `draft_automation` and `get_automation`, and `cameFrom` on
   the creating tools.
-- Refused on the machine, before asking: the thread tools (`start_task_thread`, `message_task_thread`,
-  `get_session_transcript`), which Cortex's MCP refuses to every agent (`refusedHere`). `start_review` goes on: Cortex
+- Refused on the machine, before asking: the thread tools (`start_task_thread`, `message_task_thread`), which Cortex's
+  MCP refuses to every agent (`refusedHere`). `get_session_transcript` goes on: Cortex reads the session on the machine
+  it ran on ([sessions, usage and transcripts](#sessions-usage-and-transcripts)). `start_review` goes on: Cortex
   opens rounds for a task that runs on a machine.
 - A task the agent creates is Cortex's from the start, with Cortex's number.
 - While the machine works for no Cortex, or Cortex can't be reached, the call answers `UNAVAILABLE` with Cortex's
@@ -2246,10 +2408,16 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/stopTask.ts`                                                  | Stopping what works on a task on this computer                                                                                                     |
 | `apps/server/src/integrations/fleet/freshness.ts`                                           | Whether a machine's log has been read since a wake                                                                                                 |
 | `apps/server/src/integrations/fleet/checkouts.ts`, `projectFolders.ts`                      | On a runner: the board's projects' folders, checking a folder for a checkout, clone targets, suggestions                                           |
-| `apps/server/src/integrations/fleet/projects.ts`                                            | On Cortex: each machine's Projects view, Set up and clones                                                                                         |
+| `apps/server/src/integrations/fleet/projects.ts`                                            | On Cortex: each machine's Projects view, Set up and clones, browsing a machine's folders, a project's images                                       |
+| `apps/server/src/services/projectFolders.ts`, `db/repos/projectFolders.ts`                  | On Cortex: the board's map of each project's folder on each machine                                                                                |
+| `apps/server/src/integrations/fleet/folderOperations.ts`                                    | On a runner: `fs.browse` and `project.icons`                                                                                                       |
 | `packages/contracts/src/machineProjects.ts`                                                 | Checkouts on a machine: states, `/fleet/projects`, `project.clone`, Cortex's API                                                                   |
 | `packages/contracts/src/projectChecks.ts`                                                   | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the view                                                     |
-| `apps/server/src/integrations/projectChecklist.ts`                                          | The agent that proposes a project's checks from its repository                                                                                     |
+| `apps/server/src/integrations/projectChecklist.ts`                                          | Cortex's side of a checklist proposal: the machine, the prompt, reading the rows                                                                   |
+| `apps/server/src/integrations/fleet/checklistOperation.ts`                                  | `project.checklist` on the machine: the agent reading the checkout, the verify file                                                                |
+| `packages/contracts/src/repoVerify.ts`                                                      | The repository's verify step: `RepoVerifyStep`, reading and writing the file                                                                       |
+| `packages/contracts/src/baseMergeCheck.ts`                                                  | `pr.baseMergeCheck`: how a PR's head moved, and its merged head's checks, for Review PRs                                                           |
+| `apps/server/src/integrations/fleet/baseMergeOperation.ts`                                  | `pr.baseMergeCheck` on the machine: a worktree of the merged head, the checks, the verify step                                                     |
 | `apps/server/src/integrations/fleet/projectChecks.ts`                                       | On Cortex: running each project's checks on its machines, the schedule, judging, `stale`                                                           |
 | `apps/server/src/integrations/stackFingerprint.ts`                                          | What a checklist was made from: lockfiles, version files, CI workflows                                                                             |
 | `apps/web/src/components/settings/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what a machine's card shows of each project's checks                                                       |

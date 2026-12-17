@@ -15,6 +15,8 @@ export interface PairOptions {
   runner?: IntegrationOverrides;
   /** Where the runner's harnesses keep their files, for tests that read a session there. */
   runnerSessionDirs?: SessionDirs;
+  /** The runner's user's home, where its harnesses' skill folders are: a temp folder for tests of skill sync. */
+  runnerUserHome?: string;
   /** Where the runner looks for T3 Code's runtime file: a temp folder with one makes T3 Code run there. */
   runnerT3Home?: string;
   /**
@@ -112,6 +114,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     cortex: () => line.cortex(),
     ...(options.runnerSessionDirs ? { sessionDirs: options.runnerSessionDirs } : {}),
     ...(options.runnerT3Home ? { t3Home: options.runnerT3Home } : {}),
+    ...(options.runnerUserHome ? { userHome: options.runnerUserHome } : {}),
     ...(options.runnerWorktreesDir ? { worktreesDir: options.runnerWorktreesDir } : {}),
     integrations: {
       now: () => clock.now,

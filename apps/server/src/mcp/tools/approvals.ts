@@ -17,7 +17,7 @@ export const needsApprovalNote = (task: TaskSummary): string =>
  * approve_task: the user's spoken yes, which the connector records (docs/features/cortex.md#approval). Registered for
  * a connector's credential only, so no other agent is offered it; the service refuses them anyway.
  */
-export const registerApprovalTools: ToolRegistrar = (server, { services, ctx }) => {
+export const registerApprovalTools: ToolRegistrar = (server, { services, ctx, passedOn }) => {
   if (!isConnector()) return;
   server.registerTool(
     "approve_task",
@@ -57,6 +57,7 @@ export const registerApprovalTools: ToolRegistrar = (server, { services, ctx }) 
           ctx,
           task.id,
           `${taskLabel(task)} "${task.title}" is approved ${approvalText(approval!, "the user")}.${from}${then}`,
+          { passedOn },
         );
       }),
   );

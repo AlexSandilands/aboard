@@ -1,7 +1,7 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { BRAND } from "./brand.ts";
 import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
-import { REVIEW_PR_STEP, type ReviewSkillRef } from "./reviews.ts";
+import { REVIEW_PR_STEP } from "./reviews.ts";
 import type { TaskSummary } from "./schemas.ts";
 
 /**
@@ -98,6 +98,16 @@ suggestion. Be specific enough that someone can act on it without asking you.
 
 type TaskRef = Pick<TaskSummary, "number" | "title">;
 
+/**
+ * The review skill as a prompt gives it, resolved by the server from the chosen skill's name: the built-in one, one
+ * the board holds with its text (as the machine the task runs on has it), or one only a machine has, which the
+ * agent there finds in its own skills folder.
+ */
+export type ReviewBriefSkill =
+  | { source: "builtin" }
+  | { source: "board"; name: string; body: string }
+  | { source: "machine"; name: string };
+
 /** What the implementer does with a finding only the user can settle (the skill tells reviewers to raise them so). */
 const NEEDS_PERSON_FIX_RULE =
   'A finding titled "Needs a person: …" is for the user to settle, not you: don\'t answer it in the files or the task; mark it wont_fix with a note that it waits for the user, and list it in the PR description.';
@@ -109,7 +119,7 @@ export interface ReviewPromptInput {
   /** Which round of the current cycle it is; the limit applies per cycle. */
   cycleRound: number;
   maxRounds: number;
-  skill: ReviewSkillRef;
+  skill: ReviewBriefSkill;
   /** Which model the reviewer subagent runs on (`reviewerModelLine`); null or left out says nothing, so it inherits. */
   modelLine?: string | null;
   /**
@@ -119,10 +129,17 @@ export interface ReviewPromptInput {
   mcpName?: string;
 }
 
-const skillLines = (skill: ReviewSkillRef): string[] =>
-  skill.source === "builtin"
-    ? ["How to review:", "", BUILTIN_REVIEW_SKILL_BODY.trim()]
-    : [`How to review: read the skill "${skill.name}" at ${skill.path} and follow it.`];
+// The board's text goes in whole, as the built-in one does: the reviewer needn't have it installed, nor read a file.
+const skillLines = (skill: ReviewBriefSkill): string[] => {
+  switch (skill.source) {
+    case "builtin":
+      return ["How to review:", "", BUILTIN_REVIEW_SKILL_BODY.trim()];
+    case "board":
+      return [`How to review: follow the skill "${skill.name}":`, "", skill.body.trim()];
+    case "machine":
+      return [`How to review: follow your skill "${skill.name}", in your skills folder.`];
+  }
+};
 
 /** What the reviewer subagent (or the board's headless reviewer) is given. Read-only: it records, never edits. */
 export function reviewerBrief({

@@ -11,6 +11,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
@@ -316,6 +317,32 @@ function NotePart({ machine }: { machine: Machine }) {
 }
 
 /**
+ * Share session history: whether the transcripts of the agent sessions that ran on the machine may be read from
+ * elsewhere. The machine's for every board; it refuses too when it is off.
+ */
+function SessionHistoryPart({ machine }: { machine: Machine }) {
+  const save = useUpdateMachine();
+  const id = useId();
+  return (
+    <Part title="Session history">
+      <div className="flex items-center gap-2.5">
+        <Switch
+          id={id}
+          size="sm"
+          checked={machine.shareSessions}
+          disabled={save.isPending}
+          onCheckedChange={(shareSessions) => save.mutate({ id: machine.id, shareSessions })}
+        />
+        <label htmlFor={id} className="text-sm">
+          Share session history
+        </label>
+      </div>
+      <Hint>Other machines&apos; agents and the board can read {machine.name}&apos;s agent sessions.</Hint>
+    </Part>
+  );
+}
+
+/**
  * What the board does with the tasks the machine's agents create. The level belongs to the machine's credential, so
  * joining again or revoking it starts over at Ask (docs/features/cortex.md#machine-trust).
  */
@@ -517,6 +544,7 @@ function MachineRow({
           <div ref={t3Ref} className="scroll-mt-4">
             <T3Part machine={machine} />
           </div>
+          <SessionHistoryPart machine={machine} />
           <IdentityPart machine={machine} />
         </div>
       ) : null}

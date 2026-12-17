@@ -278,19 +278,19 @@ export function collapsedByDefault(id: SectionId, task: SectionTask): boolean {
 /**
  * Whether a section has a place in this task's details at all, whatever the user's layout says. An epic has no plan
  * and isn't reviewed itself (its tasks are). An epic or a task for a person has no Sail flags, so its Sail section is
- * only the runs on it; no task gets a new review round (the server has no working tree to review), so its Local review
- * is only the past ones. With none of those there is nothing to show.
+ * only the runs on it; a closed task or one for a person gets no new review round, so its Local review is only the
+ * past ones. With none of those there is nothing to show.
  */
 export function sectionApplies(
   id: SectionId,
-  task: Pick<SectionTask, "kind" | "manual" | "reviews">,
+  task: Pick<SectionTask, "kind" | "manual" | "resolution" | "reviews">,
   { hasSailRuns }: { hasSailRuns: boolean },
 ): boolean {
   switch (id) {
     case "plan":
       return task.kind !== "epic";
     case "review":
-      return task.kind !== "epic" && task.reviews.length > 0;
+      return task.kind !== "epic" && ((task.resolution === null && !task.manual) || task.reviews.length > 0);
     case "sail":
       return (task.kind !== "epic" && !task.manual) || hasSailRuns;
     default:

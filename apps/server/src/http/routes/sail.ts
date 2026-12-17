@@ -4,6 +4,7 @@ import {
   ResumeAutoPauseInput,
   ListSailRunsQuery,
   SAIL_ORCHESTRATE,
+  SetImproveInput,
   SetOrchestrateMachineInput,
   UpdateSailEngineInput,
   UpdateSailLimitsInput,
@@ -44,6 +45,14 @@ export function registerSailRoutes(app: Hono, { services, integrations, config }
   app.put(
     "/api/sail/fleet/:id/limits",
     handle(async (c) => c.json(sail.setMachineLimits(idParam(c), await parseBody(c, UpdateSailLimitsInput)))),
+  );
+  // Improve automations' opt-in, on each automation's page: whether machines suggest improvements to it.
+  app.put(
+    "/api/sail/improve/:automation",
+    handle(async (c) => {
+      sail.setImprove(automationParam(c), (await parseBody(c, SetImproveInput)).improve);
+      return c.body(null, 204);
+    }),
   );
   app.post(
     "/api/sail/pause",
@@ -117,24 +126,6 @@ export function registerSailRoutes(app: Hono, { services, integrations, config }
       integrations.sailPass();
       return c.body(null, 204);
     }),
-  );
-
-  // The digest of what changed (docs/features/sail.md#automations). Registered before /:id/read.
-  app.get(
-    "/api/sail/digests",
-    handle((c) => c.json(services.digests.list())),
-  );
-  app.post(
-    "/api/sail/digests",
-    handle(async (c) => {
-      const started = await integrations.generateDigest();
-      // 202: an agent is writing it, and the digest arrives with sail.changed.
-      return c.json(started, started.digest ? 201 : 202);
-    }),
-  );
-  app.post(
-    "/api/sail/digests/:id/read",
-    handle((c) => c.json(services.digests.markRead(idParam(c)))),
   );
 
   // An epic's switches: only for an epic in that project, anything else is not found.

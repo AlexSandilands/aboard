@@ -5,7 +5,7 @@ import { createTestHarness } from "../../test/harness.ts";
 import { boardPlacement, cloudPlacement } from "../placement.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS } from "../../integrations/gitHosts.ts";
-import { RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts";
+import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts";
 import { SAIL_START_PLANNED, notStartable, START_POLL_MS, startPlanned } from "./startPlanned.ts";
 import { asOwner } from "../../test/signIn.ts";
 import type { Services } from "../../services/types.ts";
@@ -809,6 +809,16 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     expect(requests[0]?.prompt).toContain('read the skill "implement" at /home/u/.claude/skills/implement/SKILL.md');
   });
 
+  it("gives the agent the text of a skill the board holds, rather than a path on the server", async () => {
+    const { s, task, pass, requests, turnOn } = setup();
+    task("Flagged");
+    s.skills.add({ name: "implement", body: "---\nname: implement\n---\nWrite the test first." });
+    turnOn({ skill: { source: "global", name: "implement", path: "~/.claude/skills/implement/SKILL.md" } });
+    await pass();
+    expect(requests[0]?.prompt).toContain('follow the skill "implement":\n\nWrite the test first.');
+    expect(requests[0]?.prompt).not.toContain("SKILL.md");
+  });
+
   it("starts a task of an integration epic from the epic's branch, whatever Start from says", async () => {
     const { s, task, pass, requests, turnOn } = setup();
     const t = task("Flagged");
@@ -864,7 +874,7 @@ describe("start planned tasks: skipped when no longer eligible", () => {
       services: s,
       runner: { start: () => Promise.reject(new Error("must not run")) },
       gitHosts: NO_GIT_HOSTS,
-      runGit: () => Promise.reject(new Error("must not run git")),
+      baseMergeCheck: NO_BASE_MERGE_CHECK,
       engine: s.sail.engine(),
       boardUrl: "http://127.0.0.1:5317",
       config: startPlanned.defaults,

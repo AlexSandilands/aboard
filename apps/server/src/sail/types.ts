@@ -1,5 +1,8 @@
 import type {
+  BaseMergeCheckResult,
+  PR_BASE_MERGE_CHECK_OPERATION,
   AgentSessionRef,
+  CarriedSkills,
   T3ThreadRef,
   AgentHarness,
   SailEngineSettings,
@@ -14,9 +17,9 @@ import type {
   TaskSummary,
 } from "@repo/contracts";
 import type { z } from "zod";
-import type { RunGit } from "../integrations/backup.ts";
 import type { GitHostActions } from "../integrations/gitHosts.ts";
 import type { AgentAccess } from "../integrations/headlessAgent.ts";
+import type { RunModelUsage } from "../integrations/runUsage.ts";
 import type { RunToolScope } from "../mcp/runTokens.ts";
 import type { Services } from "../services/types.ts";
 
@@ -126,8 +129,8 @@ export interface ActionContext<C> {
   runner: { start(request: RunnerRequest): Promise<RunnerResult> };
   /** What it may do on the git host a PR is on (gitHostActions). */
   gitHosts: GitHostActions;
-  /** The machine's git, for reading a project's repository (its fetches wait their turn per repository). */
-  runGit: RunGit;
+  /** Has a machine with the project's checkout check how a PR's head moved, and the merged head (Review PRs). */
+  baseMergeCheck: BaseMergeCheck;
   engine: SailEngineSettings;
   /** Where the user opens the board, e.g. `http://127.0.0.1:5317`, for prompts that point an agent at a task. */
   boardUrl: string;
@@ -253,7 +256,8 @@ export const defineAutomation = <C extends AutomationConfig>(automation: Automat
 
 /**
  * Agent work an automation asks for. Normally on a task: the run's task is the one the agent works on. A run with no
- * task (a digest) is headless only, in an empty folder of its own, with no worktree, no session link and no nudge.
+ * task (Improve automations, a scheduled custom agent) is headless only, in an empty folder of its own, with no
+ * worktree, no session link and no nudge.
  */
 export interface RunnerRequest {
   run: SailRun;
@@ -261,8 +265,8 @@ export interface RunnerRequest {
   prompt: string;
   /**
    * What the run is, short, for the session's name: "Review PRs · PR #73 round 1". The runner names the session with it
-   * (`sailSessionName`: "#7 Task title · Sail: Review PRs · PR #73 round 1", or "Sail · Digest" with
-   * no task), so leave the task's number out. That name is the session link's label, the `claude --name` and the
+   * (`sailSessionName`: "#7 Task title · Sail: Review PRs · PR #73 round 1", or "Sail · Improve automations"
+   * with no task), so leave the task's number out. That name is the session link's label, the `claude --name` and the
    * T3 thread's title.
    */
   label?: string;
@@ -358,6 +362,13 @@ export interface RunnerRequest {
    * (its session's or thread's link, a note) goes to `onSession`, `onThread` and the run's detail instead.
    */
   carriedTask?: TaskSummary;
+  /**
+   * The skill the agent is told to use (a custom automation's). Sent to a machine, the run carries the board's copy of
+   * it as that machine should have it (`carriedSkills`), which the machine installs before the agent starts.
+   */
+  skill?: string;
+  /** Set where Cortex sends the run to a machine: the skills it installs there first (docs/features/mcp.md#the-boards-skills). */
+  carriedSkills?: CarriedSkills;
   /** With `carriedTask`: told of the agent's session, which Cortex links on the task. */
   onSession?: (ref: AgentSessionRef) => void;
   /** With `carriedTask`: told of the T3 Code thread started for the task, which Cortex links on it. */
@@ -415,6 +426,11 @@ export interface RunnerResult extends RunPatch {
   result: string | null;
   /** The structured output, when an output schema was asked for. */
   output?: unknown;
+  /**
+   * A headless run's tokens, as its own output reported them: a run on a machine sends them back with its job, and the
+   * board stores them as the run's usage (token-usage.md#on-a-connected-machine). Never part of the run's record.
+   */
+  usage?: readonly RunModelUsage[];
 }
 
 /**
@@ -427,6 +443,26 @@ export interface Runner {
 }
 
 /** The runner until one is configured: every agent action fails with a clear reason. */
+/** What a machine's `pr.baseMergeCheck` found, and which machine it was. */
+export interface BaseMergeCheckOutcome {
+  machine: { id: string; name: string };
+  result: BaseMergeCheckResult;
+}
+
+/**
+ * Runs `pr.baseMergeCheck` for a task's PR on the machine that holds the task, else one with the project's checkout.
+ * Throws when no machine can take it now, or it fails there.
+ */
+export type BaseMergeCheck = (request: {
+  taskId: string;
+  projectId: string;
+  args: z.input<typeof PR_BASE_MERGE_CHECK_OPERATION.args>;
+}) => Promise<BaseMergeCheckOutcome>;
+
+/** Where no machine can be asked (a test, a server with no Fleet): every move is reviewed. */
+export const NO_BASE_MERGE_CHECK: BaseMergeCheck = () =>
+  Promise.reject(new Error("no machine is connected to check it on"));
+
 export const NO_RUNNER: Runner = {
   start: () => Promise.reject(new Error("No agent runner is available yet")),
 };

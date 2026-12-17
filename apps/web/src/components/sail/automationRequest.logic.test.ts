@@ -23,6 +23,7 @@ const request = (over: Partial<AutomationRequest> = {}): AutomationRequest => ({
   note: "",
   by: null,
   at: null,
+  skill: null,
   ...over,
 });
 

@@ -4,6 +4,7 @@ import {
   CallRunToolParams,
   FindRunPrParams,
   SAIL_ACTIVE_STATUSES,
+  SAIL_IMPROVE,
   SAIL_ORCHESTRATE,
   type BridgeRequestMethod,
   type CallToolReply,
@@ -12,6 +13,7 @@ import {
 import type { AppContext } from "../app.ts";
 import { AppError } from "../errors.ts";
 import { asInternal } from "../http/publicGuard.ts";
+import { improveRunTools } from "../sail/automations/improveAutomations.ts";
 import { orchestrateRunTools } from "../sail/automations/orchestrate.ts";
 import type { Services } from "../services/types.ts";
 import { resolvePr } from "./hostTools.ts";
@@ -23,9 +25,17 @@ import { toolReply } from "./shared.ts";
 // The machine only says which run is asking. What that run may call, and in which project, is worked out here from the
 // server's own record of it, for each call: so a machine can't widen it, and a run that ended gets nothing.
 
-/** What each automation's runs may call here, as its action gives it to a run on a board. */
-const TOOLS_OF: Readonly<Record<string, (projectId: string) => Pick<RunToolScope, "board" | "host">>> = {
-  [SAIL_ORCHESTRATE]: orchestrateRunTools,
+/** A run sent to a machine, with the project it works in. */
+type SentRun = SailRun & { projectId: string; sentTo: NonNullable<SailRun["sentTo"]> };
+
+/**
+ * What each automation's runs may call here, as its action gives it to the run. Improve automations' reads of runs
+ * and sessions are limited to those on the machine it was sent to, and its writes go under the run's own actor, which
+ * `limitRun` holds to its cap.
+ */
+const TOOLS_OF: Readonly<Record<string, (run: SentRun) => Pick<RunToolScope, "board" | "host">>> = {
+  [SAIL_ORCHESTRATE]: (run) => orchestrateRunTools(run.projectId),
+  [SAIL_IMPROVE]: (run) => improveRunTools(run, run.sentTo.id),
 };
 
 /** How long a token for one call lives: longer than the machine waits for its answer. */
@@ -49,7 +59,8 @@ function sentRun(services: Services, machineId: string, runId: string) {
   ) {
     throw new AppError("CONFLICT", "This run has ended here, so its tools answer no more: stop");
   }
-  return { run, scope: tools(run.projectId), projectId: run.projectId };
+  const sent = run as SentRun;
+  return { run, scope: tools(sent), projectId: run.projectId };
 }
 
 /** Answers what a run on a machine asks its server: one of its board tools, or which pull request it may read. */

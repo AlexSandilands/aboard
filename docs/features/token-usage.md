@@ -197,20 +197,27 @@ task-less run's.
 
 ### On a connected machine
 
-> [!NOTE]
-> On Cortex this records next to nothing: every session and run is on a machine, and no machine's rows reach Cortex.
-
 Cortex reads no files of its own: its harness homes are an empty folder in its data dir (`cloudHomes` in `config.ts`),
 so the readers above find nothing there, and it reads no T3 thread's turns (`t3ThreadUsage` answers nothing in
-`integrations/cortex.ts`). The sessions and runs of a task that runs
-on a machine leave their files on that machine, whose runner reads them into its own `session_usage`. Nothing passes
-those rows to Cortex: a Sail run sent to a machine brings back only its reported cost with the job's result
-(`sail_runs.cost_usd`), which Sail's spend counts. Bringing a machine's rows over isn't built.
+`integrations/cortex.ts`). The sessions and runs of a task that runs on a machine leave their files on that machine,
+whose runner reads them into its own `session_usage`. Two paths bring those rows to Cortex
+([ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)):
 
-Rows a machine sent before are kept with `machine_id`, the board's machine they came from; `TaskUsageRow.machine` is
-its name, which the panel shows as "on devbox", and they are priced on the board like its own.
-`replaceFromMachine` (`db/repos/sessionUsage.ts`) wrote them over what that machine sent before, and nothing calls it
-now.
+- **Sail runs and reviews** bring their usage back with the job's result: each model's tokens
+  (`MachineRunUsage.usage`, `RunnerResult.usage`) beside the reported cost. Cortex stores them as the run's
+  `run_output` rows with `recordRun` (`keepUsage` in `fleet/remoteWork.ts`; reviews in `reviewFallbacks.ts`), so the
+  figures show as soon as the run ends. A run's result marks it `fromMachine`: no files on Cortex are looked for, and
+  nothing is stored when that machine's activity report has brought the session already
+  (`sessionUsage.reportedByMachine`), as it can when the result lands late (a re-attach after a restart).
+- **Activity reports** (`activity.read`, [stats.md](stats.md#commits) has the schedule) list the sessions and T3
+  threads the machine's own links name (a link whose `ref.machine` is that machine) for each project. The machine reads
+  them with the readers above and sends back the whole rows of each one that changed since the last report, never a
+  delta. `replaceFromMachine` (`db/repos/sessionUsage.ts`) writes them over what that machine sent before for the
+  session, and over the board's own run rows for it, so a Sail run's `run_output` gives way to its transcript as the
+  transcript wins at home. A thread's sessions come with it and fill `session_usage_thread`.
+
+Rows a machine sent are kept with `machine_id`, the board's machine they came from; `TaskUsageRow.machine` is its
+name, which the panel shows as "on devbox", and they are priced on the board like its own.
 
 ## Decisions
 
@@ -239,6 +246,7 @@ now.
 | Readers                                      | `integrations/claudeUsage.ts`, `codexUsage.ts`, `t3Usage.ts`, `runUsage.ts` (`acpTurnUsage`, summed in `acp/driver.ts`) |
 | Scanning, run records, a task's usage        | `apps/server/src/services/usage.ts`                                                      |
 | Triggers                                     | `integrations/usageSweep.ts`, `agentSessions.ts` (poll), `t3.ts` (applyShell), `index.ts` (refreshLink) |
+| A machine's rows on Cortex                   | `integrations/fleet/activityOperation.ts`, `activityReports.ts`, `services/activity.ts`; runs in `fleet/remoteWork.ts` (`keepUsage`) |
 | Attribution and cost for stats and Spend     | `services/usage.ts` (`attributed`)                                                       |
 | Stats series and breakdowns                  | `apps/server/src/services/stats.ts`; `board_logbook`'s Spend in `services/logbook.ts`  |
 | Phases and the model comparison              | `apps/server/src/services/modelComparison.ts`                                            |

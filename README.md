@@ -130,8 +130,8 @@ claude mcp add --scope user --transport http cortex http://127.0.0.1:4318/mcp
 
 That is the runner on this computer, which passes every call on to your Cortex, here or in the cloud.
 
-Then teach it the workflow: copy [`skills/aboard`](skills/aboard) (and [`skills/aboard-automations`](skills/aboard-automations),
-for writing custom automations) into the agent's skills folder, such as `~/.claude/skills`. Other agents: copy the
+The board installs its skills, which teach the workflow, into each agent you switch on, on every machine, and keeps
+them current (Settings → Agents → Skills). Other agents: copy the
 [`AGENTS-snippet.md`](skills/aboard/AGENTS-snippet.md) into your `AGENTS.md`. Agents identify the project by their
 working directory, so there's nothing to set up per repo.
 
@@ -144,7 +144,6 @@ working directory, so there's nothing to set up per repo.
 | [Settings](docs/guide/settings.md)                          | The settings page: its groups, sections and shortcuts                  |
 | [Templates](docs/guide/templates.md)                        | Bug, Spike, Feature and your own starting points for new tasks         |
 | [Recurring tasks](docs/guide/recurring-tasks.md)            | Tasks made from a template on a schedule                               |
-| [Digest of what changed](docs/guide/digest.md)              | A daily summary of the board, plain or written by an agent             |
 | [Custom automations](docs/guide/custom-automations.md)      | Your own Sail triggers and actions: an agent or a command              |
 | [Importing issues](docs/guide/importing-issues.md)          | Create a task from a ticket, GitHub issue or milestone URL             |
 | [Connecting agents](docs/guide/connect-agents.md)           | MCP setup for Claude Code, Codex, VS Code and Antigravity              |

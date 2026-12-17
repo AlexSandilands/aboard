@@ -24,7 +24,7 @@ function useDecide(path: "accept" | "reject") {
     mutationFn: (id: string) => api<Suggestion>(`/api/suggestions/${enc(id)}/${path}`, { method: "POST" }),
     // Accepting a change to a built-in skill switches the board's and projects' skill settings to the saved copy.
     onSuccess: (suggestion) => {
-      if (suggestion.status === "accepted" && suggestion.target.kind === "builtin") {
+      if (suggestion.status === "accepted" && suggestion.target.kind === "skill") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
       }
     },

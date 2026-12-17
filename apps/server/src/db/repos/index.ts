@@ -1,4 +1,6 @@
 import type { Db } from "../database.ts";
+import { createActivityRepo } from "./activity.ts";
+import { createProjectFoldersRepo } from "./projectFolders.ts";
 import { createAttachmentsRepo } from "./attachments.ts";
 import { createAttentionDismissalsRepo } from "./attentionDismissals.ts";
 import { createPasskeysRepo } from "./passkeys.ts";
@@ -7,7 +9,6 @@ import { createDevicesRepo } from "./devices.ts";
 import { createSailAutoPausesRepo } from "./sailAutoPauses.ts";
 import { createSailCustomRepo } from "./sailCustom.ts";
 import { createSailDraftsRepo } from "./sailDrafts.ts";
-import { createSailDigestsRepo } from "./sailDigests.ts";
 import { createSailRecurringRepo } from "./sailRecurring.ts";
 import { createSailRunsRepo } from "./sailRuns.ts";
 import { createSailSettingsRepo } from "./sailSettings.ts";
@@ -30,6 +31,7 @@ import { createRepoPrReviewsRepo } from "./repoPrReviews.ts";
 import { createReviewsRepo } from "./reviews.ts";
 import { createSessionUsageRepo } from "./sessionUsage.ts";
 import { createSettingsRepo } from "./settings.ts";
+import { createSkillsRepo } from "./skills.ts";
 import { createSocialRepo } from "./social.ts";
 import { createSql } from "./sql.ts";
 import { createSuggestionsRepo } from "./suggestions.ts";
@@ -69,12 +71,12 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     relations: createRelationsRepo(sql),
     reviews: createReviewsRepo(sql),
     settings: createSettingsRepo(sql),
+    skills: createSkillsRepo(sql),
     templates: createTemplatesRepo(sql),
     sailSettings: createSailSettingsRepo(sql),
     sailRuns: createSailRunsRepo(sql),
     sailRecurring: createSailRecurringRepo(sql),
     sailCustom: createSailCustomRepo(sql),
-    sailDigests: createSailDigestsRepo(sql),
     sailDrafts: createSailDraftsRepo(sql),
     sailAutoPauses: createSailAutoPausesRepo(sql),
     sailWork: createSailWorkRepo(sql),
@@ -84,6 +86,8 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     repoPrReviews: createRepoPrReviewsRepo(sql),
     taskSessionRequests: createTaskSessionRequestsRepo(sql),
     sessionUsage: createSessionUsageRepo(sql),
+    activity: createActivityRepo(sql),
+    projectFolders: createProjectFoldersRepo(sql),
     devices: createDevicesRepo(sql),
     connectors: createConnectorAccessRepo(sql),
     passkeys: createPasskeysRepo(sql),

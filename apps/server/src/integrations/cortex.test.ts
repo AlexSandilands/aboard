@@ -1,16 +1,8 @@
-import {
-  SAIL_DIGEST,
-  SAIL_FIX_PRS,
-  SAIL_IMPROVE,
-  SAIL_ORCHESTRATE,
-  SAIL_REVIEW_PRS,
-  SAIL_START_PLANNED,
-} from "@repo/contracts";
+import { SAIL_FIX_PRS, SAIL_IMPROVE, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { createRepos } from "../db/repos/index.ts";
 import { CLOUD_STANDS, withoutComputer } from "./cortex.ts";
 
 // The cortex role: the server in the cloud, with none of the user's folders, terminals or agents.
@@ -79,11 +71,29 @@ describe("a cloud server's integrations", () => {
       "GitHub isn't connected to this server",
     );
     expect(await codeOf(() => integrations.setEpicDelivery(epic.id, "main", "user"))).toBeUndefined();
-    expect(await codeOf(() => integrations.projectChecks.generate(id))).toBe("NEEDS_RUNNER");
     expect(await integrations.t3ThreadUsage(threadId)).toBeNull();
 
     const thread = services.links.add(task.id, { value: `t3code://threads/${threadId}/${threadId}` }, "user");
     expect(await codeOf(() => integrations.refreshLink(thread.id))).toBe("NEEDS_RUNNER");
+  });
+
+  it("reads a session's transcript only on the connected machine it ran on", async () => {
+    const { integrations, services } = cloud();
+    const { id } = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const task = services.tasks.create({ title: "Task", projectId: id });
+    const sessionId = "291830e0-c85c-4b9b-be22-95f586487e55";
+    const ref = { harness: "claude-code" as const, sessionId, cwd: "/work/app" };
+    // One that names no machine has its files nowhere Cortex can reach: not found, which a runner can't change.
+    expect(await codeOf(() => integrations.readSessionTranscript(ref, 0))).toBe("NOT_FOUND");
+    services.links.add(task.id, { agentSession: ref }, "user");
+    await expect(integrations.sessionTranscript(task.id, {})).rejects.toThrow(
+      "link doesn't record which machine it ran on",
+    );
+    // One on a machine the board doesn't have can't be asked.
+    const elsewhere = { ...ref, machine: { id: crypto.randomUUID(), name: "Laptop" } };
+    await expect(integrations.readSessionTranscript(elsewhere, 0)).rejects.toThrow(
+      "ran on Laptop, which this board is no longer connected to",
+    );
   });
 
   it("starts no thread without a machine, and gives a session's command to paste where it ran", async () => {
@@ -139,7 +149,6 @@ describe("a cloud server's integrations", () => {
     const given = {
       runGit: ran,
       runAgent: ran,
-      runImport: ran,
       sailGit: ran,
       runShell: ran,
       runScript: ran,
@@ -169,69 +178,24 @@ describe("a cloud server's services", () => {
     );
   });
 
-  it("imports a GitHub issue, not a ticket", async () => {
+  it("imports a GitHub issue and a ticket, whose agent runs on a machine", async () => {
     const { services, project } = withTask();
     services.settings.update({ ticketSystems: [TEST_JIRA] });
     const from = (sourceUrl: string) => services.tasks.create({ projectId: project.id, sourceUrl });
-    expect(await codeOf(() => from("ABC-12"))).toBe("NEEDS_RUNNER");
-    expect(await codeOf(() => from("https://github.com/acme/app/issues/4"))).toBeUndefined();
-    // Refused as a whole: no task is left behind without its details.
-    expect(services.tasks.summaries({}).map((t) => t.title)).not.toContain("ABC-12");
+    expect(from("ABC-12").import).toMatchObject({ status: "pending" });
+    expect(from("https://github.com/acme/app/issues/4").import).toMatchObject({ status: "pending" });
   });
 
-  it("takes the switches of what its machines run, and blocks what nothing would run", async () => {
-    const { services, project } = withTask();
+  it("takes the switches of what its machines run, which is every built-in", async () => {
+    const { services } = withTask();
     const on = (key: string) => services.sail.setScope("board", null, key, { mode: "on" });
-    for (const key of [SAIL_DIGEST, SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS, SAIL_ORCHESTRATE]) {
+    // Improve automations included: each machine reviews its own runs (suggestions.md#the-improve-automation).
+    for (const key of [SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_IMPROVE]) {
       expect(await codeOf(() => on(key))).toBeUndefined();
     }
-    expect(await codeOf(() => on(SAIL_IMPROVE))).toBe("NEEDS_RUNNER");
-    expect(await codeOf(() => services.sail.requestRun(SAIL_IMPROVE, project.id))).toBe("NEEDS_RUNNER");
-    // Each says so on its own row; none of them asks the user to set something up.
     const overview = services.sail.overview();
-    expect(overview.automations.find((a) => a.key === SAIL_IMPROVE)?.blocked).toContain("needs a runner");
+    expect(overview.automations.filter((a) => a.blocked?.includes("needs a runner"))).toEqual([]);
     expect(overview.needsYou).toEqual([]);
-  });
-});
-
-describe("a cloud server without an agent or skill folders", () => {
-  it("offers automations' prompts, and no skill, which would be saved as a file on this host", async () => {
-    const { services, db } = cloud();
-    expect(services.suggestions.editable()).toEqual([]);
-
-    // One a backup brought along, made on a board that could save it: a computer's, as a runner's services are.
-    const board = createTestHarness({ role: "runner" });
-    const { hash } = board.services.suggestions.read("builtin:plan");
-    const change = {
-      target: "builtin:plan",
-      baseHash: hash,
-      proposed: "Plan well.",
-      rationale: "Shorter",
-      evidence: [],
-    };
-    const { suggestion } = board.services.suggestions.suggest(change, "agent");
-    createRepos(db).suggestions.insert(suggestion);
-
-    expect(await codeOf(() => services.suggestions.accept(suggestion.id, "user"))).toBe("NEEDS_RUNNER");
-    expect(services.suggestions.get(suggestion.id).status).toBe("open");
-    expect(services.settings.get().planSkill).toEqual({ source: "builtin" });
-    expect(services.suggestions.reject(suggestion.id, "user").status).toBe("rejected");
-  });
-
-  it("makes a digest plain, without trying an agent", async () => {
-    const { services, integrations } = cloud();
-    services.sail.setScope("board", null, SAIL_DIGEST, { mode: "on", config: { mode: "summarised" } });
-    const { id } = services.projects.create({ repository: "github.com/acme/app" });
-    const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
-    const task = services.tasks.create({ title: "Task", projectId: id, plan: { phases } });
-    // A digest covers what changed before it, and an empty one never asks for an agent.
-    services.tasks.move(task.id, { status: "in_progress" }, "agent");
-    const moved = Date.now();
-    await vi.waitUntil(() => Date.now() > moved);
-    await integrations.generateDigest();
-    await integrations.digestsIdle();
-    const [digest] = services.digests.list().items;
-    expect(digest).toMatchObject({ mode: "plain", note: "Plain, because running an agent needs a runner" });
   });
 });
 
@@ -267,14 +231,16 @@ describe("a cloud server's backups", () => {
 });
 
 describe("a cloud server's routes", () => {
-  it.each([
-    ["GET", "/api/fs/browse?path=/"],
-    ["GET", "/api/skill-sync"],
-    ["GET", "/api/integrations/t3/projects"],
-  ])("%s %s answers 409 NEEDS_RUNNER", async (method, path) => {
+  it.each([["GET", "/api/integrations/t3/projects"]])("%s %s answers 409 NEEDS_RUNNER", async (method, path) => {
     const response = await cloud().request(path, { method });
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: { code: "NEEDS_RUNNER" } });
+  });
+
+  it("answers its skills' state on each machine, with none yet", async () => {
+    const response = await cloud().request("/api/skill-sync");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([]);
   });
 
   it("answers what its agent CLIs are from its machines, with none to ask yet", async () => {
