@@ -1061,7 +1061,7 @@ export function createRemoteWork(deps: {
           ),
         );
       }
-      // Checked here and on the machine: its owner may not be whoever runs this board.
+      // Checked here first; the machine's copy mirrors this one and catches a read this check missed.
       if (!services().fleet.sharesSessions(machine.id)) {
         return Promise.reject(new AppError("CONFLICT", notSharingSessions(name)));
       }
