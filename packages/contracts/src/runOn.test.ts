@@ -62,13 +62,10 @@ describe("runOnLocked", () => {
 });
 
 describe("handsOverAtLaunch", () => {
-  it("is a code task in Backlog that no machine holds", () => {
+  it("is a code task in Backlog or Planned that no machine holds", () => {
     expect(handsOverAtLaunch({ status: "backlog" })).toBe(true);
-    expect(handsOverAtLaunch({ status: "planned" })).toBe(false);
+    expect(handsOverAtLaunch({ status: "planned" })).toBe(true);
     expect(handsOverAtLaunch({ status: "in_progress" })).toBe(false);
-    // A cloud server has nowhere else to start a Planned one.
-    expect(handsOverAtLaunch({ status: "planned" }, true)).toBe(true);
-    expect(handsOverAtLaunch({ status: "in_progress" }, true)).toBe(false);
     expect(handsOverAtLaunch({ status: "backlog", hold: { machineId: "engine" } })).toBe(false);
     expect(handsOverAtLaunch({ status: "backlog", kind: "epic" })).toBe(false);
     expect(handsOverAtLaunch({ status: "backlog", manual: true })).toBe(false);

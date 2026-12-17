@@ -148,7 +148,7 @@ export function createLaunchHandOver(deps: {
   const pickNow = (taskId: string): MachinePick | null => {
     if (!deps.pick) return null;
     const s = deps.services();
-    if (!handsOverAtLaunch(s.tasks.summary(taskId), deps.inCloud)) return null;
+    if (!handsOverAtLaunch(s.tasks.summary(taskId))) return null;
     const where = taskRunsOn(s, taskId);
     return where.any && !where.machineId ? deps.pick(taskId) : null;
   };
@@ -169,7 +169,7 @@ export function createLaunchHandOver(deps: {
     if (moving) return moving.to;
     const s = deps.services();
     const task = s.tasks.summary(taskId);
-    if (!handsOverAtLaunch(task, deps.inCloud)) return null;
+    if (!handsOverAtLaunch(task)) return null;
     const where = taskRunsOn(s, taskId);
     if (!where.machineId) {
       const picked = pickNow(taskId);
