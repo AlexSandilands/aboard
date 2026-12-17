@@ -1073,7 +1073,8 @@ export function createTasksService(
           throw new AppError(
             "VALIDATION",
             `${taskLabel(current)} came from ${approval.by?.name ?? "a Trusted machine"}, which is Trusted: the user ` +
-              "moves it to Planned. Leave it where it is.",
+              "moves it to Planned themselves, on the board, and approving it again doesn't change that. Leave it where " +
+              "it is; if the user asked you to move it, tell them to drag it to Planned on the board.",
           );
         }
         if (!statusChanged && !input.beforeId && !input.afterId) return;

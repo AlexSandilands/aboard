@@ -289,8 +289,13 @@ describe("trust taken back", () => {
     const removed = addMachine(services);
     trust(removed.id, "full");
     const left = make(removed.id);
+    const held = make(removed.id);
+    asOwner(() => services.holds.place(held.id, removed.id, "user"));
     await h.integrations.fleet.remove(removed.id);
     expect(gate(left.id)).toMatchObject({ needed: true, approval: null });
+    // What it held comes back to the board without the approval its trust gave.
+    expect(services.holds.forMachine(removed.id)).toEqual([]);
+    expect(gate(held.id)).toMatchObject({ needed: true, approval: null });
 
     // Raising another machine's trust leaves what waits waiting.
     const other = addMachine(services);
