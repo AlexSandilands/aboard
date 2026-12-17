@@ -35,9 +35,11 @@ export interface ActivityService {
    * owner's: usage only of the sessions and threads asked about (and a thread's sessions that nothing places on another
    * machine), a commit's task from the branch it was made on, and an amend's old commit dropped only when this machine
    * stored it. Each session's and thread's usage goes in place of what the machine sent of it before, and then where it
-   * stopped, so a read that fails to store is sent again from the same place.
+   * stopped, so a read that fails to store is sent again from the same place. Stores nothing, and answers false, when
+   * where it stopped is no longer the `since` it was asked from (a restore cleared it, or another read stored first):
+   * a read from an old place would write it back, and the next read asks from the right one.
    */
-  store(machineId: string, projectId: string, report: ActivityReport, asked: ActivityArgs): void;
+  store(machineId: string, projectId: string, report: ActivityReport, asked: ActivityArgs): boolean;
 }
 
 /** The limits of the operation's arguments (contracts `activity.ts`), so a large project's read still parses. */
@@ -141,7 +143,8 @@ export function createActivityService(core: Core): ActivityService {
         machineId,
         instanceId,
       );
-      core.write((fx) => {
+      return core.write((fx) => {
+        if ((repos.activity.readTo(machineId, projectId)?.readTo ?? null) !== asked.since) return false;
         repos.activity.addCommits(
           machineId,
           projectId,
@@ -174,6 +177,7 @@ export function createActivityService(core: Core): ActivityService {
           fx.task(taskId);
         }
         repos.activity.setReadTo(machineId, projectId, report.readTo, core.now().toISOString());
+        return true;
       });
     },
   };

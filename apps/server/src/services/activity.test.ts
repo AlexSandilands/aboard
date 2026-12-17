@@ -86,9 +86,9 @@ describe("activity reports on the board", () => {
         },
       ],
     });
-    const asked = s.activity.readArgs(engine.id, project.id);
-    s.activity.store(engine.id, project.id, read(5, "2026-12-17T10:00:00.000Z"), asked);
-    s.activity.store(engine.id, project.id, read(7, "2026-12-17T11:00:00.000Z"), asked);
+    const asked = () => s.activity.readArgs(engine.id, project.id);
+    s.activity.store(engine.id, project.id, read(5, "2026-12-17T10:00:00.000Z"), asked());
+    s.activity.store(engine.id, project.id, read(7, "2026-12-17T11:00:00.000Z"), asked());
     const rows = repos.sessionUsage.rowsForSessions([{ harness: "claude-code", sessionId: S1 }]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ source: "transcript", machineId: engine.id, taskId: null });
@@ -245,6 +245,37 @@ describe("activity reports on the board", () => {
     );
     expect(rows).toHaveLength(2);
     expect(repos.sessionUsage.threadSessions("th-1")).toEqual([]);
+  });
+
+  it("stores nothing of a read asked from a place no longer the stored one: a restore cleared it meanwhile", () => {
+    const { h, s, project, engine } = setup();
+    const hash = (n: number) => n.toString(16).padStart(40, "0");
+    const commit = (n: number) => ({
+      hash: hash(n),
+      patchId: hash(n + 100),
+      authoredAt: "2026-12-17T09:00:00.000Z",
+      branch: "main",
+      taskId: null,
+      subject: `c${n}`,
+      replaces: null,
+    });
+    const first = s.activity.readArgs(engine.id, project.id);
+    expect(
+      s.activity.store(
+        engine.id,
+        project.id,
+        { commits: [commit(1)], usage: [], readTo: "2026-12-17T09:00:00.000Z" },
+        first,
+      ),
+    ).toBe(true);
+    const second = s.activity.readArgs(engine.id, project.id);
+    expect(second.since).toBe("2026-12-17T09:00:00.000Z");
+    // A restore lands while that read is out: it clears where every machine stopped.
+    h.db.exec("DELETE FROM activity_watermarks");
+    const late = { commits: [commit(2)], usage: [], readTo: "2026-12-17T10:00:00.000Z" };
+    expect(s.activity.store(engine.id, project.id, late, second)).toBe(false);
+    expect(s.activity.readArgs(engine.id, project.id).since).toBeNull();
+    expect(h.db.prepare("SELECT hash FROM machine_commits").all()).toEqual([{ hash: hash(1) }]);
   });
 
   it("asks within the operation's bounds, so a project with a long branch name is still read", () => {

@@ -157,7 +157,9 @@ or another machine's Sail run's, `sessionsElsewhere`). The report's arrays are b
 
 One read at a time per machine. What a read brought and where it stopped are stored in one transaction
 (`services.activity.store`; `activity_watermarks`), so a read that fails is sent again from the same place; a machine
-that failed is asked again after 10 minutes.
+that failed is asked again after 10 minutes. The store is a compare-and-set: a read whose `since` is no longer where
+the pair stopped (a restore cleared it while the read was out, or another read stored first) stores nothing, so it
+can't write an old place back, and the next read asks from the right one.
 
 **Limits.** A branch deleted before it is read takes its reflog with it, so its commits are lost unless a read came
 first (Sail deletes a run's branch once its work is merged, usually long after the hourly read). A machine offline
