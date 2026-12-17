@@ -20,6 +20,7 @@ import { useBoards } from "~/state/boards";
 import { useBoard, useSettings } from "~/state/queries";
 import { ProjectReviewerRow } from "../agents/OperationsSection";
 import { ProjectPlanSkillRow } from "../PlanSkillSection";
+import { ProjectReviewSkillRow } from "../ReviewSettingsSection";
 import { MoveProjectDialog } from "../MoveProjectDialog";
 import { canMoveProject } from "../moveProject.logic";
 import { useSettingsScope } from "../SettingsScope";
@@ -218,6 +219,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
           {settings ? (
             <>
               <ProjectPlanSkillRow project={project} settings={settings} />
+              <ProjectReviewSkillRow project={project} settings={settings} />
               <ProjectReviewerRow project={project} />
             </>
           ) : (

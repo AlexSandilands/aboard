@@ -28,6 +28,7 @@ import type {
   ResolveFindingInput,
   ReviewFinding,
   ReviewRoundStatus,
+  ReviewBriefSkill,
   ReviewSkillRef,
   ReviewTrigger,
   StepPatch,
@@ -506,6 +507,11 @@ export interface ReviewsService {
   effectiveAutoReview(taskId: string): boolean;
   /** The project's override, else the global setting. */
   skillFor(taskId: string): ReviewSkillRef;
+  /**
+   * That skill as the review prompts give it, found by its name: the board's text (the copy the machine holding the
+   * task has), else one only a machine has, by name.
+   */
+  briefSkillFor(taskId: string): ReviewBriefSkill;
   /** The board reviewer's model and provider for the task (its override, the project's, the board's), or a refusal. */
   boardReviewerModel(taskId: string): OperationResolution;
   /** What the review brief says about the reviewer subagent's model, or null while nothing above the task's sets one. */

@@ -26,7 +26,7 @@ export function openRoundInstructions(services: Services, taskId: string): strin
     // The summary counts the current cycle's rounds, this open one included.
     cycleRound: task.review?.round ?? 1,
     maxRounds: task.review?.maxRounds ?? services.settings.get().reviewMaxRounds,
-    skill: services.reviews.skillFor(taskId),
+    skill: services.reviews.briefSkillFor(taskId),
     modelLine: services.reviews.modelLineFor(taskId),
   });
 }

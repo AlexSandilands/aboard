@@ -22,6 +22,7 @@ import { FleetSection } from "../fleet/FleetSection";
 import { NeedsRunnerSection } from "../NeedsRunnerSection";
 import { MoveServerSection } from "../serverMove/MoveServerSection";
 import { PlanSkillSection } from "../PlanSkillSection";
+import { ReviewSettingsSection } from "../ReviewSettingsSection";
 import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
 import { SettingsSubsection } from "../settingsLayout";
 import { SuggestionsSection } from "../SuggestionsSection";
@@ -116,10 +117,7 @@ function TasksContent() {
         <WithSettings>{(settings) => <PlanSkillSection settings={settings} />}</WithSettings>
       </SettingsSubsection>
       <SettingsSubsection id="tasks.review">
-        <NeedsRunnerSection title="Local review">
-          Needs a runner. A local review reads the changes in the project&apos;s folder, so the server opens none. Pull
-          requests are reviewed on their host.
-        </NeedsRunnerSection>
+        <WithSettings>{(settings) => <ReviewSettingsSection settings={settings} />}</WithSettings>
       </SettingsSubsection>
       <SettingsSubsection id="tasks.suggestions">
         <SuggestionsSection />

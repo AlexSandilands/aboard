@@ -1,9 +1,11 @@
-import type { ReviewFinding, SkillInfo, TaskReview } from "@repo/contracts";
+import type { ReviewFinding, SkillInfo, TaskDetail, TaskReview } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   findingLocation,
   hasOpenGating,
+  notReviewedText,
   reviewBadgeVariant,
+  reviewControls,
   skillKey,
   skillOptions,
   sortFindings,
@@ -91,8 +93,8 @@ describe("review logic", () => {
         source: "global",
         name: "review-loop",
         description: null,
-        path: "/h/.claude/skills/review-loop/SKILL.md",
-        root: "~/.claude/skills",
+        path: "~/.claude/skills/review-loop/SKILL.md",
+        root: "The board's skills",
       },
     ];
     const missing = { source: "project" as const, name: "old", path: "/w/.claude/skills/old/SKILL.md" };
@@ -100,14 +102,64 @@ describe("review logic", () => {
     expect(options.map((o) => [o.value, o.detail])).toEqual([
       ["inherit", ""],
       ["builtin", "Built in"],
-      ["skill:/h/.claude/skills/review-loop/SKILL.md", "~/.claude/skills"],
-      ["skill:/w/.claude/skills/old/SKILL.md", "Not found"],
+      ["skill:review-loop", "The board's skills"],
+      ["skill:old", "Not found"],
     ]);
     expect(skillKey(null)).toBe("inherit");
     expect(skillKey({ source: "builtin" })).toBe("builtin");
-    expect(skillOptions(found, { source: "builtin" }).map((o) => o.value)).toEqual([
-      "builtin",
-      "skill:/h/.claude/skills/review-loop/SKILL.md",
-    ]);
+    expect(skillOptions(found, { source: "builtin" }).map((o) => o.value)).toEqual(["builtin", "skill:review-loop"]);
+  });
+
+  it("picks a skill by its name, whatever path it was saved with", () => {
+    const found: SkillInfo[] = [
+      {
+        source: "global",
+        name: "Review-Loop",
+        description: null,
+        path: "~/.claude/skills/Review-Loop/SKILL.md",
+        root: "The board's skills",
+      },
+      {
+        source: "global",
+        name: "review-loop",
+        description: null,
+        path: "/h/.codex/skills/review-loop/SKILL.md",
+        root: "~/.codex/skills on mac",
+      },
+    ];
+    // Saved before the board held its skills, with the file's path on the user's computer.
+    const saved = {
+      source: "global" as const,
+      name: "review-loop",
+      path: "/home/me/.claude/skills/review-loop/SKILL.md",
+    };
+    const options = skillOptions(found, saved);
+    expect(options.map((o) => o.value)).toEqual(["builtin", "skill:review-loop"]);
+    expect(options.find((o) => o.value === skillKey(saved))?.detail).toBe("The board's skills");
+  });
+
+  it("offers Run review only while a machine holds the task, and no new round to a closed or manual one", () => {
+    const hold: TaskDetail["hold"] = { machineId: "m1", machineName: "engine", since: "" };
+    const base = { manual: false, resolution: null, hold: null, reviews: [] };
+    expect(reviewControls(base)).toEqual({ copyPrompt: true, runReview: false, runBusy: false, settings: true });
+    expect(reviewControls({ ...base, hold })).toMatchObject({ runReview: true, runBusy: false });
+    const waiting = { ...review([]), status: "pending" as const };
+    expect(reviewControls({ ...base, hold, reviews: [waiting] }).runBusy).toBe(true);
+    expect(reviewControls({ ...base, hold, resolution: "completed" })).toMatchObject({
+      runReview: true,
+      settings: false,
+    });
+    expect(reviewControls({ ...base, hold, manual: true })).toEqual({
+      copyPrompt: false,
+      runReview: false,
+      runBusy: false,
+      settings: false,
+    });
+  });
+
+  it("says how a first round opens", () => {
+    expect(notReviewedText(true, false)).toContain("opens when the task moves to Review");
+    expect(notReviewedText(false, true)).toContain("run a review now");
+    expect(notReviewedText(false, false)).toContain("once a machine has the task");
   });
 });

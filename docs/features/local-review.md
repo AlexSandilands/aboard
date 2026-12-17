@@ -15,11 +15,16 @@ Turn it on with the `autoReview` setting ("Review before the PR"). A task can ov
 shows what applies to the task; a task that sets nothing follows the board, and the switch saves an explicit On or Off
 only when it differs from the board's setting.
 
-> [!NOTE]
-> The board's review settings have no section in Settings now: Settings → Tasks → Review only says a local review needs a
-> runner. The section and its board reviewer rows were removed in #401, and aren't on Cortex yet. The settings are still
-> read, and `PATCH /api/settings` sets them: `autoReview`, `reviewMaxRounds`, `reviewSkill`, `headlessReviewEnabled`
-> and `headlessReviewBudgetUsd`.
+The board's settings are under Settings → Tasks → Review (`ReviewSettingsSection`): **Review before the PR**
+(`autoReview`), **Review skill** (`reviewSkill`), **Rounds** (`reviewMaxRounds`, 1 to 5), a line with each reviewer's
+model linking to Agents → Operations, and the **Board reviewer** with its **Budget per review**
+(`headlessReviewEnabled`, `headlessReviewBudgetUsd`). A project overrides the skill and the reviewer model under
+Projects → This project's overrides.
+
+The task panel's Local review section has, beside the switch and the task's reviewer model (`reviewControls`):
+**Run review**, which opens a round past the limit and shows only while a machine holds the task, since the server
+opens none otherwise; and **Copy prompt** (`GET /api/tasks/:id/review-prompt`), the loop to paste into a session on the
+machine with the task's checkout. A closed task or one for a person keeps the section only for its past rounds.
 
 1. The implementing agent finishes and calls `move_task` to `review`. The board opens **review round 1**.
    The `move_task` result tells the agent to run the loop and includes a **reviewer brief**.
@@ -118,10 +123,13 @@ The reviewer follows a skill:
   marks it `wont_fix` as waiting for the user and lists it in the PR, and the next reviewer accepts that) and changes that are mainly prose: a design doc, plan
   or runbook is checked for agreeing with itself, being possible to follow as written and keeping to the project's
   rules, with a contradiction or an unfollowable step rated major and opinions on strategy left to the summary.
-- **Any SKILL.md on disk.** The settings list skills from `~/.claude/skills`, `~/.copilot/skills`,
-  `~/.codex/skills` and `~/.agents/skills`. A project can pick one of its own (Projects › This project's overrides), from its
-  `.claude/skills`, `.github/skills` or `.agents/skills` folder. The brief then names the skill and its
-  absolute path, so a harness that doesn't have it installed can still read it.
+- **Another skill, by its name.** The picker lists what `GET /api/skills` gives: the board's own skills
+  ([The board's skills](mcp.md#the-boards-skills)) and those its machines said they have besides. It chooses by name
+  (`skillKey`): a board skill has no file on Cortex, and the path saved with it is only where a machine keeps it. A
+  project can pick its own under Projects › This project's overrides. The prompts get it through
+  `services.reviews.briefSkillFor`, which looks the name up in `services.skills`: a board skill's text goes into the
+  brief whole, as the machine holding the task has it (its own text when it was given one there), so the reviewer
+  needn't have it installed. A skill only a machine has is named, for the agent there to find in its skills folder.
 
 ### The card
 
@@ -175,9 +183,10 @@ The board reviewer is a headless CLI run in the task's checkout, on the machine 
 ([below](#a-task-a-machine-holds)): the linked T3 thread's worktree there, else the worktree of the task's run. One
 review runs at a time. It runs on the board reviewer's provider
 (`createHeadlessReviewer`): `claude -p` as below, `codex exec` read-only and isolated, or Antigravity over ACP
-([Headless drivers](sail.md#headless-drivers)). A custom review skill (`reviewSkill`) goes into the
-prompt as text on every provider (`readSkillBody`), never as a path to read: it lives outside the checkout, where a
-locked-down reviewer can't reach. One that can't be read gives way to the built-in skill, and the prompt says why. The task diff is the user's own, so it needs structured output
+([Headless drivers](sail.md#headless-drivers)). A board skill chosen as the review skill (`reviewSkill`) goes into the
+prompt as text on every provider, never as a path to read: its copy lives outside the checkout, where a
+locked-down reviewer can't reach. One only the machine has can't be sent, so the built-in skill stands in, and the prompt
+says why. The task diff is the user's own, so it needs structured output
 and an isolated read-only run, not the untrusted lockdown.
 
 - **Read-only:** `--permission-mode dontAsk` with `--allowedTools` limited to Read, Grep, Glob and read-only
@@ -304,11 +313,12 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
 | `packages/contracts/src/operations.ts` | `reviewerModelLine`, `claudeAgentAlias` (the model line of the loop) |
 | `apps/server/src/db/migrations/039_review_model.sql` | `review_model_json` on projects and tasks; renames the settings key |
 | `apps/server/src/db/migrations/004_local_review.sql` | `task_reviews`, `review_findings`, overrides |
-| `apps/server/src/services/reviews.ts` | Rounds, submissions, resolutions, effective settings (`skillFor`, `modelFor`) |
+| `apps/server/src/services/reviews.ts` | Rounds, submissions, resolutions, effective settings (`skillFor`, `briefSkillFor`, `modelFor`) |
 | `apps/server/src/mcp/tools/reviews.ts` | `start_review`, `submit_review`, `resolve_finding` |
 | `apps/server/src/skills.ts` | Skill discovery |
 | `apps/server/src/integrations/reviewFallbacks.ts` | The watchdog and fallback chain |
 | `apps/server/src/integrations/headlessReview.ts` | The board reviewer (`claude -p`, or another driver) |
 | `apps/web/src/components/review/` | Card badge and the panel's Local review section |
-| `apps/web/src/components/settings/ReviewSettingsSection.tsx` | `ReviewSkillSelect`, the review skill picker Sail and the planning skill use |
+| `apps/web/src/components/settings/ReviewSettingsSection.tsx` | The Review settings, the project's review skill, and `ReviewSkillSelect`, the skill picker Sail and the planning skill use too |
+| `apps/web/src/components/settings/HeadlessReviewerRows.tsx` | The Board reviewer and its budget |
 | `apps/server/src/integrations/fleet/reviewOperation.ts` | The board reviewer on a machine (`review.task`) |
