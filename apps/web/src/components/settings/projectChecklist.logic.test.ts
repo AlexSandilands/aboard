@@ -1,6 +1,20 @@
-import type { MachineProjectChecks, MachineProjectView, ProjectChecklist } from "@repo/contracts";
+import {
+  verifyFilePath,
+  type MachineProjectChecks,
+  type MachineProjectView,
+  type ProjectChecklist,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { checklistInput, checksBadge, EMPTY_FORM, formOf, projectNeeds, readForm } from "./projectChecklist.logic";
+import {
+  checklistInput,
+  checksBadge,
+  EMPTY_FORM,
+  formOf,
+  projectNeeds,
+  proposedLine,
+  readForm,
+  verifyStepView,
+} from "./projectChecklist.logic";
 
 const pnpm = {
   label: "pnpm 11",
@@ -50,6 +64,9 @@ describe("saving", () => {
       checks: [{ ...pnpm, id: "a", accepted: false }],
       generatedAt: "t",
       fingerprint: "f",
+      proposedOn: null,
+      suggestedVerify: null,
+      verifyFile: null,
     };
     expect(checklistInput(list, (checks) => checks.map((c) => ({ ...c, accepted: true })))).toEqual({
       enabled: true,
@@ -60,6 +77,52 @@ describe("saving", () => {
       checks: [{ ...pnpm, accepted: true }],
     });
     expect(checklistInput(list, undefined, false).enabled).toBe(false);
+  });
+});
+
+describe("where the checklist came from", () => {
+  const list: ProjectChecklist = {
+    enabled: true,
+    checks: [],
+    generatedAt: "2026-12-17T10:00:00.000Z",
+    fingerprint: "f",
+    proposedOn: { machineId: "m1", name: "engine" },
+    suggestedVerify: null,
+    verifyFile: null,
+  };
+  const ago = () => "3 hours ago";
+
+  it("says which machine's checkout the agent read, and when", () => {
+    expect(proposedLine(list, ago)).toBe("Proposed by an agent from engine's checkout 3 hours ago.");
+    expect(proposedLine({ ...list, proposedOn: null }, ago)).toBe("Proposed by an agent 3 hours ago.");
+    expect(proposedLine({ ...list, generatedAt: null }, ago)).toBeNull();
+    expect(proposedLine(null, ago)).toBeNull();
+  });
+
+  it("shows the repository's verify file, why it isn't one, or the file to commit", () => {
+    expect(verifyStepView(list)).toBeNull();
+    const path = verifyFilePath();
+    expect(
+      verifyStepView({
+        ...list,
+        verifyFile: { path, step: { command: ["make", "test"], timeoutMinutes: 20 }, error: null },
+      }),
+    ).toEqual({ kind: "committed", path, command: "make test", timeoutMinutes: 20, machine: "engine" });
+    expect(verifyStepView({ ...list, verifyFile: { path, step: null, error: "bad" } })).toEqual({
+      kind: "invalid",
+      path,
+      error: "bad",
+      machine: "engine",
+    });
+    const suggested = verifyStepView({
+      ...list,
+      suggestedVerify: { command: ["pnpm", "check"], timeoutMinutes: 30, why: "CI runs it" },
+    });
+    expect(suggested).toMatchObject({ kind: "suggested", path, command: "pnpm check", why: "CI runs it" });
+    expect(suggested?.kind === "suggested" && JSON.parse(suggested.file)).toEqual({
+      command: ["pnpm", "check"],
+      timeoutMinutes: 30,
+    });
   });
 });
 

@@ -365,11 +365,11 @@ export function useSaveProjectChecklist(projectId: string) {
   );
 }
 
-export function useRegenerateProjectChecklist(projectId: string) {
+export function useProposeProjectChecklist(projectId: string) {
   return useChecklistMutation(
     projectId,
     () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/generate`, { method: "POST" }),
-    "Couldn't read the repository",
+    "Couldn't propose checks",
   );
 }
 

@@ -12,7 +12,6 @@ import {
   SETTINGS_GROUPS,
   settingsGroup,
   settingsPaletteEntries,
-  rowIsShown,
   visibleSections,
 } from "./settingsNav.logic";
 
@@ -119,7 +118,6 @@ describe("providers in the list", () => {
   it("shows the board's Time zone, in the nav and the palette", () => {
     expect(visibleSections(settingsGroup("board"), undefined).map((s) => s.id)).toContain("board.time-zone");
     expect(settingsPaletteEntries().map((e) => e.target)).toContain("board.time-zone");
-    expect(rowIsShown("board.time-zone.zone")).toBe(true);
   });
 
   it("shows Devices right below Fleet, then Boards, then Move server", () => {
@@ -131,13 +129,11 @@ describe("providers in the list", () => {
       "integrations.server",
     ]);
     expect(settingsPaletteEntries().map((e) => e.target)).toContain("integrations.devices");
-    expect(
-      ["integrations.devices.add", "integrations.boards.new", "integrations.server.move"].every((id) => rowIsShown(id)),
-    ).toBe(true);
   });
 
-  it("leaves a project's checks out, since it has no folder here to check", () => {
-    expect(visibleSections(settingsGroup("project"), undefined).map((s) => s.id)).not.toContain("project.checks");
+  it("shows a project's checks, which its machines run and propose", () => {
+    expect(visibleSections(settingsGroup("project"), undefined).map((s) => s.id)).toContain("project.checks");
+    expect(settingsPaletteEntries().map((e) => e.target)).toContain("project.checks");
   });
 });
 
@@ -249,14 +245,5 @@ describe("the Sail tabs", () => {
     expect(isEditorPath("/settings/sail/runs/all")).toBe(false);
     expect(isEditorPath("/settings/sail/custom/new")).toBe(true);
     expect(isEditorPath("/settings/tasks/templates/new")).toBe(true);
-  });
-});
-
-describe("rowIsShown", () => {
-  it("leaves out a project's checks, rows and all", () => {
-    expect(rowIsShown("project.checks")).toBe(false);
-    expect(rowIsShown("project.checks.list")).toBe(false);
-    expect(rowIsShown("project.general.repository")).toBe(true);
-    expect(rowIsShown("board.data.backup-github")).toBe(true);
   });
 });

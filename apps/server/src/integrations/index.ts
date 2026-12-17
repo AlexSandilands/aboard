@@ -124,6 +124,7 @@ import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitPro
 import { createProviders, type ProviderProbes } from "./providers.ts";
 import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
 import { reviewOnMachine, reviewTaskOperation } from "./fleet/reviewOperation.ts";
+import { projectChecklistOperation } from "./fleet/checklistOperation.ts";
 import { settingsAskOperation } from "./fleet/settingsAskOperation.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
@@ -908,8 +909,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     work: remoteWork,
     generator: createChecklistGenerator({
       services: deps.services,
+      fleet,
+      work: remoteWork,
       bus: deps.bus,
-      executor: headless,
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
     bus: deps.bus,
@@ -1063,6 +1065,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           },
         }),
         ...fixOperations({ readiness: runnerReadiness, logins: runnerLogins }),
+        projectChecklistOperation({
+          agent: headless,
+          cliFor: (provider) => harnessCliSetting(deps.services().settings.get(), provider),
+        }),
         reviewTaskOperation({
           instanceId: deps.config.instanceId,
           runHeadless: overrides.runHeadless ?? createHeadlessReviewer(headless),

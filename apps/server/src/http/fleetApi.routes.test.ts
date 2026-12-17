@@ -86,6 +86,7 @@ describe("machine descriptor", () => {
         "boards",
         "goAhead",
         "providerReports",
+        "checklistProposals",
         "checkouts",
         "t3Projects",
       ],

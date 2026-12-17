@@ -59,12 +59,13 @@ function setup() {
           stdout: "v24.1.0",
           output: "",
         })),
+        fingerprint: null,
       };
     },
   } as unknown as Pick<RemoteWork, "taskless">;
   const generator = {
-    state: () => ({ state: "idle", error: null, dropped: 0, capped: 0 }),
-    start: vi.fn<(projectId: string) => void>(),
+    state: () => ({ state: "idle", machine: null, error: null, dropped: 0, capped: 0 }),
+    start: vi.fn<(projectId: string, prefer?: string | null) => void>(),
     idle: () => Promise.resolve(),
   } satisfies ChecklistGenerator;
   const checks = createProjectChecks({
@@ -156,6 +157,7 @@ describe("the board running a project's checks", () => {
 
     project.checklist = null;
     checks.checkoutSet("m", "p");
-    expect(generator.start).toHaveBeenCalledWith("p");
+    // On the machine just set up, whose checkout the agent reads.
+    expect(generator.start).toHaveBeenCalledWith("p", "m");
   });
 });

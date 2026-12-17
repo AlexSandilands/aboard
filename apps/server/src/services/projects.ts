@@ -636,11 +636,11 @@ export function createProjectsService(
       });
     },
 
-    proposeChecks(id, proposed, fingerprint) {
+    proposeChecks(id, proposed, source) {
       return core.write((fx) => {
         const current = get(id);
         const now = nowIso();
-        const { checklist, capped } = proposeChecks(current.checklist ?? null, proposed, now, fingerprint, () =>
+        const { checklist, capped } = proposeChecks(current.checklist ?? null, proposed, now, source, () =>
           randomUUID().slice(0, 8),
         );
         const next: Project = { ...current, checklist, updatedAt: now };

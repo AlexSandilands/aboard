@@ -9,6 +9,7 @@ import {
   ProjectCheckFields,
   proposeChecks,
   runnableChecks,
+  ProjectChecklist,
   SetProjectChecklistInput,
   versionAtLeast,
   type ObservedCheck,
@@ -101,6 +102,8 @@ describe("what a check may run", () => {
       fingerprint: "f",
     };
     expect(readChecklist(stored)?.checks.map((c) => c.id)).toEqual(["a"]);
+    // One stored before machines proposed reads as proposed on none, with no verify step.
+    expect(readChecklist(stored)).toMatchObject({ proposedOn: null, suggestedVerify: null, verifyFile: null });
     expect(readChecklist({ nonsense: true })).toBeNull();
     expect(readChecklist(null)).toBeNull();
   });
@@ -211,10 +214,17 @@ describe("changing a checklist", () => {
       null,
       [fields(), fields({ label: "Node", program: "node", fix: null })],
       "t1",
-      "fp1",
+      { fingerprint: "fp1", proposedOn: { machineId: "m1", name: "engine" } },
       nextId,
     );
-    expect(first).toMatchObject({ enabled: true, generatedAt: "t1", fingerprint: "fp1" });
+    expect(first).toMatchObject({
+      enabled: true,
+      generatedAt: "t1",
+      fingerprint: "fp1",
+      proposedOn: { machineId: "m1", name: "engine" },
+      suggestedVerify: null,
+      verifyFile: null,
+    });
     expect(first.checks.map((c) => [c.program, c.accepted])).toEqual([
       ["pnpm", false],
       ["node", false],
@@ -225,7 +235,7 @@ describe("changing a checklist", () => {
       { ...first, checks: accepted },
       [fields(), fields({ program: "cargo" })],
       "t2",
-      "fp2",
+      { fingerprint: "fp2" },
       nextId,
     );
     expect(again.checks.map((c) => [c.program, c.accepted])).toEqual([
@@ -241,12 +251,12 @@ describe("changing a checklist", () => {
       id: `a${i}`,
       accepted: true,
     }));
-    const current = { enabled: true, checks: full, generatedAt: null, fingerprint: null };
+    const current = ProjectChecklist.parse({ enabled: true, checks: full, generatedAt: null, fingerprint: null });
     const { checklist, capped } = proposeChecks(
       current,
       [fields({ program: "x1" }), fields({ program: "x2" }), fields({ program: "x3" })],
       "t",
-      null,
+      { fingerprint: null },
       nextId,
     );
     expect(checklist.checks).toHaveLength(20);
@@ -255,7 +265,13 @@ describe("changing a checklist", () => {
   });
 
   it("runs only accepted checks, and none while the checklist is off", () => {
-    const { checklist: list } = proposeChecks(null, [fields(), fields({ program: "node" })], "t", null, nextId);
+    const { checklist: list } = proposeChecks(
+      null,
+      [fields(), fields({ program: "node" })],
+      "t",
+      { fingerprint: null },
+      nextId,
+    );
     expect(runnableChecks(list)).toEqual([]);
     const one = { ...list, checks: list.checks.map((c, i) => ({ ...c, accepted: i === 0 })) };
     expect(runnableChecks(one).map((c) => c.program)).toEqual(["pnpm"]);
@@ -272,12 +288,26 @@ describe("changing a checklist", () => {
         { ...fields({ program: "uv" }), accepted: false },
       ],
     });
+    const suggestedVerify = { command: ["pnpm", "check"], timeoutMinutes: 20, why: "CI runs it" };
     const edited = editChecklist(
-      { enabled: true, checks: [], generatedAt: "t", fingerprint: "fp" },
+      ProjectChecklist.parse({
+        enabled: true,
+        checks: [],
+        generatedAt: "t",
+        fingerprint: "fp",
+        proposedOn: { machineId: "m1", name: "engine" },
+        suggestedVerify,
+      }),
       input,
       () => "new",
     );
     expect(edited.checks.map((c) => c.id)).toEqual(["keep", "new", "new"]);
-    expect(edited).toMatchObject({ generatedAt: "t", fingerprint: "fp" });
+    expect(edited).toMatchObject({
+      generatedAt: "t",
+      fingerprint: "fp",
+      proposedOn: { name: "engine" },
+      suggestedVerify,
+      verifyFile: null,
+    });
   });
 });

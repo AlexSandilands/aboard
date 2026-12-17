@@ -1448,14 +1448,16 @@ choose its folder there under Settings › Fleet › engine › Projects"). A pr
 
 What a project needs on a machine beyond the machine's own tools ([Ready for](#ready-for)) depends on its stack: a
 pnpm version, a Node version, a Rust toolchain. Engine had no pnpm, and the agent on #198 fell back to
-`npx -y pnpm@11.10.0`. So each project has a checklist of **checks**, which an agent proposes once from the
-repository and Cortex then runs on every machine the project is set up on, with no agent
+`npx -y pnpm@11.10.0`. So each project has a checklist of **checks**, which an agent on a machine proposes once from
+its checkout of the repository and Cortex then runs on every machine the project is set up on, with no agent
 ([ADR 0021](../decisions/0021-project-checks-are-typed-and-accepted.md)).
 
 ```text
  Cortex                                                         runner
  the user sets the project's folder up on a machine
-   └─ no checklist yet: the Project checklists operation reads the repository ─────► drafts on the project
+   └─ no checklist yet: remoteWork.taskless(project.checklist, prompt, model) ──► an agent reads the checkout
+        ◄── its rows, the stack it read, what it used, the verify step ──────────  (read-only, locked down)
+   rows held to the rules ─────────────────────────────────────────────────────► drafts on the project
  the user accepts each draft (PUT /api/projects/:id/checklist)
  every 10 minutes, on demand, after an edit, when a folder is set
    └─ remoteWork.taskless(project.checks, accepted checks) ──────► each program found on a login shell's PATH,
@@ -1484,22 +1486,47 @@ and so does `project.checks` on the machine ([ADR 0021](../decisions/0021-projec
 says why). A stored list keeps its other checks when one no longer passes (`readChecklist`).
 
 The checklist (`projects.checklist_json`, migration 065) holds up to 20 checks, whether it is on, when an agent last
-proposed checks and the **stack fingerprint** it read then. It is written only through the REST routes;
+proposed checks, the **stack fingerprint** it read then, the machine whose checkout that was (`proposedOn`), and the
+repository's [verify step](#the-verify-step) as that proposal found it. It is written only through the REST routes;
 `projects.update` doesn't take it and no MCP tool writes it, since what runs on the user's machines is theirs to choose.
 
-**Proposing checks** (`integrations/projectChecklist.ts`) is the `projectChecklist` operation (Settings → Agents →
-Models → Board tools, light tier by default): read-only, isolated and under the untrusted lockdown, since a
-repository's files are text anyone with commit access wrote; with a $0.25 budget and four minutes; ephemeral, its cost
-recorded as the run `checklist` (Usage and Stats show it as Project checklists). It starts by itself the first time a
-project with no checklist is set up on a machine (`projectChecks.checkoutSet`, from Set up and after a clone), and again
-only on Regenerate. Its answer is read row by row against the same rules as the user's checks: a row that breaks them
+**Proposing checks** needs a checkout, which Cortex doesn't have, so it is the task-less operation
+`project.checklist` ([jobs without a task](#jobs-without-a-task), behind the `checklistProposals` capability) on a
+connected machine where the project is set up and an agent is signed in (`operationMachine`, the machine just set up
+first). Cortex writes the prompt (`checklistPrompt` in `integrations/projectChecklist.ts`) and resolves the
+`projectChecklist` operation's model (Settings → Agents → Models → Board tools, light tier by default); the machine
+(`fleet/checklistOperation.ts`, on `runAgentOperation`) takes the stack fingerprint of its checkout and runs its own
+CLI there, read-only, isolated and under the untrusted lockdown, since a repository's files are text anyone with commit
+access wrote, with a $0.25 budget and four minutes (the operation six). It answers the agent's rows unjudged, the
+fingerprint, the run's token usage and cost, and the verify step. Cortex records the cost as the run `checklist` (Usage
+and Stats show it as Project checklists). It starts by itself the first time a project with no checklist is set up on a
+machine (`projectChecks.checkoutSet`, from Set up and after a clone), one run per project at a time, so a second folder
+set meanwhile sends none; and again only on Propose again (`POST /api/projects/:id/checklist/generate`, which answers
+409 with why when no machine can take it now). While it runs, `generation.machine` names the machine. Its answer is
+read row by row against the same rules as the user's checks: a row that breaks them
 is dropped and counted (`generation.dropped`), and a run whose every row broke them fails with that. A proposal keeps at
 most 10 checks (`PROJECT_PROPOSAL_MAX`), and the list at most 20; what doesn't fit is counted apart
 (`generation.capped`), and the page says both. What is kept goes in as drafts (`proposeChecks`): the user's accepted
 checks stay, the drafts from before go, and a proposal that repeats an accepted check is left out.
 
+#### The verify step
+
+A version-only checklist proves the tools are there, not that a branch builds. That proof is the repository's own
+**verify step**: a file its owner commits at `verifyFilePath()` (in contracts `brand.ts`: `.<product id>/verify.json`)
+holding `RepoVerifyStep` (`packages/contracts/src/repoVerify.ts`): `command`, the program and its arguments, run in
+the repository's root with no shell, and `timeoutMinutes` (20 unless it says, 60 at most). The schema is strict, so a
+misspelt key makes the file invalid rather than quietly the default, and an invalid file is never read as "no verify
+step". Cortex never sends a command line: a machine reads the file from the commit it works on.
+
+The checklist proposal reports it. When the checkout has the file, the machine sends what it read (`verifyFile`: the
+step, or why it isn't one) and nothing is suggested. When it hasn't, the agent may suggest one from package.json's
+scripts, a Makefile, a justfile or the CI workflows (`suggestedVerify`: the command, its timeout and why), held to
+`RepoVerifyStep`; one that isn't is dropped. A suggestion only reaches the user as a file to copy and commit: neither
+the agent nor Cortex writes it into the repository. Once committed, after a base merge a PR keeps its review verdict
+only if the step passes on the merged branch.
+
 **Running them** is the task-less operation `project.checks` ([jobs without a task](#jobs-without-a-task)), scoped to
-the project, so it runs in its checkout there. The runner finds each program on the PATH a login shell has (the
+the project, so it runs in its checkout there, and answers the checkout's stack fingerprint with the results. The runner finds each program on the PATH a login shell has (the
 readiness check's shell, with `EXTRA_PATH` in front; `createLoginPath`, read at most once a minute; the server's own
 on Windows, with `PATHEXT`), runs it with no shell and 15 seconds at most, one after another, and sends back whether it
 was found, its exit code, the start of its stdout (2,000 characters) and the end of what it printed. A Windows `.cmd`
@@ -1527,23 +1554,27 @@ each run publishes `fleet.changed`. A runner from before #228 refuses the operat
 **Out of date.** The fingerprint (`integrations/stackFingerprint.ts`) is a hash of which lockfiles the checkout has
 (by name: their contents change with every dependency bump), the contents of its version files (`.nvmrc`,
 `.tool-versions`, `mise.toml`, `rust-toolchain.toml`, …) and CI workflows, and package.json's `packageManager`,
-`engines` and `volta`, and go.mod's `go` and `toolchain` lines. When the checkout no longer matches the one the
-checklist was proposed from, the view says it may be out of date (`stale`). Regenerate clears it. Nothing proposes
-checks again by itself.
+`engines` and `volta`, and go.mod's `go` and `toolchain` lines. The proposal takes it in the checkout the agent reads,
+and every `project.checks` run in the checkout it runs in. When a run finished since the proposal reports another
+fingerprint (the proposing machine's when it has reported, else any set-up machine's), the view says the checklist
+may be out of date (`stale`). Propose again clears it. Nothing proposes checks again by itself.
 
 | Route                                       | Does                                                                                 |
 | ------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `GET /api/projects/:id/checklist`           | `ProjectChecklistView`: the checklist, the agent's run, `stale`, each machine's rows |
 | `PUT /api/projects/:id/checklist`           | The user's whole list (`SetProjectChecklistInput`); a check without an id is new     |
-| `POST /api/projects/:id/checklist/generate` | Regenerate: an agent reads the repository again (202)                                |
+| `POST /api/projects/:id/checklist/generate` | Propose again: an agent on a machine reads the repository (202; 409 with no machine) |
 | `POST /api/projects/:id/checklist/run`      | Runs the accepted checks on each machine now                                         |
 
 `GET /api/fleet/:id/projects` gives each project's rows on that machine as `checks` (null while the checklist is
 off or has no accepted check, or the folder isn't set up there).
 
 **Where it shows.** Settings › Projects › **Checks on each machine** (`ProjectChecklistSection.tsx`, for a project with
-a folder): Regenerate and the on/off switch, the agent's run and the out-of-date callout, then the checks, drafts dashed
-with Accept / Edit / Discard, accepted ones with a badge per machine. On a machine's card, the project's row in
+a repository): Propose checks (Propose again once there is a list) and the on/off switch, the agent's run and which
+machine's checkout it read when ("Proposed by an agent from engine's checkout 3 hours ago"), and the out-of-date
+callout, then the checks, drafts dashed with Accept / Edit / Discard, accepted ones with a badge per machine, then the
+verify step: the committed one, why the file isn't one, or the suggestion with Copy file, the path to commit it at and
+the line saying it gates keeping a review verdict after a base merge. On a machine's card, the project's row in
 [Projects](#projects-on-a-machine) gets a badge (`checksBadge`: "2 of 3 checks pass") and Show checks; a check that
 fails or is missing joins [Ready for](#ready-for)'s Needs you (`projectNeeds`), named with its project and with its
 fix to run in the project's folder there. There is no tile per project: the list grows only with what is wrong.
@@ -2259,7 +2290,9 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/fleet/projects.ts`                                            | On Cortex: each machine's Projects view, Set up and clones                                                                                         |
 | `packages/contracts/src/machineProjects.ts`                                                 | Checkouts on a machine: states, `/fleet/projects`, `project.clone`, Cortex's API                                                                   |
 | `packages/contracts/src/projectChecks.ts`                                                   | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the view                                                     |
-| `apps/server/src/integrations/projectChecklist.ts`                                          | The agent that proposes a project's checks from its repository                                                                                     |
+| `apps/server/src/integrations/projectChecklist.ts`                                          | Cortex's side of a checklist proposal: the machine, the prompt, reading the rows                                                                   |
+| `apps/server/src/integrations/fleet/checklistOperation.ts`                                  | `project.checklist` on the machine: the agent reading the checkout, the verify file                                                                |
+| `packages/contracts/src/repoVerify.ts`                                                      | The repository's verify step: `RepoVerifyStep`, reading and writing the file                                                                       |
 | `apps/server/src/integrations/fleet/projectChecks.ts`                                       | On Cortex: running each project's checks on its machines, the schedule, judging, `stale`                                                           |
 | `apps/server/src/integrations/stackFingerprint.ts`                                          | What a checklist was made from: lockfiles, version files, CI workflows                                                                             |
 | `apps/web/src/components/settings/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what a machine's card shows of each project's checks                                                       |

@@ -72,7 +72,6 @@ describe("a cloud server's integrations", () => {
       "GitHub isn't connected to this server",
     );
     expect(await codeOf(() => integrations.setEpicDelivery(epic.id, "main", "user"))).toBeUndefined();
-    expect(await codeOf(() => integrations.projectChecks.generate(id))).toBe("NEEDS_RUNNER");
     expect(await integrations.t3ThreadUsage(threadId)).toBeNull();
 
     const thread = services.links.add(task.id, { value: `t3code://threads/${threadId}/${threadId}` }, "user");

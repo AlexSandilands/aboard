@@ -20,6 +20,7 @@ import type {
   PlanStep,
   PlanStepInput,
   Project,
+  ChecklistSource,
   ProjectCheckFields,
   SetProjectChecklistInput,
   PrChanges,
@@ -220,11 +221,14 @@ export interface ProjectsService {
    * `update`, so nothing an agent can call writes it: only the board's own REST route does.
    */
   setChecklist(id: string, input: SetProjectChecklistInput): Project;
-  /** Adds what the agent proposed as drafts (proposeChecks), from the stack it read (`fingerprint`). */
+  /**
+   * Adds what the agent proposed as drafts (proposeChecks), with where it came from: the stack it read, the machine
+   * whose checkout that was, and the verify step it found or suggested.
+   */
   proposeChecks(
     id: string,
     proposed: readonly ProjectCheckFields[],
-    fingerprint: string | null,
+    source: ChecklistSource,
   ): { project: Project; capped: number };
   /**
    * The General project, a lane with no folder for work that belongs to no code project. Unarchives it, and

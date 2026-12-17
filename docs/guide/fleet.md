@@ -148,8 +148,9 @@ ends a fix that is still running.
 A project can need more than the machine's own tools: a pnpm or Node version, a Rust toolchain. Each project has a
 **checklist** of those, under Settings › Projects › **Checks on each machine**.
 
-- **The first time you set a project up on a machine**, an agent reads its repository once (`package.json`, lockfiles,
-  version files, CI workflows, `AGENTS.md`) and proposes checks, such as "pnpm 11: `pnpm --version` prints 11 or later".
+- **The first time you set a project up on a machine**, an agent on that machine reads its folder of the project once
+  (`package.json`, lockfiles, version files, CI workflows, `AGENTS.md`) and proposes checks, such as "pnpm 11:
+  `pnpm --version` prints 11 or later". The page says which machine's folder it read, and when.
   They show dashed, marked **Proposed**, with the exact program, what it must print and the fix. **Nothing runs until
   you accept it.** **Accept**, **Edit** or **Discard** each one, or **Add a check** of your own.
 - **The board runs the accepted checks** on every machine the project is set up on, every 10 minutes, whenever you
@@ -159,9 +160,14 @@ A project can need more than the machine's own tools: a pnpm or Node version, a 
   badge per machine.
 - **On the machine's card**, each project's row says how its checks stand ("2 of 3 checks pass"), with every check
   behind **Show checks**, and a check that fails joins **Needs you** with its fix to copy and the folder to run it in.
-- **Regenerate** has the agent read the repository again. When the project's lockfiles, version files or CI workflows
-  change in the machine's folder, the page says the checklist may be out of date; it never changes by itself.
-  Regenerating keeps the checks you accepted and replaces only the proposals.
+- **Propose again** has an agent read the repository again, on a connected machine where the project is set up. When
+  the project's lockfiles, version files or CI workflows change in a machine's folder, the page says the checklist may
+  be out of date; it never changes by itself. Proposing again keeps the checks you accepted and replaces only the
+  proposals.
+- **A verify step.** The agent also looks for the one command that proves a branch builds and its tests pass (what CI
+  runs, a `check` or `test` script) and suggests it as a small file, with **Copy file** and the path to commit it at
+  in your repository. Nothing writes it there for you. Once it is committed, the page shows it instead; after a base
+  merge, a PR keeps its review verdict only if that command passes on the merged branch.
 - The agent's run uses **Project checklists** in Settings › Agents › Models (the light tier unless you choose another)
   and its cost shows in Usage. Turn the checklist off with its switch to stop the checks and hide them from the cards.
 

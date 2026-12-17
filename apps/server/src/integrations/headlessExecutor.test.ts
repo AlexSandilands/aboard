@@ -9,14 +9,14 @@ import {
   type AgentHarness,
   type AskSettingsResult,
   type SailRun,
-  type ProjectChecklistView,
+  type ChecklistProposal,
 } from "@repo/contracts";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSailRunner } from "../sail/runner.ts";
 import { createRunTokens, RUN_SERVER_NAME, RUN_TOKEN_ENV, type RunToolScope } from "../mcp/runTokens.ts";
 import { createGitFixture } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT } from "../test/timeouts.ts";
+import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { z } from "zod";
 import {
   agentArgs,
@@ -28,6 +28,7 @@ import {
   type DriverRunJob,
   type HeadlessDriver,
 } from "./headlessAgent.ts";
+import { projectChecklistOperation } from "./fleet/checklistOperation.ts";
 import { codexDriver } from "./headlessDrivers.ts";
 import { createHeadlessExecutor } from "./headlessExecutor.ts";
 import { createIssueImporter as createHeadlessImporter, type IssueSource } from "./headlessImport.ts";
@@ -730,42 +731,37 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
     ]);
   });
 
-  // Both run on a machine's runner: Cortex has no agent to ask (cortex.ts).
+  // Both run on a machine's runner: Cortex has no agent to ask (cortex.ts), and sends a checklist to a machine.
   it("settings Ask and project checklist run through the shared executor's driver.run()", async () => {
     const called: string[] = [];
-    const h = createTestHarness({
-      role: "runner",
-      integrations: {
-        runAgent: neverSpawn,
-        driverFor: (harness) =>
-          customDriver(harness, async (job) => {
-            if (job.prompt.includes("find a setting")) {
-              called.push("ask");
-              return okOutcome({
-                output: { settingId: "sail.engine.quiet-hours", answer: "Use quiet hours." },
-                costUsd: 0.003,
-              });
-            }
-            called.push("checklist");
-            return okOutcome({
-              output: {
-                checks: [
-                  {
-                    label: "pnpm 11",
-                    program: "pnpm",
-                    args: ["--version"],
-                    exitCode: 0,
-                    minVersion: "11",
-                    stdoutMatches: null,
-                    fix: null,
-                  },
-                ],
+    const driverFor = (harness: AgentHarness) =>
+      customDriver(harness, async (job) => {
+        if (job.prompt.includes("find a setting")) {
+          called.push("ask");
+          return okOutcome({
+            output: { settingId: "sail.engine.quiet-hours", answer: "Use quiet hours." },
+            costUsd: 0.003,
+          });
+        }
+        called.push("checklist");
+        return okOutcome({
+          output: {
+            checks: [
+              {
+                label: "pnpm 11",
+                program: "pnpm",
+                args: ["--version"],
+                exitCode: 0,
+                minVersion: "11",
+                stdoutMatches: null,
+                fix: null,
               },
-              costUsd: 0.005,
-            });
-          }),
-      },
-    });
+            ],
+          },
+          costUsd: 0.005,
+        });
+      });
+    const h = createTestHarness({ role: "runner", integrations: { runAgent: neverSpawn, driverFor } });
     h.services.settings.update({ providers: [{ id: "claude-code", enabled: true }] });
 
     const askRes = await h.request("/api/settings/ask", {
@@ -790,14 +786,19 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
       costUsd: 0.003,
     });
 
-    const project = h.services.projects.create({ title: "App", workspaceRoot: checklistDir });
-    const genRes = await h.request(`/api/projects/${project.id}/checklist/generate`, { method: "POST" });
-    expect(genRes.status).toBe(202);
-    await vi.waitFor(async () => {
-      const view = (await (await h.request(`/api/projects/${project.id}/checklist`)).json()) as ProjectChecklistView;
-      expect(view.generation.state).toBe("idle");
-      expect(view.checklist?.checks).toHaveLength(1);
-    }, PROCESS_WAIT);
+    const operation = projectChecklistOperation({
+      agent: createHeadlessExecutor({ runAgent: neverSpawn, driverFor }),
+      cliFor: () => null,
+    });
+    const proposal = (await operation.run({
+      args: { provider: "claude-code", model: null, effort: null, budgetUsd: 0.25, prompt: "Propose checks." },
+      cwd: checklistDir,
+      signal: new AbortController().signal,
+      update: () => {},
+      exec: () => Promise.reject(new Error("runs nothing")),
+    })) as ChecklistProposal;
+    expect(proposal).toMatchObject({ checks: [{ program: "pnpm" }], costUsd: 0.005, suggestedVerify: null });
+    expect(proposal.fingerprint).toMatch(/^[0-9a-f]{16}$/);
     expect(called).toEqual(["ask", "checklist"]);
   });
 

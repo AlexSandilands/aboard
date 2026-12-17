@@ -702,8 +702,8 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "project.checks.enabled",
     "Run the project's checks",
-    "Checks of what the project needs on each machine (a pnpm or Node version), proposed by an agent from the repository and run by the board.",
-    ["checklist", "prerequisites", "regenerate", "machine", "tools", "on", "off"],
+    "Checks of what the project needs on each machine (a pnpm or Node version), proposed by an agent reading its checkout on a machine and run by the board.",
+    ["checklist", "prerequisites", "propose", "verify step", "machine", "tools", "on", "off"],
   ),
   draft(
     "project.checks.list",

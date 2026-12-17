@@ -62,7 +62,8 @@ export const CLOUD_STANDS = {
   remoteWork: HERE,
   machineProviders: HERE,
   machineProjects: HERE,
-  projectChecks: PARTLY,
+  // Run and proposed on the machines with the project's checkout.
+  projectChecks: HERE,
   machineFixes: HERE,
   reattach: HERE,
   readSessionTranscript: { rejects: "Reading a session's transcript" },
@@ -198,8 +199,6 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     if (!look.onMachine(taskId, moveTo)) throw noMachine(taskId, SESSION);
   };
   const partly: Pick<Integrations, PartlyKey> = {
-    // Running accepted checks is the machines' work; proposing them has an agent read the project's folder.
-    projectChecks: { ...all.projectChecks, generate: throwing("Proposing a checklist") },
     // A PR's state comes from its host. A session's or a thread's is on the computer it runs on.
     async refreshLink(linkId) {
       const { kind } = look.link(linkId);

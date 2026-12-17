@@ -250,7 +250,8 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "pnpm",
         "node version",
         "tools",
-        "regenerate",
+        "propose",
+        "verify",
       ]),
       section("project.overrides", "This project's overrides", [
         "per project",
@@ -420,14 +421,6 @@ export function providerOfTarget(target: string | null | undefined): ProviderId 
 /** Sections that only exist in the desktop app. */
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.desktop"]);
 
-/** Sections the page leaves out whole, rows and all: a project has no folder here to check. */
-const HIDDEN_SECTIONS: ReadonlySet<string> = new Set(["project.checks"]);
-
-/** Whether the page has the row, so that search only finds what is there. */
-export function rowIsShown(id: string): boolean {
-  return !HIDDEN_SECTIONS.has(id.split(".").slice(0, 2).join("."));
-}
-
 /**
  * The sub-sections the list shows for a group: on Agents only Providers and Custom hand-offs (which start on the
  * machines) until the user adds a provider, since Models and Operations have nothing to set without one; Board's
@@ -438,7 +431,7 @@ export function visibleSections(
   added: ReadonlyArray<{ id: ProviderId }> | undefined,
   desktop = false,
 ): ReadonlyArray<SettingsSectionDef> {
-  const hidden = (s: SettingsSectionDef) => (!desktop && DESKTOP_ONLY_SECTIONS.has(s.id)) || HIDDEN_SECTIONS.has(s.id);
+  const hidden = (s: SettingsSectionDef) => !desktop && DESKTOP_ONLY_SECTIONS.has(s.id);
   if (group.sections.some(hidden)) return group.sections.filter((s) => !hidden(s));
   if (group.id !== "agents" || (added?.length ?? 0) > 0) return group.sections;
   return group.sections.filter((entry) => entry.id === "agents.providers" || entry.id === "agents.handoffs");
@@ -504,7 +497,7 @@ export function settingsPaletteEntries(): SettingsPaletteEntry[] {
     },
     // A section named like its group (Sail's own) is the top of the group's page: the group entry covers it.
     ...group.sections
-      .filter((entry) => entry.label !== group.label && rowIsShown(entry.id))
+      .filter((entry) => entry.label !== group.label)
       .map((entry) => ({
         target: entry.id,
         title: `Settings: ${entry.label}`,

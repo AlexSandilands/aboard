@@ -105,6 +105,8 @@ export const MachineCapability = z.enum([
    * (`MachineProviderReport`), and `cliPaths` in `PUT /fleet/settings`.
    */
   "providerReports",
+  /** The `project.checklist` operation: an agent proposes a project's checks from its checkout there. */
+  "checklistProposals",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

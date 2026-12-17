@@ -14,6 +14,7 @@ import { captureProcess } from "../captureProcess.ts";
 import { redact } from "../claudeTranscript.ts";
 import { childEnvironment } from "../childEnv.ts";
 import { AppError } from "../../errors.ts";
+import { stackFingerprint } from "../stackFingerprint.ts";
 import { remoteIdentity } from "./checkouts.ts";
 import type { JobUpdate } from "./jobs.ts";
 import { checkCloneTarget, shortenHome, type FolderRules } from "./projectFolders.ts";
@@ -258,12 +259,15 @@ export function checkInvocation(
 
 /**
  * `project.checks`: each of a project's accepted checks in its checkout here, one after another, each with its own
- * timeout. What each showed goes back to the board, which judges it; nothing here installs or fixes anything.
+ * timeout. What each showed goes back to the board, which judges it, with the checkout's stack; nothing here installs
+ * or fixes anything.
  */
 export function projectChecksOperation(host: CheckHost): MachineOperation<typeof PROJECT_CHECKS_OPERATION.args> {
   return defineOperation({
     spec: PROJECT_CHECKS_OPERATION,
-    async run({ args, exec, signal }): Promise<ProjectChecksResult> {
+    async run({ args, cwd, exec, signal }): Promise<ProjectChecksResult> {
+      // What the checklist's agent would read now: Cortex tells by it when the checklist may be out of date.
+      const fingerprint = stackFingerprint(cwd);
       const path = await host.loginPath();
       const env = checkEnvironment(path);
       const results: ObservedCheck[] = [];
@@ -292,7 +296,7 @@ export function projectChecksOperation(host: CheckHost): MachineOperation<typeof
           output: got.output.slice(-500),
         });
       }
-      return { results };
+      return { results, fingerprint };
     },
   });
 }

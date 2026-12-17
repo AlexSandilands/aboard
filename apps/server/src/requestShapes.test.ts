@@ -43,13 +43,14 @@ const files = sources(SRC).map((path) => ({
 
 /**
  * Files that pass a request on rather than make one: the runner and the executor seam, and a machine starting the
- * request a board sent it (which carries the board's shape).
+ * request a board sent it (which carries the board's shape: a job's, or an agent operation's `shape`).
  */
 const RELAYS = new Set([
   "sail/runner.ts",
   "integrations/headlessExecutor.ts",
   "integrations/structuredRun.ts",
   "integrations/fleet/runnerWork.ts",
+  "integrations/fleet/agentOperation.ts",
 ]);
 
 describe("every request the board makes names its request shape", () => {

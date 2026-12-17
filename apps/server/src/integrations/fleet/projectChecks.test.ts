@@ -6,6 +6,7 @@ import type { ProjectCheckFields, SetProjectChecklistInput } from "@repo/contrac
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
+import { stackFingerprint } from "../stackFingerprint.ts";
 import { checkEnvironment, checkInvocation, projectChecksOperation, resolveProgram } from "./operations.ts";
 
 // A project's checks on a machine, end to end (docs/features/fleet.md#a-projects-checklist, ADR 0021): the
@@ -191,12 +192,22 @@ describe.skipIf(!posix)("a project's checks on a machine", () => {
     expect(checks.view(project.id).machines).toEqual([]);
   });
 
-  it("doesn't call the checklist out of date for a machine's checkout, which Regenerate can't change", async () => {
-    const { board, project, checks, save, setUp } = await setup();
+  it("calls the checklist out of date once the machine's checkout has another stack than it was proposed from", async () => {
+    const { board, machine, project, checks, save, setUp } = await setup();
     save({ enabled: true, checks: [check()] });
+    const proposedOn = { machineId: machine.id, name: "engine" };
     // As made from a stack the checkout on the machine doesn't have.
-    board.services.projects.proposeChecks(project.id, [], "0000000000000000");
+    board.services.projects.proposeChecks(project.id, [], { fingerprint: "0000000000000000", proposedOn });
+    expect(checks.view(project.id).stale).toBe(false);
     await setUp();
+    await checks.idle();
+    expect(checks.view(project.id).stale).toBe(true);
+
+    // Proposed again from the stack it has: a run from before says nothing, and the next agrees.
+    const app = join(home, "Projects", "app");
+    board.services.projects.proposeChecks(project.id, [], { fingerprint: stackFingerprint(app), proposedOn });
+    expect(checks.view(project.id).stale).toBe(false);
+    checks.runNow(project.id);
     await checks.idle();
     expect(checks.view(project.id).stale).toBe(false);
   });

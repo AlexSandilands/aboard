@@ -18,7 +18,7 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import {
   useProjectChecklist,
-  useRegenerateProjectChecklist,
+  useProposeProjectChecklist,
   useRunProjectChecks,
   useSaveProjectChecklist,
 } from "~/state/fleet";
@@ -28,15 +28,18 @@ import {
   expectWords,
   formOf,
   machineStates,
+  proposedLine,
   readForm,
+  verifyStepView,
   type CheckChange,
   type CheckForm,
+  type VerifyStepView,
 } from "./projectChecklist.logic";
-import { SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "./settingsLayout";
+import { CopyButton, SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "./settingsLayout";
 
 // Project settings › Checks on each machine (docs/features/fleet.md#a-projects-checklist): what an agent
-// proposed from the repository, as drafts to accept one by one, the user's own checks, and how each stands on every
-// machine the project is set up on.
+// proposed from a machine's checkout of the repository, as drafts to accept one by one, the user's own checks, how each
+// stands on every machine the project is set up on, and the repository's verify step.
 
 const STATE_BADGES: Record<MachineCheckState, { variant: "success" | "warning" | "error" | "outline"; mark: string }> =
   {
@@ -218,15 +221,67 @@ function lastRunLine(view: ProjectChecklistView): string | null {
     .join(" · ");
 }
 
+/** The repository's verify step: the file it has, why that isn't one, or the one the agent suggests committing. */
+function VerifyStepNote({ verify }: { verify: VerifyStepView }) {
+  const found = verify.kind === "suggested" ? null : verify.machine ? ` in ${verify.machine}'s checkout` : "";
+  return (
+    <div className="mt-3 flex min-w-0 flex-col gap-1.5 rounded-lg border border-border/60 px-3 py-2.5 text-xs">
+      {verify.kind === "committed" ? (
+        <span>
+          <span className="font-medium">Verify step:</span>{" "}
+          <code className="rounded bg-muted/60 px-1.5 py-0.5 font-mono break-all">{verify.command}</code>{" "}
+          <span className="text-muted-foreground">
+            ({verify.timeoutMinutes} min at most), from <span className="font-mono">{verify.path}</span>
+            {found}.
+          </span>
+        </span>
+      ) : verify.kind === "invalid" ? (
+        <span>
+          <span className="font-medium">
+            <span className="font-mono">{verify.path}</span>
+            {found} isn't a verify step:
+          </span>{" "}
+          <span className="text-destructive-foreground">{verify.error}</span>
+        </span>
+      ) : (
+        <>
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <span className="font-medium">Suggested verify step:</span>{" "}
+              <code className="rounded bg-muted/60 px-1.5 py-0.5 font-mono break-all">{verify.command}</code>{" "}
+              <span className="text-muted-foreground">({verify.timeoutMinutes} min at most)</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-muted-foreground">
+              Copy file
+              <CopyButton text={verify.file} label="Copy file" />
+            </span>
+          </span>
+          <span className="text-muted-foreground">{verify.why}</span>
+          <pre className="overflow-x-auto rounded bg-muted/60 px-2 py-1.5 font-mono">{verify.file}</pre>
+          <span className="text-muted-foreground">
+            Commit it at <span className="font-mono">{verify.path}</span> to use it. Nothing writes it to the repository
+            for you.
+          </span>
+        </>
+      )}
+      <span className="text-muted-foreground">
+        After a base merge, a PR keeps its review verdict only if the verify step passes on the merged branch.
+      </span>
+    </div>
+  );
+}
+
 function ChecklistBody({ project, view }: { project: Project; view: ProjectChecklistView }) {
   const save = useSaveProjectChecklist(project.id);
-  const regenerate = useRegenerateProjectChecklist(project.id);
+  const propose = useProposeProjectChecklist(project.id);
   const run = useRunProjectChecks(project.id);
   const [editing, setEditing] = useState<string | null>(null); // a check's id, or "new"
   const checklist = view.checklist;
   const checks = checklist?.checks ?? [];
   const drafts = checks.filter((c) => !c.accepted).length;
-  const generating = view.generation.state === "running" || regenerate.isPending;
+  const generating = view.generation.state === "running" || propose.isPending;
+  const proposed = proposedLine(checklist, formatRelativeTimeLabel);
+  const verify = verifyStepView(checklist);
   const change = (fn: CheckChange) => save.mutate(checklistInput(checklist, fn));
   const done = { onSuccess: () => setEditing(null) };
   const lastRun = lastRunLine(view);
@@ -235,22 +290,30 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
       <SettingsRow
         id="project.checks.enabled"
         title="Run the checks"
-        description="What this project needs on a machine beyond the machine's own tools. The board runs the accepted checks on each machine it's set up on every 10 minutes, with no shell, and never installs anything."
+        description="What this project needs on a machine beyond the machine's own tools. An agent proposes them from a machine's checkout of the repository; the board runs the accepted checks on each machine it's set up on every 10 minutes, with no shell, and never installs anything."
         status={
           generating ? (
             <span className="inline-flex items-center gap-1.5">
-              <Spinner className="size-3" /> Reading the repository…
+              <Spinner className="size-3" />
+              {view.generation.machine
+                ? `Reading the repository on ${view.generation.machine}…`
+                : "Reading the repository…"}
             </span>
           ) : view.generation.state === "failed" ? (
-            <span className="text-destructive-foreground">{view.generation.error}</span>
+            <span className="text-destructive-foreground">
+              {view.generation.machine ? `On ${view.generation.machine}: ` : ""}
+              {view.generation.error}
+            </span>
           ) : view.generation.dropped + view.generation.capped > 0 ? (
-            generationNote(view.generation)
-          ) : null
+            `${proposed ? `${proposed} ` : ""}${generationNote(view.generation)}`
+          ) : (
+            proposed
+          )
         }
         control={
           <>
-            <Button size="sm" variant="outline" disabled={generating} onClick={() => regenerate.mutate(undefined)}>
-              {checklist ? "Regenerate" : "Read the repository"}
+            <Button size="sm" variant="outline" disabled={generating} onClick={() => propose.mutate(undefined)}>
+              {checklist ? "Propose again" : "Propose checks"}
             </Button>
             {checklist ? (
               <Switch
@@ -267,10 +330,10 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning/8 px-3 py-2 text-xs dark:bg-warning/16">
             <span>
               <span className="font-medium">The checklist may be out of date.</span> The project's lockfiles, version
-              files or CI workflows changed since it was made.
+              files or CI workflows on a machine changed since it was proposed.
             </span>
-            <Button size="xs" variant="outline" disabled={generating} onClick={() => regenerate.mutate(undefined)}>
-              Regenerate
+            <Button size="xs" variant="outline" disabled={generating} onClick={() => propose.mutate(undefined)}>
+              Propose again
             </Button>
           </div>
         ) : null}
@@ -280,7 +343,7 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
         title="Checks"
         description={
           !checklist
-            ? "None yet. An agent proposes them the first time the project is set up on a machine, or now with Read the repository."
+            ? "None yet. An agent proposes them the first time the project is set up on a machine, or now with Propose checks."
             : !checklist.enabled
               ? "Off: no check runs, and machine cards show none of this project's."
               : drafts > 0
@@ -340,15 +403,16 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
             ) : null}
           </ul>
         ) : null}
+        {verify ? <VerifyStepNote verify={verify} /> : null}
       </SettingsRow>
     </>
   );
 }
 
-/** The section, for a project with a folder here (one a machine can run, and an agent can read). */
+/** The section, for a project with a repository: one a machine sets up, and an agent there can read. */
 export function ProjectChecklistSection({ project }: { project: Project }) {
   const query = useProjectChecklist(project.id);
-  if (!project.workspaceRoot) return null;
+  if (!project.repository) return null;
   return (
     <SettingsSubsection id="project.checks">
       <SettingsSection id="project.checks.settings" title="Checks on each machine">

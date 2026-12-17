@@ -1,5 +1,8 @@
 import {
   ProjectCheckFields,
+  verifyCommandLine,
+  verifyFilePath,
+  verifyFileText,
   type CheckExpect,
   type MachineProjectChecks,
   type MachineProjectView,
@@ -167,3 +170,42 @@ export function projectNeeds(projects: readonly MachineProjectView[]): Readiness
 }
 
 export const rowWords = (row: ProjectCheckRow): string => ROW_WORDS[row.state];
+
+/** Who proposed the checklist and when, in a line; null when no agent has. `ago` reads a time ("3 hours ago"). */
+export function proposedLine(checklist: ProjectChecklist | null, ago: (iso: string) => string): string | null {
+  if (!checklist?.generatedAt) return null;
+  const on = checklist.proposedOn ? ` from ${checklist.proposedOn.name}'s checkout` : "";
+  return `Proposed by an agent${on} ${ago(checklist.generatedAt)}.`;
+}
+
+/** The repository's verify step as the section shows it, from the last proposal; null when it said nothing of one. */
+export type VerifyStepView =
+  | { kind: "committed"; path: string; command: string; timeoutMinutes: number; machine: string | null }
+  | { kind: "invalid"; path: string; error: string; machine: string | null }
+  | { kind: "suggested"; path: string; command: string; timeoutMinutes: number; why: string; file: string };
+
+export function verifyStepView(checklist: ProjectChecklist | null): VerifyStepView | null {
+  const machine = checklist?.proposedOn?.name ?? null;
+  const found = checklist?.verifyFile;
+  if (found) {
+    return found.step
+      ? {
+          kind: "committed",
+          path: found.path,
+          command: verifyCommandLine(found.step.command),
+          timeoutMinutes: found.step.timeoutMinutes,
+          machine,
+        }
+      : { kind: "invalid", path: found.path, error: found.error ?? "It isn't a verify step.", machine };
+  }
+  const suggested = checklist?.suggestedVerify;
+  if (!suggested) return null;
+  return {
+    kind: "suggested",
+    path: verifyFilePath(),
+    command: verifyCommandLine(suggested.command),
+    timeoutMinutes: suggested.timeoutMinutes,
+    why: suggested.why,
+    file: verifyFileText(suggested),
+  };
+}

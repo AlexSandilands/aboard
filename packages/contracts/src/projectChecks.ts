@@ -1,5 +1,9 @@
 import { z } from "zod";
+import { AgentHarness } from "./agentSessions.ts";
 import { defineMachineOperation } from "./machineOperations.ts";
+import { CliEffort } from "./modelTiers.ts";
+import { RepoVerifyStep } from "./repoVerify.ts";
+import { TokenUsage } from "./usage.ts";
 
 // Each project's checklist on a machine (docs/features/fleet.md#a-projects-checklist, ADR 0021): checks of
 // what the project needs there beyond the machine's own tools (pnpm, a Node version). An agent reads the repository
@@ -119,6 +123,31 @@ export const ProjectCheck = CheckFieldsShape.extend({
 }).superRefine(refuseRunning);
 export type ProjectCheck = z.infer<typeof ProjectCheck>;
 
+/**
+ * A verify step the agent proposing checks suggests from the repository's scripts and CI, for the user to commit at
+ * `verifyFilePath()` themselves: nothing of the product's writes it into the repository.
+ */
+export const SuggestedVerify = RepoVerifyStep.extend({
+  /** Why this command, in a sentence: "CI runs `pnpm check` on every pull request". */
+  why: z.string().trim().min(1).max(300),
+});
+export type SuggestedVerify = z.infer<typeof SuggestedVerify>;
+
+/** The verify file the repository already has, as a machine read it from its checkout. */
+export const FoundVerifyFile = z.object({
+  /** `verifyFilePath()`, as it was when it was read. */
+  path: z.string(),
+  /** Null when the file isn't a verify step, which then fails as one. */
+  step: RepoVerifyStep.nullable(),
+  /** Why it isn't one; null when it is. */
+  error: z.string().nullable(),
+});
+export type FoundVerifyFile = z.infer<typeof FoundVerifyFile>;
+
+/** The machine whose checkout an agent read for a checklist. */
+export const ChecklistMachine = z.object({ machineId: z.string(), name: z.string() });
+export type ChecklistMachine = z.infer<typeof ChecklistMachine>;
+
 /** A project's checklist, stored on the project. */
 export const ProjectChecklist = z.object({
   /** Off: no check runs, and machine cards show none of the project's. */
@@ -128,8 +157,18 @@ export const ProjectChecklist = z.object({
   generatedAt: z.string().nullable(),
   /** The stack the agent read (stackFingerprint), to tell when it has changed since; null when none did. */
   fingerprint: z.string().nullable(),
+  /** The machine whose checkout it read; null when none did. A list stored before machines proposed has none. */
+  proposedOn: ChecklistMachine.nullable().default(null),
+  /** The verify step the agent suggested, when the repository had none; null otherwise. */
+  suggestedVerify: SuggestedVerify.nullable().default(null),
+  /** The repository's own verify file, when the machine found one; null when it has none. */
+  verifyFile: FoundVerifyFile.nullable().default(null),
 });
 export type ProjectChecklist = z.infer<typeof ProjectChecklist>;
+
+/** Where a proposal came from, as `proposeChecks` keeps it with the list. */
+export type ChecklistSource = Pick<ProjectChecklist, "fingerprint"> &
+  Partial<Pick<ProjectChecklist, "proposedOn" | "suggestedVerify" | "verifyFile">>;
 
 /**
  * A stored checklist read back: a check that no longer keeps the rules (a version from before they were tightened) is
@@ -214,8 +253,51 @@ export const ObservedCheck = z.object({
 export type ObservedCheck = z.infer<typeof ObservedCheck>;
 
 /** `project.checks`'s result. */
-export const ProjectChecksResult = z.object({ results: z.array(ObservedCheck) });
+export const ProjectChecksResult = z.object({
+  results: z.array(ObservedCheck),
+  /** The stack in the checkout there (stackFingerprint), to tell when the checklist may be out of date. */
+  fingerprint: z.string().nullable(),
+});
 export type ProjectChecksResult = z.infer<typeof ProjectChecksResult>;
+
+/** How long a checklist proposal may take on a machine: the agent's four minutes, and time to start it. */
+const PROJECT_CHECKLIST_TIMEOUT_MS = 6 * 60_000;
+
+/**
+ * `project.checklist`: an agent reads the project's checkout on the machine and proposes checks, read-only and under
+ * the untrusted lockdown, with the prompt, provider, model and budget Cortex chose. The machine answers what the agent
+ * returned, unjudged (Cortex holds every row to the rules), with the stack it read and what the run used.
+ */
+export const PROJECT_CHECKLIST_OPERATION = defineMachineOperation({
+  id: "project.checklist",
+  scopes: ["project"],
+  args: z.object({
+    provider: AgentHarness,
+    /** As `--model` takes it; null keeps the CLI's default. */
+    model: z.string().nullable(),
+    effort: CliEffort.nullable(),
+    budgetUsd: z.number().positive(),
+    /** The whole prompt, written on Cortex. */
+    prompt: z.string().min(1),
+  }),
+  timeoutMs: PROJECT_CHECKLIST_TIMEOUT_MS,
+});
+
+/** `project.checklist`'s result. */
+export const ChecklistProposal = z.object({
+  /** The agent's rows as it wrote them; Cortex reads each against the rules for a check. */
+  checks: z.array(z.unknown()),
+  /** The stack in the checkout, taken before the agent read it; null when the folder wasn't there. */
+  fingerprint: z.string().nullable(),
+  usage: z.array(z.object({ model: z.string().nullable(), tokens: TokenUsage })),
+  /** Null when the CLI reports none. */
+  costUsd: z.number().nullable(),
+  /** The agent's suggestion, when the repository has no verify file and it had one that keeps the rules. */
+  suggestedVerify: SuggestedVerify.nullable(),
+  /** The repository's own verify file, when it has one: then nothing is suggested. */
+  verifyFile: FoundVerifyFile.nullable(),
+});
+export type ChecklistProposal = z.infer<typeof ChecklistProposal>;
 
 // --- Judging a run ---
 
@@ -347,6 +429,8 @@ export type MachineProjectChecks = z.infer<typeof MachineProjectChecks>;
 /** The agent reading the repository for a checklist. */
 export const ChecklistGeneration = z.object({
   state: z.enum(["idle", "running", "failed"]),
+  /** The machine whose checkout it reads, or last read; null before it first ran since Cortex started. */
+  machine: z.string().nullable(),
   /** Why it failed, in a sentence; null otherwise. */
   error: z.string().nullable(),
   /** How many of the checks it proposed broke the rules and were dropped, the last time it ran. */
@@ -363,8 +447,8 @@ export const ProjectChecklistView = z.object({
   checklist: ProjectChecklist.nullable(),
   generation: ChecklistGeneration,
   /**
-   * The lockfiles, version files or CI workflows in the board's checkout changed since the checklist was made: it may
-   * be out of date. It is never made again by itself.
+   * The lockfiles, version files or CI workflows in a machine's checkout changed since the checklist was made (the
+   * fingerprint `project.checks` last reported there differs): it may be out of date. It is never made again by itself.
    */
   stale: z.boolean(),
   /** Each machine the project is set up on, with its last results; none while the checklist is off or empty. */
@@ -395,19 +479,22 @@ export function editChecklist(
     checks,
     generatedAt: current?.generatedAt ?? null,
     fingerprint: current?.fingerprint ?? null,
+    proposedOn: current?.proposedOn ?? null,
+    suggestedVerify: current?.suggestedVerify ?? null,
+    verifyFile: current?.verifyFile ?? null,
   };
 }
 
 /**
  * What the agent proposed, added as drafts: the user's accepted checks stay as they are, the drafts from before go,
- * and a proposal that repeats an accepted check is left out. A first checklist starts on. `capped` counts the
+ * and a proposal that repeats an accepted check is left out. Where it came from replaces what the last one said. A first checklist starts on. `capped` counts the
  * proposals left out because the list was full.
  */
 export function proposeChecks(
   current: ProjectChecklist | null,
   proposed: readonly ProjectCheckFields[],
   at: string,
-  fingerprint: string | null,
+  source: ChecklistSource,
   newId: () => string,
 ): { checklist: ProjectChecklist; capped: number } {
   const accepted = (current?.checks ?? []).filter((c) => c.accepted);
@@ -422,7 +509,10 @@ export function proposeChecks(
       enabled: current?.enabled ?? true,
       checks: [...accepted, ...drafts.slice(0, room)],
       generatedAt: at,
-      fingerprint,
+      fingerprint: source.fingerprint,
+      proposedOn: source.proposedOn ?? null,
+      suggestedVerify: source.suggestedVerify ?? null,
+      verifyFile: source.verifyFile ?? null,
     },
     capped: Math.max(0, drafts.length - room),
   };

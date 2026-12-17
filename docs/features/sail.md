@@ -2159,7 +2159,7 @@ conversation protocol, plus what it can be held to. Every headless call goes thr
 (`integrations/headlessExecutor.ts`), built once in `integrations/index.ts` with the process runner and run-tool
 minter and handed to every caller: the Sail runner (`sail/runner.ts`), the board reviewer
 (`headlessReview.ts`), issue import (`headlessImport.ts`, both via `structuredRun.ts`), settings Ask
-(`settingsAsk.ts`) and project checklists (`projectChecklist.ts`). For an argv driver, the executor runs
+(`settingsAsk.ts`) and, on a machine, project checklists (`fleet/checklistOperation.ts`). For an argv driver, the executor runs
 `withDriverArgs` + `runAgent` + `parse` (preserving Claude Code's tighter `headlessArgs` and `importArgs` where a
 caller passes an `args` override); for a driver with `run(job)`, it hands over a `DriverRunJob` carrying `cwd`,
 `readDirs`, `prompt`, `input`, `timeoutMs`, `env`, `signal`, `onSessionId` and any minted `runTools`, and returns its
