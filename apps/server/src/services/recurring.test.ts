@@ -8,8 +8,8 @@ const mondays: RecurringSchedule = { kind: "weekly", days: [1], time: "09:00" };
 function setup() {
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const other = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+  const other = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
   const template = s.templates.create({ name: "Bump", titlePattern: "Bump {{date}}" });
   return { ...h, s, project, other, template };
 }

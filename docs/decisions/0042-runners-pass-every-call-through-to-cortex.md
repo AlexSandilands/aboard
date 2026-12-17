@@ -8,8 +8,7 @@ Carries out "Cortex is required" of [0041](0041-cortex-is-the-only-server-and-ev
 that hand-over from the pick to the start. Amends
 [0027](0027-runners-connect-outward.md) (the runner asks over its connection), [0028](0028-a-lost-machines-tasks-are-reassigned-by-hand.md)
 (what a machine that lost a task says) and [0029](0029-a-cloud-boards-pick-only-says-where.md) (what starting hands
-over). A machine a board on a computer dials or is connected to keeps all of them as they are until #401 removes that
-role.
+over). Since #401 Cortex is the only server, so every machine works this way, and 0016 and 0023 are retired.
 
 ## Context
 
@@ -61,7 +60,7 @@ the board and once on each machine, with rules for which one owns what.
   0028 have it. Nothing is sent to the machine at that point but the work.
 - **Cortex's Sail runs every automation of a task**, and sends each run to the task's machine as a job that carries the
   task and its project. The machine's own Sail runs no automation of a task. Scheduled automations and other people's
-  pull requests stay with the machine until #403 moves them.
+  pull requests are Cortex's to decide too since #403 ([0044](0044-cortex-decides-every-run-of-work-without-a-task.md)).
 - **A job, a session or a thread on the machine reads the task from what came with it**, and what it records of the
   task (the session's or thread's link, a note) it sends to Cortex as a call.
 - **Cortex keeps a task's review rounds.** Moving a task that runs on a machine to Review opens its round on Cortex,
@@ -83,8 +82,7 @@ the board and once on each machine, with rules for which one owns what.
   and why the app recommends an always-on machine for Cortex.
 - Every tool call from a machine is a round trip to Cortex. On a live socket that is milliseconds at home and tens of
   them to the cloud; a list an agent asks for comes from Cortex whole.
-- New ways of changing a task need no held-edit route and no log format for a Cortex runner. Until #401, code that
-  runs for a board on a computer still keeps them: a change to a task there still needs its route in `heldEdits.ts`.
+- New ways of changing a task need no held-edit route and no log format. #401 removed them from every server.
 - A machine joined to a Cortex is only as useful as its connection: a job can start only while Cortex can send it.
 
 ## Alternatives considered

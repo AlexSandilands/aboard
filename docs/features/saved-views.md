@@ -22,7 +22,7 @@ filtered board can be bookmarked or shared, and Back undoes a filter. A default 
 | `sail`  | Comma-separated per-task Sail flags: `on`, `off`, `default`                        |
 | `q`          | Free text: title, `#number`, ticket key or label (the sidebar search box)                 |
 | `attention`  | `true`: only tasks that need attention                                                  |
-| `approval`   | `true`: only tasks that need the owner's approval ([Cortex](cortex.md#approval)); offered on a cloud board |
+| `approval`   | `true`: only tasks that need the owner's approval ([Cortex](cortex.md#approval)) |
 | `pr`         | `true`: only tasks with a pull request                                                  |
 | `blocked`    | `true`: only tasks blocked by an open task                                              |
 | `priority`   | `true`: only priority tasks                                                             |
@@ -50,7 +50,7 @@ Within one filter, choices are "any of" (`status=review,done` is Review or Done)
 
 ### The filter menu and "Filters active"
 
-The header's filter menu holds the switches (in progress, needs attention, needs approval on a cloud board, has PR, blocked, priority, archived),
+The header's filter menu holds the switches (in progress, needs attention, needs approval, has PR, blocked, priority, archived),
 submenus for status, model tier, Sail flag and epic, the label list, and the views (switch, **Save view…**,
 **Reset filters**). While any filter is on, a pill beside the title says how many ("2 filters active", on a phone just the number) with a reset
 button, and the filter button is highlighted. When the filters are exactly a saved view's, the pill shows its name

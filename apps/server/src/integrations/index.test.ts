@@ -37,9 +37,12 @@ function setup(opts: { runGh?: RunGh; fetch?: FetchFn; githubFetch?: FetchFn; wi
   const events: BoardEvent[] = [];
   bus.subscribe((e) => events.push(e));
   let services: Services | null = null;
+  // A machine's runner, as the services below are: it reaches GitHub through gh and T3 Code on its own computer. Cortex
+  // reaches GitHub through its app instead (githubApp.cloud.test.ts).
   const integrations = createIntegrations(
     {
       config: {
+        role: "runner",
         dbPath: ":memory:",
         t3Home,
         pollers: false,
@@ -73,6 +76,7 @@ function setup(opts: { runGh?: RunGh; fetch?: FetchFn; githubFetch?: FetchFn; wi
   );
   services = createServices({
     db: openDatabase(":memory:"),
+    role: "runner",
     bus,
     t3Status: () => integrations.t3Status(),
     prHostHoldsTasks: (host) => integrations.prHostHoldsTasks(host),
@@ -282,13 +286,15 @@ describe("createIntegrations with real services", () => {
             archivedThreads: [],
           });
     const { services, integrations } = setup({ fetch: fetchFn });
-    services.settings.update({ t3Token: "tok" });
+    services.settings.update({ t3Token: "tok", machineName: "laptop" });
     const project = services.projects.create({ title: "P", workspaceRoot: "C:/p" });
     const task = services.tasks.create({ projectId: project.id, title: "T" });
 
     const resolved = await integrations.resolveLinkInput({ value: ` ${copied} `, label: "mine" });
+    // The runner names itself, so Cortex knows which machine's T3 Code has the thread.
+    const machine = { id: "00000000-0000-4000-8000-000000000000", name: "laptop" };
     expect(resolved).toEqual({
-      input: { label: "mine", t3Thread: { environmentId: ENV_ID, threadId: copied } },
+      input: { label: "mine", t3Thread: { environmentId: ENV_ID, threadId: copied, machine } },
     });
     expect(services.links.add(task.id, resolved.input, "user")).toMatchObject({
       kind: "t3_thread",

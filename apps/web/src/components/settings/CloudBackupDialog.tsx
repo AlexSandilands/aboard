@@ -9,6 +9,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
@@ -17,13 +18,12 @@ import { useCopy } from "~/hooks/useCopy";
 import { api } from "~/lib/api";
 import { queryKeys } from "~/state/queries";
 import type { RemoteVerdict } from "./backupSetup.logic";
-import { Verdict } from "./BackupSetupDialog";
 import { connectOutcome, folderVerdict, keyVerdict, NEW_REPOSITORY_URL, PUBLIC_REPOSITORY } from "./cloudBackup.logic";
 
 const post = <T,>(path: string, body: unknown) => api<T>(`${CLOUD_BACKUPS_PATH}/${path}`, { method: "POST", body });
 
 /**
- * Connects a board in the cloud to a GitHub repository of its owner's: which repository, then the deploy key to paste
+ * Connects the server to a GitHub repository of its owner's: which repository, then the deploy key to paste
  * into it, then the first backup and how it went. `replacing` names the repository connected now, which only gets a new
  * key. Mount it only while open, so each opening starts over; a key already made is offered again.
  */
@@ -305,5 +305,13 @@ function PublicKey({ text }: { text: string }) {
         {copied ? "Copied" : "Copy"}
       </Button>
     </div>
+  );
+}
+
+export function Verdict({ tone, message }: { tone: RemoteVerdict["tone"]; message: string }) {
+  return (
+    <Alert variant={tone}>
+      <AlertDescription className="break-words">{message}</AlertDescription>
+    </Alert>
   );
 }

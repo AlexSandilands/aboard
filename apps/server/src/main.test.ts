@@ -57,16 +57,6 @@ describe("main.ts output", () => {
   );
 
   it(
-    "prints pair --json as one line of JSON, unstamped",
-    async () => {
-      const out = await run(["pair", "--json"]);
-      expect(out.endsWith("\n") && !out.trimEnd().includes("\n")).toBe(true);
-      expect(JSON.parse(out)).toMatchObject({ code: expect.any(String), instanceId: expect.any(String) });
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
-
-  it(
     "stamps every line of a running server with the time in ISO UTC",
     async () => {
       const out = await run(["--runner"], /MCP endpoint/);

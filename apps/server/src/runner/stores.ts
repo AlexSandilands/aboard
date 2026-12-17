@@ -14,11 +14,11 @@ import { asConnected, guard } from "../http/guard.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
-import type { MachinePairing } from "../services/fleetAuth.ts";
+import type { MachinePairing } from "../integrations/fleet/outward.ts";
 import { ASK_WITHIN_MS, type CortexLink } from "../integrations/fleet/cortexLink.ts";
 import type { RunnerScope } from "./types.ts";
 import { routeAmongStores, type RoutedStore } from "./route.ts";
-import { callNames, fromBrowser, toolCallOf } from "../http/hostedForward.ts";
+import { callNames, fromBrowser, toolCallOf } from "../http/toolCall.ts";
 
 // A runner's stores (ADR 0038): one per board of the server it works for. The first is the store it always had, in its data
 // dir, for the board it knows the server by; every other board's is in `boards/<board id>/`, and its calls come in under
@@ -69,7 +69,7 @@ const MACHINE_KEYS: ReadonlySet<string> = new Set(MACHINES_SETTINGS);
 
 /**
  * Keeps what is set on the machine the same in every store: its name, and how it reaches its T3 Code and terminals. The
- * first store is where it is set (Settings, `/fleet/t3/connect`, the hosted runner taking its board's token).
+ * first store is where it is set (Settings, `/fleet/t3/connect`).
  */
 function followMachineSettings(first: StoreContext, others: () => StoreContext[]): void {
   const { settings } = first.services;
@@ -125,13 +125,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   const scopeOf = (boardId: string | null): RunnerScope => ({
     boardId,
     workInFlight,
-    machine:
-      boardId === null
-        ? null
-        : {
-            updater: firstStore.ctx.integrations.runnerHost.updater,
-            localBoard: () => firstStore.ctx.integrations.runnerHost.localBoard(),
-          },
+    machine: boardId === null ? null : { updater: firstStore.ctx.integrations.runnerHost.updater },
     stores: () => all().map((store) => ({ boardId: store.boardId, services: store.ctx.services })),
     dropStore: (deleted) => drop(deleted),
     cortex: () => {
@@ -192,8 +186,6 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         undefined,
         scopeOf(boardId),
       );
-      // The server pairs with the machine once, and every board's calls come with that pairing.
-      Object.assign(ctx.services, { fleetAuth: first.services.fleetAuth });
       // What was set on the machine, at first the board's settings too until the board sends its own.
       copySettings(first.db, ctx.db, made ? new Set([...COPIED_SETTINGS, ...MACHINES_SETTINGS]) : MACHINE_KEYS);
       const store: Store = { boardId, ctx, fetch: deps.app(ctx), stop: null };
@@ -215,8 +207,6 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     if (!BOARD_ID_PATTERN.test(boardId)) return `"${boardId}" isn't a board id, so nothing was removed`;
     const store = stores.get(boardId);
     if (store) {
-      const held = store.ctx.services.workingCopies.heldIds().length;
-      if (held > 0) return `It still holds ${held === 1 ? "a task" : `${held} tasks`} of that board`;
       if (store.ctx.integrations.runnerHost.workInFlight() > 0) return "Work for that board is still going on here";
       store.stop?.();
       store.stop = null;
@@ -311,24 +301,12 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   // The first store's guard, run before the front door picks a store by what a call names: the refusal of an unclear call
   // names tasks, so nothing that the store's own app would turn away may get one, nor have the stores searched for it.
   const frontGuard = new Hono({ getPath: (request) => splitBoardPath(getPath(request)).path })
-    .use(
-      "*",
-      guard({
-        config,
-        verifyFleetToken: (token) => first.services.fleetAuth.verify(token),
-        verifyDevice: (token) => first.services.devices.verify(token),
-      }),
-    )
+    .use("*", guard({ config }))
     .all("*", () => new Response(null, { status: 204 }));
   /** Null when the guard lets the request in, else its refusal. */
   const refusedAtDoor = async (request: Request, env: unknown): Promise<Response | null> => {
     const answer = await frontGuard.fetch(request, env);
     return answer.status === 204 ? null : answer;
-  };
-
-  const pairingOf = (request: Request): MachinePairing | null => {
-    const token = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-    return token ? first.services.fleetAuth.verify(token) : null;
   };
 
   const runnerStores: RunnerStores = {
@@ -352,7 +330,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       }
       if (isFleetPath(path)) {
         // Only the server this runner works for opens a store, and the guard of the store takes the server's word.
-        const caller = pairing ?? pairingOf(request);
+        const caller = pairing;
         if (!caller) return Response.json({ error: { code: "VALIDATION", message: "Unauthorized" } }, { status: 401 });
         const store = open(board, true);
         if (!store) {

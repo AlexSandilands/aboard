@@ -55,7 +55,7 @@ function setup(opts: { remote?: string; root?: string; machineName?: string; run
   const clone = join(root, `clone-${machineName}-${randomUUID().slice(0, 8)}`);
   const instanceId = randomUUID();
   const h = createTestHarness({ instanceId });
-  const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const task = h.services.tasks.create({ projectId: project.id, title: "Feature" });
   h.services.settings.update({ backupDir: clone, backupRemote: remote, machineName });
   const warnings: string[] = [];
@@ -79,11 +79,11 @@ const historyOf = (repo: string, path: string) =>
 // Real git processes are slow on a loaded Windows machine.
 describe("git backup", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("records a project's repository address where there is no checkout to read it from", async () => {
-    const { backup, remote, services } = setup();
+    const { backup, remote, services, project } = setup();
     const cloud = services.projects.create({ title: "Beta", repository: "git@github.com:Acme/Beta.git" });
     expect((await backup.run()).lastError).toBeNull();
     const info = JSON.parse(git(remote, "show", "HEAD:laptop/machine.json")) as { remotes: Record<string, string> };
-    expect(info.remotes).toEqual({ [cloud.id]: "github.com/acme/beta" });
+    expect(info.remotes).toEqual({ [project.id]: "github.com/acme/alpha", [cloud.id]: "github.com/acme/beta" });
   });
 
   it("clones the remote, commits and pushes, and makes no commit when nothing changed", async () => {
@@ -553,7 +553,8 @@ describe("moving tasks between machines", { timeout: PROCESS_TEST_TIMEOUT }, () 
     expect(offered).toMatchObject({ folder: "laptop", machineName: "laptop" });
     expect(offered.lastCommitAt).not.toBeNull();
     expect(offered.projects).toEqual([
-      expect.objectContaining({ id: a.project.id, matchId: b.project.id, matchedBy: "name" }),
+      // Both boards' Alpha is the same repository (matching by name alone: services/backup/transfers.test.ts).
+      expect.objectContaining({ id: a.project.id, matchId: b.project.id, matchedBy: "remote" }),
     ]);
     expect(offered.tasks).toEqual([
       expect.objectContaining({ taskId: a.task.id, number: a.task.number, onBoard: "no", busy: false }),

@@ -2,7 +2,8 @@
 
 Status: Accepted. Amended by [0044](0044-cortex-decides-every-run-of-work-without-a-task.md): Cortex decides every
 run of work without a task, schedules and other people's pull requests included, by the board's time zone; Any machine
-picks a machine for each run; the ownership lists and their hand-off go.
+picks a machine for each run; the ownership lists and their hand-off go. The standby its consequences name went with
+held tasks in #401.
 
 Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. A board on a computer is unchanged.
 
@@ -87,8 +88,8 @@ The outline was decided on #383.
   slots are known by the local time, so one that runs every few minutes or hours and moves west stays quiet until the new
   clock has passed the last slot the old one ran: up to the hours between the two.
 - Orchestrate needs the server, the machine and the connection between them. When the connection drops its tools fail
-  until it is back, and the run ends by its own timeout. The [standby](../features/fleet.md#orchestrate-while-the-board-is-away) looks after
-  the tasks the machine holds.
+  until it is back, and the run ends by its own timeout. (The machine's standby Orchestrate this once named was removed
+  in #401.)
 - A connector that lies about a yes can run a command on the user's computers. That is the trust 0030 already gives it,
   and the reason it is a kind of device of its own.
 - A new kind of work without a task needs a line in the list a machine gets, and an answer here for who decides it.

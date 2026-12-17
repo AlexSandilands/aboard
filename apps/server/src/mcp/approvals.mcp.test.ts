@@ -20,7 +20,7 @@ async function connect(h: Harness, token: string | null): Promise<{ client: Clie
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1:4317");
       if (token) headers.set("authorization", `Bearer ${token}`);
-      return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+      return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
     },
   });
   await client.connect(transport);
@@ -127,16 +127,5 @@ describe("the approval gate over MCP", () => {
     const own = await agent.call("get_task", { task: "#3" });
     expect(own.text).toContain("Approval: approved when the user created it");
     expect((await connector.call("approve_task", { task: "#2", version: "x" })).text).toContain("is a manual task");
-  });
-
-  it("is no part of a board at home", async () => {
-    const home = createTestHarness();
-    const { client, call } = await connect(home, null);
-    expect(await toolNames(client)).not.toContain("approve_task");
-    const { tools } = await client.listTools();
-    expect(JSON.stringify(tools)).not.toContain("cameFrom");
-    home.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-    const made = await call("create_task", { workspacePath: "/work/app", title: "Task", phases });
-    expect(made.text).not.toContain("Approval");
   });
 });

@@ -1,14 +1,6 @@
 import type { JoinCodeStatus, Machine, TaskHold, TaskStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  addMachineWays,
-  canJoinAt,
-  connectCommand,
-  countdown,
-  joinStep,
-  joinUrlFrom,
-  replacedTasks,
-} from "./joinMachine.logic";
+import { canJoinAt, connectCommand, countdown, joinStep, joinUrlFrom, replacedTasks } from "./joinMachine.logic";
 
 const status = (over: Partial<JoinCodeStatus> = {}): JoinCodeStatus => ({
   id: "c1",
@@ -18,13 +10,6 @@ const status = (over: Partial<JoinCodeStatus> = {}): JoinCodeStatus => ({
   ...over,
 });
 const engine = { id: "m1", name: "engine" } as Machine;
-
-describe("the ways to add a machine", () => {
-  it("offers a board in the cloud the one way that works there, and a board at home all three", () => {
-    expect(addMachineWays(true)).toEqual(["machine"]);
-    expect(addMachineWays(false)).toEqual(["ssh", "code", "machine"]);
-  });
-});
 
 describe("what became of a code", () => {
   const step = (s: JoinCodeStatus | null, machines: Machine[] = []) => joinStep({ status: s, gone: false }, machines);
@@ -79,10 +64,10 @@ describe("the connect command", () => {
 
   it("needs a board that answers there: one that listens, or https in front of it", () => {
     const url = "http://100.101.102.103:4317";
-    expect(canJoinAt(url, { url, listens: true })).toBe(true);
-    expect(canJoinAt(url, { url, listens: false })).toBe(false);
-    expect(canJoinAt("https://board.example.com", { url, listens: false })).toBe(true);
-    expect(canJoinAt(null, { url: null, listens: true })).toBe(false);
+    expect(canJoinAt(url, { url, listens: true, fixed: false })).toBe(true);
+    expect(canJoinAt(url, { url, listens: false, fixed: false })).toBe(false);
+    expect(canJoinAt("https://board.example.com", { url, listens: false, fixed: false })).toBe(true);
+    expect(canJoinAt(null, { url: null, listens: true, fixed: false })).toBe(false);
   });
 });
 

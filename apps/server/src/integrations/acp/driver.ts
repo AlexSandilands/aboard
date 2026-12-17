@@ -39,7 +39,7 @@ import { AcpError, AcpExitError, startAcp, type AcpConnection } from "./client.t
 
 /**
  * A run's temp folders carry the board's process id, so the sweep at startup (sweepStaleAcpDirs) can tell the ones a
- * dead process left behind from those of a board, a sandbox or a hosted runner that is still going.
+ * dead process left behind from those of a board, a sandbox or a runner that is still going.
  */
 function acpDirPrefix(kind: "config" | "cwd"): string {
   return `${BRAND.id}-acp-${kind === "cwd" ? "cwd-" : ""}${process.pid}-`;

@@ -8,7 +8,8 @@ import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { PROCESS_WAIT } from "../../test/timeouts.ts";
 import { fakeMachineT3 } from "../../test/fakeT3Socket.ts";
-import type { Db } from "../../db/database.ts";
+import type { createTestHarness } from "../../test/harness.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { AppError } from "../../errors.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 
@@ -50,6 +51,17 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
+/** A run of Sail going on the runner for its project `projectId`, as one the board sent there is recorded. */
+const runningFor = (runner: ReturnType<typeof createTestHarness>, projectId: string) => {
+  const run = runner.services.sail.record({
+    automation: "review_prs",
+    candidate: { dedupeKey: `run:${projectId}`, summary: "review", projectId },
+    dryRun: false,
+  })!;
+  runner.services.sail.start(run.id);
+  return run;
+};
+
 /** A fake clone of acme/app that makes a real repository where the board asked, as `git clone` would. */
 const fakeClone = defineOperation({
   spec: CLONE_PROJECT_OPERATION,
@@ -62,22 +74,21 @@ const fakeClone = defineOperation({
 
 async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}, clone: MachineOperation = fakeClone) {
   const pair = await createBoardAndRunner({
-    remotes: { "/work/app": "git@github.com:acme/app.git" },
     autoSetUp: false,
     runner: { runnerHost: { home: () => home, operations: [clone] } },
     ...options,
   });
   stops.push(pair.stop);
   const { board } = pair;
-  const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-  board.services.projects.create({ title: "Notes", workspaceRoot: "/work/notes" });
-  const task = board.services.tasks.create({ projectId: project.id, title: "Ship it" });
+  const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+  board.services.projects.create({ title: "Notes" });
+  const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it" }));
   const projects = board.integrations.machineProjects;
   return { ...pair, project, task, projects };
 }
 
 describe("a project's folder on a machine", () => {
-  it("is not set up until the user chooses one, and a task's hand-over uses the folder chosen", async () => {
+  it("is not set up until the user chooses one, and a task's work there uses the folder chosen", async () => {
     const { board, runner, machine, project, task, projects } = await setup();
     // Only projects with a repository are listed: one with none needs no folder.
     expect((await projects.view(machine.id)).projects).toMatchObject([
@@ -98,8 +109,10 @@ describe("a project's folder on a machine", () => {
     await projects.set(machine.id, project.id, "~/Projects/app");
     expect((await projects.view(machine.id)).projects[0]).toMatchObject({ state: "ready", path: "~/Projects/app" });
 
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    const there = runner.services.projects.get(runner.services.tasks.summary(task.id).projectId);
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    // The machine keeps no copy (ADR 0042): the task comes with its work, and is the project's there.
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    const there = runner.services.projects.get(runner.services.workingCopies.carried(carried).projectId);
     expect(there.workspaceRoot).toBe(join(home, "Projects", "app"));
   });
 
@@ -111,8 +124,8 @@ describe("a project's folder on a machine", () => {
     );
   });
 
-  it("moves the project to another folder, never making a second one, and refuses while it holds a task of it", async () => {
-    const { board, runner, machine, project, task, projects } = await setup();
+  it("moves the project to another folder, never making a second one, and refuses while Sail runs something of it", async () => {
+    const { runner, machine, project, projects } = await setup();
     await projects.set(machine.id, project.id, "~/Projects/app");
     const first = runner.services.workingCopies.projectFor({
       id: project.id,
@@ -121,12 +134,12 @@ describe("a project's folder on a machine", () => {
       remoteUrl: null,
     })!;
 
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    const run = runningFor(runner, first.id);
     await expect(projects.set(machine.id, project.id, "~/Projects/app-next")).rejects.toThrow(
-      "engine holds a task of App; take it back before choosing another folder",
+      "Sail is running something for App on engine; choose another folder once it ends",
     );
 
-    await board.integrations.fleetSync.release(task.id, {}, "user");
+    runner.services.sail.finish(run.id, { status: "succeeded", summary: "done" });
     // What it was matched to in T3 Code there was the old folder's.
     runner.services.projects.setT3Project(first.id, "t3-old-folder");
     await projects.set(machine.id, project.id, "~/Projects/app-next");
@@ -145,9 +158,10 @@ describe("a project's folder on a machine", () => {
   it("clones into the folder the user names over the URL they chose, then sets it up", async () => {
     const { board, machine, project, projects } = await setup();
     const view = await projects.view(machine.id);
+    // The board's own address first, which on Cortex is the repository's over https.
     expect(view.projects[0]?.cloneUrls.map((u) => u.url)).toEqual([
+      "https://github.com/acme/app",
       "git@github.com:acme/app.git",
-      "https://github.com/acme/app.git",
     ]);
     board.events.length = 0;
     projects.clone(machine.id, project.id, { path: "~/fresh/app", url: "git@github.com:acme/app.git" });
@@ -186,8 +200,8 @@ describe("a project's folder on a machine", () => {
     expect((await projects.view(machine.id)).projects[0]).toMatchObject({ state: "ready", path: "~/finishing/app" });
   });
 
-  it("is blocked on a runner too old to set projects up, which isn't sent a hand-over either", async () => {
-    const { board, machine, project, task, projects, net } = await setup();
+  it("is blocked on a runner too old to set projects up", async () => {
+    const { board, machine, project, projects, net } = await setup();
     net.rewrite = async (path, res) => {
       if (path !== "/machine/descriptor") return res;
       const body = (await res.json()) as { capabilities: string[] };
@@ -200,7 +214,6 @@ describe("a project's folder on a machine", () => {
     );
     expect(view.projects[0]?.state).toBe("unknown");
     await expect(projects.set(machine.id, project.id, "~/Projects/app")).rejects.toThrow("update it to choose");
-    await expect(board.integrations.fleetSync.handOver(task.id, machine.id, "user")).rejects.toThrow("update it first");
   });
 
   it("takes over a project an agent made at that folder on the machine, naming it the board's", async () => {
@@ -229,23 +242,16 @@ describe("a project's folder on a machine", () => {
   });
 
   it("refuses a folder that is another of the board's projects there", async () => {
-    const { board, machine, project, projects } = await setup({
-      remotes: { "/work/app": "git@github.com:acme/app.git", "/work/fork": "git@github.com:acme/app.git" },
-    });
-    const fork = board.services.projects.create({ title: "Fork", workspaceRoot: "/work/fork" });
-    await projects.set(machine.id, fork.id, "~/Projects/app");
+    const { board, runner, machine, project, projects } = await setup();
+    // A project keyed by that folder on the machine (cortex.md#projects-by-machine-and-folder), which work on one of
+    // its tasks has made the runner's.
+    const folder = join(home, "Projects", "app");
+    const there = board.services.projects.create({ title: "There", onMachine: { machineId: machine.id, folder } });
+    const task = asOwner(() => board.services.tasks.create({ projectId: there.id, title: "Work there" }));
+    runner.services.workingCopies.carried(await board.integrations.remoteWork.carried(task.id, machine.id));
     await expect(projects.set(machine.id, project.id, "~/Projects/app")).rejects.toThrow(
       "That folder is already the checkout of another project on engine",
     );
-  });
-
-  it("asks a machine it hasn't heard from since starting before handing it a task", async () => {
-    const { board, machine, project, task, projects } = await setup();
-    await projects.set(machine.id, project.id, "~/Projects/app");
-    board.integrations.fleet.stop();
-    board.integrations.fleet.start();
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    expect(board.services.tasks.summary(task.id).hold).toMatchObject({ machineId: machine.id });
   });
 
   it("shows a clone that failed with the machine's sentence until it is dismissed", async () => {
@@ -295,31 +301,6 @@ describe("a project's folder on a machine", () => {
     await vi.waitFor(async () => expect((await projects.view(machine.id)).projects[0]?.clone).toBeNull());
   });
 
-  it("keeps two of the board's projects of one repository apart, each with its own folder", async () => {
-    const { board, runner, machine, project, task, projects } = await setup({
-      remotes: { "/work/app": "git@github.com:acme/app.git", "/work/fork": "git@github.com:acme/app.git" },
-    });
-    const fork = board.services.projects.create({ title: "Fork", workspaceRoot: "/work/fork" });
-    await projects.set(machine.id, fork.id, "~/Projects/app");
-    // App, never set up there, is not the fork's: its task isn't handed into the fork's folder.
-    await expect(board.integrations.fleetSync.handOver(task.id, machine.id, "user")).rejects.toThrow(
-      "App isn't set up on engine",
-    );
-
-    await projects.set(machine.id, project.id, "~/Projects/app-next");
-    const view = await projects.view(machine.id);
-    expect(view.projects.find((p) => p.projectId === fork.id)).toMatchObject({ path: "~/Projects/app" });
-    expect(view.projects.find((p) => p.projectId === project.id)).toMatchObject({ path: "~/Projects/app-next" });
-    expect(
-      runner.services.workingCopies.checkoutOf({
-        id: fork.id,
-        title: "Fork",
-        remote: "github.com/acme/app",
-        remoteUrl: null,
-      }),
-    ).toBe(join(home, "Projects", "app"));
-  });
-
   it("makes a project of its own for a clone inside a folder another of the runner's projects is rooted at", async () => {
     const { runner, machine, project, projects } = await setup();
     const outer = runner.services.projects.create({ title: "Everything", workspaceRoot: join(home, "Projects") });
@@ -344,9 +325,7 @@ describe("a project's folder on a machine", () => {
 // Run on checks the machine first (docs/features/fleet.md#choosing-the-machine): a machine known not to
 // have the project's folder can't be chosen until it is set up there; one that can't say can.
 describe("choosing a machine for a project's tasks", () => {
-  const remoteOf = (root: string) =>
-    root === "/work/app" ? { remote: "github.com/acme/app", remoteUrl: "git@github.com:acme/app.git" } : null;
-  const choose = () => setup({ board: { readRemote: remoteOf } });
+  const choose = () => setup();
 
   it("refuses a machine the project isn't set up on, for a task and for the project, until it is", async () => {
     const { board, machine, project, task, projects } = await choose();
@@ -504,13 +483,13 @@ describe("forgetting a project's folder on a machine", () => {
     expect(await projects.forget(machine.id, "no-such-project")).toBeNull();
   });
 
-  it("keeps the folder while the machine holds a task of the project, and says which", async () => {
-    const { board, machine, runner, project, task, projects } = await setup();
+  it("keeps the folder while Sail runs something of the project there, and says so", async () => {
+    const { machine, runner, project, projects } = await setup();
     await projects.set(machine.id, project.id, "~/Projects/app");
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    runningFor(runner, rootedAt(runner)[0]!.id);
 
     expect(await projects.forget(machine.id, project.id)).toBe(
-      `engine holds #${task.number} of App, so it keeps the project's folder for now`,
+      "Sail is running something for App on engine, so it keeps the project's folder for now",
     );
     expect(runner.services.workingCopies.checkouts()).toMatchObject([{ boardId: project.id }]);
     expect(rootedAt(runner)).toHaveLength(1);
@@ -538,14 +517,14 @@ describe("forgetting a project's folder on a machine", () => {
   });
 
   it("asks a machine it couldn't reach again on a later report, once a while has passed", async () => {
-    const { board, clock, machine, net, runner, project, projects } = await setup();
+    const { board, clock, machine, net, runner, project, projects, link } = await setup();
     await projects.set(machine.id, project.id, "~/Projects/app");
 
     net.up = false;
     board.services.projects.delete(project.id);
     // The first try fails on the way.
     await new Promise((resolve) => setImmediate(resolve));
-    net.up = true;
+    await link(true);
     await board.integrations.fleet.refresh(machine.id);
     // Too soon: the machine was asked a moment ago.
     expect(rootedAt(runner)).toHaveLength(1);
@@ -557,12 +536,11 @@ describe("forgetting a project's folder on a machine", () => {
   });
 
   it("keeps the machine's project without its folder while a task is still in it", async () => {
-    const { board, machine, runner, project, task, projects } = await setup();
+    const { machine, runner, project, projects } = await setup();
     await projects.set(machine.id, project.id, "~/Projects/app");
     const [there] = rootedAt(runner);
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    // A task left in the project but no longer held (references go with the last held task pointing at them).
-    (runner as unknown as { db: Db }).db.prepare("DELETE FROM working_copies WHERE task_id = ?").run(task.id);
+    // A task an agent made there, from before the machine kept no copies (ADR 0042).
+    const task = runner.services.tasks.create({ projectId: there!.id, title: "Made there" });
 
     expect(await projects.forget(machine.id, project.id)).toBeNull();
     expect(runner.services.projects.get(there!.id).workspaceRoot).toBeNull();

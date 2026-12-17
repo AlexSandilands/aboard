@@ -18,12 +18,9 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { useNow } from "~/hooks/useNow";
 import { cn } from "~/lib/utils";
 import { useArchiveBoard, useBoards, useDeleteBoard, useRestoreBoard, useUpdateBoard } from "~/state/boards";
-import { useCloudBackups, useInCloud } from "~/state/queries";
+import { useCloudBackups } from "~/state/queries";
 import { Callout, Part, ToneBadge } from "../fleet/parts";
 import { CopyButton, SettingsGroup, SettingsNote, SettingsSectionHeader } from "../settingsLayout";
-import { machinePlaces } from "~/components/boards/machineBoards.logic";
-import { useFleet } from "~/state/fleet";
-import { MachineBoardsSection } from "./MachineBoards";
 import { NewBoardDialog } from "./NewBoardDialog";
 
 /** The name as a field, saved with Enter or on leaving it. Escape leaves it as it was. */
@@ -109,8 +106,7 @@ function ArchiveCallout({ board, onDone }: { board: ListedBoard; onDone: () => v
 
 function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => void }) {
   const remove = useDeleteBoard();
-  const inCloud = useInCloud();
-  const bucket = useCloudBackups(inCloud).data?.bucket != null;
+  const bucket = useCloudBackups().data?.bucket != null;
   const [typed, setTyped] = useState("");
   const fieldId = useId();
   const matches = typedBoardName(typed, board.name);
@@ -118,7 +114,7 @@ function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => vo
   return (
     <Callout tone="error">
       <p>
-        <strong className="font-semibold">Delete {board.name}?</strong> {deleteText(board, { inCloud, bucket })}
+        <strong className="font-semibold">Delete {board.name}?</strong> {deleteText(board, { bucket })}
       </p>
       <div className="flex flex-col gap-1">
         <label htmlFor={fieldId} className="text-xs">
@@ -188,7 +184,6 @@ const Refusal = ({ error }: { error: Error | null }) =>
 function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
   const [doing, setDoing] = useState<"rename" | "archive" | "delete" | "turn-on" | null>(null);
   const restore = useRestoreBoard();
-  const inCloud = useInCloud();
   const can = boardActions(board, list);
   const done = () => setDoing(null);
   const toggle = (what: "archive" | "delete" | "turn-on") => setDoing(doing === what ? null : what);
@@ -229,8 +224,7 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
           <p className="ps-6.5 text-xs text-muted-foreground tabular-nums">{boardFacts(board).join(" · ")}</p>
           <p className="flex min-w-0 items-center gap-1 ps-6.5 text-xs text-muted-foreground">
             <span className="min-w-0">
-              {boardPlace(inCloud ? window.location.host : null)}{" "}
-              <span className="font-mono break-all">{board.folder}</span>
+              {boardPlace(window.location.host)} <span className="font-mono break-all">{board.folder}</span>
             </span>
             <CopyButton text={board.folder} label="Copy the folder's path" />
           </p>
@@ -350,20 +344,6 @@ export function BoardsSection() {
         </SettingsGroup>
       )}
       {making && boards.data ? <NewBoardDialog list={boards.data} onClose={() => setMaking(false)} /> : null}
-      {boards.data ? <OtherMachines canManage={boards.data.canManage} /> : null}
     </section>
-  );
-}
-
-/** The boards on each connected machine's own computer, a group for each, as the machine last said (ADR 0038). */
-function OtherMachines({ canManage }: { canManage: boolean }) {
-  const places = machinePlaces(useFleet().data?.machines ?? []);
-  if (places.length === 0) return null;
-  return (
-    <div id="integrations.boards.machines" className="flex scroll-mt-4 flex-col gap-5 pt-3">
-      {places.map((place) => (
-        <MachineBoardsSection key={place.id} place={place} canManage={canManage} />
-      ))}
-    </div>
   );
 }

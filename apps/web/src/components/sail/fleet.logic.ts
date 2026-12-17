@@ -76,33 +76,3 @@ export function listNames(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
-
-/** What a scheduled automation's Runs on row says under its title. */
-export function runsOnDescription(
-  machineId: string | null,
-  machines: readonly SailMachine[],
-): { tone: "info" | "warning"; text: string } {
-  if (machineId === null) return { tone: "info", text: "This board runs it, while the board is on." };
-  const machine = machines.find((m) => m.id === machineId);
-  if (!machine)
-    return {
-      tone: "warning",
-      text: "Its machine was removed, so this board runs it.",
-    };
-  if (machine.runsSail === false) {
-    return {
-      tone: "warning",
-      text: `${machine.name} runs a version from before Sail ran on machines, so this board runs it until ${machine.name} is updated.`,
-    };
-  }
-  if (machine.connection !== "connected") {
-    return {
-      tone: "warning",
-      text: `${machine.name} runs it by its own Sail. It can't be reached now; it goes on with what it last had.`,
-    };
-  }
-  return {
-    tone: "info",
-    text: `${machine.name} runs it by its own Sail, whether or not this board is on.`,
-  };
-}

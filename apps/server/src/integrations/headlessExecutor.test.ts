@@ -730,9 +730,11 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
     ]);
   });
 
+  // Both run on a machine's runner: Cortex has no agent to ask (cortex.ts).
   it("settings Ask and project checklist run through the shared executor's driver.run()", async () => {
     const called: string[] = [];
     const h = createTestHarness({
+      role: "runner",
       integrations: {
         runAgent: neverSpawn,
         driverFor: (harness) =>
@@ -799,8 +801,9 @@ describe("a custom run() driver works at every call site", { timeout: PROCESS_TE
     expect(called).toEqual(["ask", "checklist"]);
   });
 
+  // The Sail runner runs in a machine's runner, on its own folders.
   it("Sail runner supports a run() driver with session callback, run tools, abort and timeout", async () => {
-    const h = createTestHarness();
+    const h = createTestHarness({ role: "runner" });
     h.services.settings.update({
       providers: [
         { id: "claude-code", enabled: true },

@@ -13,11 +13,9 @@ describe("signInUrl", () => {
 });
 
 describe("needsSignIn", () => {
-  it("is for a cloud server's 401 alone", () => {
-    expect(needsSignIn(401, "cortex")).toBe(true);
-    // A board with an access token: there is no sign-in to go to.
-    expect(needsSignIn(401, "board")).toBe(false);
-    expect(needsSignIn(403, "cortex")).toBe(false);
-    expect(needsSignIn(500, "cortex")).toBe(false);
+  it("is for a 401 alone", () => {
+    expect(needsSignIn(401)).toBe(true);
+    expect(needsSignIn(403)).toBe(false);
+    expect(needsSignIn(500)).toBe(false);
   });
 });

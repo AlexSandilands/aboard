@@ -1,7 +1,6 @@
 import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { PriceListState } from "../integrations/modelPrices.ts";
-import type { BoardMoves } from "./host.ts";
 import type { BoardBringing } from "../oldBoards/service.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
 import type { ServerMoves } from "../serverMoves/index.ts";
@@ -84,8 +83,6 @@ export interface BoardScope extends ServerData {
   priceList: PriceListState;
   /** The server's machines, which work for every board here (ADR 0038). */
   machines: SharedMachines;
-  /** Moves of a board between this server and another (ADR 0037). */
-  moves: () => BoardMoves;
   /** Moves of a project from one board here to another (ADR 0040). */
   projectMoves: () => ProjectMoves;
   /** A Cortex's moves of the whole server to or from another host (ADR 0043); null on any other server. */

@@ -32,7 +32,6 @@ const engine = (over: Partial<Machine> = {}): MenuMachine => ({
     { ...item("tmux", "missing"), fix: { command: "sudo apt install tmux", where: "machine" } },
     { ...item("cli:codex", "missing"), fix: { command: "npm install -g @openai/codex", where: "machine" } },
   ],
-  ssh: null,
   fixes: { sudo: "asks" },
   ...over,
 });

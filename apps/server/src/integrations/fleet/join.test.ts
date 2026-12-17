@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { MACHINE_PROTOCOL_VERSION, type MachineDescriptor } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
+import { asOwner } from "../../test/signIn.ts";
 
 // What a credential made by a join code lets a machine do once it connects (ADR 0031), without a socket: the same calls
 // connections.ts makes. Over real sockets, outward.test.ts.
@@ -24,7 +25,9 @@ function setup() {
     fleet.joined(device, descriptorOf(instanceId, name));
     return h.services.fleet.byInstance(instanceId)!;
   };
-  return { h, swap, connect, joinCodes, devices };
+  /** The machines' credentials, without the one the harness signs its own requests with. */
+  const runners = () => devices.list().filter((d) => d.kind === "runner");
+  return { h, swap, connect, joinCodes, devices, runners };
 }
 
 describe("a machine that joined with a code", () => {
@@ -47,9 +50,8 @@ describe("a machine that joined with a code", () => {
     const before = connect(first.device, engine);
     h.services.fleet.update(before.id, { name: "Big engine", prefix: "B", note: "strong GPU" });
     const { id: projectId } = h.services.projects.create({ title: "Errands" });
-    const task = h.services.tasks.create({ projectId, title: "Held", plan: PLAN });
-    const sent = h.services.holds.prepare(task.id, before.id, null);
-    h.services.holds.confirm(task.id, before.id, sent.state, 0, "user");
+    const task = asOwner(() => h.services.tasks.create({ projectId, title: "Held", plan: PLAN }));
+    asOwner(() => h.services.holds.place(task.id, before.id, "user"));
 
     // The name it has now is no matter: the install is what counts.
     const unused = swap(engine, "renamed");
@@ -82,13 +84,13 @@ describe("a machine that joined with a code", () => {
   });
 
   it("gets a free name when another took its own between the code and the connection", () => {
-    const { swap, connect, devices } = setup();
+    const { swap, connect, runners } = setup();
     const [a, b] = [randomUUID(), randomUUID()];
     const [first, second] = [swap(a), swap(b)];
     expect([first.device.name, second.device.name]).toEqual(["engine", "engine"]);
     connect(first.device, a);
     expect(connect(second.device, b).name).toBe("engine 2");
-    expect(devices.list().map((d) => d.name)).toEqual(["engine", "engine 2"]);
+    expect(runners().map((d) => d.name)).toEqual(["engine", "engine 2"]);
   });
 
   it("can't lend its credential to another machine", () => {
@@ -110,19 +112,14 @@ describe("a machine that joined with a code", () => {
   });
 
   it("leaves a credential its ten minutes when the board refuses the machine, at home too", () => {
-    const { h, connect, devices } = setup();
-    const known = randomUUID();
-    h.services.fleet.add({
-      instanceId: known,
-      name: "engine",
-      prefix: "E",
-      routes: [{ kind: "direct", url: "http://127.0.0.1:4318" }],
-    });
-    const { device } = devices.add({ kind: "runner", name: "engine" });
-    expect(() => connect(device, known)).toThrow("already reaches this machine");
-    expect(devices.list()).toMatchObject([{ expiresAt: expect.any(String) }]);
+    const { swap, connect, devices } = setup();
+    const engine = randomUUID();
+    connect(swap(engine).device, engine);
+    const { device } = devices.add({ kind: "runner", name: "laptop" });
+    expect(() => connect(device, engine)).toThrow("Revoke that one first");
+    expect(devices.list().find((d) => d.id === device.id)).toMatchObject({ expiresAt: expect.any(String) });
     connect(device, randomUUID(), "laptop");
-    expect(devices.list()).toMatchObject([{ expiresAt: null }]);
+    expect(devices.list().find((d) => d.id === device.id)).toMatchObject({ expiresAt: null });
   });
 
   it("takes the place of a credential made by hand", () => {
@@ -135,12 +132,12 @@ describe("a machine that joined with a code", () => {
   });
 
   it("can't come back with a credential it never used once the board has removed it", async () => {
-    const { h, swap, connect, devices } = setup();
+    const { h, swap, connect, devices, runners } = setup();
     const engine = randomUUID();
     const machine = connect(swap(engine).device, engine);
     const unused = swap(engine);
     await h.integrations.fleet.remove(machine.id);
     expect(devices.active(unused.device.id)).toBe(false);
-    expect(devices.list()).toEqual([]);
+    expect(runners()).toEqual([]);
   });
 });

@@ -115,7 +115,8 @@ export function createGitFixture() {
     worktrees: join(root, "worktrees"),
     cleanup() {
       restore();
-      rmSync(root, { recursive: true, force: true });
+      // On Windows a git process the test started can still hold a file for a moment after it exits (EPERM).
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     },
   };
 }

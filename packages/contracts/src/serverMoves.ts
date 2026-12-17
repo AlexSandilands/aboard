@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BoardMoveRefusal, Sha256Hex } from "./moves.ts";
+import { Sha256Hex } from "./moves.ts";
 
 // Moving a whole Cortex to another host (ADR 0043, docs/features/server-moves.md). The old Cortex starts the move and
 // makes every call; the new one answers, either a Cortex its owner installed, at its address, or one a joined machine's
@@ -8,7 +8,7 @@ import { BoardMoveRefusal, Sha256Hex } from "./moves.ts";
 
 /** The new Cortex. GET: the owner's question; POST: their answer. */
 export const SERVER_MOVE_ALLOW_PATH = "/auth/server-move";
-/** The new Cortex. POST `MoveKeyExchange` (moves.ts): the code and the secret, for the server-move key. */
+/** The new Cortex. POST `ServerMoveKeyExchange`: the code and the secret, for the server-move key. */
 export const SERVER_MOVE_KEY_PATH = "/auth/server-move/key";
 /** The new Cortex: the move API, with the server-move key as a bearer token. `/server-moves/<id>/…` */
 export const SERVER_MOVES_PATH = "/server-moves";
@@ -36,6 +36,10 @@ export const SERVER_MOVE_KEY_HEADER = "x-server-move-key";
 
 /** What both sides speak. Another number is refused, saying which side to update. */
 export const SERVER_MOVE_PROTOCOL = 1;
+/** How long a code lasts once the owner said yes: the browser is sent on to the old Cortex at once. */
+export const SERVER_MOVE_CODE_MS = 60_000;
+/** How long the key copies for. */
+export const SERVER_MOVE_COPY_MS = 60 * 60_000;
 /** How long the old copy is kept, archived and read-only, with Move back on the new host. */
 export const SERVER_MOVE_KEEP_DAYS = 7;
 export const SERVER_MOVE_KEEP_MS = SERVER_MOVE_KEEP_DAYS * 24 * 60 * 60_000;
@@ -48,6 +52,24 @@ export const SERVER_MOVE_MAX_BYTES = 16 * 1024 * 1024 * 1024;
 
 /** A server move's id, as it goes into paths. */
 export const ServerMoveId = z.string().regex(/^[a-z0-9]{16}$/);
+
+export const ServerMoveKeyExchange = z.object({
+  code: z.string().min(1).max(100),
+  secret: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+export type ServerMoveKeyExchange = z.infer<typeof ServerMoveKeyExchange>;
+
+/** Why a board can't leave now, as the server moves. Each names what is in the way. */
+export const BoardMoveRefusalKind = z.enum(["running", "held"]);
+export type BoardMoveRefusalKind = z.infer<typeof BoardMoveRefusalKind>;
+
+export const BoardMoveRefusal = z.object({
+  kind: BoardMoveRefusalKind,
+  message: z.string(),
+  /** What it is about, one line each: tasks, machines, projects. */
+  items: z.array(z.string()),
+});
+export type BoardMoveRefusal = z.infer<typeof BoardMoveRefusal>;
 
 /** A path in the copy, relative to its data dir and never out of it. */
 const ServerMovePath = z

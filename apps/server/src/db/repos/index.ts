@@ -21,7 +21,6 @@ import { createSecretsRepo } from "./secrets.ts";
 import { createImportsRepo } from "./imports.ts";
 import { createLabelsRepo } from "./labels.ts";
 import { createLinksRepo } from "./links.ts";
-import { createFleetAuthRepo } from "./fleetAuth.ts";
 import { createFleetRepo } from "./fleet.ts";
 import { createNotificationsRepo } from "./notifications.ts";
 import { createPlansRepo } from "./plans.ts";
@@ -85,7 +84,6 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     repoPrReviews: createRepoPrReviewsRepo(sql),
     taskSessionRequests: createTaskSessionRequestsRepo(sql),
     sessionUsage: createSessionUsageRepo(sql),
-    fleetAuth: createFleetAuthRepo(sql),
     devices: createDevicesRepo(sql),
     connectors: createConnectorAccessRepo(sql),
     passkeys: createPasskeysRepo(sql),

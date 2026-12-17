@@ -1,15 +1,25 @@
 import type { PlanInput } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
 
 const plan: PlanInput = { phases: [{ title: "Build", steps: [{ title: "a" }] }] };
 
-function setup() {
+/** On Cortex a task is reviewed on the machine that holds it (ADR 0042): `held` puts it on one. */
+function setup({ held = true } = {}) {
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const task = s.tasks.create({ projectId: project.id, title: "Feature", plan });
+  if (held) {
+    const machine = s.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d" }],
+    });
+    createRepos(h.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+  }
   return { ...h, s, project, task };
 }
 
@@ -25,6 +35,15 @@ const expectCode = (fn: () => unknown, code: string) => {
 };
 
 describe("reviews", () => {
+  it("opens no round, and reviews nothing by itself, while no machine holds the task", () => {
+    const { s, task } = setup({ held: false });
+    s.settings.update({ autoReview: true });
+    expect(s.reviews.effectiveAutoReview(task.id)).toBe(false);
+    expectCode(() => s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" }), "NEEDS_RUNNER");
+    expect(s.tasks.move(task.id, { status: "review" }, "agent").status).toBe("review");
+    expect(s.reviews.list(task.id)).toEqual([]);
+  });
+
   it("opens rounds as pending and records findings with labels", () => {
     const { s, task } = setup();
     const opened = s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });

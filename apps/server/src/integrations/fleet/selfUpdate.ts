@@ -54,7 +54,7 @@ export interface SelfUpdateDeps {
   exec?: (exe: string, args: string[]) => Promise<string>;
   log?: Logger;
   /**
-   * Set for a runner a board hosts in its own process (hostedRunner.ts): it is part of that install, which updates
+   * Set for the runner in Cortex's process on this computer (localRunner.ts): it is part of that install, which updates
    * itself, so no board may move it to another version.
    */
   withApp?: boolean;

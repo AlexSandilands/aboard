@@ -199,8 +199,8 @@ describe("a cloud server without an agent or skill folders", () => {
     const { services, db } = cloud();
     expect(services.suggestions.editable()).toEqual([]);
 
-    // One a backup brought along, made on a board that could save it.
-    const board = createTestHarness();
+    // One a backup brought along, made on a board that could save it: a computer's, as a runner's services are.
+    const board = createTestHarness({ role: "runner" });
     const { hash } = board.services.suggestions.read("builtin:plan");
     const change = {
       target: "builtin:plan",
@@ -236,8 +236,9 @@ describe("a cloud server without an agent or skill folders", () => {
 });
 
 describe("a cloud server's backups", () => {
+  // A computer's board, whose projects have folders: as a runner's own services keep them.
   const dumpOf = (projects: Array<{ workspaceRoot?: string; repository?: string }>) => {
-    const board = createTestHarness();
+    const board = createTestHarness({ role: "runner" });
     for (const project of projects) board.services.projects.create({ title: "App", ...project });
     return board.services.backup.dump();
   };

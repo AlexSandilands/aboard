@@ -17,11 +17,11 @@ the task card's thread and session chips and start button ([epics.md](epics.md#o
 
 ### Where a task runs, on the card and panel
 
-A task that runs on a connected machine ([fleet.md](fleet.md#choosing-the-machine)) shows the
+A task that runs on a connected machine ([fleet.md](fleet.md#choosing-a-machine-on-cortex)) shows the
 machine's prefix in its card's number, `D182`, on the full card and the compact line (`MachineNumber` in
 `components/task/RunOn.tsx`), instead of a badge: the top row is full on busy epic cards. Outlined: it will start there;
-tinted: the machine holds it; an amber dot: edits made here wait for the machine; greyed and struck through: the machine
-can't be reached. Its title says it in words. In the panel the chip beside Status (`RunOnChip`) picks the machine
+tinted: it runs there; greyed and struck through: the machine can't be reached; a softer violet letter with no fill: it
+ran there and is back. Its title says it in words. In the panel the chip beside Status (`RunOnChip`) picks the machine
 before the task starts and shows the hold after; under the header a callout says when the machine can't be reached.
 The panel sits above the board's sticky column headers, which it covers when the window is narrower than the panel's
 minimum width: its `<aside>` carries `z-20`. It is on the aside, not the contents, because the aside's always-on
@@ -290,8 +290,7 @@ names appear to their left.
 
 - **What it lists.** `navEntries` in `sections.logic.ts`: **Top**, then the shown sections in the saved order; in the
   window's two columns, the main column's, a line, then the side column's. Hidden sections are left out, and so are the
-  ones this task has no use for (`sectionApplies`: an epic's Plan, Local review on a closed task or a cloud board when it was never
-  reviewed), by the same rule that renders them. A dot marks a section with something to look at (`sectionAttention`); an empty one
+  ones this task has no use for (`sectionApplies`: an epic's Plan, Local review on a task that was never reviewed), by the same rule that renders them. A dot marks a section with something to look at (`sectionAttention`); an empty one
   (`sectionIsEmpty`) is dimmed.
 - **Opening.** CSS only: `:hover` (after 150 ms, so passing over it does nothing) or `:focus-visible` inside it. Not any
   focus: a clicked entry keeps focus, and the list must still close when the pointer leaves. Touch has no hover, so a tap on
@@ -401,7 +400,7 @@ Row labels in Links and Sessions, and the session name and model in Usage rows (
 An open PR with no checks on a task in Review that the board may merge (flagged **Auto-merge**, or in an epic with an
 integration branch) shows a clock and "No checks yet, passes at 16:02" where the checks icon goes, until a check reports
 or the time passes (`useChecksWait`, over `shownChecksWait` in contracts). Its tooltip says why
-[the merge waits](sail.md#merge-ready-prs).
+[the merge waits](sail.md#automations).
 
 ### The task window
 
@@ -583,7 +582,7 @@ automation off. A dot marks unread digests (with screen-reader text "Digest of w
 icon becomes a spinner while a run of the `digest` automation is active; it stays clickable then, so older digests
 can still be read. It opens the panel (`DigestDialog`, opened by `digestOpen` in `useDialogs`):
 
-- The newest digest: its period in local time (a cloud board's [time zone](cortex.md#time-zone), named when the browser is in
+- The newest digest: its period in local time (the board's [time zone](cortex.md#time-zone), named when the browser is in
   another), a badge for Plain or Summarised, whether it was made on the schedule
   or on request, the cost when there is one, and the `note` (why a summary came out plain) as a muted line. The
   body is Markdown through the app's shared `Markdown` component with `taskLinks`: a `#N` that is a task on the
@@ -661,23 +660,25 @@ and end in one summary toast ("Moved 2 tasks to Review, 1 skipped (no plan)"). T
 
 Settings is a floating window over the board, and still a route: `/settings/<group>` with group `board`, `keybindings`, `tasks`, `agents`, `sail`,
 `integrations` or `project` (`/settings` and unknown groups redirect to `board`). `agents` is one page
-(`agents/AgentsPage.tsx`) with three sections, the first two on the same split card (`agents/SplitCard.tsx`: a list on
-the left and the selected item's settings on the right, side by side from a 48rem container and stacked below it), so
-providers, tiers and custom models are each a row in a list, however many there are:
+(`agents/AgentsPage.tsx`), its sections with lists on split cards (`agents/SplitCard.tsx`: a list on the left and the
+selected item's settings on the right, side by side from a 48rem container and stacked below it), so tiers, custom
+models and hand-offs are each a row in a list, however many there are:
 
-- **Providers** (`agents.providers`, `agents/ProvidersSection.tsx`, after T3 Code's provider settings): the added
-  providers on the left (a dot, the version, an on/off switch and **Add provider**) and the selected one's editor on
-  the right (`ProviderEditors.tsx`: Status, Connection, MCP & skill, Hand-off menu, Models). The selected provider is
-  `?provider=`, and an `agents.providers.<id>.<row>` target selects `<id>`. Before any provider is added the page is
-  one empty card with **Add provider** (which lists them all), and the sidebar shows only Providers
-  (`visibleSections`).
+- **Providers** (`agents.providers`, `agents/CloudProvidersSection.tsx`): a switch per offered provider, with its
+  blurb and, once on, what it can't be held to (`providerNotes`): the agents the machines use for the board's tasks.
+  The CLIs, their paths and logins are each machine's, on its card under Integrations › Fleet. The board's provider
+  editors (Add provider, a CLI path, the MCP entry and skill rows, Re-check) were removed in #401 and aren't on Cortex
+  yet; a follow-up brings them back through a runner. An `agents.providers.<id>.<row>` target still sets
+  `?provider=<id>`, which nothing reads now. Until a provider is on the sidebar shows only Providers and Custom
+  hand-offs (`visibleSections`).
 - **Models** (`agents.models`, `agents/ModelsSection.tsx`): the tiers, then the custom models, on the left
   (`agents.models.tiers.<tier>`, `agents.models.custom.<id>`), each with its description or the models it runs
   (`modelSummary`); **Add model** adds a custom model. On the right: the description (and a custom model's name and
   labels), one row per provider added and switched on with its model and effort in the shared model picker (T3 Code's
   in `agents/T3TierPicker.tsx`, which adds a **Default model** row), and **Preferred provider**, the CLI headless runs
-  on the tier try first (`ModelTierSetting.provider`), left out with fewer than two CLIs. **Rescan models** asks the
-  CLIs again. Which item a target names and what the list says is `agents/agents.logic.ts`.
+  on the tier try first (`ModelTierSetting.provider`), left out with fewer than two CLIs. The pickers list no scanned
+  models on Cortex, which can't ask the CLIs ([agent sessions](agent-sessions.md#choosing-a-clis-model)), so a model is
+  typed. Which item a target names and what the list says is `agents/agents.logic.ts`.
 - **Custom hand-offs** (`agents.handoffs`, `agents/CustomHandoffsSection.tsx`): the same split card with a wider
   list (`wideList`): the user's saved prompts in menu order on the left (`agents.handoffs.<id>`), each with what it
   starts, a summary and a "No dialog" or "Dialog" pill, dragged by its grip to reorder; the selected one's editor on
@@ -701,7 +702,7 @@ Board has one section that only exists in the desktop app: **Desktop app** (`boa
 results, in a browser (`DESKTOP_ONLY_SECTIONS`). How updates work: [desktop](desktop.md#updates) and
 [Insiders](desktop.md#insiders).
 
-Models, Custom hand-offs and Operations show only once a provider is added (a board in the cloud always has Custom hand-offs).
+Models and Operations show only once a provider is on; Custom hand-offs always shows.
 
 `sail` is three tabs, each a sidebar section with a path of its own: **Automations** (`sail.automations`,
 `/settings/sail`: a status strip, Needs you, and every automation on the same split card, `?automation=`
@@ -713,16 +714,18 @@ split card takes `detailOpen` there: under 48rem it shows the list or the detail
 Targets and URLs from when it was called Autopilot (`autopilot.…`, `/settings/autopilot`) don't redirect
 ([ADR 0024](../decisions/0024-sail-fleet-logbook.md)).
 
-`integrations` keeps GitHub, Ticket systems, Terminal, Fleet, [Boards](boards.md#the-boards-page), Model prices and, only on a board in the cloud
-(`CLOUD_ONLY_SECTIONS`), [Devices](cortex.md#the-devices-page). Boards and Devices are the server's, so they work on an
-archived board.
+`integrations` keeps GitHub, Ticket systems, Terminal, Fleet, [Devices](cortex.md#the-devices-page),
+[Boards](boards.md#the-boards-page) (with board files), Move server and Model prices
+(`pages/SettingsGroupPage.tsx`). Terminal is only a note that a session starts on the machine that has the task, in
+tmux, so there is no terminal to choose (`NeedsRunnerSection`): the terminal picker was removed in #401. Devices,
+Boards and Move server are the server's, so they work on an archived board.
 Old targets and URLs are read as they are now (`redirectSettingsTarget`, applied by `parseSettingsTarget` and the
 route's `beforeLoad`): `integrations.<provider>…` and `providers.…` go to `agents.providers.…`, and `models.tiers…`,
 `models.custom…` and `models.operations…` to their place on Agents (`MOVED_TO_AGENTS`).
 
-The reviewer and issue-import models live only under Operations: their
-old rows in Tasks show one line of what they resolve to with a **Change** link (`OperationModelLink`). Targets from
-before the page (`models.tiers.custom*`, `tasks.review.model`, `tasks.new-tasks.import-model`) redirect to where they
+The reviewer and issue-import models live only under Operations. Tasks has no rows of its own for them: its Issue
+import and Review sections are each a note that the feature needs a runner (`NeedsRunnerSection`), as the board's
+settings rows for them were removed in #401. Targets from before the page (`models.tiers.custom*`, `tasks.review.model`, `tasks.new-tasks.import-model`) redirect to where they
 are now (`MOVED_TARGETS`). The editors are sub-routes: `tasks/templates/<id>`, `sail/custom/<id>` and
 `project/recurring/<id>`, with `new` for one not saved yet. The rule editor's path stays under `project/` for old
 links, but its crumbs and the rail say Sail and leaving it returns to the Recurring tasks automation
@@ -741,7 +744,8 @@ right-click in the sidebar). An unknown or archived id reads as All projects (`s
 window reads its own search from `boardReturn`, so the settings `?project=` never reaches it. The run history's
 **Project** filter is the runs route's own `?project=`: nothing carries it to or from other pages.
 
-The page shows the scope's project, or a prompt to pick one in All projects: General (name, icon, folder, T3 link),
+The page shows the scope's project, or a prompt to pick one in All projects: General (name, icon, the machine and folder of a project
+keyed by them, repository, Run on and the project's folder on each machine),
 **This project's overrides** (`project.overrides`) and Danger zone. Archiving or deleting it sets the scope back to All
 projects. The overrides are the project fields that beat the board's, each row with an **Overridden for this
 project** badge and a reset to the board's while one is set (`override` on `SettingsRow`):
@@ -833,32 +837,24 @@ redirect.
   Ctrl/Cmd+F focus the box (`isSearchShortcut`). A pick calls `useOpenSettings` with `highlight`, which
   `requestScroll` carries to `SettingsScroller`; it scrolls, `FoldedSettingsSection` opens when the id is its own or
   under it, and `flashElement` (`lib/flashElement.ts`) adds `.settings-flash` for 1.6 s, once a smooth jump has landed (`afterScroll`). Picking a
-  sub-section only scrolls. A row that isn't rendered (the issue import's model with import off) falls back to the nearest id that is,
+  sub-section only scrolls. A row that isn't rendered falls back to the nearest id that is,
   dropping trailing segments (`nearestRendered`): after about a third of a second for a pick within a loaded page, after
   the two-second wait for a page that is still opening. A URL hash never falls back. The index's titles
   may be more specific than the rendered label ("Backup interval" for "Every"); the rendered label goes in its
   keywords.
 - **Ask.** The first option of the results is "Ask: <question>" (`SettingsAskRow.tsx`), which puts the typed
-  question to the provider the Ask operation resolves to. It starts highlighted when `looksLikeQuestion` says the text is one (a `?`, or a question
-  word and at least four words), else the best result is. `POST /api/settings/ask` (`integrations/settingsAsk.ts`)
-  takes the question and the index as `askEntries` sends it, since the web app owns the index. It runs a no-tools
-  request (`access: "none"`) through the shared headless executor, on the Ask operation's provider and its CLI path
-  (`harnessCliSetting`; Codex, which can't be started with no tools, runs it read-only in an empty folder, see
-  [No-tools runs](sail.md#no-tools-runs)) and model (the light tier unless set; `resolveOperationModel`, which refuses with the reason when no
-  added provider can return structured output and run with no tools), with a $0.05 budget and a 60 s timeout, in an empty temp folder, and asks for `{ settingId | null,
-  answer }`. The question and the index are fenced as data with a random fence. A `settingId` that isn't one of the
-  request's ids becomes null (the answer stays). Only one question runs at a time (the page discards an edited pending question but can't stop its run), so a second
-  one meanwhile gets "Another question is still being answered". A failed run, a timeout or an answer of the wrong shape comes back
-  as `{ ok: false, error }` with status 200, so the row can show the message. The row holds the
-  whole exchange: thinking, then the answer with **Go there** (the same jump and highlight as a result), or the
-  error with "Click to try again". `askStatus` (`providers.logic.ts`) resolves the Ask operation with the same needs
-  as the server (`requestNeeds("ask")`), so the row names what will run: "Answered by <provider · model (effort)>",
-  just the provider when no model is set, and "Asking <provider>…" while it runs. When that provider carries a
-  lockdown note for Ask (Codex's no-tools note), the line ends ", with a note", with the full note in its `title` and
-  in screen-reader text. It also says whether Ask can run, from the providers list and `GET /api/providers` (a
-  provider that can run it added and on, and its CLI found; not whether it is signed in, which shows as the run's
-  error). When it can't, the row is disabled with the reason and a button: **Set the <provider> CLI path**, which
-  opens `agents.providers.<id>.cli-path`, when the CLI is missing, else **Open Providers** (`agents.providers`). Copilot as a second engine isn't built.
+  question to a coding agent. On Cortex it is always disabled, "Ask needs a coding agent, and this server runs none."
+  (`ASK_STATUS` in `providers.logic.ts`), and `POST /api/settings/ask` answers `NEEDS_RUNNER` (`askSettings` in
+  `CLOUD_STANDS`). The server code stays (`integrations/settingsAsk.ts`): it takes the question and the index as
+  `askEntries` sends it, since the web app owns the index, and runs a no-tools request (`access: "none"`) through the
+  shared headless executor on the Ask operation's provider, its CLI path (`harnessCliSetting`; Codex, which can't be
+  started with no tools, runs it read-only in an empty folder, see [No-tools runs](sail.md#no-tools-runs)) and model
+  (the light tier unless set; `resolveOperationModel`), with a $0.05 budget and a 60 s timeout, in an empty temp
+  folder, asking for `{ settingId | null, answer }`. The question and the index are fenced as data with a random
+  fence, a `settingId` that isn't one of the request's ids becomes null, and only one question runs at a time. A
+  failed run, a timeout or an answer of the wrong shape comes back as `{ ok: false, error }` with status 200. The row
+  holds the whole exchange: thinking, then the answer with **Go there** (the same jump and highlight as a result), or
+  the error with "Click to try again".
 - **Scroll-spy.** `SettingsScroller` runs `useScrollSpy` (`apps/web/src/hooks/useScrollSpy.ts`, shared with the
   Stats rail, see [stats.md](stats.md#the-rail), and the task's [side nav](#the-side-nav)) over the `SettingsSubsection` anchors (`data-settings-section`): on
   scroll and resize it reads their tops, and `activeSectionId` (`scrollSpy.logic.ts`) picks the last whose top has
@@ -1021,11 +1017,12 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/settings/settingsNav.logic.ts` | Settings groups and section ids, targets, the project shown (tested) |
 | `apps/web/src/components/settings/SettingsShell.tsx`    | The `/settings` route: the window, its rail (the settings list), header and `SettingsScroller` |
 | `apps/web/src/components/settings/SettingsSearch.tsx`, `settingsIndex.logic.ts`, `settingsSearch.logic.ts` | Settings search: the box and results, the index of every setting, matching and ranking (tested) |
-| `apps/web/src/components/settings/SettingsAskRow.tsx`, `apps/server/src/integrations/settingsAsk.ts` | The settings Ask: its row in the results (what it runs on is `askStatus` in `providers.logic.ts`, logic tested), and the endpoint that asks the Ask operation's provider (server tested) |
+| `apps/web/src/components/settings/SettingsAskRow.tsx`, `apps/server/src/integrations/settingsAsk.ts` | The settings Ask: its row in the results (disabled on Cortex, `ASK_STATUS` in `providers.logic.ts`), and the endpoint that asks the Ask operation's provider (server tested) |
 | `apps/web/src/components/settings/settingsNavigation.ts` | `useOpenSettings`, `useLeaveWindow`                              |
 | `apps/web/src/components/settings/pages/`              | The group pages, the project page and the editor sub-pages      |
-| `apps/web/src/components/settings/integrations.logic.ts` | GitHub's and the terminal's status dots (tested)                |
-| `apps/web/src/components/settings/agents/` | Settings → Agents: the page, the split card, Providers (list, Add provider dialog, empty state), Models (tiers, custom models), Custom hand-offs and Operations; `agents.logic.ts` is tested |
-| `apps/web/src/components/settings/ProviderEditors.tsx`, `providers.logic.ts` | Each provider's editor, its dots and the selected provider (logic tested) |
-| `apps/web/src/components/settings/OperationModelLink.tsx`, `ProjectModelsSection.tsx` | The one-line links to an operation's row, and a project's reviewer model |
+| `apps/web/src/components/settings/integrations.logic.ts` | GitHub's and model prices' status dots (tested)                 |
+| `apps/web/src/components/settings/NeedsRunnerSection.tsx` | The note a section shows for what needs a runner (Terminal, Issue import, Local review) |
+| `apps/web/src/components/settings/agents/` | Settings → Agents: the page, the split card, Providers (a switch per provider, `CloudProvidersSection`), Models (tiers, custom models), Custom hand-offs and Operations; `agents.logic.ts` is tested |
+| `apps/web/src/components/settings/providers.logic.ts` | The providers list's edits and notes, and what the board's own MCP choice offers (tested) |
+| `apps/web/src/components/settings/pages/ProjectSettingsPage.tsx` | The project page: General, the project's checklist, its overrides (the reviewer model among them) and Danger zone |
 | `apps/web/src/components/models/` | The shared model picker and its adapters (`ModelChoicePicker`, `CliModelPicker`, `T3ModelPicker`); options, search, disabled reasons, effort and the Operations list in `*.logic.ts` (tested) |

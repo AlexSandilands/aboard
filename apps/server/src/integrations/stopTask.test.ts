@@ -14,10 +14,7 @@ afterEach(() => {
 
 const HERE = "here";
 
-function setup(
-  links: unknown[] = [],
-  own: { leaving?: boolean; ended?: "stopped" | "in_app"; interrupt?: () => Promise<boolean> } = {},
-) {
+function setup(links: unknown[] = [], own: { ended?: "stopped" | "in_app"; interrupt?: () => Promise<boolean> } = {}) {
   const root = mkdtempSync(join(tmpdir(), "stop-"));
   dirs.push(root);
   const worktrees = join(root, "worktrees");
@@ -28,7 +25,6 @@ function setup(
     services: () =>
       ({
         tasks: { summary: () => ({ number: 1, prefix: null, links: links as TaskLink[] }) },
-        workingCopies: { leaving: () => own.leaving ?? false },
       }) as never,
     jobs: { stopFor: (id) => (id === "task" ? ["shell", "script"] : []) },
     t3: {
@@ -98,25 +94,6 @@ describe("stopping a running task", () => {
     void stopper.runner(going(true).inner).start(request("task"), () => {});
     expect((await stopper.stop("task", "moved away")).left).toEqual(["Review locally (it is still ending)"]);
     expect(await stopper.runner({ start: async () => RESULT }).start(request("calm"), () => {})).toBe(RESULT);
-  });
-
-  it("starts nothing for a task that is being given up", async () => {
-    const { stopper } = setup([], { leaving: true });
-    let started = false;
-    const inner: Runner = {
-      start: async () => {
-        started = true;
-        return RESULT;
-      },
-    };
-    await expect(stopper.runner(inner).start(request("task"), () => {})).rejects.toThrow(RunAbandonedError);
-    expect(started).toBe(false);
-    const command = stopper.command("command", async () => (started = true));
-    await expect(command({ taskId: "task" })).rejects.toThrow(RunAbandonedError);
-    expect(started).toBe(false);
-    // A run on no task isn't anyone's to give up.
-    expect(await stopper.runner(inner).start(request(null), () => {})).toBe(RESULT);
-    expect(await command({ taskId: null })).toBe(true);
   });
 
   it("stops this computer's threads and the sessions in its worktrees, never one in the user's own checkout", async () => {

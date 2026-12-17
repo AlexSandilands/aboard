@@ -31,7 +31,7 @@ Under **Settings → Sail**, switch **Digest of what changed** on for the board 
 see its settings:
 
 - **Digest**: **Plain list** (built by the board, no agent, free) or **Written by an agent**.
-- **Time** and **Weekdays only**. The time is local, or in the board's [time zone](hosting.md#its-time-zone) when it is in the cloud. After the board has been off, you get one digest for the lot.
+- **Time** and **Weekdays only**. The time is in the board's [time zone](hosting.md#its-time-zone). After the board has been off, you get one digest for the lot.
 - Under **Advanced**, for an agent-written digest: the **Digest skill** to follow (the built-in one, or any skill you have), the
   **Agent budget**, **Agent timeout** and **Agent model** (blank uses the model for your light tier).
 

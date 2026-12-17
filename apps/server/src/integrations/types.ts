@@ -67,8 +67,6 @@ import type {
 import type { DigestStart } from "../sail/digest.ts";
 import type { SailRecovery } from "../services/sail.ts";
 import type { RunToolsContext } from "../mcp/runTools.ts";
-import type { Boards } from "../boards/types.ts";
-import type { LocalBoards } from "../runner/localBoards.ts";
 import type { PrAgentHints } from "./gitHost.ts";
 import type { FleetIntegration } from "./fleet/index.ts";
 import type { BridgeChannel } from "./fleet/bridgeChannel.ts";
@@ -86,7 +84,6 @@ import type { RunnerWork } from "./fleet/runnerWork.ts";
 import type { SailSync } from "./fleet/sailSync.ts";
 import type { RunnerInteractive } from "./fleet/runnerInteractive.ts";
 import type { RunnerRelease } from "./fleet/runnerRelease.ts";
-import type { TakeOver } from "./fleet/handoverFork.ts";
 import type { TaskStopper } from "./stopTask.ts";
 import type { HeldFreshness } from "./fleet/freshness.ts";
 import type { FleetSync } from "./fleet/sync.ts";
@@ -95,35 +92,15 @@ import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
 import type { SessionTranscript, TranscriptRead } from "./sessionTranscript.ts";
 import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
 
-/** What a runner asks of the server that runs beside it in the machine's background service, with every board on it. */
-export interface LocalBoard {
-  instanceIds: readonly string[];
-  /** Runs going here that a restart of the service would cut short. */
-  workInFlight(): number;
-  /** Why an agent on this machine couldn't reach the runner's tasks through that board's MCP; null when it can. */
-  agentMcp(): Promise<string | null>;
-  /** Its boards, which the runner reports to the server it works for (ADR 0038). */
-  boards: Boards | null;
-}
-
 /** A runner's own state, for the machine API (docs/features/fleet.md#status-and-logins). */
 export interface RunnerHost {
-  /** The board the machine's background service runs beside this runner; null when there is none now. */
-  localBoard(): LocalBoard | null;
-  /** Tells the runner of it, when a service runs both (service/supervisor.ts). */
-  besideBoard(board: () => LocalBoard | null): void;
-  /**
-   * The boards on this computer: of the board server in this process, or of the desktop app's in its own. Null while none
-   * runs (ADR 0038).
-   */
-  localBoards(): Promise<LocalBoards | null>;
   logins: LoginDetector;
   /** What a CLI session here would find: tmux and each CLI in use on a login shell's PATH, and the OS. */
   readiness: ReadinessDetector;
   updater: SelfUpdater;
-  /** How this runner asks its board something: carried back on the board's own polls. */
+  /** How this runner asks its Cortex something, and how a read of its change log waits for more. */
   bridge: BridgeChannel;
-  /** A hosted runner's own clones of the board's projects (a normal runner's are folders the user chose). */
+  /** Clones of the board's projects in the runner's data dir; a runner's projects are folders the user chose (ADR 0019). */
   checkouts: Checkouts;
   /** How a folder the user names here is checked before it becomes a project's checkout (ADR 0019). */
   folders: FolderRules;
@@ -145,16 +122,12 @@ export interface RunnerHost {
   t3Projects: RunnerT3Projects;
   /** Gives a held task back to the board, refusing while it is busy here and cleaning up its worktrees when asked. */
   release: RunnerRelease;
-  /** Starts another machine's task on a fresh branch here (fleet.md#handover-branches). */
-  takeOver: TakeOver;
   /** Stops what works on a task on this computer. */
   stopper: TaskStopper;
 }
 
 /** Optional external integrations (git hosts such as GitHub via gh, T3 Code). Every method degrades gracefully. */
 export interface Integrations {
-  /** What a runner beside this board asks of it. */
-  asLocalBoard(): Pick<LocalBoard, "workInFlight" | "agentMcp">;
   t3Status(): T3IntegrationStatus;
   /** Each git host kind's CLI and sign-in, as last read. */
   gitHostStatuses(): GitHostStatus[];

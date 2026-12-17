@@ -66,7 +66,7 @@ export type BoardState = z.infer<typeof BoardState>;
 export const BoardMove = z.object({
   /** `moving` while the copy is under way, `moved` once the new board is on. */
   state: z.enum(["moving", "moved"]),
-  /** The address of the board it moved to, or the name of the computer. */
+  /** The address of the server it moved to, or the name of the machine. */
   to: z.string(),
   at: z.string(),
 });
@@ -98,7 +98,7 @@ export const ListedBoard = z.object({
   folder: z.string(),
   /** Where it is opened, on this server: `/` for the default board. */
   path: z.string(),
-  /** Where it moved to, for a board archived by a move (ADR 0037). Absent from a server that doesn't move boards. */
+  /** Where it moved to, for a board archived as the whole server moved (ADR 0043). */
   moved: BoardMove.nullable().optional(),
 });
 export type ListedBoard = z.infer<typeof ListedBoard>;

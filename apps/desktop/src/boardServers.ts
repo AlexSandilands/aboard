@@ -1,14 +1,8 @@
-import {
-  SESSION_PATH,
-  BOARDS_PATH,
-  parseCortexAddress,
-  type DesktopBoardGroup,
-  type DesktopServer,
-} from "@repo/contracts";
+import { SESSION_PATH, BOARDS_PATH, parseCortexAddress, type DesktopBoardList } from "@repo/contracts";
 import { healthVerdict, listedBoards, notACortex } from "./boards.logic.ts";
 
-// Asking the two servers what they hold (docs/features/desktop.md#boards-on-a-cortex). `fetch` is given: this computer's
-// sends the local token, Cortex's the app's own session cookie, and neither ever the other's.
+// Asking Cortex what it holds (docs/features/desktop.md#boards-on-a-cortex). `fetch` is given: Cortex's sends the app's
+// own session cookie, and never a token of this computer's.
 
 export type ServerFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -55,17 +49,11 @@ export async function cortexSignedIn(origin: string, fetch: ServerFetch): Promis
 }
 
 /**
- * One server's boards as the list shows them. `origin` is the API's: on this computer the server's own, not Vite's.
- * `shown` is the board on screen there, which is listed though archived.
+ * Cortex's boards as the list shows them. `origin` is the API's: in development the Cortex's own, not Vite's. `shown`
+ * is the board on screen there, which is listed though archived.
  */
-export async function readBoards(
-  server: DesktopServer,
-  origin: string,
-  fetch: ServerFetch,
-  shown: string | null,
-): Promise<DesktopBoardGroup> {
-  const group = (status: DesktopBoardGroup["status"], error: string | null = null): DesktopBoardGroup => ({
-    server,
+export async function readBoards(origin: string, fetch: ServerFetch, shown: string | null): Promise<DesktopBoardList> {
+  const empty = (status: DesktopBoardList["status"], error: string | null = null): DesktopBoardList => ({
     status,
     boards: [],
     error,
@@ -74,10 +62,10 @@ export async function readBoards(
   try {
     response = await fetch(`${origin}${BOARDS_PATH}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (error) {
-    return group("unreachable", messageOf(error));
+    return empty("unreachable", messageOf(error));
   }
-  if (response.status === 401 && server === "cortex") return group("signed-out");
+  if (response.status === 401) return empty("signed-out");
   const boards = response.ok ? listedBoards(await response.json().catch(() => null), shown) : null;
-  if (!boards) return group("unreachable", `The server answered ${response.status} for its boards.`);
-  return { server, status: "ok", boards, error: null };
+  if (!boards) return empty("unreachable", `Cortex answered ${response.status} for its boards.`);
+  return { status: "ok", boards, error: null };
 }

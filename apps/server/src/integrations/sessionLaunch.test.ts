@@ -24,7 +24,10 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A board whose project folder is a temp dir, with `claude` (and `copilot` unless left out) on PATH. */
+/**
+ * A machine's runner whose project folder is a temp dir, with `claude` (and `copilot` unless left out) on PATH. A
+ * session opens in a terminal on the machine with the folder; Cortex has neither (cortex.ts).
+ */
 function appWith(
   opts: { host?: Partial<TerminalHost>; copilot?: boolean; repo?: string; spawnError?: Error; worktrees?: string } = {},
 ) {
@@ -43,6 +46,7 @@ function appWith(
     ...opts.host,
   };
   const ctx = createTestHarness({
+    role: "runner",
     ...(opts.worktrees ? { worktreesDir: opts.worktrees } : {}),
     integrations: {
       terminalHost: () => host,

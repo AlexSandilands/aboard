@@ -13,10 +13,10 @@ import {
   type T3ThreadRef,
 } from "@repo/contracts";
 import type { AppContext } from "../../app.ts";
-import { cameFromFields, needsApprovalNote } from "./approvals.ts";
+import { cameFromField, needsApprovalNote } from "./approvals.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
-import { harnessOfClient, missingScreenshotsWarning, resolutionText, socialBreakHint, statusLabel } from "../format.ts";
+import { resolutionText, socialBreakHint, statusLabel } from "../format.ts";
 import { machineField, machineHint, machineRef, setNewTaskMachine } from "../machines.ts";
 import { openRoundInstructions } from "./reviews.ts";
 import {
@@ -39,7 +39,6 @@ import {
   findProject,
   generalField,
   hasProjectRef,
-  inCloud,
   labelsField,
   suggestedModelField,
   templateField,
@@ -161,7 +160,7 @@ function newTaskMachine(ctx: AppContext, args: { machine?: string | undefined; m
  * Task lifecycle tools: add_to_backlog, create_task, create_epic, move_task, close_task, update_task,
  * add_note, request_attention.
  */
-export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor, client, passedOn }) => {
+export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor, passedOn }) => {
   server.registerTool(
     "add_to_backlog",
     {
@@ -204,7 +203,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         manual: manualField.optional(),
         machine: machineField.optional(),
         t3Thread: t3ThreadField.optional(),
-        ...cameFromFields(ctx),
+        cameFrom: cameFromField(),
         actor: actorField,
       },
     },
@@ -281,7 +280,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         manual: manualField.optional(),
         machine: machineField.optional(),
         t3Thread: t3ThreadField.optional(),
-        ...cameFromFields(ctx),
+        cameFrom: cameFromField(),
         actor: actorField,
       },
     },
@@ -455,17 +454,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
             review && summary.links.some((l) => l.kind === "pr")
               ? "A pull request is already linked. Finish the local review loop below first, and push every fix to that PR; don't open another. Until the loop ends, Sail holds off its own review of the PR."
               : null;
-          // Only the move into Review: the capture is checked before the PR, not on every later move. A cloud server
-          // can't read the files, so there they go in the PR.
-          const screenshots =
-            summary.status === "review" && args.status === "review" && !inCloud(ctx)
-              ? missingScreenshotsWarning(services.tasks.detail(id))
-              : null;
-          return taskResult(ctx, id, [moved, screenshots, early, review].filter(Boolean).join("\n\n"), {
+          // No screenshots are asked for: the board can't read the agent's files, so they go in the PR.
+          return taskResult(ctx, id, [moved, early, review].filter(Boolean).join("\n\n"), {
             closing: summary.kind !== "epic" && summary.status === "done" && !wasDone,
-            ...(summary.status === "in_progress" && args.status === "in_progress"
-              ? { selfLink: { harness: harnessOfClient(client()), label: `Implementing ${taskLabel(summary)}` } }
-              : {}),
           });
         },
         { PLAN_REQUIRED: PLAN_REQUIRED_HINT },
@@ -638,8 +629,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         if (runOn !== undefined) services.tasks.setRunOn(id, runOn, actor(args.actor));
         // After the other fields, so a refused switch (git, or tasks already started) leaves them saved and says why.
         if (args.delivery !== undefined) await ctx.integrations.setEpicDelivery(id, args.delivery, actor(args.actor));
-        // Labels usually arrive after the plan is saved, so this is when a new ui label can ask for the capture step.
-        return taskResult(ctx, task.id, `Updated ${taskLabel(task)}.`, { captureHint: args.labels !== undefined });
+        return taskResult(ctx, task.id, `Updated ${taskLabel(task)}.`);
       }),
   );
 

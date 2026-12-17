@@ -56,7 +56,7 @@ describe("loop monitor", () => {
     m.stop();
   });
 
-  it("runs one monitor per process, so a hosted runner's server doesn't log each stall twice", () => {
+  it("runs one monitor per process, so the runner in Cortex's process doesn't log each stall twice", () => {
     const board = monitor();
     const runner = monitor();
     board.start();

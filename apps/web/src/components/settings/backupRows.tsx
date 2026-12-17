@@ -10,7 +10,7 @@ import { MoveTasksDialog } from "./MoveTasksDialog";
 import { RestoreDialog } from "./RestoreDialog";
 import { SettingsRow } from "./settingsLayout";
 
-// The rows of the git backup that are the same at home (BackupSection) and in the cloud (CloudBackupSection).
+// Rows of the server's backup (CloudBackupSection): how often it runs, and restoring from it.
 
 const INTERVALS = [
   { value: 15, label: "15 minutes" },

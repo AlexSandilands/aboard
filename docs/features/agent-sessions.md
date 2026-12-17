@@ -10,10 +10,16 @@ An agent in Claude Code, Codex, Copilot CLI or Antigravity links its own session
 starts a session itself from the hand-off menu: it links a Claude Code or Copilot CLI session, and a Codex or
 Antigravity session links itself ([Starting a session](#starting-a-session)).
 The board then shows whether that session is still running (Codex and Antigravity on Linux only: see
-[Live status](#live-status)) and offers **Open in terminal**, which resumes it in a new terminal
-window in the session's folder, with **Copy resume command** as a fallback. T3 Code threads already link
-back to their conversation ([agent hand-off](agent-handoff.md)); this does the same for sessions run in a
-terminal, and gives a session inside T3 Code a way out to one.
+[Live status](#live-status)) and, for a session on a connected machine, offers **Open on <machine>**, which resumes it
+in tmux there, with **Copy resume command** (**Copy attach command** for one in tmux) as a fallback. T3 Code threads
+already link back to their conversation ([agent hand-off](agent-handoff.md)); this does the same for sessions run in
+a terminal, and gives a session inside T3 Code a way out to one.
+
+Cortex, the only server, has no terminal and runs no CLI itself, so every session the board starts or opens runs on a
+connected machine ([On a machine](#on-a-machine)). What this page says of a terminal, the providers' detection and the
+model scans on "this machine" is code the server still has, which Cortex refuses with `NEEDS_RUNNER`
+(`CLOUD_STANDS` in `integrations/cortex.ts`); their settings UI was removed in #401, and a follow-up brings Providers
+back through a runner.
 
 ## How it works
 
@@ -40,7 +46,7 @@ the run's detail says so ([The ACP driver](sail.md#the-acp-driver)). Every per-h
 (`SELF_LINK_ANTIGRAVITY_IN_T3` in `selfLink.ts`), and the agent tells by `$T3CODE_THREAD_ID`, which T3 Code sets in the
 CLIs it runs. T3 Code can run agy with a folder of its own, where the user's agy doesn't look, so `agy --conversation`
 couldn't reopen it. The board can't tell such a link from a native one (agy says `antigravity-client` in T3 Code too),
-so Open in terminal checks first that agy keeps the conversation here (`~/.gemini/antigravity-cli/conversations/<id>.db`)
+so a resume in a terminal (`resume` in `agentSessions.ts`) checks first that agy keeps the conversation here (`~/.gemini/antigravity-cli/conversations/<id>.db`)
 and otherwise refuses with a message to open it in the app it ran in. Claude Code and Codex inside T3 Code share their
 CLI's folder, so they link both.
 
@@ -50,7 +56,7 @@ and skills included, so registering the board for agy gives the app's agents its
 them in `~/.gemini/antigravity/conversations/<id>.db`, where agy doesn't look. `antigravityConversationOwner` in
 `agentSessions.ts` says whose a conversation is: agy's when it has `conversations/<id>.db` (agy's wins if both do), else
 the app's, else neither. Status reads `unknown` for the app's: it holds no lock on an open, idle conversation, so its
-`presence` files say nothing. Open in terminal refuses it with a message to open it in the Antigravity app. Reading its
+`presence` files say nothing. That resume refuses it with a message to open it in the Antigravity app. Reading its
 real status, and opening it in the app, are left to #141.
 
 Codex sessions are linked by agents running in Codex, like the other two, and by Sail's headless runs
@@ -110,10 +116,13 @@ be added later. Until then the board can't force a link or detect a missing one.
 
 ### Live status
 
-Every 20 seconds, while a browser is connected and at least one session is linked, the server reads the
-harnesses' own files and stores what it finds as the link's snapshot. A changed snapshot reaches browsers
-as `task.upserted`, as PR and T3 thread state do. A session's status is also read when it is linked (by an
-agent, or by Sail as its run starts) and again just before it is opened.
+A session's status is read from the harnesses' own files on the computer it runs on, and stored as the link's
+snapshot. A changed snapshot reaches browsers as `task.upserted`, as PR and T3 thread state do. Cortex has no such
+files: it asks each connected machine, after each read of it, for the status of the sessions and T3 threads linked to
+the tasks that run there (`readLinksThere` in `integrations/fleet/sync.ts`, `POST /fleet/links/status`,
+`LinkStatusRequest`), and the machine reads them with the reader below (`agentSessions.statusOf`). The poller in
+`agentSessions.ts`, which reads them every 20 seconds for the links a server keeps itself while a browser is
+connected, doesn't run on Cortex.
 
 A poll that fails, finds no links or takes longer than 30 seconds (a hung PowerShell, a stalled disk) never
 stops the next one. Don't reset the in-flight guard from inside the async function that is being guarded:
@@ -178,8 +187,8 @@ polling until the server restarted.
 - **Sail's headless sessions** take their state from the run that made them (`sail_runs.session_id`),
   not from the files: `busy` while the run is queued or running, then `finished` or `failed` with `endedAt`,
   the time the run ended. Once it ended, a live process for the session (someone resumed it in a terminal)
-  shows its own status instead, so Open in terminal still warns. The runner refreshes the link as it adds it,
-  and the engine as the run ends, rather than waiting for the poll. Open in terminal and Fork work on a
+  shows its own status instead, so opening it still warns. The runner refreshes the link as it adds it,
+  and the engine as the run ends, rather than waiting for the poll. Opening and forking work on a
   finished or failed session as on a stopped one. A run in a terminal (runner `terminal`) is not one of these: it
   ends once the terminal opens, so its session's status is read from the CLI's files like any session started by hand.
 - **An Antigravity edit run** (`agy acp`, checked on agy 1.5.24, #327) needs the run's state most: agy's summary flips
@@ -191,12 +200,11 @@ polling until the server restarted.
 - `inApp` is set when Claude Code's `entrypoint` starts with `sdk` (T3 Code runs it through the Agent SDK), and for a
   Codex thread whose lock a process under T3 Code holds.
 - A session that ran on a connected machine has that machine in its link (`ref.machine`: instance id and name),
-  set by the runner's run or by `link` on a runner. Its files are there, so the board never reads it: the runner
-  polls it (every 20 seconds, with no browser needed) and the snapshot arrives with the task's changes
-  ([Fleet](fleet.md#sessions-usage-and-transcripts)). Open in terminal opens it there, over
-  ssh ([On a machine](#on-a-machine)). Once the machine's hold on the task ends, nothing reports the session any
-  more, so one that still said it runs becomes `unknown` (`forgetMachineSessions` in `services/holds.ts`); it would
-  otherwise say Running for good.
+  set by the machine as it starts the session, or by `link` passed on from a runner. Its files are there, so the
+  board never reads it: the machine answers for it, as above. **Open on <machine>** opens it there, in tmux
+  ([Started by a cloud board](#started-by-a-cloud-board)). Once the machine's hold on the task ends, nothing reports
+  the session any more, so one that still said it runs becomes `unknown` (`forgetMachineSessions` in
+  `services/holds.ts`); it would otherwise say Running for good.
 - The task panel names the machine on the rows of a session or T3 thread that has one, with the same "on Engine"
   label as a Sail run (`MachineLabel`). A session row adds the folder it runs in there ("on Engine · shop",
   the full path in the tooltip) in place of its own folder label; a T3 thread's link carries no folder, so its row
@@ -205,8 +213,12 @@ polling until the server restarted.
 
 ### Opening a session
 
-**Open in terminal** posts to `/api/links/:id/resume` with a mode (`resume` or `fork`) and `force`. The server
-re-reads the link, checks the folder still exists, reads the status afresh, and:
+**Open on <machine>** posts to `/api/links/:id/resume` with a mode (`resume` or `fork`) and `force`. Cortex asks the
+session's machine to open it ([Started by a cloud board](#started-by-a-cloud-board)), and refuses a fork with
+`NEEDS_RUNNER` and a pointer to copy its command. A session with no machine has no open item, only its copy command.
+
+A server with a terminal of its own (not Cortex: `resume` in `agentSessions.ts`) re-reads the link, checks the folder
+still exists, reads the status afresh, and:
 
 - for a running session the board started in a named Windows Terminal window (the link's `window`), while the
   terminal setting is still Windows Terminal, runs `wt -w <window> focus-tab -t 0` and answers
@@ -219,12 +231,16 @@ re-reads the link, checks the folder still exists, reads the status afresh, and:
   `launched` is false and `command` is what to paste instead; the web app shows it in a toast with **Copy
   command**.
 
-**Copy resume command** (`GET /api/links/:id/resume-command`) gives `cd <folder>` and the resume command,
-quoted for the shell the terminal setting opens.
+**Copy resume command** (`GET /api/links/:id/resume-command`) gives `cd <folder>` and the resume command. On Cortex it
+is quoted for `sh`, to run on the computer the session ran on, and for a session the machine started in tmux it is
+`tmux attach -t <name>` (**Copy attach command**); a server with a terminal quotes it for the shell its terminal
+setting opens.
 
 ### The terminal
 
-**Settings → Integrations → Terminal** picks where sessions open (`terminal` setting, machine-only, not in backups):
+Cortex has no terminal: `GET /api/terminal` answers `NEEDS_RUNNER`, and the Terminal settings section was removed in
+#401. The launcher stays in `integrations/terminal.ts`, with the `terminal` setting (machine-only, not in backups) that
+picks where sessions open:
 
 | Setting                            | Runs                                                                                                                                                               |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -245,8 +261,7 @@ trailing commas allowed. A profile's shell comes from its `commandline` (or its 
 and Git Bash), and the command runs inside that shell so the window stays open after the session exits:
 bash `-l -i -c '<cmd>; exec bash'`, cmd `/k`, PowerShell `-NoExit -Command`. Windows Terminal splits its own
 command line on `;`, quotes or not, so every `;` is passed as `\;`. A profile we can't drive (WSL, Azure
-Cloud Shell) keeps its look and runs cmd. The settings page shows what the current setting runs for an
-example session.
+Cloud Shell) keeps its look and runs cmd.
 
 The rules for starting processes are in [ADR 0009](../decisions/0009-board-starts-local-processes.md) and, for new
 sessions, [ADR 0010](../decisions/0010-board-starts-new-sessions.md).
@@ -254,21 +269,25 @@ sessions, [ADR 0010](../decisions/0010-board-starts-new-sessions.md).
 ### Providers and detection
 
 A provider (T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity: `PROVIDERS` in `packages/contracts/src/providers.ts`) is
-opt-in. The user adds it in **Settings → Agents → Providers**, and the `providers` setting keeps `{ id, enabled, cliPath }` for
-each one added. A provider that isn't added, or is switched off, shows nowhere else: not in the hand-off menus
-(`handoffClis`, `canStartProjectT3Thread`), the launch and plan dialogs opened from them, the Models page's columns, or the
-model pickers' provider tabs. A provider the board doesn't offer (`ProviderInfo.offered`, false for GitHub Copilot until it
-has been tested end to end, [ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)) can't be added:
-the Add provider dialog and the list leave it out (`OFFERED_PROVIDERS`), the settings route refuses adding it or switching
-it on, a stored entry reads as off, and every list of harnesses (`OFFERED_HARNESSES`: headless, launchable, self-link
-hosts, machine readiness) leaves it out. Its CLI check, driver, usage reader and existing session links stay. Agents can't
-start T3 threads without T3 Code added (`t3LaunchBlocker`). Sessions
+opt-in, and the `providers` setting keeps `{ id, enabled, cliPath }` for each one added. **Settings → Agents →
+Providers** is a switch per offered provider (`CloudProvidersSection`): the agents the machines use for the board's
+tasks. Each CLI, its path and its login are the machine's own, and its card under Settings → Integrations → Fleet says which are
+ready ([Fleet](fleet.md#status-and-logins)). The board's editors for a provider (its CLI path, MCP entry, Re-check and the
+Add provider dialog) were removed in #401 and aren't on Cortex yet; a follow-up brings them back through a runner. A
+provider that isn't added, or is switched off, shows nowhere else: not in the plan dialogs and T3 menus
+(`canStartProjectT3Thread`), the Models page's columns, or the model pickers' provider tabs. A provider the board
+doesn't offer (`ProviderInfo.offered`, false for GitHub Copilot until it has been tested end to end,
+[ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)) can't be switched on: the list leaves it
+out (`OFFERED_PROVIDERS`), the settings route refuses adding it or switching it on, a stored entry reads as off, and
+every list of harnesses (`OFFERED_HARNESSES`: headless, launchable, self-link hosts, machine readiness) leaves it out. Its CLI check, driver, usage reader and existing session links stay. Sessions
 and threads already linked to tasks still open whatever the list says. `harnessCliSetting` reads a CLI provider's
 path from the list (none looks the CLI's name up on PATH); the board reviewer, issue import, the settings Ask, new
 sessions, resumes and headless runs all use it. See [ADR 0011](../decisions/0011-opt-in-providers.md).
 
-`GET /api/providers` (`createProviders` in `integrations/providers.ts`) is the one place the board detects them, for
-every provider whether added or not (the Add provider dialog shows what this machine has). Per provider it returns:
+`GET /api/providers` (`createProviders` in `integrations/providers.ts`) is where a server detects them on its own
+computer, for every provider whether added or not. Cortex answers it with `NEEDS_RUNNER`, and the web app doesn't ask
+(`ASK_SERVER_COMPUTER` in `state/queries.ts`); a machine runs the same checks for its card
+([Fleet](fleet.md#status-and-logins)). Per provider it returns:
 
 - `cli`: the configured path (else the name on PATH) resolved, its version, or why it isn't usable. Null for T3 Code.
 - `mcp`: whether an entry with the board's MCP URL exists, its name and scope, and whether the harness says it
@@ -277,9 +296,8 @@ every provider whether added or not (the Add provider dialog shows what this mac
 - `models`: what the models scan (`agentModels.ts`) found, only for the CLI providers while added and on,
   since scanning starts the CLI.
 
-`?parts=cli` answers with the CLI checks and T3 Code only. The board's menus and session rows read that
-(`useAgentClis`), so they never wait on `claude mcp list` or a model scan; only Settings → Agents → Providers asks for the
-rest. The CLI checks are current for a minute, keyed by their paths, and shared by both answers; the MCP and model
+`?parts=cli` answers with the CLI checks and T3 Code only, so a caller needn't wait on `claude mcp list` or a model
+scan. The CLI checks are current for a minute, keyed by their paths, and shared by both answers; the MCP and model
 checks are current for a minute, keyed by the enabled providers and the board's URL.
 
 Nobody waits for a check just because an answer expired (`staleCache.ts`): the old one is returned at once while one new
@@ -288,13 +306,11 @@ again. `checkedAt` is when the returned check ran. A caller does wait when there
 (a new CLI path, a provider switched on) and for `?refresh=1` (Re-check), which runs its own check rather than take one
 already running behind an old answer. So does a runner deciding whether a T3 Code thread could reach the board
 (`providers.current()`), which must not act on an expired answer. A check that throws leaves the old answer, and the next call tries again. With the
-pollers on, the board checks everything once, 5 seconds after it starts, including the models of the added providers
-that are on. T3 Code's part is never cached: a plain read returns the integration's last status (the timer looks
-every minute), while a re-check also runs a full T3 check first (`t3.test()`: discovery, then a live poll), alongside the
-CLI checks, so a T3 started after the board shows up at once. An open page also follows T3 between re-checks: on
-`integrations.changed` the web patches T3's part of the cached detection (`withT3Status`, keeping `tokenSet`, which the
-event lacks) instead of refetching, which would re-run the CLI and MCP checks. A change to the list publishes
-`providers.changed`, which updates the settings cache in every window and refetches the detection.
+pollers on, a server other than Cortex checks everything once, 5 seconds after it starts, including the models of the
+added providers that are on. T3 Code's part is never cached: a plain read returns the integration's last status (the
+timer looks every minute), while a re-check also runs a full T3 check first (`t3.test()`: discovery, then a live
+poll), alongside the CLI checks, so a T3 started after the server shows up at once. A change to the list publishes
+`providers.changed`, which updates the settings cache in every window.
 
 The MCP entry is found by URL, not name: `sameMcpUrl` treats `localhost`, `127.0.0.1` and `[::1]` as one host, compares
 the port and path, and ignores a trailing slash and the query (which may carry a token). Claude Code is asked with
@@ -306,7 +322,7 @@ project (local scope), so `~/.claude.json` is also read for those (reported as l
 `~/.gemini/config/mcp_config.json` (agy writes `mcpServers.<name>.serverUrl`). `GEMINI_HOME` is not followed: agy 1.5.19
 wrote its `mcp add` entry to `~/.gemini` with it set elsewhere, and T3 Code points it at a private copy of its own. An
 empty or missing file is nothing set up yet. The board never
-writes it: the row shows the `agy mcp add` command. Config files are only read for
+writes it. Config files are only read for
 server names and `url` strings, never headers or env, and no URL or token is put in the result.
 
 #### Antigravity in T3 Code
@@ -315,8 +331,9 @@ T3 Code runs Antigravity with a private `GEMINI_HOME` per profile (`<T3 home>/us
 and, on each launch, links the user's `~/.gemini/config/skills` and `~/.gemini/antigravity-cli/skills` into it. A regular
 file at either link path makes that fail on every launch with only a logged warning (t3code #45309), so the board skills
 never reach Antigravity threads in T3. `t3AntigravityLinks.ts` finds such files for the Antigravity provider's
-`t3Links` (a full check on a board, not a runner, outside the minute's cache: it is a few `lstat`s), and
-`POST /api/providers/antigravity/t3-links/repair` deletes one after the user confirms in the editor.
+`t3Links` (a full check outside the minute's cache: it is a few `lstat`s, never on a runner), and
+`POST /api/providers/antigravity/t3-links/repair` deletes one. Both are part of the providers' detection, which Cortex
+refuses with `NEEDS_RUNNER`, and the editor that offered the repair was removed in #401.
 
 It is the one place the board touches T3's private folder, which holds Antigravity's sign-in, so it is kept narrow:
 
@@ -330,10 +347,9 @@ It is the one place the board touches T3's private folder, which holds Antigravi
   regular file there as the profile's own copy, and removes any regular file at the folder links, which is the rule
   this follows.
 
-A provider's dot (`providerDot` in `settings/providers.logic.ts`) is grey while switched off, green when the CLI runs
-and the MCP entry exists (a project-only entry that the CLI can't confirm is amber: it is missing in other folders),
-and for T3 Code green once a saved token connects; `connected: false` only adds a note, because a harness can report
-a server as down while it would connect when a session starts.
+`providerDot` in `settings/providers.logic.ts` (grey while switched off, green when the CLI runs and the MCP entry
+exists, amber for a project-only entry the CLI can't confirm) is from the removed editors and has no caller in the
+page today.
 
 The page saves the list with `useUpdateProviders`: each change is a function applied to the cached list when it is made,
 which already holds the edits not yet saved (settings writes are optimistic, [live-sync](live-sync.md#mutations)), and
@@ -342,18 +358,23 @@ the saves reach the server in order, so two quick switches can't undo each other
 **Upgrading.** Migration `040_providers_settings` seeds the list from what an install already uses: a CLI path set, the
 T3 token, the board reviewer on, a tier or custom model with a model (or headless runs) for a provider, and sessions or
 T3 threads linked to tasks. It moves `headlessReviewCli`, `codexCli` and `copilotCli` into `cliPath`. What only the
-machine can tell is left to `seedFromDetection`, which runs once after start-up on an install that had data (the
-migration leaves a `providersDetectSeed` marker): it adds providers whose MCP entry is registered, and those whose
+machine can tell is left to `seedFromDetection`, which runs once after start-up on an install that had data, on any
+server but Cortex (the migration leaves a `providersDetectSeed` marker): it adds providers whose MCP entry is registered, and those whose
 hand-off entry the menus showed (the entry on and the CLI found).
 
 ### Starting a session
 
 The hand-off menu on a card and in the panel offers **New Claude Code session…**, **New Codex session…**, **New
-Copilot CLI session…** and **New Antigravity session…** on any open task, and on an epic (finished ones too), for each CLI provider that is added, on, and found by
-`GET /api/providers`: the path set for it in Settings → Agents → Providers, else the name on PATH. The dialog (`SessionLaunchDialog`) reads
-`GET /api/tasks/:id/session-launch-options` (CLIs, the project folder, its branches and default branch, each CLI's
-model for the task's model, which model that is and what picked it (a label's custom model, else the tier:
-`resolveTaskModel`), and whether sessions get a named window) and offers:
+Copilot CLI session…** and **New Antigravity session…** on any open task, and on an epic (finished ones too), for each
+offered CLI whose hand-off entry is on (`handoffMenus`). The session runs on the task's machine
+([Started by a cloud board](#started-by-a-cloud-board)), so a CLI is greyed out, with the reason and a link to the
+machine's card, only when the machine's checks say it can't open there (`heldHandoffClis`, `cliSessionAvailability`);
+what isn't known for sure is offered, for the start's own check ([ready for](fleet.md#ready-for)). A task on no
+machine answers `NEEDS_RUNNER`, "Choose a connected machine under Run on first". The dialog
+(`SessionLaunchDialog`) reads `GET /api/tasks/:id/session-launch-options` (CLIs, the project folder, its branches and
+default branch, all as the machine has them; each CLI's model for the task's model, which model that is and what
+picked it (a label's custom model, else the tier: `resolveTaskModel`); and whether sessions get a named window) and
+offers:
 
 - the hand-off prompt, editable, with **Plan with me** swapping the work and planning prompts. It is the prompt
   with `linkedSession` and `sessionHarness`: the agent is told the board linked the session (`startedSessionLine`), or,
@@ -364,8 +385,9 @@ $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATI
   the server refuses a mode that doesn't fit the task (`handoffModeError`);
 - a model, filled in from **Settings → Agents → Models** (the custom model's or the tier's `cli[harness]`) for a work prompt; **Default
   model**, and planning, use the CLI's default. It is the shared model picker locked to the CLI (`CliModelPicker` in
-  `components/models/`, with `defaultLabel`), listing the models the CLI's scan found (`GET /api/agent-models`) with
-  the effort beside them; a name it doesn't list can be typed. Model names are `CliModel`: letters, digits and `. : @ / [ ] -`;
+  `components/models/`, with `defaultLabel`); a name it doesn't list can be typed. It lists the models the CLI's scan
+  found (`GET /api/agent-models`), which Cortex doesn't run ([Choosing a CLI's model](#choosing-a-clis-model)), so
+  today a model is typed. Model names are `CliModel`: letters, digits and `. : @ / [ ] -`;
 - an effort next to it (`--effort` for Claude Code and Antigravity, `-c model_reasoning_effort=<level>` for Codex,
   `--reasoning-effort` for Copilot CLI; `CliEffortMenu`), filled in
   from the same model's `cliEffort[harness]` (`options.efforts`) and followed by the plan toggle like the model. It
@@ -384,135 +406,78 @@ $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATI
   in the project's checkout (**This checkout**, and always for planning) a warning under the composer says the session
   edits the folder you work in without asking. A custom hand-off started straight from the menu sends no
   `permissions` and runs on the CLI's settings. An **Auto** mode waits until each CLI's own auto mode has been checked;
-- images, pasted or dropped into the prompt or picked with the image button (up to 10). A CLI can't take an image on
-  its command line, so the server gives them to the task and adds `[Attached image "<name>" is saved at: <path>]`
-  lines (T3 Code's wording) to the prompt and to the short prompt; Claude Code opens the file with Read. A planning
-  session's images stay unclaimed, in the pending folder (see [attachments.md](attachments.md#in-the-launch-dialogs));
-- **New worktree** from a branch, **Task worktree**, or **This checkout**. (A fix from a PR's **Fix in →** has none of
-  these: it runs in a new worktree on the PR's own branch, below.) The branch starts on the task's integration branch
-  when its epic delivers through one (origin's copy first, as the T3 dialog does), else origin's copy of the default
-  branch (the local one when origin has none), as Sail's worktrees start from it. The branch picker is the T3
-  dialog's, with the task's own branches pinned above the full list
-  ([agent-handoff.md](agent-handoff.md#the-tasks-branches)). **Task worktree** shows when one of the task's branches is
-  checked out in a worktree of the project, and runs the session in that worktree with no new branch
-  (`existing_worktree`); picking a pinned branch with a worktree selects it too, and a pinned branch without one is a
-  base for a new worktree.
+- **New worktree** from a branch, or **This checkout** (the project's checkout on the machine). The branch starts on
+  the task's integration branch when its epic delivers through one (origin's copy first, as the T3 dialog does), else
+  origin's copy of the default branch, as Sail's worktrees start from it. The branch picker is the T3 dialog's, with
+  the task's own branches pinned above the full list ([agent-handoff.md](agent-handoff.md#the-tasks-branches)).
+
+A session on a machine takes no images, no task worktree and no PR branch: `machineWorkspace` in `sessionLaunch.ts`
+refuses them ("Images can't go with a session on engine yet…"), since the CLI there can't open a path of the board's,
+and the dialog has no image button. So **Fix in →** on a PR ([GitHub PRs](github-prs.md#fixing-a-pr-by-hand)), which
+works on the PR's own branch (`workspace: {mode: "pr_branch", branch}`), can't start a CLI session today.
 
 It loads like the T3 dialog (see [agent-handoff.md](agent-handoff.md#the-launch-dialog)): the prompt can be edited at
 once while the model, effort and workspace controls show skeletons; the choices follow a refresh of the options until
-the user picks one; opening the hand-off menu or **Fix in →** prefetches the options and the model scan, and the
-options stay cached for 30 seconds. A fix waits for its prompt (the PR's problems) before the composer shows. The
-server runs the options' three git calls (`rev-parse`, `for-each-ref`, the default branch) side by side.
+the user picks one; opening the hand-off menu prefetches the options, and they stay cached for 30 seconds.
 
-`POST /api/tasks/:id/sessions` then:
+`POST /api/tasks/:id/sessions` then has the machine make the folder and start the CLI there
+([Started by a cloud board](#started-by-a-cloud-board)). The CLI's command line (`newSessionArgv`) is
+`claude [--model m] [bypass flag] [--effort e] --session-id <uuid> --name "Implementing #N" -- <prompt>` (`--` so a
+prompt starting with `-` isn't read as an option), or Copilot's
+`copilot [--model m] [--reasoning-effort e] --session-id <uuid> --name … -i <prompt>`, with a session id the board
+picks, or Codex's `codex [--model m] [-c model_reasoning_effort=e] -- <prompt>`, which takes neither an id nor a
+name, or Antigravity's `agy [--model m] [--effort e] -i=<prompt>`, which takes neither either. agy's parser reads
+`-i --continue` (or `-i "- item"`) as a flag, so the prompt is fused to `-i=` (agy 1.5.19's own advice).
 
-1. for a new worktree, runs `createWorktree` under `<worktreesDir>/sessions` on a new `<brand>/<task#>-<id8>` branch.
-   Sail's cleanup never removes these: they are the user's. For a task worktree it makes nothing, after checking
-   with `git worktree list` that the folder is a live worktree of the project (not its own checkout) with that branch
-   checked out (`findWorktree`), since the path comes from the browser;
-2. builds `claude [--model m] [bypass flag] [--effort e] --session-id <uuid> --name "Implementing #N" -- <prompt>` (`--` so a
-   prompt starting with `-` isn't read as an option), or Copilot's
-   `copilot [--model m] [--reasoning-effort e] --session-id <uuid> --name … -i <prompt>`, with a session id the board
-   picks, or Codex's `codex [--model m] [-c model_reasoning_effort=e] -- <prompt>`, which takes neither an id nor a
-   name, or Antigravity's `agy [--model m] [--effort e] -i=<prompt>`, which takes neither either. agy's parser reads
-   `-i --continue` (or `-i "- item"`) as a flag, so the prompt is fused to `-i=` (agy 1.5.19's own advice);
-3. opens it in the terminal setting's terminal. With Windows Terminal it goes to the window named for the task
-   (`taskWindowName`, `<brand>-<task#>`): `wt -w <brand>-115 new-tab …` opens the window, or a tab of it when it is
-   already open, whatever **Open in** says;
-4. links the session (label "Implementing #N", "Planning #N" or, for an epic, "Orchestrating #N", plus the window once the terminal has started), then
-   reads its status. When the terminal won't start the result carries the command to run by hand; the session is
-   linked all the same, since that command has its id and its prompt says the board linked it.
+The machine answers the session it started, and Cortex links it (label "Implementing #N", "Planning #N" or, for an
+epic, "Orchestrating #N"). A Codex or Antigravity session isn't linked here (`linkId` is null): the board has no id for
+it. Its prompt, short prompt and the fix prompt (`GET /api/links/:id/fix?harness=codex`) tell it to link itself with
+`$CODEX_THREAD_ID` (or `$ANTIGRAVITY_CONVERSATION_ID`), under the same label, and the dialog and the toast say so. The
+launcher doesn't try to find the id afterwards: Codex's rollout files would have to be matched by folder and time,
+which two sessions in one folder would get wrong, and the agent's own link is the one the other harnesses rely on too.
+So a Codex session shows on the card once its agent has linked it.
 
-   A Codex or Antigravity session isn't linked here (`linkId` is null): the board has no id for it. Its prompt, short
-   prompt and the fix prompt (`GET /api/links/:id/fix?harness=codex`) tell it to link itself with `$CODEX_THREAD_ID`
-   (or `$ANTIGRAVITY_CONVERSATION_ID`), under the same label, and the dialog and the toast say so. The launcher doesn't try to find the id afterwards: Codex's rollout files
-   would have to be matched by folder and time, which two sessions in one folder would get wrong, and the agent's own
-   link is the one the other harnesses rely on too. So a Codex session shows on the card once its agent has linked it,
-   and has no named window to bring back (only the board records one).
-
-A lane's **Plan tasks…** starts a session that plans several tasks (`POST /api/projects/:id/plan-session`,
-[agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)). It always runs in the project's checkout, starts
-on the CLI's default model unless one is typed, opens in the window named for the first task, and links the one
-session to every task, labelled "Planning #3, #4, #7". Its short prompt asks the agent for
-`get_handoff_prompt(tasks: […], mode: "plan")`.
-
-The prompt is one argument (`textArgument` in `terminal.ts`). POSIX shells get it as written, single-quoted. On
-Windows it crosses Windows Terminal, which quotes an argument with spaces but not the quotes inside it, and often
-cmd.exe, which has no escape inside quotes and expands `%NAME%` even there; so line breaks become spaces, `"`
-becomes `'`, a trailing backslash gets a space after it, the text always has a space, and a `%` is refused. A
-refused prompt, or a command line over 8,000 characters on Windows, starts the session with a short prompt built
-from the task alone ("Let's work on #N…: call get_task(…) first"); the result says why (`shortReason`) and the web
-app copies the full prompt to the clipboard. These argvs were run for real through cmd, Windows PowerShell 5.1 and a
-custom cmd template, and the CLI received the prompt unchanged. A Windows Terminal launch couldn't be run from the
-agent's session that built this; it relies on the same quoting the resume command's `bash -c` script does.
-
-The window name is stored beside the session's ref in `ref_json` and returned as the link's `window`. Only the board
-sets it (`AddLinkOptions`, `links.setWindow`); an agent linking the same session again, from another folder, keeps
-it. **Open in terminal** resumes such a session into its window again, so the window keeps holding it; resumed in a
-terminal with no named windows (the setting changed), the link forgets the window. A fork is a new session and opens
-where the setting says. Bringing the window back shows its first tab: Windows Terminal can't focus a tab by what runs
-in it, so with several sessions in the window the one asked for may be on another tab.
-
-**Fixing a PR.** `workspace: {mode: "pr_branch", branch}` with `mode: "fix"` is **Fix in →** on a PR link
-([GitHub PRs](github-prs.md#fixing-a-pr-by-hand)). The server refuses a branch that isn't the head of an open or draft PR of
-the task (not from a fork, and, when `origin`'s URL names a repository, in that repository: `remoteRepo`); then `createWorktree` is given `branch` instead of `baseRef`, which makes a new local
-`<brand>/<task#>-<id8>` branch at origin's copy of the PR's branch that tracks nothing, and refuses the default branch
-(the prompt tells the agent to push with `git push origin HEAD:<branch>`). The session is labelled "Fixing the PR of #N"
-(`sessionLabel`), and the short prompt (`shortPrompt`) names the branch and repeats the safety rules.
+A lane's **Plan tasks…** session (`POST /api/projects/:id/plan-session`,
+[agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)) plans several tasks in the project's checkout,
+which no one machine holding a task has, so Cortex refuses it with `NEEDS_RUNNER`.
 
 A [custom hand-off](agent-handoff.md#custom-hand-offs) starts a session the same way, from its dialog or without it.
 Its session is labelled "<hand-off> on #N" (`StartSessionInput.label`, which replaces the mode's label). When its
 prompt can't go on the command line the CLI gets a short pointer of its own (`handoffShortPrompt`), not the mode's
 "Let's work on #N": it names the hand-off, has the agent read the task and wait, and says to start nothing until the
-prompt is pasted, since a hand-off may ask for anything but working the task. The full prompt is copied for pasting,
-as for any session. A session that links itself (Codex) does so under the hand-off's name there too.
+prompt is pasted, since a hand-off may ask for anything but working the task. A session that links itself (Codex)
+does so under the hand-off's name there too.
 
-The terminal setting is resolved first, so one that can't run here is refused (400) before any worktree is made. A
-worktree made for a session whose terminal then didn't start stays, since the returned command runs in it, and the
-dialog closes so starting again doesn't quietly make a second one.
+#### In a terminal on the server's computer
+
+`sessionLaunch.ts` still has the launch a server with a terminal of its own makes, for a task on no machine. Cortex
+never takes it (`sessionLaunchOptions` and `startSession` go to a machine or refuse, `inTheCloud` in
+`integrations/cortex.ts`). That launch makes a new worktree under `<worktreesDir>/sessions` on a new
+`<brand>/<task#>-<id8>` branch (or uses a task worktree, checked with `git worktree list` and `findWorktree` since the
+path comes from the browser, or a PR's branch for a fix), opens the command above in the terminal setting's terminal,
+links the session with the window it opened in, and gives images to the task with `[Attached image "<name>" is saved
+at: <path>]` lines. With Windows Terminal it goes to the window named for the task (`taskWindowName`,
+`<brand>-<task#>`), which is stored beside the session's ref as the link's `window` (`links.setWindow`), so resuming
+it brings the window back.
+
+The prompt there is one argument (`textArgument` in `terminal.ts`). POSIX shells get it as written, single-quoted. On
+Windows it crosses Windows Terminal, which quotes an argument with spaces but not the quotes inside it, and often
+cmd.exe, which has no escape inside quotes and expands `%NAME%` even there; so line breaks become spaces, `"`
+becomes `'`, a trailing backslash gets a space after it, the text always has a space, and a `%` is refused. A
+refused prompt, or a command line over 8,000 characters on Windows, starts the session with a short prompt built
+from the task alone ("Let's work on #N…: call get_task(…) first"); the result says why (`shortReason`) and the web
+app copies the full prompt to the clipboard.
 
 ### On a machine
 
-A session whose link names a connected machine, and every new session of a task a machine holds, runs on that
-machine. The terminal here runs `ssh -t` to it, and tmux there holds the session, so it keeps going when the terminal
-closes or this machine sleeps; opening it again attaches to it (`integrations/remoteTerminal.ts`).
+Every session the board starts runs on a connected machine, in tmux there, so it keeps going when nobody is attached;
+[Started by a cloud board](#started-by-a-cloud-board) says how it starts and opens again. What any session there has
+(`integrations/remoteTerminal.ts`, `integrations/fleet/runnerInteractive.ts`):
 
-- **The way in** is the machine's SSH route (`ssh <target>`, with its port), else, for a machine reached over
-  Tailscale only, `ssh` to its tailnet address or `*.ts.net` name with the user's ssh config choosing the user. A
-  machine with neither is refused: "There's no SSH route to engine…".
-- **Known before.** The hand-off menu and the launch options don't offer a session of a CLI the machine's checks say
-  can't open there (no SSH route, an ssh login that asks for a password, no tmux, the CLI missing), with the reason and
-  a link to the machine's card; what isn't known for sure offers it as before
-  ([ready for](fleet.md#ready-for)).
-- **Asked first.** A BatchMode `ssh` (no prompts, 20 seconds) runs the machine check script
-  (`integrations/fleet/checkScript.ts`, the same the runner runs for the card) there: is tmux there, the folder, the
-  CLI on a login shell's `PATH` (with `~/.local/bin`, `~/bin`, `~/.npm-global/bin`, `/opt/homebrew/bin` and
-  `/usr/local/bin` added), and is the session's tmux session open. A missing tmux names the install command for the
-  machine's package manager. Each missing piece is a sentence with what to
-  do, offering a T3 Code thread on the machine instead (`details: {t3: "offer", machineId}`, `MachineT3Offer`, which
-  "no SSH route" carries too); ssh's own failure goes through `sshFailure`. Nothing is made on the machine before this
-  passes.
-- **The offer.** The web's error toasts for starting a session ("Couldn't start the session", `SessionLaunchDialog`)
-  and opening one ("Couldn't open the session", `useSessionActions`) read it through `useT3OfferToast`
-  (`t3OfferAction` in `components/sessions/t3Offer.logic.ts`): when that machine's T3 Code is `connected`, **Start a
-  T3 Code thread there** opens the T3 launch dialog, which sends a held task's thread to the machine; in any other
-  state, read-only included, **Connect T3 Code on <machine>** opens Settings → Fleet at that machine's T3 part
-  ([Fleet](fleet.md#t3-code-on-the-machine)). There is no action once that machine no longer holds
-  the task: a session's link outlives the hold, and a thread for a task the board holds would start in the board's own
-  T3 Code.
-- **The command** is `ssh -t [-p <port>] -- <target> sh -lc '<script>'`. The script puts those folders on `PATH`, checks
-  tmux, falls back to `TERM=xterm-256color` when the machine has no terminfo for the terminal here (kitty, Ghostty),
-  `cd`s to the folder, ends the tmux session if its CLI has exited, and runs `exec tmux new-session -A -s <name> -c
-<folder> sh -c '<cli …>; tmux set-option -q @ended 1; exec $SHELL -l'`: `-A` attaches when the tmux session exists,
-  and a shell takes over when the CLI exits, so its last words stay readable; `@ended` marks that, so opening it again
-  runs the CLI rather than showing that shell. The
-  script is quoted so that the login shell there reads it the same whether it is a POSIX shell or fish
-  (`loginShellQuote`), and has no double quote, which cmd.exe on a Windows board couldn't carry. Checked through sh,
-  bash, fish and zsh.
-- **The tmux session's name** is `<brand>-<12 hex of an id>`: the session's id, or for one that picks its own id
-  (Codex) the launch's. The machine records it on the link (`ref.tmux`, which only a runner sets): on the link it makes
-  for a board-started session, and, for one that links itself, on that link (`terminalFor` in `runnerInteractive.ts`).
-  Resume uses it, else the name from the session's id.
+- **The tmux session's name** is `<brand>-<12 hex of an id>` (`tmuxSessionName`): the session's id, or for one that
+  picks its own id (Codex) the launch's. The machine records it on the link (`ref.tmux`): on the session it answers
+  for a board-started session, and, for one that links itself, on that link (`terminalFor` in
+  `runnerInteractive.ts`). Opening it again uses it, else the name from the session's id.
 - **A session that links itself** is found by a launch token: the board makes one per terminal (`LaunchToken`), sends
   it with `POST /fleet/sessions` (`launch`), and puts it in the prompt's link call (`selfLinkLine`, or
   `withLaunchToken` in a prompt the user rewrote). The `link` tool takes it as `agentSession.launch`, and the machine
@@ -521,42 +486,32 @@ closes or this machine sleeps; opening it again attaches to it (`integrations/re
   that CLI and folder, opened in the last 10 minutes, for a session id the machine has no link for yet (so a session
   linking itself again can't take a new one's terminal). Otherwise the link names no terminal, and opening it resumes
   the session by its id.
-- **The prompt** goes through tmux, whose client refuses a command over 16 KB, so a script over 14,000 characters
-  (`REMOTE_SCRIPT_MAX`) starts the session with the short prompt, as an over-long command line here does
-  ("The prompt is too long for tmux on the machine.").
-- **Resume** attaches when the CLI still runs in the tmux session, without the 409; a session running outside tmux (a headless run,
-  or one started on the machine) gets the 409 as here. **Fork** gets a tmux session of its own: where the CLI can fork
-  into an id it is given (`forkIntoArgs` in `AGENT_HARNESSES`: Claude Code's `--resume <id> --fork-session --session-id
-<new>`), the board picks the id and names the tmux session from it, which is the name opening the fork's own link
-  falls back to, so nothing is recorded; another CLI's fork gets a random name. **Copy resume command**
-  gives the ssh command. Headless runs' sessions work the same: their folder is the run's worktree on the machine.
-- **A new session** (`startOnMachine` in `sessionLaunch.ts`): after the check, `POST /fleet/sessions` has the
-  machine make a worktree under its data dir from origin's copy of the chosen base, or use its checkout, and link the
-  session to its copy of the task with the machine named; the link reaches the board through the change log, and the
-  answer carries its id. The dialog says where it runs (`options.machine`), lists every CLI (the machine's is the one
-  checked) and no task worktrees, and has no image button: the CLI there can't open a path of this machine. A pasted
-  image, a task worktree or a PR's branch is refused.
 - **MCP.** A machine set up only as a runner may have no registration for its own MCP server, so the CLI is given it
-  on the command line, as headless runs there are: Claude Code's `--mcp-config` and Codex's
-  `-c mcp_servers.<id>.url`, at `http://127.0.0.1:<runner port>/mcp` (the port from the SSH route's `remotePort`, else
-  the direct route's). The value is decoded from base64 on the machine, so no double quote crosses the shells. Copilot
-  CLI relies on the user's config there. The user's own entries for a board are switched off, so the session has one
-  board ([MCP](mcp.md#connector-names)): Claude Code always loses the tools of the two suggested names, and both CLIs those
-  of the entries the machine's own config has for a board.
-- The CLI that runs is the machine's own; the path set in Settings is this machine's.
+  on the command line, as headless runs there are (`ownMcpArgs`, `ownMcpConfig`): Claude Code's `--mcp-config` and
+  Codex's `-c mcp_servers.<id>.url`, at the runner's own MCP address. Copilot CLI relies on the user's config there.
+  The user's own entries for a board are switched off, so the session has one board
+  ([MCP](mcp.md#connector-names)): Claude Code always loses the tools of the suggested names, and both CLIs those of
+  the entries the machine's own config has for a board (`otherBoardsIn`).
+- **The CLI** is the machine's own, found on a login shell's `PATH` there (with `~/.local/bin`, `~/bin`,
+  `~/.npm-global/bin`, `/opt/homebrew/bin` and `/usr/local/bin` added, `EXTRA_PATH` in `fleet/checkScript.ts`).
+- **The offer of a T3 Code thread.** The web's error toasts for starting a session ("Couldn't start the session",
+  `SessionLaunchDialog`) and opening one ("Couldn't open the session", `useSessionActions`) read a `MachineT3Offer`
+  (`details: {t3: "offer", machineId}`) through `useT3OfferToast` (`t3OfferAction` in
+  `components/sessions/t3Offer.logic.ts`): **Start a T3 Code thread there**, or **Connect T3 Code on <machine>**. The
+  server sent it from the SSH launch's check, which is gone, and sends it nowhere now.
 
-Not done: bringing back a named Windows Terminal window for a session on a machine (attaching does the same),
-images, and finding again the fork of a CLI that can't be given its id. tmux itself was not run in the tests: the
-scripts run against a stand-in `tmux` that answers as one would.
+Not done: images, a task worktree or a PR's branch for a session on a machine, a session on Windows (no tmux), and
+finding again the fork of a CLI that can't be given its id. tmux itself was not run in the tests: the scripts run
+against a stand-in `tmux` that answers as one would.
 
 ### Started by a cloud board
 
-A [Cortex](cortex.md) has no terminal and no SSH, so the machine starts the session itself, detached, and the board says
-where it is (`detached` in `sessionLaunch.ts`, `integrations/fleet/detachedSessions.ts`).
+Cortex, on this computer or in the cloud, has no terminal, so the machine starts the session itself, detached, and
+the board says where it is (`startDetachedOnMachine` in `sessionLaunch.ts`, `integrations/fleet/detachedSessions.ts`).
 
 - **Which machine:** the one that holds the task, else the one it is set to run on, which is handed the task first, as
-  a T3 Code thread is. With neither the hand-off menu says what is missing. Planning sessions are refused: no one machine
-  has the project's tasks.
+  a T3 Code thread is ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). With neither the hand-off menu says what is
+  missing.
 - **Only the owner.** Starting one approves the task ([Approval](cortex.md#approval)), so it goes through
   `approvals.start`, and any credential but the owner's browser gets `NEEDS_APPROVAL`.
 - **The dialog's options come from the machine:** `POST /fleet/sessions/detached` (`options`, by the board's project
@@ -564,9 +519,10 @@ where it is (`detached` in `sessionLaunch.ts`, `integrations/fleet/detachedSessi
   whether each CLI can start (tmux and the CLI on a login shell's `PATH`; Windows has no tmux). Models, efforts and the
   tier stay the board's settings. A machine that can't answer, or a runner without the `detachedSessions` capability
   (asked to update), turns every CLI off with its reason.
-- **The start** (`MachineSessionRequest.start`: the CLI, model, effort, permissions and prompt) checks tmux and the CLI
-  before anything is made, makes the folder and the link as `POST /fleet/sessions` does, then runs a self-deleting
-  script that holds the prompt with `tmux new-session -d`. The CLI is given the runner's own MCP address. Where the
+- **The start** (`POST /fleet/sessions` with `MachineSessionRequest.start`: the CLI, model, effort, permissions and
+  prompt, and the carried task) checks tmux and the CLI before anything is made, makes a worktree under the machine's
+  worktrees folder from origin's copy of the chosen base, or uses its checkout, then runs a self-deleting script that
+  holds the prompt with `tmux new-session -d`. The CLI is given the runner's own MCP address. Where the
   runner's server has a token (the desktop app's does), the token stays off the CLI's command line, which any local
   process can read: Codex reads it from `<PREFIX>_BOARD_TOKEN`, which the script sets and unsets once the CLI exits,
   and Claude Code from a `--mcp-config` file only the user can read, which the script writes beside itself and
@@ -574,24 +530,25 @@ where it is (`detached` in `sessionLaunch.ts`, `integrations/fleet/detachedSessi
   interrupts a Codex turn): the script traps it as a no-op, so in every `sh`, dash included, it still marks the
   session ended and leaves a shell once the CLI is done. On Linux that runs inside `systemd-run --user --scope
   --collect`, so a tmux server it starts isn't in the runner service's control group and outlives its restarts and
-  updates; without a user systemd it starts plainly and logs a warning. A failure removes the link again. The board's
-  answer is `{detached: {machine, tmux}}` with `command`, `tmux attach -t <name>`.
+  updates; without a user systemd it starts plainly and logs a warning. The machine keeps no copy of the task
+  ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)): it answers the session, and Cortex
+  links it; a failure leaves nothing linked. The board's answer is `{detached: {machine, tmux}}` with `command`,
+  `tmux attach -t <name>`.
 - **Where it is.** Nobody sees a detached session, so the toast says it started on that machine, with **Copy
   command**, to run there or over the user's own SSH. The session's row names the machine and its folder, and its
-  status comes from the CLI's own files on the machine, sent with the task's changes. An agent that stops to ask waits
-  there.
-- **Opening it again** (`open`): one still running is left as it is (`state: running`); one whose CLI ended is closed and
-  resumed in the same tmux name, also after a runner restart. One running outside tmux is a `CONFLICT`. Fork stays a
-  command to paste. **Copy resume command** gives the `tmux attach` line.
+  status comes from the CLI's own files on the machine, which Cortex asks for ([Live status](#live-status)). An agent
+  that stops to ask waits there.
+- **Opening it again** (**Open on <machine>**, `openSession`, `POST /fleet/sessions/detached` with `open`): one still
+  running in tmux is left as it is (`state: running`); one whose CLI ended is closed and resumed in the same tmux name,
+  also after a runner restart. One running outside tmux (a headless run, or one started on the machine) is a
+  `CONFLICT`, which opens the running-session warning. Only the owner opens one again. Fork is refused with
+  `NEEDS_RUNNER`: it stays a command to paste on the machine. **Copy resume command** gives the `tmux attach` line.
 - **A second start** of the same tmux name is a `CONFLICT`, "already running".
-
-A board at home doesn't use this: its sessions on a machine still open over SSH in a terminal
-([On a machine](#on-a-machine)).
 
 ### Ending a session
 
-`end(link)` (`integrations/agentSessions.ts`) ends a CLI session's process on this machine, for
-[a task that has to stop here](fleet.md#stopping-a-running-task): it is asked to end, then killed after 5 seconds. The
+`end(link)` (`integrations/agentSessions.ts`) ends a CLI session's process on the machine it runs on, for
+[a task that has to stop there](fleet.md#stopping-a-running-task): it is asked to end, then killed after 5 seconds. The
 process is found by what the status reader uses: Claude Code's session file, or who holds the session's lock. A Codex or
 Antigravity process counts as the session's only when it runs in the session's folder, as an app's server may have other
 sessions open; that folder is read from `/proc`, so on macOS and Windows such a session is reported as an app's and left. One
@@ -648,16 +605,17 @@ dropped, or only its last 200 characters when that run is longer (a minified lin
 header and in error messages too. A transcript holds whatever the agent read, and the LLM gateway some users sit
 behind kills a session whose messages contain a credential-shaped string.
 
-A session that ran on a connected machine is read on that machine: the board picks the session as above and asks
-the machine for the page (`POST /fleet/transcript`, by session id and folder), also after the task was taken
-back. A machine the board is no longer connected to, or can't reach, is an error saying so.
+Cortex reads no transcript: `get_session_transcript` answers `NEEDS_RUNNER` there (`REFUSED_TOOLS` in
+`mcp/cortexTools.ts`, and `sessionTranscript` in `CLOUD_STANDS`). What is above is the reading a server with the
+transcript files does, and a machine still serves a page of one it has (`POST /fleet/transcript`, by session id and
+folder, `remoteWork.transcript`), which nothing on Cortex asks for yet.
 
 ### On the card and in the panel
 
-A card shows each session as a chip with the harness's mark and a status dot; its menu opens, forks or copies
-the command. Open and fork are left out (and the panel row's click is disabled) when `GET /api/providers` doesn't
-find that harness's CLI; the copy commands stay. Resuming or forking runs the CLI path set in Settings, as a new
-session does, and the copied command carries it too. A task with a T3 thread shows no session chips, since the thread runs a Claude session
+A card shows each session as a chip with the harness's mark and a status dot; its menu (`SessionMenuItems`) has
+**Open on <machine>** for a session on a machine, and **Copy resume command**, or **Copy attach command** for one in
+tmux, for every session. Fork is offered only from the running-session warning, where Cortex refuses it
+([Opening a session](#opening-a-session)). A task with a T3 thread shows no session chips, since the thread runs a Claude session
 underneath and would show twice. The task panel lists every session by name, with its folder (secondary) and status, in the panel's
 Sessions section ([board-layout](board-layout.md#the-sessions-section)); a chip's tooltip shows the name.
 
@@ -692,8 +650,10 @@ see [token-usage.md](token-usage.md).
 
 ## Choosing a CLI's model
 
-**Settings → Agents → Models** picks each tier's (and each custom model's) CLI model from a list the CLI itself gives, so a
-model isn't typed from memory. Each cell is the shared model picker ([board-layout.md](board-layout.md#the-model-picker))
+**Settings → Agents → Models** picks each tier's (and each custom model's) CLI model, from a list the CLI itself gives
+where the server can ask the CLI. Cortex can't: `GET /api/agent-models` answers `NEEDS_RUNNER` there and the web app
+doesn't ask (`ASK_SERVER_COMPUTER`), so on Cortex the list is empty and a model is typed. A follow-up brings the
+scans back through a runner. The rest of this section is the scan the server still has. Each cell is the shared model picker ([board-layout.md](board-layout.md#the-model-picker))
 locked to the CLI: a button with the CLI's mark, the model's name and its effort opens a searchable list of the
 models, each with its name, its value and what the CLI says about it, and the effort column beside it. Search text the
 list doesn't have can be used as typed (`claude-opus-5-5`, `sonnet[1m]`; checked as a `CliModel`). A saved model the
@@ -752,18 +712,20 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/contracts/src/agentSessions.ts`                                             | `AgentSessionRef`, snapshot, `AGENT_HARNESSES` and resume commands, `startedSessionLine` / `selfLinkLine`, `TerminalSetting`, REST shapes |
 | `apps/server/src/integrations/agentSessions.ts`                                       | The status reader, process probe, poller (and the run-based state of Sail sessions), resume and terminal info                        |
-| `apps/server/src/integrations/remoteTerminal.ts`                                      | A session on a machine: the ssh route, the tmux script and its quoting, the preflight, the runner's MCP on the command line (tested)      |
+| `apps/server/src/integrations/remoteTerminal.ts`                                      | A session on a machine: its tmux name, login-shell quoting, the runner's MCP on the CLI's command line (tested)                           |
+| `apps/server/src/integrations/fleet/detachedSessions.ts`, `runnerInteractive.ts`      | On the machine: finding tmux and the CLIs, the detached script, starting and reopening a session, launch tokens (`terminalFor`)           |
+| `apps/server/src/integrations/cortex.ts`                                              | `inTheCloud`: sessions start and open on the task's machine; what Cortex refuses with `NEEDS_RUNNER` (`CLOUD_STANDS`)                     |
 | `apps/server/src/integrations/terminal.ts`                                            | Quoting (and `textArgument` for free text), Windows Terminal detection, the launch for each terminal and shell, named windows, spawning   |
 | `packages/contracts/src/sessionLaunch.ts`                                             | `CliModel`, launch options and input, `SessionPermissions` and `bypassFlags`, `newSessionArgv`, `taskWindowName`, `sessionLabel`          |
 | `packages/contracts/src/agentModels.ts`, `modelTiers.ts`                              | The scan's shape (`AgentModels`); `CliEffort`, `CLI_EFFORTS` and `cliEffort` on a tier                                                    |
 | `apps/server/src/integrations/agentModels.ts`                                         | The model scans, their parsers and the cache (tested on recorded output)                                                                  |
 | `apps/server/src/integrations/codexAppServer.ts`                                      | Codex's `model/list` over `codex app-server` (tested against a stand-in server)                                                           |
-| `apps/server/src/integrations/sessionLaunch.ts`                                       | The launch options, starting and linking a session (`start`, and `startPlanning` for several tasks)                                       |
+| `apps/server/src/integrations/sessionLaunch.ts`                                       | The launch options, starting a session on its machine (`startDetachedOnMachine`), and the terminal launch Cortex doesn't take             |
 | `packages/contracts/src/providers.ts`                                                 | `ProviderId`, `PROVIDERS`, the `providers` setting, `ProvidersStatus`, `harnessCliSetting`, `providerActive`                              |
 | `apps/server/src/integrations/providers.ts`                                           | `GET /api/providers`: CLI, MCP, T3 and models checks, their cache, and the seed from detection (tested)                                   |
 | `apps/server/src/integrations/t3AntigravityLinks.ts`                                  | Stray files at T3 Code's Antigravity skill links, and their repair (tested)                                                               |
 | `apps/server/src/db/codeMigrations.ts`                                                | `040_providers_settings`: seeds the list and moves the CLI paths (tested in `database.test.ts`)                                           |
-| `apps/web/src/components/settings/agents/ProvidersSection.tsx`, `ProviderEditors.tsx` | Settings → Agents → Providers: the list, the Add provider dialog and each provider's editor (`providers.logic.ts` is tested)              |
+| `apps/web/src/components/settings/agents/CloudProvidersSection.tsx`                   | Settings → Agents → Providers: a switch per offered provider (`providers.logic.ts` is tested)                                             |
 | `apps/web/src/components/models/`                                                     | The shared model picker of the Models page, the new-session and planning dialogs and every other model control (`*.logic.ts` tested)      |
 | `apps/server/src/db/migrations/015_agent_session_links.sql`                           | Adds the `agent_session` link kind                                                                                                        |
 | `apps/server/src/http/routes/system.ts`                                               | `/api/links/:id/resume`, `/api/links/:id/resume-command`, `/api/terminal`, `/api/providers`, `/api/agent-models`                          |
@@ -776,4 +738,3 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | `apps/web/src/components/sessions/`                                                   | Status and warning copy, the warning dialog, shared menu items, `useSessionActions`                                                       |
 | `apps/web/src/components/handoff/SessionLaunchDialog.tsx`                             | The new-session dialog (`sessionLaunch.logic.ts`)                                                                                         |
 | `apps/web/src/components/handoff/SessionPermissionsPicker.tsx`                        | The permissions pill, its remembered pick per CLI and the Bypass-in-checkout warning                                                      |
-| `apps/web/src/components/settings/TerminalSection.tsx`                                | Settings → Integrations → Terminal                                                                                                        |

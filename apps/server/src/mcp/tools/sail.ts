@@ -1,33 +1,15 @@
 import {
-  actionScripts,
-  AUTOMATION_DRAFT_NOTE_MAX,
-  AUTOMATION_DRAFT_TTL_DAYS,
-  automationDraftPath,
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
   CONFLICT_REVIEWS_USED_UP,
   REVIEW_ROUNDS_USED_UP,
   canRetryRun,
   FIX_GAVE_UP_KEY_PREFIX,
-  effectiveVariables,
-  variableHasValue,
-  variablesNamedBy,
-  type AutomationDraft,
 } from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
-import type { Services } from "../../services/types.ts";
 import { FRESH_BUDGETS_PER_PR, freshBudgetRefusal } from "../../sail/automations/fixPrs.ts";
-import {
-  actorField,
-  boardInCloud,
-  boardUrl,
-  run,
-  taskField,
-  taskResult,
-  textResult,
-  type ToolRegistrar,
-} from "../shared.ts";
+import { actorField, run, taskField, taskResult, type ToolRegistrar } from "../shared.ts";
 
 /** What an automation is written as, for the tools that take one. */
 export const automationField = z
@@ -54,25 +36,12 @@ export const automationField = z
       "or JSON on stdin, never as {{...}}.",
   );
 
-/** One line per variable the draft reads that some project has no value for, or none. */
-function missingVariables(services: Services, draft: AutomationDraft): string[] {
-  const board = services.settings.get().automationVariables;
-  const projects = services.projects.list();
-  return variablesNamedBy(draft.bundle.action).flatMap((name) => {
-    const lacking = projects.filter((p) => !variableHasValue(effectiveVariables(board, p), name)).map((p) => p.title);
-    if (lacking.length === 0) return [];
-    return lacking.length === projects.length
-      ? [`- ${name}: not set on the board or in any project`]
-      : [`- ${name}: no value in ${lacking.join(", ")}`];
-  });
-}
-
 /**
  * retry_sail_run, which lifts no limit but one (the engine decides whether there is still work, under the user's
  * switches, pause and caps; retrying Review PRs' "rounds used up" notice allows the PR one more review round, which its
  * description says to do only when the user asks, and retrying Fix PRs' "gave up" notice gives that budget a fresh
- * start, at most FRESH_BUDGETS_PER_PR times), and draft_automation, which saves nothing that runs: only the user's import on the board's page
- * does. Neither switches Sail on or changes what it may do.
+ * start, at most FRESH_BUDGETS_PER_PR times). It doesn't switch Sail on or change what it may do; draft_automation is in
+ * tools/automations.ts.
  */
 export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor }) => {
   server.registerTool(
@@ -167,102 +136,6 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor 
           `Asked ${title} to try again (${target.summary}). Its next pass acts if there is still work; ` +
             "follow it in the task's Logbook.",
         );
-      }),
-  );
-
-  // A board in the cloud has its own, which saves the automation switched off (tools/automations.ts); so does a runner
-  // of one, which passes it on.
-  if (boardInCloud(ctx)) return;
-  server.registerTool(
-    "draft_automation",
-    {
-      title: "Draft a custom automation, or a change to one, for the user to review",
-      description:
-        'Write a custom Sail automation for the user when they ask for one ("every morning, ...", "when a PR ' +
-        'merges, ..."), or a new version of one of their custom automations with replaces. It saves nothing that runs: ' +
-        `the board keeps it as a draft for ${AUTOMATION_DRAFT_TTL_DAYS} days and gives you a link to its review page. ` +
-        "For a new automation the user reads it, confirms any script, fills in inputs and tool slots, and imports it; " +
-        "it comes in in Preview, where it records what it would do and does none of it (a check script still runs for " +
-        "real) until the user turns it on. For a change (replaces) the user sees a before/after diff and applies it: " +
-        "the automation changes in place and keeps its id, switches, projects and run history. Give the user the link " +
-        "and say they must review it; never claim it is set up or changed. A draft with problems is refused with every " +
-        "problem listed: fix them all and call again. Each call makes a new draft.",
-      inputSchema: {
-        automation: automationField,
-        note: z
-          .string()
-          .trim()
-          .max(AUTOMATION_DRAFT_NOTE_MAX)
-          .optional()
-          .describe(
-            "To the user, shown above the draft: what it is for and anything to check before importing it (tools to " +
-              "fill in, variables to set).",
-          ),
-        replaces: z
-          .string()
-          .trim()
-          .min(1)
-          .optional()
-          .describe(
-            "To change one of the user's custom automations instead of adding one: its id, its key (custom:<id>) or " +
-              "its exact name. Send the whole new version (everything you didn't mean to change, as it is now): the " +
-              "user sees the difference and applies it in place. Not for built-in automations, which have settings " +
-              "instead. Leave it out for a new automation.",
-          ),
-        actor: actorField,
-      },
-    },
-    (args) =>
-      run(() => {
-        const draft = services.customAutomations.draft(
-          { automation: args.automation, note: args.note ?? "", ...(args.replaces ? { replaces: args.replaces } : {}) },
-          actor(args.actor),
-        );
-        const { bundle } = draft;
-        const target = draft.replaces ? services.customAutomations.get(draft.replaces) : null;
-        const lines = target
-          ? [
-              `Proposed a change to "${target.name}". Nothing has changed yet: the user must open the draft, read the ` +
-                "difference and apply it. Applying changes the automation in place: it keeps its id, its switches " +
-                "(Off, Preview or On), where it runs and its run history.",
-              `Review page: ${boardUrl(ctx)}${automationDraftPath(draft.id)}`,
-              `It expires ${draft.expiresAt.slice(0, 10)} unless applied.`,
-            ]
-          : [
-              `Drafted "${bundle.name}". Nothing is saved or running yet: the user must open the draft, review it and ` +
-                "import it. It comes in in Preview: it records what it would do and does none of it (a check script " +
-                "still runs for real) until the user turns it on.",
-              `Import page: ${boardUrl(ctx)}${automationDraftPath(draft.id)}`,
-              `It expires ${draft.expiresAt.slice(0, 10)} unless imported.`,
-            ];
-        if (actionScripts(bundle.action).length > 0) {
-          lines.push(
-            "It runs a script on the user's machine, so they must read it and confirm the script on the review page.",
-          );
-        } else if (bundle.action.kind === "shell") {
-          lines.push("It runs a command on the user's machine, so they must read it before importing it.");
-        }
-        if (bundle.slots.length > 0) {
-          lines.push(
-            target
-              ? `Tool slots keep the user's tools when their name is unchanged; the user fills new ones: ${bundle.slots.map((s) => s.label).join(", ")}.`
-              : `The user fills these tool slots with their own MCP tools when importing: ${bundle.slots.map((s) => s.label).join(", ")}.`,
-          );
-        }
-        const missing = missingVariables(services, draft);
-        if (missing.length > 0) {
-          lines.push(
-            "Variables it reads that have no value, so it skips those projects until the user sets them (Settings → " +
-              "Sail → Limits & safety → Variables, board-wide or for that project):",
-            ...missing,
-          );
-        }
-        lines.push(
-          target
-            ? "Tell the user the change is waiting for them to review, with the link."
-            : "Tell the user it is waiting for them, with the link.",
-        );
-        return textResult(lines.join("\n"));
       }),
   );
 };

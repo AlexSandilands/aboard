@@ -7,62 +7,34 @@ import {
   boardBasePath,
   splitBoardPath,
   type DesktopBoardChoice,
-  type DesktopBoardGroup,
+  type DesktopBoardList,
   type DesktopListedBoard,
-  type DesktopServer,
 } from "@repo/contracts";
 
-// Which board the window shows, of the two servers the app knows (docs/features/desktop.md#boards-on-a-cortex). Pure, so
-// it is tested without Electron; main.ts does the asking and the loading.
-
-/**
- * The two servers' origins: this computer's as the window loads it (Vite's in dev), null once the first run chose a
- * Cortex and there is no board on this computer; and Cortex's, if one was given.
- */
-export interface BoardOrigins {
-  local: string | null;
-  cortex: string | null;
-}
-
-const originOf = (url: string | null): string | null => {
-  if (url === null) return null;
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-};
+// Which of Cortex's boards the window shows (docs/features/desktop.md#boards-on-a-cortex). Pure, so it is tested without
+// Electron; main.ts does the asking and the loading.
 
 /** The page that opens a board: a server's start page for its default board, else `/b/<id>/`, which the server sends to `/` for its first. */
 export function boardPageUrl(origin: string, board: string | null): string {
   return board ? `${origin}${boardBasePath(board)}/` : `${origin}/`;
 }
 
-/** The origin of the server that holds the board, or null for Cortex while there is no address. */
-export function originFor(server: DesktopServer, origins: BoardOrigins): string | null {
-  return server === "local" ? originOf(origins.local) : origins.cortex;
-}
-
 /**
- * Which board a page of the window is, by its address: a page of one of the two servers, `/b/<id>/…` or its default
- * board. Null for anything else, the app's own pages included.
+ * Which board a page of the window is, by its address: a page of Cortex's, as the window loads them from `cortex`,
+ * `/b/<id>/…` or its default board. Null for anything else, the app's own pages included.
  */
-export function choiceOfUrl(url: string, origins: BoardOrigins): DesktopBoardChoice | null {
+export function choiceOfUrl(url: string, cortex: string | null): DesktopBoardChoice | null {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
     return null;
   }
-  const local = originOf(origins.local);
-  const server: DesktopServer | null =
-    local !== null && parsed.origin === local ? "local" : parsed.origin === origins.cortex ? "cortex" : null;
-  if (!server) return null;
-  return { server, board: splitBoardPath(parsed.pathname).board };
+  if (cortex === null || parsed.origin !== cortex) return null;
+  return { board: splitBoardPath(parsed.pathname).board };
 }
 
-export const sameChoice = (a: DesktopBoardChoice, b: DesktopBoardChoice): boolean =>
-  a.server === b.server && a.board === b.board;
+export const sameChoice = (a: DesktopBoardChoice, b: DesktopBoardChoice): boolean => a.board === b.board;
 
 /** What a server's `/api/health` says it is, for an address given as a Cortex. */
 export type HealthVerdict = "cortex" | "board" | "runner" | "other";
@@ -100,34 +72,32 @@ export function listedBoards(body: unknown, shown: string | null): DesktopListed
 }
 
 /**
- * The board to open for a choice, given what its server listed: the one chosen while the server still has it, else
- * the server's default. A board that was archived while shown stays, as the board's own page does; only one that is
- * gone falls back. A group that couldn't be read keeps the choice: there is nothing to say it is gone.
+ * The board to open for a choice, given what Cortex listed: the one chosen while Cortex still has it, else its
+ * default. A board that was archived while shown stays, as the board's own page does; only one that is gone falls
+ * back. A list that couldn't be read keeps the choice: there is nothing to say it is gone.
  */
-export function resolveChoice(choice: DesktopBoardChoice, group: DesktopBoardGroup | undefined): DesktopBoardChoice {
-  if (!choice.board || !group || group.status !== "ok") return choice;
-  const board = group.boards.find(({ id }) => id === choice.board);
-  if (!board) return { server: choice.server, board: null };
-  // The default board is opened at `/`, so it is remembered as the server's default, which it is either way.
-  return board.isDefault ? { server: choice.server, board: null } : choice;
+export function resolveChoice(choice: DesktopBoardChoice, list: DesktopBoardList): DesktopBoardChoice {
+  if (!choice.board || list.status !== "ok") return choice;
+  const board = list.boards.find(({ id }) => id === choice.board);
+  // The default board is opened at `/`, so it is remembered as Cortex's default, which it is either way.
+  return !board || board.isDefault ? { board: null } : choice;
 }
 
-/** Whether `board` is the one on screen: a null choice is the server's default board. */
-export function isShown(shown: DesktopBoardChoice, server: DesktopServer, board: DesktopListedBoard): boolean {
-  return shown.server === server && (shown.board === board.id || (shown.board === null && board.isDefault));
+/** Whether `board` is the one on screen: a null choice is Cortex's default board. */
+export function isShown(shown: DesktopBoardChoice, board: DesktopListedBoard): boolean {
+  return shown.board === board.id || (shown.board === null && board.isDefault);
 }
 
 /** The name of the board on screen as the list has it, for the tray's tooltip and the native dialogs. */
-export function shownName(shown: DesktopBoardChoice, groups: readonly DesktopBoardGroup[]): string | null {
-  const group = groups.find(({ server }) => server === shown.server);
-  return group?.boards.find((board) => isShown(shown, shown.server, board))?.name ?? null;
+export function shownName(shown: DesktopBoardChoice, list: DesktopBoardList): string | null {
+  return list.boards.find((board) => isShown(shown, board))?.name ?? null;
 }
 
-/** A group's one line when it lists no boards: what the tray and Settings say in its place. */
-export function groupNote(group: DesktopBoardGroup): string | null {
-  switch (group.status) {
+/** The list's one line when it has no boards: what the tray and Settings say in their place. */
+export function listNote(list: DesktopBoardList): string | null {
+  switch (list.status) {
     case "ok":
-      return group.boards.length ? null : "No boards";
+      return list.boards.length ? null : "No boards";
     case "loading":
       return "Looking…";
     case "not-set":
@@ -136,13 +106,8 @@ export function groupNote(group: DesktopBoardGroup): string | null {
       return "Not signed in";
     case "unreachable":
       return "Can't be reached";
-    case "stopped":
-      return "Server not running";
   }
 }
-
-/** What the two servers are called in the list. */
-export const SERVER_LABELS: Record<DesktopServer, string> = { local: "This computer", cortex: "Cortex" };
 
 /** Who sent a message over the bridge: the frame's address, and whether it is the window's top frame. */
 export interface IpcSender {
@@ -151,7 +116,7 @@ export interface IpcSender {
 }
 
 /**
- * Whether a message over the bridge may be acted on: only from the top frame of the board on screen. A page of the other
+ * Whether a message over the bridge may be acted on: only from the top frame of the board on screen. A page of another
  * server, the app's own page, and a frame inside the board (agents' art) are refused, as is anything once another board
  * replaced the one that sent it.
  */
@@ -179,17 +144,4 @@ export function cortexAuthPage(
   if (origin !== cortex || pathname === SIGN_OUT_PATH) return null;
   if (pathname !== SIGN_IN_PAGE_PATH && !pathname.startsWith(`${SIGN_IN_PAGE_PATH}/`)) return null;
   return pathname === `${SIGN_IN_PAGE_PATH}/signed-out` || boardWasOpen ? "signed-out" : "sign-in";
-}
-
-/**
- * The MCP address the tray copies: that of the server whose board is on screen, as one `/mcp` serves all of a server's
- * boards. This computer's carries its token; Cortex's never does, as an agent there needs a credential of its own.
- */
-export function mcpAddress(
-  server: DesktopServer,
-  { localApi, token, cortex }: { localApi: string | null; token: string | null; cortex: string | null },
-): string | null {
-  if (server === "cortex") return cortex ? `${cortex}/mcp` : null;
-  if (!localApi) return null;
-  return token ? `${localApi}/mcp?token=${encodeURIComponent(token)}` : `${localApi}/mcp`;
 }

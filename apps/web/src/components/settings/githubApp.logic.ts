@@ -8,7 +8,7 @@ import {
 } from "@repo/contracts";
 import type { IntegrationDot } from "./integrations.logic";
 
-// A cloud server's GitHub App in Settings (docs/features/cortex.md#github): what each state says.
+// The server's GitHub App in Settings (docs/features/cortex.md#github): what each state says.
 
 /** The section's dot: connected with every repository reachable is ready; anything less warns. */
 export function githubAppDot(status: GithubAppStatus | undefined): IntegrationDot {

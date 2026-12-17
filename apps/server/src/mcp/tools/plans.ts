@@ -2,7 +2,7 @@ import { z } from "zod";
 import { taskLabel, attachmentToken, MAX_LAUNCH_IMAGES, StepStatus, type TaskAttachment } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
-import { batchedCompletionHint, harnessOfClient } from "../format.ts";
+import { batchedCompletionHint } from "../format.ts";
 import {
   actorField,
   planFromArgs,
@@ -41,7 +41,7 @@ function storeImages(
   return services.attachments.uploadFiles(taskId, files);
 }
 
-export const registerPlanTools: ToolRegistrar = (server, { services, ctx, actor, client, passedOn }) => {
+export const registerPlanTools: ToolRegistrar = (server, { services, ctx, actor, passedOn }) => {
   server.registerTool(
     "set_plan",
     {
@@ -85,10 +85,7 @@ export const registerPlanTools: ToolRegistrar = (server, { services, ctx, actor,
               ? `
 Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`
               : "";
-          return taskResult(ctx, task.id, `Plan set for ${taskLabel(task)}.${dropped}`, {
-            planningHints: true,
-            selfLink: { harness: harnessOfClient(client()), label: `Planning ${taskLabel(task)}` },
-          });
+          return taskResult(ctx, task.id, `Plan set for ${taskLabel(task)}.${dropped}`, { planningHints: true });
         },
         {
           CONFLICT:
@@ -177,9 +174,7 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
         // Only mid-work: at Review or Done the open-steps hint asks for exactly this catch-up.
         const batched =
           after.status === "in_progress" ? batchedCompletionHint(before, after.phases, `"${taskLabel(after)}"`) : null;
-        return taskResult(ctx, id, `Updated ${counts} in the plan.${batched ? `\n\n${batched}` : ""}`, {
-          captureHint: true,
-        });
+        return taskResult(ctx, id, `Updated ${counts} in the plan.${batched ? `\n\n${batched}` : ""}`);
       }),
   );
 

@@ -12,20 +12,30 @@ import { describe, expect, it } from "vitest";
 import { JOIN_CODE_TTL_MS } from "../services/joinCodes.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";
+import type { SignInConfig } from "../signInConfig.ts";
 
 // Joining with a short code over http (ADR 0031). What follows once the machine connects is in
 // integrations/fleet/join.test.ts.
 
 const LAN = "192.168.1.30";
+/** A Cortex for this computer (ADR 0041), where the owner on it makes codes for machines on their network. */
+const LOCAL_SIGN_IN: SignInConfig = {
+  provider: { kind: "local" },
+  ownerEmail: "",
+  origin: null,
+  cookieSecret: "a cookie secret that only tests use",
+};
+/** What a page of the server sends with each request: only the owner's browser makes and follows join codes. */
+const PAGE = { origin: "http://127.0.0.1:4317", "sec-fetch-site": "same-origin" };
 const REFUSED = "That code is wrong, already used or expired. Make a new one on the board.";
 
-function setup(config: Parameters<typeof createTestHarness>[0] = { bind: "private" }) {
+function setup(config: Parameters<typeof createTestHarness>[0] = { bind: "private", signIn: LOCAL_SIGN_IN }) {
   let now = new Date("2026-01-01T00:00:00.000Z");
   const h = createTestHarness({ ...config, integrations: { now: () => now } });
   const local = (path: string, init: RequestInit = {}) =>
     h.app.request(
       path,
-      { ...init, headers: { host: "127.0.0.1:4317", ...(init.headers as Record<string, string>) } },
+      { ...init, headers: { host: "127.0.0.1:4317", ...PAGE, ...(init.headers as Record<string, string>) } },
       { incoming: { socket: { remoteAddress: "127.0.0.1" } } },
     );
   return {
@@ -65,7 +75,12 @@ describe("a join code", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     const { token, board, name } = (await res.json()) as JoinResult;
     expect({ board: board.instanceId, name }).toEqual({ board: h.instanceId, name: "engine" });
-    const connect = await h.request(FLEET_CONNECT_PATH, { headers: { authorization: `Bearer ${token}` } });
+    // From the machine, on the network.
+    const connect = await h.app.request(
+      FLEET_CONNECT_PATH,
+      { headers: { host: "board.local:4317", authorization: `Bearer ${token}` } },
+      { incoming: { socket: { remoteAddress: LAN } } },
+    );
     expect(connect.status).toBe(200);
     expect(await follow(id)).toMatchObject({ state: "taken", machine: { name: "engine", id: null, again: false } });
 
@@ -102,7 +117,7 @@ describe("a join code", () => {
     const { code } = await make();
     const answers = await Promise.all([join(code, { name: "engine" }), join(code, { name: "laptop" })]);
     expect(answers.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([201, 400]);
-    expect(h.services.devices.list()).toHaveLength(1);
+    expect(h.services.devices.list().filter((d) => d.kind === "runner")).toHaveLength(1);
   });
 
   it("can't be guessed at: ten wrong ones a minute from an address, and others can still join", async () => {
@@ -114,22 +129,6 @@ describe("a join code", () => {
     const next = await make();
     advance(61_000);
     expect((await join(next.code)).status).toBe(201);
-  });
-
-  it("isn't spent on a machine the board already reaches itself", async () => {
-    const { h, make, join } = setup();
-    const instanceId = randomUUID();
-    const machine = h.services.fleet.add({
-      instanceId,
-      name: "engine",
-      routes: [{ kind: "ssh", target: "engine", port: null, remotePort: 4318 }],
-    });
-    const { code } = await make();
-    const refused = await join(code, { instanceId });
-    expect(refused.status).toBe(409);
-    expect(await messageOf(refused)).toContain("already reaches this machine itself, as engine");
-    h.services.fleet.remove(machine.id);
-    expect((await join(code, { instanceId })).status).toBe(201);
   });
 
   it("gives a machine the name it has, with a number when the board has a machine of that name", async () => {
@@ -158,10 +157,10 @@ describe("the path a machine joins at", () => {
     });
   });
 
-  it.each(["board", "cortex"] as const)("never answers a web page on a %s, its own included", async (role) => {
-    const { h, make, join } = setup(role === "cortex" ? { role } : {});
+  it("never answers a web page, its own included", async () => {
+    const { h, join } = setup({ role: "cortex" });
     const peer = "127.0.0.1";
-    const code = role === "cortex" ? h.services.joinCodes.create().code : (await make()).code;
+    const { code } = h.services.joinCodes.create();
     const host = "127.0.0.1:4317";
     for (const origin of ["http://127.0.0.1:4317", "https://evil.example", "null"]) {
       expect((await join(code, { peer, headers: { host, origin } })).status).toBe(403);
@@ -212,7 +211,7 @@ describe("who may make a join code", () => {
     expect((await browser.request(`${JOIN_CODES_PATH}/${id}`, { method: "DELETE" })).status).toBe(204);
   });
 
-  it("is this computer on a board, whatever another one sends", async () => {
+  it("is the owner on this computer with local sign-in, whatever another one sends", async () => {
     const { h } = setup();
     const { token } = h.services.devices.add({ kind: "runner", name: "engine" });
     const res = await h.app.request(

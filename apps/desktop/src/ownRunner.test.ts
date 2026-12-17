@@ -144,10 +144,7 @@ describe("this computer's runner beside a Cortex", () => {
     const { runner, ran } = setup();
     const asked: string[] = [];
     const computer = createThisComputer({
-      backend: () => runner,
-      localUrl: () => null,
-      localProblem: () => null,
-      fetch: () => Promise.reject(new Error("the old board isn't asked")),
+      backend: runner,
       cortexUrl: () => CORTEX,
       ask: async (question) => {
         asked.push(question.detail);
@@ -157,6 +154,5 @@ describe("this computer's runner beside a Cortex", () => {
     expect(await computer.use("K7P4-9QXM")).toMatchObject({ outcome: "joined" });
     expect(ran).toEqual([[CORTEX, "K7P4-9QXM"]]);
     expect(asked[0]).toContain("remove the machine on Cortex");
-    expect(asked[0]).not.toContain("switch to this computer's board");
   });
 });

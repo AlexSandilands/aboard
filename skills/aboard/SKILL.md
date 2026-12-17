@@ -1,33 +1,36 @@
 ---
 name: aboard
-description: Track work on the user's local task board (kanban over MCP). Use when starting or resuming meaningful work in a repo, when an idea, follow-up or ticket to pick up later comes up mid-task, when writing an implementation plan, when splitting a large feature into tasks, when finishing steps, opening PRs, or ending a session. Covers the backlog, plans, epics, blocking between tasks, step progress, PR/ticket/T3 thread links and handover notes.
+description: Track work on the user's task board (kanban over MCP). Use when starting or resuming meaningful work in a repo, when an idea, follow-up or ticket to pick up later comes up mid-task, when writing an implementation plan, when splitting a large feature into tasks, when finishing steps, opening PRs, or ending a session. Covers the backlog, plans, epics, blocking between tasks, step progress, PR/ticket/T3 thread links and handover notes.
 ---
 
 # Aboard (task board)
 
-The user keeps a local kanban board of their work across projects. Columns: **Backlog → Planned → In
-Progress → Review → Done**, one swimlane per project. You read and update it through the `aboard`
-MCP server; the board updates live in the user's browser. Identify the project by passing
-`workspacePath` = your current working directory; from a git worktree the board finds the main repo's
-project. Unknown paths create the project automatically, and the result then starts with "Created a NEW
-project": if the task belongs to a project the board already has, move it with `update_task(moveToProjectId)`.
-Work that belongs to no code project (a document to update, something to review) goes in the **General**
-project: pass `general: true` to `add_to_backlog` / `create_task` instead of `workspacePath`. Leaving the
-path out never defaults to it, and work in a repo belongs in the repo's project.
+The user keeps a kanban board of their work across projects. Columns: **Backlog → Planned → In
+Progress → Review → Done**, one swimlane per project. You read and update it through its MCP server; the board
+updates live in the user's browser.
 
-A board can also run in the cloud; its server instructions say so when you connect. It can't see your folders, so
-pass `repository` (the output of `git remote get-url origin`) wherever this says `workspacePath`. A folder with no
-git remote is a project of its own there, known by its machine and folder, whose tasks run on that machine only:
-`workspacePath` names it when you call through the board's server on that machine, which passes your calls on, and
-`projectId` names it anywhere. What needs the
-user's computer (threads, session transcripts, local review rounds of a task that runs on no machine, `update_step`'s
-`images`) answers `NEEDS_RUNNER` there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
+The board lives on **Cortex**, the user's one board server, in the cloud or on their computer. On a computer that runs
+tasks for it, you reach it through that machine's **runner**, which passes every call on to Cortex.
+Identify the project by passing `workspacePath` = your current working directory; from a git worktree the board finds
+the main repo's project, and the runner reads the folder's git remote for you. Unknown folders create the project
+automatically, and the result then starts with "Created a NEW project": if the task belongs to a project the board
+already has, move it with `update_task(moveToProjectId)`. Work that belongs to no code project (a document to update,
+something to review) goes in the **General** project: pass `general: true` to `add_to_backlog` / `create_task`
+instead of `workspacePath`. Leaving the path out never defaults to it, and work in a repo belongs in the repo's project.
 
-The user may have connected two board servers: the boards on their computer (`aboard-local`, or `aboard` in older
-setups) and their boards in the cloud (`cortex`). Each task is on one of them, and `get_task`'s **Board** line says
-which: call a task's tools on the server it came from, as `#12` on one names nothing on the other.
+You may instead be connected to Cortex itself; its server instructions say so when you connect. It can't see
+your folders, so pass `repository` (the output of `git remote get-url origin`) wherever this says `workspacePath`. A
+folder with no git remote is a project of its own, known by its machine and folder, whose tasks run on that machine
+only: `workspacePath` names it when you call through the runner on that machine, and `projectId` names it anywhere.
+What needs a computer (threads, session transcripts, local review rounds of a task that runs on no machine,
+`update_step`'s `images`) answers `NEEDS_RUNNER` there: don't retry it, and don't link your own session or thread. Put
+a UI change's screenshots in the PR instead.
 
-In the cloud nothing starts on a task until the user has approved it. A task they create on the board is approved; any
+While Cortex can't be reached, every call through the runner answers `UNAVAILABLE` and nothing is queued: keep working
+on the code and try the call again later. One that says the answer was lost may have been made: read the task again
+before you repeat it.
+
+Nothing starts on a task until the user has approved it. A task they create on the board is approved; any
 other says **Approval: needed** in `get_task`, with where it came from, and waits until they start a thread on it
 from its hand-off menu on the board (**New T3 Code thread**), or tell their connector yes. The **Start** next to a plan step
 only marks the step, so don't send them there. Create tasks as usual, and pass `cameFrom: "email"` for one made from an email. Until an approved
@@ -36,32 +39,24 @@ the user asked for; step progress, notes, labels and the Sail flag don't. `NEEDS
 and don't start the work another way. Only the user's connector has `approve_task`: it says what the task is and where it
 came from, and calls the tool, with the version `get_task` gave, only once the user has said yes to that task.
 
-Tasks are referenced as `#42`, steps as `"2.3"` (phase 2, step 3). A task made on one of the user's connected
-machines while the board couldn't be reached carries that machine's prefix, `#E7`: use it as written. A machine can
-work for several boards, which may each have a `#12`: when a number is unclear there, the call is refused with each
-task's id, so call again with the id of the one you mean. A link
-to the board names a task in `?task=`, by number or uuid: for `http://127.0.0.1:4317/?task=351`, call `get_task("351")`
-instead of opening the link. A task
-can be set to run on one of those machines: `get_task` says `Machine: <name>` before it goes there and `Held by:
-<name>` once it has (when the user picks the machine under Run on in the task's panel, when Sail starts it, or
-for a Backlog task with the first session the user starts on it). An agent on a machine of a board in the cloud reads
-and changes any task, as its calls go to the board (the machine keeps no copy of the task it runs), and gets
-`UNAVAILABLE` while the board can't be reached: keep working on the code and try again later. On a machine of a board on a computer, a task the machine doesn't hold can be
-read but not changed; if that stops you, ask the user to pick the machine there.
-The choice is the user's: set or change it with `machine` on `create_task` / `add_to_backlog` / `update_task` (`null`
-there follows the epic's choice, then the project's default) only when they name the machine, and never pick one
-yourself. On a board in the cloud the user can also choose `"any"` (Any machine): the board picks a ready machine with
-room as the task starts, and `get_task` says which one and why, or why it waits; pass it too only when they say so. That only says
-where the task will run, and only until it starts. `list_machines` shows each machine with whether it is online and
-ready, for when they ask or you ask them. A board in the cloud runs nothing itself, so there a task needs a machine:
-when a result says it has none, ask the user which one, or whether the board should pick. Only the user pulls a task back or moves a started one to
-another machine (by starting a session that writes code on it there); no tool does. On a board on a computer it moves
-once its work is pushed; in the cloud it moves at once, and the old machine is told to stop and push. A finished task
-(Done, Won't do or archived) comes back to the board by itself once nothing works on it there, and `get_task` then says
-`Ran on: <name>`; in the cloud that machine also removes the task's worktrees that hold nothing unpushed, so push
-before you finish. The user can also give a task to another machine when its own is lost. `get_task` then has a
-`Branch:` line: go on on the branch it names and never push to the old ones it lists. On a board on a computer, what
-the lost machine did after that isn't applied to the task; the Logbook has it, so read it and pick up what is missing.
+Tasks are referenced as `#42`, steps as `"2.3"` (phase 2, step 3). Some older tasks carry a machine's prefix, `#E7`:
+use it as written. A runner can work for several boards, which may each have a `#12`: when a number is unclear there,
+the call is refused with each task's id, so call again with the id of the one you mean. A link to the board names a
+task in `?task=`, by number or uuid: for `<board>/?task=351`, call `get_task("351")` instead of opening the link.
+
+Cortex runs nothing itself: every task runs on one of the user's machines. `get_task` says `Machine: <name>` before
+the task goes there and `Held by: <name>` once it has (when Sail or a session starts it). The machine keeps no copy of
+the task: an agent there reads and changes any task, as its calls go to Cortex. The choice is the user's: set or change
+it with `machine` on `create_task` / `add_to_backlog` / `update_task` (`null` there follows the epic's choice, then the
+project's default) only when they name the machine, and never pick one yourself. The user can also choose `"any"` (Any
+machine): the board picks a ready machine with room as the task starts, and `get_task` says which one and why, or why
+it waits; pass it too only when they say so. That only says where the task will run, and only until it starts.
+`list_machines` shows each machine with whether it is online and ready, for when they ask or you ask them. A task with
+no machine stays in Planned: when a result says it has none, ask the user which one, or whether the board should pick.
+Only the user moves a started task to another machine; no tool does. It moves at once, and the old machine is told to
+stop and push. A finished task (Done, Won't do or archived) is let go once nothing works on it there, and `get_task`
+then says `Ran on: <name>`; that machine also removes the task's worktrees that hold nothing unpushed, so push before
+you finish. If `get_task` has a `Branch:` line, go on on the branch it names and never push to the old ones it lists.
 
 The user can keep several boards on one server, such as one for work and one for personal things; its instructions name
 them when you connect. You still have one connection, and each call goes to the board that has the task, folder,
@@ -69,7 +64,7 @@ repository or project it names, so keep passing `workspacePath` (or `repository`
 that two boards have is refused, with the boards listed, unless you also pass the folder, the task's uuid or `board` (a
 name or id). When the user or your first message names the board, pass `board` on every call. Results end with
 `Board: <name>`: check it after you create something. When you don't know which board new work belongs on, ask the
-user. A board's link has its id in it: for `http://127.0.0.1:4317/b/k3f9x2ab/?task=12`, call
+user. A board's link has its id in it: for `<board>/b/k3f9x2ab/?task=12`, call
 `get_task("12", board: "k3f9x2ab")`. An archived board can be read, not changed. `list_boards` lists them; only the user
 makes, renames, archives or deletes one. A board the user moved to another server stays behind read-only, and every
 change to it is refused with the address it moved to: carry on there, once the user connects you to it. The user can
@@ -85,8 +80,8 @@ number from before the move is answered with where the task is now and its uuid.
    stalls and notes, each section capped, with task numbers to open with `get_task`.
 2. **Resume.** Before continuing an existing task, call `get_task`. It shows the plan with statuses,
    the current step, linked PRs/threads and the latest handover notes. Pick up from there. If it lists
-   **Missing links**, add them now: the task's ticket and, if you're working on it, your own thread or session
-   (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
+   **Missing links**, add them now. If you're working on it, link your own thread or session too; no result asks
+   for it (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
    text, shown there as `![..](attachment:id)`), open each file path with your file tools: they are often the bug.
 3. **The backlog is cheap.** When something worth doing comes up mid-task (a bug you noticed, a refactor, a
    follow-up, a ticket for later), call `add_to_backlog` once and carry on with your current work.
@@ -167,8 +162,8 @@ number from before the move is answered with where the task is now and its uuid.
    `"off"` or `"default"` takes it back): then `merge_task_pr(task)` may merge its one open PR into the default
    branch. Set it only when the user says so. The board refuses the merge, with the reason, until the task is in
    Review, its local review and Sail's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
-   and it merges cleanly, and while another agent, a Sail run, a hand-over or a machine the task was taken back from is
-   still at work on the task (it names which).
+   and it merges cleanly, and while another agent, a Sail run or a hand-over to a machine is still at work on the task
+   (it names which).
    Pass `self` with every id you linked yourself by (your session id and, in T3 Code, your thread id), or your own
    turn counts as an agent at work. Only ever your own ids.
    Fix what it names or wait; never merge with `gh` or `git` instead. When several flagged
@@ -181,22 +176,18 @@ number from before the move is answered with where the task is now and its uuid.
    work. Retry once the cause is gone, and never push an empty commit to re-trigger a review.
 
    When the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges,
-   ..."), `draft_automation(automation, note)` writes it as a draft in the shape of a shared automation file and
-   returns a link to its import page. It saves nothing that runs: the user reviews it there, confirms any script,
-   fills in its inputs and tool slots, and imports it in Preview (it records what it would do; a check script runs for
-   real) until they turn it on. Give them the link and never say it is set up. To change one of their custom
-   automations, pass `replaces` (its id or name) with the whole new version: they apply it from a before/after diff
-   and it keeps its id, switches and run history.
-   A refused draft lists every problem with where it is; fix them all and call again. Before you write one, use the
-   `aboard-automations` skill if it is installed: it covers the triggers, actions, variables, inputs, tool slots and script
-   contract, and how to test a script and hand the draft over.
+   ..."), `draft_automation(automation, note)` saves it switched **off** and returns a link to its page on the board.
+   It runs nothing until the user reads it there and says yes, on that page or to their connector: give them the link
+   and never say it is set up. Pass `projects`, and the tools and inputs they named, as there is nowhere to fill them in
+   later. It runs on one of their machines. To change one of their custom automations, pass `replaces` (its id or name)
+   with the whole new version: the change waits beside it until they apply it from a before/after diff, and it keeps
+   its id, switches and run history. `get_automation` reads them. A refused draft lists every problem with where it is;
+   fix them all and call again. Before you write one, use the `aboard-automations` skill if it is installed: it covers
+   the triggers, actions, variables, inputs, tool slots and script contract, and how to test a script and hand it over.
 
-   On a board in the cloud there is no draft and no import page. `draft_automation` saves a new one switched **off**, and a change
-   beside the one it replaces, and neither runs until the user says yes on its page or to their connector. Pass
-   `projects`, and the tools and inputs they named, as there is nowhere to fill them in later. It runs on one of their
-   machines. `get_automation` reads one. Only the connector has `approve_automation`: it says in plain words what the automation
-   does, when, where, and that it runs a command or script on their machine if it does, and calls the tool, with the version
-   `get_automation` gave, only once the user has said yes to that automation.
+   Only the connector has `approve_automation`: it says in plain words what the automation does, when, where, and that
+   it runs a command or script on their machine if it does, and calls the tool, with the version `get_automation` gave,
+   only once the user has said yes to that automation.
 
 5. **Keep steps current.** `update_step` to `in_progress` when you start a step and `done` as soon as
    it's finished: one call per step, the moment it changes, never saved up for the end of a phase. The
@@ -220,8 +211,7 @@ number from before the move is answered with where the task is now and its uuid.
    again before moving to Review. Attach them in the same call that finishes the step:
    `update_step(task, "4.2", status: "done", images: ["/abs/path/menu-open.jpg", ...])` (absolute paths, up to
    10, PNG/JPEG/WebP/GIF; a bad path attaches nothing). They show under the step and in `get_task`'s Images.
-   A capture you didn't look at doesn't count; moving a `ui` task to Review without screenshots draws a
-   warning, and the reviewer checks them.
+   A capture you didn't look at doesn't count, and the reviewer checks them.
 
    Several things to change at once (add notes, move a step, rename a phase)? One `update_plan` call,
    with `steps: [{step: "2.3", notes: "…"}, …]`; labels refer to the plan as it was before the call.
@@ -386,7 +376,7 @@ review as a separate pass yourself and `submit_review` with actor `self-review`.
 ## Linking your session or thread
 
 Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one.
-`set_plan` and `move_task` to `in_progress` remind you how, and `get_task` asks on a task already in progress. Linking
+No result reminds you, so do it as you start. Linking
 again is harmless, even when someone else's thread or session is already linked, and a task can have several. A
 thread or session the board started says so in its first message.
 
@@ -426,24 +416,24 @@ If nothing works, carry on with the work, say in your reply what you tried, and 
 - `cwd` is the absolute path you are working in.
 - A session the board started from a task's hand-off menu says so in its first message: a Claude Code session is
   linked already, while a Codex or Antigravity session is asked to link itself (the board can't give either an id).
-- To audit how a task went (what was asked, what ran, where it went wrong), `get_session_transcript(task)` reads a
-  condensed, redacted transcript of the newest Claude Code session linked to it, a page at a time (pass `offset`
-  for the next page, `session` for another one).
 
 ## Setup
 
-The server runs locally on port 4317. Register it once:
+On a computer that runs tasks for the board, its runner serves the MCP endpoint on `127.0.0.1:4318` and passes every
+call on to Cortex. Register it once, as `cortex`, the name the board's prompts use:
 
 ```sh
-claude mcp add --scope user --transport http aboard http://127.0.0.1:4317/mcp
+claude mcp add --scope user --transport http cortex http://127.0.0.1:4318/mcp
 # Codex
-codex mcp add aboard --url http://127.0.0.1:4317/mcp
+codex mcp add cortex --url http://127.0.0.1:4318/mcp
 # Antigravity's agy
-agy mcp add --type http aboard http://127.0.0.1:4317/mcp
-# GitHub Copilot in VS Code (or .vscode/mcp.json: servers.aboard = {type: http, url})
-code --add-mcp '{"name":"aboard","type":"http","url":"http://127.0.0.1:4317/mcp"}'
+agy mcp add --type http cortex http://127.0.0.1:4318/mcp
+# GitHub Copilot in VS Code (or .vscode/mcp.json: servers.cortex = {type: http, url})
+code --add-mcp '{"name":"cortex","type":"http","url":"http://127.0.0.1:4318/mcp"}'
 ```
 
-Install this skill from the board's Settings (Board skills, under Claude Code, Codex or Antigravity), which keeps it
-(and `aboard-automations`, for writing custom automations) in step with the app, or copy the folder to
-`~/.claude/skills/aboard/`.
+An agent on a computer with no runner calls Cortex's own `/mcp` with a credential from the board's Settings, under
+Devices, and names projects by `repository`.
+
+Install this skill by copying its folder to `~/.claude/skills/aboard/` (and `aboard-automations`, for writing custom
+automations, beside it).

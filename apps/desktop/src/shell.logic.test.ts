@@ -14,14 +14,20 @@ import {
 } from "./shell.logic.ts";
 
 describe("isOwnHealth", () => {
-  it("accepts only our brand id, as a board", () => {
-    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0" })).toBe(true);
-    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "board" })).toBe(true);
-    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "runner" })).toBe(false);
-    expect(isOwnHealth({ ok: true, id: "something-else", version: "1.0.0" })).toBe(false);
+  it("accepts only our brand id, in the role asked for", () => {
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "cortex" }, "cortex")).toBe(true);
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "runner" }, "cortex")).toBe(false);
+    expect(isOwnHealth({ ok: true, id: "something-else", version: "1.0.0", role: "cortex" }, "cortex")).toBe(false);
     // Older servers answered `{ ok: true }` without an id.
-    expect(isOwnHealth({ ok: true })).toBe(false);
-    expect(isOwnHealth("<html>")).toBe(false);
+    expect(isOwnHealth({ ok: true }, "cortex")).toBe(false);
+    expect(isOwnHealth("<html>", "cortex")).toBe(false);
+  });
+
+  it("tells an older version's board server, which named no role, from one of today's", () => {
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0" }, "board")).toBe(true);
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "board" }, "board")).toBe(true);
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0" }, "cortex")).toBe(false);
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "cortex" }, "board")).toBe(false);
   });
 });
 

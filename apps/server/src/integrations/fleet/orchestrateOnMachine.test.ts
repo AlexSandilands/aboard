@@ -64,7 +64,7 @@ function fakeHost(asked: PrRef[]): RunHost {
   };
 }
 
-async function setup(own: IntegrationOverrides = {}, hosted = false) {
+async function setup(own: IntegrationOverrides = {}) {
   const started: RunnerRequest[] = [];
   const asked: PrRef[] = [];
   /** What the agent of a look does on the machine before it answers. */
@@ -79,7 +79,6 @@ async function setup(own: IntegrationOverrides = {}, hosted = false) {
   };
   const pair = await createBoardAndRunner({
     boardRole: "cortex",
-    ...(hosted ? { runnerHostedBy: "its-own-board" } : {}),
     runner: {
       ...(own.headlessExecutor ? {} : { sailRunner }),
       gitHost: fakeHost(asked),
@@ -102,7 +101,7 @@ async function setup(own: IntegrationOverrides = {}, hosted = false) {
   setTime(new Date("2026-01-05T12:05:00.000Z"));
   const later = (minutes: number) => setTime(new Date(clock.now.getTime() + minutes * MINUTE));
   const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
-  if (!hosted) await setUpFor({ id: project.id, ...COPIED });
+  await setUpFor({ id: project.id, ...COPIED });
   await board.integrations.fleet.check(machine.id);
   board.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
   const inZone = (timeZone: string) =>
@@ -203,7 +202,7 @@ describe("Orchestrate from a cloud server", () => {
         output: { handover: "Watching the stall" },
       },
     ]);
-    expect(board.services.sail.lastHandover(SAIL_ORCHESTRATE, project.id, { own: true })).toBe("Watching the stall");
+    expect(board.services.sail.lastHandover(SAIL_ORCHESTRATE, project.id)).toBe("Watching the stall");
     // A cloud server starts no agent itself, so its count for today is its machines'.
     expect(board.services.sail.overview().today.agentRuns).toBe(1);
 
@@ -215,17 +214,6 @@ describe("Orchestrate from a cloud server", () => {
     asOwner(() => board.services.workPlaces.setOrchestrateMachine(project.id, ANY_MACHINE));
     expect(state()).toMatchObject({ machineName: machine.name, wait: null });
     expect(state().hold).not.toBe("machine");
-  });
-
-  it("looks from a board's own runner that has none of the project yet, which clones it", async () => {
-    const { runner, machine, cloned, runOn, stalled, pass, looks, runs } = await setup({}, true);
-    runOn(machine.id);
-    stalled("Stuck");
-    await pass();
-    expect(runs()).toMatchObject([{ status: "succeeded", sentTo: { id: machine.id } }]);
-    expect(cloned).toHaveLength(1);
-    const here = runner.services.projects.list().find((p) => p.workspaceRoot === cloned[0]!.dir);
-    expect(looks()).toMatchObject([{ runTools: { board: { projectId: here!.id } } }]);
   });
 
   it("waits for a machine that is away, without a failed run, and looks once when it is back", async () => {
@@ -361,7 +349,7 @@ describe("Orchestrate from a cloud server", () => {
       },
     ]);
     expect(looks()).toHaveLength(1);
-    expect(board.services.sail.lastHandover(SAIL_ORCHESTRATE, project.id, { own: true })).toBe("Watching the stall");
+    expect(board.services.sail.lastHandover(SAIL_ORCHESTRATE, project.id)).toBe("Watching the stall");
   });
 });
 
@@ -500,7 +488,7 @@ describe("the tools of a look on a machine", () => {
     expect(asked.map((ref) => ref.number)).toEqual([7]);
   });
 
-  it("wait out a break in the connection", async () => {
+  it("say the server can't be reached during a break in the connection, and work again once it is back", async () => {
     const { machine, runOn, stalled, pass, agent, call, link, board } = await setup();
     runOn(machine.id);
     const task = stalled("Stuck");
@@ -508,16 +496,15 @@ describe("the tools of a look on a machine", () => {
     const said: Array<{ text: string; isError: boolean }> = [];
     agent.does = async (request) => {
       await link(false);
-      const asked = call(request, "get_task", { task: ref });
-      await new Promise((resolve) => {
-        setTimeout(resolve, 20);
-      });
-      expect(said).toEqual([]);
+      said.push(await call(request, "get_task", { task: ref }));
       await link(true);
-      said.push(await asked);
+      said.push(await call(request, "get_task", { task: ref }));
     };
     await pass();
-    expect(said).toMatchObject([{ isError: false, text: expect.stringContaining("Stuck") }]);
+    expect(said).toMatchObject([
+      { isError: true, text: expect.stringContaining("can't be reached") },
+      { isError: false, text: expect.stringContaining("Stuck") },
+    ]);
   });
 });
 
@@ -546,7 +533,7 @@ describe("a session a look asks for", () => {
         prompt: expect.stringContaining("Finish the form"),
       },
     ]);
-    expect(runner.services.workingCopies.role(task.id)).toBeNull();
+    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
   });
 
   it("puts a task no machine is on on its machine first, and starts there once", async () => {

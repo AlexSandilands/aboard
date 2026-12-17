@@ -1,4 +1,4 @@
-import { JOIN_CODES_PATH, type FleetResponse, type NewJoinCode } from "@repo/contracts";
+import { JOIN_CODES_PATH, SERVER_LAUNCHER_NAME, type FleetResponse, type NewJoinCode } from "@repo/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LaptopIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -28,7 +28,7 @@ function rowStatus(view: ThisComputerView): { status: string; tone: "success" | 
       return { status: "Joined. Waiting for it to connect…", tone: "warning" };
     case "elsewhere":
       return {
-        status: `This computer runs tasks for ${view.board}, and a machine serves one board. Stop that on this computer's board first, under Settings › Fleet › This machine.`,
+        status: `This computer runs tasks for ${view.board}, and a machine serves one board. End that first: run ${SERVER_LAUNCHER_NAME} connect stop.`,
         tone: "muted",
       };
     case "stopped":

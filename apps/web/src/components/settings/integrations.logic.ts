@@ -5,7 +5,6 @@ import {
   type GitHostRateLimit,
   type GitHostStatus,
   type ModelPricesStatus,
-  type TerminalInfo,
 } from "@repo/contracts";
 
 export type IntegrationTone = "success" | "warning" | "muted";
@@ -82,11 +81,6 @@ export function gitHostAccountRow(
     };
   }
   return { description: signedIn, badge: { variant: "success", text: "Signed in" } };
-}
-
-export function terminalDot(info: TerminalInfo | undefined): IntegrationDot {
-  if (!info) return dot("muted", "Checking");
-  return info.error ? dot("warning", info.error) : dot("success", "Ready");
 }
 
 /** The model prices' dot: LiteLLM's list in use is ready, the built-in table because of a failure warns. */

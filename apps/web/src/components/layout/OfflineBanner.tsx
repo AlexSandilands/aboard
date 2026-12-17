@@ -4,7 +4,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { useOffline, useReadOnly } from "~/state/connection";
 
-/** Says that a cloud board has lost its server, over the board and in the Settings window. Nothing while it is there. */
+/** Says that the board has lost its server, over the board and in the Settings window. Nothing while it is there. */
 export function OfflineBanner() {
   const offline = useOffline();
   return (
@@ -28,7 +28,7 @@ export function OfflineBanner() {
 }
 
 /**
- * Switches off every control inside while the board takes no edits (a cloud board is offline, or the board is archived), and keeps what was typed in them. A disabled
+ * Switches off every control inside while the board takes no edits (its server is offline, or the board is archived), and keeps what was typed in them. A disabled
  * fieldset does it, which nothing inside can undo: wrap the controls that edit, not a whole section, so what only reads
  * (a disclosure, a row that opens a task, Copy URL) still works. A menu's items are outside it, in a portal, and take
  * `useReadOnly` themselves. The API client refuses whatever is missed.

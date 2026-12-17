@@ -11,19 +11,18 @@ import {
   type MachinePick,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { MachineWaitError, RunAbandonedError, type Runner, type RunnerRequest } from "../../sail/types.ts";
+import { MachineWaitError } from "../../sail/types.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { createSailEngine } from "../../sail/engine.ts";
 import { boardPlacement, cloudPlacement } from "../../sail/placement.ts";
 import { machineRoom } from "../../sail/automations/startPlanned.ts";
-import { askGoAheadFirst } from "./goAhead.ts";
 import { pickFor, type PickFleet } from "./picking.ts";
 import { canTakeNow, handOverAtStart, handOverFirst } from "./startOn.ts";
 
 // A task on Any machine on a cloud board (docs/features/fleet.md#any-machine, ADR 0039): the board picks the machine as
-// Start planned starts it, and the machine asks for the go-ahead before it first starts anything on it.
+// Start planned starts it, and sends the start itself.
 
 const stops: Array<() => void> = [];
 afterEach(() => {
@@ -87,12 +86,6 @@ async function setup() {
       s.sail.finish(run.id, { status: "skipped" }),
     );
   };
-  /** The machine asks its board, and the board's next round carries the question and its answer. */
-  const askGoAhead = async () => {
-    const answer = pair.runner.integrations.runnerHost.bridge.request("goAhead", { taskId: task.id });
-    await pair.sync();
-    return answer;
-  };
   /** A CLI session the user starts on the task from the hand-off window. */
   const startSession = () =>
     asOwner(() =>
@@ -112,7 +105,7 @@ async function setup() {
     await board.integrations.fleet.check(spare.machine.id);
     return spare;
   };
-  return { ...pair, project, task, pick, start, askGoAhead, startSession, processes, addSpare };
+  return { ...pair, project, task, pick, start, startSession, processes, addSpare };
 }
 
 /** One pass of a cloud board's Start planned, as its engine runs it, with nothing started on the board itself. */
@@ -161,14 +154,7 @@ describe("Any machine on a cloud board", () => {
     expect(board.services.tasks.summary(task.id).runOn).toBe(ANY_MACHINE);
     // Cortex sends the start itself (ADR 0042): the machine, which keeps no copy, has nothing to ask first.
     expect(board.services.machinePicks.standing(task.id)?.goAheadAt).not.toBeNull();
-    expect(runner.services.workingCopies.role(task.id)).toBeNull();
-  });
-
-  it("refuses the go-ahead once the board took the task back, and the machine starts nothing", async () => {
-    const { board, task, start, askGoAhead } = await setup();
-    await start();
-    asOwner(() => board.services.holds.forceRelease(task.id, "user"));
-    expect(await askGoAhead()).toMatchObject({ given: false, why: expect.any(String) });
+    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
   });
 
   it("leaves a task started on its machine where it is when the machine drops out", async () => {
@@ -389,7 +375,8 @@ describe("Any machine when the user starts a session", () => {
     expect(processes.started.length).toBe(1);
     expect(board.services.holds.get(task.id)).toMatchObject({ machineId: machine.id });
     expect(board.services.machinePicks.standing(task.id)?.goAheadAt).not.toBeNull();
-    expect(runner.services.workingCopies.asksGoAhead(task.id)).toBe(false);
+    // The board sent the session with the task: the machine keeps no copy of it to ask about (ADR 0042).
+    expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
   });
 
   it("puts the task on one machine only when Sail and the user start it at once", async () => {
@@ -430,57 +417,5 @@ describe("Any machine when the user starts a session", () => {
     expect(processes.started).toEqual([]);
     expect(board.services.holds.get(task.id)).toBeNull();
     expect(board.services.machinePicks.get(task.id)).toBeNull();
-  });
-});
-
-describe("the machine's go-ahead before its first start", () => {
-  const request = { run: { taskId: "t1" } } as RunnerRequest;
-  const fakes = (asks: boolean) => {
-    const state = { asks, ran: 0 };
-    const services = () =>
-      ({
-        workingCopies: { asksGoAhead: () => state.asks, goAheadGiven: () => void (state.asks = false) },
-      }) as never;
-    const next: Runner = {
-      start: () => {
-        state.ran += 1;
-        return Promise.resolve({ runner: "headless" } as never);
-      },
-    };
-    return { state, services, next };
-  };
-
-  it("asks once, then starts without asking", async () => {
-    const { state, services, next } = fakes(true);
-    let asked = 0;
-    const runner = askGoAheadFirst({ services, ask: () => Promise.resolve({ given: (asked += 1) > 0 }) }, next);
-    await runner.start(request);
-    await runner.start(request);
-    expect(asked).toBe(1);
-    expect(state.ran).toBe(2);
-  });
-
-  it("starts nothing when the board says no, and waits when it can't be reached", async () => {
-    const no = fakes(true);
-    await expect(
-      askGoAheadFirst(
-        { services: no.services, ask: () => Promise.resolve({ given: false, why: "picked again" }) },
-        no.next,
-      ).start(request),
-    ).rejects.toEqual(new RunAbandonedError("picked again"));
-    const away = fakes(true);
-    await expect(
-      askGoAheadFirst({ services: away.services, ask: () => Promise.reject(new Error("away")) }, away.next).start(
-        request,
-      ),
-    ).rejects.toBeInstanceOf(MachineWaitError);
-    expect(no.state.ran + away.state.ran).toBe(0);
-    expect(away.state.asks).toBe(true);
-  });
-
-  it("asks nothing of a task the machine wasn't picked for", async () => {
-    const { state, services, next } = fakes(false);
-    await askGoAheadFirst({ services, ask: () => Promise.reject(new Error("asked")) }, next).start(request);
-    expect(state.ran).toBe(1);
   });
 });

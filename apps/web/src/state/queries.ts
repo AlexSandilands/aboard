@@ -29,36 +29,29 @@ import {
   type MergeWarning,
   type NotificationList,
   type SkillInfo,
-  type SkillSyncStatus,
   type SocialFeed,
   type StatsPeriod,
   type StatsResponse,
-  type ProviderLimitsResponse,
   type MachinePick,
   type SessionLaunchOptions,
   type MoveCheck,
   type T3LaunchOptions,
   type T3ModelCatalog,
-  type T3ProjectCandidate,
   type TaskDetail,
   type TaskSummary,
   type TrashedTask,
-  type TerminalInfo,
   type TaskTemplate,
-  type ProvidersStatus,
 } from "@repo/contracts";
-import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import { taskActiveRun, taskActiveRuns } from "~/components/sail/sail.logic";
 import { projectHasOrchestrateWork } from "~/components/sail/orchestrate.logic";
 import { followupEpicBranch } from "~/components/handoff/handoff.logic";
 import { deliverNotification } from "~/components/notifications/delivery";
 import { withCreated } from "~/components/notifications/notifications.logic";
-import { agentClisOf, withT3Status } from "~/components/settings/providers.logic";
 import { overridingProjects, type ProjectOverrideField } from "~/components/settings/settingsScope.logic";
 import { ApiError, api, eventsUrl } from "~/lib/api";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
-import { loadServerRole, servedFromCloud } from "~/lib/serverRole";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards } from "./boardReducer";
 import { isOffline, useConnection } from "./connection";
@@ -77,13 +70,10 @@ export const queryKeys = {
   backupStatus: ["backupStatus"] as const,
   backupSetupInfo: ["backupSetupInfo"] as const,
   cloudBackups: ["cloudBackups"] as const,
-  skillSync: ["skillSync"] as const,
   notifications: ["notifications"] as const,
   socialFeed: ["socialFeed"] as const,
   stats: (weeks: StatsPeriod, projectIds: ReadonlyArray<string>) => ["stats", weeks, projectIds.join(",")] as const,
   /** Keyed by the providers read, so switching one on or off reads again. */
-  providerLimits: (providers: ReadonlyArray<AgentHarness>) => ["providerLimits", providers.join(",")] as const,
-  t3Projects: ["t3Projects"] as const,
   iconCandidates: (projectId: string) => ["iconCandidates", projectId] as const,
   fsBrowse: (path: string) => ["fsBrowse", path] as const,
   t3LaunchOptions: (taskId: string) => ["t3LaunchOptions", taskId] as const,
@@ -104,11 +94,8 @@ export const queryKeys = {
   sailOrchestrateAll: ["sailOrchestrate"] as const,
   sailOrchestrate: (projectId: string) => ["sailOrchestrate", projectId] as const,
   sailRuns: (scope: SailRunsScope) => ["sailRuns", scope] as const,
-  terminal: ["terminal"] as const,
   modelPrices: ["modelPrices"] as const,
   /** The full detection; also the prefix of the CLI-only one, so invalidating it refreshes both. */
-  providers: ["providers"] as const,
-  providerClis: ["providers", "cli"] as const,
   agentModels: ["agentModels"] as const,
   userMcpServers: (provider: string) => ["providers", "mcpServers", provider] as const,
   sessionLaunchOptions: (taskId: string) => ["sessionLaunchOptions", taskId] as const,
@@ -126,10 +113,7 @@ export const queryKeys = {
   digests: ["digests"] as const,
   suggestions: ["suggestions"] as const,
   fleet: ["fleet"] as const,
-  hostedRunner: ["hostedRunner"] as const,
   boards: ["boards"] as const,
-  movePreview: (direction: string) => ["movePreview", direction] as const,
-  currentMove: ["currentMove"] as const,
   serverMovePreview: ["serverMovePreview"] as const,
   currentServerMove: ["currentServerMove"] as const,
 };
@@ -238,45 +222,33 @@ export function useSkills(projectId: string | null, enabled = true) {
 }
 
 /**
- * Whether a cloud server serves this board, so nothing runs where the server is (docs/features/cortex.md). False until
- * it has answered, which `main.tsx` asks for before the first render.
- */
-export function useInCloud(): boolean {
-  return useQuery(serverRoleQuery).data === "cortex";
-}
-
-/**
- * Whether a cloud server let this browser in for being on its own computer (`local` sign-in, ADR 0041): there is then no
- * sign-in to leave. False on a board; undefined on a cloud server until it has answered.
+ * Whether the server let this browser in for being on its own computer (`local` sign-in, ADR 0041): there is then no
+ * sign-in to leave. Undefined until it has answered.
  */
 export function useLetInLocally(): boolean | undefined {
-  const inCloud = useInCloud();
   const session = useSessionInfo();
-  if (inCloud && session.isPending) return undefined;
+  if (session.isPending) return undefined;
   return session.data?.local === true;
 }
 
-/** What a cloud server says of this browser's credential and how its owner signs in. Never asked on a board. */
+/** What the server says of this browser's credential and how its owner signs in. */
 export function useSessionInfo() {
-  const inCloud = useInCloud();
   return useQuery({
     queryKey: ["session"],
     queryFn: ({ signal }) => api<SessionInfo>(SESSION_PATH, { signal }),
-    enabled: inCloud,
     staleTime: Infinity,
   });
 }
 
-const serverRoleQuery = { queryKey: ["server-role"], queryFn: loadServerRole, networkMode: "always" } as const;
-
 /**
- * Whether to ask the server about the computer it is on: not in the cloud, which has nothing to tell, and not before
- * the role is known. A server that can't say its role is asked anyway.
+ * Whether to ask the server about the computer it is on (its CLIs, their models and MCP servers). Every page comes from a
+ * Cortex, which runs nothing itself and refuses those routes (NEEDS_RUNNER), so the queries that read this stay off and
+ * what shows them finds nothing.
  */
-function useOnComputer(): boolean {
-  const { data, isError } = useQuery(serverRoleQuery);
-  return data ? data !== "cortex" : isError;
-}
+const ASK_SERVER_COMPUTER = false;
+
+/** No CLI to start here: none, rather than not looked up yet, which the session menus read as available. */
+const NO_CLIS: { data: AgentCliStatus[] } = { data: [] };
 
 /** The whole board: projects, task summaries and T3 status. Kept live by useBoardEvents. */
 export function useBoard() {
@@ -500,47 +472,12 @@ export function useModelPrices(enabled = true) {
   });
 }
 
-/** What "Open in terminal" runs here. Read again whenever settings change it, as its preview follows the setting. */
-export function useTerminalInfo(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.terminal,
-    queryFn: ({ signal }) => api<TerminalInfo>("/api/terminal", { signal }),
-    enabled,
-  });
-}
-
 /**
- * Every provider as detected here: its CLI, MCP registration, T3 Code's status and the models scan. The one detection
- * source, shared by Settings → Agents → Providers and every menu that offers a provider. The server answers from its last
- * check, running a new one behind it after a minute; Re-check waits for a new one (and looks for T3 Code again), and
- * providers.changed (the list changed, or a check found something new) asks again.
- * T3 Code's part follows integrations.changed without a refetch.
- */
-export function useProviders(enabled = true) {
-  const onComputer = useOnComputer();
-  return useQuery({
-    queryKey: queryKeys.providers,
-    queryFn: ({ signal }) => api<ProvidersStatus>("/api/providers", { signal }),
-    staleTime: 60_000,
-    enabled: onComputer && enabled,
-  });
-}
-
-/**
- * Whether the board can start each CLI here: the providers' CLI checks. The hand-off menus also leave out providers
- * the user didn't add (handoffClis). Shared by every card.
+ * Whether the board can start each CLI on its server: never, since sessions start on a machine (heldHandoffClis). The
+ * hand-off menus also leave out providers the user didn't add (handoffClis).
  */
 export function useAgentClis(): { data: AgentCliStatus[] | undefined } {
-  const inCloud = useInCloud();
-  const onComputer = useOnComputer();
-  const clis = useQuery({
-    queryKey: queryKeys.providerClis,
-    // Only the CLI checks: the menus mustn't wait on `claude mcp list` or the model scans.
-    queryFn: ({ signal }) => api<ProvidersStatus>("/api/providers?parts=cli", { signal }),
-    staleTime: 60_000,
-    enabled: onComputer,
-  });
-  return { data: agentClisOf(clis.data, inCloud) };
+  return NO_CLIS;
 }
 
 /**
@@ -557,8 +494,7 @@ const agentModelsQuery = {
 };
 
 export function useAgentModels(enabled: boolean) {
-  const onComputer = useOnComputer();
-  return useQuery({ ...agentModelsQuery, enabled: onComputer && enabled });
+  return useQuery({ ...agentModelsQuery, enabled: ASK_SERVER_COMPUTER && enabled });
 }
 
 /**
@@ -566,11 +502,10 @@ export function useAgentModels(enabled: boolean) {
  * warnings that a server a ticket system or automation names isn't there. Off with no provider.
  */
 export function useUserMcpServers(provider: AgentHarness | null) {
-  const onComputer = useOnComputer();
   return useQuery({
     queryKey: queryKeys.userMcpServers(provider ?? ""),
     queryFn: ({ signal }) => api<{ servers: string[] | null }>(`/api/providers/${provider}/mcp-servers`, { signal }),
-    enabled: onComputer && provider !== null,
+    enabled: ASK_SERVER_COMPUTER && provider !== null,
     staleTime: 60_000,
   });
 }
@@ -608,16 +543,6 @@ export function useMergeWarning(linkId: string) {
   });
 }
 
-/** The board skill's install state per harness. Read on focus too: the user edits the files outside the board. */
-export function useSkillSync() {
-  return useQuery({
-    queryKey: queryKeys.skillSync,
-    queryFn: ({ signal }) => api<SkillSyncStatus>("/api/skill-sync", { signal }),
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-  });
-}
-
 /** The last git backup run. Polled while shown, quickly while a run is in progress. */
 export function useBackupStatus() {
   return useQuery({
@@ -627,12 +552,11 @@ export function useBackupStatus() {
   });
 }
 
-/** How a cloud server's bucket and GitHub backup are doing. Polled while shown. */
-export function useCloudBackups(enabled = true) {
+/** How the server's bucket and GitHub backup are doing. Polled while shown. */
+export function useCloudBackups() {
   return useQuery({
     queryKey: queryKeys.cloudBackups,
     queryFn: ({ signal }) => api<CloudBackups>(CLOUD_BACKUPS_PATH, { signal }),
-    enabled,
     refetchInterval: 15_000,
   });
 }
@@ -645,15 +569,6 @@ export function useIconCandidates(projectId: string | null, enabled: boolean) {
       api<IconCandidate[]>(`/api/projects/${encodeURIComponent(projectId ?? "")}/icon-candidates`, { signal }),
     enabled: enabled && !!projectId,
     // The folder changes under the board, so a reopened picker looks again.
-    staleTime: 0,
-  });
-}
-
-export function useT3ProjectCandidates(enabled: boolean) {
-  return useQuery({
-    queryKey: queryKeys.t3Projects,
-    queryFn: ({ signal }) => api<T3ProjectCandidate[]>("/api/integrations/t3/projects", { signal }),
-    enabled,
     staleTime: 0,
   });
 }
@@ -736,7 +651,7 @@ const sessionLaunchOptionsQuery = (taskId: string, handoffId?: string | null, on
 });
 
 /**
- * Where a cloud board's task on Any machine would go if it started now, or why no machine can take it
+ * Where a task on Any machine would go if it started now, or why no machine can take it
  * (fleet.md#any-machine). Machines' readings come with their heartbeat, not as events, so it is read again each minute
  * while shown.
  */
@@ -860,7 +775,7 @@ export function useFsBrowse(path: string, enabled: boolean) {
 /**
  * Subscribes to /events and patches the query cache. Mount once at the app root.
  * On (re)connect the board is refetched, so missed events are never a problem.
- * A cloud board also says when it has lost its server (`state/connection.ts`): see docs/features/live-sync.md#offline.
+ * It also says when the board has lost its server (`state/connection.ts`): see docs/features/live-sync.md#offline.
  */
 export function useBoardEvents() {
   const queryClient = useQueryClient();
@@ -874,21 +789,20 @@ export function useBoardEvents() {
     const connection = useConnection.getState();
 
     const lost = () => {
-      if (!servedFromCloud()) return;
       connection.send("lost");
       graceTimer ??= setTimeout(() => connection.send("grace-over"), OFFLINE_GRACE_MS);
     };
     /** Every event, pings included, puts off the moment the stream counts as dead. */
     const heard = () => {
       clearTimeout(silenceTimer);
-      if (servedFromCloud()) silenceTimer = setTimeout(reopen, SILENCE_MS);
+      silenceTimer = setTimeout(reopen, SILENCE_MS);
     };
     const onReady = () => {
       failures = 0;
       clearTimeout(graceTimer);
       graceTimer = undefined;
       const wasOffline = isOffline();
-      if (servedFromCloud()) connection.send("ready");
+      connection.send("ready");
       heard();
       if (wasOffline) {
         // Away for longer than a blink: anything may have changed, the lists no event covers included.
@@ -906,7 +820,7 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.sail });
         void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
         void queryClient.invalidateQueries({ queryKey: queryKeys.digests });
-        // A cloud board's time zone may have changed, and with it every time shown.
+        // The board's time zone may have changed, and with it every time shown.
         void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
         void queryClient.invalidateQueries({ queryKey: ["stats"] });
       }
@@ -972,8 +886,6 @@ export function useBoardEvents() {
       }
       if (event.type === "integrations.changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.integrations });
-        // Patched rather than invalidated: refetching would re-run the CLI and MCP checks on every flip of T3's status.
-        queryClient.setQueryData<ProvidersStatus>(queryKeys.providers, (status) => withT3Status(status, event.t3));
       }
       if (event.type === "suggestions.changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.suggestions });
@@ -990,16 +902,11 @@ export function useBoardEvents() {
       if (event.type === "boards.changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.boards });
       }
-      if (event.type === "runner.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.hostedRunner });
-      }
-      // Added, removed or switched elsewhere (another window, a board brought in): the list follows, and
-      // detection runs again since a new CLI path or provider changes what it checks.
+      // Added, removed or switched elsewhere (another window, a board brought in): the list follows.
       if (event.type === "providers.changed") {
         queryClient.setQueryData<AppSettings>(queryKeys.settings, (settings) =>
           settings ? withPendingSettingsWrites(queryClient, { ...settings, providers: event.providers }) : settings,
         );
-        void queryClient.invalidateQueries({ queryKey: queryKeys.providers });
         void queryClient.invalidateQueries({ queryKey: queryKeys.agentModels });
         // What a machine is ready for goes by the providers in use.
         void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
@@ -1021,32 +928,21 @@ export function useBoardEvents() {
       lost();
       if (source?.readyState !== EventSource.CLOSED) return;
       // An error response doesn't say which: a request does, and goes to sign in when the session is over.
-      if (servedFromCloud()) void api(SESSION_PATH).catch(() => {});
+      void api(SESSION_PATH).catch(() => {});
       clearTimeout(retryTimer);
-      retryTimer = setTimeout(() => void connect(), reconnectDelay(failures));
+      retryTimer = setTimeout(connect, reconnectDelay(failures));
       failures += 1;
     };
     const reopen = () => {
       lost();
       clearTimeout(retryTimer);
-      void connect();
+      connect();
     };
-    const onOffline = () => {
-      if (servedFromCloud()) connection.send("network-lost");
-    };
+    const onOffline = () => connection.send("network-lost");
     // Back on a network: don't wait out the browser's own delay. The stream may even have survived, and then a new one
     // costs nothing.
-    const onOnline = () => {
-      if (servedFromCloud()) reopen();
-    };
-    let closed = false;
-    const connect = async () => {
-      // Known before the first event, which is what starts the watch on a cloud board's connection. A server that
-      // doesn't answer is asked again by the next try.
-      const role = await loadServerRole().catch(() => null);
-      // The first question may have failed while the page loaded; what reads the role must learn this answer too.
-      if (role) queryClient.setQueryData(serverRoleQuery.queryKey, role);
-      if (closed) return;
+    const onOnline = () => reopen();
+    const connect = () => {
       source?.close();
       source = new EventSource(eventsUrl());
       source.addEventListener("ping", heard);
@@ -1055,11 +951,10 @@ export function useBoardEvents() {
       source.addEventListener("error", onError);
     };
 
-    void connect();
+    connect();
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
     return () => {
-      closed = true;
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       clearTimeout(retryTimer);
@@ -1097,30 +992,5 @@ export function useStats(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) 
     retry: (failures, error) => !(error instanceof ApiError && error.status === 404) && failures < 1,
     // Keeps the old charts up (dimmed by the page) while another period or project loads.
     placeholderData: (previous) => previous,
-  });
-}
-
-/**
- * Every enabled provider's plan limits (docs/features/plan-limits.md), read each time the Stats page opens. The server
- * keeps each read for five minutes, so opening the page again is cheap; nothing polls in the background.
- */
-export function useProviderLimits(providers: ReadonlyArray<AgentHarness>) {
-  return useQuery({
-    queryKey: queryKeys.providerLimits(providers),
-    queryFn: ({ signal }) => api<ProviderLimitsResponse>("/api/provider-limits", { signal }),
-    enabled: providers.length > 0,
-    staleTime: 0,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
-}
-
-/** Refresh: reads every provider's CLI again (at most once a minute; the answer's `refreshAfter` says when next). */
-export function useRefreshProviderLimits(providers: ReadonlyArray<AgentHarness>) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<ProviderLimitsResponse>("/api/provider-limits?refresh=1"),
-    // Nothing on the board changes, so no event carries the answer: it goes into the cache here.
-    onSuccess: (data) => queryClient.setQueryData(queryKeys.providerLimits(providers), data),
   });
 }

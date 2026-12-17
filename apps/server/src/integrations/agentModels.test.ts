@@ -597,9 +597,11 @@ describe("agent models: an expired list", () => {
 });
 
 describe("GET /api/agent-models", () => {
+  // A machine's runner reads its own agent apps; Cortex has none and asks the machine.
   it("serves the models and rescans on request", async () => {
     const claudeInit = vi.fn<AgentModelProbes["claudeInit"]>(() => Promise.resolve(CLAUDE_OUTPUT));
     const h = createTestHarness({
+      role: "runner",
       integrations: {
         agentModelProbes: {
           resolve: (command) => `/bin/${command}`,

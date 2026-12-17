@@ -14,7 +14,7 @@ function setup() {
   const { services } = h;
   const contact = createMachineContact({ services: () => services, now: () => clock.now, log: { warn: () => {} } });
   const add = (name: string, n: number) =>
-    services.fleet.add({ instanceId: `i-${n}`, name, routes: [{ kind: "direct", url: `http://100.64.0.${n}:4318` }] });
+    services.fleet.add({ instanceId: `i-${n}`, name, routes: [{ kind: "socket", deviceId: `device-${n}` }] });
   /** Time going by as it does while the board runs: with a look every 15 seconds. */
   const pass = (ms: number) => {
     for (let gone = 0; gone < ms; gone += 15_000) {
@@ -78,16 +78,6 @@ describe("a machine that goes quiet", () => {
       expect(services.tasks.summary(id)).toMatchObject({ sail: true, attention: [] });
       expect(logged(id, "machine_disconnected")).toEqual([]);
     }
-  });
-
-  it("turns Sail off on the machine too, when it takes the edits that waited for it", () => {
-    const { services, add, held } = setup();
-    const engine = add("engine", 1);
-    const id = held(engine.id, "Flagged", { sail: true });
-    services.disconnects.disconnected(engine.id);
-    expect(services.holds.pendingEdits(engine.id)).toMatchObject([
-      { taskId: id, op: "tasks.update", args: [id, { sail: false }, "board"] },
-    ]);
   });
 
   it("loses the flag once it is heard from again, and Sail stays off", () => {

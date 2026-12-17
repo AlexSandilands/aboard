@@ -6,15 +6,18 @@ import { describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
 import { promptHash } from "./suggestions.ts";
 
-/** A harness whose home folder has one global skill, `review-loop`, chosen as the board's review skill. */
-function setup(opts: { crlf?: boolean } = {}) {
+/**
+ * A harness whose home folder has one global skill, `review-loop`, chosen as the board's review skill. A machine's own
+ * server unless `role` says otherwise: a Cortex keeps no skill file, so only automations' prompts are edited there.
+ */
+function setup(opts: { crlf?: boolean; role?: "runner" | "cortex" } = {}) {
   const home = mkdtempSync(join(tmpdir(), "suggestions-home-"));
   const dir = join(home, ".claude/skills/review-loop");
   mkdirSync(dir, { recursive: true });
   const path = join(dir, "SKILL.md");
   const eol = opts.crlf ? "\r\n" : "\n";
   writeFileSync(path, ["---", "name: review-loop", "---", "", "Review it twice.", ""].join(eol));
-  const h = createTestHarness({ userHome: home });
+  const h = createTestHarness({ userHome: home, role: opts.role ?? "runner" });
   h.services.settings.update({ reviewSkill: { source: "global", name: "review-loop", path } });
   return { ...h, s: h.services, home, path, key: `skill:${path}` };
 }
@@ -163,7 +166,7 @@ describe("suggestions", () => {
   });
 
   it("updates a custom automation's prompt, refusing one with an unknown placeholder", () => {
-    const h = setup();
+    const h = setup({ role: "cortex" });
     const custom = h.s.customAutomations.create({
       name: "Nudge",
       trigger: { kind: "stale", status: "in_progress", hours: 24 },
@@ -174,6 +177,18 @@ describe("suggestions", () => {
     const { suggestion } = suggestFor(h, key, "Nudge #{{task.number}} once.");
     h.s.suggestions.accept(suggestion.id, "user");
     expect(h.s.customAutomations.get(custom.id).action).toMatchObject({ prompt: "Nudge #{{task.number}} once." });
+  });
+
+  it("lists only automations' prompts on a Cortex, which keeps no skill file", () => {
+    const h = setup({ role: "cortex" });
+    const custom = h.s.customAutomations.create({
+      name: "Nudge",
+      trigger: { kind: "stale", status: "in_progress", hours: 24 },
+      action: { kind: "agent", prompt: "Nudge #{{task.number}}." },
+    });
+    expect(h.s.suggestions.editable().map((p) => p.key)).toEqual([`automation:${custom.id}`]);
+    expect(() => h.s.suggestions.read(h.key)).toThrow(/not found/i);
+    expect(() => h.s.suggestions.read("builtin:review")).toThrow(/not found/i);
   });
 
   it("saves a change to a built-in skill as the user's own global skill and switches to it", () => {

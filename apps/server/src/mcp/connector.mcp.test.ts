@@ -33,7 +33,7 @@ export async function mcpClient(h: Harness, token: string | null, name = "test-a
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1:4317");
       if (token) headers.set("authorization", `Bearer ${token}`);
-      return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+      return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
     },
   });
   await client.connect(transport);
@@ -130,8 +130,8 @@ describe("the tools the connector is offered", () => {
   });
 
   describe("stopping a task", () => {
-    const heldTask = (h: Harness, branch: string | null = "t3/ship-it") => {
-      const routes = [{ kind: "direct" as const, url: "http://bridge.test:4318" }];
+    const heldTask = (h: Harness) => {
+      const routes = [{ kind: "socket" as const, deviceId: "device-bridge" }];
       const machine = h.services.fleet.add({ instanceId: randomUUID(), name: "bridge", routes });
       const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });
       const task = h.services.tasks.create({ projectId: project.id, title: "Ship it" });
@@ -140,8 +140,7 @@ describe("the tools the connector is offered", () => {
       asRequester({ kind: "connector", id: connectorId, name: "approver" }, () =>
         h.services.approvals.approve(task.id, h.services.tasks.summary(task.id).gate!.version ?? ""),
       );
-      h.services.holds.confirm(task.id, machine.id, h.services.holds.prepare(task.id, machine.id, null).state, 0, "u");
-      if (branch) h.services.holds.seenOnBranch(task.id, machine.id, branch);
+      h.services.holds.place(task.id, machine.id, "u");
       return task;
     };
 
@@ -163,7 +162,7 @@ describe("the tools the connector is offered", () => {
       expect(text).toContain("Stopped on bridge for #1 Ship it: Sail's run; the T3 Code thread.");
       expect(text).toContain("Left running: a session in ~/work.");
       expect(text).toContain("Sail is now off for #1");
-      expect(text).toContain("on the branch t3/ship-it, uncommitted changes included");
+      expect(text).toContain("Its work stays on bridge, in the worktrees made for it, uncommitted changes included.");
       expect(h.services.holds.get(task.id)?.machineId).toBeDefined();
       const sailOff = h.services.tasks
         .detail(task.id)
@@ -173,7 +172,7 @@ describe("the tools the connector is offered", () => {
 
     it("says nothing was stopped when the machine can't be reached, and that Sail is off", async () => {
       const h = cortex();
-      heldTask(h, null);
+      heldTask(h);
       vi.spyOn(h.integrations, "stopTask").mockRejectedValue(
         new AppError("CONFLICT", "bridge can't be reached, so nothing was stopped: bridge is offline"),
       );

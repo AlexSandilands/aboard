@@ -11,7 +11,7 @@ import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";
 
 import { MachineLabel } from "~/components/sessions/MachineLabel";
-import { HarnessIcon, SessionMenuItems, T3Icon, useHarnessAvailable } from "~/components/sessions/SessionParts";
+import { HarnessIcon, SessionMenuItems, T3Icon } from "~/components/sessions/SessionParts";
 import {
   folderName,
   isSettledSession,
@@ -38,7 +38,7 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useFleet } from "~/state/fleet";
 import { CLOUD_RESUME_HINT, cloudOpenTitle } from "~/components/handoff/cloudRunner.logic";
-import { useBoard, useInCloud, useSettings } from "~/state/queries";
+import { useBoard, useSettings } from "~/state/queries";
 import { copyToClipboard } from "./InlineInput";
 import { linkProps, RemoveItem, T3_UNDETECTED, useRemoveTaskLink } from "./LinksSection";
 import {
@@ -305,25 +305,15 @@ function SessionRow({
   const status = sessionStatusPresentation(link.snapshot);
   const harness = AGENT_HARNESSES[link.ref.harness].label;
   const name = sessionName(link);
-  const inCloud = useInCloud();
   const readOnly = useReadOnly();
-  const here = useHarnessAvailable(link.ref.harness);
-  // A cloud board opens a session on a machine by asking the machine, which resumes it in tmux there.
-  const available = (inCloud ? Boolean(link.ref.machine) : here) && !movedFrom;
+  // A session on a machine is opened by asking the machine, which resumes it in tmux there.
+  const available = Boolean(link.ref.machine) && !movedFrom;
   return (
     <PanelSplitGroup className={cn(isSettledSession(link.snapshot) && "opacity-80 hover:opacity-100")}>
       <PanelControl
         part="primary"
         title={
-          movedFrom
-            ? movedFrom
-            : inCloud
-              ? link.ref.machine
-                ? cloudOpenTitle(link.ref.machine.name)
-                : `${CLOUD_RESUME_HINT}.`
-              : available
-                ? `Open in a terminal: ${harness} session ${link.ref.sessionId} in ${link.ref.cwd}`
-                : `The ${harness} CLI isn't available here: set it up in Settings → Integrations, or copy the resume command`
+          movedFrom ? movedFrom : link.ref.machine ? cloudOpenTitle(link.ref.machine.name) : `${CLOUD_RESUME_HINT}.`
         }
         disabled={pending || !available || readOnly}
         onClick={() => open(link)}

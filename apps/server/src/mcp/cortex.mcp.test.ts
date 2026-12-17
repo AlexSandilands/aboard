@@ -28,16 +28,17 @@ describe("MCP on a cloud server", () => {
         const headers = new Headers(init?.headers);
         headers.set("host", "127.0.0.1:4317");
         headers.set("authorization", `Bearer ${h.credential}`);
-        return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+        return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
       },
     });
     await client.connect(transport);
     return () => client.close();
   });
 
-  it("tells agents it runs in the cloud and how to name a project", () => {
-    expect(client.getInstructions()).toContain("runs in the cloud");
+  it("tells agents it reads no folders and how to name a project", () => {
+    expect(client.getInstructions()).toContain("reads no folders");
     expect(client.getInstructions()).toContain("git remote get-url origin");
+    expect(client.getInstructions()).not.toContain("Identify the project by passing workspacePath");
   });
 
   it("creates, plans and moves a task in a project named by its repository", async () => {
@@ -80,7 +81,7 @@ describe("MCP on a cloud server", () => {
   describe("the machine a task runs on", () => {
     const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
     const addMachine = (name: string, note: string | null = null) => {
-      const routes = [{ kind: "direct" as const, url: `http://${name}.test:4318` }];
+      const routes = [{ kind: "socket" as const, deviceId: `device-${name}` }];
       const { id } = h.services.fleet.add({ instanceId: randomUUID(), name, routes });
       return h.services.fleet.update(id, { note });
     };
@@ -115,7 +116,7 @@ describe("MCP on a cloud server", () => {
     it("follows the project's default without asking", async () => {
       const bridge = addMachine("bridge");
       await call("add_to_backlog", { repository, title: "First" });
-      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id }, "user");
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id });
       const { text } = await call("add_to_backlog", { repository, title: "Second" });
       expect(text).not.toContain("No machine");
       expect(text).toContain("Waiting for bridge");
@@ -162,7 +163,7 @@ describe("MCP on a cloud server", () => {
       );
       expect(picked).toContain("picked bridge: the only machine that can take it now");
 
-      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: "any" }, "user");
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: "any" });
       expect((await call("list_machines", { repository })).text).toContain("The project's tasks run on Any machine");
     });
 
@@ -178,7 +179,7 @@ describe("MCP on a cloud server", () => {
       const bridge = addMachine("bridge", "strong GPU");
       addMachine("engine");
       await call("add_to_backlog", { repository, title: "First" });
-      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id }, "user");
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: bridge.id });
       const { text } = await call("list_machines", { repository });
       expect(text).toContain(
         "- bridge (the project's default): offline, not ready: bridge is offline; what runs there is unknown; holds " +
@@ -197,7 +198,7 @@ describe("MCP on a cloud server", () => {
       asRequester({ kind: "connector", id: connectorId, name: "Phone app" }, () =>
         h.services.approvals.approve(task.id, h.services.tasks.summary(task.id).gate!.version ?? ""),
       );
-      h.services.holds.confirm(task.id, bridge.id, h.services.holds.prepare(task.id, bridge.id, null).state, 0, "user");
+      h.services.holds.place(task.id, bridge.id, "user");
       const fleet = h.integrations.fleet;
       const { machines } = fleet.list();
       vi.spyOn(fleet, "list").mockReturnValue({
@@ -225,7 +226,8 @@ describe("MCP on a cloud server", () => {
   });
 
   it("takes a computer's task without the review round it was waiting on", async () => {
-    const board = createTestHarness();
+    // The old board on a computer, whose dump is what Cortex brings in: a machine's own server keeps the same tables.
+    const board = createTestHarness({ role: "runner" });
     const project = board.services.projects.create({ title: "App", repository });
     const task = board.services.tasks.create({ title: "First", projectId: project.id });
     const round = () => board.services.reviews.openRound(task.id, { trigger: "manual", actor: "agent", force: true });

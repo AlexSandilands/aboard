@@ -288,7 +288,7 @@ function AddMenu({ onAgent, onMachine }: { onAgent: () => void; onMachine: (() =
 }
 
 /**
- * Settings › Integrations › Devices, on a board in the cloud: everything that holds a credential for it
+ * Settings › Integrations › Devices: everything that holds a credential for it
  * (docs/features/cortex.md#the-devices-page).
  */
 export function DevicesSection() {
@@ -339,7 +339,6 @@ export function DevicesSection() {
       {adding === "machine" && fleet.data ? (
         <AddMachineDialog
           data={fleet.data}
-          inCloud
           join={join}
           onByHand={() => closeMachine("by-hand")}
           onClose={() => closeMachine(null)}

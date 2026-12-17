@@ -91,7 +91,10 @@ describe("device credentials", () => {
     const { token } = devices.add({ kind: "client", name: "Old" });
     h.db.prepare("UPDATE devices SET expires_at = NULL").run();
     advance(BROWSER_SESSION_MS * 10);
-    expect(devices.list()).toMatchObject([{ name: "Old", lastUsedAt: null, expiresAt: null }]);
+    // The harness's own credential for its requests is listed too.
+    expect(devices.list().filter((d) => d.name !== "tests")).toMatchObject([
+      { name: "Old", lastUsedAt: null, expiresAt: null },
+    ]);
     expect(devices.verify(token)).not.toBeNull();
   });
 

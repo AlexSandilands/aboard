@@ -1,9 +1,10 @@
-| `social_posts`    | The agents' social network: handle, kind, body, reply, private task and session refs. Pruned after 90 days, not backed up ([social](features/social.md)) |
 # Architecture
 
-A local kanban board for coding agents. One Node process holds the data and serves three surfaces: a
+A kanban board for coding agents. One Node process, Cortex, holds the data and serves three surfaces: a
 REST API and a live event stream for the web app, and an MCP endpoint for agents. Both surfaces call the
-same services, so an agent's change reaches open browsers within a second.
+same services, so an agent's change reaches open browsers within a second. Cortex runs on the user's computer or in the
+cloud. Work that needs a computer runs on a runner, the server each machine that works for Cortex runs, Cortex's own
+computer included.
 
 ```
  browser (apps/web) ──REST /api/*──┐                     ┌── logbook_entries row
@@ -20,9 +21,9 @@ same services, so an agent's change reaches open browsers within a second.
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/contracts` | zod schemas and inferred types shared by server and web, plus pure helpers (`derive.ts`, `planMarkdown.ts`, `links.ts`, `brand.ts`). Exported as TS source. |
 | `apps/server`        | Hono on Node 24: REST, SSE, MCP, services, `node:sqlite`, and the GitHub, T3 Code and review integrations                         |
-| `apps/cortex`        | Starts `apps/server` in the cortex role, the cloud server. See [features/cortex.md](features/cortex.md) |
+| `apps/cortex`        | Starts `apps/server` in the cortex role as a cloud host runs it, and its image. See [features/cortex.md](features/cortex.md) |
 | `apps/web`           | React 19 + Vite. Server state in the TanStack Query cache, kept fresh by SSE; UI-only state in zustand                            |
-| `apps/desktop`       | Electron shell that runs or attaches to the server and shows the web app. See [features/desktop.md](features/desktop.md)          |
+| `apps/desktop`       | Electron shell that runs or attaches to this computer's Cortex (or runner) and shows the web app. See [features/desktop.md](features/desktop.md) |
 | `skills/`            | The skills and `AGENTS.md` snippet shipped to agents that use the board. Not loaded by the app, except that a test keeps `skills/aboard-review/SKILL.md` identical to the built-in review skill and `skills/aboard/` and `skills/aboard-automations/` identical to the texts embedded in contracts. |
 
 The product name, id and version come only from the root `package.json`, through `BRAND` in
@@ -31,50 +32,53 @@ data dir and the REST actor header (`ACTOR_HEADER`) are all derived from it.
 
 ## Processes and ports
 
-- `pnpm dev`: the server on **4317** (`tsx watch`, which restarts on edits but not on a file merely being read, unlike `node --watch` on
-  NTFS) and Vite on **5317**. Vite proxies
-  `/api`, `/mcp` and `/events` to the server.
-- `pnpm start`: builds the web app; the server serves `apps/web/dist` on 4317 after its API, SSE and MCP
-  routes, with an `index.html` fallback for client routes. Vite's hashed `/assets/*` are sent with
+- `pnpm dev`: this computer's Cortex (`main.ts --cortex`) on **4319**, with `local` sign-in and this computer's runner
+  inside it on **4318**, and Vite on **5317**. The server runs under `tsx watch` (`scripts/dev.ts`), which restarts on
+  edits but not on a file merely being read, unlike `node --watch` on NTFS. Its data is in `~/.<id>-cortex` and
+  `~/.<id>-runner`, the user's real ones, so it is for the main checkout only. Vite proxies `/api`, `/mcp` and `/events`
+  to the Cortex.
+- `pnpm start`: builds the web app and runs `main.ts --cortex`, which serves `apps/web/dist` on 4319 after its API, SSE
+  and MCP routes, with an `index.html` fallback for client routes. Vite's hashed `/assets/*` are sent with
   `Cache-Control: public, max-age=31536000, immutable`; everything else it serves from there (`index.html`, the
   fallback, favicons) with `no-cache`, so a browser asks again on each load and an update's new page is never
   hidden behind a cached old one (`staticCacheControl` in `server.ts`).
+- `pnpm sandbox`: this checkout's Cortex the same way, on free ports with a throwaway data dir and seeded data
+  (`apps/server/scripts/sandbox.ts`).
 - Desktop: the Electron main process attaches to a server already on the port, or runs the esbuild
-  bundle `apps/server/dist/server.mjs` in a `utilityProcess`.
+  bundle `apps/server/dist/server.mjs` in a `utilityProcess`: this computer's Cortex, or only its runner when Cortex is
+  elsewhere ([desktop](features/desktop.md#where-the-server-runs)).
 
-One server runs in one of three roles (`ServerRole`, `brandEnv("ROLE")`):
+One server runs in one of two roles (`ServerRole`, `brandEnv("ROLE")`):
 
 | Role | What it is |
 | ---- | ---------- |
-| `board` | The user's board, on their computer. The default |
-| `runner` | Runs tasks for a board on another machine, with no web app ([Fleet](features/fleet.md)) |
-| `cortex` | The board as a server in the cloud or on a computer, with no folders, terminals or agents: what needs those answers `NEEDS_RUNNER` ([Cortex](features/cortex.md), [ADR 0025](decisions/0025-cortex-cloud-server.md)) |
+| `cortex` | The server of every board, on this computer or in the cloud, with no folders, terminals or agents: what needs those answers `NEEDS_RUNNER` and runs on a runner. The default ([Cortex](features/cortex.md), [ADR 0025](decisions/0025-cortex-cloud-server.md)) |
+| `runner` | Runs a Cortex's tasks on a machine, with no web app ([Fleet](features/fleet.md)) |
 
-Cortex is becoming the only role a board runs in, with every computer, its own included, a runner of it
-([ADR 0041](decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)). Built so far: on this computer
-a Cortex lets its own callers in with `local` sign-in and starts this computer's runner inside it, which joins it as a
-machine ([Cortex](features/cortex.md#this-computers-runner)). The board role, the hosted runner and held tasks stay
-until the follow-up tasks of epic #357 remove them, and `pnpm dev` runs the board role until then.
+Every computer, the one Cortex runs on included, is a runner of Cortex
+([ADR 0041](decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)). On a computer Cortex lets its
+own callers in with `local` sign-in and starts this computer's runner inside it, which joins it as a machine
+([Cortex](features/cortex.md#this-computers-runner)); in the cloud it signs in with passkeys, Tailscale, OpenID Connect
+or WorkOS. `AnyServerRole` adds `board` only to read the health or descriptor of an older version's server. The board
+server of those versions kept its data in `~/.<id>`, which Cortex reads only to bring its boards in
+([board moves](features/board-moves.md), [ADR 0045](decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)).
 
-The server binds `127.0.0.1`. A runner, a board or Cortex told to with `brandEnv("BIND")=private` listens wider, for
-other machines only ([ADR 0015](decisions/0015-machine-api-auth.md), [ADR 0027](decisions/0027-runners-connect-outward.md)). Boot order is `apps/server/src/main.ts` (or
+The server binds `127.0.0.1`. A runner or Cortex told to with `brandEnv("BIND")=private` listens wider
+([ADR 0027](decisions/0027-runners-connect-outward.md), [ADR 0041](decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)),
+and a cloud Cortex with `public` listens behind its host's proxy. `main.ts` starts Cortex signing in as in the cloud,
+`--cortex` this computer's Cortex with `local` sign-in, and `--runner` a runner. Boot order is `apps/server/src/main.ts` (or
 `apps/cortex/src/main.ts`) → `runServer` (`run.ts`) → `startServer`
 (`server.ts`) → `createContext` (`context.ts`: database, bus, integrations, services) → `createApp`
 (`app.ts`: guard, `/api/health`, the machine API, SSE, REST, MCP). The pollers start only when enabled.
 
-A board may also run tasks for another board: with Settings' "Let other machines run tasks here" on, `startServer`
-starts a second server in the runner role in the same process (`hostedRunner.ts`), on `brandEnv("RUNNER_PORT")`
-with its own data dir under the board's, and the board's `/mcp` hands it the calls about the tasks it holds
-([ADR 0017](decisions/0017-board-hosts-a-runner.md),
-[Fleet](features/fleet.md#a-board-that-is-also-a-runner)).
-
-A Cortex with `local` sign-in starts this computer's runner the same way (`localRunner.ts`), on
+A Cortex with `local` sign-in starts this computer's runner as a second server in the runner role in the same process
+(`localRunner.ts`), on
 `brandEnv("RUNNER_PORT")` with its data dir in `brandEnv("RUNNER_HOME")`, and joins it to itself with a join code made
 in-process; it is an ordinary machine of Cortex's Fleet, with no calls handed to it
 ([Cortex](features/cortex.md#this-computers-runner)).
 
-A machine's background service (`--service`, `runService`) is one process too, with a runner and, when switched on, a
-board beside it, each with its own data dir ([Fleet](features/fleet.md#the-service)).
+A machine's background service (`--service`, `runService`) is one process too, with a runner or, when switched on, this
+computer's Cortex with the runner inside it, each with its own data dir ([Fleet](features/fleet.md#the-service)).
 
 ## Configuration
 
@@ -83,27 +87,28 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 
 | Variable                  | Default                     | Meaning                                                            |
 | ------------------------- | --------------------------- | ------------------------------------------------------------------ |
-| `brandEnv("HOME")`        | `~/.<id>` (`~/.<id>-runner` for a runner, `~/.<id>-cortex` for Cortex) | Data dir. Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this board's id, see features/backup.md; Cortex keeps it in the database), `machine-tokens.json` (mode 0600: the tokens for the runners this board is paired with, never backed up; features/fleet.md), on a runner that connects to its board by itself `connection.json` (mode 0600: the board's address and this machine's credential) and for the service `service.json` (which of its parts are on; both features/fleet.md), `model-prices.json` (the last LiteLLM price list fetched, not backed up; features/token-usage.md), `worktrees/` for Sail's headless runs, on a runner `repos/`, its clones of the board's projects (features/fleet.md#projects-on-a-machine), and on a board that lets other machines run tasks here `runner/`, that runner's own data dir of the same shape |
-| `brandEnv("PORT")`        | `4317` (`4318` for a runner, `4319` for Cortex) | Listen port. Also read by Vite's proxy and the desktop shell       |
-| `brandEnv("WEB_PORT")`    | `5317`                      | Vite's port. The guard allows it as an Origin                      |
-| `brandEnv("TOKEN")`       | none                        | Optional bearer token for `/api/*`, `/mcp` and `/events`. Cortex refuses it: each device has its own |
+| `brandEnv("HOME")`        | `~/.<id>-cortex` for Cortex, `~/.<id>-runner` for a runner | Data dir. Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this data dir's id, see features/backup.md), `model-prices.json` (the last LiteLLM price list fetched, not backed up; features/token-usage.md) and `worktrees/` for headless runs. Cortex's also holds `server.sqlite` and `boards/` ([boards](features/boards.md#files)). A runner's holds `connection.json` (mode 0600: its Cortex's address and this machine's credential), for the service `service.json` (which of its parts are on; both features/fleet.md), and `repos/`, its clones of the board's projects (features/fleet.md#projects-on-a-machine) |
+| `brandEnv("PORT")`        | `4319` for Cortex, `4318` for a runner | Listen port. `--cortex` takes it from `brandEnv("CORTEX_PORT")` instead |
+| `brandEnv("WEB_PORT")`    | `5317`                      | Vite's port. A Cortex with `local` sign-in allows it as a Host and an Origin, and a runner as an Origin |
+| `brandEnv("TOKEN")`       | none                        | A runner only: an optional bearer token for `/api/*`, `/mcp` and `/events`. Cortex refuses it: each device has its own |
 | `brandEnv("WEB_DIST")`    | `apps/web/dist`             | Built web app to serve                                             |
 | `brandEnv("POLLERS")`     | on                          | `0` turns off the background pollers               |
-| `brandEnv("ROLE")`        | `board`                     | `runner` (or the `--runner` argument) starts the headless runner, which serves no web app (features/fleet.md); `cortex` the cloud server, which is what `apps/cortex` sets (features/cortex.md) |
-| `brandEnv("RUNNER_PORT")` | `4318`                      | Board: where the runner it hosts for another board listens, once Settings turns it on (features/fleet.md#a-board-that-is-also-a-runner). Cortex: where this computer's runner listens (features/cortex.md#this-computers-runner). The sandbox gives it a free port |
-| `brandEnv("BIND")`        | `loopback`                  | Runner: `private` listens on every interface and serves peers on this machine, a LAN or the tailnet (features/fleet.md). Board: `private` does the same for the one path machines connect at (features/fleet.md#a-board-on-the-users-network). Cortex: `private` as a board's, and only callers with a credential from other computers ([local sign-in](features/cortex.md#local-sign-in)); `public`, Cortex only, listens on every interface behind `brandEnv("PROXY")` |
-| `brandEnv("BOARD_HOME")`, `brandEnv("BOARD_PORT")`, `brandEnv("BOARD_BIND")` | `~/.<id>`, `4317`, `loopback` | The service only: `HOME`, `PORT` and `BIND` of its local server, since the plain names are its runner's (features/fleet.md#the-service). A runner also finds the desktop app's server by `BOARD_HOME`'s `server.json`, to report its boards (features/fleet.md#the-boards-on-a-machines-computer) |
-| `brandEnv("RUNNER_HOME")` | `~/.<id>-runner` | Board and desktop: where this machine's own runner keeps its data, to find out that one runs (features/fleet.md#a-board-that-is-also-a-runner) and what the service has switched on. Cortex: this computer's runner's data dir |
+| `brandEnv("ROLE")`        | `cortex`                    | `runner` (or the `--runner` argument) starts the headless runner, which serves no web app (features/fleet.md). `apps/cortex` sets `cortex` whatever it is (features/cortex.md) |
+| `brandEnv("RUNNER_PORT")` | `4318`                      | Cortex: where this computer's runner listens (features/cortex.md#this-computers-runner). The sandbox gives it a free port |
+| `brandEnv("BIND")`        | `loopback`                  | `private` listens on every interface. A runner then answers its descriptor to peers on this machine, a LAN or the tailnet (features/fleet.md#listening-beyond-loopback); Cortex lets in callers from a private network, only with a credential under `local` sign-in ([local sign-in](features/cortex.md#local-sign-in)). `public`, Cortex only, listens on every interface behind `brandEnv("PROXY")` |
+| `brandEnv("CORTEX_HOME")`, `brandEnv("CORTEX_PORT")`, `brandEnv("CORTEX_BIND")` | `~/.<id>-cortex`, `4319`, `loopback` | This computer's Cortex (`--cortex`, `pnpm dev`, the service and the desktop app): its `HOME`, `PORT` and `BIND`, since the plain names are a runner's (`localCortexEnv` in contracts, features/fleet.md#the-service) |
+| `brandEnv("BOARD_HOME")`  | `~/.<id>`                   | Cortex: the old board server's data dir, read only to bring its boards in ([board moves](features/board-moves.md)) |
+| `brandEnv("RUNNER_HOME")` | `~/.<id>-runner` | This computer's runner's data dir: where Cortex starts it, and where the desktop app and the service look for it (features/fleet.md#the-service) |
 | `brandEnv("LOCAL_RUNNER")` | `on` with `local` sign-in, else `off` | Cortex only: whether it starts this computer's runner (features/cortex.md#this-computers-runner) |
 | `brandEnv("PROXY")`       | none                        | Cortex only: `railway`, `caddy` or `tailscale`, the proxy whose forwarding headers it believes (features/cortex.md#behind-a-proxy) |
 | `brandEnv("BUCKET")`, `brandEnv("BUCKET_…")` | none | Cortex only: the S3 bucket. Litestream copies the database to it, and the server the pasted images ([the image](features/cortex.md#the-image)) |
-| `brandEnv("SIGN_IN")`     | `workos`                    | Cortex only: `local` lets in a caller on this computer as the owner and is refused when exposed ([local sign-in](features/cortex.md#local-sign-in)); `stand-in` lets anyone on this computer sign in, for the sandbox and tests |
+| `brandEnv("SIGN_IN")`     | `workos`; `local` with `--cortex` | Cortex only: `local` lets in a caller on this computer as the owner and is refused when exposed ([local sign-in](features/cortex.md#local-sign-in)); `passkey`, `tailscale`, `oidc` and `workos` check who is at the browser ([sign-in](features/cortex.md#sign-in-and-devices)); `stand-in` lets anyone on this computer sign in, for the sandbox and tests |
 | `brandEnv("WORKOS_API_KEY")`, `brandEnv("WORKOS_CLIENT_ID")`, `brandEnv("WORKOS_REDIRECT_URL")`, `brandEnv("COOKIE_SECRET")`, `brandEnv("OWNER_EMAIL")` | none | Cortex only, and required there with `workos`: [setting up sign-in](features/cortex.md#setting-up-sign-in) |
 | `brandEnv("LAUNCHER")`    | none                        | Set by the headless release's launcher to its own path, for `service install` (features/fleet.md) |
 | `brandEnv("SERVICE")`     | none                        | `1` in the runner's service, set by `service install`: how a runner knows something will start it again when it exits to update (features/fleet.md) |
-| `brandEnv("RELEASE_URL")` | the GitHub release          | Where the headless server's release files are. A board installs and updates machines from it, a runner updates itself from it. For trying those without publishing a release (features/fleet.md) |
+| `brandEnv("RELEASE_URL")` | the GitHub release          | Where the headless server's release files are. A runner updates itself from it. For trying those without publishing a release (features/fleet.md) |
 | `brandEnv("DEMO")`        | off                         | `1` registers `/api/demo` (`http/routes/demo.ts`), which sets PR checks and pretend Sail runs for recording the README demo. Only the isolated sandbox sets it |
-| `brandEnv("DEV_URL")`     | none                        | Desktop only: load this URL (Vite) and attach instead of spawning  |
+| `brandEnv("DEV_URL")`     | none                        | Desktop only: load this URL (Vite) and attach to this computer's Cortex instead of spawning it |
 | `brandEnv("USER_HOME")`   | the OS home folder          | Where global skills are read and installed (`.claude/skills`, …). The sandbox points it at its own folder, and then the board skills ignore `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` and `CODEX_HOME` |
 | `T3CODE_HOME`             | `~/.t3`                     | Where to find T3 Code's runtime file                               |
 | `CLAUDE_CONFIG_DIR`       | `~/.claude`                 | Where Claude Code keeps running sessions, for session status        |
@@ -118,22 +123,30 @@ Which model each operation runs on is one of them, `operationModels` (`ModelChoi
 
 ## The guard
 
-A cloud server has a guard of its own, `http/publicGuard.ts`: every path needs a signed-in browser or a device's
-credential, except the health check, the sign-in pages and the ones an app connects through
+Cortex's guard is `http/publicGuard.ts`: every path needs a signed-in browser or a device's credential, except the
+health check, the sign-in pages, the ones an app connects through and `/fleet/join`
 ([ADR 0026](decisions/0026-cortex-sign-in-and-devices.md), [ADR 0035](decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md),
-[Cortex](features/cortex.md#the-guard)). With `local` sign-in a caller on this computer needs none and is the owner, by
-the checks below ([local sign-in](features/cortex.md#local-sign-in)). A `connector`, a connected app's key among them, opens `/mcp` alone. The rest of this section is about a board and a runner.
+[Cortex](features/cortex.md#the-guard)). Host must be the server's own address, and so must an Origin, when there is one.
 
-`apps/server/src/http/guard.ts` runs before every route ([ADR 0003](decisions/0003-localhost-guard.md)). For
-everything but a runner's machine API:
+- **`local` sign-in:** a caller on this computer needs no credential and is the owner. Its checks are the localhost
+  guard's below: Host `127.0.0.1`, `localhost` or `[::1]` at the server's port or Vite's (`WEB_PORT`), an Origin the
+  same or none, and no proxy's forwarding headers. Another computer, with `BIND=private`, needs a device's credential
+  ([local sign-in](features/cortex.md#local-sign-in), [ADR 0041](decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)).
+- **Kinds of credential:** a `connector`, a connected app's key among them, opens `/mcp` alone. A `runner`'s opens the
+  machine paths alone: `GET /fleet/connect`, where a machine opens its connection
+  ([ADR 0027](decisions/0027-runners-connect-outward.md), [Fleet](features/fleet.md#a-machine-that-connects-by-itself)).
+  A machine without one swaps a short code for it at `/fleet/join`
+  ([ADR 0031](decisions/0031-a-machine-joins-with-a-short-code.md), [Fleet](features/fleet.md#joining-with-a-code)).
+
+A runner's guard is `apps/server/src/http/guard.ts` ([ADR 0003](decisions/0003-localhost-guard.md)), which is how the
+agents on its machine reach it. For everything but its machine API:
 
 - **Host** must be `127.0.0.1`, `localhost` or `[::1]` (any port). This stops DNS rebinding.
 - **Origin**, when present, must be http(s) on a local host and on the server's port or Vite's (`WEB_PORT`, 5317).
   Requests without an Origin (agents, curl) pass.
 - **Token**, when configured: `/api/*` (except `/api/health`), `/mcp` and `/events` need
-  `Authorization: Bearer <token>` or a `token` query parameter (EventSource can't send headers). Static
-  files don't.
-- **Run tools:** `/mcp/run` isn't behind the board's token. Its credential is a run token, minted by the Sail
+  `Authorization: Bearer <token>` or a `token` query parameter (EventSource can't send headers).
+- **Run tools:** `/mcp/run` isn't behind the token. Its credential is a run token, minted by the Sail
   runner for one headless run and sent as `Authorization: Bearer`; it opens only that run's tool set, bound to its
   target, and is revoked when the run ends ([ADR 0013](decisions/0013-board-served-run-tools.md)). The Host and
   Origin checks apply as everywhere.
@@ -142,26 +155,13 @@ everything but a runner's machine API:
   (`X-Forwarded-For` and the like) is refused too, whatever the server listens on: a proxy on that machine forwarded it
   for someone else.
 
-A board has a path for other computers, `GET /fleet/connect`, where a machine opens its connection
-([ADR 0027](decisions/0027-runners-connect-outward.md), [Fleet](features/fleet.md#a-machine-that-connects-by-itself)).
-Any peer and Host may ask, an Origin is refused, and it needs a machine's credential as `Authorization: Bearer`, from
-loopback too. A machine without one swaps a short code for it at `/fleet/join`, the only other path open to them
-([ADR 0031](decisions/0031-a-machine-joins-with-a-short-code.md), [Fleet](features/fleet.md#joining-with-a-code)).
-
-On a board that hosts a runner, a request the guard let through that names a task the runner holds (a tool call on
-`/mcp`, or `/api/tasks/:ref` without an Origin) is sent on to the runner over loopback, where its own guard checks
-it again (`http/hostedForward.ts`, [ADR 0017](decisions/0017-board-hosts-a-runner.md)).
-
-A runner's machine API, `/fleet/*` and the three routes kept under `/machine/*`, is what a board on another machine calls
-([ADR 0015](decisions/0015-machine-api-auth.md), [Fleet](features/fleet.md#the-machine-api)). A server with several boards
-calls it under `/b/<board id>/` for every board but the one the machine knows it by, and the runner gives each its own
-store ([ADR 0038](decisions/0038-a-machine-works-for-every-board-of-one-server.md)):
-
-- **Origin** must be absent: a browser is never a client.
-- **Host** must be an IP address, a local name or a `*.ts.net` name.
-- **Token:** everything but `GET /machine/descriptor` and `POST /machine/pair` needs a paired board's token as
-  `Authorization: Bearer`, from loopback too. It opens nothing outside the machine API. A call that came over the
-  connection the runner opened has none: the connection stands in for it.
+A runner's machine API, `/fleet/*` and the two routes kept under `/machine/*` (its descriptor and its update), is what
+Cortex calls, over the connection the runner opened to it ([ADR 0027](decisions/0027-runners-connect-outward.md),
+[Fleet](features/fleet.md#the-machine-api)). That connection is the credential, and those calls never reach the
+listener, which answers only `GET /machine/descriptor`, with no Origin and a Host that is an IP address, a local name or
+a `*.ts.net` name. A server with several boards calls it under `/b/<board id>/` for every board but the one the machine
+knows it by, and the runner gives each its own store
+([ADR 0038](decisions/0038-a-machine-works-for-every-board-of-one-server.md)).
 
 ## How a change flows
 
@@ -183,14 +183,14 @@ Errors are `AppError`s (`errors.ts`) with a code: `NOT_FOUND` 404, `VALIDATION` 
 `PLAN_REQUIRED` 422, `NEEDS_RUNNER` 409 (the cloud server was asked for what needs the user's computer), `INTERNAL` 500. REST returns `{error: {code, message, details}}`; MCP returns
 `CODE: message` as an error result, sometimes with a hint.
 
-A task a connected machine holds takes one more step: the change is made on that machine, logged there, and
-applied on the board in a write of its own, which publishes as above; an edit made on the board is applied here at
-once and queued for the machine ([Fleet](features/fleet.md#held-tasks)). Both go through
-`core.write`, so nothing downstream tells them from a local change.
+An agent on a machine calls its runner, which passes the call on to Cortex over the machine's connection
+([ADR 0042](decisions/0042-runners-pass-every-call-through-to-cortex.md), [Fleet](features/fleet.md#asking-the-board)).
+Cortex runs it as any other call, so it takes the same path. A machine keeps no copy of the tasks it runs: what it needs
+comes with the work.
 
 `BoardEvent` (`packages/contracts/src/schemas.ts`) is `project.upserted`, `project.deleted`,
 `task.upserted` (a full `TaskSummary`), `task.deleted`, `task.detail_changed`, `integrations.changed`,
-`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `providers.changed` and `time_zone.changed`. Every `task.upserted` comes with a `task.detail_changed`.
+`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `providers.changed`, `time_zone.changed`, `board.reset`, `fleet.changed` and `boards.changed`. Every `task.upserted` comes with a `task.detail_changed`.
 
 ## Data model
 
@@ -220,11 +220,10 @@ ORM.
 | `task_relations`  | "Blocker blocks blocked" pairs, across projects; cascade on delete ([relations](features/relations.md))                       |
 | `task_labels`     | A task's labels, normalized; one row per task and label ([labels](features/labels.md))                                        |
 | `attention_dismissals` | Attention flags the user dismissed: task, reason key, the fingerprint of the state dismissed ([task lifecycle](features/task-lifecycle.md#dismissing-flags)) |
-| `fleet` | The machines a board is connected to: instance id, name, prefix, ordered routes and what each last said of itself ([Fleet](features/fleet.md#connecting-a-machine)). Not part of a backup; the token for each is in `machine-tokens.json` |
-| `task_holds`, `fleet_sync`, `held_edits`, `lost_holds`, `replaced_holds` | A board's side of the tasks its machines hold: which machine holds which task, how far each machine's change log is applied, the edits made here that a machine hasn't taken, and the tasks a machine lost and hasn't given up yet ([Fleet](features/fleet.md#held-tasks)). Not part of a backup |
-| `machine_picks`, `machine_uptime` | A cloud board's [Any machine](features/fleet.md#any-machine): the machine picked for each task, why, its go-ahead and the machines that dropped it; and how long each machine was online each day. Not part of a backup |
-| `working_copies`, `change_log`, `copied_projects`, `applied_edits`, `runner_state` | A runner's side: which of its task rows are held for the board or only referred to, the ordered log of every change to a held task, which repository each of its projects is, the board's edits it has dealt with, and its log's epoch and number prefix. Not part of a backup |
-| `fleet_pairing_codes`, `fleet_tokens` | A runner's pairing state: the one-time code not yet used and the paired board's token, both as SHA-256 hashes ([Fleet](features/fleet.md#pairing)). Not part of a backup |
+| `fleet` | The machines a board is connected to: instance id, name, prefix and what each last said of itself ([Fleet](features/fleet.md#connecting-a-machine)). Not part of a backup; a machine's credential is a `devices` row |
+| `task_holds`, `fleet_sync`, `lost_holds` | Cortex's side of the tasks its machines run: which machine each task runs on, how far each machine's log is read, and the tasks a machine lost and hasn't given up yet ([Fleet](features/fleet.md#held-tasks)). Not part of a backup |
+| `machine_picks`, `machine_uptime` | Cortex's [Any machine](features/fleet.md#any-machine): the machine picked for each task, why, its go-ahead and the machines that dropped it; and how long each machine was online each day. Not part of a backup |
+| `change_log`, `copied_projects`, `runner_state` | A runner's side: the ordered log of what its own Sail did and the notifications it raised, which Cortex reads; which of the board's projects each of its projects is, and the folder chosen for it; and its log's epoch and the board's settings it works by. Not part of a backup |
 | `devices` | Cortex only: a credential per browser, app and machine, as a SHA-256 hash, with its kind, name and last use ([Cortex](features/cortex.md#devices)). Not part of a backup |
 | `oauth_clients`, `oauth_codes`, `connector_grants`, `connector_tokens` | Cortex only: [apps connected by signing in](features/cortex.md#connecting-an-app): the apps that registered, codes waiting to be traded, each connection's grant, and its keys, all keys and codes as SHA-256 hashes. Not part of a backup |
 | `secrets` | Cortex only: credentials the server holds, such as its backup's deploy key, encrypted with a key from the cookie secret ([Cortex](features/cortex.md#secrets)). Not part of a backup |
@@ -241,6 +240,7 @@ ORM.
 | `sail_digests` | Digests of what changed: period, mode, Markdown body, cost, read state. The newest 30; not backed up ([sail](features/sail.md)) |
 | `suggestions`     | Agents' suggested changes to prompts and skills: target, base text and hash, proposed text, rationale, evidence, status ([suggestions](features/suggestions.md)) |
 | `notifications`   | The attention inbox: kind, task, title, body, dedupe key, read state. Pruned after 30 days, not backed up ([notifications](features/notifications.md)) |
+| `social_posts`    | The agents' social network: handle, kind, body, reply, private task and session refs. Pruned after 90 days, not backed up ([social](features/social.md)) |
 | `settings`        | Key/value JSON for app settings                                                                                               |
 
 Positions are fractional-index strings (`fractional-indexing`), so a move rewrites one row. Deleting a
@@ -261,7 +261,9 @@ Where the rules live: [task lifecycle](features/task-lifecycle.md), [plans](feat
 ## Integrations
 
 All optional, all in `apps/server/src/integrations/`, started together by `createIntegrations().start()`
-on independent timers:
+on independent timers. What needs the computer (T3 Code, agent sessions, `claude -p`, Sail's headless runs) runs on a
+runner: Cortex hands it to the task's machine or answers `NEEDS_RUNNER`
+([what needs a runner](features/cortex.md#what-needs-a-runner)).
 
 - **Git hosts (GitHub):** every call to a git host goes through a `GitHost`, picked for a host name by the
   `GitHosts` registry (`integrations/gitHost.ts`, `gitHosts.ts`; [ADR 0014](decisions/0014-git-hosts.md)). The
@@ -295,7 +297,7 @@ on independent timers:
 ## Event-loop stalls
 
 Everything runs on one thread, so a job that keeps it busy delays every request behind it. The stall monitor
-(`integrations/loopMonitor.ts`, started with the integrations, one per process even when a board hosts a runner or the server has several boards) has a 100 ms timer that notices when it fires late; a
+(`integrations/loopMonitor.ts`, started with the integrations, one per process even when Cortex has this computer's runner inside it or the server has several boards) has a 100 ms timer that notices when it fires late; a
 stall of 200 ms or more is logged, at most one line a minute, with the jobs that were running:
 
 ```text
@@ -311,7 +313,9 @@ yield: read with `fs/promises` and give the loop a turn between slices, as the u
 ## Testing
 
 - Server: vitest through `apps/server/src/test/harness.ts`, which builds the real app on an in-memory
-  database with pollers off and calls it with `app.request` (no port). MCP tests use the SDK client against the same app.
+  database with pollers off and calls it with `app.request` (no port). It is a Cortex with the stand-in sign-in unless a
+  test asks for a runner; `test/boardAndRunner.ts` (`createBoardAndRunner`) joins a runner to it over an in-memory
+  connection. MCP tests use the SDK client against the same app.
   Its defaults fake every outside program, the runner's login checks and `ssh` included; a test that starts a whole
   server passes `withoutProcesses()` to `startServer`. `src/test/noRealClis.ts` (a vitest setup file) fails any test
   that starts the real `gh`, `ssh`, `claude`, `codex` or `agy`, directly or through a shell: they reach GitHub and the

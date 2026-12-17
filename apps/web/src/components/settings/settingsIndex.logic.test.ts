@@ -1,13 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
-  AUTOMATION_ENTRIES,
-  DYNAMIC_ROW_PREFIXES,
-  ofHiddenProvider,
-  settingsIndex,
-  settingsLocation,
-} from "./settingsIndex.logic";
+import { AUTOMATION_ENTRIES, DYNAMIC_ROW_PREFIXES, settingsIndex, settingsLocation } from "./settingsIndex.logic";
 import { SETTINGS_GROUP_IDS } from "./settingsNav.logic";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
@@ -44,12 +38,6 @@ const entries = settingsIndex();
 const indexed = new Set(entries.map((entry) => entry.id));
 
 describe("settingsIndex", () => {
-  it("lists no setting of a provider the board doesn't offer", () => {
-    const ids = settingsIndex().map((entry) => entry.id);
-    expect(ids.filter((id) => id.startsWith("agents.providers.copilot-cli."))).toEqual([]);
-    expect(ids).toContain("agents.providers.codex.cli-path");
-  });
-
   const { fixed, templated } = renderedIds();
 
   it("finds the ids the components render", () => {
@@ -61,10 +49,7 @@ describe("settingsIndex", () => {
   it("has an entry for every sub-section, card and row the components render", () => {
     // `<group>.<section>.settings` and `.status` are the card a sub-section's rows sit in, named like the sub-section
     // itself, which its own entry already finds.
-    // A hidden provider's editor still renders its rows, but nothing reaches it, so search leaves them out.
-    const missing = [...fixed].filter(
-      (id) => !indexed.has(id) && !/\.(settings|status)$/.test(id) && !ofHiddenProvider(id),
-    );
+    const missing = [...fixed].filter((id) => !indexed.has(id) && !/\.(settings|status)$/.test(id));
     expect(missing).toEqual([]);
   });
 
@@ -111,8 +96,8 @@ describe("settingsLocation", () => {
   it("names the group and sub-section a setting is in", () => {
     const row = entries.find((entry) => entry.id === "sail.limits.quiet-hours")!;
     expect(settingsLocation(row)).toBe("Sail › Limits & safety");
-    const provider = entries.find((entry) => entry.id === "agents.providers.claude-code.cli-path")!;
-    expect(settingsLocation(provider)).toBe("Agents › Providers");
+    const tiers = entries.find((entry) => entry.id === "agents.models.tiers.list")!;
+    expect(settingsLocation(tiers)).toBe("Agents › Models");
   });
 
   it("gives a sub-section just its group", () => {

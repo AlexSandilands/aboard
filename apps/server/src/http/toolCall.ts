@@ -1,0 +1,70 @@
+// What a tool call on a server's `/mcp` names, read before the call runs: a runner that works for several boards picks
+// the store it belongs to by it (runner/stores.ts), and a server of several boards the board (mcp/boardRouting.ts).
+
+/** What a call names, for picking where it goes. */
+export interface CallNames {
+  /** Task references (`#42`, `E7`, a uuid). */
+  tasks: readonly string[];
+  /** Folders: a workspacePath, a session's cwd. */
+  paths: readonly string[];
+  projectIds: readonly string[];
+}
+
+type Args = Record<string, unknown>;
+
+const strings = (value: unknown): string[] =>
+  typeof value === "string" ? [value] : Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
+
+/** What a tool call's arguments name: the tasks, folders and projects that tell whose it is. */
+export function callNames(args: Args): CallNames {
+  const session = args.agentSession as { cwd?: unknown } | undefined;
+  return {
+    tasks: [...strings(args.task), ...strings(args.epic), ...strings(args.tasks)],
+    paths: [...strings(args.workspacePath), ...strings(args.moveToWorkspacePath), ...strings(session?.cwd)],
+    projectIds: [...strings(args.projectId), ...strings(args.moveToProjectId)],
+  };
+}
+
+/** A tool call as it was sent. */
+export interface ToolCall {
+  id?: unknown;
+  name: string;
+  args: Args;
+  /** The whole body, to pass on as it came. */
+  text: string;
+}
+
+/** The tool call `request` is, read from a copy; "batch" for several in one, null for anything else. */
+export async function toolCallOf(request: Request): Promise<ToolCall | "batch" | null> {
+  const text = await request.clone().text();
+  let call: JsonRpcCall | JsonRpcCall[];
+  try {
+    call = JSON.parse(text) as JsonRpcCall | JsonRpcCall[];
+  } catch {
+    return null;
+  }
+  if (Array.isArray(call)) return call.some((one) => one?.method === "tools/call") ? "batch" : null;
+  if (!call || typeof call !== "object" || call.method !== "tools/call") return null;
+  const args = call.params?.arguments;
+  const named = typeof call.params?.name === "string" ? call.params.name : "";
+  return {
+    id: call.id,
+    name: named,
+    args: args && typeof args === "object" && !Array.isArray(args) ? (args as Args) : {},
+    text,
+  };
+}
+
+interface JsonRpcCall {
+  jsonrpc?: unknown;
+  id?: unknown;
+  method?: unknown;
+  params?: { name?: unknown; arguments?: unknown };
+}
+
+/**
+ * Whether a browser sent it. A same-origin GET carries no `Origin`, but every browser sends the `Sec-Fetch-*` headers,
+ * which a script or an agent's HTTP client doesn't.
+ */
+export const fromBrowser = (request: Request): boolean =>
+  ["origin", "sec-fetch-site", "sec-fetch-dest"].some((name) => request.headers.has(name));

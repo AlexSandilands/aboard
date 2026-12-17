@@ -3,7 +3,6 @@ import type { RepoPrReviewsService } from "./repoPrReviews.ts";
 import type { TaskSessionsService } from "./taskSessions.ts";
 import type {
   FillTimeZoneResult,
-  HostedRunnerSetting,
   T3Access,
   AgentSessionSnapshot,
   AppSettings,
@@ -70,7 +69,6 @@ import type { ConnectorAccess } from "./connectorAccess.ts";
 import type { DevicesService } from "./devices.ts";
 import type { PasskeysService } from "./passkeys.ts";
 import type { JoinCodesService } from "./joinCodes.ts";
-import type { FleetAuthService } from "./fleetAuth.ts";
 import type { WorkPlacesService } from "./workPlaces.ts";
 import type { FleetService } from "./fleet.ts";
 import type { MergeClaims } from "./mergeClaims.ts";
@@ -78,7 +76,6 @@ import type { HoldsService } from "./holds.ts";
 import type { DisconnectsService } from "./disconnects.ts";
 import type { MachinePicksService } from "./machinePicks.ts";
 import type { ReplacementsService } from "./replacements.ts";
-import type { HeldIntentsService } from "./heldIntents.ts";
 import type { WorkingCopiesService } from "./workingCopies.ts";
 import type { RunnerSailService } from "./runnerSail.ts";
 import type { NotificationsService } from "./notifications.ts";
@@ -128,7 +125,6 @@ export interface Services {
   repoPrReviews: RepoPrReviewsService;
   /** Orchestrate's requests for a new agent session on a task, which Task sessions runs. */
   taskSessions: TaskSessionsService;
-  fleetAuth: FleetAuthService;
   /** A cloud server's: the credentials of the owner's browsers, apps and machines. */
   devices: DevicesService;
   passkeys: PasskeysService;
@@ -150,7 +146,6 @@ export interface Services {
   /** A new install in a wiped machine's place. */
   replacements: ReplacementsService;
   /** Archive, delete and move asked of a held task, waiting for its machine to give it back. */
-  heldIntents: HeldIntentsService;
   /** A runner's side: the working copies it holds and their change log. */
   workingCopies: WorkingCopiesService;
   /** A runner's Sail, as its board sends it (fleet.md#sail-on-the-machine). */
@@ -211,11 +206,7 @@ export interface ProjectsService {
    * than the one it was read from.
    */
   fillRepository(id: string, workspaceRoot: string, address: string): void;
-  /**
-   * `actor` is who asked, for the Logbook of held tasks an archive waits for (services/heldIntents.ts); the user when
-   * not given.
-   */
-  update(id: string, input: UpdateProjectInput, actor?: string): Project;
+  update(id: string, input: UpdateProjectInput): Project;
   /**
    * A task's machine choice in the project as it is stored: null for this machine, or the machine's id. Throws
    * VALIDATION for a machine the board doesn't have, and CONFLICT for one known not to have the project's folder.
@@ -248,11 +239,8 @@ export interface ProjectsService {
   ensureGeneral(): void;
   /** Sets lane order to the given id order. */
   reorder(ids: string[]): void;
-  /**
-   * Hard delete, cascading to tasks. On a board, one with tasks a machine holds waits for them instead (see `update`
-   * for `actor`).
-   */
-  delete(id: string, actor?: string): void;
+  /** Hard delete, cascading to tasks. */
+  delete(id: string): void;
 }
 
 export interface TaskQuery {
@@ -490,9 +478,6 @@ export interface SettingsService {
    */
   t3Access(): T3Access;
   setT3Access(access: T3Access): void;
-  /** "Let other machines run tasks here" (hostedRunner.ts); not part of AppSettings, and never backed up. */
-  hostedRunner(): HostedRunnerSetting;
-  setHostedRunner(value: HostedRunnerSetting): void;
   /** Whether an upgraded install still has providers to add from detection (providers.ts seedFromDetection). */
   providersSeedPending(): boolean;
   clearProvidersSeed(): void;

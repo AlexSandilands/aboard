@@ -137,7 +137,6 @@ export function loadInto(
     sail_work: ownProject ? rows.rows.sail_work.filter((w) => fleet.has(String(w.machine_id))) : [],
     repo_pr_reviews: rows.rows.repo_pr_reviews.map((r) => ({ ...toProject(r), task_id: inTasks(r.task_id) })),
     lost_holds: rows.rows.lost_holds.filter((h) => fleet.has(String(h.machine_id))),
-    replaced_holds: rows.rows.replaced_holds.filter((h) => fleet.has(String(h.machine_id))),
   };
   // A custom automation the project only had through the board's switch keeps working for it, in Preview.
   if (ownProject) {

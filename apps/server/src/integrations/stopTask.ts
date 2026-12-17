@@ -101,10 +101,6 @@ export function createTaskStopper(deps: {
 
   /** Does something for a task so that `stop` can end it, through the signal it is given. */
   const stoppable = async <T>(taskId: string, name: string, work: (signal: AbortSignal) => Promise<T>): Promise<T> => {
-    // Being given up to another machine (runnerRelease.ts): nothing new starts on it here.
-    if (deps.services().workingCopies.leaving(taskId)) {
-      throw new RunAbandonedError("the task is on another machine now");
-    }
     const controller = new AbortController();
     const { signal } = controller;
     let finished!: () => void;

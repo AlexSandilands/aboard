@@ -10,10 +10,16 @@ for a review or relayed what it found.
 
 ### The loop
 
-Turn it on in Settings → Tasks → Review ("Review before the PR"). A task can override the setting with the
+Turn it on with the `autoReview` setting ("Review before the PR"). A task can override the setting with the
 **Auto-review** switch in its panel's Local review section, or an agent can with `update_task(autoReview)`. The switch
 shows what applies to the task; a task that sets nothing follows the board, and the switch saves an explicit On or Off
 only when it differs from the board's setting.
+
+> [!NOTE]
+> The board's review settings have no section in Settings now: Settings → Tasks → Review only says a local review needs a
+> runner. The section and its board reviewer rows were removed in #401, and aren't on Cortex yet. The settings are still
+> read, and `PATCH /api/settings` sets them: `autoReview`, `reviewMaxRounds`, `reviewSkill`, `headlessReviewEnabled`
+> and `headlessReviewBudgetUsd`.
 
 1. The implementing agent finishes and calls `move_task` to `review`. The board opens **review round 1**.
    The `move_task` result tells the agent to run the loop and includes a **reviewer brief**.
@@ -86,8 +92,7 @@ The reviewer subagent and the board reviewer are two operations (`reviewer`, `bo
 provider, or inherit). The nearest level wins: the task (**Reviewer** in the task panel's Local review section, or
 `update_task(reviewModel)`: a tier, a custom model's id, `provider:model`, or `null` to inherit), then the project
 (Settings → Projects → This project's overrides, `project.overrides.reviewer`), then the board (`operationModels.reviewer` and
-`.boardReviewer`, each its own row under Settings → Agents → Operations; Tasks → Review shows what they resolve to
-with a link there), then the operation's default. The task and
+`.boardReviewer`, each its own row under Settings → Agents → Operations), then the operation's default. The task and
 project overrides apply to both reviewers.
 
 - **Subagent:** `services.reviews.modelLineFor(taskId)` gives `reviewLoopInstructions` the `reviewerModelLine` as
@@ -155,7 +160,7 @@ fallbacks in order:
    (`orchestration.dispatchCommand` with a `message.dispatch` command and `deliveryIntent: "auto"`, so T3
    starts a turn or queues it behind the running one). The command id is stable per round, so a retry
    doesn't post twice. It needs the `orchestration:operate` scope.
-3. **The board reviewer.** If it's on (Settings → Tasks → Review → Board reviewer), the board reviews the
+3. **The board reviewer.** If it's on (`headlessReviewEnabled`), the board reviews the
    round itself with a headless CLI on the board reviewer's provider. If an agent's reviewer submits while it runs, the agent's review
    stands and the board's is dropped. Moving the task to Review meanwhile isn't blocked; the running review
    covers it. When blocking or major findings are open and a T3 thread is linked,
@@ -166,10 +171,11 @@ fallbacks in order:
 
 #### The board reviewer
 
-The board runs a headless CLI in the task's checkout: the linked T3 thread's worktree when T3 reports one,
-else the project folder. One review runs at a time. It runs on the board reviewer's provider
+The board reviewer is a headless CLI run in the task's checkout, on the machine the task runs on
+([below](#a-task-a-machine-holds)): the linked T3 thread's worktree there, else the worktree of the task's run. One
+review runs at a time. It runs on the board reviewer's provider
 (`createHeadlessReviewer`): `claude -p` as below, `codex exec` read-only and isolated, or Antigravity over ACP
-([Headless drivers](sail.md#headless-drivers)). A custom review skill (Settings → Tasks → Review) goes into the
+([Headless drivers](sail.md#headless-drivers)). A custom review skill (`reviewSkill`) goes into the
 prompt as text on every provider (`readSkillBody`), never as a path to read: it lives outside the checkout, where a
 locked-down reviewer can't reach. One that can't be read gives way to the built-in skill, and the prompt says why. The task diff is the user's own, so it needs structured output
 and an isolated read-only run, not the untrusted lockdown.
@@ -202,29 +208,17 @@ and an isolated read-only run, not the untrusted lockdown.
   with no model for that provider leaves `--model` off, so the CLI's default runs. With no such provider added the
   round fails with the reason. The setting was `headlessReviewModel`, then `reviewModel` (039); 041_operation_models moved
   it into `operationModels`.
-- **Capped:** `--max-budget-usd` (Settings, default $2) and a 20-minute timeout. `--no-session-persistence`
+- **Capped:** `--max-budget-usd` (`headlessReviewBudgetUsd`, default $2) and a 20-minute timeout. `--no-session-persistence`
   keeps these runs out of your session history.
 
 Git commands in the instructions are plain commands, one per step. `dontAsk` denies `$(...)`
 substitutions, and an early version that used `git diff $(git merge-base …)` reviewed the files without
 the diff.
 
-Settings → Agents → Providers → Claude Code shows the result of running `claude --version` with the configured path
-(empty means `claude` on PATH), next to **Re-check** ([agent sessions](agent-sessions.md#providers-and-detection)).
-
 ### A task a machine holds
 
-A task handed to a connected machine is reviewed there, where its change is
-([Fleet](fleet.md#work-on-the-machine)). Its rounds and findings are part of what the machine
-holds, so they open on the machine by the board's settings (auto-review, the round limit, the reviewer model,
-which the board sends it), and the board shows them as they arrive. The machine's own watchdog runs these
-fallbacks, with the board reviewer working in the task's worktree there (a task with no worktree on the machine
-fails its round with that reason instead of being reviewed in a clone that has no change); the board's watchdog
-skips the task.
-Run review, a finding resolved in the panel and `submit_review` on the board are passed on to the machine like any
-edit. A T3 thread is never nudged from the machine, which has none.
-
-**On Cortex** the machine keeps no copy, so the rounds are Cortex's ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)).
+A task that runs on a connected machine is reviewed there, where its change is
+([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). The machine keeps no copy of the task, so the rounds are Cortex's ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)).
 `reviews` treats a task with a hold as local there (`local` is per task), so moving it to Review opens round 1 by the
 board's settings, and the agent's `start_review`, `submit_review` and `resolve_finding`, passed on from the machine,
 reach it like any call. A task on no machine answers `NEEDS_RUNNER`. Cortex's watchdog runs the fallbacks: it nudges
@@ -304,4 +298,5 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
 | `apps/server/src/integrations/reviewFallbacks.ts` | The watchdog and fallback chain |
 | `apps/server/src/integrations/headlessReview.ts` | The board reviewer (`claude -p`, or another driver) |
 | `apps/web/src/components/review/` | Card badge and the panel's Local review section |
-| `apps/web/src/components/settings/ReviewSettingsSection.tsx` | Settings |
+| `apps/web/src/components/settings/ReviewSettingsSection.tsx` | `ReviewSkillSelect`, the review skill picker Sail and the planning skill use |
+| `apps/server/src/integrations/fleet/reviewOperation.ts` | The board reviewer on a machine (`review.task`) |

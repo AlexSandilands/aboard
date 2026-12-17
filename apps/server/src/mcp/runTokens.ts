@@ -21,7 +21,7 @@ export interface PrSlice extends PrRef {
 }
 
 /**
- * Some of the board's own tools, as `/mcp` serves them (descriptions, held tasks, a runner's refusals), filtered by
+ * Some of the board's own tools, as `/mcp` serves them (descriptions, a runner's pass-through and refusals), filtered by
  * name: the run gets these and no others. Its writes to the board are recorded under `actor`, whatever the agent
  * passes (a start_task_session request is Sail's, as Task sessions runs it). With a
  * project, a tool that changes a task refuses one outside it, and the run-only `start_task_session` may be named.
@@ -31,7 +31,7 @@ export interface BoardSlice {
   projectId: string | null;
   actor: string;
   /**
-   * On a machine, for a run a cloud server sent it with no held task (ADR 0032): the calls go to the server, which
+   * On a machine, for a run Cortex sent it with no task (ADR 0032): the calls go to the server, which
    * knows the run and decides what it may do. This slice then only says which tools to show.
    */
   onServer?: boolean;

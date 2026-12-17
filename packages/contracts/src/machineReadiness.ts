@@ -26,7 +26,7 @@ import type { AppSettings } from "./schemas.ts";
 
 // What a connected machine is ready for (docs/features/fleet.md#ready-for): which providers are worth
 // checking there, the fix command for what is missing, and the card's three groups (headless runs, T3 Code threads,
-// CLI sessions) built from what the machine reported and the board's own ssh check. The hand-off menu and the launch
+// CLI sessions) built from what the machine reported. The hand-off menu and the launch
 // options read the CLI sessions group to stop offering a session that would fail.
 
 /** What a login's own fix is: the command that logs it in on the machine. */
@@ -118,7 +118,7 @@ export function configuredProviders(
 export interface ReadinessRow {
   id: string;
   group: MachineReadinessGroup;
-  /** `claude`, `git push · aboard (https)`, `ssh engine`, `tmux`. */
+  /** `claude`, `git push · aboard (https)`, `tmux`. */
   name: string;
   state: MachineCheckState;
   /** How the state reads beside the name: "Logged in", "Not installed". */
@@ -127,7 +127,7 @@ export interface ReadinessRow {
   fix: MachineFix | null;
   /**
    * The fix the board can name for it (docs/features/fleet.md#fixing-from-the-board), whether or not it may
-   * run it there (fixOffer says); null for one only the user can do (a login in a browser, ssh-copy-id).
+   * run it there (fixOffer says); null for one only the user can do (a login in a browser).
    */
   fixId: MachineFixId | null;
 }
@@ -157,7 +157,7 @@ export interface MachineReadinessView {
 
 type ReadinessMachine = Pick<
   Machine,
-  "name" | "version" | "connection" | "logins" | "pushes" | "t3" | "os" | "readiness" | "ssh"
+  "name" | "version" | "connection" | "logins" | "pushes" | "t3" | "os" | "readiness"
 >;
 
 const GROUP_INFO: Record<MachineReadinessGroup, { title: string; what: string }> = {
@@ -286,32 +286,6 @@ const olderRunner = (machine: ReadinessMachine) =>
   `${machine.name}'s runner${machine.version ? ` (${machine.version})` : ""} doesn't report this. Update it to check.`;
 
 function cliRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>): ReadinessRow[] {
-  const ssh = machine.ssh;
-  const sshRow: ReadinessRow = {
-    id: "ssh",
-    group: "cli",
-    name: ssh?.target ? `ssh ${ssh.target}` : "ssh",
-    fixId: null,
-    ...(!ssh
-      ? { state: "unknown" as const, words: "Not checked yet", detail: null, fix: null }
-      : ssh.state === "ok"
-        ? { state: "ok" as const, words: "Key login works", detail: null, fix: null }
-        : ssh.state === "none"
-          ? {
-              state: "missing" as const,
-              words: "No SSH route",
-              detail:
-                ssh.detail ??
-                `Sessions on ${machine.name} open over SSH. Add an SSH route under Routes, or reach it over Tailscale.`,
-              fix: null,
-            }
-          : {
-              state: ssh.state === "failing" ? ("failing" as const) : ("unknown" as const),
-              words: ssh.state === "failing" ? "Can't log in" : "Couldn't check",
-              detail: ssh.detail,
-              fix: ssh.fix,
-            }),
-  };
   const items = new Map((machine.readiness ?? []).map((item) => [item.id, item]));
   const fromRunner = (id: string, name: string, tool: InstallTool): ReadinessRow => {
     const item: MachineReadinessItem | undefined = items.get(id);
@@ -347,14 +321,13 @@ function cliRows(machine: ReadinessMachine, inUse: ReadonlySet<ProviderId>): Rea
     };
   };
   return [
-    sshRow,
     fromRunner("tmux", "tmux", "tmux"),
     ...OFFERED_HARNESSES.filter((h) => inUse.has(h)).map((h) => fromRunner(`cli:${h}`, AGENT_HARNESSES[h].cli, h)),
   ];
 }
 
-/** ssh and tmux: without either, no CLI session opens there at all. */
-const BLOCKS_ALL_CLIS = new Set(["ssh", "tmux"]);
+/** tmux: without it, no CLI session opens there at all. */
+const BLOCKS_ALL_CLIS = new Set(["tmux"]);
 
 function cliState(rows: readonly ReadinessRow[]): ReadinessGroupState {
   if (rows.some((r) => BLOCKS_ALL_CLIS.has(r.id) && bad(r))) return "unavailable";
@@ -368,7 +341,7 @@ function cliState(rows: readonly ReadinessRow[]): ReadinessGroupState {
 const ALL_PROVIDERS: readonly ProviderId[] = Object.keys(PROVIDERS) as ProviderId[];
 
 /**
- * The card's groups for a machine, from what it last reported and the board's ssh check. Only the providers in use are
+ * The card's groups for a machine, from what it last reported. Only the providers in use are
  * listed (all when `providersInUse` is unknown); T3 Code's group only when it is one of them.
  */
 export function machineReadiness(
@@ -425,73 +398,33 @@ export type SessionAvailability =
   | { state: "unknown"; reason: null }
   | { state: "unavailable"; reason: string };
 
-/** How long a passing or failing ssh check is believed; past that it reads as unknown. */
-export const SSH_CHECK_FRESH_MS = 15 * 60_000;
-
-type SessionMachine = Pick<Machine, "name" | "connection"> & Partial<Pick<Machine, "ssh" | "readiness" | "platform">>;
+type SessionMachine = Pick<Machine, "name" | "connection"> & Partial<Pick<Machine, "readiness" | "platform">>;
 
 /**
- * `detached`: for a cloud board, where the machine starts the session by itself in tmux and the user attaches there,
- * so how the board reaches it with ssh says nothing (docs/features/agent-sessions.md#started-by-a-cloud-board).
+ * Why no CLI session at all can open on the machine (no tmux), or null when nothing known stops them. The machine
+ * starts a session by itself in tmux and the user attaches there (docs/features/agent-sessions.md#started-by-a-cloud-board).
+ * What isn't known for sure (a machine not connected now) stops nothing.
  */
-interface SessionsOn {
-  detached?: boolean;
-}
-
-const freshSsh = (machine: SessionMachine, now: number): boolean =>
-  machine.ssh?.checkedAt ? now - Date.parse(machine.ssh.checkedAt) < SSH_CHECK_FRESH_MS : false;
-
-/** Why the board can't open an ssh session on the machine, as last checked; null when nothing known stops it. */
-function sshBlocked(machine: SessionMachine, now: number): string | null {
-  if (machine.ssh?.state === "none") return `There's no SSH route to ${machine.name}`;
-  if (machine.ssh?.state === "failing" && freshSsh(machine, now)) {
-    // Only a refused key gets ssh-copy-id as its fix; anything else (no answer, a host key) is said plainly.
-    return machine.ssh.fix?.command.startsWith("ssh-copy-id")
-      ? `The board can't log in to ${machine.name} over SSH without a password`
-      : `The board can't open an SSH session on ${machine.name}`;
-  }
-  return null;
-}
-
-/**
- * Why no CLI session at all can open on the machine (no SSH route, an ssh login that asks for a password, no tmux),
- * or null when nothing known stops them. What isn't known for sure (a machine not connected now, a check gone stale)
- * stops nothing.
- */
-export function cliSessionsBlocked(
-  machine: SessionMachine,
-  now: number = Date.now(),
-  { detached = false }: SessionsOn = {},
-): string | null {
+export function cliSessionsBlocked(machine: SessionMachine): string | null {
   if (machine.connection !== "connected") return null;
-  // Started there by itself, nothing reaches it over ssh: only tmux there matters.
-  if (detached && machine.platform === "win32")
-    return `tmux, which a session runs in, isn't on ${machine.name} (Windows)`;
-  const ssh = detached ? null : sshBlocked(machine, now);
-  if (ssh) return ssh;
+  if (machine.platform === "win32") return `tmux, which a session runs in, isn't on ${machine.name} (Windows)`;
   if (machine.readiness?.find((item) => item.id === "tmux")?.state === "missing") {
     return `tmux isn't installed on ${machine.name}`;
   }
   return null;
 }
 
-export function cliSessionAvailability(
-  machine: SessionMachine,
-  harness: AgentHarness,
-  now: number = Date.now(),
-  on: SessionsOn = {},
-): SessionAvailability {
+export function cliSessionAvailability(machine: SessionMachine, harness: AgentHarness): SessionAvailability {
   const unknown = { state: "unknown", reason: null } as const;
   if (machine.connection !== "connected") return unknown;
-  const blocked = cliSessionsBlocked(machine, now, on);
+  const blocked = cliSessionsBlocked(machine);
   if (blocked) return { state: "unavailable", reason: blocked };
   const items = new Map((machine.readiness ?? []).map((item) => [item.id, item]));
   const cli = items.get(`cli:${harness}`);
   if (cli?.state === "missing") {
     return { state: "unavailable", reason: `${AGENT_HARNESSES[harness].cli} isn't installed on ${machine.name}` };
   }
-  const reached = on.detached || (machine.ssh?.state === "ok" && freshSsh(machine, now));
-  const known = reached && items.get("tmux")?.state === "ok" && cli?.state === "ok";
+  const known = items.get("tmux")?.state === "ok" && cli?.state === "ok";
   return known ? { state: "available", reason: null } : unknown;
 }
 

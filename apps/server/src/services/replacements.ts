@@ -40,8 +40,6 @@ export interface ReplacementsService {
   followed(machineId: string, actor: string): void;
 }
 
-const connectsItself = (machine: MachineRecord): boolean => machine.routes.some((r) => r.kind === "socket");
-
 export function createReplacementsService(
   core: Core,
   deps: {
@@ -61,12 +59,6 @@ export function createReplacementsService(
   };
 
   const refusal: ReplacementsService["refusal"] = (old, fresh) => {
-    if (!connectsItself(old)) {
-      return `This board reaches ${old.name} itself, so it can't be replaced. Remove it instead.`;
-    }
-    if (!connectsItself(fresh)) {
-      return `This board reaches ${fresh.name} itself. Only a machine that joined with a code can replace another.`;
-    }
     if (!old.disconnectedAt) {
       return `${old.name} was still in contact in the last few minutes. If its old install is gone, wait until it counts as disconnected, after five minutes of silence.`;
     }
@@ -100,11 +92,11 @@ export function createReplacementsService(
 
     candidate(fresh) {
       const base = /^(.+) \d+$/.exec(fresh.name)?.[1]?.toLowerCase();
-      if (base === undefined || !connectsItself(fresh)) return null;
+      if (base === undefined) return null;
       const alike = repos.fleet.all().filter((machine) => {
         const name = machine.name.toLowerCase();
         const same = name === base || (name.startsWith(`${base} `) && /^\d+$/.test(name.slice(base.length + 1)));
-        return same && machine.id !== fresh.id && machine.createdAt <= fresh.createdAt && connectsItself(machine);
+        return same && machine.id !== fresh.id && machine.createdAt <= fresh.createdAt;
       });
       return alike.find((machine) => machine.disconnectedAt) ?? alike[0] ?? null;
     },

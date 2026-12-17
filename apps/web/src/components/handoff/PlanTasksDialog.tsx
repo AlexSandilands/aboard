@@ -37,7 +37,7 @@ import { planSkillOf } from "./handoff.logic";
 import { AddImageControl, LaunchImageThumbs, useLaunchImages } from "./LaunchImages";
 import { effortAfterModelChange } from "./cliEffort.logic";
 import { announceSession } from "./announceSession";
-import { useSessionMcpName } from "./useSessionMcpName";
+import { SESSION_MCP } from "./sessionMcp";
 import { ComposerStrip } from "./T3LaunchPickers";
 import { BypassCheckoutHint, SessionPermissionsPicker, usePickedPermissions } from "./SessionPermissionsPicker";
 import { harnessLabel, modelError } from "./sessionLaunch.logic";
@@ -208,9 +208,7 @@ function PlanSession({
 }) {
   const [tasks] = useState(initialTasks);
   const promptFor = usePlanPrompt(project, tasks);
-  // Planning runs in the project's checkout here, on the user's own setup.
-  const mcp = useSessionMcpName(harness, false);
-  const [prompt, setPrompt] = useState(() => promptFor(true, harness, mcp.name));
+  const [prompt, setPrompt] = useState(() => promptFor(true, harness, SESSION_MCP.name));
   // Planning keeps the CLI's default model: a task's suggested tier is about implementing it.
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState<CliEffort | null>(null);
@@ -241,7 +239,7 @@ function PlanSession({
         effort: levels.length > 0 ? effort : null,
         permissions,
         taskIds: tasks.map((t) => t.id),
-        ...mcp.launch,
+        ...SESSION_MCP.launch,
       },
       {
         onSuccess: (result) => {

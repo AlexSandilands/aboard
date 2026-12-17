@@ -110,9 +110,6 @@ export function syncEpicStatus(
   let epic = repos.tasks.get(epicId);
   if (!epic || epic.kind !== "epic") return;
   fx.task(epicId);
-  // On a runner an epic is only a reference to the board's: its status is what the board said, not what the few
-  // tasks held here add up to.
-  if (repos.workingCopies.get(epicId)?.role === "reference") return;
   // An archived epic keeps the status it left with (Done), so a task of it archived later can't move it (reopening or
   // unarchiving one unarchives the epic first, see unarchiveEpicFor). Its card is still republished: the roll-up may
   // have changed.
@@ -458,10 +455,7 @@ export function createTasksService(
 
   const service: TasksService = {
     summaries(query: TaskQuery = {}): TaskSummary[] {
-      // On a runner, the tasks its held ones only point at aren't its tasks to list.
-      const listed = repos.tasks.list(query);
-      const roles = repos.workingCopies.forTasks(listed.map((t) => t.id));
-      const records = listed.filter((t) => roles.get(t.id)?.role !== "reference");
+      const records = repos.tasks.list(query);
       // A filter, not a label list: no cap, and a term that normalises to nothing just matches nothing.
       const labels = query.labels?.length ? query.labels.map(normalizeLabel) : null;
       return [...assembleSummaries(repos, records).values()]
@@ -946,7 +940,7 @@ export function createTasksService(
           const where = hold ? (repos.fleet.get(hold.machineId)?.name ?? "a machine") : "this machine";
           throw new AppError(
             "CONFLICT",
-            `${label} has started on ${where}, and stays there` +
+            `${label} ${hold && current.status === "planned" ? "was handed to" : "has started on"} ${where}, and stays there` +
               (hold
                 ? `: it comes back by itself once it is finished, or pull it back to change where it runs now`
                 : `; move it back to Planned to choose again`),

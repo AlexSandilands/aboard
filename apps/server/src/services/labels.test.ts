@@ -4,7 +4,7 @@ import { createTestHarness } from "../test/harness.ts";
 
 function setup() {
   const h = createTestHarness();
-  const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   return { ...h, s: h.services, project };
 }
 

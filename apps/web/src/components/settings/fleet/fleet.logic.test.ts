@@ -9,12 +9,8 @@ import {
   checkoutT3Line,
   cloneUrlNote,
   defaultCloneFolder,
-  directRouteFrom,
   machineSummary,
-  moveRoute,
-  nameFromTarget,
   t3Line,
-  untilLabel,
   versionLine,
 } from "./fleet.logic";
 
@@ -24,17 +20,11 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   name: "engine",
   prefix: "E",
   prefixFixed: false,
-  routes: [
-    { kind: "ssh", target: "alex@engine", port: null, remotePort: 4318 },
-    { kind: "direct", url: "http://100.101.102.103:4318" },
-  ],
+  routes: [{ kind: "socket", deviceId: "engine-device" }],
   connection: "connected",
   error: null,
   activeRoute: 0,
-  routeStates: [
-    { status: "active", error: null, retryAt: null },
-    { status: "standby", error: null, retryAt: null },
-  ],
+  routeStates: [{ status: "active", error: null, retryAt: null }],
   version: "1.4.2",
   protocolVersion: 1,
   platform: "linux-x64",
@@ -48,7 +38,6 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   pushes: null,
   os: null,
   readiness: null,
-  ssh: null,
   fixes: null,
   updatesWithApp: false,
   clonesProjects: false,
@@ -61,7 +50,6 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   replaces: null,
   worksHere: true,
   boards: null,
-  localBoards: null,
   timeZone: null,
   createdAt: "2026-11-14T10:00:00.000Z",
   ...over,
@@ -71,15 +59,10 @@ describe("a machine's row", () => {
   it("is one quiet line while nothing is wrong", () => {
     expect(machineSummary(machine({ runsInFlight: 2 }))).toEqual({
       tone: "success",
-      text: "Connected over SSH · 2 runs",
+      text: "Connected over its own connection · 2 runs",
       badges: [],
       attention: false,
     });
-    expect(machineSummary(machine({ activeRoute: 1 })).text).toBe("Connected over Tailscale");
-    const direct = (url: string) => machineSummary(machine({ routes: [{ kind: "direct", url }], activeRoute: 0 })).text;
-    expect(direct("http://engine.tail1234.ts.net:4318")).toBe("Connected over Tailscale");
-    expect(direct("https://engine.example.com")).toBe("Connected directly");
-    expect(direct("http://100.20.1.1:4318")).toBe("Connected directly");
   });
 
   it("names what is missing and opens by itself", () => {
@@ -165,46 +148,10 @@ describe("the version line", () => {
   });
 });
 
-describe("routes", () => {
-  it("move one place up or down and stay put at the ends", () => {
-    const [ssh, direct] = machine().routes;
-    expect(moveRoute([ssh!, direct!], 1, -1)).toEqual([direct, ssh]);
-    expect(moveRoute([ssh!, direct!], 0, 1)).toEqual([direct, ssh]);
-    expect(moveRoute([ssh!, direct!], 0, -1)).toEqual([ssh, direct]);
-    expect(moveRoute([ssh!, direct!], 1, 1)).toEqual([ssh, direct]);
-  });
-
-  it("are made from an address as typed", () => {
-    expect(directRouteFrom(" 100.101.102.103:4318 ")).toEqual({ kind: "direct", url: "http://100.101.102.103:4318" });
-    expect(directRouteFrom("https://engine.example.com/")).toEqual({
-      kind: "direct",
-      url: "https://engine.example.com",
-    });
-    expect(directRouteFrom("")).toBeNull();
-    expect(directRouteFrom("not a url")).toBeNull();
-  });
-
-  it("say when a failed one is tried next", () => {
-    const now = Date.parse("2026-11-15T10:00:00.000Z");
-    expect(untilLabel("2026-11-15T10:00:40.000Z", now)).toBe("40s");
-    expect(untilLabel("2026-11-15T10:01:20.000Z", now)).toBe("1m 20s");
-    expect(untilLabel("2026-11-15T10:02:00.000Z", now)).toBe("2m");
-    expect(untilLabel("2026-11-15T09:59:00.000Z", now)).toBe("a moment");
-    expect(untilLabel(null, now)).toBe("a moment");
-  });
-});
-
 describe("an error shown before more text", () => {
   it("ends in one full stop", () => {
     expect(asSentence("ssh engine: Connection refused")).toBe("ssh engine: Connection refused.");
     expect(asSentence("Run `ssh engine` once, then try again. ")).toBe("Run `ssh engine` once, then try again.");
-  });
-});
-
-describe("the name of a machine added over SSH", () => {
-  it("is the host part of the destination", () => {
-    expect(nameFromTarget(" alex@engine ")).toBe("engine");
-    expect(nameFromTarget("engine")).toBe("engine");
   });
 });
 
@@ -325,13 +272,12 @@ describe("each project's push on a machine", () => {
 describe("what the card's tiles and the connect summary say", () => {
   const noTmux = machine({
     readiness: [{ id: "tmux", group: "cli", state: "missing", detail: null, fix: null }],
-    ssh: { target: "alex@engine", state: "failing", detail: null, fix: null, checkedAt: new Date().toISOString() },
   });
   const cli = (m: Machine) => machineReadiness(m, ["claude-code"]).groups.find((g) => g.id === "cli")!;
 
   it("name what stands in the way, or what the group unlocks when it is ready", () => {
-    expect(groupNeeds(cli(noTmux))).toBe("ssh login and tmux to fix");
-    expect(connectLine(cli(noTmux))).toBe("Needs ssh login and tmux.");
+    expect(groupNeeds(cli(noTmux))).toBe("tmux missing");
+    expect(connectLine(cli(noTmux))).toBe("Needs tmux.");
     const headless = machineReadiness(noTmux, ["claude-code"]).groups[0]!;
     expect(groupNeeds(headless)).toBe("Sail and automations");
     expect(connectLine(headless)).toBe("Ready.");

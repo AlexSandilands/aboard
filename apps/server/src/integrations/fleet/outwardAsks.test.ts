@@ -77,7 +77,6 @@ async function connectedTo(server: Awaited<ReturnType<typeof fakeServer>>) {
   const outward: Outward = createOutward({
     file,
     serve: () => Promise.resolve(new Response(null, { status: 404 })),
-    refuse: () => null,
     fileCheckMs: 50,
     retryDelay: () => 60_000,
     log: quiet,

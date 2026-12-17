@@ -2,14 +2,14 @@ import type { BoardDump, BoardFileSource, BroughtBoard, MigrationExtras, MoveIma
 import type { BoardHost } from "../boards/host.ts";
 import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
-import { combinedProjects, fitForCortex, fitMigration, projectsOfDump } from "../moves/fit.ts";
-import { buildBoard } from "../moves/parts.ts";
+import { combinedProjects, fitForCortex, fitMigration, projectsOfDump } from "./fit.ts";
+import { buildBoard } from "./build.ts";
 import { assertCloudDump, upgradeMigration } from "../services/backup/restore.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { projectFates } from "./folder.ts";
 
 // Building boards on Cortex from an old data folder or a board file (#410): each as #399's migration built it on arrival,
-// with all its history (ADR 0037's amendment): projects of one repository combined, machines' numbers made the board's,
+// with all its history (ADR 0045): projects of one repository combined, machines' numbers made the board's,
 // approvals kept, Sail paused. A folder on the computer it came from is set on that computer's runner here, now if that
 // runner is one of Cortex's machines and connected, else once it is (`placeWaiting`).
 
@@ -161,7 +161,6 @@ export async function bringBoards(
           projects: fitted.dump.projects.map((p) => (String(p.id) === general ? { ...p, workspace_root: null } : p)),
         },
         {
-          origins: new Map(),
           folderMachine: machineId,
           by: deps.by,
           at,

@@ -16,7 +16,7 @@ export const NEW_REPOSITORY_URL = `https://github.com/new?${new URLSearchParams(
   visibility: "private",
 }).toString()}`;
 
-/** Whether a board in the cloud is copied anywhere but to its own disk. */
+/** Whether the server is copied anywhere but to its own disk. */
 export const hasBackup = (backups: CloudBackups): boolean => backups.bucket !== null || backups.repository !== null;
 
 /** The folder another board has under the name this one would take, ignoring case as Windows and macOS do. */

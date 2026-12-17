@@ -236,12 +236,12 @@ export function issueImportRow(
 }
 
 /**
- * What typing in the "without a folder" form adds: a project of that name, or on a board in the cloud, which knows
- * projects by their repository, the one at that address. Null while nothing is typed.
+ * What typing in the Add project form adds: the project at that repository address, since the board knows projects by
+ * their repository, or else a project of that name. Null while nothing is typed.
  */
-export function pathlessProject(query: string, inCloud: boolean): { title?: string; repository?: string } | null {
+export function pathlessProject(query: string): { title?: string; repository?: string } | null {
   const text = query.trim();
   if (!text) return null;
-  const repository = inCloud ? repositoryAddressOf(text) : null;
+  const repository = repositoryAddressOf(text);
   return repository ? { repository } : { title: text };
 }

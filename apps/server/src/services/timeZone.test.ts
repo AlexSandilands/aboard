@@ -271,8 +271,8 @@ describe("setting the time zone", () => {
     expect(localTimeZone()).toBe("UTC");
   });
 
-  it("isn't there on a board on a computer", async () => {
-    const h = createTestHarness();
+  it("isn't there on a machine's own server, which goes by the machine's clock", async () => {
+    const h = createTestHarness({ role: "runner" });
     expect((await h.request("/api/settings", set(LONDON))).status).toBe(400);
     expect((await h.request("/api/settings/time-zone", fill(LONDON))).status).toBe(400);
     expect(h.services.settings.get().timeZone).toBeNull();

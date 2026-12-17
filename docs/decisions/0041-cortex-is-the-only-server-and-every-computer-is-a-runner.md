@@ -1,11 +1,11 @@
 # 0041 Cortex is the only server, and every computer, its own included, is a runner of it
 
-Status: Accepted
+Status: Accepted. Built (#E8, #394-#399, #401, #405, #410); working offline (#400) is later work
 
 Supersedes "Local boards stay" in [0025](0025-cortex-cloud-server.md#one-server-one-protocol), and with it the local
-board's guard of [0003](0003-localhost-guard.md) for everything but the board role while that role lasts. Retires
-[0017](0017-board-hosts-a-runner.md) and the held tasks of [0016](0016-held-tasks-single-writer.md) once the follow-up
-tasks named below are done. Builds on [0026](0026-cortex-sign-in-and-devices.md) (devices),
+board's guard of [0003](0003-localhost-guard.md) for the server: 0003 stays the guard of a runner. Retires
+[0017](0017-board-hosts-a-runner.md) and the held tasks of [0016](0016-held-tasks-single-writer.md), both gone since
+#401. Builds on [0026](0026-cortex-sign-in-and-devices.md) (devices),
 [0027](0027-runners-connect-outward.md) (runners connect outward) and [0031](0031-a-machine-joins-with-a-short-code.md)
 (joining with a code).
 
@@ -37,7 +37,7 @@ server over one protocol, and each board lives on exactly one server.
 - **It is on by default for a Cortex with `local` sign-in** and off otherwise, and either way the environment can switch
   it: a cloud host has no agents, folders or logins of the user's. It is a normal runner: the user chooses each
   project's folder on it (0019), and it updates with the app it runs in. While another runner already runs in its home
-  (the machine's background service), or its home is connected to another server or paired with a board, Cortex starts none and logs why.
+  (the machine's background service), or its home is connected to another server, Cortex starts none and logs why.
   When the credential it kept no longer works here, Cortex joins it again: nobody can run `connect` for it.
 - **What needs a computer keeps needing a runner** (0025's `NEEDS_RUNNER`). Cortex never acts as its own runner: what is
   off in the cortex role stays off at the root, and this computer's runner is how that work happens here.
@@ -57,7 +57,7 @@ server over one protocol, and each board lives on exactly one server.
 - **The public address has its own variable, `PUBLIC_URL`**, which every provider but `local` needs. WorkOS's redirect
   URL is still read when it isn't set, so a WorkOS Cortex keeps working, and the two have to agree when both are.
 - **`local`: a caller on this computer is the owner.** A request from loopback, with no forwarding header and the
-  server's own Host, is let in as the owner with no credential, a browser and an agent's MCP alike, as 0003 lets them
+  server's own Host (or Vite's, in development), is let in as the owner with no credential, a browser and an agent's MCP alike, as 0003 lets them
   into a local board. A request with a credential is still checked as that device: a runner on this computer, or the
   desktop app, is what it says it is.
 - **`local` refuses to start on an exposed address** (`BIND=public`, or behind a proxy), and so does `stand-in`. Neither
@@ -93,23 +93,34 @@ server over one protocol, and each board lives on exactly one server.
 ### What goes, and when
 
 - **The board role, the hosted runner (0017), installing and pairing runners over SSH, and held-task replay (0016)
-  go** (#401), inside epic #357: the epic doesn't release without it. Until then they stay as they are, so nobody's
-  board stops working before there is a way to move it.
+  go** (#401), inside epic #357: the epic doesn't release without it. They stayed until there was a way to bring a
+  board over, so nobody's board stopped working first.
 - **An existing local board moves into a Cortex keeping all its history** (#399). The first run asks where Cortex runs
   (#397), and Settings can move Cortex to another machine, with a rollback (#398).
-- **`pnpm dev` stays on the board role until #399 exists**, since switching it would open the user's real setup on an
-  empty Cortex. #401 flips it. The sandbox's `--cortex` already runs this model.
+- **`pnpm dev` runs this computer's Cortex** (#401): `local` sign-in, Cortex on :4319 with its runner on :4318, and Vite
+  on :5317 passing on to Cortex. It stayed on the board role until boards could be brought over, as switching it earlier
+  would have opened the user's real setup on an empty Cortex. The sandbox's server is a Cortex with `local` sign-in by default,
+  so its `--cortex` is refused.
 
 ## Built so far
 
 With this ADR (#E8): `local` sign-in, `BIND=private` for Cortex, this computer's runner inside Cortex joined to it over
-loopback, and the sandbox's `--cortex` running both ([Cortex](../features/cortex.md#this-computers-runner)).
+loopback, and the sandbox's `--cortex` running both, as its plain server does since #401 ([Cortex](../features/cortex.md#this-computers-runner)).
 
 With #397: the first run asks where the server runs, in the desktop app and as `<id>-server setup`; this computer's
 Cortex runs in the app, as the background service's `cortex` part, or as `<id>-server --cortex`
 ([install](../guide/install.md), [desktop](../features/desktop.md#where-the-server-runs)). With #395: a runner of a
 Cortex passes its agents' calls through to it ([0042](0042-runners-pass-every-call-through-to-cortex.md)), though
-tasks handed to a machine still go there as copies until #405. The other follow-up tasks above are not built.
+tasks handed to a machine still go there as copies until #405. With #405: no copies
+([0042](0042-runners-pass-every-call-through-to-cortex.md)). With #396: projects without a repository, keyed by machine
+and folder. With #398: moving the whole Cortex to another host
+([0043](0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md)).
+
+With #401: Cortex is the only server. The board role is gone, with the hosted runner (0017) and its Settings section and
+tray item, pairing, machine tokens, SSH installs and terminals, the `ssh` and `direct` routes, the board's polling of a
+runner, held copies and their replay on every server (0016), the runner's standby Orchestrate, and moving one board
+between a computer and Cortex (0037). `pnpm dev` and `pnpm start` run this computer's Cortex, the sandbox's server is
+one, and the desktop app's setups are this computer and elsewhere.
 
 With #394: the `passkey`, `tailscale` and `oidc` providers, `PUBLIC_URL`, the setup link and the passkeys on the
 Devices page ([Cortex](../features/cortex.md#sign-in-and-devices)).
@@ -132,8 +143,11 @@ Settings › Integrations › Boards, keeping the same history; machines join ag
 - With Cortex on another machine that is off, there is no board until it is back. That is the trade-off taken for one
   source of truth; it is why the app recommends an always-on machine.
 - `local` makes loopback trust part of Cortex's guard, so its checks are 0003's: the Host has to be this computer's
-  (`127.0.0.1`, `localhost` or `[::1]` at the server's port), a browser's Origin has to be too, and no forwarding
-  header may come along. A change to them is a change to both.
+  (`127.0.0.1`, `localhost` or `[::1]` at the server's port, or at Vite's port, `WEB_PORT`, whose proxy passes on the
+  page's Host and Origin in development), a browser's Origin has to be too, and no forwarding header may come along.
+  Vite's port counts only for callers on this computer. A change to them is a change to both. As on 0003's guard, the
+  two paths a machine joins and connects at take any Host and a proxy's headers, so a machine can join through an https
+  proxy: there the code or the machine's credential is what gets in, and neither answers a browser.
 - Every caller on this computer is the owner, agents included, as on a board: what an agent starts counts as approved
   by the owner (0030's gate holds for other machines' credentials only). What only the owner does at a browser
   (0026's owner-only rules: devices and join codes, boards, what a start is made of, letting the desktop app in or a
@@ -145,7 +159,6 @@ Settings › Integrations › Boards, keeping the same history; machines join ag
   with it, and the image and the hosting guide set `BIND=public` or `PROXY`, which refuse it.
 - Code that tells the owner by a browser's cookie has to take the caller the guard let in as the owner as well
   (`deviceOf`), or `local` would lock the owner out of it.
-- Until #401 the board role and everything 0017 built still run, so a fix to the Fleet may have to hold in both.
 - The passkey pages run a script, the only pages of the server's own that do. It is the server's (`script-src 'self'`,
   no package), so the rule that no one else's code runs where the owner signs in holds.
 - A passkey is bound to the public address's host name: moving Cortex to another address means adding passkeys again

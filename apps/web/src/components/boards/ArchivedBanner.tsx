@@ -1,6 +1,5 @@
 import { ArchiveIcon } from "lucide-react";
 import { useState } from "react";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
@@ -14,7 +13,6 @@ export function ArchivedBanner() {
   const offline = useOffline();
   const list = useBoards().data;
   const restore = useRestoreBoard();
-  const openSettings = useOpenSettings();
   const [confirming, setConfirming] = useState(false);
   if (!archived || !list) return null;
   const moved = list.boards.find(({ id }) => id === list.current)?.moved ?? null;
@@ -46,11 +44,6 @@ export function ArchivedBanner() {
       {href && moved?.state === "moved" ? (
         <Button size="xs" render={<a href={href} target="_blank" rel="noreferrer" aria-label="Open the board there" />}>
           Open the board there
-        </Button>
-      ) : null}
-      {list.canManage && moved?.state === "moving" ? (
-        <Button size="xs" onClick={() => openSettings("integrations.boards.move")}>
-          Follow the move
         </Button>
       ) : null}
       {list.canManage ? (

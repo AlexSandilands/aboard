@@ -62,7 +62,6 @@ export function createProjectMoves(
   deps: { log?: Logger; crash?: (point: MovePoint) => void } = {},
 ): ProjectMoves {
   const log = deps.log ?? console;
-  const cloud = host.config.role === "cortex";
   let queue: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
     const result = queue.then(work, work);
@@ -219,7 +218,7 @@ export function createProjectMoves(
     }
     try {
       const at = new Date().toISOString();
-      const plan = planMove(from.ctx.db, target, rows, { into: input.into, fromBoard: from.name, cloud, at });
+      const plan = planMove(from.ctx.db, target, rows, { into: input.into, fromBoard: from.name, at });
       refusals.push(...planRefusals(plan, to?.name ?? "the new board"));
       const tasks = rows.rows.tasks;
       const images = rows.rows.task_attachments;
@@ -351,7 +350,7 @@ export function createProjectMoves(
       return error;
     };
     {
-      const plan = planMove(from.ctx.db, to.ctx.db, rows0, { into: input.into, fromBoard: from.name, cloud, at: "" });
+      const plan = planMove(from.ctx.db, to.ctx.db, rows0, { into: input.into, fromBoard: from.name, at: "" });
       const refusals = planRefusals(plan, to.name);
       if (refusals.length > 0) throw await dropMade(new AppError("CONFLICT", refusalText(refusals), { refusals }));
     }
@@ -417,7 +416,7 @@ export function createProjectMoves(
       if (holding.length > 0)
         now.push({ kind: "held", message: "Machines took some of its tasks meanwhile.", items: holding });
       if (now.length > 0) throw new AppError("CONFLICT", refusalText(now), { refusals: now });
-      plan = planMove(from.ctx.db, to.ctx.db, rows, { into: input.into, fromBoard: from.name, cloud, at });
+      plan = planMove(from.ctx.db, to.ctx.db, rows, { into: input.into, fromBoard: from.name, at });
       const refusals = planRefusals(plan, to.name);
       if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
       images = copyImagesSync(rows, fromDir, toDir);

@@ -74,7 +74,7 @@ export function TaskActions({
   );
 }
 
-/** These stay on while a cloud board is offline. */
+/** These stay on while the board's server is offline. */
 const ONLY_READS: ReadonlySet<PinnableAction> = new Set<PinnableAction>(["jump", "copy-link"]);
 
 function PinnedButton({ action }: { action: ActionDef }) {

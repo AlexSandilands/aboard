@@ -10,7 +10,7 @@ const OTHER = "809f26ed-ce2f-4449-b7eb-3bb01f89f268";
 function setup() {
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
   const task = s.tasks.create({ projectId: project.id, title: "One", plan });
   const repo = createRepos(h.db).sessionUsage;

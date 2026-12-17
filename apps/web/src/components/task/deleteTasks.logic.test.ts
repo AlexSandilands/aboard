@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deleteConfirmText, deletedToastTitle, epicTasksLabel, waitingDeleteToast } from "./deleteTasks.logic";
+import { deleteConfirmText, deletedToastTitle, epicTasksLabel } from "./deleteTasks.logic";
 
 const task = (number: number, kind: "task" | "epic" = "task") => ({
   id: `t${number}`,
@@ -46,28 +46,9 @@ describe("deletedToastTitle", () => {
 });
 
 describe("deleting a task a machine holds", () => {
-  const hold = { machineId: "m1", machineName: "engine", since: "2026-11-29T10:00:00.000Z", waiting: 0 };
-  const held = { ...task(7), hold };
-
-  it("says the machine gives it back first, or that it waits while the machine is offline", () => {
-    expect(deleteConfirmText([held], 30).description).toMatch(
-      /^engine gives "Task 7" back first, with everything it did\. Then it goes to the trash/,
-    );
-    expect(deleteConfirmText([held], 30, true).description).toMatch(
-      /^engine holds "Task 7" and can't be reached now\. It's deleted once engine gives it back/,
-    );
-    expect(deleteConfirmText([held], 30, true, true).description).toMatch(
-      /^engine holds "Task 7" and can't be reached now\. It's taken back as this board last saw it, then goes to the trash/,
-    );
-    expect(deleteConfirmText([held, task(8)], 30).description).toContain(
-      "The one a machine holds goes once the machine gives it back.",
-    );
-  });
-
-  it("says in the toast that it waits", () => {
-    expect(waitingDeleteToast([held], ["t7"]).title).toBe("#7 is deleted once engine gives it back");
-    expect(waitingDeleteToast([held, task(8)], ["t7"]).title).toBe(
-      "1 of them is deleted once their machine gives them back",
-    );
+  it("says the same as for any other: it goes at once, with nothing to give back", () => {
+    const held = { ...task(7), hold: { machineId: "m1", machineName: "engine", since: "2026-11-29T10:00:00.000Z" } };
+    expect(deleteConfirmText([held], 30)).toEqual(deleteConfirmText([task(7)], 30));
+    expect(deleteConfirmText([held, task(8)], 30)).toEqual(deleteConfirmText([task(7), task(8)], 30));
   });
 });

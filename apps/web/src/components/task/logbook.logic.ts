@@ -69,7 +69,7 @@ function keptText(value: unknown): string {
   return `. Kept ${what} there with work not pushed: ${kept.map((k) => k.path).join(", ")}`;
 }
 
-/** The changes of a machine that lost the task, as a list: each with what it wrote there (fleet.md#late-updates). */
+/** The changes of a machine that lost the task, as a list: each with what it wrote there (fleet.md#the-old-machine-gives-up). */
 function lateChangesText(value: unknown): string | null {
   if (!Array.isArray(value)) return null;
   const changes = value.flatMap((c: { what?: unknown; text?: unknown } | null) => {
@@ -472,7 +472,7 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
       const reason = str(p.reason);
       return line("other", `took back a change made here: the machine refused it${reason ? ` (${reason})` : ""}`);
     }
-    // The approval gate of a board in the cloud (cortex.md#approval).
+    // The approval gate (cortex.md#approval).
     case "approved":
       return line(
         "other",

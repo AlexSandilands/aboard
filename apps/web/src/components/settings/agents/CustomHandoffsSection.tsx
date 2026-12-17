@@ -8,8 +8,6 @@ import {
   HandoffTarget,
   handoffTargetHarness,
   handoffTargetLabel,
-  providerActive,
-  PROVIDERS,
   type AppSettings,
   type CustomHandoff,
   type CustomHandoffWorkspace,
@@ -33,7 +31,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { useUpdateSettings } from "~/state/mutations";
-import { useBoard, useInCloud } from "~/state/queries";
+import { useBoard } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
 import { BlurInput } from "../BlurInput";
 import {
@@ -52,7 +50,6 @@ import {
 import {
   SETTINGS_PICKER_WIDTH,
   SettingsGroup,
-  SettingsLink,
   SettingsRow,
   SettingsSectionHeader,
   SettingsSubsection,
@@ -268,12 +265,8 @@ function HandoffEditor({
   remove: () => void;
 }) {
   const harness = handoffTargetHarness(handoff.target);
-  const targetName = PROVIDERS[handoff.target].label;
-  const inCloud = useInCloud();
   const targets = offeredHandoffTargets(handoff.target);
-  // In the cloud the machine that has the task says whether it can start the CLI, in the menu itself.
-  const offered = inCloud || providerActive(settings, handoff.target);
-  // Without a provider (a board in the cloud) there is no Models section to set a tier in, so only a saved choice shows.
+  // Without a provider there is no Models section to set a tier in, so only a saved choice shows.
   const picksModel = shownProviders(settings.providers).length > 0 || handoff.model !== "inherit";
   const { warning } = customHandoffModel(handoff, null, settings);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -313,14 +306,6 @@ function HandoffEditor({
         <SettingsRow
           title="Starts"
           description="What a click on it starts."
-          status={
-            offered ? null : (
-              <span className="text-warning-foreground">
-                {targetName} isn't added and on in <SettingsLink to="agents.providers">Providers</SettingsLink>, so the
-                menus don't offer this hand-off.
-              </span>
-            )
-          }
           control={
             <Select
               items={targets.map((value) => ({

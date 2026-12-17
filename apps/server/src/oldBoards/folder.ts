@@ -13,10 +13,8 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   BRAND,
-  brandEnv,
   rejoinCommand,
   repositoryAddressOf,
-  SERVER_LAUNCHER_NAME,
   taskLabel,
   type BackupRow,
   type BoardDump,
@@ -30,13 +28,13 @@ import {
 } from "@repo/contracts";
 import { THIS_COMPUTERS } from "../boards/copySettings.ts";
 import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE } from "../boards/onDisk.ts";
-import { defaultHomeDir } from "../config.ts";
+import { oldBoardHomeOf } from "../config.ts";
 import { openDatabase, unknownMigrations, type Db } from "../db/database.ts";
 import { serverDatabaseIsNewer } from "../db/serverDatabase.ts";
 import type { RunGit } from "../integrations/backup.ts";
 import { readInstanceId } from "../instance.ts";
-import { combinedProjects, projectsOfDump } from "../moves/fit.ts";
-import { boardImages } from "../moves/parts.ts";
+import { combinedProjects, projectsOfDump } from "./fit.ts";
+import { boardImages } from "./build.ts";
 import { dumpBoard, dumpMigrationExtras } from "../services/backup/dump.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 
@@ -46,8 +44,7 @@ import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 // written to; its images are read where they are.
 
 /** The old board server's data folder on this computer: `BOARD_HOME`, else `~/.<id>`. */
-export const oldDataDirOf = (env: NodeJS.ProcessEnv = process.env): string =>
-  env[brandEnv("BOARD_HOME")] || defaultHomeDir("board");
+export const oldDataDirOf = (env: NodeJS.ProcessEnv = process.env): string => oldBoardHomeOf(env);
 
 /** Whether `dir` holds an old board server's data at all. */
 export const hasOldData = (dir: string): boolean =>
@@ -357,7 +354,7 @@ async function origins(dump: BoardDump, runGit: RunGit): Promise<Map<string, str
 export function oldFolderRefusal(dir: string, alive: (pid: number) => boolean = isAlive): string | null {
   const live = liveServer(dir, alive);
   if (live) {
-    return `The old board server is running on it (process ${live.pid}${live.url ? `, ${live.url}` : ""}). Stop it first: quit it, or run \`${SERVER_LAUNCHER_NAME} service server off\`. If nothing runs it, its last run didn't end cleanly: remove ${join(dir, "server.json")} yourself.`;
+    return `The old board server is running on it (process ${live.pid}${live.url ? `, ${live.url}` : ""}). Stop it first: quit the app or the older service that runs it. If nothing runs it, its last run didn't end cleanly: remove ${join(dir, "server.json")} yourself.`;
   }
   return null;
 }

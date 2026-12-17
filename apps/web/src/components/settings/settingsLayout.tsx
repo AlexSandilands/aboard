@@ -89,19 +89,6 @@ export function InfoHover({ label, children }: { label: string; children: ReactN
   );
 }
 
-/**
- * A row's status details on one compact line under its title: an optional badge, then the detail (a version, a path,
- * a scope). Long text wraps inside the line instead of pushing the control.
- */
-export function StatusLine({ badge, children }: { badge?: ReactNode; children?: ReactNode }) {
-  return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 break-words">
-      {badge}
-      {children ? <span className="min-w-0 break-all">{children}</span> : null}
-    </span>
-  );
-}
-
 /** The muted heading above a card: an optional status before the title, an optional action at the end. */
 export function SettingsSectionHeader({
   title,

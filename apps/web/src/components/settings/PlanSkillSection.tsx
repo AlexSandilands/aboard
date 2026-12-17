@@ -1,7 +1,7 @@
 import { BUILTIN_PLAN_SKILL_NAME, planSkillName, type AppSettings, type Project } from "@repo/contracts";
 import { skillOptions } from "~/components/review/review.logic";
 import { useUpdateProject, useUpdateSettings } from "~/state/mutations";
-import { useInCloud, useOverridingProjects, useSkills } from "~/state/queries";
+import { useOverridingProjects, useSkills } from "~/state/queries";
 import { ReviewSkillSelect } from "./ReviewSettingsSection";
 import { OverriddenInProjects } from "./SettingsScope";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -47,16 +47,11 @@ export function PlanSkillSection({ settings }: { settings: AppSettings }) {
 export function ProjectPlanSkillRow({ project, settings }: { project: Project; settings: AppSettings }) {
   const updateProject = useUpdateProject();
   const skills = useSkills(project.id).data ?? [];
-  const inCloud = useInCloud();
   return (
     <SettingsRow
       id="project.overrides.plan-skill"
       title="Planning skill"
-      description={
-        project.workspaceRoot || inCloud
-          ? "What a Plan tasks… session in this project follows."
-          : "Set the project's workspace folder to pick one of its own skills."
-      }
+      description="What a Plan tasks… session in this project follows."
       info="The project's own skills (in its .claude/skills, .github/skills or .agents/skills folders) are listed first."
       override={
         project.planSkill

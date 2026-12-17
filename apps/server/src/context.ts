@@ -12,7 +12,6 @@ import type { RunnerScope } from "./runner/types.ts";
 import { othersOnMachine } from "./runner/share.ts";
 import { withoutComputer } from "./integrations/cortex.ts";
 import { createIntegrations, type IntegrationOverrides } from "./integrations/index.ts";
-import { fleetSecretsPath } from "./integrations/fleetSecrets.ts";
 import { remoteIdentity } from "./integrations/fleet/checkouts.ts";
 import { machineWorkWait, taskWorkMachine, workMachine } from "./integrations/fleet/workWait.ts";
 import { createServices } from "./services/index.ts";
@@ -49,7 +48,7 @@ function instanceIdIn(db: Db, make: () => string): string {
 
 type ContextConfig = Pick<
   Config,
-  "dbPath" | "port" | "webPort" | "token" | "t3Home" | "pollers" | "userHome" | "sessionDirs"
+  "dbPath" | "port" | "webPort" | "token" | "t3Home" | "pollers" | "userHome" | "sessionDirs" | "role"
 > &
   Partial<
     Pick<
@@ -60,10 +59,8 @@ type ContextConfig = Pick<
       | "harnessHomes"
       | "demo"
       | "modelPricesPath"
-      | "role"
       | "bind"
       | "releaseUrl"
-      | "hostedBy"
       | "insideCortex"
       | "signIn"
       | "proxy"
@@ -127,7 +124,6 @@ function wire(
         instanceId,
         modelPricesPath,
         // An in-memory board keeps its machine tokens in memory too.
-        fleetSecretsPath: config.dbPath === ":memory:" ? null : fleetSecretsPath(dirname(config.dbPath)),
         reposDir:
           config.dbPath === ":memory:"
             ? join(tmpdir(), "repos-test", instanceId)
@@ -162,12 +158,9 @@ function wire(
     prHostHoldsTasks: (host) => integrations.prHostHoldsTasks(host),
     fetchThreadUsage: (threadId) => integrations.t3ThreadUsage(threadId),
     modelPrices: () => integrations.modelPrices.current(),
-    role: config.role ?? "board",
-    // Cortex's machines keep no copies: its own Sail runs every task (ADR 0042).
-    machineRunsSail: (machineId) => (config.role === "cortex" ? false : integrations.fleet.can(machineId, "sail")),
+    role: config.role,
     machineCan: (machineId, capability) => integrations.fleet.can(machineId, capability),
     machineCheckout: (machineId, projectId) => integrations.machineProjects.state(machineId, projectId),
-    onHeldEdit: (machineId) => integrations.fleetSync.flush(machineId),
     heldWork: {
       shell: (request) => integrations.remoteWork.shell(request),
       script: (request) => integrations.remoteWork.script(request),

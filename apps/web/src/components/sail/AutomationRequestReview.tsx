@@ -21,7 +21,7 @@ import { addedTools, automationChanges, changesScripts, definitionFields } from 
 import { ScriptWarning } from "./ScriptWarning";
 
 /**
- * What an agent asks for on a cloud board (docs/features/cortex.md#automations-agents-write): an automation it wrote,
+ * What an agent asks for (docs/features/cortex.md#automations-agents-write): an automation it wrote,
  * all of it, or the difference a change makes, with where it runs. The owner says yes to exactly what is shown: the
  * server refuses the yes when any of it has changed since.
  */

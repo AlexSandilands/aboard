@@ -14,7 +14,6 @@ import {
   automationTitleOf,
   autoPauseReason,
   engineHints,
-  SAIL_ORCHESTRATE,
   failureStreak,
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
@@ -267,10 +266,9 @@ export interface SailService {
   hasRun(automation: string, dedupeKey: string, dryRun: boolean): boolean;
   /**
    * The handover the last successful run of a scheduled agent left in a project, for its next run; null when it has
-   * none yet. A failed run leaves none, so the one before it is passed on. With `own`, only this server's own runs
-   * count, not those kept from a machine's log (Orchestrate's standby on a machine, whose look covered only its tasks).
+   * none yet. A failed run leaves none, so the one before it is passed on.
    */
-  lastHandover(automation: string, projectId: string, options?: { own?: boolean }): string | null;
+  lastHandover(automation: string, projectId: string): string | null;
   /** The run that made this headless session; null when Sail didn't. */
   runForSession(sessionId: string): SailRun | null;
   /**
@@ -1056,16 +1054,10 @@ export function createSailService(
     if (deps.autoPause === false || run.dryRun || !run.projectId) return;
     // A part has no switch to resume it from; each failure is flagged on its task instead.
     if (find(run.automation)?.partOf) return;
-    // A machine's Orchestrate is its standby while the board was away: its failures say something about that machine,
-    // not about the board's own looks, which they mustn't pause just as the board takes over again (orchestrate.ts).
-    const standbyRun = (r: SailRun) => r.automation === SAIL_ORCHESTRATE && r.machine !== null;
-    if (standbyRun(run)) return;
     const current = repos.sailAutoPauses.get(run.automation, run.projectId);
     if (current?.pausedAt) return;
     const streak = failureStreak(
-      repos.sailRuns
-        .finishedInProject(run.automation, run.projectId, current?.countedFrom ?? null, 20)
-        .filter((r) => !standbyRun(r)),
+      repos.sailRuns.finishedInProject(run.automation, run.projectId, current?.countedFrom ?? null, 20),
     );
     if (streak.count < SAIL_AUTO_PAUSE_FAILURES) return;
     const project = repos.projects.get(run.projectId);
@@ -1410,9 +1402,9 @@ export function createSailService(
       });
     },
     hasRun: (automation, dedupeKey, dryRun) => repos.sailRuns.exists(automation, dedupeKey, dryRun),
-    lastHandover(automation, projectId, options) {
+    lastHandover(automation, projectId) {
       const parsed = ScheduledAgentRunOutput.safeParse(
-        repos.sailRuns.lastScheduledAnswer(automation, projectId, options)?.output,
+        repos.sailRuns.lastScheduledAnswer(automation, projectId)?.output,
       );
       return parsed.success && parsed.data.handover ? capHandover(parsed.data.handover) : null;
     },

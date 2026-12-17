@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { BRAND, brandEnv } from "./brand.ts";
 import {
-  ConnectMachineInput,
   ConnectMachineT3Input,
   FLEET_DESCRIPTOR_PATH,
-  FLEET_PAIR_PATH,
   FLEET_UPDATE_PATH,
   MachinePrefix,
   MachineT3Offer,
   machineT3Unavailable,
   MachineStatus,
-  SshTarget,
   UpdateMachineRequest,
   compareReleaseVersions,
   suggestMachinePrefix,
@@ -19,11 +16,7 @@ import { runnerInstallCommand, runnerInstallScript, serverPlatformOf } from "./r
 
 describe("the paths two protocols share", () => {
   it("never move: a server of any version looks for them here", () => {
-    expect([FLEET_DESCRIPTOR_PATH, FLEET_PAIR_PATH, FLEET_UPDATE_PATH]).toEqual([
-      "/machine/descriptor",
-      "/machine/pair",
-      "/machine/update",
-    ]);
+    expect([FLEET_DESCRIPTOR_PATH, FLEET_UPDATE_PATH]).toEqual(["/machine/descriptor", "/machine/update"]);
   });
 });
 
@@ -42,22 +35,6 @@ describe("machine prefixes", () => {
     expect(suggestMachinePrefix("engine", ["e", "EN", "EG", "EI", "EE"])).toBe("E2");
     expect(suggestMachinePrefix("42", [])).toBe("M");
     expect(suggestMachinePrefix("mac-mini", ["M"])).toBe("MA");
-  });
-});
-
-describe("ssh targets", () => {
-  it("take a host, user@host or config name, and nothing ssh would read as an option", () => {
-    const accepted = (target: string) => SshTarget.safeParse(target).success;
-    expect(["engine", "alex@engine.local", "alex@[fd7a::1]", "10.0.0.2"].filter((t) => !accepted(t))).toEqual([]);
-    expect(["-oProxyCommand=sh", "engine; rm -rf ~", "a b", "$(id)", ""].filter(accepted)).toEqual([]);
-  });
-
-  it("fill in a connect request's defaults", () => {
-    expect(ConnectMachineInput.parse({ via: "ssh", target: "engine" })).toEqual({
-      via: "ssh",
-      target: "engine",
-      tailscale: false,
-    });
   });
 });
 
@@ -178,24 +155,21 @@ describe("the runner install script", () => {
   it("installs the version it was published with, under the brand's names", () => {
     expect(script).toContain('version="1.4.2"');
     expect(script).toContain(`${BRAND.id}-server-$version-$platform`);
-    expect(script).toContain(`${brandEnv("BIND")}="$bind"`);
+    expect(script).toContain(`${brandEnv("PORT")}="$port"`);
     expect(script).toContain("/releases/download/v$version");
   });
 
   it("never reads stdin, so it can be piped into sh", () => {
     // Every program that could read the script's own text off stdin is given /dev/null.
-    const readers = script
-      .split("\n")
-      .filter((line) => /^\s*(curl|"\$bin\/)/.test(line) || /tailscale ip|-lic/.test(line));
-    expect(readers.length).toBeGreaterThan(4);
+    const readers = script.split("\n").filter((line) => /^\s*(curl|"\$bin\/)/.test(line) || /-lic/.test(line));
+    expect(readers.length).toBeGreaterThanOrEqual(4);
     expect(readers.filter((line) => !line.includes("</dev/null"))).toEqual([]);
   });
 
   it("is the command the board shows", () => {
     expect(runnerInstallCommand("1.4.2")).toMatch(/^curl -fsSL https:\/\/.+\/v1\.4\.2\/install-runner\.sh \| sh$/);
-    expect(runnerInstallCommand("1.4.2", { tailscale: true })).toMatch(/\| sh -s -- --tailscale$/);
-    expect(runnerInstallCommand("1.4.2", { tailscale: true, baseUrl: "http://files.test/r" })).toBe(
-      "curl -fsSL http://files.test/r/install-runner.sh | sh -s -- --base-url http://files.test/r --tailscale",
+    expect(runnerInstallCommand("1.4.2", { baseUrl: "http://files.test/r" })).toBe(
+      "curl -fsSL http://files.test/r/install-runner.sh | sh -s -- --base-url http://files.test/r",
     );
     // A URL the shell would split or expand is one quoted word in both places.
     expect(runnerInstallCommand("1.4.2", { baseUrl: "file:///tmp/my release" })).toBe(

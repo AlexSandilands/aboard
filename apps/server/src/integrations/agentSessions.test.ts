@@ -444,7 +444,9 @@ function appWith(opts: { alive?: number[]; host?: Partial<TerminalHost>; spawnEr
     which: (name) => (name === "wt.exe" ? "C:\\WindowsApps\\wt.exe" : null),
     ...opts.host,
   };
+  // A terminal opens on the machine the session ran on, from its runner: Cortex has none (cortex.ts).
   const ctx = createTestHarness({
+    role: "runner",
     integrations: {
       processProbe: { ...fakeProbe(opts.alive ?? []).probe, lockHolders: () => heldBy(locked) },
       terminalHost: () => host,

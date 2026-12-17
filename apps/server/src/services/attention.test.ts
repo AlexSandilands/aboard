@@ -8,7 +8,7 @@ function setup() {
   const now = () => new Date(Date.parse("2026-10-01T12:00:00Z") + tick++ * 1000);
   const h = createTestHarness({ integrations: { now } });
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const task = s.tasks.create({
     projectId: project.id,
     title: "Ship it",

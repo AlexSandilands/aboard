@@ -8,9 +8,17 @@ import { fileURLToPath } from "node:url";
 import { BOARDS_PATH, BRAND, brandEnv, type BoardSnapshot, type Health } from "@repo/contracts";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { writeServerFile } from "./serverFile.ts";
+import type { SignInConfig } from "./signInConfig.ts";
 import { boardsServer } from "./test/boards.ts";
 
 // `pnpm backup` as a process, beside a cloud server on the same data dir.
+
+const LOCAL_SIGN_IN: SignInConfig = {
+  provider: { kind: "local" },
+  ownerEmail: "",
+  origin: null,
+  cookieSecret: "a cookie secret that only tests use",
+};
 
 const CLI = fileURLToPath(new URL("./backupCli.ts", import.meta.url));
 let home: string;
@@ -20,13 +28,12 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
 
-const backup = (...args: string[]) => backupAs("cortex", ...args);
-function backupAs(role: "board" | "cortex", ...args: string[]): Promise<{ code: number | null; out: string }> {
+function backup(...args: string[]): Promise<{ code: number | null; out: string }> {
   const kept = Object.entries(process.env).filter(([key]) => !key.startsWith(brandEnv("")));
   const child = spawn(process.execPath, ["--import", "tsx", CLI, ...args], {
     env: {
       ...Object.fromEntries(kept),
-      [brandEnv("ROLE")]: role,
+      [brandEnv("ROLE")]: "cortex",
       [brandEnv("HOME")]: home,
       [brandEnv("SIGN_IN")]: "stand-in",
     },
@@ -68,7 +75,8 @@ it("restores a task of a cloud server only while it is stopped, and says so", { 
 });
 
 it("is about the first board, running or not, unless it is told another", { timeout: 120_000 }, async () => {
-  const s = await boardsServer({ homeDir: home, dbPath: join(home, "data.sqlite") });
+  // Its sign-in is this computer's, so the test's requests need no credential.
+  const s = await boardsServer({ homeDir: home, dbPath: join(home, "data.sqlite"), signIn: LOCAL_SIGN_IN });
   const personal = await s.add("Personal");
   const { generalProjectId } = await s.json<BoardSnapshot>(`/b/${personal.id}/api/board`);
   await s.json(`/b/${personal.id}/api/tasks`, {
@@ -79,26 +87,25 @@ it("is about the first board, running or not, unless it is told another", { time
   // A bare address is the other board's from here on.
   await s.request(`${BOARDS_PATH}/${main!.id}/archive`, { method: "POST" });
   const dump = join(home, "dump.json");
-  expect((await backupAs("board", "export", "--file", dump, "--board", "personal")).out).toContain(
-    "Exported 1 task(s)",
-  );
-  expect((await backupAs("board", "export", "--dir", join(home, "main"))).out).toContain("Exported 0 task(s)");
-  const restore = (...more: string[]) => backupAs("board", "restore-task", dump, "1", "--force", ...more);
+  expect((await backup("export", "--file", dump, "--board", "personal")).out).toContain("Exported 1 task(s)");
+  expect((await backup("export", "--dir", join(home, "main"))).out).toContain("Exported 0 task(s)");
+  const restore = (...more: string[]) => backup("restore-task", dump, "1", "--force", ...more);
+  // A running Cortex takes a restored task only from a device, whichever board it is for.
+  expect((await restore("--board", personal.id)).out).toContain("A cloud server is running");
+
+  await s.stop();
   const archived = 'The board "Main" is archived';
   expect((await restore()).out).toContain(archived);
   expect((await restore("--board", personal.id)).out).toContain("Restored task #1");
   expect((await restore("--board", "Nope")).out).toContain(
     'There is no board "Nope" here. The boards: "Main", "Personal"',
   );
-
-  await s.stop();
-  expect((await restore()).out).toContain(archived);
   expect((await restore("--board", "Personal")).out).toContain("Restored task #1");
   // A database that isn't there isn't made by looking at it.
   rmSync(personal.folder, { recursive: true });
-  expect((await backupAs("board", "export", "--file", dump, "--board", "Personal")).out).toContain("isn't there");
+  expect((await backup("export", "--file", dump, "--board", "Personal")).out).toContain("isn't there");
   expect((await restore("--board", "Personal")).out).toContain("isn't there");
   expect(existsSync(personal.folder)).toBe(false);
   // Bringing the whole board back is what makes it again.
-  expect((await backupAs("board", "import", dump, "--board", "Personal")).out).toContain("Restored 1 task(s)");
+  expect((await backup("import", dump, "--board", "Personal")).out).toContain("Restored 1 task(s)");
 });

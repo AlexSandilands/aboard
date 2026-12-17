@@ -1,7 +1,9 @@
 # 0009 The board may start a terminal, from a stored link only
 
 Status: Accepted; extended by [0010](0010-board-starts-new-sessions.md), which lets the user start new sessions with a
-prompt and lets the board bring back a window it named, and amended for sessions on a connected machine (below)
+prompt and lets the board bring back a window it named, and amended for sessions on a connected machine (below). That
+amendment is retired by #401: no server reaches a machine over SSH, so a session on a machine starts and opens again
+detached in tmux there, asked for over the machine's connection
 
 ## Context
 

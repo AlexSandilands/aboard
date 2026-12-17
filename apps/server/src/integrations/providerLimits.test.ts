@@ -205,9 +205,10 @@ describe("plan limits service", () => {
   });
 });
 
+// A machine's runner reads its own CLIs; Cortex has none (cortex.ts refuses providerLimits).
 describe("GET /api/provider-limits", () => {
   it("answers the sandbox's stand-in once /api/demo sets one, and reads the CLIs again once it is cleared", async () => {
-    const h = createTestHarness({ demo: true });
+    const h = createTestHarness({ role: "runner", demo: true });
     const { demoProviderLimits } = await import("../dev/providerLimitsDemo.ts");
     const demo = demoProviderLimits(Date.parse("2026-12-07T09:00:00Z"));
     expect((await h.request("/api/demo/provider-limits", { method: "PUT", json: { providers: demo } })).status).toBe(
@@ -222,6 +223,7 @@ describe("GET /api/provider-limits", () => {
 
   it("answers each enabled provider from the probes the board was given", async () => {
     const h = createTestHarness({
+      role: "runner",
       integrations: {
         providerLimitProbes: {
           resolve: (command) => `/bin/${command}`,

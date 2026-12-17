@@ -55,7 +55,7 @@ task's `resolution` / `resolved_by_task_id` columns.
 
 - **Its open tasks close with it**, as `wont_do` whatever the epic's own resolution, in the same write; each logs
   `closed` with `withEpic`. Tasks already Done keep how they finished. Each is closed through the service's `close`,
-  so a task a machine holds is closed there too ([held tasks](fleet.md#held-tasks)). The web app confirms
+  so each gets what closing one task gets. The web app confirms
   first, listing them (`CloseEpicDialog` in `TaskMenuDialogs.tsx`); an agent is told to ask the user.
 - **It stays in Done** while it has a resolution, whatever its tasks add up to (`syncEpicStatus`). That is what
   finishes an empty epic, one whose tasks are all archived (which would otherwise sit in Backlog), and an integration
@@ -157,12 +157,11 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   "Showing on board", is pressed and clears it. **Add task** opens the palette with the epic preselected.
 - A **Sail** button in the top bar switches automations on or off for the epic's tasks
   ([Sail](sail.md#switches-and-scopes); the band's header has the same button).
-- On a cloud board, **Its tasks run on** in the top bar chooses where the epic's tasks run: a machine,
+- **Its tasks run on** in the top bar chooses where the epic's tasks run: a machine,
   [Any machine](fleet.md#any-machine), or none to follow the project. A task's own choice still wins. It saves the
   choice only; nothing is handed over until a task starts. An epic starts with no choice: a task that becomes an
-  epic drops its own machine (`makeEpic`), and migration 082 cleared any an epic kept from before. Anywhere but a
-  cloud board an epic's `run_on` is never read (`taskRunsOn` follows the summary's `epicRunOn`, and approvals'
-  `epicMachine` checks `inCloud`).
+  epic drops its own machine (`makeEpic`), and migration 082 cleared any an epic kept from before. A task follows its
+  epic's choice through the summary's `epicRunOn` (`taskRunsOn`).
 - The status in the top bar is read-only (`Epic · Backlog`), with the resolution beside it once closed. Plan and
   Local review are hidden; **Close as…** is offered, and **Reopen** once it is closed. The Done card shows the
   resolution after its roll-up.
@@ -209,15 +208,15 @@ reads it from the task.
 
 - **Switching.** `PUT /api/tasks/:id/delivery` (the panel's branch button next to the Sail button, and the
   bottom of the epic's Sail popover: `EpicDelivery.tsx`), `update_task(epic, delivery)` and
-  `create_epic(delivery)` all go through `Integrations.setEpicDelivery`. Switching to integration first runs
-  `ensureEpicBranch` (`sail/epicBranch.ts`): fetch origin, then push `origin/<default branch>` to the new branch.
-  A branch already on origin (switching back and forth) is used as it is. A git failure refuses the switch with
-  git's message; `create_epic` still creates the epic and says why its delivery wasn't set. A
-  [cloud server](cortex.md#github), which has no checkout, makes it on GitHub with its app instead:
-  `GitHost.ensureBranch` reads the repository's default branch and newest commit and whether the branch exists in one
+  `create_epic(delivery)` all go through `Integrations.setEpicDelivery`. Switching to integration first makes the
+  branch. Cortex has no checkout, so it makes it on GitHub with its app ([Cortex](cortex.md#github)); a project
+  without a repository address is refused. `GitHost.ensureBranch` reads the repository's default branch and newest commit and whether the branch exists in one
   GraphQL query, then `createRef` makes it from that commit. The same rules hold: never the default branch, an existing
   branch (one made at the same moment included) used as it is, and a refusal (not connected, not installed, an empty
-  repository, a rule) leaves the delivery as it was. Then
+  repository, a rule) leaves the delivery as it was, with the reason; `create_epic` still creates the epic and says why
+  its delivery wasn't set. A machine that starts a run of one of the epic's tasks makes the branch in its own checkout
+  if it is missing (`ensureEpicBranch` in `sail/epicBranch.ts`: fetch origin, then push `origin/<default branch>` to
+  it; one already on origin is used as it is). Then
   `tasks.setDelivery` stores it, logs `delivery_changed` and republishes the epic's tasks.
 - **Finishing.** An integration epic is Done only once all its tasks are Done **and** its branch has merged into the
   default branch; until then `deriveEpicStatus` gets `awaitingMerge` and holds it in Review. The board knows the branch
@@ -280,50 +279,23 @@ The prompt names harnesses only as examples, so the same text reads right in any
 
 #### T3 Code threads
 
-Starting threads with no one watching is off until the user turns on **Settings → Agents → Providers → T3 Code → Let agents start
-threads** (`agentT3Threads`). Unlike the launch dialog, nobody sees the model or access before the agent starts,
-and messages land in threads as if the user had typed them.
+Cortex has no T3 Code of its own: T3 runs on the user's machines. So `epic_overview` always says T3 Code is not
+available (`apps/server/src/mcp/tools/read.ts`), and `start_task_thread` refuses every task with `T3_UNAVAILABLE`
+and points at `get_handoff_prompt(task, subagent: true)` and the pasted-prompt route
+(`apps/server/src/mcp/tools/threads.ts`). An agent starting a thread on a machine, with the task's model, access and
+a new worktree, was a feature of the board server before Cortex and went with it in #401; it isn't on Cortex yet.
 
-`epic_overview` starts with a line saying whether an agent can start threads for the epic's project
-(`t3LaunchBlocker` in `apps/server/src/mcp/shared.ts`). That needs T3 running, a token set, the setting on and a
-project folder, the same checks as the board's **New T3 Code thread…**. Whether T3 knows the project, or has a model
-ready, is only found out at launch. If it can:
-
-- `start_task_thread(task, mode?, baseRef?, startFromOrigin?)` starts a thread with the task's hand-off prompt
-  (the linked-thread variant, with the mode defaulting like the menu) and links it. There is no dialog, so
-  `autoLaunchSettings` (`integrations/t3Launch.ts`) picks what the dialog would start on:
-  - the model: the suggested tier's model for work, else T3's default;
-  - the access: T3's default, or the most the provider allows below it, never more (no supported mode at
-    or below it refuses the launch);
-  - the workspace: **always a new worktree**, so tasks can run side by side. It branches from `baseRef` (the
-    default branch when there is none). With a `baseRef` it starts from the local branch unless
-    `startFromOrigin` says otherwise, because a branch to build on is usually another task's unpushed one. A
-    folder that isn't a git repository runs in the folder itself, and the result says to start such tasks one
-    at a time. If T3 can't list the branches, the launch is refused rather than falling back to the shared
-    checkout.
-
-  The result names the model, access and workspace it chose, and says when the suggested model wasn't used.
-- Both tools work on any task, in an epic or not, so Sail's Orchestrate (and any orchestrating agent) can
-  restart or nudge loose tasks too. The user's **Let agents start threads** setting still gates them, and `start_task_thread` refuses a
-  task (in work mode) whose blockers aren't Done, as Start planned does. `baseRef` must look like
-  a branch name (no leading `-`, `..`, spaces or the characters git refuses).
-- The launch's `commandId` is derived from the task and how many threads were ever linked to it (unlinked ones
-  included, so removing a link never brings an old id back). A retry after a timeout or an
-  unreadable reply therefore gets the same thread back from T3 instead of a second one. The error says so and
-  doesn't suggest another route.
-- It refuses a task that already has a thread on it: working, waiting, asking for input or approval, or linked
-  in the last two minutes and not yet polled. It says to message that thread instead. A thread that is done,
-  failed, idle or settled doesn't block a new one, and neither does a follow-up thread.
-- When T3 can't take the task, the error says why and points at `get_handoff_prompt(task, subagent: true)` and the
-  pasted-prompt route.
-- `message_task_thread(task, text)` posts into the task's [implementing thread](agent-handoff.md#follow-up-threads),
-  never into a follow-up the user opened. With no such thread it is refused and points at `start_task_thread`. It uses the same `message.dispatch` as the [review nudge](local-review.md), prefixed "From an
-  orchestrating agent (sent through the board)". Each call is a new message, so a retry can post it twice.
+`message_task_thread(task, text)` still works: it posts into the task's
+[implementing thread](agent-handoff.md#follow-up-threads) on the machine that has it, never into a follow-up the user
+opened. With no such thread it is refused and says to leave an `add_note` instead. It uses the same
+`message.dispatch` as the [review nudge](local-review.md), prefixed "From an orchestrating agent (sent through the
+board)". Each call is a new message, so a retry can post it twice. A runner refuses both tools for its agents in words
+of its own (`THREAD_TOOLS` in `runnerTools.ts`).
 
 A Jira import run, which reads untrusted issue text, denies tools named with `message`, `dispatch`, `launch` or
 `start` among its write verbs, so an injected instruction can't drive these tools.
 
-T3 threads are top-level sessions, so they run their own review loop.
+T3 threads the user starts are top-level sessions, so they run their own review loop.
 
 #### Subagent tasks
 
@@ -393,8 +365,8 @@ launch has no suggested model and returns the thread instead of a link.
   every task's PR goes, so the board only ever asks (through the agent) and never switches by itself.
 - **The board makes the branch, on origin.** Agents and T3 threads start from origin's copy, and Sail merges
   on GitHub, so a branch only in the user's checkout would help nobody; making it at the switch means a git
-  problem shows up then, not when the first task starts. A cloud server makes it through GitHub's API, from the same
-  commit; nothing brings the branch up to date with the default branch afterwards, on either: the user merges it by
+  problem shows up then, not when the first task starts. The server makes it through GitHub's API, from the default
+  branch's newest commit; nothing brings the branch up to date with the default branch afterwards: the user merges it by
   hand, since a repository that merges epic branches with Rebase and merge may refuse one main was merged into.
 - **A frame, not a colour.** An epic's band and Done card are told apart from task cards by shape (a 2px border at
   `foreground/14`, a larger radius, a faint fill on the header like a folder tab: `epicStyle.logic.ts`), not by a
@@ -436,5 +408,5 @@ launch has no suggested model and returns the thread instead of a link.
 | `apps/server/src/mcp/format.ts`                        | `renderEpicChildren`, epic lines and events, `deliveryLine`, `deliveryHint` |
 | `packages/contracts/src/delivery.ts`                   | `epicBranchName`, `startedEpicTasks`, `deliveryHintApplies`, `epicBranchMerge`, `awaitingBranchMerge` |
 | `apps/server/src/sail/epicBranch.ts`              | Making the integration branch on origin                               |
-| `apps/server/src/integrations/githubHost.ts`       | `ensureBranch`: making it on GitHub, for a cloud server               |
+| `apps/server/src/integrations/githubHost.ts`       | `ensureBranch`: making it on GitHub                                   |
 | `apps/web/src/components/task/EpicDelivery.tsx`        | The Delivery control and the panel's branch button                    |

@@ -1,14 +1,17 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, DEFAULT_CORTEX_PORT, DEFAULT_RUNNER_PORT, DEFAULT_SERVER_PORT, brandEnv } from "@repo/contracts";
+import { BRAND, DEFAULT_CORTEX_PORT, DEFAULT_RUNNER_PORT, brandEnv } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { boardUrlOf, defaultHomeDir, loadConfig, serviceConfigs } from "./config.ts";
+import { boardUrlOf, defaultHomeDir, loadConfig, oldBoardHomeOf, serviceConfigs } from "./config.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+/** A Cortex for this computer only, which starts with nothing else set. */
+const LOCAL = { [brandEnv("SIGN_IN")]: "local" };
 
 function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-config-`));
@@ -17,10 +20,11 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 }
 
 describe("loadConfig", () => {
-  it("is a board that serves its web app by default", () => {
-    const config = loadConfig(env());
-    expect(config.role).toBe("board");
+  it("is a Cortex that serves its web app by default, and asks how its owner signs in", () => {
+    const config = loadConfig(env(LOCAL));
+    expect(config.role).toBe("cortex");
     expect(config.webDist).not.toBeNull();
+    expect(() => loadConfig(env())).toThrow(`${brandEnv("SIGN_IN")}=local`);
   });
 
   it("is a runner with no web app when started with --runner or the role env var", () => {
@@ -30,19 +34,18 @@ describe("loadConfig", () => {
     }
   });
 
-  it("gives a runner its own default data dir and port, so it can run beside a board", () => {
-    expect(defaultHomeDir("board", "/home/u")).toBe(join("/home/u", `.${BRAND.id}`));
+  it("gives a runner its own default data dir and port, so it can run beside a Cortex", () => {
+    expect(defaultHomeDir("cortex", "/home/u")).toBe(join("/home/u", `.${BRAND.id}-cortex`));
     expect(defaultHomeDir("runner", "/home/u")).toBe(join("/home/u", `.${BRAND.id}-runner`));
-    expect(loadConfig(env()).port).toBe(DEFAULT_SERVER_PORT);
+    expect(loadConfig(env(LOCAL)).port).toBe(DEFAULT_CORTEX_PORT);
     expect(loadConfig(env(), ["--runner"]).port).toBe(DEFAULT_RUNNER_PORT);
     expect(loadConfig(env({ [brandEnv("PORT")]: "5000" }), ["--runner"]).port).toBe(5000);
   });
 
-  it("is a cloud server that serves its web app, with no hosted runner or address beyond this machine", () => {
+  it("is a cloud server that serves its web app, with no address beyond this machine", () => {
     const config = loadConfig(env({ [brandEnv("ROLE")]: "cortex", [brandEnv("SIGN_IN")]: "stand-in" }));
     expect(config).toMatchObject({ role: "cortex", port: DEFAULT_CORTEX_PORT, bind: "loopback" });
     expect(config.webDist).not.toBeNull();
-    expect(config.hostedRunnerPort).toBeUndefined();
     expect(defaultHomeDir("cortex", "/home/u")).toBe(join("/home/u", `.${BRAND.id}-cortex`));
   });
 
@@ -67,15 +70,26 @@ describe("loadConfig", () => {
     expect(folders.filter((folder) => !folder.startsWith(config.homeDir))).toEqual([]);
   });
 
-  it("refuses an unknown role rather than starting as a board", () => {
-    expect(() => loadConfig(env({ [brandEnv("ROLE")]: "engine" }))).toThrow(/board, runner, cortex/);
+  it("refuses an unknown role, the old board's too, rather than starting as a Cortex", () => {
+    for (const role of ["engine", "board"]) {
+      expect(() => loadConfig(env({ ...LOCAL, [brandEnv("ROLE")]: role }))).toThrow(/runner, cortex/);
+    }
+  });
+
+  it("keeps the old board server's data dir only as the place its boards are brought in from", () => {
+    expect(oldBoardHomeOf({}, "/home/u")).toBe(join("/home/u", `.${BRAND.id}`));
+    expect(oldBoardHomeOf({ [brandEnv("BOARD_HOME")]: "/elsewhere" }, "/home/u")).toBe("/elsewhere");
+    const config = loadConfig(env({ ...LOCAL, [brandEnv("BOARD_HOME")]: "/elsewhere" }));
+    expect(config.oldBoardHome).toBe("/elsewhere");
+    expect(config.homeDir).not.toBe("/elsewhere");
+    expect(loadConfig(env(), ["--runner"]).oldBoardHome).toBeUndefined();
   });
 
   it("listens on this machine only, unless told to listen on the user's network", () => {
-    expect(loadConfig(env()).bind).toBe("loopback");
+    expect(loadConfig(env(LOCAL)).bind).toBe("loopback");
     expect(loadConfig(env(), ["--runner"]).bind).toBe("loopback");
     expect(loadConfig(env({ [brandEnv("BIND")]: "private" }), ["--runner"]).bind).toBe("private");
-    expect(loadConfig(env({ [brandEnv("BIND")]: "private" })).bind).toBe("private");
+    expect(loadConfig(env({ ...LOCAL, [brandEnv("BIND")]: "private" })).bind).toBe("private");
     expect(() => loadConfig(env({ [brandEnv("BIND")]: "0.0.0.0" }), ["--runner"])).toThrow(
       /loopback, private or public/,
     );
@@ -146,9 +160,8 @@ describe("a cloud server's sign-in", () => {
     expect(() => cortex({ SIGN_IN: "stand-in", BIND: "public", PROXY: "railway" })).toThrow(/lets anyone in/);
     expect(() => cortex({ SIGN_IN: "stand-in", PROXY: "railway" })).toThrow(/lets anyone in/);
     expect(() => cortex({ SIGN_IN: "stand-in", BIND: "private" })).toThrow(/lets anyone in/);
-    for (const args of [[], ["--runner"]]) {
-      expect(() => loadConfig(env({ [brandEnv("BIND")]: "public" }), args)).toThrow(/cloud server/);
-    }
+    expect(() => loadConfig(env({ [brandEnv("BIND")]: "public" }))).toThrow(brandEnv("PROXY"));
+    expect(() => loadConfig(env({ [brandEnv("BIND")]: "public" }), ["--runner"])).toThrow(/cloud server/);
   });
 
   it("takes its address from PUBLIC_URL, or from WorkOS's redirect URL as a server set up before it did", () => {
@@ -279,13 +292,14 @@ describe("a cloud server's sign-in", () => {
     expect(cortex().localRunner).toBeNull();
     expect(cortex({ LOCAL_RUNNER: "on" }).localRunner).not.toBeNull();
     expect(() => cortex({ LOCAL_RUNNER: "yes" })).toThrow(/on or off/);
-    expect(loadConfig(env()).localRunner).toBeUndefined();
+    expect(loadConfig(env(), ["--runner"]).localRunner).toBeUndefined();
   });
 
   it("takes no token for the whole server", () => {
     expect(() => cortex({ TOKEN: "secret" })).toThrow(brandEnv("TOKEN"));
-    expect(loadConfig(env({ [brandEnv("TOKEN")]: "secret" }))).toMatchObject({ token: "secret" });
-    expect(loadConfig(env()).signIn).toBeUndefined();
+    expect(() => loadConfig(env({ ...LOCAL, [brandEnv("TOKEN")]: "secret" }))).toThrow(brandEnv("TOKEN"));
+    expect(loadConfig(env({ [brandEnv("TOKEN")]: "secret" }), ["--runner"])).toMatchObject({ token: "secret" });
+    expect(loadConfig(env(), ["--runner"]).signIn).toBeUndefined();
   });
 });
 
@@ -298,12 +312,12 @@ describe("the background service's servers", () => {
       // An unset SIGN_IN would be WorkOS, which wouldn't start: the service never leaves it to that.
       [brandEnv("SIGN_IN")]: "workos",
       [brandEnv("LOCAL_RUNNER")]: "off",
+      // An install from before Cortex served every board; the service sets each server's role itself.
       [brandEnv("ROLE")]: "board",
     });
     dirs.push(base[brandEnv("CORTEX_HOME")]!);
-    const { runner, server, cortex } = serviceConfigs(base);
+    const { runner, cortex } = serviceConfigs(base);
     expect(runner).toMatchObject({ role: "runner", port: 4400, homeDir: base[brandEnv("HOME")] });
-    expect(server().role).toBe("board");
     const local = cortex();
     expect(local).toMatchObject({ role: "cortex", port: 4500, homeDir: base[brandEnv("CORTEX_HOME")] });
     expect(local.signIn?.provider.kind).toBe("local");
