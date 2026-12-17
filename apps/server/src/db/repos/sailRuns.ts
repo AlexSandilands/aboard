@@ -687,8 +687,9 @@ export function createSailRunsRepo(sql: Sql) {
      * no real run of the same automation on the task has succeeded since (for a Review PRs run, one that answers it:
      * `reviewRunAnswers`), and the task hasn't changed status since.
      * A flagged Unstick run also clears when anyone but Sail has logged activity on the task since.
+     * With `machineId`, only the runs that worked on that machine count (an Improve run reads only its own machine's).
      */
-    attentionFor(taskIds: readonly string[]): Map<string, string> {
+    attentionFor(taskIds: readonly string[], machineId: string | null = null): Map<string, string> {
       const rows = sql.all<
         Pick<RunRow, "automation" | "dedupe_key" | "updated_at"> & { task_id: string; message: string }
       >(
@@ -696,18 +697,32 @@ export function createSailRunsRepo(sql: Sql) {
          FROM sail_runs r JOIN tasks t ON t.id = r.task_id
          WHERE r.task_id IN (SELECT value FROM json_each(?)) AND r.needs_attention = 1
            AND r.dismissed_at IS NULL AND r.updated_at >= t.status_changed_at
+           AND (? IS NULL OR COALESCE(r.machine_id, r.sent_to_id, r.ran_on_id) = ?)
            AND NOT (r.automation = ? AND EXISTS (
              SELECT 1 FROM logbook_entries e WHERE e.task_id = r.task_id AND e.actor <> ? AND e.at > r.updated_at
            ))
            AND ${NOT_ANSWERED}
          ORDER BY r.updated_at, r.id`,
         jsonList(taskIds),
+        machineId,
+        machineId,
         SAIL_UNSTICK,
         SAIL_ACTOR,
         SAIL_REVIEW_PRS,
       );
       // Ordered oldest first, so the latest flagged run's message wins.
       return new Map(unanswered(rows).map((r) => [r.task_id, r.message]));
+    },
+    /** Which of these runs worked on the machine: made there, sent there or counted there. */
+    onMachine(ids: readonly string[], machineId: string): Set<string> {
+      if (ids.length === 0) return new Set();
+      const rows = sql.all<{ id: string }>(
+        `SELECT id FROM sail_runs WHERE id IN (SELECT value FROM json_each(?))
+         AND COALESCE(machine_id, sent_to_id, ran_on_id) = ?`,
+        jsonList(ids),
+        machineId,
+      );
+      return new Set(rows.map((r) => r.id));
     },
   };
 }

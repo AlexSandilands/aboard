@@ -110,8 +110,12 @@ how it runs as an automation: [sail.md](sail.md#automations).
   goes to another. Its prompt names the machine and the opted-in automations it ran there, and its handover is that
   machine's (`lastHandover(…, sentTo)`).
 - **It reads that machine's runs only.** The run's tools are served by Cortex (`mcp/sentRunTools.ts`,
-  `improveRunTools`), with the board slice's `machineId` set: `board_logbook` lists only the Sail runs that worked on
-  that machine (`logbook.between(…, machineId)`), and `get_session_transcript` reads only the task's sessions that ran
+  `improveRunTools`), with the board slice's `machineId` set (`ToolContext.onlyMachine`): `board_logbook` lists only
+  the Sail runs that worked on that machine, its PR review rounds and the usage it reported, and none of the inbox's
+  stalls, which don't say where they happened (`logbook.between(…, machineId)`). `get_task`, `list_tasks`,
+  `board_overview` and `epic_overview` leave other machines' Sail runs out of the Logbook (a `sail_run` entry names
+  its run by `runId`) and out of the needs-attention flags, which fall back to the latest flagged run on its own
+  machine (`machineScoped` in `mcp/shared.ts`). `get_session_transcript` reads only the task's sessions that ran
   there, refusing the others with NOT_FOUND. Each machine reviews its own, so one machine's run never sees what
   another did.
 - **The skill is in the prompt.** The built-in skill text (`BUILTIN_IMPROVE_SKILL_BODY`, `contracts/improveSkill.ts`)

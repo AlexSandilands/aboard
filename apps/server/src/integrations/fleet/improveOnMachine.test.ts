@@ -72,6 +72,20 @@ async function setup() {
     })!;
     board.services.sail.finish(run.id, { status: "failed", error });
   };
+  /** A task in an epic whose Orchestrate run on `on` failed and asked for the user. */
+  const flaggedOn = (on: RunMachine, epicId: string, error: string) => {
+    const task = asOwner(() =>
+      board.services.tasks.create({ projectId: project.id, title: `Work for ${on.name}`, epicId }),
+    );
+    const run = board.services.sail.record({
+      automation: SAIL_ORCHESTRATE,
+      candidate: { dedupeKey: `task:${error}`, summary: "Orchestrate it", taskId: task.id },
+      dryRun: false,
+      sentTo: on,
+    })!;
+    board.services.sail.finish(run.id, { status: "failed", error, needsAttention: true });
+    return `#${board.services.tasks.summary(task.id).number}`;
+  };
   /** A task whose one Claude Code session ran on the machine of that instance. */
   const sessionOn = (title: string, instanceId: string, name: string) => {
     const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title }));
@@ -132,6 +146,7 @@ async function setup() {
     agent,
     project,
     ranOn,
+    flaggedOn,
     sessionOn,
     call,
     switchOn,
@@ -198,5 +213,38 @@ describe("Improve automations on Cortex", () => {
     expect(said.flag!.isError).toBe(false);
     const flagged = board.services.tasks.detail(board.services.tasks.resolveId(mine)).events.at(-1);
     expect(flagged?.actor).toBe(improveRunActor(run!.id));
+  });
+
+  it("sees only its own machine's Sail runs in tasks, flags and epics", async () => {
+    const { board, machine, spare, agent, project, flaggedOn, call, switchOn, pass, later } = await setup();
+    const epic = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Big", kind: "epic" }));
+    const epicRef = `#${board.services.tasks.summary(epic.id).number}`;
+    const theirs = flaggedOn({ id: spare.machine.id, name: spare.machine.name }, epic.id, "Broke on spare");
+    const mine = flaggedOn({ id: machine.id, name: machine.name }, epic.id, "Broke on engine");
+    asOwner(() => board.services.sail.setImprove(SAIL_ORCHESTRATE, true));
+    spare.net.up = false;
+    await board.integrations.fleet.check(spare.machine.id).catch(() => {});
+    switchOn();
+    later(60);
+    const said: Record<string, string> = {};
+    agent.does = async (request) => {
+      said.theirs = (await call(request, "get_task", { task: theirs })).text;
+      said.mine = (await call(request, "get_task", { task: mine })).text;
+      said.overview = (await call(request, "board_overview", {})).text;
+      said.list = (await call(request, "list_tasks", { attentionOnly: true })).text;
+      said.epic = (await call(request, "epic_overview", { task: epicRef })).text;
+      said.epicTask = (await call(request, "get_task", { task: epicRef })).text;
+    };
+    await pass();
+    expect(said.mine).toContain("Broke on engine");
+    for (const text of Object.values(said)) expect(text).not.toContain("Broke on spare");
+    expect(said.theirs).toContain("Work for spare");
+    expect(said.overview).toContain("Broke on engine");
+    expect(said.list).toContain("Work for engine");
+    expect(said.list).not.toContain("Work for spare");
+    // The board itself still sees both.
+    expect(board.services.tasks.detail(board.services.tasks.resolveId(theirs)).attention).toMatchObject([
+      { kind: "sail", message: "Broke on spare" },
+    ]);
   });
 });
