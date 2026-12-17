@@ -217,6 +217,3 @@ export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): 
     return { summary: output.summary, findings: output.findings, costUsd, usage };
   };
 }
-
-/** Runs one headless review. */
-export const runHeadlessReview: RunHeadless = createHeadlessReviewer();

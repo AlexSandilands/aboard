@@ -128,6 +128,12 @@ agent itself only reads the pull request and reports its findings; Sail posts th
   Planned, say one the task is about fixing before it merges, is left alone until then. Fix PRs waits the same way.
 - It reviews the PR again each time its head commit changes, up to **Rounds per PR** (3 by default) per PR. Drafts are skipped unless you turn on **Review drafts**; merged and closed PRs
   are never reviewed.
+- When the only change since the last review is merging the base branch in, the review is kept, using no round, only
+  if the merge needed no conflicts resolved and everything the project has to prove the merged branch passes on
+  it: its CI, when the pull request has CI (Sail waits while it runs), and its verify step, when the repository
+  commits one ([what each project needs](fleet.md#what-each-project-needs-there)). A machine with the project's checkout
+  checks this, at the merged commit. The task's note names what passed. A project with neither CI nor a verify step,
+  conflicts resolved by hand, a failing check, or no machine to check on gets a full new review, told why.
 - With local review on for the task, the PR waits: it is reviewed once the task is in Review and its local review has
   finished. A PR on a task still in Backlog, Planned or In Progress isn't reviewed until then.
 - From the second round it looks for regressions and for points still not fixed, and keeps new small points in an

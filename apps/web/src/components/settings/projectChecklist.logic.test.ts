@@ -1,6 +1,7 @@
 import {
   verifyFilePath,
   type MachineProjectChecks,
+  type LastVerifyRun,
   type MachineProjectView,
   type ProjectChecklist,
 } from "@repo/contracts";
@@ -10,6 +11,7 @@ import {
   checksBadge,
   EMPTY_FORM,
   formOf,
+  lastVerifyView,
   projectNeeds,
   proposedLine,
   readForm,
@@ -109,12 +111,18 @@ describe("where the checklist came from", () => {
         ...list,
         verifyFile: { path, step: { command: ["make", "test"], timeoutMinutes: 20 }, error: null },
       }),
-    ).toEqual({ kind: "committed", path, command: "make test", timeoutMinutes: 20, machine: "engine" });
+    ).toEqual({
+      kind: "committed",
+      path,
+      command: "make test",
+      timeoutMinutes: 20,
+      found: "in engine's checkout",
+    });
     expect(verifyStepView({ ...list, verifyFile: { path, step: null, error: "bad" } })).toEqual({
       kind: "invalid",
       path,
       error: "bad",
-      machine: "engine",
+      found: "in engine's checkout",
     });
     const suggested = verifyStepView({
       ...list,
@@ -125,6 +133,58 @@ describe("where the checklist came from", () => {
       command: ["pnpm", "check"],
       timeoutMinutes: 30,
     });
+  });
+
+  // Review PRs' last base-merge check read the file at a PR's merged head, which is newer than the proposal.
+  const lastVerify = (run: LastVerifyRun["run"], at = "2026-12-17T12:00:00.000Z"): ProjectChecklist => ({
+    ...list,
+    generatedAt: "2026-12-16T12:00:00.000Z",
+    verifyFile: { path: verifyFilePath(), step: { command: ["make", "test"], timeoutMinutes: 20 }, error: null },
+    lastVerify: { at, machine: { machineId: "m-2", name: "desk" }, branch: "feat/thing", pr: 7, run },
+  });
+  const ran = (over: Partial<Extract<LastVerifyRun["run"], { declared: true }>> = {}): LastVerifyRun["run"] => ({
+    declared: true,
+    command: ["pnpm", "check"],
+    ok: true,
+    exitCode: 0,
+    timedOut: false,
+    durationMs: 6 * 60_000,
+    tail: "",
+    ...over,
+  });
+
+  it("shows the verify step as the newest base-merge check found it, and where", () => {
+    expect(verifyStepView(lastVerify(ran()))).toEqual({
+      kind: "committed",
+      path: verifyFilePath(),
+      command: "pnpm check",
+      timeoutMinutes: null,
+      found: "at PR #7's merged head on desk (feat/thing)",
+    });
+    expect(verifyStepView(lastVerify({ declared: false }))).toMatchObject({ kind: "none" });
+    // A proposal since is newer: it says what the repository has.
+    expect(verifyStepView(lastVerify(ran(), "2026-12-15T12:00:00.000Z"))).toMatchObject({
+      command: "make test",
+      found: "in engine's checkout",
+    });
+  });
+
+  it("says how the verify step last went on a merged branch, with its output when it failed", () => {
+    expect(lastVerifyView(lastVerify(ran()), ago)).toEqual({
+      ok: true,
+      line: "Last run on a merged branch: passed in 6m, on desk for PR #7 (feat/thing), 3 hours ago.",
+      tail: null,
+    });
+    expect(lastVerifyView(lastVerify(ran({ ok: false, exitCode: 1, tail: "2 failed\n" })), ago)).toMatchObject({
+      ok: false,
+      line: expect.stringContaining("failed (exit 1) after 6m"),
+      tail: "2 failed",
+    });
+    expect(lastVerifyView(lastVerify(ran({ ok: false, exitCode: null, timedOut: true })), ago)?.line).toContain(
+      "timed out after 6m",
+    );
+    expect(lastVerifyView(lastVerify({ declared: false }), ago)).toBeNull();
+    expect(lastVerifyView(list, ago)).toBeNull();
   });
 });
 

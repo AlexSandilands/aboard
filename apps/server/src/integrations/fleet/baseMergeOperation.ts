@@ -11,6 +11,7 @@ import {
 } from "@repo/contracts";
 import type { RunGit } from "../backup.ts";
 import { classifyHeadMove, fetchForHeadMove } from "../../sail/headMove.ts";
+import { gateFetches, type RepoGate } from "../../sail/repoGate.ts";
 import { readRepoVerifyFile } from "./checklistOperation.ts";
 import {
   checkInvocation,
@@ -110,11 +111,13 @@ export function baseMergeCheckOperation(deps: {
   checks: CheckHost;
   /** Where the merged head's worktree is made; the system's temp folder by default. */
   tempDir?: () => string;
+  /** The machine's per-repository fetch gate, so this fetch can't race a run's worktree fetch in the same checkout. */
+  gate?: RepoGate;
 }): MachineOperation<typeof PR_BASE_MERGE_CHECK_OPERATION.args> {
   return defineOperation({
     spec: PR_BASE_MERGE_CHECK_OPERATION,
     async run({ args, cwd, exec, signal, update }): Promise<BaseMergeCheckResult> {
-      const git = gitOf(exec);
+      const git = deps.gate ? gateFetches(gitOf(exec), deps.gate) : gitOf(exec);
       const input = { fromOid: args.before, toOid: args.after, baseRef: args.base, headRef: args.pr.headRef };
       await fetchForHeadMove(git, cwd, input);
       const headMove = await classifyHeadMove(git, cwd, input);

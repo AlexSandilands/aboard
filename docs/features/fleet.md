@@ -1487,8 +1487,9 @@ and so does `project.checks` on the machine ([ADR 0021](../decisions/0021-projec
 says why). A stored list keeps its other checks when one no longer passes (`readChecklist`).
 
 The checklist (`projects.checklist_json`, migration 065) holds up to 20 checks, whether it is on, when an agent last
-proposed checks, the **stack fingerprint** it read then, the machine whose checkout that was (`proposedOn`), and the
-repository's [verify step](#the-verify-step) as that proposal found it. It is written only through the REST routes;
+proposed checks, the **stack fingerprint** it read then, the machine whose checkout that was (`proposedOn`), the
+repository's [verify step](#the-verify-step) as that proposal found it, and the step's last run on a merged branch
+(`lastVerify`). It is written only through the REST routes;
 `projects.update` doesn't take it and no MCP tool writes it, since what runs on the user's machines is theirs to choose.
 
 **Proposing checks** needs a checkout, which Cortex doesn't have, so it is the task-less operation
@@ -1523,8 +1524,18 @@ The checklist proposal reports it. When the checkout has the file, the machine s
 step, or why it isn't one) and nothing is suggested. When it hasn't, the agent may suggest one from package.json's
 scripts, a Makefile, a justfile or the CI workflows (`suggestedVerify`: the command, its timeout and why), held to
 `RepoVerifyStep`; one that isn't is dropped. A suggestion only reaches the user as a file to copy and commit: neither
-the agent nor Cortex writes it into the repository. Once committed, after a base merge a PR keeps its review verdict
-only if the step passes on the merged branch.
+the agent nor Cortex writes it into the repository.
+
+Once committed, it is a gate on Review PRs keeping a verdict across a base merge
+([sail.md](sail.md#review-prs)): the machine running `pr.baseMergeCheck` reads the file at the PR's merged head, not
+the checkout's branch, and runs its command in a throwaway worktree of that head (`runVerifyStep` in
+`fleet/baseMergeOperation.ts`). The program is found as a check's is, or inside the worktree when it has a path; it runs
+with no shell, `CI=1` and the file's timeout, and the end of what it printed comes back (`VerifyRun`, cut at
+`VERIFY_TAIL_MAX`). The worktree has nothing installed, so the command installs what it needs. Each run is recorded on
+the checklist as `lastVerify` (`recordLastVerify`: when, which machine, which PR and branch, the run), and the checklist
+section shows it: the step as that merged head had it, where it was found ("at PR #7's merged head on desk"), and the
+last run, passed or failed, with the end of its output when it failed. A last run newer than the proposal is what the
+section reads the step from; otherwise the proposal's ("in desk's checkout").
 
 **Running them** is the task-less operation `project.checks` ([jobs without a task](#jobs-without-a-task)), scoped to
 the project, so it runs in its checkout there, and answers the checkout's stack fingerprint with the results. The runner finds each program on the PATH a login shell has (the
@@ -2312,6 +2323,8 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/projectChecklist.ts`                                          | Cortex's side of a checklist proposal: the machine, the prompt, reading the rows                                                                   |
 | `apps/server/src/integrations/fleet/checklistOperation.ts`                                  | `project.checklist` on the machine: the agent reading the checkout, the verify file                                                                |
 | `packages/contracts/src/repoVerify.ts`                                                      | The repository's verify step: `RepoVerifyStep`, reading and writing the file                                                                       |
+| `packages/contracts/src/baseMergeCheck.ts`                                                  | `pr.baseMergeCheck`: how a PR's head moved, and its merged head's checks, for Review PRs                                                           |
+| `apps/server/src/integrations/fleet/baseMergeOperation.ts`                                  | `pr.baseMergeCheck` on the machine: a worktree of the merged head, the checks, the verify step                                                     |
 | `apps/server/src/integrations/fleet/projectChecks.ts`                                       | On Cortex: running each project's checks on its machines, the schedule, judging, `stale`                                                           |
 | `apps/server/src/integrations/stackFingerprint.ts`                                          | What a checklist was made from: lockfiles, version files, CI workflows                                                                             |
 | `apps/web/src/components/settings/ProjectChecklistSection.tsx`, `projectChecklist.logic.ts` | Project settings' checklist editor, and what a machine's card shows of each project's checks                                                       |

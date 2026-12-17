@@ -31,8 +31,10 @@ import {
   proposedLine,
   readForm,
   verifyStepView,
+  lastVerifyView,
   type CheckChange,
   type CheckForm,
+  type VerifyRunView,
   type VerifyStepView,
 } from "./projectChecklist.logic";
 import { CopyButton, SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "./settingsLayout";
@@ -221,21 +223,25 @@ function lastRunLine(view: ProjectChecklistView): string | null {
     .join(" · ");
 }
 
-/** The repository's verify step: the file it has, why that isn't one, or the one the agent suggests committing. */
-function VerifyStepNote({ verify }: { verify: VerifyStepView }) {
-  const found = verify.kind === "suggested" ? null : verify.machine ? ` in ${verify.machine}'s checkout` : "";
+/**
+ * The repository's verify step: the file it has, why that isn't one, that it has none, or the one the agent suggests
+ * committing; and how it went the last time Review PRs ran it on a merged branch.
+ */
+function VerifyStepNote({ verify, lastRun }: { verify: VerifyStepView | null; lastRun: VerifyRunView | null }) {
+  const found = verify && verify.kind !== "suggested" && verify.found ? ` ${verify.found}` : "";
   return (
     <div className="mt-3 flex min-w-0 flex-col gap-1.5 rounded-lg border border-border/60 px-3 py-2.5 text-xs">
-      {verify.kind === "committed" ? (
+      {verify?.kind === "committed" ? (
         <span>
           <span className="font-medium">Verify step:</span>{" "}
           <code className="rounded bg-muted/60 px-1.5 py-0.5 font-mono break-all">{verify.command}</code>{" "}
           <span className="text-muted-foreground">
-            ({verify.timeoutMinutes} min at most), from <span className="font-mono">{verify.path}</span>
+            {verify.timeoutMinutes === null ? "" : `(${verify.timeoutMinutes} min at most), `}from{" "}
+            <span className="font-mono">{verify.path}</span>
             {found}.
           </span>
         </span>
-      ) : verify.kind === "invalid" ? (
+      ) : verify?.kind === "invalid" ? (
         <span>
           <span className="font-medium">
             <span className="font-mono">{verify.path}</span>
@@ -243,7 +249,14 @@ function VerifyStepNote({ verify }: { verify: VerifyStepView }) {
           </span>{" "}
           <span className="text-destructive-foreground">{verify.error}</span>
         </span>
-      ) : (
+      ) : verify?.kind === "none" ? (
+        <span>
+          <span className="font-medium">No verify step</span>{" "}
+          <span className="text-muted-foreground">
+            {found.trim()}: the repository has no <span className="font-mono">{verify.path}</span>.
+          </span>
+        </span>
+      ) : verify?.kind === "suggested" ? (
         <>
           <span className="flex flex-wrap items-center justify-between gap-2">
             <span>
@@ -263,9 +276,20 @@ function VerifyStepNote({ verify }: { verify: VerifyStepView }) {
             for you.
           </span>
         </>
-      )}
+      ) : null}
+      {lastRun ? (
+        <>
+          <span className={lastRun.ok ? "text-muted-foreground" : "text-destructive-foreground"}>{lastRun.line}</span>
+          {lastRun.tail ? (
+            <pre className="max-h-40 overflow-auto rounded bg-muted/60 px-2 py-1.5 font-mono whitespace-pre-wrap">
+              {lastRun.tail}
+            </pre>
+          ) : null}
+        </>
+      ) : null}
       <span className="text-muted-foreground">
-        After a base merge, a PR keeps its review verdict only if the verify step passes on the merged branch.
+        After a base merge, a PR keeps its review verdict only with no conflicts and every gate passing on the merged
+        branch: CI when it has CI, and the verify step when the repository has one. With neither, it is reviewed again.
       </span>
     </div>
   );
@@ -282,9 +306,12 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
   const generating = view.generation.state === "running" || propose.isPending;
   const proposed = proposedLine(checklist, formatRelativeTimeLabel);
   const verify = verifyStepView(checklist);
+  const lastRun = lastVerifyView(checklist, formatRelativeTimeLabel);
+  // A base merge's check keeps its verify run on a checklist nobody has proposed or edited yet: that is no list.
+  const listed = checklist && (checklist.checks.length > 0 || checklist.generatedAt !== null) ? checklist : null;
   const change = (fn: CheckChange) => save.mutate(checklistInput(checklist, fn));
   const done = { onSuccess: () => setEditing(null) };
-  const lastRun = lastRunLine(view);
+  const checksRan = lastRunLine(view);
   return (
     <>
       <SettingsRow
@@ -313,12 +340,12 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
         control={
           <>
             <Button size="sm" variant="outline" disabled={generating} onClick={() => propose.mutate(undefined)}>
-              {checklist ? "Propose again" : "Propose checks"}
+              {listed ? "Propose again" : "Propose checks"}
             </Button>
-            {checklist ? (
+            {listed ? (
               <Switch
                 aria-label="Run the checks"
-                checked={checklist.enabled}
+                checked={listed.enabled}
                 disabled={save.isPending}
                 onCheckedChange={(enabled) => save.mutate(checklistInput(checklist, undefined, enabled))}
               />
@@ -342,15 +369,15 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
         id="project.checks.list"
         title="Checks"
         description={
-          !checklist
+          !listed
             ? "None yet. An agent proposes them the first time the project is set up on a machine, or now with Propose checks."
-            : !checklist.enabled
+            : !listed.enabled
               ? "Off: no check runs, and machine cards show none of this project's."
               : drafts > 0
                 ? `${drafts} proposed by the agent from the repository. Nothing runs until you accept it.`
                 : view.machines.length === 0
                   ? "Set the project up on a machine (its Projects part under Settings › Fleet) for them to run there."
-                  : `Last run: ${lastRun}.`
+                  : `Last run: ${checksRan}.`
         }
         control={
           <>
@@ -403,7 +430,7 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
             ) : null}
           </ul>
         ) : null}
-        {verify ? <VerifyStepNote verify={verify} /> : null}
+        {verify || lastRun ? <VerifyStepNote verify={verify} lastRun={lastRun} /> : null}
       </SettingsRow>
     </>
   );
