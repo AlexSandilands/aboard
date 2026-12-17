@@ -14,7 +14,14 @@ afterEach(() => {
 
 const HERE = "here";
 
-function setup(links: unknown[] = [], own: { ended?: "stopped" | "in_app"; interrupt?: () => Promise<boolean> } = {}) {
+function setup(
+  links: unknown[] = [],
+  own: {
+    ended?: "stopped" | "in_app";
+    interrupt?: () => Promise<boolean>;
+    current?: (taskId: string) => Promise<readonly TaskLink[] | null>;
+  } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), "stop-"));
   dirs.push(root);
   const worktrees = join(root, "worktrees");
@@ -40,6 +47,7 @@ function setup(links: unknown[] = [], own: { ended?: "stopped" | "in_app"; inter
         return own.ended ?? "stopped";
       },
     }),
+    ...(own.current ? { currentLinks: own.current } : {}),
     instanceId: HERE,
     worktreesDir: worktrees,
     settleMs: 50,
@@ -128,6 +136,81 @@ describe("stopping a running task", () => {
     expect(out.left).toEqual([
       `the Claude Code session in ${join(root, "checkout")} (it isn't in a worktree made for the task)`,
     ]);
+  });
+
+  it("stops a thread a carried run started and linked on Cortex since, when it stopped the run", async () => {
+    const thread = (id: string, threadId: string) =>
+      ({
+        id,
+        kind: "t3_thread",
+        ref: { threadId, environmentId: "mine" },
+        snapshot: { title: threadId, status: "working" },
+      }) as unknown as TaskLink;
+    const asked: string[] = [];
+    const { stopper, calls } = setup([], {
+      // This machine has no copy of the task; Cortex has the thread its run started.
+      current: async (taskId) => {
+        asked.push(taskId);
+        return [thread("l2", "since")];
+      },
+    });
+    const run = going();
+    // The run is told to stop, then its thread is linked: what it started is stopped when it ends.
+    const ended = stopper
+      .runner(run.inner)
+      .start(request("task"), () => {})
+      .catch(() => null);
+    await stopper.stop("task", "moved away");
+    await ended;
+    expect(calls).toContain("interrupt since: moved away");
+    expect(asked.length).toBeGreaterThan(0);
+
+    // Links Cortex sent with the stop are its own as they are now: nothing more is asked.
+    asked.length = 0;
+    calls.length = 0;
+    await stopper.stop("task", "moved away", [thread("l1", "sent")]);
+    expect(asked).toEqual([]);
+    expect(calls).toEqual(["interrupt sent: moved away"]);
+  });
+
+  it("stops what a carried run reported here, though Cortex has linked none of it and the stop came with links", async () => {
+    const { stopper, calls, worktrees } = setup([], { current: async () => [] });
+    const told: string[] = [];
+    const sessionId = "6b0f8f5e-3c1a-4d6e-9f1e-2a3b4c5d6e7f";
+    const carried = {
+      run: { id: "run", taskId: "task", automation: "startPlanned" },
+      label: "Start planned",
+      onThread: (ref: { threadId: string }) => told.push(`thread ${ref.threadId}`),
+      onSession: (ref: { sessionId: string }) => told.push(`session ${ref.sessionId}`),
+    };
+    // It starts a thread and a session, then fails as it is stopped: neither has reached Cortex.
+    const inner: Runner = {
+      start: (r) => {
+        r.onThread!({ environmentId: "mine", threadId: "fresh" });
+        r.onSession!({ harness: "claude-code", sessionId, cwd: join(worktrees, "one") });
+        return new Promise((_resolve, reject) =>
+          r.signal!.addEventListener("abort", () => reject(new Error("killed"))),
+        );
+      },
+    };
+    const ended = stopper
+      .runner(inner)
+      .start(carried as never, () => {})
+      .catch(() => null);
+    const out = await stopper.stop("task", "moved away", []);
+    await ended;
+    // Cortex still hears of both, as before.
+    expect(told).toEqual(["thread fresh", `session ${sessionId}`]);
+    expect(calls).toContain("interrupt fresh: moved away");
+    expect(calls).toContain(`end ${sessionId}`);
+    expect(out.stopped).toContain('the T3 Code thread "fresh"');
+  });
+
+  it("stops what it knows of when Cortex can't say what the task has now", async () => {
+    const thread = { id: "l1", kind: "t3_thread", ref: { threadId: "known", environmentId: "mine" } };
+    const { stopper, calls } = setup([thread], { current: () => Promise.reject(new Error("unreachable")) });
+    await stopper.stop("task", "moved away");
+    expect(calls).toEqual(["interrupt known: moved away"]);
   });
 
   it("names a thread it couldn't reach only when it was working", async () => {

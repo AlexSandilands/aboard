@@ -205,6 +205,11 @@ export interface TasklessOptions {
   onUpdate?: (patch: Record<string, unknown>) => void;
   /** Cancels the job: the machine kills what it started, and the call throws. */
   signal?: AbortSignal;
+  /**
+   * The job's id, for work that must run once however often it is sent: one sent again while the machine still has the
+   * job (Cortex restarted while it ran) is read to its end rather than started again. A new id each time otherwise.
+   */
+  jobId?: string;
 }
 
 /** How a job the board re-attached to ended (`RemoteWork.reattach`). */
@@ -579,7 +584,7 @@ export function createRemoteWork(deps: {
     }
     opts.signal?.throwIfAborted();
     const job: MachineOperationRequest = {
-      id: jobId(MACHINE_OPERATION_KIND),
+      id: opts.jobId ? `${MACHINE_OPERATION_KIND}-${opts.jobId}` : jobId(MACHINE_OPERATION_KIND),
       kind: MACHINE_OPERATION_KIND,
       target,
       operation: spec.id,

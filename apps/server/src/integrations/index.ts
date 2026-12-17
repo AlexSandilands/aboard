@@ -7,11 +7,10 @@ import { tmpdir } from "node:os";
 import { listUserMcpServers } from "./userMcp.ts";
 import {
   AgentHarness,
+  TaskLinksReply,
   cliSessionAvailability,
   harnessCliSetting,
-  MachineReview,
   providerActive,
-  REVIEW_TASK_OPERATION,
   taskLabel,
   epicBranchName,
   repositoryAt,
@@ -77,6 +76,7 @@ import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
 import type { RunnerScope } from "../runner/types.ts";
 import { createBridgeChannel } from "./fleet/bridgeChannel.ts";
+import { createCarriedLinker } from "./fleet/carriedLinks.ts";
 import { createCheckouts, type CloneRepo } from "./fleet/checkouts.ts";
 import { createMachineContact } from "./fleet/contact.ts";
 import { createMachineConnections } from "./fleet/connections.ts";
@@ -122,7 +122,7 @@ import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";
 import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
-import { reviewTaskOperation } from "./fleet/reviewOperation.ts";
+import { reviewOnMachine, reviewTaskOperation } from "./fleet/reviewOperation.ts";
 import { settingsAskOperation } from "./fleet/settingsAskOperation.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
@@ -293,6 +293,9 @@ export interface IntegrationOverrides {
 }
 
 /** Builds the git hosts (GitHub: GraphQL with a gh token) and T3 Code integrations, the review watchdog, backup and Sail. */
+/** How long a stop waits for Cortex to say a carried task's links before it goes by what it has. */
+const CURRENT_LINKS_WITHIN_MS = 10_000;
+
 export function createIntegrations(deps: IntegrationDeps, overrides: IntegrationOverrides = {}): Integrations {
   // A cloud server reaches GitHub through its own app, shared by every board on it; a board elsewhere through gh
   // (ADR 0034).
@@ -396,16 +399,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     executor: headless,
     // A task on a machine is reviewed by its board, in the machine's worktree for it: the machine keeps no copy of the
     // task to run rounds of its own (ADR 0042).
-    reviewOn: async (machineId, task, job) => {
-      const carried = await remoteWork.carried(task.id, machineId);
-      const answer = await remoteWork.taskless(
-        machineId,
-        { scope: "project", projectId: task.projectId },
-        REVIEW_TASK_OPERATION,
-        { carried, ...job },
-      );
-      return MachineReview.parse(answer);
-    },
+    reviewOn: (...args) => reviewOnMachine(remoteWork)(...args),
     ...(deps.config.role === "runner"
       ? {
           worktreeOf: (task) => machineWorktreeOf(task, deps.config.instanceId),
@@ -711,6 +705,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3: ownT3,
     ownThread,
     sessions: () => sessions,
+    // A carried task's links as Cortex has them now; none while this machine works for no Cortex. Briefly: a stop
+    // waits on it.
+    currentLinks: async (taskId) =>
+      deps.runner?.cortex()
+        ? TaskLinksReply.parse(await bridge.request("taskLinks", { taskId }, CURRENT_LINKS_WITHIN_MS)).links
+        : null,
     instanceId: deps.config.instanceId,
     worktreesDir: deps.config.worktreesDir,
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -726,6 +726,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   // in its own T3 Code or headless), whether its board sent it or its own Sail started it.
   // How this runner asks its Cortex something.
   const bridge = createBridgeChannel({ cortex: () => deps.runner?.cortex() ?? null });
+  // What this machine starts for a task Cortex sent it, linked there from here too (carriedLinks.ts).
+  const carriedLinker = createCarriedLinker({
+    bridge,
+    connected: () => Boolean(deps.runner?.cortex()),
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
   const machineStarts = stopper.runner(machineRunner);
   const runner: Runner = isRunner
     ? {
@@ -1029,6 +1035,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       jobs,
       runGit: overrides.sailGit ?? defaultRunGit,
       worktreesDir: deps.config.worktreesDir,
+      instanceId: deps.config.instanceId,
       stopper,
       threadWorktree: async (link) =>
         ownThread(link) ? ((await ownT3.threadWorkspace(link))?.worktreePath ?? null) : null,
@@ -1041,6 +1048,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       services: deps.services,
       jobs,
       runner: machineStarts,
+      linker: carriedLinker,
       ensureEpicBranch: ensureEpicBranchOf,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,
@@ -1099,6 +1107,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runGit: overrides.sailGit ?? defaultRunGit,
       worktreesDir: deps.config.worktreesDir,
       machine: thisMachine,
+      linker: carriedLinker,
       detached: {
         platform: overrides.detachedSessions?.platform ?? process.platform,
         run: overrides.detachedSessions?.run ?? runProcess,
