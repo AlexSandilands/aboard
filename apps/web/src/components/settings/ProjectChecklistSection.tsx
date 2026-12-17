@@ -242,12 +242,10 @@ function VerifyStepNote({ verify, lastRun }: { verify: VerifyStepView | null; la
           </span>
         </span>
       ) : verify?.kind === "invalid" ? (
+        // The reason names the file itself (readVerifyFile), so the lead doesn't.
         <span>
-          <span className="font-medium">
-            <span className="font-mono">{verify.path}</span>
-            {found} isn't a verify step:
-          </span>{" "}
-          <span className="text-destructive-foreground">{verify.error}</span>
+          <span className="font-medium">Invalid verify step{found}:</span>{" "}
+          <span className="break-words text-destructive-foreground">{verify.error}</span>
         </span>
       ) : verify?.kind === "none" ? (
         <span>
