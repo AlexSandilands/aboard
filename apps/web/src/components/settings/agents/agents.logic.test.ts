@@ -11,8 +11,14 @@ import {
 
 describe("modelItemOfTarget", () => {
   it("names a tier or a custom model from its settings target", () => {
-    expect(modelItemOfTarget("agents.models.tiers.deep")).toEqual({ kind: "tier", tier: "deep" });
-    expect(modelItemOfTarget("agents.models.custom.codex-6-1")).toEqual({ kind: "custom", id: "codex-6-1" });
+    expect(modelItemOfTarget("agents.models.tiers.deep")).toEqual({
+      kind: "tier",
+      tier: "deep",
+    });
+    expect(modelItemOfTarget("agents.models.custom.codex-6-1")).toEqual({
+      kind: "custom",
+      id: "codex-6-1",
+    });
   });
 
   it("names nothing for the lists, other pages or an unknown tier", () => {
@@ -33,7 +39,10 @@ describe("selectedModelItem", () => {
   });
 
   it("falls back to the first tier with nothing picked or a deleted custom model", () => {
-    expect(selectedModelItem(null, profiles)).toEqual({ kind: "tier", tier: "light" });
+    expect(selectedModelItem(null, profiles)).toEqual({
+      kind: "tier",
+      tier: "light",
+    });
     expect(selectedModelItem({ kind: "custom", id: "gone" }, profiles)).toEqual({ kind: "tier", tier: "light" });
   });
 });
@@ -45,12 +54,20 @@ describe("modelSummary", () => {
   } as unknown as NonNullable<ModelTierSetting["t3"]>;
 
   it("prefers the user's description", () => {
-    const setting = { ...EMPTY_MODEL_TIERS.light, description: " Sonnet, medium ", cli: { codex: "gpt-5" } };
+    const setting = {
+      ...EMPTY_MODEL_TIERS.light,
+      description: " Sonnet, medium ",
+      cli: { codex: "gpt-5" },
+    };
     expect(modelSummary(setting, ["codex"])).toBe("Sonnet, medium");
   });
 
   it("lists the models set on the shown providers, in their order", () => {
-    const setting = { ...EMPTY_MODEL_TIERS.light, t3, cli: { "claude-code": "sonnet", codex: "  " } };
+    const setting = {
+      ...EMPTY_MODEL_TIERS.light,
+      t3,
+      cli: { "claude-code": "sonnet", codex: "  " },
+    };
     expect(modelSummary(setting, ["t3", "claude-code", "codex"])).toBe("GPT-5.4 · sonnet");
     expect(modelSummary(setting, ["codex"])).toBe("Provider defaults");
   });
@@ -89,19 +106,31 @@ describe("withT3DefaultRows", () => {
     };
     const next = withT3DefaultRows(model, "Default model");
     expect(next.rows.map((r) => r.key)).toEqual(["t3default:anthropic", "a1", "t3default:openai", "o1"]);
-    expect(next.rows[0]).toMatchObject({ name: "Default model", tab: "anthropic", closes: true });
+    expect(next.rows[0]).toMatchObject({
+      name: "Default model",
+      tab: "anthropic",
+      closes: true,
+    });
     expect(next.selectedKey).toBe("t3default:anthropic");
     expect(isT3DefaultKey(next.selectedKey!)).toBe(true);
     expect(isT3DefaultKey("a1")).toBe(false);
   });
 
   it("selects nothing for a saved model the catalog no longer lists", () => {
-    const model = { tabs: [tab("openai")], rows: [row("openai", "o1")], selectedKey: null };
+    const model = {
+      tabs: [tab("openai")],
+      rows: [row("openai", "o1")],
+      selectedKey: null,
+    };
     expect(withT3DefaultRows(model, "Default model", true).selectedKey).toBeNull();
   });
 
   it("keeps a saved selection", () => {
-    const model = { tabs: [tab("openai")], rows: [row("openai", "o1")], selectedKey: "o1" };
+    const model = {
+      tabs: [tab("openai")],
+      rows: [row("openai", "o1")],
+      selectedKey: "o1",
+    };
     expect(withT3DefaultRows(model, "Default model").selectedKey).toBe("o1");
   });
 });

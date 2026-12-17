@@ -133,7 +133,10 @@ export function ModelsSection({ settings, t3 }: { settings: ModelsSettings; t3: 
   const addProfile = () => {
     const name = "New model";
     // Selected before the save returns: the list gives the new model this id.
-    setPicked({ kind: "custom", id: profileIdFor(name, new Set(profiles.map((p) => p.id))) });
+    setPicked({
+      kind: "custom",
+      id: profileIdFor(name, new Set(profiles.map((p) => p.id))),
+    });
     saveProfile({ kind: "add", name });
   };
 
@@ -426,7 +429,10 @@ function ModelRows({
             info="A headless run (a Sail task, the board reviewer, PR review, the digest) needs a CLI. It runs on this one when it can do what the run needs, else on the first provider in your list that can."
             control={
               <Select
-                items={choices.map((harness) => ({ value: harness, label: PROVIDERS[harness].label }))}
+                items={choices.map((harness) => ({
+                  value: harness,
+                  label: PROVIDERS[harness].label,
+                }))}
                 value={preferred}
                 onValueChange={(value) => {
                   const harness = AgentHarness.safeParse(value);
@@ -478,7 +484,10 @@ function T3Control({
         ariaLabel={`${name} T3 Code model`}
         className={CONTROL_PICKER}
         onChange={(next: T3ModelSelection | null) =>
-          onChange({ field: "t3", value: next ? { selection: next, label: selectionLabel(catalog, next) } : null })
+          onChange({
+            field: "t3",
+            value: next ? { selection: next, label: selectionLabel(catalog, next) } : null,
+          })
         }
       />
     );

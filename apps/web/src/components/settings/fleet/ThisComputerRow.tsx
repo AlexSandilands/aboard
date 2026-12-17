@@ -40,6 +40,16 @@ function rowStatus(view: ThisComputerView): { status: string; tone: "success" | 
 }
 
 /**
+ * This computer's runner's install id, in the desktop app (`Machine.instanceId` of the machine that is this computer);
+ * null in a browser, or while the app hasn't said.
+ */
+export function useThisComputerInstanceId(): string | null {
+  const bridge = thisComputerBridgeOf(desktopBridge());
+  const computer = useQuery({ queryKey: THIS_COMPUTER_KEY, queryFn: () => bridge!.read(), enabled: bridge !== null });
+  return computer.data?.instanceId ?? null;
+}
+
+/**
  * Use this computer, on a Cortex's Fleet page in the desktop app: makes a join code here and hands it to the app, which
  * asks in a dialog of its own before this computer's runner joins (docs/features/desktop.md#use-this-computer).
  */

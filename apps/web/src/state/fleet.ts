@@ -10,13 +10,26 @@ import {
   type MachineProjectView,
   type MachineProjectsView,
   type MachineProjectT3,
+  type MachineProviders,
+  type MachineProvidersResponse,
+  type ProviderReportPart,
+  type RescanMachineProvidersInput,
+  type SetMachineCliPathInput,
   type FleetResponse,
   type ProjectChecklistView,
   type ReplaceMachineInput,
   type SetProjectChecklistInput,
   type UpdateMachineInput,
 } from "@repo/contracts";
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { mergeMachineEntries } from "~/components/settings/agents/machineProviders.logic";
+import {
+  keepPreviousData,
+  type QueryClient,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { create } from "zustand";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
@@ -39,7 +52,11 @@ export function useFleet(enabled = true) {
 }
 
 const failed = (title: string) => (error: unknown) =>
-  toastManager.add({ type: "error", title, description: error instanceof Error ? error.message : String(error) });
+  toastManager.add({
+    type: "error",
+    title,
+    description: error instanceof Error ? error.message : String(error),
+  });
 
 export function useUpdateMachine() {
   return useMutation({
@@ -60,7 +77,10 @@ export function useRemoveMachine() {
 export function useSetMachineBoard() {
   return useMutation({
     mutationFn: ({ id, boardId, ...input }: MachineBoardInput & { id: string; boardId: string }) =>
-      api<Machine>(`/api/fleet/${enc(id)}/boards/${enc(boardId)}`, { method: "PUT", body: input }),
+      api<Machine>(`/api/fleet/${enc(id)}/boards/${enc(boardId)}`, {
+        method: "PUT",
+        body: input,
+      }),
     onError: failed("Couldn't change what the machine does for the board"),
   });
 }
@@ -69,7 +89,10 @@ export function useSetMachineBoard() {
 export function useReplaceMachine() {
   return useMutation({
     mutationFn: ({ id, ...input }: ReplaceMachineInput & { id: string }) =>
-      api<Machine>(`/api/fleet/${enc(id)}/replace`, { method: "POST", body: input }),
+      api<Machine>(`/api/fleet/${enc(id)}/replace`, {
+        method: "POST",
+        body: input,
+      }),
   });
 }
 
@@ -101,7 +124,10 @@ export function useCheckMachineReadiness() {
 export function useRequestMachineUpdate() {
   return useMutation({
     mutationFn: ({ id, now }: { id: string; now: boolean }) =>
-      api<Machine>(`/api/fleet/${enc(id)}/update`, { method: "POST", body: { now } }),
+      api<Machine>(`/api/fleet/${enc(id)}/update`, {
+        method: "POST",
+        body: { now },
+      }),
     onError: failed("Couldn't ask the machine to update"),
   });
 }
@@ -113,7 +139,10 @@ export function useRequestMachineUpdate() {
 export function useConnectMachineT3() {
   return useMutation({
     mutationFn: ({ id, value }: { id: string; value: string }) =>
-      api<ConnectMachineT3Response>(`/api/fleet/${enc(id)}/t3/connect`, { method: "POST", body: { value } }),
+      api<ConnectMachineT3Response>(`/api/fleet/${enc(id)}/t3/connect`, {
+        method: "POST",
+        body: { value },
+      }),
   });
 }
 
@@ -124,7 +153,10 @@ export function useConnectMachineT3() {
  * `fleet.changed` (a check, a set-up, a clone's progress) refetches it.
  */
 export function useMachineProjects(machineId: string | null) {
-  return useQuery({ ...machineProjectsQuery(machineId ?? ""), enabled: machineId !== null });
+  return useQuery({
+    ...machineProjectsQuery(machineId ?? ""),
+    enabled: machineId !== null,
+  });
 }
 
 /** The cache key of a machine's Projects view. */
@@ -133,7 +165,9 @@ export const machineProjectsKey = (machineId: string) => [...queryKeys.fleet, ma
 const machineProjectsQuery = (machineId: string) => ({
   queryKey: machineProjectsKey(machineId),
   queryFn: ({ signal }: { signal: AbortSignal }) =>
-    api<MachineProjectsView>(`/api/fleet/${enc(machineId)}/projects`, { signal }),
+    api<MachineProjectsView>(`/api/fleet/${enc(machineId)}/projects`, {
+      signal,
+    }),
 });
 
 /**
@@ -144,10 +178,16 @@ export function useProjectCheckouts(
   projectId: string | undefined,
   machineIds: readonly string[],
   enabled = true,
-): { checkoutOf: (machineId: string) => MachineProjectView | undefined; loading: (machineId: string) => boolean } {
+): {
+  checkoutOf: (machineId: string) => MachineProjectView | undefined;
+  loading: (machineId: string) => boolean;
+} {
   const on = enabled && projectId !== undefined;
   const results = useQueries({
-    queries: machineIds.map((id) => ({ ...machineProjectsQuery(id), enabled: on })),
+    queries: machineIds.map((id) => ({
+      ...machineProjectsQuery(id),
+      enabled: on,
+    })),
   });
   const byMachine = new Map<string, MachineProjectView | undefined>();
   const pending = new Set<string>();
@@ -157,7 +197,10 @@ export function useProjectCheckouts(
     if (on && !view && result?.isPending) pending.add(id);
     byMachine.set(id, view && !view.blocked ? view.projects.find((p) => p.projectId === projectId) : undefined);
   });
-  return { checkoutOf: (machineId) => byMachine.get(machineId), loading: (machineId) => pending.has(machineId) };
+  return {
+    checkoutOf: (machineId) => byMachine.get(machineId),
+    loading: (machineId) => pending.has(machineId),
+  };
 }
 
 /**
@@ -167,7 +210,10 @@ export function useProjectCheckouts(
 export function useMachineFixes(machineId: string, enabled: boolean) {
   return useQuery({
     queryKey: [...queryKeys.fleet, machineId, "fixes"],
-    queryFn: ({ signal }) => api<MachineFixesResponse>(`/api/fleet/${enc(machineId)}/fixes`, { signal }),
+    queryFn: ({ signal }) =>
+      api<MachineFixesResponse>(`/api/fleet/${enc(machineId)}/fixes`, {
+        signal,
+      }),
     enabled,
   });
 }
@@ -176,7 +222,10 @@ export function useMachineFixes(machineId: string, enabled: boolean) {
 export function useStartMachineFix() {
   return useMutation({
     mutationFn: ({ machineId, ...input }: StartMachineFixInput & { machineId: string }) =>
-      api<void>(`/api/fleet/${enc(machineId)}/fixes`, { method: "POST", body: input }),
+      api<void>(`/api/fleet/${enc(machineId)}/fixes`, {
+        method: "POST",
+        body: input,
+      }),
     onError: failed("Couldn't start the fix"),
   });
 }
@@ -185,7 +234,9 @@ export function useStartMachineFix() {
 export function useDismissMachineFix() {
   return useMutation({
     mutationFn: ({ machineId, fix }: { machineId: string; fix: MachineFixId }) =>
-      api<void>(`/api/fleet/${enc(machineId)}/fixes/${enc(fix)}`, { method: "DELETE" }),
+      api<void>(`/api/fleet/${enc(machineId)}/fixes/${enc(fix)}`, {
+        method: "DELETE",
+      }),
     onError: failed("Couldn't stop the fix"),
   });
 }
@@ -325,7 +376,10 @@ export const projectChecklistKey = (projectId: string) => [...queryKeys.fleet, "
 export function useProjectChecklist(projectId: string) {
   return useQuery({
     queryKey: projectChecklistKey(projectId),
-    queryFn: ({ signal }) => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist`, { signal }),
+    queryFn: ({ signal }) =>
+      api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist`, {
+        signal,
+      }),
   });
 }
 
@@ -347,7 +401,10 @@ export function useSaveProjectChecklist(projectId: string) {
   return useChecklistMutation(
     projectId,
     (input: SetProjectChecklistInput) =>
-      api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist`, { method: "PUT", body: input }),
+      api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist`, {
+        method: "PUT",
+        body: input,
+      }),
     "Couldn't save the checklist",
   );
 }
@@ -365,5 +422,64 @@ export function useRunProjectChecks(projectId: string) {
     projectId,
     () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/run`, { method: "POST" }),
     "Couldn't run the checks",
+  );
+}
+
+// --- Each machine's agent CLIs, their models and plan limits (docs/features/plan-limits.md) ---
+
+/**
+ * Every machine's report of `parts`, as it said just now or last said. Cortex serves a fresh stored report without
+ * asking, so reading it each time Settings or Stats opens is cheap; `machineProviders.changed` and `fleet.changed`
+ * refetch it.
+ */
+export function useMachineProviders(parts: readonly ProviderReportPart[], enabled = true) {
+  const key = parts.join(",");
+  return useQuery({
+    queryKey: [...queryKeys.machineProviders, key],
+    queryFn: ({ signal }) =>
+      api<MachineProvidersResponse>(`/api/fleet/providers?parts=${enc(key)}`, {
+        signal,
+      }),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Reads every connected machine again past its caches, or only `machineId`. Resolves once they answered or the wait
+ * for them ran out (the answer says which); the stored reports publish `machineProviders.changed`.
+ */
+export function useRescanMachineProviders() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RescanMachineProvidersInput) =>
+      api<MachineProvidersResponse>("/api/fleet/providers/rescan", {
+        method: "POST",
+        body: input,
+      }),
+    // A machine that didn't answer stores nothing, so no event says so: its card learns it from this answer.
+    onSuccess: (answer) => mergeMachineProviders(queryClient, answer.machines),
+    onError: failed("Couldn't rescan"),
+  });
+}
+
+/** Where one provider's CLI is on one machine; null looks it up on PATH there. Answers that machine's new report. */
+export function useSetMachineCliPath() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ machineId, ...input }: SetMachineCliPathInput & { machineId: string }) =>
+      api<MachineProviders>(`/api/fleet/${enc(machineId)}/cli-path`, {
+        method: "PUT",
+        body: input,
+      }),
+    onSuccess: (entry) => mergeMachineProviders(queryClient, [entry]),
+    onError: failed("Couldn't save the CLI path"),
+  });
+}
+
+/** Writes fresh answers into every cached read of the reports, each part it carries over the one cached. */
+function mergeMachineProviders(queryClient: QueryClient, fresh: readonly MachineProviders[]) {
+  queryClient.setQueriesData<MachineProvidersResponse>({ queryKey: queryKeys.machineProviders }, (cached) =>
+    cached ? { machines: mergeMachineEntries(cached.machines, fresh) } : cached,
   );
 }
