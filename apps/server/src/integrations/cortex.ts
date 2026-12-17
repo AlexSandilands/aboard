@@ -114,7 +114,8 @@ export const CLOUD_STANDS = {
   modelPrices: HERE,
   t3ThreadUsage: PARTLY,
   sessionTranscript: { rejects: "Reading a session's transcript" },
-  askSettings: { rejects: "Asking about settings" },
+  // Answered by a connected machine (machineProviders.ts).
+  askSettings: PARTLY,
   sailPass: HERE,
   sailSettled: HERE,
   sailPlaces: HERE,
@@ -280,6 +281,7 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     agentModels: (refresh) => all.machineProviders.agentModels(refresh),
     providerLimits: (refresh) => all.machineProviders.providerLimits(refresh),
     userMcpServers: (provider) => all.machineProviders.userMcpServers(provider),
+    askSettings: (input) => all.machineProviders.askSettings(input),
     createBackupRepo: usesDeployKey,
     checkBackupRemote: usesDeployKey,
     // Read in the background for every task with a thread: nothing to read is an answer, not an error.

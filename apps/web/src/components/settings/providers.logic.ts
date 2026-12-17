@@ -12,9 +12,13 @@ import {
   BRAND,
   userMcpServers,
   HandoffTarget,
+  type MachineProviders,
+  type OperationSettings,
   type ProviderSetting,
   type ProviderStatus,
   relaxedNotes,
+  requestNeeds,
+  resolveOperationModel,
 } from "@repo/contracts";
 import type { IntegrationDot, IntegrationTone } from "./integrations.logic";
 
@@ -188,14 +192,50 @@ export interface AskStatus {
   setUp: { entryId: string; label: string } | null;
 }
 
-/** What the settings Ask runs on: nothing, since it needs a coding agent and the server runs none. */
-export const ASK_STATUS: AskStatus = {
-  unavailable: "Ask needs a coding agent, and this server runs none.",
-  provider: null,
-  runsOn: null,
-  warning: null,
-  setUp: null,
-};
+const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
+const OPEN_FLEET = { entryId: "integrations.fleet", label: "Open Fleet" };
+
+/**
+ * The machine the settings Ask runs on, of the machines in the order Providers shows them (this computer first): the
+ * first one connected and new enough to say what it has. Null when none is.
+ */
+export function askMachine(machines: readonly MachineProviders[]): MachineProviders | null {
+  return machines.find((m) => m.state === "live" || m.state === "unanswered") ?? null;
+}
+
+/**
+ * What the settings Ask runs on, or why it can't: the Ask operation's provider and model, on `machine` (askMachine),
+ * since the server runs no agent itself. `machine` undefined while the machines load.
+ */
+export function askStatus(
+  settings: OperationSettings | undefined,
+  machine: MachineProviders | null | undefined,
+): AskStatus {
+  const none = { provider: null, runsOn: null, warning: null, setUp: OPEN_PROVIDERS };
+  // Until both load the row is shown as available: a miss only shows when the question is asked.
+  if (!settings) return { unavailable: null, ...none };
+  const resolved = resolveOperationModel("ask", { needs: requestNeeds("ask") }, settings);
+  if (!resolved.ok) return { unavailable: resolved.reason, ...none };
+  if (machine === null) {
+    return { unavailable: "Ask runs on one of your machines, and none is connected.", ...none, setUp: OPEN_FLEET };
+  }
+  const label = PROVIDERS[resolved.provider].label;
+  const model = resolved.model ? ` · ${resolved.model}${resolved.effort ? ` (${resolved.effort})` : ""}` : "";
+  const runsOn = `${label}${model}${machine ? ` on ${machine.machine.name}` : ""}`;
+  const available = { provider: label, runsOn, warning: resolved.warning };
+  const part = machine?.report.providers;
+  const cli = part?.ok ? part.value.providers.find((p) => p.id === resolved.provider)?.cli : undefined;
+  if (!machine || !cli || cli.found) return { unavailable: null, ...available, setUp: OPEN_PROVIDERS };
+  const path = machine.cliPaths[resolved.provider];
+  const name = machine.machine.name;
+  return {
+    unavailable: path
+      ? `The ${label} CLI wasn't found at ${path} on ${name}.`
+      : `The ${label} CLI (${PROVIDERS[resolved.provider].cli}) wasn't found on ${name}'s PATH.`,
+    ...available,
+    setUp: { entryId: `agents.providers.${resolved.provider}.cli-path`, label: `Set the ${label} CLI path` },
+  };
+}
 
 /** What the board-wide choice for the user's own MCP servers offers: each provider switched on, by label. */
 export function mcpProviderItems(settings: Pick<AppSettings, "providers">): { value: AgentHarness; label: string }[] {

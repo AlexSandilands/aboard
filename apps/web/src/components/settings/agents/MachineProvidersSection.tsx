@@ -239,13 +239,7 @@ function ProviderOnMachine({
       className={SETTINGS_TEXT_WIDTH}
       placeholder={info.cli}
       value={row.cliPath}
-      onSave={(next) =>
-        setPath.mutate({
-          machineId,
-          provider: row.id,
-          path: next.trim() || null,
-        })
-      }
+      onSave={(next) => setPath.mutate({ machineId, provider: row.id, path: next.trim() || null })}
     />
   );
   const children = command ? (

@@ -123,6 +123,7 @@ import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitPro
 import { createProviders, type ProviderProbes } from "./providers.ts";
 import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
 import { reviewTaskOperation } from "./fleet/reviewOperation.ts";
+import { settingsAskOperation } from "./fleet/settingsAskOperation.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
 import { createSessionTranscriptReader } from "./sessionTranscript.ts";
@@ -1062,6 +1063,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           cliFor: (provider) => harnessCliSetting(deps.services().settings.get(), provider),
           threadWorkspace: (link) => ownT3.threadWorkspace(link),
         }),
+        settingsAskOperation(settingsAsker),
       ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),

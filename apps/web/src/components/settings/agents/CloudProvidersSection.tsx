@@ -36,13 +36,7 @@ export const selectProvidersSettings = ({
   t3LinkTarget,
   agentT3Threads,
   mcpProvider,
-}: AppSettings): ProvidersSettings => ({
-  providers,
-  handoffMenus,
-  t3LinkTarget,
-  agentT3Threads,
-  mcpProvider,
-});
+}: AppSettings): ProvidersSettings => ({ providers, handoffMenus, t3LinkTarget, agentT3Threads, mcpProvider });
 
 /**
  * Providers: which ones the board's machines use for its tasks and how the board offers them, then what each machine
@@ -200,10 +194,7 @@ function OwnMcpServers({ settings }: { settings: ProvidersSettings }) {
   const options = [{ value: UNSET, label: "Not chosen" }, ...items];
   // A stored choice that isn't switched on still shows, so the warning names what is chosen.
   if (settings.mcpProvider && !items.some((item) => item.value === settings.mcpProvider)) {
-    options.push({
-      value: settings.mcpProvider,
-      label: `${PROVIDERS[settings.mcpProvider].label} (off)`,
-    });
+    options.push({ value: settings.mcpProvider, label: `${PROVIDERS[settings.mcpProvider].label} (off)` });
   }
   return (
     <SettingsRow
@@ -232,9 +223,7 @@ function OwnMcpServers({ settings }: { settings: ProvidersSettings }) {
           value={settings.mcpProvider ?? UNSET}
           onValueChange={(value) => {
             const parsed = AgentHarness.safeParse(value);
-            updateSettings.mutate({
-              mcpProvider: parsed.success ? parsed.data : null,
-            });
+            updateSettings.mutate({ mcpProvider: parsed.success ? parsed.data : null });
           }}
         >
           <SelectTrigger size="sm" className={SETTINGS_PICKER_WIDTH} aria-label="Provider for your own MCP servers">

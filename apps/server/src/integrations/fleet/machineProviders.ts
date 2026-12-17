@@ -1,4 +1,6 @@
 import {
+  ASK_SETTINGS_OPERATION,
+  AskSettingsResult,
   PARTS_ON_CONNECT,
   PROVIDER_REPORT_FRESH_MS,
   ProviderReportPart,
@@ -6,6 +8,7 @@ import {
   type AgentModel,
   type AgentModels,
   type AgentModelsStatus,
+  type AskSettingsInput,
   type BoardEvent,
   type MachineProviderReport,
   type MachineProviders,
@@ -13,6 +16,7 @@ import {
   type ProviderId,
   type ProviderLimitsResponse,
   type ProvidersStatus,
+  type StoredReportPart,
 } from "@repo/contracts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
 import type { Services } from "../../services/types.ts";
@@ -22,6 +26,9 @@ import type { MachineProviderAnswer, RemoteWork } from "./remoteWork.ts";
 // Each connected machine's agent CLIs, their models and their plan limits, for a server with no CLIs of its own
 // (docs/features/plan-limits.md): asked of the machines, kept per machine and part, and served from what is kept while
 // it is as fresh as the machine's own cache of it. A machine that is offline or doesn't answer shows what it last said.
+
+/** What a part holds when it was read. */
+type PartValue<P extends ProviderReportPart> = Extract<NonNullable<MachineProviderReport[P]>, { ok: true }>["value"];
 
 /** Between two reads a machine connecting doesn't start one: its link checks reach it every few seconds. */
 const ON_CONNECT_EVERY_MS = 30 * 60_000;
@@ -53,11 +60,16 @@ export interface MachineProvidersIntegration {
   providerLimits(refresh?: boolean): Promise<ProviderLimitsResponse>;
   /** The MCP servers set up in a provider's CLI on any machine; null when no machine can say. */
   userMcpServers(provider: AgentHarness): Promise<string[] | null>;
+  /**
+   * The settings Ask, answered by the machine named, or the first connected one: it runs its own headless Ask (its
+   * CLIs, the Ask operation's model as the board's settings say). Never throws: a machine that can't is the answer.
+   */
+  askSettings(input: AskSettingsInput): Promise<AskSettingsResult>;
 }
 
 export function createMachineProviders(deps: {
   services: () => Services;
-  remoteWork: Pick<RemoteWork, "providerReport" | "syncSettings">;
+  remoteWork: Pick<RemoteWork, "providerReport" | "syncSettings" | "taskless">;
   publish: (event: BoardEvent) => void;
   now?: () => number;
   log?: Logger;
@@ -150,18 +162,14 @@ export function createMachineProviders(deps: {
   };
 
   /** The value of one part on each machine that has it, newest machine order kept. */
-  const valuesOf = async <P extends ProviderReportPart>(part: P, refresh: boolean) => {
+  const valuesOf = async <P extends ProviderReportPart>(
+    part: P,
+    refresh: boolean,
+  ): Promise<{ machine: MachineProviders["machine"]; value: PartValue<P> }[]> => {
     const { machines } = await read({ parts: [part], refresh });
     return machines.flatMap((m) => {
-      const got = m.report[part];
-      return got?.ok
-        ? [
-            {
-              machine: m.machine,
-              value: got.value,
-            },
-          ]
-        : [];
+      const got: StoredReportPart | undefined = m.report[part];
+      return got?.ok ? [{ machine: m.machine, value: got.value }] : [];
     });
   };
 
@@ -235,6 +243,27 @@ export function createMachineProviders(deps: {
       const answers = await valuesOf("userMcp", false);
       const lists = answers.flatMap(({ value }) => (value[provider] ? [value[provider]] : []));
       return lists.length === 0 ? null : [...new Set(lists.flat())].sort();
+    },
+
+    async askSettings({ machineId, ...question }) {
+      const machine = machineId
+        ? fleet().get(machineId)
+        : fleet()
+            .list()
+            .find((m) => m.replacedAt === null && m.disconnectedAt === null);
+      if (!machine) return { ok: false, error: "Ask runs on one of your machines, and none is connected." };
+      if (machine.disconnectedAt !== null) return { ok: false, error: `${machine.name} isn't connected.` };
+      try {
+        const answer = await deps.remoteWork.taskless(
+          machine.id,
+          { scope: "machine" },
+          ASK_SETTINGS_OPERATION,
+          question,
+        );
+        return AskSettingsResult.parse(answer);
+      } catch (error) {
+        return { ok: false, error: `${machine.name}: ${messageOf(error)}` };
+      }
     },
   };
 }

@@ -37,12 +37,13 @@ export function machineCardState(entry: MachineProviders): MachineCardState {
   const readAt = reportReadAt(entry.report);
   const last = readAt ? `Last report ${ago(readAt)}.` : "No report yet.";
   const empty = readAt === null;
+  const { name } = entry.machine;
   switch (entry.state) {
     case "live":
       return {
         tone: "success",
         label: "Online",
-        line: readAt ? `Read ${ago(readAt)}.` : "No report yet.",
+        line: readAt ? `Read ${ago(readAt)}.` : last,
         rescanBlocked: null,
         empty,
       };
@@ -51,14 +52,14 @@ export function machineCardState(entry: MachineProviders): MachineCardState {
         tone: "muted",
         label: "Offline",
         line: `${entry.lastSeenAt ? `Offline since ${ago(entry.lastSeenAt)}.` : "Offline."} ${last}`,
-        rescanBlocked: `${entry.machine.name} isn't connected`,
+        rescanBlocked: `${name} isn't connected`,
         empty,
       };
     case "unanswered":
       return {
         tone: "warning",
         label: "Didn't answer",
-        line: `${entry.error ?? `${entry.machine.name} didn't answer.`} ${last}`,
+        line: `${entry.error ?? `${name} didn't answer.`} ${last}`,
         rescanBlocked: null,
         empty,
       };
@@ -66,9 +67,8 @@ export function machineCardState(entry: MachineProviders): MachineCardState {
       return {
         tone: "warning",
         label: "Needs an update",
-        line:
-          entry.error ?? `${entry.machine.name} runs a version that can't say what its agents are; update it first.`,
-        rescanBlocked: `${entry.machine.name} needs an update first`,
+        line: entry.error ?? `${name} runs a version that can't say what its agents are; update it first.`,
+        rescanBlocked: `${name} needs an update first`,
         empty,
       };
   }
@@ -109,10 +109,7 @@ export function machineProviderRows(
         status,
         dot: status
           ? providerDot(id, status, { enabled: true })
-          : {
-              tone: "muted",
-              label: part && !part.ok ? "Couldn't read" : "Not read yet",
-            },
+          : { tone: "muted", label: part && !part.ok ? "Couldn't read" : "Not read yet" },
         cliPath: entry.cliPaths[id] ?? "",
         ownMcp: harness && ownMcp ? ownMcp[harness] : undefined,
       };
@@ -123,14 +120,6 @@ export function machineProviderRows(
 export function providersError(entry: MachineProviders): string | null {
   const part = entry.report.providers;
   return part && !part.ok ? part.error : null;
-}
-
-/**
- * The machine whose card a link to a provider's row opens (`agents.providers.codex.cli-path`): this computer when it
- * is one of the machines, else the first.
- */
-export function primaryMachineId(ordered: readonly MachineProviders[]): string | null {
-  return ordered[0]?.machine.id ?? null;
 }
 
 /**

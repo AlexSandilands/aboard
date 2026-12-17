@@ -69,13 +69,7 @@ export const selectHandoffsSettings = ({
   modelTiers,
   modelProfiles,
   operationModels,
-}: AppSettings): HandoffsSettings => ({
-  customHandoffs,
-  providers,
-  modelTiers,
-  modelProfiles,
-  operationModels,
-});
+}: AppSettings): HandoffsSettings => ({ customHandoffs, providers, modelTiers, modelProfiles, operationModels });
 
 const NO_PROJECTS: Project[] = [];
 const dragModifiers = [restrictToVerticalAxis, restrictToParentElement];
@@ -364,10 +358,7 @@ function HandoffEditor({
               value={handoff.workspace}
               onValueChange={(value) => {
                 const next = WORKSPACE_OPTIONS.find((o) => o.value === value);
-                if (next)
-                  save({
-                    workspace: next.value satisfies CustomHandoffWorkspace,
-                  });
+                if (next) save({ workspace: next.value satisfies CustomHandoffWorkspace });
               }}
             >
               <SelectTrigger size="sm" className={cn("w-full min-w-0", SETTINGS_PICKER_WIDTH)} aria-label="Runs in">
@@ -414,10 +405,7 @@ function HandoffEditor({
               <ModelChoicePicker
                 op="launch"
                 value={handoff.model}
-                inherit={{
-                  label: "Task's model",
-                  detail: "A label's custom model, else the suggested tier",
-                }}
+                inherit={{ label: "Task's model", detail: "A label's custom model, else the suggested tier" }}
                 // A CLI can only start on its own models; T3 Code's come from the tier or custom model picked.
                 lockedProvider={harness}
                 ariaLabel={`${handoff.name} model`}

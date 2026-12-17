@@ -167,3 +167,31 @@ describe("the models of several machines", () => {
     ]);
   });
 });
+
+describe("the settings Ask on Cortex", () => {
+  const question = {
+    question: "where do I set the CLI path?",
+    entries: [{ id: "agents.providers", title: "Providers", description: "", location: "Agents", keywords: [] }],
+  };
+
+  it("is answered by a connected machine's own Ask", async () => {
+    const { board, machine, net } = await pair();
+    const answer = await board.integrations.machineProviders.askSettings({ ...question, machineId: machine.id });
+    // The machine's own Ask ran, as a job: in a test its agent is one that always fails, and that answer came back.
+    expect(answer).toEqual({ ok: false, error: "Claude Code is not available in tests" });
+    expect(net.sent.some((r) => r.path.endsWith("/fleet/jobs"))).toBe(true);
+  });
+
+  it("says so when no machine is connected", async () => {
+    const { board, machine } = await pair();
+    board.services.disconnects.disconnected(machine.id);
+    expect(await board.integrations.machineProviders.askSettings(question)).toEqual({
+      ok: false,
+      error: "Ask runs on one of your machines, and none is connected.",
+    });
+    expect(await board.integrations.machineProviders.askSettings({ ...question, machineId: machine.id })).toEqual({
+      ok: false,
+      error: "engine isn't connected.",
+    });
+  });
+});
