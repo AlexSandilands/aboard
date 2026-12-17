@@ -13,7 +13,7 @@ import {
 import { AppError } from "../errors.ts";
 import type { Core } from "./core.ts";
 
-// The skills Cortex holds and installs on every machine (docs/features/agent-sessions.md#skills): the built-ins, read
+// The skills Cortex holds and installs on every machine (docs/features/mcp.md#the-boards-skills): the built-ins, read
 // from the app; the user's own; and those automations' files brought. Each machine gets them all, unless the user
 // switched one off there or gave it that machine's own text. Machines are sent the list by the fleet's skill sync
 // (integrations/fleet/skillSyncs.ts), which follows `skills.changed`.

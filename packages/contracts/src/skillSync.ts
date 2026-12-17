@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { defineMachineOperation } from "./machineOperations.ts";
 
-// Installing the board's skills on its machines (docs/features/agent-sessions.md#skills): Cortex holds the skills
+// Installing the board's skills on its machines (docs/features/mcp.md#the-boards-skills): Cortex holds the skills
 // (boardSkills.ts) and sends each machine the whole list it should have; the machine writes them into its agent apps'
 // global skill folders and says what it found there.
 

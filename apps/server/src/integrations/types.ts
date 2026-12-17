@@ -166,7 +166,7 @@ export interface Integrations {
   readonly machineProjects: MachineProjects;
   /** Each project's checklist: an agent proposing it, the board running it on each machine (docs/features/fleet.md#a-projects-checklist). */
   readonly projectChecks: ProjectChecks;
-  /** The board's skills on each machine: sending them, what each answered (docs/features/agent-sessions.md#skills). */
+  /** The board's skills on each machine: sending them, what each answered (docs/features/mcp.md#the-boards-skills). */
   readonly skillSyncs: SkillSyncs;
   /** The card's Fix and Fix with agent: fixes asked of each machine, as they go. */
   readonly machineFixes: MachineFixes;

@@ -130,8 +130,8 @@ claude mcp add --scope user --transport http cortex http://127.0.0.1:4318/mcp
 
 That is the runner on this computer, which passes every call on to your Cortex, here or in the cloud.
 
-Then teach it the workflow: copy [`skills/aboard`](skills/aboard) (and [`skills/aboard-automations`](skills/aboard-automations),
-for writing custom automations) into the agent's skills folder, such as `~/.claude/skills`. Other agents: copy the
+The board installs its skills, which teach the workflow, into each agent you switch on, on every machine, and keeps
+them current (Settings → Agents → Skills). Other agents: copy the
 [`AGENTS-snippet.md`](skills/aboard/AGENTS-snippet.md) into your `AGENTS.md`. Agents identify the project by their
 working directory, so there's nothing to set up per repo.
 

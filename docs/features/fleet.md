@@ -1684,6 +1684,11 @@ checks (#228), the board reviewer's run for a task's review round. It goes as a 
 - **The settings Ask** is one too, `settings.ask` (`ASK_SETTINGS_OPERATION` in contracts, scope `machine`, 90
   seconds): Cortex has no agent to put the question to, so `askSettings` sends it to the machine named, else the first
   connected one, and the machine runs its own Ask (`settingsAskOperation.ts`).
+- **The board's skills** are two, behind the capability `skills`: `skills.sync` (scope `machine`, 60 seconds), the
+  whole list of skills the machine should have and the agent apps to put them in, answered with what each has and what
+  differs; and `skill.read` (15 seconds), one of the machine's own skills by name, for an export
+  ([MCP](mcp.md#the-boards-skills)). A run of an automation that names a skill carries it in the run's request
+  (`carriedSkills`), installed before the agent starts.
 - **Refusals.** Cortex refuses a machine without `tasklessJobs` (an older runner: "update it first") and one that
   hasn't answered yet, before sending anything. What the runner refuses (an operation its version doesn't know,
   arguments it can't take, a project it hasn't got) comes back as an AppError with the runner's code and sentence.

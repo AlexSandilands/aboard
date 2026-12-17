@@ -7,7 +7,7 @@ import {
 import type { SkillSyncService } from "../../services/skillSync.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 
-// The machine's side of the board's skills (docs/features/agent-sessions.md#skills): `skills.sync` writes the list
+// The machine's side of the board's skills (docs/features/mcp.md#the-boards-skills): `skills.sync` writes the list
 // Cortex sends into the agent apps here, and `skill.read` hands Cortex one of this machine's own skills.
 
 export function skillOperations(skills: () => SkillSyncService): MachineOperation[] {

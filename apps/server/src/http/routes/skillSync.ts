@@ -8,7 +8,7 @@ const nameParam = (c: Context): string => c.req.param("name") ?? "";
 const machineParam = (c: Context): string => c.req.param("machineId") ?? "";
 
 /**
- * The board's skills and their sync to its machines (docs/features/agent-sessions.md#skills): `/api/skill-library`
+ * The board's skills and their sync to its machines (docs/features/mcp.md#the-boards-skills): `/api/skill-library`
  * is the skills Cortex holds, `/api/skill-sync` each machine's copy of them and the choices made for it, and
  * `/api/skills` the names a skill setting can pick from.
  */

@@ -13,7 +13,7 @@ import {
   type SkillSyncHarness,
 } from "./skillSync.ts";
 
-// The skills Cortex holds (docs/features/agent-sessions.md#skills): the built-ins, read from here at runtime so an
+// The skills Cortex holds (docs/features/mcp.md#the-boards-skills): the built-ins, read from here at runtime so an
 // update ships their new text, the user's own and those automations brought. Every machine gets them all, unless the
 // user switched one off or wrote its own text for that machine.
 

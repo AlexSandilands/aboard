@@ -13,7 +13,7 @@ import { discoverSkills, readInstalledSkill } from "../skills.ts";
 import type { Core } from "./core.ts";
 import { promptHash } from "./suggestions.ts";
 
-// The machine's side of the board's skills (docs/features/agent-sessions.md#skills): Cortex sends the whole list a
+// The machine's side of the board's skills (docs/features/mcp.md#the-boards-skills): Cortex sends the whole list a
 // machine should have (`skills.sync`), and a run the skill its automation names; this writes them into each agent
 // app's global skill folder. Only a copy that is still as the board last wrote it is ever rewritten or taken away, so
 // one the user changed on the machine stays theirs until Overwrite, and the app's other skills are never touched.

@@ -90,4 +90,3 @@ export function createSkillsRepo(sql: Sql) {
     },
   };
 }
-export type SkillsRepo = ReturnType<typeof createSkillsRepo>;

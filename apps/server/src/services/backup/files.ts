@@ -38,6 +38,7 @@ const ROOT_FILES = {
   sail_settings: "sail.json",
   sail_recurring: "recurring.json",
   sail_custom: "custom-automations.json",
+  skills: "skills.json",
   suggestions: "suggestions.json",
   task_transfers: "transfers.json",
   applied_transfers: "applied-transfers.json",
@@ -108,6 +109,7 @@ export function dumpFiles(dump: BoardDump): Map<string, string> {
   add(ROOT_FILES.sail_settings, rowsJson(dump.sail_settings));
   add(ROOT_FILES.sail_recurring, rowsJson(dump.sail_recurring));
   add(ROOT_FILES.sail_custom, rowsJson(dump.sail_custom));
+  add(ROOT_FILES.skills, rowsJson(dump.skills));
   add(ROOT_FILES.suggestions, rowsJson(dump.suggestions));
   add(ROOT_FILES.task_transfers, rowsJson(dump.task_transfers));
   add(ROOT_FILES.applied_transfers, rowsJson(dump.applied_transfers));
@@ -255,6 +257,7 @@ export function readDumpDir(dir: string): BoardDump {
     ...(sailFile ? { sail_settings: root(sailFile) } : {}),
     ...(existsSync(join(dir, ROOT_FILES.sail_recurring)) ? { sail_recurring: root(ROOT_FILES.sail_recurring) } : {}),
     ...(existsSync(join(dir, ROOT_FILES.sail_custom)) ? { sail_custom: root(ROOT_FILES.sail_custom) } : {}),
+    ...(existsSync(join(dir, ROOT_FILES.skills)) ? { skills: root(ROOT_FILES.skills) } : {}),
     ...(existsSync(join(dir, ROOT_FILES.suggestions)) ? { suggestions: root(ROOT_FILES.suggestions) } : {}),
     // Absent before moving tasks between machines.
     ...(existsSync(join(dir, ROOT_FILES.task_transfers)) ? { task_transfers: root(ROOT_FILES.task_transfers) } : {}),

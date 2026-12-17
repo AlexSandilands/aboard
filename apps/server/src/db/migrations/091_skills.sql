@@ -1,4 +1,4 @@
--- The skills the board holds and installs on its machines (docs/features/agent-sessions.md#skills). The built-ins
+-- The skills the board holds and installs on its machines (docs/features/mcp.md#the-boards-skills). The built-ins
 -- aren't rows: they are read from the app, so an update brings their new text. A row is one of the user's own skills,
 -- or one an automation's file brought (`automation_id`, null again once that automation is deleted).
 CREATE TABLE skills (

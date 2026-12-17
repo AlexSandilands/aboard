@@ -365,7 +365,7 @@ export interface RunnerRequest {
    * it as that machine should have it (`carriedSkills`), which the machine installs before the agent starts.
    */
   skill?: string;
-  /** Set where Cortex sends the run to a machine: the skills it installs there first (docs/features/agent-sessions.md#skills). */
+  /** Set where Cortex sends the run to a machine: the skills it installs there first (docs/features/mcp.md#the-boards-skills). */
   carriedSkills?: CarriedSkills;
   /** With `carriedTask`: told of the agent's session, which Cortex links on the task. */
   onSession?: (ref: AgentSessionRef) => void;

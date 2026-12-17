@@ -1216,9 +1216,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         fleetSync.start();
         sailSync.start();
         projectChecks.start();
-        // A skill, a machine's choice or the providers switched on changed: the machines get the new list.
+        // A skill, a machine's choice or the providers switched on changed, or a restore replaced them: the machines get the
+        // new list.
         unfollowSkills = deps.bus.subscribe((event) => {
-          if (event.type === "skills.changed" || event.type === "providers.changed") skillSyncs.changed();
+          if (event.type === "skills.changed" || event.type === "providers.changed" || event.type === "board.reset") {
+            skillSyncs.changed();
+          }
         });
       }
       if (isCortex) return;

@@ -107,7 +107,7 @@ export const MachineCapability = z.enum([
   "providerReports",
   /**
    * The `skills.sync` and `skill.read` operations: the board installs its skills in the machine's agent apps and reads
-   * one of the machine's own (docs/features/agent-sessions.md#skills), and a run carries its automation's skill.
+   * one of the machine's own (docs/features/mcp.md#the-boards-skills), and a run carries its automation's skill.
    */
   "skills",
 ]);

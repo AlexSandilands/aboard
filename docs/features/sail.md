@@ -1966,20 +1966,21 @@ the git backup keep the whole `action_json`, so a script comes back as written.
 
 | Route                             | Does                                                                                                                                                                                             |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/sail/custom/:id/export` | The bundle (`automationBundle`): inputs' current values as defaults, slots empty, and the action's skill read from the user's installed skills when it is there and fits `BUNDLE_SKILL_BODY_MAX` |
+| `GET /api/sail/custom/:id/export` | The bundle (`automationBundle`): inputs' current values as defaults, slots empty, and the action's skill from the board's skills when it fits `BUNDLE_SKILL_BODY_MAX`; with `?machineId=` one the board doesn't hold is read from that machine (`skill.read`) |
 | `POST /api/sail/custom/import`    | Body `{bundle, inputs, slots, projectIds, installSkill, confirmScript}`; 201 `{automation, skill}`                                                                                               |
 
 `customAutomations.importBundle` parses the file again (a body that isn't one is `VALIDATION`), fills the inputs and
 slots (`bundleToDefinition`; an input left out takes its default), starts it Only in `projectIds` when there are any (the
 import screen's Where it runs, `DraftProjects`), gives it a free
 name (`Name (2)`) and runs the usual definition check **before** writing anything, so a file that can't run leaves no
-skill behind. The skill goes to `~/.claude/skills/<name>/SKILL.md` (`installSkill` in `skills.ts`) only when
-`installSkill` is true; a name taken by any installed skill (folder or frontmatter name) becomes `<name>-2`, `-3`, with
-the frontmatter name rewritten, and the automation names what was written. Without `installSkill` it names no skill. It
+skill behind. The skill is kept in the board's skills ([MCP](mcp.md#the-boards-skills), `skills.keepFromAutomation`)
+only when `installSkill` is true: the same text is reused, and a name taken by another skill becomes `<name>-2`, `-3`,
+with the frontmatter name rewritten, and the automation names what was kept. Without `installSkill` it names no skill. It
 is saved like any new one, in Preview for the board (or those projects). As when creating one, a shell or script action needs the board page's
-`Origin`, and so does `installSkill` with a skill in the file: a skill persists into every later session that reads
-the user's skills. The skill's frontmatter `name:` is always set to the name it was installed as (added, with a
-frontmatter block, when missing), so a file can't install a skill under another name. Export carries only the skill's
+`Origin`, and so does `installSkill` with a skill in the file: a skill goes to every machine and into every later
+session that reads the user's skills. The skill's frontmatter `name:` is always set to the name it was kept as (added,
+with a frontmatter block, when missing), so a file can't bring a skill under another name. A run sent to a machine
+carries the skill, which the machine installs before the agent starts. Export carries only the skill's
 `SKILL.md`, not other files beside it, and the UI says when a skill went into the file.
 
 The web import screen (`CustomAutomationImportForm`, `/settings/sail/custom/import`) reads the file in the browser

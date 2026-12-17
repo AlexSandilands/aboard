@@ -14,7 +14,7 @@ import { messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
 
-// Cortex's side of the board's skills (docs/features/agent-sessions.md#skills): it sends each connected machine the
+// Cortex's side of the board's skills (docs/features/mcp.md#the-boards-skills): it sends each connected machine the
 // whole list it should have (services/skills.ts forMachine) as the task-less `skills.sync` job, when the machine
 // connects, after a skill or a choice changes, when the providers switched on change, and from Sync now; and keeps what
 // each machine answered, in memory, for the Fleet card and Settings › Agents › Skills.
