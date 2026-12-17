@@ -233,7 +233,8 @@ worktree for the task, fails the round with the reason.
   own in its temp folder, puts each file's path in their place, lets the reviewer read that folder (`--add-dir`) and
   removes it once the reviewer is done. The ones past the cap are left out, and the task text names them.
 - **One review per round.** The operation's job id is the round's (`reviewJobId`). A restart of Cortex mid-review puts
-  the round back to pending and sends it again; while the machine is still running that job it answers with it, so
+  the round back to pending and sends it again at once, without the watchdog's grace or nudge (`resumed` in
+  `reviewFallbacks.ts`); while the machine is still running that job it answers with it, so
   Cortex reads the review going there to its end rather than paying for a second. A finished one isn't reused
   (`joinsRunningOnly` on the operation): a round that failed and was reopened is reviewed afresh, on the code as it is
   now. The cost: a review that finished on the machine while Cortex was down, before Cortex read it, runs a second

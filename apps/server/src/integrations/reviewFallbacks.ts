@@ -158,6 +158,8 @@ export function createReviewFallbacks(deps: {
   const agentGrace = deps.agentGraceMs ?? AGENT_REVIEW_GRACE_MS;
   const log = deps.log ?? console;
   let headless: Promise<void> | null = null;
+  /** Rounds a restart put back to pending from running: a board review of each was under way. */
+  const resumed = new Set<string>();
   let ticking: Promise<void> | null = null;
   let timer: NodeJS.Timeout | null = null;
 
@@ -321,6 +323,17 @@ export function createReviewFallbacks(deps: {
     // No agent is started on it, or sent back to it, before the owner has approved it: the round waits for that.
     if (isUnapproved(task)) return;
     const thread = implementingThread(task);
+    // A board review a restart cut short goes again at once: a machine may still be running it, and a resend it gets
+    // while the review is going joins it, where one after the grace would pay for a second (local-review.md).
+    if (resumed.has(round.id) && s.settings.get().headlessReviewEnabled) {
+      // One board review at a time: it stays first in line for the next tick.
+      if (headless) return;
+      resumed.delete(round.id);
+      headless = reviewHeadless(round, task, thread).finally(() => {
+        headless = null;
+      });
+      return;
+    }
     if (thread?.snapshot && BUSY.has(thread.snapshot.status)) return;
     const userAsked = round.openedBy === "user" && !round.nudgedAt;
     if (!userAsked) {
@@ -369,6 +382,7 @@ export function createReviewFallbacks(deps: {
       // A board review interrupted by a restart left its round running; let the chain pick it up again.
       const s = deps.services();
       for (const round of s.reviews.roundsWithStatus("running")) {
+        resumed.add(round.id);
         s.reviews.setRoundStatus(round.id, "pending", {
           actor: BOARD_REVIEWER,
           error: "The board restarted mid-review",

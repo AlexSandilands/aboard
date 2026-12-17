@@ -409,6 +409,19 @@ describe("review fallbacks", () => {
     expect(jobs).toHaveLength(2);
   });
 
+  it("sends an agent's round a restart cut short at once, while the machine may still be reviewing it", async () => {
+    // A busy implementing thread and an agent's round would each hold an ordinary round back for a while.
+    const { s, task, fallbacks, round, jobs } = setup({ headless: true, thread: "working" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    s.reviews.setRoundStatus(round()!.id, "running", { actor: BOARD_REVIEWER });
+    fallbacks.start();
+    fallbacks.stop();
+    await fallbacks.tick();
+    await fallbacks.idle();
+    expect(jobs.map((j) => j.round.id)).toEqual([round()!.id]);
+    expect(round()?.status).toBe("submitted");
+  });
+
   it("records why a headless review failed", async () => {
     const { s, task, fallbacks, round } = setup({
       headless: true,
