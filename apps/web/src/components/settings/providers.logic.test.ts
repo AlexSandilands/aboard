@@ -252,7 +252,7 @@ describe("askStatus", () => {
     const status = askStatus(
       {
         ...settings([on("claude-code")]),
-        operationModels: { ask: { provider: "claude-code", model: "haiku", effort: null } },
+        operationModels: { ask: { provider: "claude-code", model: "haiku" } },
       },
       machine("engine", true),
     );

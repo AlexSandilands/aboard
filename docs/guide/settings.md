@@ -120,8 +120,9 @@ and **Details** opens the full list of changes. **View on GitHub** opens the rel
 Every place you choose a model uses the same picker: the providers you switched on down the side, a search over their
 models, and the effort beside the list. Its first tab holds **Inherit** (where there is one, with what it comes down
 to), the three tiers and your custom models, each saying what it would run on. A provider that can't do what the job
-needs is greyed out; hover it to see why. Cortex doesn't ask the CLIs on your machines for the models they offer yet,
-so type a model's name in the search to use it.
+needs is greyed out; hover it to see why. The models come from the CLIs on your connected machines: a model only some
+of them offer says **Only on** and names them, and one no machine has reported yet can still be typed in the search.
+**Rescan models** at the top of **Agents › Models** asks every connected machine again (a CLI you just updated, say).
 
 On **Agents › Models** the tiers and your custom models are listed on the left, each with its description or the
 models it runs; pick one to edit it on the right.
