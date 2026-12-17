@@ -23,10 +23,14 @@ const MADE_HERE = /^(commit|commit \(amend\)|commit \(initial\)|cherry-pick): /;
 
 /**
  * The diff options both sides of the squash guard pin, so a commit's patch and a branch's combined diff are made the
- * same way whatever the user's config says: porcelain `git log -p` follows `diff.renames`, `diff.algorithm` and
- * `diff.noprefix`, and plumbing `git diff-tree` doesn't.
+ * same way whatever the user's config says: porcelain `git log -p` follows `diff.renames`, `diff.algorithm`,
+ * `diff.noprefix`, `diff.context`, `diff.interHunkContext` and `diff.relative`, and plumbing `git diff-tree` doesn't.
+ * Pinned, a commit also has the same patch id on every machine, whatever each one's config.
  */
 const SAME_DIFF = [
+  "-U3",
+  "--inter-hunk-context=0",
+  "--no-relative",
   "--no-color",
   "--no-ext-diff",
   "--no-textconv",

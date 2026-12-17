@@ -121,8 +121,10 @@ project with no repository (a folder on a machine) has commits too. Each commit 
 - **A local `git merge --squash`** is dropped on the machine: a commit on the default branch whose subject starts
   "Squashed commit of the following", or whose patch id equals the combined diff (`git diff-tree -p first^ last`) of
   the commits made on another local branch (the 300 most recently committed on). Both diffs are made with the same
-  pinned options (`--no-renames --diff-algorithm=myers`, default prefixes), since porcelain `git log -p` follows the
-  user's `diff.*` config and plumbing doesn't: a branch that renamed a file would otherwise never match its squash.
+  pinned options (`--no-renames --diff-algorithm=myers -U3 --inter-hunk-context=0 --no-relative`, default prefixes),
+  since porcelain `git log -p` follows the user's `diff.*` config and plumbing doesn't: a branch that renamed a file,
+  or a `diff.context` of the user's own, would otherwise never match its squash. Pinned, a commit's patch id is also
+  the same on every machine, so a commit picked or rebased across machines counts once.
 
 **Reading it.** The task-less operation `activity.read` (`ACTIVITY_READ_OPERATION` in
 `packages/contracts/src/activity.ts`, scope `project`, behind the `activityReports` capability;

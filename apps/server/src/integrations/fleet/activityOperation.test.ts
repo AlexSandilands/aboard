@@ -157,23 +157,31 @@ describe("activity.read: commits", () => {
 
   it("drops a squash merged here of a branch that renamed a file", async () => {
     const { checkout } = fixture;
-    // Renames followed, as git does by default, and a diff algorithm of the user's own: the guard pins its own.
+    // Renames followed, as git does by default, and a diff algorithm and context of the user's own: the guard pins its
+    // own, as the plumbing it compares with reads none of them.
     git(checkout, "config", "diff.renames", "copies");
     git(checkout, "config", "diff.algorithm", "histogram");
-    writeFileSync(join(checkout, "notes.txt"), Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n") + "\n");
-    git(checkout, "add", "notes.txt");
+    git(checkout, "config", "diff.context", "8");
+    git(checkout, "config", "diff.interHunkContext", "10");
+    const lines = Array.from({ length: 40 }, (_, i) => `line ${i}`);
+    writeFileSync(join(checkout, "notes.txt"), lines.join("\n") + "\n");
+    writeFileSync(join(checkout, "list.txt"), lines.join("\n") + "\n");
+    git(checkout, "add", "notes.txt", "list.txt");
     git(checkout, "commit", "--quiet", "-m", "Notes");
     git(checkout, "checkout", "--quiet", "-b", "tidy");
     git(checkout, "mv", "notes.txt", "NOTES.md");
     git(checkout, "commit", "--quiet", "-m", "Rename the notes");
     const one = git(checkout, "rev-parse", "HEAD");
     const two = commit(checkout, "extra.txt", "x\n", "Add extra");
+    // Edits in the middle of a file, a few lines apart: the hunks depend on the context.
+    const edited = lines.map((line, i) => (i === 15 || i === 24 ? `${line} edited` : line));
+    const three = commit(checkout, "list.txt", edited.join("\n") + "\n", "Edit the list");
     git(checkout, "checkout", "--quiet", "main");
     git(checkout, "merge", "--quiet", "--squash", "tidy");
     git(checkout, "commit", "--quiet", "-m", "Tidy up");
     const counted = hashes(await madeInTest(checkout));
-    expect(counted).toEqual(expect.arrayContaining([one, two]));
-    expect(counted).toHaveLength(3);
+    expect(counted).toEqual(expect.arrayContaining([one, two, three]));
+    expect(counted).toHaveLength(4);
   });
 
   it("names no replaced commit for an amend after a pull or on a new branch", async () => {
