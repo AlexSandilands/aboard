@@ -1,5 +1,6 @@
 import {
   checkCommand,
+  listedChecklist,
   PROJECT_CHECKS_MAX,
   PROJECT_PROPOSAL_MAX as PROPOSED_SHOWN,
   type MachineCheckState,
@@ -307,8 +308,7 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
   const proposed = proposedLine(checklist, formatRelativeTimeLabel);
   const verify = verifyStepView(checklist);
   const lastRun = lastVerifyView(checklist, formatRelativeTimeLabel);
-  // A base merge's check keeps its verify run on a checklist nobody has proposed or edited yet: that is no list.
-  const listed = checklist && (checklist.checks.length > 0 || checklist.generatedAt !== null) ? checklist : null;
+  const listed = listedChecklist(checklist);
   const change = (fn: CheckChange) => save.mutate(checklistInput(checklist, fn));
   const done = { onSuccess: () => setEditing(null) };
   const checksRan = lastRunLine(view);

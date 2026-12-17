@@ -685,7 +685,11 @@ export function createProjectsService(
     recordLastVerify(id, lastVerify) {
       core.write((fx) => {
         const current = get(id);
-        const next: Project = { ...current, checklist: withLastVerify(current.checklist ?? null, lastVerify) };
+        const next: Project = {
+          ...current,
+          checklist: withLastVerify(current.checklist ?? null, lastVerify),
+          updatedAt: nowIso(),
+        };
         repos.projects.update(next);
         fx.project(id);
       });

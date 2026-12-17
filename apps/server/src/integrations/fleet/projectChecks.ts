@@ -3,6 +3,7 @@ import {
   PROJECT_CHECKS_INTERVAL_MS,
   PROJECT_CHECKS_OPERATION,
   ProjectChecksResult,
+  listedChecklist,
   runnableChecks,
   sameCheck,
   type MachineProjectChecks,
@@ -272,8 +273,9 @@ export function createProjectChecks(deps: {
 
     checkoutSet(machineId, projectId) {
       const project = deps.services().projects.get(projectId);
-      // The generator runs one proposal per project at a time: a second folder set meanwhile sends none.
-      if (!project.checklist && deps.generator.state(projectId).state !== "running") {
+      // The generator runs one proposal per project at a time: a second folder set meanwhile sends none. A checklist
+      // that holds only a verify run is none yet.
+      if (!listedChecklist(project.checklist) && deps.generator.state(projectId).state !== "running") {
         try {
           deps.generator.start(projectId, machineId);
         } catch (error) {

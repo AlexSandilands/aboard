@@ -1550,7 +1550,8 @@ CLI there, read-only, isolated and under the untrusted lockdown, since a reposit
 access wrote, with a $0.25 budget and four minutes (the operation six). It answers the agent's rows unjudged, the
 fingerprint, the run's token usage and cost, and the verify step. Cortex records the cost as the run `checklist` (Usage
 and Stats show it as Project checklists). It starts by itself the first time a project with no checklist is set up on a
-machine (`projectChecks.checkoutSet`, from Set up and after a clone), one run per project at a time, so a second folder
+machine (`projectChecks.checkoutSet`, from Set up and after a clone; a checklist that only holds a base merge's
+`lastVerify`, never proposed or edited, counts as none: `listedChecklist`), one run per project at a time, so a second folder
 set meanwhile sends none; and again only on Propose again (`POST /api/projects/:id/checklist/generate`, which answers
 409 with why when no machine can take it now). While it runs, `generation.machine` names the machine. Its answer is
 read row by row against the same rules as the user's checks: a row that breaks them
