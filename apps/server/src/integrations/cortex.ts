@@ -114,8 +114,6 @@ export const CLOUD_STANDS = {
   sessionLaunchOptions: PARTLY,
   startCustomHandoff: PARTLY,
   startSession: PARTLY,
-  // It plans several tasks in the project's checkout, which no one machine holding a task has.
-  startPlanningSession: { rejects: "Starting a planning session" },
   modelPrices: HERE,
   t3ThreadUsage: PARTLY,
   sessionTranscript: PARTLY,

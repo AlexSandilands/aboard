@@ -32,7 +32,7 @@ import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { tmuxSessionName } from "../remoteTerminal.ts";
 import { otherBoardsIn } from "../userMcp.ts";
-import { defaultBaseRefOf, readBranches } from "../sessionLaunch.ts";
+import { defaultBaseRefOf, readBranches } from "../taskBranches.ts";
 import { isT3TokenRefusal, type T3Integration } from "../t3.ts";
 import { logInfo, messageOf } from "../util.ts";
 import {
@@ -99,7 +99,7 @@ interface AwaitingTerminal {
   launch: string | null;
 }
 
-/** The branch prefix of a session's worktree, as on a board (integrations/sessionLaunch.ts). */
+/** The branch prefix of a session's worktree: `<brand>/<task#>-<id>`, apart from Sail's. */
 export const SESSION_BRANCH_PREFIX = `${BRAND.id}/`;
 
 /** What `/fleet/status` says of a T3 Code, from its integration's status and what the stored token allows. */

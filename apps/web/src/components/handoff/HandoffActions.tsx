@@ -26,7 +26,7 @@ import type { SyntheticEvent } from "react";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { HarnessIcon, T3Icon, useHandoffClis, useTaskHandoffClis } from "~/components/sessions/SessionParts";
+import { T3Icon, useTaskHandoffClis } from "~/components/sessions/SessionParts";
 import { copyPrompt } from "~/components/task/InlineInput";
 import { useRunOn } from "~/components/task/RunOn";
 import { sessionMachine } from "~/components/task/runOn.logic";
@@ -44,7 +44,7 @@ import { offeredLaunchDialogs } from "./launchPrefetch.logic";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
 import { useBoard, useFollowupEpicBranch, useMachinePickPreview, useSettings } from "~/state/queries";
-import { useBoardPick, useDialogs, type PlanTarget } from "~/state/ui";
+import { useBoardPick, useDialogs } from "~/state/ui";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
 
 type Variant = "card" | "panel";
@@ -129,7 +129,7 @@ export function SuggestEpicsMenu({ project }: { project: Project }) {
 
 /**
  * The lane header's "Plan tasks…": one session that walks the user through a plan for each of several of the
- * project's tasks, in a CLI session or a prompt to paste. Each opens the picker of the tasks
+ * project's tasks, from a prompt to paste. It opens the picker of the tasks
  * (PlanTasksDialog), with the cards Ctrl/⌘-clicked in this lane ticked; their count shows on the button.
  */
 export function PlanTasksMenu({ project }: { project: Project }) {
@@ -164,24 +164,13 @@ export function PlanTasksMenu({ project }: { project: Project }) {
   );
 }
 
-/** The ways to start the planning session; shared by the lane button and the card menu's bulk Plan with an agent. */
+/** How to start the planning session; shared by the lane button and the card menu's bulk Plan with an agent. */
 export function PlanTasksMenuItems({ project }: { project: Project }) {
-  const sessionClis = useHandoffClis();
-  const open = (target: PlanTarget) => useDialogs.getState().openPlanPicker(project.id, target);
   return (
-    <>
-      {sessionClis.map((harness) => (
-        <MenuItem key={harness} onClick={() => open({ kind: "session", harness })}>
-          <HarnessIcon harness={harness} />
-          Plan in a new {AGENT_HARNESSES[harness].label} session…
-        </MenuItem>
-      ))}
-      {sessionClis.length ? <MenuSeparator /> : null}
-      <MenuItem onClick={() => open({ kind: "copy" })}>
-        <ClipboardCopyIcon />
-        Copy planning prompt…
-      </MenuItem>
-    </>
+    <MenuItem onClick={() => useDialogs.getState().openPlanPicker(project.id)}>
+      <ClipboardCopyIcon />
+      Copy planning prompt…
+    </MenuItem>
   );
 }
 

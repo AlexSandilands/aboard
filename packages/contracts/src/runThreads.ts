@@ -47,56 +47,18 @@ export function t3RunWorking(
   return reported ? busy.has(snapshot.status) : true;
 }
 
-type SessionLink = Extract<TaskLink, { kind: "agent_session" }>;
-
 /**
  * Session statuses that mean an agent is at work. Codex and Copilot CLI only say whether they're running, so a terminal
  * of theirs counts until it is closed.
  */
 const BUSY_SESSION: ReadonlySet<string> = new Set(["busy", "input", "approval", "running"]);
-/** The one session status that means the agent itself is working. */
-const WORKING_SESSION: ReadonlySet<string> = new Set(["busy"]);
 
 /**
- * The session a terminal run opened: the link with the run's session id, or for a CLI that picks its own id (and links
- * itself) the newest session linked since the run began.
- */
-function terminalRunSession(task: Pick<TaskSummary, "links">, run: SailRun): SessionLink | null {
-  const sessions = task.links.filter((l): l is SessionLink => l.kind === "agent_session");
-  if (run.sessionId) return sessions.find((l) => l.ref.sessionId === run.sessionId) ?? null;
-  const began = Date.parse(run.startedAt ?? run.createdAt);
-  return sessions.findLast((l) => Date.parse(l.createdAt) >= began) ?? null;
-}
-
-/**
- * Whether the terminal session a finished run opened is still working on the task, read as `t3RunWorking` reads a
- * thread: a snapshot counts only when it was read after the run ended (the read at link time sees a CLI that hasn't
- * started), and without one the session counts for ten minutes from the run's end. `busy` narrows the statuses that
- * count.
- */
-export function terminalRunWorking(
-  task: Pick<TaskSummary, "links">,
-  run: SailRun,
-  at: number,
-  busy: ReadonlySet<string> = BUSY_SESSION,
-): boolean {
-  if (run.status === "running" || run.runner !== "terminal") return false;
-  const endedAt = run.finishedAt ?? run.updatedAt;
-  const session = terminalRunSession(task, run);
-  const reported =
-    session?.snapshot && session.syncedAt !== null && Date.parse(session.syncedAt) >= Date.parse(endedAt);
-  if (reported) return busy.has(session.snapshot!.status);
-  return at - Date.parse(endedAt) < UNSEEN_MS;
-}
-
-/**
- * Whether the agent a finished run handed the work to is still at it: its T3 thread (`t3RunWorking`) or its terminal
- * session (`terminalRunWorking`). `working` counts only an agent that is itself working, not one waiting on
- * subagents, monitors or the user.
+ * Whether the agent a finished run handed the work to is still at it: its T3 thread (`t3RunWorking`). `working` counts
+ * only an agent that is itself working, not one waiting on subagents, monitors or the user.
  */
 export const runAgentWorking = (task: Pick<TaskSummary, "links">, run: SailRun, at: number, working = false): boolean =>
-  t3RunWorking(task, run, at, working ? WORKING_THREAD : BUSY_THREAD) ||
-  terminalRunWorking(task, run, at, working ? WORKING_SESSION : BUSY_SESSION);
+  t3RunWorking(task, run, at, working ? WORKING_THREAD : BUSY_THREAD);
 
 /** How long a just-linked thread counts as busy before the live poll has read its status. */
 const JUST_STARTED_MS = 2 * 60_000;

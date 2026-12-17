@@ -8,7 +8,6 @@ import { listUserMcpServers } from "./userMcp.ts";
 import {
   AgentHarness,
   TaskLinksReply,
-  cliSessionAvailability,
   harnessCliSetting,
   providerActive,
   taskLabel,
@@ -141,7 +140,7 @@ import { createSettingsAsker } from "./settingsAsk.ts";
 import { createT3Integration, type FetchFn, type T3ShellProject, type ThreadLink } from "./t3.ts";
 import { createRunnerT3Projects } from "./fleet/t3Projects.ts";
 import type { OpenSocket } from "./t3Rpc.ts";
-import { spawnTerminal, systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
+import { systemTerminalHost, type SpawnTerminal, type TerminalHost } from "./terminal.ts";
 import { inTheCloud } from "./cortex.ts";
 import type { Integrations, RunnerHost } from "./types.ts";
 import type { Logger } from "./util.ts";
@@ -369,6 +368,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const thisMachine = () => ({ id: deps.config.instanceId, name: deps.services().settings.get().machineName });
   // What this board starts on this computer reaches every board of the server over `/mcp`, so it is told which is its own.
   const ownBoardRef = () => deps.config.boardRef?.() ?? null;
+  // This computer's own T3 Code. On Cortex it is kept on purpose, with its discovery, boardRef and withBoardNote, for
+  // a T3 client Cortex may ship later to manage sessions from the browser. Today Sail's nudges reach it for a thread
+  // link that names no machine (one brought from an old board), and a T3 run on a task no machine holds.
   const ownT3 = createT3Integration({
     t3Home: deps.config.t3Home,
     bus: deps.bus,
@@ -540,11 +542,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   const sessionLaunch = createSessionLaunch({
     services: deps.services,
-    host: overrides.terminalHost ?? systemTerminalHost,
-    spawn: overrides.spawnTerminal ?? spawnTerminal,
-    runGit: overrides.sailGit ?? defaultRunGit,
-    worktreesDir: deps.config.worktreesDir,
-    // A runner holds no task for another machine; a board opens the sessions of the tasks its machines hold there.
+    // A runner holds no task for another machine; Cortex opens the sessions of the tasks its machines hold there.
     ...(isRunner
       ? {}
       : {
@@ -552,16 +550,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           launchTarget: (taskId: string, moveTo?: string | null) => launchOn.target(taskId, moveTo),
           moves: (taskId: string, moveTo: string) => launchOn.move(taskId, moveTo) !== null,
         }),
-    sessionAvailability: (machineId, harness) => {
-      const machine = fleet.list().machines.find((m) => m.id === machineId);
-      return machine ? cliSessionAvailability(machine, harness) : { state: "unknown", reason: null };
-    },
-    linked: (linkId) => {
-      sessions.refresh(deps.services().links.get(linkId)).catch((error: unknown) => {
-        (overrides.log ?? console).warn(`[sessions] couldn't refresh ${linkId}: ${messageOf(error)}`);
-      });
-    },
-    ...(overrides.log ? { log: overrides.log } : {}),
   });
   /**
    * A CLI session, on the machine a Backlog task is handed to first when it is set to run on one (ADR 0020); its input
@@ -578,8 +566,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       () => {
         const machine = launchOn.target(taskId, moveTo);
         if (machine) sessionLaunch.checkOnMachine(taskId, input, machine);
-        // Moving here: what would refuse the launch here, before the task is pulled back for it.
-        else if (moveTo && launchOn.move(taskId, moveTo)) sessionLaunch.checkHere(taskId, input);
       },
       moveTo,
     );
@@ -660,13 +646,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ...(overrides.sailGit ? { runGit: overrides.sailGit } : {}),
       userMcpServers: userMcpServersOf,
       sessionLinked: refreshSession,
-      // A runner has no terminal anyone sees: Cortex sends it terminal runs headless.
-      ...(isRunner
-        ? { machine: thisMachine }
-        : {
-            startSession: (taskId: string, input: StartSessionInput, actor: string) =>
-              sessionLaunch.start(taskId, input, actor),
-          }),
+      ...(isRunner ? { machine: thisMachine } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     });
   /**
@@ -1400,8 +1380,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         const options = await launchOn.t3Options(taskId, choice, moveTo);
         return moving ? movedT3Options(taskId, options) : { ...options, taskBranches: [] };
       }
-      // Here: this machine's own T3 Code, not the machine that holds the task (whose answer `t3` passes on).
-      if (moving) return movedT3Options(taskId, await ownT3.launchOptions(taskId, choice));
       const [options, taskBranches] = await Promise.all([
         t3.launchOptions(taskId, choice),
         sessionLaunch.taskBranches(taskId).catch(() => []),
@@ -1415,17 +1393,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const task = deps.services().tasks.summary(taskId);
       const followUp = isFollowUpThread(task.status, input.followUp);
       const moveTo = followUp ? undefined : input.moveTo;
-      // Moving here: this machine's T3 Code must be there to start it, before the task is pulled back for it.
-      const checkHere = async () => {
-        if (!moveTo || launchOn.target(taskId, moveTo) || !launchOn.move(taskId, moveTo)) return;
-        if (!(await t3.discover()).detected) {
-          throw new AppError(
-            "CONFLICT",
-            "T3 Code isn't running on this machine: start it, then start the thread again",
-          );
-        }
-      };
-      return launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor), checkHere, moveTo);
+      return launchOn.around(taskId, "t3", actor, () => t3.startThread(taskId, input, actor), undefined, moveTo);
     },
     moveCheck: (taskId, to, kind) => launchOn.moveCheck(taskId, to, kind),
     machinePickNow: (taskId) => launchOn.pickNow(taskId),
@@ -1460,7 +1428,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       sessionLaunch.options(taskId, handoffId ? customHandoffs.get(handoffId).model : undefined, moveTo),
     startCustomHandoff: (taskId, handoffId, input, actor) => customHandoffs.start(taskId, handoffId, input, actor),
     startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
-    startPlanningSession: (projectId, input, actor) => sessionLaunch.startPlanning(projectId, input, actor),
     sailPass() {
       if (started) void sail.pass();
     },

@@ -8,7 +8,6 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   canStartT3Thread,
-  handoffClis,
   heldHandoffClis,
   emptyPickState,
   initialPicks,
@@ -189,25 +188,6 @@ describe("visibility", () => {
       handoffMenus: { "t3-code": false, "claude-code": true, codex: true, "copilot-cli": true, antigravity: true },
     };
     expect(canStartT3Thread(task, project, t3, hidden)).toBe(false);
-    const clis = [
-      { harness: "claude-code" as const, available: true, path: null },
-      { harness: "codex" as const, available: true, path: null },
-    ];
-    expect(handoffClis(clis, { ...hidden, handoffMenus: { ...hidden.handoffMenus, codex: false } })).toEqual([
-      "claude-code",
-    ]);
-    expect(handoffClis(clis, hidden)).toEqual(["claude-code", "codex"]);
-    expect(handoffClis([{ harness: "claude-code", available: false, path: null }], undefined)).toEqual([]);
-  });
-
-  it("offers Antigravity once it is added and installed", () => {
-    const agy = [{ harness: "antigravity" as const, available: true, path: "/usr/bin/agy" }];
-    expect(handoffClis(agy, settings)).toEqual([]);
-    const withAgy = {
-      ...settings,
-      providers: [...settings.providers, { id: "antigravity" as const, enabled: true, cliPath: null }],
-    };
-    expect(handoffClis(agy, withAgy)).toEqual(["antigravity"]);
   });
 
   it("offers sessions on a machine without providers of the board's own", () => {
@@ -217,18 +197,11 @@ describe("visibility", () => {
     expect(clis.every((cli) => cli.unavailable === null)).toBe(true);
   });
 
-  it("leaves out a provider that isn't added or is switched off, or isn't offered", () => {
-    const clis = [
-      { harness: "claude-code" as const, available: true, path: null },
-      { harness: "copilot-cli" as const, available: true, path: null },
-    ];
+  it("leaves out T3 Code when it isn't added or is switched off", () => {
     const onlyClaude = { ...settings, providers: [{ id: "claude-code" as const, enabled: true, cliPath: null }] };
-    expect(handoffClis(clis, onlyClaude)).toEqual(["claude-code"]);
     expect(canStartT3Thread(task, project, t3, onlyClaude)).toBe(false);
     const off = { ...settings, providers: added.map((p) => ({ ...p, enabled: p.id !== "t3-code" })) };
     expect(canStartT3Thread(task, project, t3, off)).toBe(false);
-    // The Copilot CLI isn't offered (ADR 0022): added, on and installed, it still has no menu entry.
-    expect(handoffClis(clis, off)).toEqual(["claude-code"]);
   });
 });
 

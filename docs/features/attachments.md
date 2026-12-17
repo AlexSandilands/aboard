@@ -49,8 +49,7 @@ stored on the board and written into the text as a pill; agents get its file pat
 
 ## In the launch dialogs
 
-The hand-off dialogs (a new T3 Code thread, a new Claude Code or Copilot CLI session, and their Plan tasks, Suggest
-epics and Fix in → forms) take images too: paste or drop them into the first message, or pick them with the image
+The hand-off dialogs (a new T3 Code thread, and its Suggest epics and Fix in → forms) take images too: paste or drop them into the first message, or pick them with the image
 button. They are not written into the prompt as tokens: the dialog keeps them as thumbnails under it (a click
 previews, × removes), and Send waits for uploads to finish.
 
@@ -59,12 +58,11 @@ previews, × removes), and Send waits for uploads to finish.
   in order); the server refuses an id that is gone or belongs to another task, before anything starts.
 - **T3 Code:** the server uploads each image to T3 and sends it with the first message
   ([agent-handoff.md](agent-handoff.md#how-the-launch-works)).
-- **CLI sessions:** the prompt gets a `[Attached image "<name>" is saved at: <path>]` line per image (T3's wording),
-  and so does the short prompt when the full one can't go on the command line.
-- **Whose they are:** a task's launch gives the images to the task once it starts (for a CLI, before the prompt is
-  built, so the path is where the file stays): they are backed up, deleted with it, and listed by `get_task`. A
-  Suggest epics or Plan tasks launch has no one task, so its images stay unclaimed and are swept after a day; T3
-  keeps its own copy, and a CLI session has read the file by then.
+- **CLI sessions** take no images yet: a session runs on a machine, where the CLI can't open a path of the board's
+  ([agent-sessions.md](agent-sessions.md#starting-a-session)).
+- **Whose they are:** a task's launch gives the images to the task once it starts : they are backed up, deleted with it, and listed by `get_task`. A
+  Suggest epics launch has no one task, so its images stay unclaimed and are swept after a day; T3 keeps its own
+  copy.
 
 ## On a connected machine
 

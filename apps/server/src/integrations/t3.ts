@@ -1002,6 +1002,8 @@ export function createT3Integration(deps: {
       for (const image of images) attachments.push(await uploadImage(rpc, ctx.origin, image));
       // T3 needs the thread's id up front to file uploaded images under it.
       const threadId = input.threadId ?? (attachments.length > 0 ? randomUUID() : undefined);
+      // A launch in this computer's own T3 Code, kept on Cortex on purpose for a T3 client it may ship later (ownT3 in
+      // integrations/index.ts); a machine's T3 Code is reached through the machine instead.
       const raw = await rpc.request("orchestration.launchThread", {
         commandId: input.commandId ?? randomUUID(),
         ...(threadId ? { threadId } : {}),
@@ -1142,6 +1144,8 @@ export function createT3Integration(deps: {
     return { origin, bearer };
   };
 
+  // On Cortex this reaches its own computer's T3 Code only for a thread link that names no machine (one brought from an
+  // old board, nudged by Sail): kept on purpose for a T3 client Cortex may ship later (ownT3 in integrations/index.ts).
   const sendToThread: T3Integration["sendToThread"] = async (link, text, commandId, { asTyped = false } = {}) => {
     const { origin, bearer } = await threadAccess(link);
     await withRpc(origin, bearer, (rpc) =>

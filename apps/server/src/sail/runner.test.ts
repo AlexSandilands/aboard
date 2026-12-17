@@ -12,8 +12,6 @@ import {
   type ModelProfile,
   type OperationSettings,
   type ProviderSetting,
-  type StartSessionInput,
-  type StartSessionResult,
   type T3IntegrationStatus,
   type TaskOperationModels,
 } from "@repo/contracts";
@@ -104,8 +102,6 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       userMcpServers?: (provider: AgentHarness, cwd: string) => Promise<string[] | null>;
       /** Runs headless jobs instead of `agent` (a conversation driver's, on a fake agent). */
       executor?: HeadlessExecutor;
-      /** What opening a terminal session answers, over one that opened and linked a Claude Code session; false: no terminal. */
-      terminal?: false | ((input: StartSessionInput) => Partial<StartSessionResult>);
     } = {},
   ) {
     const h = createTestHarness({ role: "runner" });
@@ -122,36 +118,6 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const nudgeFailures = [...(opts.nudgeFailures ?? [])];
     const workspaces = [...(opts.workspaces ?? [{}])];
     const retries: Array<{ runId: string; commandId: string }> = [];
-    const sessions: Array<{ taskId: string; input: StartSessionInput; actor: string }> = [];
-    const startSession = async (
-      taskId: string,
-      input: StartSessionInput,
-      actor: string,
-    ): Promise<StartSessionResult> => {
-      sessions.push({ taskId, input, actor });
-      const cwd = join(repo.worktrees, "sessions", "app", "1");
-      // As sessionLaunch does: a CLI that takes a session id is linked by the board, one that picks its own links itself.
-      const linkId =
-        input.harness === "codex"
-          ? null
-          : h.services.links.add(
-              taskId,
-              { agentSession: { harness: input.harness, sessionId: SESSION, cwd }, label: input.label ?? "x" },
-              actor,
-            ).id;
-      const fixed = opts.terminal ? opts.terminal(input) : {};
-      return {
-        launched: true,
-        command: `cd ${cwd} && claude`,
-        error: null,
-        cwd,
-        branch: "session/1",
-        shortPrompt: null,
-        shortReason: null,
-        linkId,
-        ...fixed,
-      };
-    };
     const t3: Pick<
       T3Integration,
       "status" | "test" | "launchTaskThread" | "sendToThread" | "threadWorkspace" | "retryPreparation"
@@ -207,7 +173,6 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       ...(opts.probeHooks ? { probeHooks: opts.probeHooks } : {}),
       ...(opts.userMcpServers ? { userMcpServers: opts.userMcpServers } : {}),
       ...(opts.executor ? { executor: opts.executor } : {}),
-      ...(opts.terminal === false ? {} : { startSession }),
       log: { warn: () => {} },
     });
     // Each setup makes its own run, so worktrees from two setups in one test don't collide.
@@ -258,7 +223,6 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       patches,
       looks,
       retries,
-      sessions,
     };
   }
 
@@ -413,81 +377,12 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(job.prompt).toContain("never push to `trunk`");
   });
 
-  describe("in a terminal", () => {
-    it("opens the CLI's session in a new worktree from origin's default branch, and records the session it linked", async () => {
-      const { jobs, launches, sessions, start, patches } = setup({ t3: T3_UP });
-      const out = await start({ label: "Start planned", options: { runner: "terminal" } });
-      expect(jobs).toEqual([]);
-      expect(launches).toEqual([]);
-      expect(sessions).toHaveLength(1);
-      const { input, actor } = sessions[0]!;
-      expect(actor).toBe("sail");
-      expect(input).toMatchObject({
-        harness: "claude-code",
-        mode: "work",
-        workspace: { mode: "new_worktree", baseRef: "origin/main" },
-        permissions: "default",
-      });
-      expect(input.label).toContain("Start planned");
-      expect(input.prompt).toMatch(/^Do the task\n\nYou were started by .* Sail in a terminal the user can see/);
-      // The automation's unattended wording meets a session that asks for approvals: the note says both can happen.
-      expect(input.prompt).toContain("they may answer a question or an approval here, though they may be away");
-      expect(input.prompt).toContain("do what the instructions above say for when nobody is watching");
-      expect(input.prompt).toContain("linked this session to the task, so don't link it yourself");
-      expect(input.prompt).toContain("never push to `main`");
-      expect(out).toEqual({ runner: "terminal", sessionId: SESSION, result: null });
-      expect(patches).toContainEqual(
-        expect.objectContaining({
-          runner: "terminal",
-          sessionId: SESSION,
-          model: expect.objectContaining({ provider: "claude-code" }),
-        }),
-      );
-    });
-
-    it("works on a pull request's branch, with full access when the automation allows it", async () => {
-      const { sessions, start } = setup();
-      await start({ options: { runner: "terminal", t3Access: "full-access" }, workspace: { branch: "feature" } });
-      const { input } = sessions[0]!;
-      expect(input).toMatchObject({
-        mode: "fix",
-        workspace: { mode: "pr_branch", branch: "feature" },
-        permissions: "bypass",
-      });
-      expect(input.prompt).toContain("git push origin HEAD:feature");
-      await expect(setup().start({ options: { runner: "terminal" }, workspace: { branch: "main" } })).rejects.toThrow(
-        "default branch",
-      );
-    });
-
-    it("tells a CLI that picks its own session id to link itself, and records no session", async () => {
-      const { h, sessions, start } = setup();
-      h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
-      const out = await start({ label: "Start planned", options: { runner: "terminal" } });
-      const { input } = sessions[0]!;
-      expect(input.harness).toBe("codex");
-      expect(input.prompt).toContain("link it to the task yourself first");
-      expect(input.prompt).toContain(`label: "${input.label}"`);
-      expect(out).toEqual({ runner: "terminal", result: null });
-    });
-
-    it("fails with the command to run by hand when the terminal won't open", async () => {
-      const { start, patches } = setup({ terminal: () => ({ launched: false, error: "No terminal found" }) });
-      await expect(start({ options: { runner: "terminal" } })).rejects.toThrow(
-        /No terminal found\. Run it by hand in .*: cd /,
-      );
-      // The session was linked all the same, so the run still points at it.
-      expect(patches).toContainEqual(expect.objectContaining({ runner: "terminal", sessionId: SESSION }));
-    });
-
-    it("runs headless what only a headless run can do, and where there is no terminal", async () => {
-      const first = setup();
-      const out = await first.start({ options: { runner: "terminal" }, access: "read-only" });
-      expect(first.sessions).toEqual([]);
-      expect(out.runner).toBe("headless");
-      const second = setup({ terminal: false });
-      expect((await second.start({ options: { runner: "terminal" } })).runner).toBe("headless");
-    });
+  it("runs headless an automation still set to run in a terminal: Sail opens no terminal", async () => {
+    const { jobs, launches, start } = setup({ t3: T3_UP });
+    const out = await start({ label: "Start planned", options: { runner: "terminal" } });
+    expect(out.runner).toBe("headless");
+    expect(jobs).toHaveLength(1);
+    expect(launches).toEqual([]);
   });
 
   it("runs a read-only agent with its tools and returns the structured output", async () => {
@@ -1331,13 +1226,14 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
 
     it("runs a CLI pick where its Runs says, on its model, over the automation's runner", async () => {
+      // A pick a migrated board still has set to run in a terminal runs headless: Sail opens no terminal.
       const terminal = setup({ t3: T3_UP });
       pick(terminal.h, terminal.task.id, {
-        taskRun: { model: { provider: "codex", model: "gpt-5.5", effort: "high" }, runs: "terminal" },
+        taskRun: { model: { provider: "claude-code", model: "opus", effort: "high" }, runs: "terminal" },
       });
-      await terminal.start({ options: { runner: "t3" } });
+      expect((await terminal.start({ options: { runner: "t3" } })).runner).toBe("headless");
       expect(terminal.launches).toEqual([]);
-      expect(terminal.sessions[0]?.input).toMatchObject({ harness: "codex", model: "gpt-5.5", effort: "high" });
+      expect(terminal.jobs[0]!.args.join(" ")).toContain("--model opus");
 
       const headless = setup({ t3: T3_UP });
       pick(headless.h, headless.task.id, { taskRun: { model: { tier: "deep" }, runs: "headless" } });
@@ -1346,15 +1242,13 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
 
     it("keeps the automation's runner for a pick with no Runs, and for another operation's pick", async () => {
-      const { h, task, launches, sessions, start } = setup({ t3: T3_UP });
+      const { h, task, launches, start } = setup({ t3: T3_UP });
       pick(h, task.id, { taskRun: { model: { tier: "deep" } }, prFix: { t3: NEON } });
       await start({ options: { runner: "t3" } });
       expect(launches[0]).toMatchObject({ modelChoice: { tier: "deep" } });
       const other = setup();
       pick(other.h, other.task.id, { prFix: { model: { tier: "deep" }, runs: "terminal" } });
       expect((await other.start({ options: { runner: "headless" } })).runner).toBe("headless");
-      expect(sessions).toEqual([]);
-      expect(other.sessions).toEqual([]);
     });
 
     it("runs on the automation's model what only a headless run can do, even with a CLI pick", async () => {

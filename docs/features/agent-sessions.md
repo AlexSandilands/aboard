@@ -192,8 +192,8 @@ polling until the server restarted.
   the time the run ended. Once it ended, a live process for the session (someone resumed it in a terminal)
   shows its own status instead, so opening it still warns. The runner refreshes the link as it adds it,
   and the engine as the run ends, rather than waiting for the poll. Opening and forking work on a
-  finished or failed session as on a stopped one. A run in a terminal (runner `terminal`) is not one of these: it
-  ends once the terminal opens, so its session's status is read from the CLI's files like any session started by hand.
+  finished or failed session as on a stopped one. Sail has no terminal runner: an automation still set to `terminal`
+  runs headless ([Sail](sail.md#headless-drivers)).
 - **An Antigravity edit run** (`agy acp`, checked on agy 1.5.24, #327) needs the run's state most: agy's summary flips
   between `RUNNING` and `IDLE` all through a turn (idle for as long as a shell command runs), and `agy acp` makes no
   `presence/<id>.lock` at all, so the files would read Idle or not running while it works. Watched on a four-minute
@@ -380,7 +380,7 @@ what isn't known for sure is offered, for the start's own check ([ready for](fle
 machine answers `NEEDS_RUNNER`, "Choose a connected machine under Run on first". The dialog
 (`SessionLaunchDialog`) reads `GET /api/tasks/:id/session-launch-options` (CLIs, the project folder, its branches and
 default branch, all as the machine has them; each CLI's model for the task's model, which model that is and what
-picked it (a label's custom model, else the tier: `resolveTaskModel`); and whether sessions get a named window) and
+picked it (a label's custom model, else the tier: `resolveTaskModel`)) and
 offers:
 
 - the hand-off prompt, editable, with **Plan with me** swapping the work and planning prompts. It is the prompt
@@ -400,8 +400,8 @@ $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATI
   from the same model's `cliEffort[harness]` (`options.efforts`) and followed by the plan toggle like the model. It
   offers the levels the scan lists for the model, else the CLI's own (`CLI_EFFORTS`), or "Default effort", which passes
   no flag; a model that takes no effort hides it, and picking a model that doesn't take the chosen level resets it to
-  the default. The planning dialog has the same two pickers, starting on the CLI's default;
-- permissions, a pill after **Plan with me** (after the model in the planning dialog; `SessionPermissionsPicker`):
+  the default;
+- permissions, a pill after **Plan with me** (`SessionPermissionsPicker`):
   **Your CLI's settings** (`default`, no flag: the CLI asks as its user set it up) or **Bypass** (`bypass`, every
   command and edit runs without asking). Bypass is the CLI's own flag: `--dangerously-skip-permissions` for Claude
   Code and Antigravity, `--dangerously-bypass-approvals-and-sandbox` for Codex, `--allow-all-tools` for Copilot CLI
@@ -410,7 +410,7 @@ $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATI
   don't survive Command Prompt or the machine's tmux script. The last pick for each CLI is remembered in the browser
   (`useSessionPermissions`, `storageKey("session-permissions")`), so a dialog opens on it; anything else opens on the
   CLI's own settings, so nothing changes for anyone who doesn't pick. Bypass tints the pill in the warning colour, and
-  in the project's checkout (**This checkout**, and always for planning) a warning under the composer says the session
+  in the project's checkout (**This checkout**) a warning under the composer says the session
   edits the folder you work in without asking. A custom hand-off started straight from the menu sends no
   `permissions` and runs on the CLI's settings. An **Auto** mode waits until each CLI's own auto mode has been checked;
 - **New worktree** from a branch, or **This checkout** (the project's checkout on the machine). The branch starts on
@@ -438,42 +438,22 @@ name, or Antigravity's `agy [--model m] [--effort e] -i=<prompt>`, which takes n
 
 The machine answers the session it started, and Cortex links it (label "Implementing #N", "Planning #N" or, for an
 epic, "Orchestrating #N"). A Codex or Antigravity session isn't linked here (`linkId` is null): the board has no id for
-it. Its prompt, short prompt and the fix prompt (`GET /api/links/:id/fix?harness=codex`) tell it to link itself with
+it. Its prompt and the fix prompt (`GET /api/links/:id/fix?harness=codex`) tell it to link itself with
 `$CODEX_THREAD_ID` (or `$ANTIGRAVITY_CONVERSATION_ID`), under the same label, and the dialog and the toast say so. The
 launcher doesn't try to find the id afterwards: Codex's rollout files would have to be matched by folder and time,
 which two sessions in one folder would get wrong, and the agent's own link is the one the other harnesses rely on too.
 So a Codex session shows on the card once its agent has linked it.
 
-A lane's **Plan tasks…** session (`POST /api/projects/:id/plan-session`,
-[agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)) plans several tasks in the project's checkout,
-which no one machine holding a task has, so Cortex refuses it with `NEEDS_RUNNER`.
+A lane's **Plan tasks…** only copies its prompt ([agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)):
+a planning session works in the project's checkout, which no one machine holding a task has.
 
 A [custom hand-off](agent-handoff.md#custom-hand-offs) starts a session the same way, from its dialog or without it.
-Its session is labelled "<hand-off> on #N" (`StartSessionInput.label`, which replaces the mode's label). When its
-prompt can't go on the command line the CLI gets a short pointer of its own (`handoffShortPrompt`), not the mode's
-"Let's work on #N": it names the hand-off, has the agent read the task and wait, and says to start nothing until the
-prompt is pasted, since a hand-off may ask for anything but working the task. A session that links itself (Codex)
+Its session is labelled "<hand-off> on #N" (`StartSessionInput.label`, which replaces the mode's label). A session that links itself (Codex)
 does so under the hand-off's name there too.
 
-#### In a terminal on the server's computer
-
-`sessionLaunch.ts` still has the launch a server with a terminal of its own makes, for a task on no machine. Cortex
-never takes it (`sessionLaunchOptions` and `startSession` go to a machine or refuse, `inTheCloud` in
-`integrations/cortex.ts`). That launch makes a new worktree under `<worktreesDir>/sessions` on a new
-`<brand>/<task#>-<id8>` branch (or uses a task worktree, checked with `git worktree list` and `findWorktree` since the
-path comes from the browser, or a PR's branch for a fix), opens the command above in the terminal setting's terminal,
-links the session with the window it opened in, and gives images to the task with `[Attached image "<name>" is saved
-at: <path>]` lines. With Windows Terminal it goes to the window named for the task (`taskWindowName`,
-`<brand>-<task#>`), which is stored beside the session's ref as the link's `window` (`links.setWindow`), so resuming
-it brings the window back.
-
-The prompt there is one argument (`textArgument` in `terminal.ts`). POSIX shells get it as written, single-quoted. On
-Windows it crosses Windows Terminal, which quotes an argument with spaces but not the quotes inside it, and often
-cmd.exe, which has no escape inside quotes and expands `%NAME%` even there; so line breaks become spaces, `"`
-becomes `'`, a trailing backslash gets a space after it, the text always has a space, and a `%` is refused. A
-refused prompt, or a command line over 8,000 characters on Windows, starts the session with a short prompt built
-from the task alone ("Let's work on #N…: call get_task(…) first"); the result says why (`shortReason`) and the web
-app copies the full prompt to the clipboard.
+A task no machine holds, and none is set to run on, has nowhere to start: `start` and `options` in `sessionLaunch.ts`
+refuse it ("No machine holds #N…"), and moving a task to Cortex itself is refused (`moveThenLaunch` in
+`fleet/launchOn.ts`).
 
 ### On a machine
 
@@ -731,7 +711,7 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | `packages/contracts/src/agentModels.ts`, `modelTiers.ts`                              | The scan's shape (`AgentModels`); `CliEffort`, `CLI_EFFORTS` and `cliEffort` on a tier                                                    |
 | `apps/server/src/integrations/agentModels.ts`                                         | The model scans, their parsers and the cache (tested on recorded output)                                                                  |
 | `apps/server/src/integrations/codexAppServer.ts`                                      | Codex's `model/list` over `codex app-server` (tested against a stand-in server)                                                           |
-| `apps/server/src/integrations/sessionLaunch.ts`                                       | The launch options, starting a session on its machine (`startDetachedOnMachine`), and the terminal launch Cortex doesn't take             |
+| `apps/server/src/integrations/sessionLaunch.ts`                                       | The launch options, starting a session on its machine (`startDetachedOnMachine`), and the refusal for a task no machine holds            |
 | `packages/contracts/src/providers.ts`                                                 | `ProviderId`, `PROVIDERS`, the `providers` setting, `ProvidersStatus`, `harnessCliSetting`, `providerActive`                              |
 | `apps/server/src/integrations/providers.ts`                                           | `GET /api/providers`: CLI, MCP, T3 and models checks, their cache, and the seed from detection (tested)                                   |
 | `apps/server/src/integrations/t3AntigravityLinks.ts`                                  | Stray files at T3 Code's Antigravity skill links, and their repair (tested)                                                               |
@@ -741,7 +721,6 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | `apps/server/src/db/migrations/015_agent_session_links.sql`                           | Adds the `agent_session` link kind                                                                                                        |
 | `apps/server/src/http/routes/system.ts`                                               | `/api/links/:id/resume`, `/api/links/:id/resume-command`, `/api/terminal`, `/api/providers`, `/api/agent-models`                          |
 | `apps/server/src/http/routes/tasks.ts`                                                | `/api/tasks/:id/session-launch-options`, `/api/tasks/:id/sessions`                                                                        |
-| `apps/server/src/http/routes/projects.ts`                                             | `/api/projects/:id/plan-session`                                                                                                          |
 | `apps/server/src/mcp/tools/links.ts`                                                  | `link` with `agentSession`                                                                                                                |
 | `apps/server/src/integrations/claudeTranscript.ts`                                    | Condensing a Claude Code transcript, redaction, paging (tested)                                                                           |
 | `apps/server/src/integrations/sessionTranscript.ts`                                   | Choosing the linked session and finding its transcript (tested)                                                                           |
