@@ -25,11 +25,19 @@ import type { ProjectsService, Services } from "./types.ts";
 const ENTRIES_PER_READ = 200;
 /** Where a runner keeps the revision of the board's settings it last took. */
 const SETTINGS_REVISION_KEY = "settings_revision";
+/** Where a runner keeps whether its owner lets its sessions be read from elsewhere (Share session history). */
+const SESSIONS_SHARED_KEY = "sessions_shared";
 
 export interface WorkingCopiesService {
   /** On a runner: the revision of the board's settings it last took (`PUT /fleet/settings`); null when it never did. */
   settingsRevision(): string | null;
   setSettingsRevision(revision: string | null): void;
+  /**
+   * On a runner: whether the board said this machine shares its session history, as it last sent it with its settings.
+   * Kept, so a runner that restarts doesn't serve transcripts before the board has sent it again. On until told.
+   */
+  sessionsShared(): boolean;
+  setSessionsShared(on: boolean): void;
   /** The runner's project for one of the board's, or null when it has none yet (see `adoptProject`). */
   projectFor(project: CopiedProject): Project | null;
   /** The board's id for one of this runner's projects; null for one the board hasn't named. */
@@ -359,6 +367,10 @@ export function createWorkingCopiesService(
     setSettingsRevision(revision) {
       if (revision === null) repos.workingCopies.deleteState(SETTINGS_REVISION_KEY);
       else repos.workingCopies.setState(SETTINGS_REVISION_KEY, revision);
+    },
+    sessionsShared: () => repos.workingCopies.state(SESSIONS_SHARED_KEY) !== "0",
+    setSessionsShared(on) {
+      repos.workingCopies.setState(SESSIONS_SHARED_KEY, on ? "1" : "0");
     },
     changes(after, boardEpoch) {
       const own = epoch();

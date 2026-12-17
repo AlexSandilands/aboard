@@ -31,8 +31,8 @@ export const CORTEX_INSTRUCTIONS =
   "show its reading, and merge_task_pr merges as the app. When a " +
   "result says the app isn't installed on a repository, tell the user to install it from Settings, under GitHub; " +
   "don't work around it. An epic's integration branch is made on GitHub with the app too, once it is connected.\n" +
-  "- What needs a computer answers NEEDS_RUNNER here: starting or messaging threads, reading session " +
-  "transcripts, importing a ticket by its key, and update_step's " +
+  "- What needs a computer answers NEEDS_RUNNER here: starting or messaging threads, importing a ticket by its key, " +
+  "and update_step's " +
   "`images`, which are paths this server can't read: put a UI change's screenshots in the PR instead. Don't retry " +
   "it; carry on without it. Don't " +
   "link your own session or thread, even where a prompt asks you to.\n" +
@@ -44,7 +44,6 @@ export const CORTEX_INSTRUCTIONS =
 const REFUSED_TOOLS: ReadonlyMap<string, string> = new Map([
   ["start_task_thread", "Starting a T3 Code thread"],
   ["message_task_thread", "Messaging a T3 Code thread"],
-  ["get_session_transcript", "Reading a session's transcript"],
 ]);
 
 /**

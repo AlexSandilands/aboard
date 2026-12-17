@@ -15,6 +15,8 @@ import {
   FLEET_SETTINGS_PATH,
   FLEET_T3_PATH,
   FLEET_TRANSCRIPT_PATH,
+  notSharingSessions,
+  SessionsNotShared,
   FLEET_PROVIDERS_PATH,
   MachineProviderReport,
   type MachineProvidersRequest,
@@ -47,7 +49,7 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "../scriptRunner.ts";
-import type { TranscriptRead } from "../sessionTranscript.ts";
+import type { TranscriptRead, TranscriptRef } from "../sessionTranscript.ts";
 import type { CarriedThreadLaunch, TaskThreadLaunch } from "../t3.ts";
 import type { SentWork, ShellRequest, ShellResult } from "../shellCommand.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
@@ -178,7 +180,7 @@ export interface RemoteWork {
    */
   providerReport(machineId: string, request: MachineProvidersRequest): Promise<MachineProviderAnswer>;
   /** Reads a page of the transcript of a session that ran on a connected machine; null when it ran here. */
-  transcript(ref: AgentSessionRef, offset: number): Promise<TranscriptRead> | null;
+  transcript(ref: TranscriptRef, offset: number): Promise<TranscriptRead> | null;
   /**
    * Reads again the job a run sent to a machine (its id is the run's), applying what it recorded from the start, until
    * it ends: after the board restarted, or once a machine that couldn't be reached is again. GET only, since a POST of
@@ -633,14 +635,16 @@ export function createRemoteWork(deps: {
     // Where its CLIs are on it, as set from here (beside the settings, like the providers in use): absent while none
     // was set, so it keeps its own.
     const cliPaths = services().fleet.cliPaths(machineId);
-    const text = `${instanceId}\n${version ?? ""}\n${JSON.stringify(settings)}\n${configuredProviders.join(",")}\n${JSON.stringify(cliPaths)}`;
+    // The machine's own Share session history, which it checks before it serves a transcript.
+    const shareSessions = services().fleet.sharesSessions(machineId);
+    const text = `${instanceId}\n${version ?? ""}\n${JSON.stringify(settings)}\n${configuredProviders.join(",")}\n${JSON.stringify(cliPaths)}\n${shareSessions}`;
     // Also when a machine that says what it has has something else: its database was replaced at the same version.
     const lost = heldSettings.has(machineId) && heldSettings.get(machineId) !== revision;
     if (sentSettings.get(machineId) === text && !lost) return;
     const res = await deps.fleet.request(
       machineId,
       FLEET_SETTINGS_PATH,
-      json("PUT", { settings, revision, configuredProviders, ...(cliPaths ? { cliPaths } : {}) }),
+      json("PUT", { settings, revision, configuredProviders, shareSessions, ...(cliPaths ? { cliPaths } : {}) }),
     );
     // A machine from before this (a 404) works by its own settings until it is updated, which changes its version.
     if (res.ok || res.status === 404) {
@@ -998,6 +1002,10 @@ export function createRemoteWork(deps: {
           ),
         );
       }
+      // Checked here and on the machine: its owner may not be whoever runs this board.
+      if (!services().fleet.sharesSessions(machine.id)) {
+        return Promise.reject(new AppError("CONFLICT", notSharingSessions(name)));
+      }
       return (async () => {
         let res: Response;
         try {
@@ -1013,6 +1021,16 @@ export function createRemoteWork(deps: {
           );
         }
         if (!res.ok) {
+          const body = ApiErrorBody.safeParse(
+            await res
+              .clone()
+              .json()
+              .catch(() => null),
+          );
+          // Its own copy of the switch is off: said with the name this board knows it by.
+          if (SessionsNotShared.safeParse(body.data?.error.details).success) {
+            throw new AppError("CONFLICT", notSharingSessions(name));
+          }
           throw new AppError(
             res.status === 404 ? "NOT_FOUND" : "CONFLICT",
             await refusal(res, name, "serve transcripts"),

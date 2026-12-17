@@ -688,10 +688,10 @@ for: "Starting an agent session needs a runner. …". REST and MCP give the same
 
 | Where | What it refuses |
 | ----- | --------------- |
-| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, terminals, transcripts, plan limits, agent apps and their models, proposing a checklist, and T3 Code but for a task's thread on a connected machine |
+| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, terminals, transcripts but of a session on a connected machine, plan limits, agent apps and their models, proposing a checklist, and T3 Code but for a task's thread on a connected machine |
 | Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), ticket imports, attaching images by path (`update_step`), giving a project a folder, accepting a suggested change to a skill, saving a custom automation that brings a skill |
 | A few routes (`http/cortex.ts`) | What reaches the computer by neither: browsing folders, installing skills, the local review prompt |
-| MCP tools (`mcp/cortexTools.ts`) | `start_task_thread`, `message_task_thread` and `get_session_transcript`, before their own checks, which would blame T3 Code or the task |
+| MCP tools (`mcp/cortexTools.ts`) | `start_task_thread` and `message_task_thread`, before their own checks, which would blame T3 Code or the task |
 
 Some of it is allowed in part (`PARTLY`). A task's CLI session starts, and opens again, on the machine that holds the
 task or that it is set to run on ([Agent sessions](agent-sessions.md#started-by-a-cloud-board)). A task's T3 Code thread, also by a custom hand-off, starts on the connected machine

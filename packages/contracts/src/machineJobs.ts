@@ -121,6 +121,11 @@ export const MachineSettingsInput = z.object({
             ),
           ),
     ),
+  /**
+   * Whether the machine shares its session history (`Machine.shareSessions`): off, it refuses to serve a transcript
+   * (`FLEET_TRANSCRIPT_PATH`) whoever asks. Absent keeps what the machine has.
+   */
+  shareSessions: z.boolean().optional(),
 });
 export type MachineSettingsInput = z.infer<typeof MachineSettingsInput>;
 

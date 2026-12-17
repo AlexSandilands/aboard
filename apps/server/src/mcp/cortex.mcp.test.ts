@@ -266,7 +266,6 @@ describe("MCP on a cloud server", () => {
   it.each([
     ["start_task_thread", { task: "#1" }],
     ["message_task_thread", { task: "#1", text: "hi" }],
-    ["get_session_transcript", { task: "#1" }],
     ["start_review", { task: "#1" }],
     ["link", { task: "#1", agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: "/x" } }],
   ])("%s answers NEEDS_RUNNER", async (name, args) => {

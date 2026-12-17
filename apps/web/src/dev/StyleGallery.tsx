@@ -187,6 +187,7 @@ function sampleMachine(id: string, over: Partial<Machine> = {}): Machine {
     createdAt: SAMPLE_STARTED_AT,
     replaces: null,
     worksHere: true,
+    shareSessions: true,
     boards: null,
     ...over,
   };

@@ -168,7 +168,10 @@ export interface ServiceDeps {
     /** The wrong join codes every board here counts together. */
     wrongCodes: FailureLimit;
     /** The server's machines, which work for every board here (ADR 0038). */
-    machines?: Pick<SharedMachines, "changedOn" | "ready" | "limitsOf" | "setTotals">;
+    machines?: Pick<
+      SharedMachines,
+      "changedOn" | "ready" | "limitsOf" | "setTotals" | "sharesSessions" | "setSharesSessions"
+    >;
     /** Moves of projects between the boards here: where a task that went is now (ADR 0040). */
     projectMoves?: () => Pick<ProjectMoves, "whereIs">;
   };
@@ -399,8 +402,16 @@ export function createServices(deps: ServiceDeps): Services {
     boardId: shared?.boardId ?? null,
     machinesShared: () => shared?.machines?.ready() ?? false,
   });
-  const fleet = createFleetService(core);
   const sharedMachines = shared?.machines;
+  const fleet = createFleetService(
+    core,
+    sharedMachines
+      ? {
+          of: (machineId) => sharedMachines.sharesSessions(machineId),
+          set: (machineId, on) => sharedMachines.setSharesSessions(machineId, on),
+        }
+      : undefined,
+  );
   if (sharedMachines)
     shareMachineChanges(core, (machines) =>
       sharedMachines.changedOn({ id: shared.boardId, instanceId: deps.instanceId ?? "" }, machines),

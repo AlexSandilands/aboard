@@ -89,7 +89,7 @@ import type { HeldFreshness } from "./fleet/freshness.ts";
 import type { FleetSync } from "./fleet/sync.ts";
 import type { SelfUpdater } from "./fleet/selfUpdate.ts";
 import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
-import type { SessionTranscript, TranscriptRead } from "./sessionTranscript.ts";
+import type { SessionTranscript, TranscriptRead, TranscriptRef } from "./sessionTranscript.ts";
 import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
 import type { SeenAgents } from "../runner/share.ts";
 
@@ -172,8 +172,11 @@ export interface Integrations {
    * ends each run by how its job ended. Resolves once all have ended; never throws.
    */
   reattach(runs: SailRecovery["reattach"]): Promise<void>;
-  /** A page of the transcript of a session on this machine, for the board a runner serves. */
-  readSessionTranscript(ref: { sessionId: string; cwd: string }, offset: number): Promise<TranscriptRead>;
+  /**
+   * A page of the transcript of a session: on a runner, one that ran on its machine, for the board that asks; on
+   * Cortex, read on the connected machine it ran on (`ref.machine`).
+   */
+  readSessionTranscript(ref: TranscriptRef, offset: number): Promise<TranscriptRead>;
   /**
    * On a runner of a Cortex: how the sessions and T3 Code threads it started for Cortex's tasks are doing, read as its
    * own pollers read them. Cortex keeps their links (ADR 0042), so nothing else brings their status back.

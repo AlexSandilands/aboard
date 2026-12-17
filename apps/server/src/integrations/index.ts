@@ -547,6 +547,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     // A session that ran on a connected machine is read there; a runner's own are read here.
     onMachine: (ref, offset) =>
       isRunner || ref.machine?.id === deps.config.instanceId ? null : remoteWork.transcript(ref, offset),
+    readsHere: isRunner,
   });
   const sessionLaunch = createSessionLaunch({
     services: deps.services,

@@ -9,7 +9,6 @@ export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx }
     {
       title: "Condensed transcript of a task's Claude Code session",
       description:
-        "Not available yet: Cortex reads no transcripts, so every call is refused. " +
         "Read how a task's linked Claude Code session went, for auditing a task or its prompts. Returns a condensed " +
         "transcript, one line per event: the user's messages, the assistant's final text of each turn, each tool call " +
         "(name and target), tool errors, permission denials, retries and interruptions, with the turn count and " +
@@ -17,7 +16,9 @@ export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx }
         "follows, call again with the offset it names. Only sessions linked to the task can be read, and only Claude " +
         "Code sessions, not T3 Code threads or other CLIs' sessions. Without session the newest linked " +
         "session is read, and the header names the others; pass session (its id, from get_task's links) to read " +
-        "another.",
+        "another. The session is read on the machine it ran on, whichever machine you are on, so that machine must be " +
+        "connected, and its owner can refuse with its Share session history switch: when the result says it doesn't " +
+        "share its session history, carry on without it and don't ask for it another way.",
       inputSchema: {
         task: taskField,
         session: z

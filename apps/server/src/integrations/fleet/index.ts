@@ -322,6 +322,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       createdAt: record.createdAt,
       replaces: replacesOf(record),
       worksHere: deps.boards?.worksHere(record.id) ?? true,
+      shareSessions: fleet().sharesSessions(record.id),
       boards: deps.boards?.list(record.id) ?? null,
       ...demoReports.get(record.id),
     };

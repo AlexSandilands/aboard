@@ -250,10 +250,11 @@ describe("the board's settings sent to a machine", () => {
     revision?: string;
     configuredProviders?: string[];
     cliPaths?: Record<string, string>;
+    shareSessions?: boolean;
   };
   function work(inUse: string[] = ["claude-code"]) {
     const puts: Put[] = [];
-    const machine = { cliPaths: null as Record<string, string> | null };
+    const machine = { cliPaths: null as Record<string, string> | null, shareSessions: true };
     const remote = createRemoteWork({
       providersInUse: () => inUse as never,
       services: () =>
@@ -265,7 +266,11 @@ describe("the board's settings sent to a machine", () => {
               providers: [{ id: "claude-code", enabled: true, cliPath: "/board/only/claude" }],
             }),
           },
-          fleet: { get: () => ({ name: "engine", version: "1.0.0" }), cliPaths: () => machine.cliPaths },
+          fleet: {
+            get: () => ({ name: "engine", version: "1.0.0" }),
+            cliPaths: () => machine.cliPaths,
+            sharesSessions: () => machine.shareSessions,
+          },
         }) as never,
       fleet: {
         request: (_id, _path, init) => {
@@ -323,6 +328,17 @@ describe("the board's settings sent to a machine", () => {
     await remote.syncSettings("m");
     expect(puts).toHaveLength(2);
     expect(puts[1]!.cliPaths).toEqual({ "claude-code": "/opt/claude" });
+  });
+
+  it("carry whether the machine shares its session history, and go again when that changes", async () => {
+    const { remote, puts, machine } = work();
+    remote.observeSettings("m", undefined);
+    await remote.syncSettings("m");
+    expect(puts[0]!.shareSessions).toBe(true);
+    machine.shareSessions = false;
+    await remote.syncSettings("m");
+    expect(puts).toHaveLength(2);
+    expect(puts[1]!.shareSessions).toBe(false);
   });
 
   it("go to an older machine, which says nothing of them, only when they changed", async () => {
