@@ -97,6 +97,7 @@ export const CLOUD_STANDS = {
   resolveLinkInput: PARTLY,
   startT3Thread: PARTLY,
   launchT3TaskThread: { rejects: THREAD },
+  launchTask: PARTLY,
   messageT3Thread: PARTLY,
   testT3: { rejects: T3 },
   connectT3: { rejects: T3 },
@@ -177,6 +178,8 @@ export interface CloudLookups {
   /** Whether the thread only asks about finished work, which never moves the task. */
   isFollowUp: (taskId: string, followUp: boolean | undefined) => boolean;
   handoffTarget: (handoffId: string) => CustomHandoff["target"];
+  /** Refuses a start on a task its owner hasn't approved, whoever asks (services/approvals.ts assertApproved). */
+  assertApproved: (taskId: string) => void;
   /**
    * Refuses a thread or session to anyone but the owner, whose start approves the task as they saw it
    * (services/approvals.ts).
@@ -228,6 +231,14 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       assertThreadOnMachine(taskId, look.isFollowUp(taskId, input.followUp) ? null : input.moveTo);
       look.approveStart(taskId, approving);
       return all.startT3Thread(taskId, input, actor);
+    },
+    // An agent's start (start_task_thread): on the machine the card's button would start it on. It never approves the
+    // task, as the owner's start does: the task must be approved already.
+    async launchTask(taskId, input, actor) {
+      if (input.via === "t3") assertThreadOnMachine(taskId);
+      else assertSessionOnMachine(taskId);
+      look.assertApproved(taskId);
+      return all.launchTask(taskId, input, actor);
     },
     async startCustomHandoff(taskId, handoffId, { approving, ...input }, actor) {
       if (look.handoffTarget(handoffId) === "t3-code") assertThreadOnMachine(taskId);

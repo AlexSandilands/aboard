@@ -70,6 +70,7 @@ import { createHeadlessExecutor, type HeadlessExecutor } from "./headlessExecuto
 import type { ClaudeMcpListing } from "./headlessImport.ts";
 import { createHeadlessReviewer, type RunHeadless } from "./headlessReview.ts";
 import { createIssueImporter } from "./issueImport.ts";
+import { createTaskLauncher } from "./taskLaunch.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "./fleetClient.ts";
 import type { RunnerScope } from "../runner/types.ts";
@@ -604,6 +605,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     sessionOptions: (taskId) => sessionLaunch.options(taskId),
     startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
     inCloud: isCortex,
+  });
+  // start_task_thread: the card's code hand-off without its dialog, on the same calls the custom hand-offs make.
+  const taskLauncher = createTaskLauncher({
+    services: deps.services,
+    boardUrl: () => boardUrlOf(deps.config),
+    launchThread: (taskId, input, actor) =>
+      launchOn.around(taskId, "t3", actor, () => integrations.launchT3TaskThread(taskId, input, actor)),
+    sessionOptions: (taskId) => sessionLaunch.options(taskId),
+    startSession: (taskId, input, actor) => startSessionThere(taskId, input, actor),
   });
   // A provider or models check that ran behind a served answer found something new: open pages read it again.
   const providersRechecked = () => {
@@ -1434,6 +1444,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     machinePickNow: (taskId) => launchOn.pickNow(taskId),
     chooseRunOn: (taskId, runOn, actor) => launchOn.choose(taskId, runOn, actor),
     launchT3TaskThread: (taskId, input, actor) => t3.launchTaskThread(taskId, input, actor),
+    launchTask: (taskId, input, actor) => taskLauncher.launch(taskId, input, actor),
     messageT3Thread: (link, text) => t3.sendToThread(link, text, randomUUID(), { asTyped: true }),
     async resolveLinkInput(input) {
       // A thread linked on a runner is in this machine's T3 Code: the link says so, for the board it is shown on.
@@ -1500,6 +1511,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     unpicked: (taskId) => (remoteWork.holder(taskId) ? null : launchOn.unpicked(taskId)),
     isFollowUp: (taskId, followUp) => isFollowUpThread(deps.services().tasks.summary(taskId).status, followUp),
     handoffTarget: (handoffId) => customHandoffs.get(handoffId).target,
+    assertApproved: (taskId) => deps.services().approvals.assertApproved(taskId),
     approveStart: (taskId, seen) => deps.services().approvals.start(taskId, { seen }),
     async openOnMachine(link) {
       // It runs an agent on the user's machine, as a start does: the owner's alone.
