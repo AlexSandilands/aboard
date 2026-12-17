@@ -73,6 +73,22 @@ describe("activity.read: commits", () => {
     expect(commits[0]?.patchId).not.toBe(made);
   });
 
+  it("reads a branch named as one of Object's own keys as any other branch", async () => {
+    const { checkout } = fixture;
+    git(checkout, "checkout", "--quiet", "-b", "constructor");
+    const made = commit(checkout, "a.txt", "a\n", "Add a");
+    git(checkout, "checkout", "--quiet", "-b", "toString");
+    const other = commit(checkout, "b.txt", "b\n", "Add b");
+    const commits = await madeInTest(checkout, { branches: { toString: "task-id-8" } });
+    expect(commits.map((c) => [c.hash, c.branch, c.taskId])).toEqual(
+      expect.arrayContaining([
+        [made, "constructor", null],
+        [other, "toString", "task-id-8"],
+      ]),
+    );
+    expect(commits).toHaveLength(2);
+  });
+
   it("reads only what was made since the last read", async () => {
     const { checkout } = fixture;
     // The reflog keeps whole seconds: a read in the same second as the commit before would count it again.

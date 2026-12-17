@@ -51,11 +51,12 @@ export function createActivityService(core: Core): ActivityService {
 
   /** Every branch the board knows a task of the project by: its links', the one it carried on, Sail's runs'. */
   const branchesOf = (projectId: string, links: ReadonlyMap<string, TaskLink[]>): Record<string, string> => {
-    const branches: Record<string, string> = {};
+    // No prototype, so a branch named `constructor` or `__proto__` is a name like any other.
+    const branches: Record<string, string> = Object.create(null) as Record<string, string>;
     const tasks = repos.tasks.getMany(repos.tasks.idsForProject(projectId)).filter((t) => !t.deletedAt);
     // A name longer than the operation takes would fail the whole read, commits and usage too: it is left out.
     const add = (name: string, taskId: string) => {
-      if (name.length > 0 && name.length <= MAX_BRANCH) branches[name] ??= taskId;
+      if (name.length > 0 && name.length <= MAX_BRANCH && !Object.hasOwn(branches, name)) branches[name] = taskId;
     };
     for (const task of tasks) {
       const found = linkBranches(links.get(task.id) ?? [], { working: task.workingBranch });
@@ -145,7 +146,10 @@ export function createActivityService(core: Core): ActivityService {
           machineId,
           projectId,
           // The task a commit counts for is the one the board named its branch for, never the machine's say.
-          report.commits.map((c) => ({ ...c, taskId: asked.branches[c.branch] ?? null })),
+          report.commits.map((c) => ({
+            ...c,
+            taskId: Object.hasOwn(asked.branches, c.branch) ? asked.branches[c.branch]! : null,
+          })),
         );
         const byTask = new Map<string, Array<UsageRow & { ofTask: boolean }>>();
         for (const read of report.usage) {

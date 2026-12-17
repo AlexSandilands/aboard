@@ -183,6 +183,8 @@ describe("activity reports on the board", () => {
       ...over,
     });
     const asked = { ...s.activity.readArgs(engine.id, project.id), branches: { "feat/build": task.id } };
+    // A branch named as one of Object's own keys is no task's.
+    const named = (n: number, branch: string) => commit(n, branch, { taskId: null });
     // The laptop's own commit, which the engine will claim to have amended.
     s.activity.store(
       laptop.id,
@@ -195,7 +197,12 @@ describe("activity reports on the board", () => {
       project.id,
       {
         readTo: "2026-12-17T10:00:00.000Z",
-        commits: [commit(2, "feat/build"), commit(3, "scratch"), commit(4, "feat/build", { replaces: hash(1) })],
+        commits: [
+          commit(2, "feat/build"),
+          commit(3, "scratch"),
+          commit(4, "feat/build", { replaces: hash(1) }),
+          named(5, "constructor"),
+        ],
         usage: [
           // Asked about, but carrying a row of the laptop's session too.
           { taskId: task.id, harness: "claude-code", sessionId: S1, behind: [], rows: [row(S1), row(S2)] },
@@ -223,6 +230,7 @@ describe("activity reports on the board", () => {
       { hash: hash(2), taskId: task.id, machineId: engine.id },
       { hash: hash(3), taskId: null, machineId: engine.id },
       { hash: hash(4), taskId: task.id, machineId: engine.id },
+      { hash: hash(5), taskId: null, machineId: engine.id },
     ]);
     // The engine's session is stored; the laptop's keeps the run's own row, and isn't put behind the thread.
     const rows = repos.sessionUsage.rowsForSessions([

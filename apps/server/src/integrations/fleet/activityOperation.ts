@@ -220,7 +220,8 @@ export async function readCommits(input: {
       patchId: ids.get(m.entry.hash) ?? m.entry.hash,
       authoredAt: m.entry.authoredAt,
       branch: m.branch,
-      taskId: input.branches[m.branch] ?? null,
+      // Own keys only: a branch named `constructor` would otherwise find Object's, and fail the whole report.
+      taskId: Object.hasOwn(input.branches, m.branch) ? input.branches[m.branch]! : null,
       subject: m.entry.subject.slice(0, SUBJECT_MAX),
       replaces: m.replaces,
     }));
