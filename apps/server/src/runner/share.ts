@@ -2,6 +2,7 @@ import {
   classifyLink,
   FIRST_STORE,
   runAgentWorking,
+  UNSEEN_MS,
   type AgentSessionSnapshot,
   type LinkStatusReply,
   type MachineLoad,
@@ -82,7 +83,7 @@ export interface SeenAgents {
   session(sessionId: string): Seen<AgentSessionSnapshot> | undefined;
 }
 
-/** Past this many, the oldest readings go: one stops counting ten minutes after its last reading anyway. */
+/** Past this many, the oldest readings go: one stops counting ten minutes after its last reading anyway (linksOf). */
 const SEEN_MAX = 500;
 
 export function createSeenAgents(): SeenAgents {
@@ -120,16 +121,23 @@ export function runnerWorkingAgents(services: Services, seen: SeenAgents, at: Da
   return [...STARTS_AGENTS]
     .flatMap((automation) => services.sail.history({ automation, limit: RECENT_RUNS }).runs)
     .filter((run) => !run.dryRun && run.status !== "queued" && run.status !== "running")
-    .filter((run) => runAgentWorking({ links: linksOf(run, seen) }, run, now)).length;
+    .filter((run) => runAgentWorking({ links: linksOf(run, seen, now) }, run, now)).length;
 }
 
-/** The thread or session a run started, as the link a task would have on Cortex, with what was last read of it. */
-function linksOf(run: SailRun, seen: SeenAgents): TaskLink[] {
+/**
+ * The thread or session a run started, as the link a task would have on Cortex, with what was last read of it. A
+ * reading older than `UNSEEN_MS` is dropped: Cortex asks on every pass while it holds the task, so one it stopped asking
+ * about (handed back, taken, deleted) would otherwise count as busy for good. With no reading, a run that ended over
+ * ten minutes ago counts no more.
+ */
+function linksOf(run: SailRun, seen: SeenAgents, now: number): TaskLink[] {
   const base = { id: run.id, label: null, createdAt: run.startedAt ?? run.createdAt };
+  const fresh = <T extends { at: string }>(read: T | undefined) =>
+    read && now - Date.parse(read.at) < UNSEEN_MS ? read : undefined;
   if (run.runner === "t3" && run.threadUrl) {
     const link = classifyLink(run.threadUrl);
     if (link?.kind !== "t3_thread" || !link.ref) return [];
-    const read = seen.thread(link.ref.threadId);
+    const read = fresh(seen.thread(link.ref.threadId));
     // Only what t3RunWorking reads is filled in.
     return [
       {
@@ -143,7 +151,7 @@ function linksOf(run: SailRun, seen: SeenAgents): TaskLink[] {
     ] as unknown as TaskLink[];
   }
   if (run.runner === "terminal" && run.sessionId) {
-    const read = seen.session(run.sessionId);
+    const read = fresh(seen.session(run.sessionId));
     return [
       {
         ...base,

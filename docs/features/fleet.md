@@ -1174,7 +1174,7 @@ task goes, instead of the user naming one
   memory, read by `runner/load.ts`, and each board's store's free slots (`byBoard`): how many more agents that store
   could start now by its own limits, quiet hours, caps and pause, less its agents at work, T3 threads and terminal
   sessions whose run ended included (`runnerWorkingAgents`, from its own runs and what it last read of their threads and
-  sessions), within its turn of the machine's limit (`freeSlotsOnMachine` in `runner/share.ts`). Having no tasks, it
+  sessions, a reading counting for ten minutes: Cortex asks again on every pass while it holds the task), within its turn of the machine's limit (`freeSlotsOnMachine` in `runner/share.ts`). Having no tasks, it
   can't tell a Done task's thread that still works from an open one's, so it counts both: that thread still uses the
   machine. Cortex's own room (`machineWorkingAgents`) frees a Done task's slot, so the two can differ by such threads
   until they stop. They are keyed by board id, and `FIRST_STORE` for the store at the machine's own address. Each
