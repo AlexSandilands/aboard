@@ -151,7 +151,6 @@ export const useBoardPick = create<BoardPickState>()((set) => ({
 }));
 
 /** Where a bulk planning session starts: a CLI in a terminal, or a prompt on the clipboard. */
-export type PlanTarget = { kind: "session"; harness: AgentHarness } | { kind: "copy" };
 
 /**
  * Persisted look-and-feel choices that live in the browser rather than server settings. The contrast, glass,
@@ -426,10 +425,8 @@ interface DialogsState {
    * custom hand-off it opens on.
    */
   sessionLaunch: { taskId: string; harness: AgentHarness; fixLinkId?: string; preset?: CustomHandoff } | null;
-  /** "Plan tasks…": the picker of the project's tasks to plan, and where the session starts once they are picked. */
-  planPicker: { projectId: string; target: PlanTarget } | null;
-  /** The new CLI session that plans the picked tasks. */
-  planSession: { projectId: string; taskIds: string[]; harness: AgentHarness } | null;
+  /** "Plan tasks…": the picker of the project's tasks to plan, which copies their planning prompt. */
+  planPicker: { projectId: string } | null;
   /** PR link whose merge dialog is open, from the panel or a card chip. */
   mergePr: { taskId: string; linkId: string } | null;
   /** Agent session the server wouldn't reopen because it is running, with the status it read. */
@@ -446,10 +443,8 @@ interface DialogsState {
   openViewDialog: (dialog: NonNullable<DialogsState["viewDialog"]>) => void;
   closeViewDialog: () => void;
   openT3Launch: (taskId: string, fixLinkId?: string, preset?: CustomHandoff) => void;
-  openPlanPicker: (projectId: string, target: PlanTarget) => void;
+  openPlanPicker: (projectId: string) => void;
   closePlanPicker: () => void;
-  openPlanSession: (projectId: string, taskIds: string[], harness: AgentHarness) => void;
-  closePlanSession: () => void;
   closeT3Launch: () => void;
   openSessionLaunch: (taskId: string, harness: AgentHarness, fixLinkId?: string, preset?: CustomHandoff) => void;
   closeSessionLaunch: () => void;
@@ -498,7 +493,6 @@ export function anyDialogOpen(state: DialogsState): boolean {
     state.releaseNotes !== null ||
     state.t3Launch !== null ||
     state.planPicker !== null ||
-    state.planSession !== null ||
     state.mergePr !== null ||
     state.sessionWarning !== null ||
     state.templateDraft !== null ||
@@ -515,7 +509,6 @@ export const useDialogs = create<DialogsState>()((set) => ({
   t3Launch: null,
   sessionLaunch: null,
   planPicker: null,
-  planSession: null,
   mergePr: null,
   sessionWarning: null,
   templateDraft: null,
@@ -529,10 +522,8 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeReleaseNotes: () => set({ releaseNotes: null }),
   openT3Launch: (taskId, fixLinkId, preset) =>
     set({ t3Launch: { kind: "task", taskId, ...(fixLinkId ? { fixLinkId } : {}), ...(preset ? { preset } : {}) } }),
-  openPlanPicker: (projectId, target) => set({ planPicker: { projectId, target } }),
+  openPlanPicker: (projectId) => set({ planPicker: { projectId } }),
   closePlanPicker: () => set({ planPicker: null }),
-  openPlanSession: (projectId, taskIds, harness) => set({ planSession: { projectId, taskIds, harness } }),
-  closePlanSession: () => set({ planSession: null }),
   closeT3Launch: () => set({ t3Launch: null }),
   openSessionLaunch: (taskId, harness, fixLinkId, preset) =>
     set({

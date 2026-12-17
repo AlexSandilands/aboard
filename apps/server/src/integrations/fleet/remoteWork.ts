@@ -809,11 +809,7 @@ export function createRemoteWork(deps: {
     // as the task does, its agent reading the task from here (ADR 0042); one without has no thread to show it on.
     const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults);
     const runner = task ? effectiveRunner(configured.runner, task, request.operation) : "headless";
-    // A terminal opens only where someone sees it: on a machine the run is headless.
-    const options = {
-      ...configured,
-      runner: runner === "terminal" ? "headless" : runner,
-    };
+    const options = { ...configured, runner };
     const job = await projectJob(machine, run.projectId, {
       id: run.id,
       kind: "project-run",

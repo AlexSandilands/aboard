@@ -391,8 +391,9 @@ export const TaskOperationId = z.enum(["taskRun", "prFix", "customTask"]);
 export type TaskOperationId = z.infer<typeof TaskOperationId>;
 
 /**
- * How a task's own pick runs one of its operations, overriding where Sail would run it: `headless` in the
- * background, `terminal` as an interactive session in a terminal window, the way the hand-off menu starts one.
+ * How a task's own pick runs one of its operations, overriding where Sail would run it: `headless` in the background.
+ * `terminal` is no longer offered (Sail opens no terminal): a pick that old settings or a migrated board hold runs
+ * headless (effectiveRunner).
  */
 export const TaskRunMode = z.enum(["headless", "terminal"]);
 export type TaskRunMode = z.infer<typeof TaskRunMode>;

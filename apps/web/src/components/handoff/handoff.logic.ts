@@ -3,13 +3,11 @@ import {
   cliSessionAvailability,
   clampRuntimeMode,
   defaultBaseRef,
-  type AgentCliStatus,
   type AgentHarness,
   type AppSettings,
   type CustomHandoffWorkspace,
   type PlanSkillRef,
   providerActive,
-  providerOfHarness,
   type Project,
   type T3IntegrationStatus,
   type T3LaunchModel,
@@ -80,27 +78,6 @@ export const planSkillOf = (
 ): PlanSkillRef => project.planSkill ?? settings?.planSkill ?? { source: "builtin" };
 
 type HandoffSettings = Pick<AppSettings, "t3TokenSet" | "providers"> & Partial<Pick<AppSettings, "handoffMenus">>;
-
-/**
- * The CLIs the menus offer a new session in: the providers added and on that run here, less those the user hid from
- * the menus. Codex and Antigravity are among them: they can't be given a session id, so their sessions link themselves
- * (selfLinkLine).
- */
-export const handoffClis = (
-  clis: readonly AgentCliStatus[] | undefined,
-  settings: (Pick<AppSettings, "providers"> & Partial<Pick<AppSettings, "handoffMenus">>) | undefined,
-): AgentHarness[] => {
-  const menus: Partial<Record<AgentHarness, boolean>> | undefined = settings?.handoffMenus;
-  return (clis ?? [])
-    .filter(
-      (cli) =>
-        cli.available &&
-        LAUNCHABLE_HARNESSES.includes(cli.harness) &&
-        providerActive(settings, providerOfHarness(cli.harness)) &&
-        menus?.[cli.harness] !== false,
-    )
-    .map((cli) => cli.harness);
-};
 
 /** A CLI the hand-off menu offers a session in, and why it can't open there when the machine's checks say so. */
 export interface HandoffCli {

@@ -294,9 +294,9 @@ only read; `boardRouting.test.ts` holds it to their annotations, so a new read-o
 calls in one JSON-RPC batch are refused while there are several boards, as each may be for another one.
 
 The address `/b/<id>/mcp` is one board's alone. A board gives it to its own headless runs (`boardMcpUrl`), on every
-provider, so they can't reach another. A T3 Code thread, a terminal session and a prompt somebody pastes use the
+provider, so they can't reach another. A T3 Code thread and a prompt somebody pastes use the
 user's own connection instead, so `withBoardNote` ends their prompt with the board and the `board` to pass. That is added
-where the prompt is sent (`integrations/t3.ts`, `sessionLaunch.ts`), copied (`forThisBoard` in the web app) or handed out
+where the prompt is sent (`integrations/t3.ts`), copied (`forThisBoard` in the web app) or handed out
 (`get_handoff_prompt`), and only while there are several boards. A session on a connected machine goes without: it talks to
 that machine, which works for one board.
 

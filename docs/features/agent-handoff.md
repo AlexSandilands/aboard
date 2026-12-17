@@ -25,7 +25,7 @@ harness-specific way. It offers two levels:
 |---|---|---|---|
 | **Copy prompt** | Any harness with the MCP server registered | Copies a ready-to-paste prompt | Open a session, paste, send |
 | **New T3 Code thread** | T3 Code, with a token set | Creates the T3 thread, starts the agent and links the thread to the task | Pick model and workspace, press Send |
-| **New Claude Code / Codex / Copilot CLI / Antigravity session** | The CLI installed (PATH or Settings) | Makes a worktree (or uses the task's), opens the CLI in a terminal with the prompt and links the session (Codex and Antigravity link themselves) | Pick model and workspace, press Send ([agent sessions](agent-sessions.md#starting-a-session)) |
+| **New Claude Code / Codex / Copilot CLI / Antigravity session** | A connected machine holding the task (or chosen under Run on), with the CLI installed there | Makes a worktree on that machine (or uses the task's), starts the CLI in tmux there with the prompt and links the session (Codex and Antigravity link themselves) | Pick model and workspace, press Send ([agent sessions](agent-sessions.md#starting-a-session)) |
 
 Both hand-offs send the same kind of prompt, so the agent behaves the same either way. The user's own saved prompts
 start the same threads and sessions with a prompt of theirs instead: see [Custom hand-offs](#custom-hand-offs).
@@ -72,16 +72,16 @@ the same, without **Plan with me** or a task to link
 
 #### Plan tasks (several tasks at once)
 
-The second, **Plan tasks…**, starts one session that plans several of the project's tasks with the user. Ctrl/⌘-click
+The second, **Plan tasks…**, copies one prompt that plans several of the project's tasks with the user. Ctrl/⌘-click
 picks cards on the board (`useBoardPick` in `state/ui.ts`, not persisted; a plain click on a card or Esc drops the
 pick, and a Ctrl/⌘-press never starts a drag), and the button shows how many of the lane's cards are picked. Any card
 can be picked (a task card, not an epic), since the pick also drives the card menu's bulk actions (see
 [board-layout.md](board-layout.md#the-card-menu)); only the plannable ones count here. Its menu
-offers a session for each installed CLI, or the prompt to copy; each opens a picker
+has one item, **Copy planning prompt…**, which opens a picker
 (`PlanTasksDialog`) listing the tasks a planning session can take, with the picked ones ticked. Those are the open
 tasks still in Backlog or without a plan, never an epic (`planTaskProblem` in contracts, which the server checks too);
 one session takes up to 50 (`isPlannable` in `boardSelection.logic.ts` filters the pick down to them, for the button's count
-and the picker's ticks). The card menu's **Plan with an agent** offers the same menu (`PlanTasksMenuItems`) for the
+and the picker's ticks). The card menu's **Plan with an agent** offers the same item (`PlanTasksMenuItems`) for the
 picked cards.
 
 The prompt (`planTasksPrompt` in `packages/contracts/src/planPrompt.ts`) lists each task with its `get_task` call and
@@ -93,13 +93,10 @@ set and complex ones one at a time, then save each (`set_plan` with a tier, labe
 about the Sail flag. It ends each turn by restating what was saved, since T3 Code folds every message of a
 finished turn but the last.
 
-- **Claude Code, Codex, Copilot CLI or Antigravity**: `POST /api/projects/:id/plan-session` opens the CLI in the project's checkout and
-  links the one session to every task, labelled "Planning #3, #4"
-  ([agent-sessions.md](agent-sessions.md#starting-a-session)).
-- **Copy prompt** copies it for any harness; that agent links itself to each task.
+The picker's **Copy prompt** copies it for any harness; that agent links itself to each task. The board doesn't start
+a planning session itself: Cortex has no checkout to open a CLI in.
 
-Agents get the same prompt from `get_handoff_prompt(tasks: ["#3", "#4"])`, which is also where a CLI session's short
-prompt sends it when the full one can't go on the command line.
+Agents get the same prompt from `get_handoff_prompt(tasks: ["#3", "#4"])`.
 
 #### Orchestrate (epics) and subagents
 
@@ -588,7 +585,7 @@ Epics add the writes an agent can trigger, `start_task_thread` and `message_task
 | `packages/contracts/src/handoff.ts` | The hand-off prompts (`taskHandoffPrompt`: work, plan, orchestrate, subagent), the suggested model line and the default mode |
 | `packages/contracts/src/customHandoffs.ts` | Custom hand-offs: rendering a prompt, which a task offers (`customHandoffsFor`), the model per target and its warning (tested); the schema is in `schemas.ts` |
 | `apps/server/src/integrations/customHandoff.ts` | Starting a custom hand-off without its dialog, on the T3 or the CLI path (tested) |
-| `packages/contracts/src/planPrompt.ts` | Plan tasks: the built-in planning skill, `planTasksPrompt` and its short CLI prompt, which tasks can be planned, the launch inputs |
+| `packages/contracts/src/planPrompt.ts` | Plan tasks: the built-in planning skill, `planTasksPrompt`, which tasks can be planned |
 | `apps/server/src/services/planning.ts` | Checks a planning session's tasks (`tasksToPlan`) and resolves the project's planning skill |
 | `packages/contracts/src/modelTiers.ts` | Model tiers, the task's `suggestedModel` and the tier settings |
 | `packages/contracts/src/modelProfiles.ts` | Custom models, `ModelChoice` and `resolveTaskModel`, a task's own model; `operations.ts` resolves an operation's (tested) |
@@ -597,7 +594,7 @@ Epics add the writes an agent can trigger, `start_task_thread` and `message_task
 | `apps/server/src/integrations/t3Launch.ts` | Lenient schemas for T3's responses, defaults, the suggested tier's model (`resolveSuggestion`), workspace → `workspaceStrategy`, a launch without the dialog (`autoLaunchSettings`) |
 | `apps/server/src/integrations/t3.ts` | `launchOptions`, `startThread` and `launchTaskThread`, and linking the new thread to the task; `startProjectThread` for a project's Suggest epics |
 | `packages/contracts/src/taskBranches.ts` | The task's branches: `TaskBranch` and `linkBranches` (sources, order, exclusions) |
-| `apps/server/src/integrations/taskBranches.ts` | Sessions' branches and each branch's worktree from `git worktree list`; `findWorktree` checks an `existing_worktree` launch |
+| `apps/server/src/integrations/taskBranches.ts` | Sessions' branches and each branch's worktree from `git worktree list`, and a folder's branches (`readBranches`) |
 | `apps/web/src/components/handoff/CustomHandoffMenu.tsx`, `customHandoffLaunch.ts`, `customHandoffs.logic.ts` | The Custom hand-offs submenu, running one (its dialog, or the launch and its toast) and the toast's text (tested) |
 | `apps/web/src/components/handoff/` | Buttons, the dialog (for a task, a project or a set of tasks to plan) and its pickers (`BranchPicker.tsx`: the branch picker with the pinned group), `PlanTasksDialog`; pasted images (`LaunchImages.tsx`, `launchImages.logic.ts`); pure logic in `handoff.logic.ts` |
 | `apps/web/src/components/board/boardSelection.logic.ts` | Ctrl/⌘-click picking of cards, and which of them a planning session can take |

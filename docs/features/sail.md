@@ -2047,25 +2047,14 @@ with that error.
 
 - **`kind: "start"`** (the default) begins a new session. The automation's `runner` option, or the task's own pick
   ([per-task models](#per-task-models)), picks the runner: **Auto** (a T3 Code thread when T3 is detected and its
-  live poll is ok, else headless), **T3 only** (fails when T3 isn't connected), **Headless only** or **In a
-  terminal**. Once Auto has asked T3 it never falls back to headless: the
+  live poll is ok, else headless), **T3 only** (fails when T3 isn't connected), or **Headless only**. Once Auto has asked T3 it never falls back to headless: the
   thread may have started even when the reply was lost. Before choosing, a status that isn't ready is refreshed
   (`t3.test()`: discover and poll again), because the cached one is empty just after a restart.
-- **In a terminal** (`startTerminal`) opens the CLI's interactive session through `sessionLaunch.start`, the hand-off
-  menu's New session ([agent sessions](agent-sessions.md#starting-a-session)), on the model `resolveOperationModel`
-  picks: on the PR's branch for a run with one (`pr_branch`), else in a new worktree from origin's copy of the base.
-  It bypasses permissions only when the automation's T3 access is full access, so otherwise it stops for the CLI's
-  own approvals, and an unanswered one still runs out Start planned's grace period. The prompt gets a workspace note
-  (`terminalWorkspaceNote`): the user may answer there or be away, and with no answer the automation's unattended
-  instructions hold; then the board links the session for presets, else the self-link line; then the safety rules.
-  The run records the session id and ends once the terminal is open; a terminal that won't open fails the run with
-  the command to run by hand. Whether the agent is still at work comes from that session's link
-  (`terminalRunWorking`, with `t3RunWorking` behind `runAgentWorking` in `runThreads.ts`), which Start planned's
-  concurrency, Fix PRs and the PR row's fixing state use (Codex and Copilot only report `running`, so their terminal
-  counts as at work until it is closed); Fix PRs and Review PRs never nudge a terminal run. A run
-  that needs to be headless (read-only, extra tools), a run with no task, and a run on a machine run headless
-  instead (`asRunnerRequest`): a runner has no terminal anyone sees, and the server sends every agent run to a
-  machine, so a terminal pick runs headless there.
+- **No terminal runner.** Sail never opens an interactive CLI in a terminal: Cortex has none, and a machine's terminal
+  is one nobody watches. An automation or task pick still set to `terminal` (old settings, a board brought in) runs
+  headless: `readRunnerOptions` and `effectiveRunner` (`sail/runnerOptions.ts`) read it as `headless`, and the runner
+  takes a stored `terminal` that reaches it from an older machine as headless too. Old runs keep runner `terminal` as
+  history.
 - **A T3 that can't be reached is waited for.** A T3 launch or nudge that fails because T3 isn't answering
   (`isT3Unavailable`: not running yet, shell, socket or branch listing unreachable), and T3 only finding T3 not
   detected, is retried every 15 seconds for up to ten minutes in all (`T3_HOLD_MS`, `T3_RETRY_MS`; the clock starts at the
@@ -2119,7 +2108,7 @@ Every agent automation spreads the shared runner options into its config (`sail/
 
 | Option           | Default | Meaning                                                                                       |
 | ---------------- | ------- | --------------------------------------------------------------------------------------------- |
-| `runner`         | auto    | auto, t3, headless or terminal                                                                |
+| `runner`         | auto    | auto, t3 or headless (a stored terminal runs headless)                                        |
 | `budgetUsd`      | 5       | Headless: `--max-budget-usd`                                                                  |
 | `timeoutMinutes` | 60      | Headless: the agent, and everything it started, is killed after this long                     |
 | `modelChoice`    | inherit | The model runs start on: inherit, a tier, a custom model or a typed model ([Models](#models)) |
@@ -2976,8 +2965,8 @@ reviewers](#several-reviewers)) and its reviewers' model `reviewModel`, so neith
 operations set; one left out follows the automation, then the board. Each is a `TaskOperationChoice`, which names
 where the run happens as well as its model:
 
-- `{ model, runs? }`: a `ModelChoice`, and for a provider's model whether it runs `headless` or in a `terminal`. With
-  no `runs` (a tier or custom model) the automation's runner applies. The model sits above the automation's Model
+- `{ model, runs? }`: a `ModelChoice`, and for a provider's model `runs: "headless"` (a stored `terminal` runs
+  headless too). With no `runs` (a tier or custom model) the automation's runner applies. The model sits above the automation's Model
   field (`taskChoiceModel`, read by `runContext` in `sail/runner.ts`), so a task can run on a model its
   automation doesn't.
 - `{ t3: { selection, label } }` (`T3ModelBinding`): a T3 Code model. The run is a T3 thread on that model:
@@ -2988,8 +2977,7 @@ where the run happens as well as its model:
 **Where it runs** comes from `effectiveRunner(runner, task, op)` (`sail/runnerOptions.ts`): the pick's runner
 (`taskChoiceRunner`: `t3`, or its `runs`) over the automation's. The runner applies it after the needs-headless check,
 so a run held to read-only or given tools stays headless on the automation's model (`runContext` leaves the task's
-pick out for it). The server, sending a task's run to its machine, applies it too; a terminal pick runs headless
-there with a note. A machine's runnerWork sends the run to its local runner with `runnerDecided`, so the pick
+pick out for it). The server, sending a task's run to its machine, applies it too. A machine's runnerWork sends the run to its local runner with `runnerDecided`, so the pick
 isn't applied a second time over a headless fallback it chose because its T3 Code can't take the run. Fix PRs' live-thread
 nudge and Review PRs' hand-off ignore the task's `prFix` pick and go by the automation's runner alone: the pick says
 how a session of Fix PRs' own runs, and a nudge into the task's live T3 thread keeps that thread and its model.
@@ -3005,8 +2993,7 @@ how a session of Fix PRs' own runs, and a nudge into the task's live T3 thread k
 - **In the UI** the task panel's Sail section has a row each (`TaskOperationPicker.tsx`, logic in
   `task/taskOperationPicker.logic.ts`), the shared `ModelChoicePicker` for the operation. Inherit names the model and
   runner the automation comes down to at the task's scope (its epic, else its project; custom automations each have
-  their own, so it names the model only). A provider's model adds a **Runs** group (Headless | In a terminal) under
-  its effort (`extraGroups`), and the trigger reads "Opus 5.5 High · Terminal". When T3 Code is an added provider, a
+  their own, so it names the model only). A provider's model runs headless, and the trigger reads "Opus 5.5 High · Headless". When T3 Code is an added provider, a
   **T3 Code** tab is a drill-in (`ModelPicker`'s `drillIn`): the popup swaps to T3's own picker (its providers,
   favourites and options, `t3PickerModel`) with a back button, fetching T3's catalog only once it opens; it is disabled
   with the reason when there is no token or T3 isn't running. A picker on a T3 pick opens on that frame. A pick shows

@@ -5,7 +5,7 @@ import {
   AUTOMATION_GROUPS,
   fieldTier,
   INHERIT,
-  RUNNER_CHOICES,
+  runnerShort,
   T3_RUNTIME_MODES,
   type AutomationGroup,
   type SailAgentDefaults,
@@ -216,7 +216,7 @@ export function advancedChangedCount(
 export function fieldValueText(field: SailField, value: unknown): string {
   switch (field.key) {
     case "runner":
-      return RUNNER_CHOICES.find((c) => c.value === value)?.short ?? String(value);
+      return runnerShort(value);
     case "budgetUsd":
       return typeof value === "number" ? money(value) : "no cap";
     case "timeoutMinutes":
@@ -290,7 +290,7 @@ export function agentSummary(fields: ReadonlyArray<Pick<SailField, "key">>, conf
     const value = config[f.key];
     switch (f.key) {
       case "runner":
-        return typeof value === "string" ? [RUNNER_CHOICES.find((c) => c.value === value)?.short ?? value] : [];
+        return typeof value === "string" ? [runnerShort(value)] : [];
       case "budgetUsd":
         return typeof value === "number" ? [money(value)] : [];
       case "timeoutMinutes":

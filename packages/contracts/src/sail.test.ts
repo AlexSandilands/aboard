@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   sailSessionName,
+  offeredRunner,
+  runnerShort,
   canRetryRun,
   describeInherited,
   inQuietHours,
@@ -362,5 +364,15 @@ describe("Orchestrate's fingerprint", () => {
     const session = { kind: "agent_session", snapshot: { status: "finished", endedAt: ago(7) } } as never;
     expect(orchestrateQuietSince({ createdAt, links: [pr] }, ago(90), now)).toBe(ago(5));
     expect(orchestrateQuietSince({ createdAt, links: [session] }, ago(90), now)).toBe(ago(7));
+  });
+});
+
+describe("a stored runner", () => {
+  it('reads a stored "terminal" as headless: Sail opens no terminal', () => {
+    expect(offeredRunner("terminal")).toBe("headless");
+    expect(offeredRunner("t3")).toBe("t3");
+    expect(runnerShort("terminal")).toBe("Headless");
+    expect(runnerShort("auto")).toBe("Auto");
+    expect(runnerShort("elsewhere")).toBe("elsewhere");
   });
 });
