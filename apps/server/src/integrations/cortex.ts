@@ -60,6 +60,7 @@ export const CLOUD_STANDS = {
   heldFreshness: HERE,
   sailSync: HERE,
   remoteWork: HERE,
+  machineProviders: HERE,
   machineProjects: HERE,
   projectChecks: PARTLY,
   machineFixes: HERE,
@@ -98,12 +99,13 @@ export const CLOUD_STANDS = {
   resumeCommand: PARTLY,
   resumeSession: PARTLY,
   terminalInfo: { throws: "Opening a terminal" },
-  providers: { rejects: "Checking for agent apps" },
+  // Asked of the connected machines (machineProviders.ts).
+  providers: PARTLY,
   repairT3AntigravityLink: { throws: T3 },
-  agentModels: { rejects: "Listing an agent app's models" },
-  providerLimits: { rejects: "Reading plan limits" },
+  agentModels: PARTLY,
+  providerLimits: PARTLY,
   demoProviderLimits: HERE,
-  userMcpServers: { rejects: "Reading an agent app's MCP servers" },
+  userMcpServers: PARTLY,
   sessionLaunchOptions: PARTLY,
   startCustomHandoff: PARTLY,
   startSession: PARTLY,
@@ -273,6 +275,11 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       if (mode === "resume" && ref.machine && ref.tmux) return { command: tmuxAttachCommand(ref.tmux), cwd: ref.cwd };
       return { command: copyCommand("sh", resumeArgv(ref, mode), ref.cwd), cwd: ref.cwd };
     },
+    // The machines' CLIs, models, limits and MCP servers, as they last said: the server has no CLIs of its own.
+    providers: (refresh) => all.machineProviders.providers(refresh),
+    agentModels: (refresh) => all.machineProviders.agentModels(refresh),
+    providerLimits: (refresh) => all.machineProviders.providerLimits(refresh),
+    userMcpServers: (provider) => all.machineProviders.userMcpServers(provider),
     createBackupRepo: usesDeployKey,
     checkBackupRemote: usesDeployKey,
     // Read in the background for every task with a thread: nothing to read is an answer, not an error.

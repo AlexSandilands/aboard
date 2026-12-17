@@ -56,6 +56,8 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   // when the task next starts (deleting the task drops it, as a transfer does); and each machine's time online here.
   machine_picks: "stays",
   machine_uptime: "stays",
+  // What each machine last said of its agent CLIs here.
+  machine_reports: "stays",
   // Moves through a git backup: what this board's folder in the repository says, read by other machines.
   task_transfers: "stays",
   applied_transfers: "stays",

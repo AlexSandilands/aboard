@@ -98,6 +98,23 @@ export const MachineSettingsInput = z.object({
     .array(z.unknown())
     .optional()
     .transform((list) => list?.flatMap((id) => ProviderId.safeParse(id).data ?? [])),
+  /**
+   * Where each provider's CLI is on this machine, as set from the board (`providerReports`): each provider runs its
+   * entry, or its name on PATH without one. Absent while the board has set none, and from an older board: the machine
+   * then keeps the paths it has.
+   */
+  cliPaths: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .transform((paths) =>
+      paths === undefined
+        ? undefined
+        : Object.fromEntries(
+            Object.entries(paths).flatMap(([id, path]) =>
+              ProviderId.safeParse(id).success && typeof path === "string" && path.trim() ? [[id, path.trim()]] : [],
+            ),
+          ),
+    ),
 });
 export type MachineSettingsInput = z.infer<typeof MachineSettingsInput>;
 

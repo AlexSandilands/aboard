@@ -15,6 +15,9 @@ import {
   FLEET_SETTINGS_PATH,
   FLEET_T3_PATH,
   FLEET_TRANSCRIPT_PATH,
+  FLEET_PROVIDERS_PATH,
+  MachineProviderReport,
+  type MachineProvidersRequest,
   MACHINE_OPERATION_KIND,
   MAX_OPERATION_TIMEOUT_MS,
   MachineJobState,
@@ -87,6 +90,19 @@ export type MachineCodeState =
   | { kind: "unanswered"; machine: { id: string; name: string }; error: string }
   | { kind: "answered"; machine: { id: string; name: string }; state: TaskCodeState };
 
+/** How long a read of a machine's agent CLIs waits: its limits start each CLI, which can take a while. */
+const PROVIDER_REPORT_TIMEOUT_MS = 20_000;
+
+/**
+ * What a machine said of its agent CLIs (`POST /fleet/providers`), or why it said nothing: none of these is an error,
+ * since Settings and Stats show each machine's state beside its last report.
+ */
+export type MachineProviderAnswer =
+  | { kind: "offline"; lastSeenAt: string | null }
+  | { kind: "needsUpdate"; error: string }
+  | { kind: "unanswered"; error: string }
+  | { kind: "answered"; report: MachineProviderReport };
+
 /** A machine stayed silent past a job's grace period. */
 class MachineUnreachableError extends Error {}
 
@@ -156,6 +172,11 @@ export interface RemoteWork {
    * timeout. No machine, one that is offline and one that doesn't answer are results, never thrown.
    */
   codeState(taskId: string): Promise<MachineCodeState>;
+  /**
+   * Asks a machine for its agent CLIs, their models and plan limits (`POST /fleet/providers`), with a timeout. One that
+   * is offline isn't asked; one too old to say, and one that doesn't answer, are results, never thrown.
+   */
+  providerReport(machineId: string, request: MachineProvidersRequest): Promise<MachineProviderAnswer>;
   /** Reads a page of the transcript of a session that ran on a connected machine; null when it ran here. */
   transcript(ref: AgentSessionRef, offset: number): Promise<TranscriptRead> | null;
   /**
@@ -604,14 +625,17 @@ export function createRemoteWork(deps: {
     // With the version the machine was last seen on: one that was updated since (or reinstalled) is sent them again,
     // whatever it was sent before.
     const { version, instanceId } = services().fleet.get(machineId);
-    const text = `${instanceId}\n${version ?? ""}\n${JSON.stringify(settings)}\n${configuredProviders.join(",")}`;
+    // Where its CLIs are on it, as set from here (beside the settings, like the providers in use): absent while none
+    // was set, so it keeps its own.
+    const cliPaths = services().fleet.cliPaths(machineId);
+    const text = `${instanceId}\n${version ?? ""}\n${JSON.stringify(settings)}\n${configuredProviders.join(",")}\n${JSON.stringify(cliPaths)}`;
     // Also when a machine that says what it has has something else: its database was replaced at the same version.
     const lost = heldSettings.has(machineId) && heldSettings.get(machineId) !== revision;
     if (sentSettings.get(machineId) === text && !lost) return;
     const res = await deps.fleet.request(
       machineId,
       FLEET_SETTINGS_PATH,
-      json("PUT", { settings, revision, configuredProviders }),
+      json("PUT", { settings, revision, configuredProviders, ...(cliPaths ? { cliPaths } : {}) }),
     );
     // A machine from before this (a 404) works by its own settings until it is updated, which changes its version.
     if (res.ok || res.status === 404) {
@@ -930,6 +954,30 @@ export function createRemoteWork(deps: {
         return { kind: "answered", machine, state: TaskCodeState.parse(await res.json()) };
       } catch (error) {
         return { kind: "unanswered", machine, error: messageOf(error) };
+      }
+    },
+
+    async providerReport(machineId, request) {
+      const known = services().fleet.get(machineId);
+      // Counted as disconnected: not asked, so the page isn't held up for a timeout it would get anyway.
+      if (known.disconnectedAt !== null) return { kind: "offline", lastSeenAt: known.lastSeenAt };
+      if (deps.fleet.can(machineId, "providerReports") === false) {
+        return {
+          kind: "needsUpdate",
+          error: `${known.name} runs a version that can't say what its agents are; update it first`,
+        };
+      }
+      try {
+        const res = await deps.fleet.request(machineId, FLEET_PROVIDERS_PATH, json("POST", request), {
+          timeoutMs: PROVIDER_REPORT_TIMEOUT_MS,
+        });
+        if (!res.ok) {
+          const error = await refusal(res, known.name, "say what its agents are");
+          return res.status === 404 ? { kind: "needsUpdate", error } : { kind: "unanswered", error };
+        }
+        return { kind: "answered", report: MachineProviderReport.parse(await res.json()) };
+      } catch (error) {
+        return { kind: "unanswered", error: `${known.name} didn't answer: ${messageOf(error)}` };
       }
     },
 

@@ -151,6 +151,33 @@ export function createFleetRepo(sql: Sql) {
         id,
       );
     },
+    /** What the machine last said of each part of its providers report, as stored (machine_reports). */
+    reports(id: string): Array<{ part: string; json: string }> {
+      return sql
+        .all<{ part: string; report_json: string }>(
+          "SELECT part, report_json FROM machine_reports WHERE machine_id = ?",
+          id,
+        )
+        .map((r) => ({ part: r.part, json: r.report_json }));
+    },
+    putReport(id: string, part: string, json: string, readAt: string): void {
+      sql.run(
+        `INSERT INTO machine_reports (machine_id, part, report_json, read_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(machine_id, part) DO UPDATE SET report_json = excluded.report_json, read_at = excluded.read_at`,
+        id,
+        part,
+        json,
+        readAt,
+      );
+    },
+    /** The CLI paths set for the machine from this board, as stored; null while none was set. */
+    cliPaths(id: string): unknown {
+      const row = sql.get<{ v: string | null }>("SELECT cli_paths_json AS v FROM fleet WHERE id = ?", id);
+      return row?.v ? parseJson(row.v) : null;
+    },
+    setCliPaths(id: string, paths: Record<string, string>): void {
+      sql.run("UPDATE fleet SET cli_paths_json = ? WHERE id = ?", JSON.stringify(paths), id);
+    },
     /**
      * Gives everything that names the machine `from` to `to`, whose own place in a log goes: `from` is what `to` is from
      * now on. `from` itself is left for the caller to delete.

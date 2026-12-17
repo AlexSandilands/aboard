@@ -1,0 +1,282 @@
+import {
+  PARTS_ON_CONNECT,
+  PROVIDER_REPORT_FRESH_MS,
+  ProviderReportPart,
+  type AgentHarness,
+  type AgentModel,
+  type AgentModels,
+  type AgentModelsStatus,
+  type BoardEvent,
+  type MachineProviderReport,
+  type MachineProviders,
+  type MachineProvidersResponse,
+  type ProviderId,
+  type ProviderLimitsResponse,
+  type ProvidersStatus,
+} from "@repo/contracts";
+import type { MachineRecord } from "../../db/repos/fleet.ts";
+import type { Services } from "../../services/types.ts";
+import { messageOf, type Logger } from "../util.ts";
+import type { MachineProviderAnswer, RemoteWork } from "./remoteWork.ts";
+
+// Each connected machine's agent CLIs, their models and their plan limits, for a server with no CLIs of its own
+// (docs/features/plan-limits.md): asked of the machines, kept per machine and part, and served from what is kept while
+// it is as fresh as the machine's own cache of it. A machine that is offline or doesn't answer shows what it last said.
+
+/** Between two reads a machine connecting doesn't start one: its link checks reach it every few seconds. */
+const ON_CONNECT_EVERY_MS = 30 * 60_000;
+
+export interface ReadOptions {
+  /** One machine; every one the board is connected to when left out. */
+  machineId?: string | undefined;
+  parts: readonly ProviderReportPart[];
+  /** Asks the machines whatever is kept: Rescan. */
+  refresh?: boolean;
+}
+
+export interface MachineProvidersIntegration {
+  /**
+   * Each machine (or the one asked) with the parts asked for: read again where what is kept is older than the machine's
+   * own cache of it, or `refresh`. One machine that doesn't answer never fails the others; it answers what it last said.
+   * Throws NOT_FOUND for a machine that isn't connected to the board.
+   */
+  read(options: ReadOptions): Promise<MachineProvidersResponse>;
+  /** A machine just connected: reads in the background what of it isn't fresh, at most once in half an hour. */
+  connected(machineId: string): void;
+  /** Where one provider's CLI is on a machine: kept, sent to it with the board's settings, and its CLIs read again. */
+  setCliPath(machineId: string, provider: ProviderId, path: string | null): Promise<MachineProviders>;
+  /** Every machine's providers as one status: for each, the first machine that has its CLI (`GET /api/providers`). */
+  providers(refresh?: boolean): Promise<ProvidersStatus>;
+  /** The models of every machine together, each marked with the machines that list it unless all of them do. */
+  agentModels(refresh?: boolean): Promise<AgentModels>;
+  /** For each enabled provider, the limits of the first machine that could read them. */
+  providerLimits(refresh?: boolean): Promise<ProviderLimitsResponse>;
+  /** The MCP servers set up in a provider's CLI on any machine; null when no machine can say. */
+  userMcpServers(provider: AgentHarness): Promise<string[] | null>;
+}
+
+export function createMachineProviders(deps: {
+  services: () => Services;
+  remoteWork: Pick<RemoteWork, "providerReport" | "syncSettings">;
+  publish: (event: BoardEvent) => void;
+  now?: () => number;
+  log?: Logger;
+}): MachineProvidersIntegration {
+  const now = deps.now ?? Date.now;
+  const log = deps.log ?? console;
+  const fleet = () => deps.services().fleet;
+  /** Reads under way, by machine and what they ask: pages opening together share one. */
+  const inFlight = new Map<string, Promise<MachineProviderAnswer>>();
+  /** When each machine was last read because it connected. */
+  const readOnConnect = new Map<string, number>();
+
+  const ask = (machineId: string, parts: ProviderReportPart[], refresh: boolean): Promise<MachineProviderAnswer> => {
+    const key = `${machineId}|${parts.join(",")}|${refresh ? 1 : 0}`;
+    const running = inFlight.get(key);
+    if (running) return running;
+    const asking = (async () => {
+      const answer = await deps.remoteWork.providerReport(machineId, { parts, refresh });
+      if (answer.kind === "answered") {
+        fleet().storeReport(machineId, answer.report);
+        deps.publish({ type: "machineProviders.changed", machineId });
+      }
+      return answer;
+    })().finally(() => inFlight.delete(key));
+    inFlight.set(key, asking);
+    return asking;
+  };
+
+  const fresh = (report: MachineProviderReport, part: ProviderReportPart): boolean => {
+    const at = report[part]?.readAt;
+    return at !== undefined && now() - Date.parse(at) < PROVIDER_REPORT_FRESH_MS[part];
+  };
+
+  const pick = (report: MachineProviderReport, parts: readonly ProviderReportPart[]): MachineProviderReport =>
+    Object.fromEntries(parts.flatMap((p) => (report[p] ? [[p, report[p]]] : []))) as MachineProviderReport;
+
+  const entryOf = (
+    machine: MachineRecord,
+    parts: readonly ProviderReportPart[],
+    state: MachineProviders["state"],
+    error: string | null,
+  ): MachineProviders => ({
+    machine: { id: machine.id, instanceId: machine.instanceId, name: machine.name },
+    state,
+    error,
+    lastSeenAt: machine.lastSeenAt,
+    cliPaths: fleet().cliPaths(machine.id) ?? {},
+    report: pick(fleet().report(machine.id), parts),
+  });
+
+  const readOne = async (
+    machine: MachineRecord,
+    parts: readonly ProviderReportPart[],
+    refresh: boolean,
+  ): Promise<MachineProviders> => {
+    if (machine.disconnectedAt !== null) return entryOf(machine, parts, "offline", null);
+    const stored = fleet().report(machine.id);
+    const stale = refresh ? [...parts] : parts.filter((p) => !fresh(stored, p));
+    if (stale.length === 0) return entryOf(machine, parts, "live", null);
+    let answer: MachineProviderAnswer;
+    try {
+      answer = await ask(machine.id, stale, refresh);
+    } catch (error) {
+      // A report that can't be read, or a machine removed meanwhile: the others still answer.
+      answer = { kind: "unanswered", error: messageOf(error) };
+    }
+    switch (answer.kind) {
+      case "answered":
+        return entryOf(machine, parts, "live", null);
+      case "offline":
+        return entryOf(machine, parts, "offline", null);
+      case "needsUpdate":
+        return entryOf(machine, parts, "needsUpdate", answer.error);
+      case "unanswered":
+        return entryOf(machine, parts, "unanswered", answer.error);
+    }
+  };
+
+  const machinesFor = (machineId: string | undefined): MachineRecord[] =>
+    machineId
+      ? [fleet().get(machineId)]
+      : fleet()
+          .list()
+          .filter((m) => m.replacedAt === null);
+
+  const read: MachineProvidersIntegration["read"] = async ({ machineId, parts, refresh = false }) => {
+    const asked = ProviderReportPart.options.filter((p) => parts.includes(p));
+    const machines = machinesFor(machineId);
+    return { machines: await Promise.all(machines.map((m) => readOne(m, asked, refresh))) };
+  };
+
+  /** The value of one part on each machine that has it, newest machine order kept. */
+  const valuesOf = async <P extends ProviderReportPart>(part: P, refresh: boolean) => {
+    const { machines } = await read({ parts: [part], refresh });
+    return machines.flatMap((m) => {
+      const got = m.report[part];
+      return got?.ok
+        ? [
+            {
+              machine: m.machine,
+              value: got.value,
+            },
+          ]
+        : [];
+    });
+  };
+
+  return {
+    read,
+
+    connected(machineId) {
+      const last = readOnConnect.get(machineId);
+      if (last !== undefined && now() - last < ON_CONNECT_EVERY_MS) return;
+      readOnConnect.set(machineId, now());
+      // Not its limits: they start each CLI, so they wait until Stats asks.
+      void read({ machineId, parts: PARTS_ON_CONNECT }).catch((error: unknown) => {
+        log.warn(`[fleet] couldn't read the agents of a machine that connected: ${messageOf(error)}`);
+      });
+    },
+
+    async setCliPath(machineId, provider, path) {
+      fleet().setCliPath(machineId, provider, path);
+      const machine = fleet().get(machineId);
+      if (machine.disconnectedAt === null) {
+        try {
+          await deps.remoteWork.syncSettings(machineId);
+        } catch (error) {
+          // Kept here: it goes with the settings the next time the machine is reached.
+          log.warn(`[fleet] ${machine.name}: couldn't send it the new CLI path: ${messageOf(error)}`);
+          return entryOf(machine, ["providers"], "unanswered", messageOf(error));
+        }
+      }
+      return readOne(machine, ["providers"], true);
+    },
+
+    async providers(refresh = false) {
+      const answers = await valuesOf("providers", refresh);
+      const byId = new Map<ProviderId, ProvidersStatus["providers"][number]>();
+      for (const { value } of answers) {
+        for (const status of value.providers) {
+          const had = byId.get(status.id);
+          // The first machine that has the CLI; before one does, the first that said anything of it.
+          if (!had || (!had.cli?.found && status.cli?.found)) byId.set(status.id, status);
+        }
+      }
+      return {
+        mcpUrl: answers[0]?.value.mcpUrl ?? "",
+        checkedAt:
+          answers
+            .map((a) => a.value.checkedAt)
+            .sort()
+            .at(-1) ?? new Date(now()).toISOString(),
+        providers: [...byId.values()],
+      };
+    },
+
+    async agentModels(refresh = false) {
+      const answers = await valuesOf("models", refresh);
+      return { harnesses: mergeModels(answers) };
+    },
+
+    async providerLimits(refresh = false) {
+      const answers = await valuesOf("limits", refresh);
+      const byProvider = new Map<AgentHarness, ProviderLimitsResponse["providers"][number]>();
+      for (const { value } of answers) {
+        for (const limits of value.providers) {
+          const had = byProvider.get(limits.provider);
+          if (!had || (had.status !== "ok" && limits.status === "ok")) byProvider.set(limits.provider, limits);
+        }
+      }
+      return { providers: [...byProvider.values()], refreshAfter: null };
+    },
+
+    async userMcpServers(provider) {
+      const answers = await valuesOf("userMcp", false);
+      const lists = answers.flatMap(({ value }) => (value[provider] ? [value[provider]] : []));
+      return lists.length === 0 ? null : [...new Set(lists.flat())].sort();
+    },
+  };
+}
+
+/**
+ * The model lists of several machines as one per harness: every model any of them lists, each marked with the machines
+ * that list it when not all of those that scanned the harness do.
+ */
+export function mergeModels(
+  answers: ReadonlyArray<{ machine: { id: string; name: string }; value: AgentModels }>,
+): AgentModelsStatus[] {
+  const byHarness = new Map<
+    AgentHarness,
+    { status: AgentModelsStatus; models: Map<string, { model: AgentModel; on: string[] }>; scanned: string[] }
+  >();
+  for (const { machine, value } of answers) {
+    for (const status of value.harnesses) {
+      let merged = byHarness.get(status.harness);
+      if (!merged) {
+        merged = { status: { ...status, models: [] }, models: new Map(), scanned: [] };
+        byHarness.set(status.harness, merged);
+      }
+      if (status.models.length === 0) continue;
+      merged.scanned.push(machine.name);
+      // A machine that listed models makes the scan good, whatever another's said.
+      if (merged.status.error !== null || merged.scanned.length === 1) {
+        merged.status = { ...status, models: [], error: null };
+      }
+      if (status.scannedAt && (!merged.status.scannedAt || status.scannedAt > merged.status.scannedAt)) {
+        merged.status.scannedAt = status.scannedAt;
+      }
+      for (const model of status.models) {
+        const had = merged.models.get(model.value);
+        if (had) had.on.push(machine.name);
+        else merged.models.set(model.value, { model, on: [machine.name] });
+      }
+    }
+  }
+  return [...byHarness.values()].map(({ status, models, scanned }) => ({
+    ...status,
+    models: [...models.values()].map(({ model, on }) =>
+      on.length < scanned.length ? { ...model, machines: on } : model,
+    ),
+  }));
+}

@@ -20,6 +20,11 @@ export const AgentModel = z.object({
   isDefault: z.boolean().optional(),
   /** The effort it runs at when none is given, when the CLI says (Codex's `defaultReasoningEffort`). */
   defaultEffort: CliEffort.nullable().optional(),
+  /**
+   * On a server that asks its machines (Cortex): the names of the machines that list it, when not every machine that
+   * listed the harness's models does. Absent when all of them do.
+   */
+  machines: z.array(z.string()).optional(),
 });
 export type AgentModel = z.infer<typeof AgentModel>;
 

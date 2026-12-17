@@ -13,12 +13,18 @@ import {
   RequestMachineUpdateInput,
   UpdateMachineInput,
   MachineBoardInput,
+  MachineProvidersQuery,
+  RescanMachineProvidersInput,
+  SetMachineCliPathInput,
+  PARTS_ON_CONNECT,
   type FleetResponse,
+  type MachineProviders,
+  type MachineProvidersResponse,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
-import { handle, idParam, noContent, parseBody } from "../respond.ts";
+import { handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
 /**
  * The machines a board is connected to (docs/features/fleet.md#connecting-a-machine), for Settings. A
@@ -30,6 +36,32 @@ export function registerFleetRoutes(app: Hono, { integrations }: AppContext): vo
   app.get(
     "/api/fleet",
     handle((c) => c.json(fleet.list() satisfies FleetResponse)),
+  );
+  // Each machine's agent CLIs, the models they list and their plan limits, as it last said or read again now
+  // (docs/features/plan-limits.md). Reading is open; Rescan and a machine's CLI path are the owner's (OWNERS_WRITES).
+  const { machineProviders } = integrations;
+  app.get(
+    "/api/fleet/providers",
+    handle(async (c) => {
+      const { parts, refresh, machine } = parseQuery(c, MachineProvidersQuery);
+      const read = await machineProviders.read({ parts, refresh: refresh === "1", machineId: machine });
+      return c.json(read satisfies MachineProvidersResponse);
+    }),
+  );
+  app.post(
+    "/api/fleet/providers/rescan",
+    handle(async (c) => {
+      const { machineId, parts } = await parseBody(c, RescanMachineProvidersInput);
+      const read = await machineProviders.read({ parts: parts ?? PARTS_ON_CONNECT, refresh: true, machineId });
+      return c.json(read satisfies MachineProvidersResponse);
+    }),
+  );
+  app.put(
+    "/api/fleet/:id/cli-path",
+    handle(async (c) => {
+      const { provider, path } = await parseBody(c, SetMachineCliPathInput);
+      return c.json((await machineProviders.setCliPath(idParam(c), provider, path)) satisfies MachineProviders);
+    }),
   );
   app.patch(
     "/api/fleet/:id",

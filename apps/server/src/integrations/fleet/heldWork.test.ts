@@ -454,6 +454,24 @@ describe("the board's settings on a machine", async () => {
     expect(settings.reviewMaxRounds).toBe(3);
     expect(settings.machineName).toBe("engine");
   });
+
+  it("takes the CLI paths the board set for this machine, and runs a provider without one from PATH", async () => {
+    const { runner } = await setup();
+    runner.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }] });
+    runner.integrations.runnerHost.work.applySettings(
+      {
+        providers: [
+          { id: "claude-code", enabled: true },
+          { id: "codex", enabled: true },
+        ],
+      },
+      { codex: "/usr/local/bin/codex" },
+    );
+    expect(runner.services.settings.get().providers).toEqual([
+      { id: "claude-code", enabled: true, cliPath: null },
+      { id: "codex", enabled: true, cliPath: "/usr/local/bin/codex" },
+    ]);
+  });
 });
 
 describe("the board's settings after a machine's are reset", async () => {

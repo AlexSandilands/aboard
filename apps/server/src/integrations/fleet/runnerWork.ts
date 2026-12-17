@@ -16,6 +16,7 @@ import {
   type Project,
   type MachineJobState,
   type MachineT3Status,
+  type ProviderId,
   type ProvidersStatus,
   type TaskLink,
   type TaskSummary,
@@ -64,6 +65,11 @@ export function machineSettingsOf(settings: AppSettings): Record<string, unknown
   const out: Record<string, unknown> = {};
   for (const key of MACHINE_SETTING_KEYS) {
     if (key === "reviewSkill" && settings.reviewSkill.source !== "builtin") continue;
+    // Which providers are on is the board's; where each CLI is goes to each machine on its own (`cliPaths`).
+    if (key === "providers") {
+      out[key] = settings.providers.map(({ id, enabled }) => ({ id, enabled }));
+      continue;
+    }
     out[key] = settings[key];
   }
   return out;
@@ -268,7 +274,11 @@ export interface RunnerWork {
    */
   read(id: string, after: number, wait: number): Promise<MachineJobState>;
   /** Takes the board's settings as this machine's own, keeping where its own CLIs are. */
-  applySettings(settings: Record<string, unknown>): void;
+  /**
+   * Takes the board's settings. `cliPaths`, when the board set any for this machine, says where each CLI is here;
+   * without, the machine keeps the paths it has.
+   */
+  applySettings(settings: Record<string, unknown>, cliPaths?: Partial<Record<ProviderId, string>>): void;
 }
 
 export function createRunnerWork(deps: {
@@ -523,7 +533,7 @@ export function createRunnerWork(deps: {
       return state.state === "unknown" ? fromRecord(id, after) : state;
     },
 
-    applySettings(settings) {
+    applySettings(settings, cliPaths) {
       const s = deps.services();
       const own = s.settings.get();
       // Each key on its own: one a newer board shapes differently is left as it was, and the rest still apply.
@@ -535,10 +545,11 @@ export function createRunnerWork(deps: {
       }
       const input = patch as UpdateSettingsInput;
       if (input.providers) {
-        // Which providers are on is the board's; where each CLI is on this machine is its own.
+        // Which providers are on is the board's; where each CLI is on this machine is this machine's, as the board set it
+        // for this machine or, until it has, as it was here.
         input.providers = input.providers.map((p) => ({
           ...p,
-          cliPath: own.providers.find((o) => o.id === p.id)?.cliPath ?? null,
+          cliPath: cliPaths ? (cliPaths[p.id] ?? null) : (own.providers.find((o) => o.id === p.id)?.cliPath ?? null),
         }));
       }
       const changed = Object.entries(input).some(
