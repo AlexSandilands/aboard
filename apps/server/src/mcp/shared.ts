@@ -578,8 +578,14 @@ export function boardUrl(ctx: AppContext): string {
   return boardUrlOf(ctx.config);
 }
 
-/** Why an agent can't start T3 threads for a board's tasks here: T3 Code runs on a machine, which Cortex isn't. */
-export const T3_UNAVAILABLE = "T3 Code runs on the user's machines, and Cortex has no T3 Code of its own";
+/** The user's opt-in to start_task_thread and message_task_thread (agentT3Threads), which a Sail run doesn't need. */
+export const NOT_LET =
+  "The user hasn't let agents start or message T3 Code threads and sessions (Settings, Agents, Providers: Let agents " +
+  "start threads)";
+
+/** Whether this caller may start or message a task's agent (start_task_thread, message_task_thread). */
+export const agentsMayStart = (tc: Pick<ToolContext, "services" | "fromRun">): boolean =>
+  Boolean(tc.fromRun) || tc.services.settings.get().agentT3Threads;
 
 export function safeProject(services: Services, id: string): Project | undefined {
   try {

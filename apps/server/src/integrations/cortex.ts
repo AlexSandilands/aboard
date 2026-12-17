@@ -98,6 +98,7 @@ export const CLOUD_STANDS = {
   startT3Thread: PARTLY,
   launchT3TaskThread: { rejects: THREAD },
   launchTask: PARTLY,
+  launchWhere: PARTLY,
   messageT3Thread: PARTLY,
   testT3: { rejects: T3 },
   connectT3: { rejects: T3 },
@@ -234,9 +235,14 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     },
     // An agent's start (start_task_thread): on the machine the card's button would start it on. It never approves the
     // task, as the owner's start does: the task must be approved already.
+    // On a machine that can take the task now, as epic_overview says (launchOn.startsOn): one with no machine is refused.
+    launchWhere(taskId, via) {
+      const machine = all.launchWhere(taskId, via);
+      if (!machine) throw noMachine(taskId, via === "t3" ? THREAD : SESSION);
+      return machine;
+    },
     async launchTask(taskId, input, actor) {
-      if (input.via === "t3") assertThreadOnMachine(taskId);
-      else assertSessionOnMachine(taskId);
+      partly.launchWhere(taskId, input.via);
       look.assertApproved(taskId);
       return all.launchTask(taskId, input, actor);
     },

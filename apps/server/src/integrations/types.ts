@@ -258,6 +258,12 @@ export interface Integrations {
    * on, linked to the task (taskLaunch.ts). The caller has checked the task is approved.
    */
   launchTask(taskId: string, input: TaskLaunchInput, actor: string): Promise<TaskLaunched>;
+  /**
+   * The machine launchTask would start on now: the one holding the task, else the one it would be handed to. Throws an
+   * AppError saying why when none can take it now. On Cortex a task with no machine is refused too; elsewhere it
+   * starts where it is (null).
+   */
+  launchWhere(taskId: string, via: TaskLaunchInput["via"]): { id: string; name: string } | null;
   /** Posts a message into a task's linked T3 Code thread, as if the user had typed it. */
   messageT3Thread(link: ThreadLink, text: string): Promise<void>;
   /** Re-runs T3 discovery + a live-status request and returns the resulting status. */

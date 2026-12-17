@@ -59,6 +59,16 @@ export interface LaunchHandOver {
   unpicked(taskId: string): string | null;
   /** Throws an AppError saying why when the target machine can't take the task for this kind of session. */
   check(taskId: string, kind: LaunchKind, moveTo?: string | null): void;
+  /**
+   * The machine a thread or session started on the task now would run on: `holder`, the machine holding it, else the
+   * one it would be handed to. Throws an AppError saying why when that machine can't take it now (unreachable, its T3
+   * Code not connected, its folder not set up), and null when the task would start on no machine.
+   */
+  startsOn(
+    taskId: string,
+    kind: LaunchKind,
+    holder: { id: string; name: string } | null,
+  ): { id: string; name: string } | null;
   /** Whether the task can move to `to` for a session that writes code, and why not (#234). */
   moveCheck(taskId: string, to: string, kind: LaunchKind): Promise<MoveCheck>;
   /** The T3 launch dialog's options from the target machine's own T3 Code, before the task is handed over. */
@@ -207,19 +217,29 @@ export function createLaunchHandOver(deps: {
     }
   };
 
-  /** Throws when `machine` can't take the task for this kind of session. */
-  const checkMachine = (task: TaskSummary, machine: { id: string; name: string }, kind: LaunchKind): void => {
+  /**
+   * Throws when `machine` can't take the task for this kind of session. `held`: it holds the task already, so nothing is
+   * handed over and its folder is the one the task works in.
+   */
+  const checkMachine = (
+    task: TaskSummary,
+    machine: { id: string; name: string },
+    kind: LaunchKind,
+    held = false,
+  ): void => {
     const fleet = deps.fleet();
     const live = liveMachine(machine.id);
     if (live?.connection !== "connected") {
       throw new AppError(
         "CONFLICT",
-        `${machine.name} can't be reached, so ${taskLabel(task)} can't be handed to it for this session. Choose ${deps.inCloud ? "another machine" : "This machine"}, or try again once it's connected.`,
+        held
+          ? `${machine.name}, which holds ${taskLabel(task)}, can't be reached; try again once it's connected.`
+          : `${machine.name} can't be reached, so ${taskLabel(task)} can't be handed to it for this session. Choose ${deps.inCloud ? "another machine" : "This machine"}, or try again once it's connected.`,
       );
     }
-    checkFolder(task, machine);
+    if (!held) checkFolder(task, machine);
     if (kind === "t3") {
-      if (fleet.can(machine.id, "launchHandOver") === false) {
+      if (!held && fleet.can(machine.id, "launchHandOver") === false) {
         throw new AppError(
           "CONFLICT",
           `${machine.name} runs a version that can't start a T3 Code thread for a task it doesn't hold yet; update it first`,
@@ -363,6 +383,14 @@ export function createLaunchHandOver(deps: {
     pickNow,
     unpicked: (taskId) => unpickedOf(taskId, pickNow(taskId)),
     check,
+    startsOn(taskId, kind, holder) {
+      if (holder) {
+        checkMachine(deps.services().tasks.summary(taskId), holder, kind, true);
+        return holder;
+      }
+      check(taskId, kind);
+      return target(taskId);
+    },
     moveCheck,
 
     async t3Options(taskId, choice, moveTo) {
@@ -515,6 +543,7 @@ export const noLaunchHandOver: LaunchHandOver = {
   pickNow: () => null,
   unpicked: () => null,
   check: () => {},
+  startsOn: () => null,
   moveCheck: () => Promise.reject(new AppError("VALIDATION", "This task's sessions run here")),
   t3Options: () => Promise.reject(new AppError("VALIDATION", "This task's sessions run here")),
   around: (_taskId, _kind, _actor, launch) => launch(),

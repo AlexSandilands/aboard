@@ -1445,6 +1445,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     chooseRunOn: (taskId, runOn, actor) => launchOn.choose(taskId, runOn, actor),
     launchT3TaskThread: (taskId, input, actor) => t3.launchTaskThread(taskId, input, actor),
     launchTask: (taskId, input, actor) => taskLauncher.launch(taskId, input, actor),
+    launchWhere: (taskId, via) => launchOn.startsOn(taskId, via, remoteWork.holder(taskId)),
     messageT3Thread: (link, text) => t3.sendToThread(link, text, randomUUID(), { asTyped: true }),
     async resolveLinkInput(input) {
       // A thread linked on a runner is in this machine's T3 Code: the link says so, for the board it is shown on.

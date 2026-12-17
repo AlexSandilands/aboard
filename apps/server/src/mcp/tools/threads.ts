@@ -14,7 +14,16 @@ import {
 import { AppError } from "../../errors.ts";
 import type { TaskLaunched } from "../../integrations/taskLaunch.ts";
 import { linkText } from "../format.ts";
-import { actorField, epicBranchOf, run, taskField, textResult, type ToolRegistrar } from "../shared.ts";
+import {
+  NOT_LET,
+  actorField,
+  agentsMayStart,
+  epicBranchOf,
+  run,
+  taskField,
+  textResult,
+  type ToolRegistrar,
+} from "../shared.ts";
 
 /** A branch name as git allows it, so the value can't be read as an option or a revision expression. */
 // oxlint-disable-next-line eslint/no-control-regex -- git refuses control characters in ref names, so must we
@@ -23,11 +32,6 @@ const BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*@\{)[^\s~^:?*[\\\x00-\x1f\x7f]+(?
 const fallback = (ref: string) =>
   `Start it another way: a subagent with get_handoff_prompt(${ref}, subagent: true), or give the user ` +
   `get_handoff_prompt(${ref}) to paste into a new session.`;
-
-/** The user's opt-in, which a Sail run doesn't need: the user turned that automation on. */
-const NOT_LET =
-  "The user hasn't let agents start or message T3 Code threads and sessions (Settings, Agents, Providers: Let agents " +
-  "start threads)";
 
 /** Failures after which T3 may have started the thread anyway (keepsCommandId on the web side). */
 const MAYBE_STARTED = new Set(["unreachable", "protocol-after-send"]);
@@ -60,10 +64,11 @@ function launchSummary(started: TaskLaunched): string {
 }
 
 /** T3 Code tools for an orchestrating agent (an epic's, or Sail's Orchestrate): start_task_thread and message_task_thread. */
-export const registerThreadTools: ToolRegistrar = (server, { services, ctx, actor, fromRun }) => {
+export const registerThreadTools: ToolRegistrar = (server, tc) => {
+  const { services, ctx, actor } = tc;
   /** Refuses an agent the user hasn't let start or message threads; a Sail run's agent is the user's own. */
   const assertLet = (then: string) => {
-    if (!fromRun && !services.settings.get().agentT3Threads) throw new AppError("VALIDATION", `${NOT_LET}. ${then}`);
+    if (!agentsMayStart(tc)) throw new AppError("VALIDATION", `${NOT_LET}. ${then}`);
   };
 
   server.registerTool(
