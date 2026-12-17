@@ -127,6 +127,10 @@ export interface RunDeleteFacts {
   createdAt: string;
   runner: string | null;
   worktreePath: string | null;
+  /** The machine the run's work was done on (its own run there, sent there, or counted there), else null. */
+  machineId: string | null;
+  /** Its task is still held by a machine, which hasn't been told to clean up after it yet. */
+  heldTask: boolean;
   /** On a task that isn't done or archived. */
   openTask: boolean;
   /** The newest succeeded answer of a scheduled agent in its project: what its next run is handed. */
@@ -285,10 +289,14 @@ export function createSailRunsRepo(sql: Sql) {
           created_at: string;
           runner: string | null;
           worktree_path: string | null;
+          machine: string | null;
+          held_task: number;
           open_task: number;
           latest_answer: number;
         }>(
           `SELECT r.id, r.automation, r.task_id, r.status, r.created_at, r.runner, r.worktree_path,
+             COALESCE(r.machine_id, r.sent_to_id, r.ran_on_id) AS machine,
+             r.task_id IS NOT NULL AND EXISTS (SELECT 1 FROM task_holds h WHERE h.task_id = r.task_id) AS held_task,
              r.task_id IS NOT NULL AND EXISTS (
                SELECT 1 FROM tasks t WHERE t.id = r.task_id AND t.status <> 'done' AND t.archived_at IS NULL
                  AND t.deleted_at IS NULL
@@ -312,6 +320,8 @@ export function createSailRunsRepo(sql: Sql) {
           createdAt: r.created_at,
           runner: r.runner,
           worktreePath: r.worktree_path,
+          machineId: r.machine,
+          heldTask: r.held_task === 1,
           openTask: r.open_task === 1,
           latestAnswer: r.latest_answer === 1,
         }));

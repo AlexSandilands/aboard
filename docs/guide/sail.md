@@ -552,7 +552,7 @@ delete can't be undone. Sail never deletes runs by itself.
 
 Some runs stay even when you ask, because Sail still reads them. The box says how many it kept and why:
 
-- runs that are queued or running, or whose worktree is still on disk;
+- runs that are queued or running, or whose worktree is still on disk, or on the machine still working on its task;
 - runs on a task that isn't Done yet (they decide how many review rounds and fix attempts are left);
 - Auto-archive and custom automation runs on a task;
 - the latest answer of each scheduled agent in each project (its next run is handed that handover);
