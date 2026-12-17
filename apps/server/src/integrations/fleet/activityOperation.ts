@@ -1,6 +1,9 @@
 import { spawn } from "node:child_process";
 import {
+  ACTIVITY_COMMITS_MAX,
+  ACTIVITY_LINKS_MAX,
   ACTIVITY_READ_OPERATION,
+  ACTIVITY_ROWS_MAX,
   SQUASH_SUBJECT,
   type ActivityCommit,
   type ActivityReport,
@@ -234,6 +237,16 @@ export async function readCommits(input: {
 /** What a session or thread was asked for under, keyed as its rows are stored. */
 const usageKey = (harness: UsageHarness, sessionId: string) => `${harness}:${sessionId.toLowerCase()}`;
 
+/**
+ * The newest `max` of `items` by `at`, in their own order. A report past the contract's bounds would fail whole at
+ * Cortex, and then again from the same place on every read, so the oldest go: an undercount, rather than nothing.
+ */
+const newest = <T>(items: readonly T[], max: number, at: (item: T) => string): T[] => {
+  if (items.length <= max) return [...items];
+  const kept = new Set([...items].sort((a, b) => at(b).localeCompare(at(a))).slice(0, max));
+  return items.filter((item) => kept.has(item));
+};
+
 /** `activity.read` on a runner: its commits in the project's checkout and its agents' usage. */
 export function activityReadOperation(deps: {
   runGit: RunGit;
@@ -246,7 +259,8 @@ export function activityReadOperation(deps: {
       // Taken before anything is read, so what lands meanwhile is read again next time rather than missed.
       const readTo = (deps.now?.() ?? new Date()).toISOString();
       const since = args.since === null ? null : Math.floor(Date.parse(args.since) / 1000);
-      const commits = await readCommits({ cwd, runGit: deps.runGit, since, branches: args.branches, signal });
+      const read = await readCommits({ cwd, runGit: deps.runGit, since, branches: args.branches, signal });
+      const commits = newest(read, ACTIVITY_COMMITS_MAX, (c) => c.authoredAt);
       const taskOf = new Map<string, string>([
         ...args.sessions.map((s) => [usageKey(s.harness, s.sessionId), s.taskId] as const),
         ...args.threads.map((t) => [usageKey("t3", t.threadId), t.taskId] as const),
@@ -264,8 +278,8 @@ export function activityReadOperation(deps: {
             taskId,
             harness: r.key.harness,
             sessionId: r.key.sessionId,
-            behind: r.behind,
-            rows: r.rows.map((row) => ({
+            behind: r.behind.slice(0, ACTIVITY_LINKS_MAX),
+            rows: newest(r.rows, ACTIVITY_ROWS_MAX, (row) => row.day).map((row) => ({
               harness: row.harness,
               sessionId: row.sessionId,
               sourceFile: row.sourceFile,

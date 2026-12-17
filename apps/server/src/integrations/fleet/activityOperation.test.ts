@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ACTIVITY_READ_OPERATION, ActivityReport, type ActivityCommit } from "@repo/contracts";
+import { ACTIVITY_READ_OPERATION, ACTIVITY_ROWS_MAX, ActivityReport, type ActivityCommit } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
 import type { UsageReport, UsageService } from "../../services/usage.ts";
@@ -25,7 +25,11 @@ const noUsage: Pick<UsageService, "report"> = { report: () => Promise.resolve([]
 
 async function read(
   cwd: string,
-  args: Partial<{ since: string | null; branches: Record<string, string> }> = {},
+  args: Partial<{
+    since: string | null;
+    branches: Record<string, string>;
+    sessions: Array<{ harness: "claude-code"; sessionId: string; cwd: string; taskId: string }>;
+  }> = {},
   usage = noUsage,
 ): Promise<ActivityReport> {
   const operation = activityReadOperation({ runGit: defaultRunGit, usage });
@@ -268,5 +272,35 @@ describe("activity.read: usage", () => {
       ["t2", "t3", "thread-1", 1],
     ]);
     expect(report.usage[0]?.rows[0]).toMatchObject({ model: "claude-opus-5-5", tokens, purpose: null });
+  });
+
+  it("sends no more than Cortex takes: a session's newest rows, so the read isn't refused whole every time", async () => {
+    const tokens = { input: 1, output: 1, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 };
+    const sessionId = "0b5c6d2e-1111-4222-8333-944455556666";
+    const day = (i: number) => new Date(Date.UTC(2000, 0, 1) + i * 86_400_000).toISOString().slice(0, 10);
+    const rows = Array.from({ length: ACTIVITY_ROWS_MAX + 2 }, (_, i) => ({
+      harness: "claude-code" as const,
+      sessionId,
+      sourceFile: `${i}.jsonl`,
+      day: day(i),
+      model: "claude-opus-5-5",
+      source: "transcript" as const,
+      taskId: null,
+      purpose: null,
+      tokens,
+      reportedCostUsd: null,
+    }));
+    const usage: Pick<UsageService, "report"> = {
+      report: () => Promise.resolve([{ key: { harness: "claude-code", sessionId }, rows, behind: [] }]),
+    };
+    const report = await read(
+      fixture.checkout,
+      { sessions: [{ harness: "claude-code", sessionId, cwd: "/w", taskId: "t1" }] },
+      usage,
+    );
+    const sent = report.usage[0]!.rows;
+    expect(sent).toHaveLength(ACTIVITY_ROWS_MAX);
+    // The two oldest days went.
+    expect(sent[0]!.day).toBe(day(2));
   });
 });
