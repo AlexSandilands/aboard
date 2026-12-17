@@ -11,7 +11,10 @@ import {
   reviewIsDone,
   reviewLoopInstructions,
   harnessCliSetting,
+  MACHINE_IMAGE_PREFIX,
+  REVIEW_IMAGES_MAX_BYTES,
   type CliEffort,
+  type ReviewImage,
   type TaskSummary,
 } from "@repo/contracts";
 import type { ReviewRecord } from "../db/repos/reviews.ts";
@@ -73,6 +76,49 @@ export interface ReviewFallbacks {
   stop(): void;
 }
 
+type ListedImage = { id: string; filename: string; size: number; path: string };
+
+/**
+ * The task's images that go to its machine with a review, in order, up to `REVIEW_IMAGES_MAX_BYTES`: `listed` names
+ * each as the machine will (`<MACHINE_IMAGE_PREFIX><id>`), and `leftOut` the ones there was no room for.
+ */
+function imagesToSend(
+  s: Services,
+  own: readonly ListedImage[],
+  maxBytes: number,
+): { images: ReviewImage[]; listed: ListedImage[]; leftOut: string[] } {
+  const images: ReviewImage[] = [];
+  const listed: ListedImage[] = [];
+  const leftOut: string[] = [];
+  let total = 0;
+  for (const image of own) {
+    let read: ReturnType<Services["attachments"]["read"]>;
+    try {
+      read = s.attachments.read(image.id);
+    } catch {
+      // Its file is gone: nothing to show.
+      continue;
+    }
+    if (total + read.bytes.length > maxBytes) {
+      leftOut.push(image.filename);
+      continue;
+    }
+    total += read.bytes.length;
+    images.push({
+      id: image.id,
+      filename: image.filename,
+      mime: read.attachment.mime,
+      data: read.bytes.toString("base64"),
+    });
+    listed.push({ ...image, path: `${MACHINE_IMAGE_PREFIX}${image.id}` });
+  }
+  return { images, listed, leftOut };
+}
+
+/** Said in the task text of a review on a machine whose images didn't all fit in what is sent there. */
+const leftOutLine = (names: readonly string[]): string =>
+  `Left out of this review, as the task's images together are too large to send to the machine it runs on: ${names.join(", ")}. Review without them.`;
+
 /**
  * Picks up review rounds no agent ran: first asks the task's T3 thread to run the loop, then (if enabled)
  * reviews with the board's own headless reviewer, else marks the round stalled so the card asks for help.
@@ -93,7 +139,14 @@ export function createReviewFallbacks(deps: {
    * Runs the board review of a task that runs on a machine, in its worktree there (ADR 0042). The prompt and model are
    * this server's; the machine's own CLI runs it.
    */
-  reviewOn?: (machineId: string, task: TaskSummary, job: MachineReviewJob) => Promise<HeadlessReview>;
+  reviewOn?: (
+    machineId: string,
+    task: TaskSummary,
+    job: MachineReviewJob,
+    round: { id: string; images: ReviewImage[] },
+  ) => Promise<HeadlessReview>;
+  /** The most of a task's images, in bytes, sent with a review on a machine (`REVIEW_IMAGES_MAX_BYTES`). */
+  imagesMaxBytes?: number;
   now?: () => number;
   graceMs?: number;
   agentGraceMs?: number;
@@ -105,6 +158,8 @@ export function createReviewFallbacks(deps: {
   const agentGrace = deps.agentGraceMs ?? AGENT_REVIEW_GRACE_MS;
   const log = deps.log ?? console;
   let headless: Promise<void> | null = null;
+  /** Rounds a restart put back to pending from running: a board review of each was under way. */
+  const resumed = new Set<string>();
   let ticking: Promise<void> | null = null;
   let timer: NodeJS.Timeout | null = null;
 
@@ -176,8 +231,16 @@ export function createReviewFallbacks(deps: {
       // On Cortex the change is in the task's worktree on its machine, which reads no images in this data dir.
       const { reviewOn } = deps;
       const there = task.hold && reviewOn ? task.hold.machineId : null;
-      // The task's screenshots live in the data dir, outside the checkout: the reviewer may read that folder.
-      const images = there ? [] : s.attachments.forTask(task.id);
+      // The task's screenshots live in the data dir, outside the checkout: the reviewer may read that folder. One on a
+      // machine gets them with the review, named in the prompt as the machine then names them.
+      const own = s.attachments.forTask(task.id);
+      const sent = there ? imagesToSend(s, own, deps.imagesMaxBytes ?? REVIEW_IMAGES_MAX_BYTES) : null;
+      const images = sent ? sent.listed : own;
+      const taskText = renderTaskDetail(s.tasks.detail(task.id), project, {
+        logbook: 0,
+        ticketSystems: settings.ticketSystems,
+        images,
+      });
       const job: MachineReviewJob = {
         provider: resolved.provider,
         budgetUsd: settings.headlessReviewBudgetUsd,
@@ -186,17 +249,16 @@ export function createReviewFallbacks(deps: {
         prompt: headlessPrompt({
           taskNumber: taskNumberValue(task),
           round: round.round,
-          taskText: renderTaskDetail(s.tasks.detail(task.id), project, {
-            logbook: 0,
-            ticketSystems: settings.ticketSystems,
-            images,
-          }),
+          taskText: sent?.leftOut.length ? `${taskText}\n${leftOutLine(sent.leftOut)}` : taskText,
           skill: s.reviews.skillFor(task.id),
           baseRef: null,
           hasImages: images.length > 0,
         }),
       };
-      const result = there && reviewOn ? await reviewOn(there, task, job) : await reviewHere(task, thread, job, images);
+      const result =
+        there && reviewOn
+          ? await reviewOn(there, task, job, { id: round.id, images: sent?.images ?? [] })
+          : await reviewHere(task, thread, job, images);
       // The reviewer keeps no session, so its own output is the only record of what it used.
       await s.usage.recordRun({
         harness: resolved.provider,
@@ -261,6 +323,17 @@ export function createReviewFallbacks(deps: {
     // No agent is started on it, or sent back to it, before the owner has approved it: the round waits for that.
     if (isUnapproved(task)) return;
     const thread = implementingThread(task);
+    // A board review a restart cut short goes again at once: a machine may still be running it, and a resend it gets
+    // while the review is going joins it, where one after the grace would pay for a second (local-review.md).
+    if (resumed.has(round.id) && s.settings.get().headlessReviewEnabled) {
+      // One board review at a time: it stays first in line for the next tick.
+      if (headless) return;
+      resumed.delete(round.id);
+      headless = reviewHeadless(round, task, thread).finally(() => {
+        headless = null;
+      });
+      return;
+    }
     if (thread?.snapshot && BUSY.has(thread.snapshot.status)) return;
     const userAsked = round.openedBy === "user" && !round.nudgedAt;
     if (!userAsked) {
@@ -309,6 +382,7 @@ export function createReviewFallbacks(deps: {
       // A board review interrupted by a restart left its round running; let the chain pick it up again.
       const s = deps.services();
       for (const round of s.reviews.roundsWithStatus("running")) {
+        resumed.add(round.id);
         s.reviews.setRoundStatus(round.id, "pending", {
           actor: BOARD_REVIEWER,
           error: "The board restarted mid-review",
