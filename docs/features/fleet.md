@@ -1949,8 +1949,9 @@ off.
 
 The switches keep transcripts from being read from elsewhere (`POST /fleet/transcript`), and an Improve run sent to the
 machine reads its sessions that way too (`get_session_transcript`), so it is refused like anyone else. What they don't
-stop is the hourly activity report (`activity.read`): it reads the machine's session files there and sends the board
-only their token counts, never their text.
+stop is what the board shows about each session on its card: the hourly activity report (`activity.read`) sends their
+token counts, and `POST /fleet/links/status` each linked session's status and title (Claude Code's name for it, which
+can be its `ai-title` from the transcript, [agent-sessions.md](agent-sessions.md)). Never more of the transcript.
 
 #### Images
 
