@@ -544,7 +544,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     spawn: overrides.spawnTerminal ?? spawnTerminal,
     runGit: overrides.sailGit ?? defaultRunGit,
     worktreesDir: deps.config.worktreesDir,
-    boardRef: ownBoardRef,
     // A runner holds no task for another machine; a board opens the sessions of the tasks its machines hold there.
     ...(isRunner
       ? {}
