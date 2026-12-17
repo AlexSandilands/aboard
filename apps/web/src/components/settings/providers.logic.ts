@@ -35,8 +35,8 @@ export function t3Dot(t3: ProviderStatus["t3"] | undefined): IntegrationDot {
 
 /**
  * A CLI provider: green when its CLI runs and the board's MCP server is registered with it, amber with the reason when
- * either is missing. A CLI that doesn't run is only named: the card's Not working line under it says why. Whether the harness reports the server as connected is detail, not a condition: it can't always
- * tell.
+ * either is missing. A CLI that doesn't run is only named: the card's Not working line under it says why. Whether the
+ * harness reports the server as connected is detail, not a condition: it can't always tell.
  */
 export function cliDot(
   name: string,
