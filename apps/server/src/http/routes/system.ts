@@ -3,7 +3,6 @@ import {
   AskSettingsInput,
   ConnectT3Input,
   FillTimeZoneInput,
-  RepairT3AntigravityLinkInput,
   MergePrInput,
   type MergeWarning,
   ResumeMode,
@@ -111,15 +110,6 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
       const provider = AgentHarness.parse(c.req.param("id"));
       return c.json({ servers: await integrations.userMcpServers(provider) });
     }),
-  );
-
-  // Deletes the stray file blocking one link T3 Code makes in an Antigravity profile (a profile hash and a path from the
-  // fixed list, never a free path); answers with the broken links left. See docs/features/agent-sessions.md.
-  app.post(
-    "/api/providers/antigravity/t3-links/repair",
-    handle(async (c) =>
-      c.json({ t3Links: integrations.repairT3AntigravityLink(await parseBody(c, RepairT3AntigravityLinkInput)) }),
-    ),
   );
 
   // Each enabled provider's plan limits, for the Stats page; `?refresh=1` reads again, at most once a minute.

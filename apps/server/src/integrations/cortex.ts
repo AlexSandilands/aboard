@@ -106,7 +106,6 @@ export const CLOUD_STANDS = {
   terminalInfo: { throws: "Opening a terminal" },
   // Asked of the connected machines (machineProviders.ts).
   providers: PARTLY,
-  repairT3AntigravityLink: { throws: T3 },
   agentModels: PARTLY,
   providerLimits: PARTLY,
   demoProviderLimits: HERE,

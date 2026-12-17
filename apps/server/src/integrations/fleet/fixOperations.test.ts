@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MachineLogin, MachineSudo } from "@repo/contracts";
@@ -9,6 +9,7 @@ import {
   fixCommandOperation,
   fixWithAgentOperation,
   privilegeDenyRules,
+  t3LinksRepairOperation,
   type FixDeps,
 } from "./fixOperations.ts";
 import { operationExec } from "./operations.ts";
@@ -46,6 +47,8 @@ function deps(
   return {
     forgotten,
     platform: "linux",
+    t3Home: join(dir, "t3"),
+    userHome: join(dir, "home"),
     readiness: {
       shell,
       within: () =>
@@ -213,5 +216,53 @@ describe("what the agent of a fix is given", () => {
     });
     expect(prompt).toContain("The usual fix is `npm install -g @openai/codex`.");
     expect(prompt).toContain("sh -lc 'command -v codex'");
+  });
+});
+
+describe("the T3 link repair", () => {
+  const PROFILE = "abcdef0123456789";
+  /** What Cygwin writes in place of a link: the magic, then the target in UTF-16. */
+  const PLACEHOLDER = Buffer.concat([Buffer.from("IntxLNK\x01", "latin1"), Buffer.from("/home/u/.gemini", "utf16le")]);
+
+  /** A T3 home with one Antigravity profile whose config/skills link is a placeholder, its target there. */
+  const t3HomeWithPlaceholder = () => {
+    const dir = tempDir();
+    const t3Home = join(dir, "t3");
+    const userHome = join(dir, "home");
+    mkdirSync(join(userHome, ".gemini", "config", "skills"), { recursive: true });
+    const profile = join(t3Home, "userdata", "providers", "antigravity", PROFILE);
+    mkdirSync(join(profile, "config"), { recursive: true });
+    writeFileSync(join(profile, "config", "skills"), PLACEHOLDER);
+    writeFileSync(join(profile, "config", "config.json"), "{}");
+    return { dir, t3Home, userHome, profile };
+  };
+
+  it("deletes the placeholder and nothing else, then finds nothing left", async () => {
+    const { dir, t3Home, userHome, profile } = t3HomeWithPlaceholder();
+    const result = await t3LinksRepairOperation({ t3Home, userHome }).run(ctx({}, dir));
+    expect(result).toEqual({
+      ok: true,
+      exitCode: null,
+      output: expect.stringContaining("Deleted the stray file at 1 link"),
+      verified: true,
+    });
+    expect(existsSync(join(profile, "config", "skills"))).toBe(false);
+    expect(existsSync(join(profile, "config", "config.json"))).toBe(true);
+    // Again: nothing to do, and still fine.
+    expect(await t3LinksRepairOperation({ t3Home, userHome }).run(ctx({}, dir))).toMatchObject({
+      ok: true,
+      output: expect.stringContaining("No stray file"),
+    });
+  });
+
+  it("isn't a command: Fix and Fix with agent refuse it", async () => {
+    const dir = tempDir();
+    const d = deps(dir);
+    for (const op of [fixCommandOperation(d), fixWithAgentOperation(d)]) {
+      await expect(
+        op.run(ctx({ fix: "repair-t3-antigravity-links" as const, machineName: "engine" }, dir)),
+      ).rejects.toMatchObject({ code: "VALIDATION" });
+    }
+    expect(existsSync(join(dir, "shell.log"))).toBe(false);
   });
 });

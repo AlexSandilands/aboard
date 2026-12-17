@@ -304,7 +304,7 @@ export type MachineFix = z.infer<typeof MachineFix>;
 
 /**
  * One thing the runner checked for a group, beyond its logins: `tmux`, or `cli:<harness>` for a CLI on a login
- * shell's PATH (what an ssh session there finds).
+ * shell's PATH (what an ssh session there finds), or `t3:antigravity-links` for T3 Code's Antigravity skill links.
  */
 export const MachineReadinessItem = z.object({
   id: z.string().min(1).max(64),

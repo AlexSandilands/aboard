@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -179,6 +179,63 @@ async function withStandIns(command: "fails" | "waits" | "unverified") {
   const start = (body: unknown) => owner.request(`/api/fleet/${machine.id}/fixes`, { method: "POST", json: body });
   return { ...pair, agentArgs, fixes, start, owner };
 }
+
+describe("repairing T3 Code's Antigravity skill links from the board", () => {
+  it("shows the broken links as a check, and Repair deletes the IntxLNK placeholder on the machine", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "t3-links-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const t3Home = join(dir, "t3");
+    const userHome = join(dir, "home");
+    // The link's target exists, so T3 Code would link it: a Cygwin placeholder in its place blocks that.
+    mkdirSync(join(userHome, ".gemini", "config", "skills"), { recursive: true });
+    const profile = join(t3Home, "userdata", "providers", "antigravity", "abcdef0123456789");
+    mkdirSync(join(profile, "config"), { recursive: true });
+    const placeholder = join(profile, "config", "skills");
+    writeFileSync(placeholder, Buffer.concat([Buffer.from("IntxLNK\x01", "latin1"), Buffer.from("C:/x", "utf16le")]));
+    const pair = await createBoardAndRunner({
+      runnerT3Home: t3Home,
+      runnerUserHome: userHome,
+      runner: {
+        runnerHost: {
+          readiness: {
+            platform: "linux",
+            run: (script) =>
+              Promise.resolve({
+                code: 0,
+                stdout: script.includes("sudo -n") ? "sudo=asks\n" : "tmux=yes\nos.id=ubuntu\npm=apt-get\nchecked\n",
+                stderr: "",
+              }),
+          },
+        },
+      },
+    });
+    cleanups.push(pair.stop);
+    const { board, machine } = pair;
+    const owner = await signInBrowser(board);
+    const start = (body: unknown) => owner.request(`/api/fleet/${machine.id}/fixes`, { method: "POST", json: body });
+    const links = () =>
+      board.integrations.fleet
+        .list()
+        .machines.find((m) => m.id === machine.id)
+        ?.readiness?.find((i) => i.id === "t3:antigravity-links");
+    expect(links()).toMatchObject({
+      group: "t3",
+      state: "failing",
+      detail: expect.stringContaining("T3 Code's Antigravity skill links are broken"),
+    });
+
+    // Nothing for an agent to do: it is the runner's own code, not a command.
+    expect((await start({ fix: "repair-t3-antigravity-links", mode: "agent" })).status).toBe(409);
+    expect((await start({ fix: "repair-t3-antigravity-links", mode: "command" })).status).toBe(202);
+    const fixes = async () =>
+      MachineFixesResponse.parse(await (await board.request(`/api/fleet/${machine.id}/fixes`)).json()).fixes;
+    await vi.waitFor(async () => expect((await fixes())[0]?.state).toBe("done"), { timeout: 10_000 });
+    expect((await fixes())[0]).toMatchObject({ verified: true, output: expect.stringContaining("Deleted") });
+    expect(existsSync(placeholder)).toBe(false);
+    // Read again as the fix ended: the row passes at once.
+    expect(links()?.state).toBe("ok");
+  });
+});
 
 describe("a fix's error", () => {
   it("says to update a runner too old to know the fix", () => {

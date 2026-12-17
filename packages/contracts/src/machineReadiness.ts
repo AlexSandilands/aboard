@@ -5,6 +5,7 @@ import {
   installFix,
   installFixId,
   SETUP_GIT_COMMAND,
+  T3_LINKS_FIX,
   type InstallTool,
   type MachineFixId,
 } from "./machineFixes.ts";
@@ -282,6 +283,36 @@ function t3Row(machine: ReadinessMachine): ReadinessRow {
   }
 }
 
+/**
+ * The runner's item for T3 Code's Antigravity skill links (docs/features/agent-sessions.md#antigravity-in-t3-code):
+ * reported only where T3 Code has an Antigravity profile, `failing` while a stray file blocks a link.
+ */
+export const T3_LINKS_ITEM = "t3:antigravity-links";
+
+const T3_LINKS_WORDS: Record<MachineCheckState, string> = {
+  ok: "Linked",
+  failing: "Broken",
+  missing: "Broken",
+  unknown: "Couldn't check",
+};
+
+/** The T3 link row, or null where the runner doesn't report one (no Antigravity profile, or an older runner). */
+function t3LinksRow(machine: ReadinessMachine): ReadinessRow | null {
+  const item = machine.readiness?.find((i) => i.id === T3_LINKS_ITEM);
+  if (!item) return null;
+  const broken = item.state === "failing" || item.state === "missing";
+  return {
+    id: T3_LINKS_ITEM,
+    group: "t3",
+    name: "Antigravity skill links",
+    state: item.state,
+    words: T3_LINKS_WORDS[item.state],
+    detail: item.detail,
+    fix: null,
+    fixId: broken ? T3_LINKS_FIX : null,
+  };
+}
+
 const olderRunner = (machine: ReadinessMachine) =>
   `${machine.name}'s runner${machine.version ? ` (${machine.version})` : ""} doesn't report this. Update it to check.`;
 
@@ -362,7 +393,10 @@ export function machineReadiness(
   const groups = [group("headless", headless, headlessState(headless, inUse))];
   if (inUse.has("t3-code")) {
     const t3 = t3Row(machine);
-    groups.push(group("t3", [t3], t3.state === "ok" ? "ready" : bad(t3) ? "unavailable" : "unknown"));
+    const links = t3LinksRow(machine);
+    // Broken links keep the board's skills from Antigravity threads there; other threads still start.
+    const state = bad(t3) ? "unavailable" : t3.state !== "ok" ? "unknown" : links && bad(links) ? "partial" : "ready";
+    groups.push(group("t3", links ? [t3, links] : [t3], state));
   }
   groups.push(group("cli", cli, cliState(cli)));
   return { groups, notChecked: activeProviders.filter((id) => !inUse.has(id)) };
@@ -438,6 +472,8 @@ export interface FixOffer {
   agent: boolean;
   /** Why Fix with agent isn't offered where it would help; null when it is, or isn't needed. */
   agentOff: string | null;
+  /** Repair: the runner's own fix, which runs no command (T3_LINKS_FIX). Fix with agent is never offered for it. */
+  repair?: true;
 }
 
 const NO_OFFER: FixOffer = { command: null, agent: false, agentOff: null };
@@ -451,12 +487,14 @@ const loginOk = (machine: FixMachine, name: MachineLogin["name"]) =>
  * What the board offers to fix `row` with. Fix where the command is allow-listed for the machine's OS (no sudo, no
  * browser); Fix with agent only where Fix can't do it (it would need sudo, the package manager isn't known, or Fix
  * failed: `fixFailed`), with Claude Code logged in there and sudo known to ask for a password, or not be there at all.
+ * The T3 link repair is offered wherever its row is broken: it runs no command.
  */
 export function fixOffer(machine: FixMachine, row: ReadinessRow, fixFailed = false): FixOffer {
   if (!row.fixId || !machine.fixes || machine.connection !== "connected" || !bad(row)) return NO_OFFER;
   // gh's own login opens a browser: until it is in, setting git up on it does nothing.
   if (row.fixId === "gh-setup-git" && !loginOk(machine, "gh")) return NO_OFFER;
   const plan = fixPlan(row.fixId, machine.os);
+  if (plan.kind === "repair") return { ...NO_OFFER, repair: true };
   const command = plan.kind === "run" ? plan.command : null;
   const wanted = plan.kind === "run" ? fixFailed : plan.reason !== "windows";
   if (!wanted) return { command, agent: false, agentOff: null };

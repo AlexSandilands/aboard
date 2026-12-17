@@ -8,12 +8,15 @@ import {
   fixTitle,
   fixVerifyCommand,
   PRIVILEGE_COMMANDS,
-  type MachineFixId,
+  T3_LINKS_FIX,
+  T3_LINKS_REPAIR_OPERATION,
+  type CommandFixId,
   type MachineFixResult,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { readClaudeResult, resolveExecutable } from "../claudeCli.ts";
 import { remoteSh } from "../remoteTerminal.ts";
+import { repairT3AntigravityLinks } from "../t3AntigravityLinks.ts";
 import { shQuote } from "../terminal.ts";
 import { EXTRA_PATH } from "./checkScript.ts";
 import type { LoginDetector } from "./logins.ts";
@@ -23,7 +26,8 @@ import { loginShellEnvironment, type ReadinessDetector } from "./readiness.ts";
 // Fixing what this machine is missing, for its board (docs/features/fleet.md#fixing-from-the-board). The
 // board names a fix by its id; what runs is looked up here, with this machine's own OS, and only a command that
 // needs no sudo, password or browser is run. Fix with agent has Claude Code try what that can't do, without sudo,
-// and is refused outright where sudo works without a password. Both have the runner check again when they end.
+// and is refused outright where sudo works without a password. Both have the runner check again when they end. The T3
+// link repair is the runner's own code, not a command: it deletes only the stray files at T3 Code's fixed link paths.
 
 export interface FixDeps {
   readiness: Pick<ReadinessDetector, "within" | "forget" | "sudoNow" | "shell">;
@@ -35,6 +39,9 @@ export interface FixDeps {
   setpriv?: () => string | null;
   /** What the login shell's environment is made from (HOME, USER, …): the runner's own unless given. */
   env?: NodeJS.ProcessEnv;
+  /** Where T3 Code keeps its data here, and the user's home, for the T3 link repair. */
+  t3Home: string;
+  userHome: string;
 }
 
 /** How long a fix waits for the OS the readiness check found, which it needs to pick the command. */
@@ -70,7 +77,7 @@ function inLoginShell(ctx: OperationContext<unknown>, deps: FixDeps, script: str
 }
 
 /** Whether the fix's check passes now; null when it couldn't be run. */
-async function verify(ctx: OperationContext<unknown>, deps: FixDeps, fix: MachineFixId): Promise<boolean | null> {
+async function verify(ctx: OperationContext<unknown>, deps: FixDeps, fix: CommandFixId): Promise<boolean | null> {
   const result = await inLoginShell(ctx, deps, fixVerifyCommand(fix)).catch(() => null);
   if (!result || result.exitCode === null) return null;
   return result.exitCode === 0;
@@ -90,10 +97,12 @@ export function fixCommandOperation(deps: FixDeps): MachineOperation<typeof FIX_
     spec: FIX_COMMAND_OPERATION,
     async run(ctx) {
       const { fix } = ctx.args;
+      if (fix === T3_LINKS_FIX) throw new AppError("VALIDATION", `${fixTitle(fix)} runs no command`);
       if ((deps.platform ?? process.platform) === "win32") {
         throw new AppError("CONFLICT", "Fix doesn't run commands on Windows; run it yourself");
       }
       const plan = fixPlan(fix, await machineOs(deps));
+      if (plan.kind === "repair") throw new AppError("VALIDATION", `${fixTitle(fix)} runs no command`);
       if (plan.kind !== "run") {
         const why =
           plan.reason === "sudo"
@@ -169,7 +178,7 @@ export function fixAgentArgs(): string[] {
 
 /** What the agent of a fix is told: the item, how it is usually fixed, what it may not do and how to check it. */
 export function fixAgentPrompt(input: {
-  fix: MachineFixId;
+  fix: CommandFixId;
   machineName: string;
   command: string | null;
   needsSudo: boolean;
@@ -211,6 +220,8 @@ export function fixWithAgentOperation(deps: FixDeps): MachineOperation<typeof FI
     spec: FIX_WITH_AGENT_OPERATION,
     async run(ctx) {
       const { fix, machineName } = ctx.args;
+      if (fix === T3_LINKS_FIX)
+        throw new AppError("VALIDATION", `${fixTitle(fix)} is the runner's own; it needs no agent`);
       if ((deps.platform ?? process.platform) === "win32") {
         throw new AppError("CONFLICT", "Fix with agent doesn't run on Windows");
       }
@@ -278,8 +289,37 @@ export function fixWithAgentOperation(deps: FixDeps): MachineOperation<typeof FI
   });
 }
 
-/** Both fix operations. */
+/**
+ * `t3.antigravity-links.repair`: deletes the stray files blocking T3 Code's Antigravity skill links, each checked again
+ * first (t3AntigravityLinks.ts), and says what is left. On any OS: the placeholders are a Windows (Cygwin) thing.
+ */
+export function t3LinksRepairOperation(
+  deps: Pick<FixDeps, "t3Home" | "userHome">,
+): MachineOperation<typeof T3_LINKS_REPAIR_OPERATION.args> {
+  return defineOperation({
+    spec: T3_LINKS_REPAIR_OPERATION,
+    run() {
+      const { repaired, left } = repairT3AntigravityLinks(deps.t3Home, deps.userHome);
+      const where = (n: number) => (n === 1 ? "1 link" : `${n} links`);
+      const said = [
+        repaired.length > 0
+          ? `Deleted the stray file at ${where(repaired.length)}; T3 Code links ${repaired.length === 1 ? "it" : "them"} on its next Antigravity launch.`
+          : "No stray file was found at T3 Code's Antigravity skill links.",
+        ...(left.length > 0 ? [`${where(left.length)} still broken.`] : []),
+      ];
+      return Promise.resolve({
+        ok: left.length === 0,
+        exitCode: null,
+        output: said.join(" "),
+        verified: left.length === 0,
+      } satisfies MachineFixResult);
+    },
+  });
+}
+
+/** The fix operations. */
 export const fixOperations = (deps: FixDeps): MachineOperation[] => [
   fixCommandOperation(deps),
   fixWithAgentOperation(deps),
+  t3LinksRepairOperation(deps),
 ];

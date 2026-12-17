@@ -124,6 +124,7 @@ import { createRouteOpener } from "./fleet/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";
+import { t3LinksReadinessItem } from "./t3AntigravityLinks.ts";
 import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
 import { reviewOnMachine, reviewTaskOperation } from "./fleet/reviewOperation.ts";
 import { projectChecklistOperation } from "./fleet/checklistOperation.ts";
@@ -640,8 +641,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     mcpUrl: () => `http://127.0.0.1:${deps.config.port}/mcp`,
     host: overrides.terminalHost ?? systemTerminalHost,
     userHome: deps.config.userHome,
-    // Only a board's own T3 Code: a runner's profiles are on its machine.
-    ...(isRunner ? {} : { t3Home: deps.config.t3Home }),
     t3Status: () => t3.status(),
     t3Refresh: () => t3.test(),
     models: (harness, refresh) => agentModels.harness(harness, refresh),
@@ -1041,6 +1040,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           .settings.get()
           .providers.filter((p) => p.enabled)
           .map((p) => p.id),
+      liveItems: () => {
+        const links = t3LinksReadinessItem(deps.config.t3Home, deps.config.userHome);
+        return links ? [links] : [];
+      },
     },
     overrides.runnerHost?.readiness,
   );
@@ -1088,7 +1091,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
             ...(process.env.ComSpec ? { comSpec: process.env.ComSpec } : {}),
           },
         }),
-        ...fixOperations({ readiness: runnerReadiness, logins: runnerLogins }),
+        ...fixOperations({
+          readiness: runnerReadiness,
+          logins: runnerLogins,
+          t3Home: deps.config.t3Home,
+          userHome: deps.config.userHome,
+        }),
         projectChecklistOperation({
           agent: headless,
           cliFor: (provider) => harnessCliSetting(deps.services().settings.get(), provider),
@@ -1450,7 +1458,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     resumeSession: (linkId, input) => sessions.resume(linkId, input),
     terminalInfo: () => sessions.terminalInfo(),
     providers: (refresh, parts) => providers.status(refresh, parts),
-    repairT3AntigravityLink: (input) => providers.repairT3AntigravityLink(input),
     agentModels: (refresh) => agentModels.status(refresh),
     providerLimits: (refresh) => providerLimits.read({ refresh }),
     demoProviderLimits: (list) => providerLimits.demo(list),

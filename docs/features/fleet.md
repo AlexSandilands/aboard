@@ -751,9 +751,12 @@ config.fish, zsh's .zshenv) reaches it, starting from only what sshd gives a ses
 folders installers use on `PATH` (`~/.local/bin`, `~/bin`, `~/.npm-global/bin`, `/opt/homebrew/bin`, `/usr/local/bin`)
 and prints a `key=value` line per finding: `tmux`, each CLI in use, the OS (os-release's `ID` and `PRETTY_NAME`, or
 macOS) and the first package manager found (pacman, apt-get, dnf, zypper, apk, brew), then `checked`. The status gains
-`os` and `readiness` (items `{id, group, state, detail, fix}`: `tmux`, `cli:<harness>`), both read tolerantly: null
-from an older runner, an item Cortex can't read dropped. On Windows nothing runs: tmux reads as missing, since sessions
-there can't hold one.
+`os` and `readiness` (items `{id, group, state, detail, fix}`: `tmux`, `cli:<harness>`, and
+`t3:antigravity-links`), both read tolerantly: null from an older runner, an item Cortex can't read dropped. The last
+is T3 Code's Antigravity skill links ([Antigravity in T3 Code](agent-sessions.md#antigravity-in-t3-code)): reported
+only where T3 Code has an Antigravity profile, `failing` while a stray file blocks a link, and read afresh at each
+status rather than once a minute (`liveItems`: a few `lstat`s), so a repair shows at once. A failing one makes the T3
+Code threads group partial. On Windows nothing runs: tmux reads as missing, since sessions there can't hold one.
 
 **Fix commands** come from one table, `installFix` (`packages/contracts/src/machineFixes.ts`): `sudo pacman -S tmux`,
 `sudo apt install tmux`, `sudo dnf install tmux`, `sudo zypper install tmux`, `sudo apk add tmux`, `brew install tmux`
@@ -773,7 +776,8 @@ Some of those commands Cortex can have the machine run (**Fix**), and some an ag
 shown only as the command to copy.
 
 - **A fix id, never a command.** A row that has one carries `fixId` (`MachineFixId`: `install-tmux`, `install-gh`,
-  `install-git`, `install-claude-code`, `install-codex`, `install-copilot-cli`, `install-antigravity`, `gh-setup-git`).
+  `install-git`, `install-claude-code`, `install-codex`, `install-copilot-cli`, `install-antigravity`, `gh-setup-git`,
+  `repair-t3-antigravity-links`).
   Cortex sends the id as a task-less job ([jobs without a task](#jobs-without-a-task)); the runner looks it up in the
   same table with its own OS (`fixPlan`) and runs only a command that starts with neither `sudo`, `su`, `doas`,
   `pkexec` nor `run0`: Homebrew installs, npm installs of the CLIs, Google's installer for agy, and
@@ -787,6 +791,13 @@ shown only as the command to copy.
   Then the runner forgets its readiness and login checks and runs the fix's check (`fixVerifyCommand`:
   `command -v tmux`, or gh's credential helper in git's config). The result is `{ok, exitCode, output, verified}`, with
   the end of the output, secrets taken out.
+- **The T3 link repair** (`repair-t3-antigravity-links`) is the one fix that is no command. Its row ("T3 Code's
+  Antigravity skill links are broken") offers only **Repair**, on any OS (the `IntxLNK` placeholders are a Windows
+  thing), never Fix with agent or Copy. Cortex sends it as its own operation, `t3.antigravity-links.repair`
+  (`t3LinksRepairOperation`), which takes no arguments: the runner finds the stray files at T3 Code's fixed link paths
+  itself, checks each again and deletes it ([how narrow it is](agent-sessions.md#antigravity-in-t3-code)). Its result
+  is `{ok, exitCode: null, output, verified}`, with `verified` true when no broken link is left. `fix-command` and
+  `fix-with-agent` refuse its id.
 - **`fix-with-agent`** runs Claude Code (`claude -p`) in the user's home with Bash and the file tools, deny rules for
   the ways of writing those five commands the rules can see (`Bash(sudo *)`, `Bash(* sudo *)`, `Bash(*/sudo *)`,
   `Bash(*"sudo *)`, …), no MCP servers (`--strict-mcp-config`, so not the board's either), only the user's own

@@ -332,18 +332,20 @@ server names and `url` strings, never headers or env, and no URL or token is put
 T3 Code runs Antigravity with a private `GEMINI_HOME` per profile (`<T3 home>/userdata/providers/antigravity/<hash>/`)
 and, on each launch, links the user's `~/.gemini/config/skills` and `~/.gemini/antigravity-cli/skills` into it. A regular
 file at either link path makes that fail on every launch with only a logged warning (t3code #45309), so the board skills
-never reach Antigravity threads in T3. `t3AntigravityLinks.ts` finds such files for the Antigravity provider's
-`t3Links` (a full check outside the minute's cache: it is a few `lstat`s, never on a runner), and
-`POST /api/providers/antigravity/t3-links/repair` deletes one. Each machine's report carries `t3Links`, but Cortex
-refuses the repair with `NEEDS_RUNNER`, and the editor that offered it was removed in #401.
+never reach Antigravity threads in T3. On each runner, `t3AntigravityLinks.ts` finds such files for its readiness
+(`t3:antigravity-links` in `/fleet/status`, only where T3 Code has an Antigravity profile, read afresh at each status, outside the minute's cache: it is a few
+`lstat`s), and the machine's card shows "T3 Code's Antigravity skill links are broken" under T3 Code threads with a
+**Repair** that runs the runner's own `t3.antigravity-links.repair` operation
+([fixing from the board](fleet.md#fixing-from-the-board)). There is no route for it on any server.
 
 It is the one place the board touches T3's private folder, which holds Antigravity's sign-in, so it is kept narrow:
 
 - Only the two folder links are looked at, with `lstat`; a regular file's first 8 bytes are read for the `IntxLNK`
   magic, only to say what it is. No other file in the profile is opened.
 - A path is flagged only while its target under `~/.gemini` exists: without it T3 skips the link anyway.
-- The repair takes a profile hash and a path from the fixed list (zod, never a free path), checks again that a regular
-  file is there and its target exists, and unlinks it. It never deletes folders or links, and never makes the link:
+- The repair takes no arguments from the board: the runner finds the broken links itself, and for each one, a profile
+  hash and a path from the fixed list (never a free path), checks again that a regular file is there and its target
+  exists, and unlinks it. It never deletes folders or links, and never makes the link:
   T3 does on its next Antigravity launch.
 - The file links T3 also makes (`AGENTS.md`, `GEMINI.md`, `config/skills.json`) aren't checked: T3's fix keeps a
   regular file there as the profile's own copy, and removes any regular file at the folder links, which is the rule
