@@ -1,8 +1,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { AUTOMATION_ENTRIES, DYNAMIC_ROW_PREFIXES, settingsIndex, settingsLocation } from "./settingsIndex.logic";
-import { SETTINGS_GROUP_IDS } from "./settingsNav.logic";
+import {
+  AUTOMATION_ENTRIES,
+  DYNAMIC_ROW_PREFIXES,
+  entryAt,
+  settingsIndex,
+  settingsLocation,
+} from "./settingsIndex.logic";
+import { redirectSettingsTarget, SETTINGS_GROUP_IDS, SETTINGS_GROUPS } from "./settingsNav.logic";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 const SERVER_AUTOMATIONS = fileURLToPath(new URL("../../../../server/src/sail/automations", import.meta.url));
@@ -89,6 +95,73 @@ describe("settingsIndex", () => {
       .join("\n");
     const missing = AUTOMATION_ENTRIES.filter(({ title }) => !server.includes(`title: "${title}"`));
     expect(missing.map(({ title }) => title)).toEqual([]);
+  });
+});
+
+// Every string in the web app's code that names a settings target (`"agents.providers.t3-code"`, or
+// `\`agents.providers.${harness}.cli-path\``), whatever passes it on: a SettingsLink, openSettings, a picker's
+// settingsTarget, OverriddenInProjects, the redirects in settingsNav.logic.ts. Labels and keys that only happen to
+// start with a group's name don't contain a dot after it.
+const TARGET_LITERAL = new RegExp(`["\`]((?:${GROUPS})\\.[a-z0-9][a-z0-9._-]*(?:\\$\\{)?)`, "g");
+
+function targetLiterals() {
+  const found = new Map<string, string>();
+  for (const file of [...sourceFiles(SRC, ".ts"), ...sourceFiles(SRC, ".tsx")]) {
+    // The index itself, and the board's event names (`project.upserted`).
+    if (file.endsWith("settingsIndex.logic.ts") || file.includes("/state/")) continue;
+    for (const match of readFileSync(file, "utf8").matchAll(TARGET_LITERAL)) {
+      if (!found.has(match[1]!)) found.set(match[1]!, file.slice(SRC.length));
+    }
+  }
+  return found;
+}
+
+describe("settings links", () => {
+  const { fixed, templated } = renderedIds();
+  const sections = new Set(SETTINGS_GROUPS.flatMap((group) => group.sections.map((section) => section.id)));
+  const prefixes = [...DYNAMIC_ROW_PREFIXES, ...templated];
+  const resolves = (target: string) => {
+    if (target.endsWith("${")) {
+      const prefix = target.slice(0, -2);
+      return [...indexed, ...fixed, ...prefixes].some((id) => id.startsWith(prefix) || prefix.startsWith(id));
+    }
+    const moved = redirectSettingsTarget(target);
+    // A redirect's prefix (`agents.models.tiers`, which every row under it moves by) counts when rows are under it.
+    const under = (id: string) => id.startsWith(`${moved}.`);
+    return (
+      sections.has(moved) ||
+      indexed.has(moved) ||
+      fixed.has(moved) ||
+      prefixes.some((prefix) => moved.startsWith(prefix)) ||
+      [...indexed].some(under)
+    );
+  };
+
+  it("finds the targets the code links to", () => {
+    expect(targetLiterals().size).toBeGreaterThan(40);
+  });
+
+  it("links only to settings that are there, once an old target is read as where it moved", () => {
+    const dead = [...targetLiterals()].filter(([target]) => !resolves(target)).map(([t, file]) => `${t} (${file})`);
+    expect(dead).toEqual([]);
+  });
+});
+
+describe("entryAt", () => {
+  it("opens an indexed id as its own entry", () => {
+    expect(entryAt(entries, "sail.limits.quiet-hours")?.title).toBe(
+      entries.find((entry) => entry.id === "sail.limits.quiet-hours")!.title,
+    );
+  });
+
+  it("opens a row on a machine's card through the section it is in, at the row", () => {
+    const id = "agents.providers.machine-devbox.claude-code.cli-path";
+    expect(entryAt(entries, id)).toMatchObject({ id, kind: "row", sectionId: "agents.providers" });
+  });
+
+  it("finds nothing for an id outside every entry, or none", () => {
+    expect(entryAt(entries, "nowhere.at-all")).toBeUndefined();
+    expect(entryAt(entries, undefined)).toBeUndefined();
   });
 });
 

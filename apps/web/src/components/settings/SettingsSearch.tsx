@@ -1,5 +1,5 @@
 // Layout adapted from T3 Code (apps/web/src/components/settings/SettingsSidebarNav.tsx), MIT — see NOTICE.
-import { SETTINGS_ASK_QUESTION_MAX } from "@repo/contracts";
+import { PARTS_ON_CONNECT, SETTINGS_ASK_QUESTION_MAX } from "@repo/contracts";
 import { SearchIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { isEditableTarget, isInsidePopup } from "~/components/layout/keyboard";
@@ -7,11 +7,15 @@ import { Button } from "~/components/ui/button";
 import { SidebarContent, SidebarHeader, SidebarInput, SidebarMenuButton } from "~/components/ui/sidebar";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { cn } from "~/lib/utils";
+import { useMachineProviders } from "~/state/fleet";
 import { useAskSettings } from "~/state/mutations";
+import { useOperationSettings } from "~/state/queries";
 import { usePalette } from "~/state/ui";
-import { settingsIndex, settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
+import { entryAt, settingsIndex, settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
 import { SettingsAskRow, type AskState } from "./SettingsAskRow";
-import { ASK_STATUS } from "./providers.logic";
+import { askMachine, askMachines, askStatus } from "./providers.logic";
+import { orderMachines } from "./agents/machineProviders.logic";
+import { useThisComputerInstanceId } from "./fleet/ThisComputerRow";
 import { DESKTOP_ONLY_SECTIONS, rowIsShown } from "./settingsNav.logic";
 import { askEntries, initialActive, isSearchShortcut, moveResult, searchSettings } from "./settingsSearch.logic";
 
@@ -60,8 +64,22 @@ export function SettingsSearch({
         : { kind: "idle" };
   const answered = askMutation.data?.ok ? askMutation.data : null;
   const askTarget = answered?.settingId ? (ENTRIES.find((entry) => entry.id === answered.settingId) ?? null) : null;
-  const ask = ASK_STATUS;
-  const askSetUp = ENTRIES.find((entry) => entry.id === ask.setUp?.entryId);
+  // The Ask runs on one of the machines: the one picked in its row, else this computer when it is one, else the first
+  // connected.
+  const machines = useMachineProviders(PARTS_ON_CONNECT).data?.machines;
+  const thisComputer = useThisComputerInstanceId();
+  const [askOn, setAskOn] = useState<string | null>(null);
+  const ordered = useMemo(
+    () => (machines ? orderMachines(machines, thisComputer) : undefined),
+    [machines, thisComputer],
+  );
+  const machine = ordered ? askMachine(ordered, askOn) : undefined;
+  const askChoices = useMemo(
+    () => (ordered ? askMachines(ordered).map((m) => ({ id: m.machine.id, name: m.machine.name })) : []),
+    [ordered],
+  );
+  const ask = askStatus(useOperationSettings("ask"), machine, ordered?.[0]?.machine.id);
+  const askSetUp = entryAt(ENTRIES, ask.setUp?.entryId);
 
   const focusBox = () => {
     onExpandedChange(true);
@@ -102,7 +120,12 @@ export function SettingsSearch({
     if (ask.unavailable !== null || askMutation.isPending) return;
     if (askTarget) choose(askTarget);
     // An answer that names no setting has nowhere to go; changing the question asks again.
-    else if (!askMutation.data?.ok) askMutation.mutate({ question, entries: askEntries(ENTRIES) });
+    else if (!askMutation.data?.ok)
+      askMutation.mutate({
+        question,
+        entries: askEntries(ENTRIES),
+        ...(machine ? { machineId: machine.machine.id } : {}),
+      });
   };
 
   return (
@@ -209,6 +232,12 @@ export function SettingsSearch({
               onActivate={activateAsk}
               onHover={() => setActive(0)}
               onSetUp={() => askSetUp && choose(askSetUp)}
+              machines={askChoices}
+              machineId={machine?.machine.id ?? null}
+              onPickMachine={(id) => {
+                setAskOn(id);
+                askMutation.reset();
+              }}
             />
             {results.length === 0 ? (
               <p role="status" className="px-2 py-3 text-sm text-sidebar-muted-foreground">

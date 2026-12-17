@@ -90,6 +90,7 @@ export * from "./machineService.ts";
 export * from "./machineFixes.ts";
 export * from "./carriedTask.ts";
 export * from "./machineJobs.ts";
+export * from "./machineProviders.ts";
 export * from "./machineOperations.ts";
 export * from "./reviewJobs.ts";
 export * from "./machineProjectJobs.ts";

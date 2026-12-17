@@ -1,6 +1,8 @@
 import type { AskSettingsResult } from "@repo/contracts";
-import { SparklesIcon } from "lucide-react";
+import { ChevronDownIcon, SparklesIcon } from "lucide-react";
+import type { SyntheticEvent } from "react";
 import { Button } from "~/components/ui/button";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import type { AskStatus } from "./providers.logic";
@@ -25,6 +27,9 @@ export function SettingsAskRow({
   onActivate,
   onHover,
   onSetUp,
+  machines,
+  machineId,
+  onPickMachine,
 }: {
   id: string;
   question: string;
@@ -39,8 +44,18 @@ export function SettingsAskRow({
   onHover: () => void;
   /** Opens `status.setUp`: the provider's CLI path, or Settings → Agents → Providers. */
   onSetUp: () => void;
+  /** The machines it can run on; with more than one, the row offers to pick. */
+  machines: readonly { id: string; name: string }[];
+  /** The one it runs on. */
+  machineId: string | null;
+  onPickMachine: (id: string) => void;
 }) {
   const { unavailable, warning } = status;
+  // Offered wherever the chosen machine is the problem too (its CLI missing, its answer failing), so a pick can be undone.
+  const picker =
+    machines.length > 1 && machineId ? (
+      <MachinePicker machines={machines} machineId={machineId} onPick={onPickMachine} />
+    ) : null;
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the focused combobox input takes the keys
     <div
@@ -70,18 +85,23 @@ export function SettingsAskRow({
       {unavailable !== null ? (
         <div className="mt-1 space-y-1.5 text-xs text-sidebar-muted-foreground">
           <p>{unavailable}</p>
-          {status.setUp && (
-            <Button
-              type="button"
-              size="compact"
-              variant="outline"
-              onClick={(event) => {
-                event.stopPropagation();
-                onSetUp();
-              }}
-            >
-              {status.setUp.label}
-            </Button>
+          {(status.setUp || picker) && (
+            <div className="flex flex-wrap items-center gap-1">
+              {status.setUp && (
+                <Button
+                  type="button"
+                  size="compact"
+                  variant="outline"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSetUp();
+                  }}
+                >
+                  {status.setUp.label}
+                </Button>
+              )}
+              {picker}
+            </div>
           )}
         </div>
       ) : state.kind === "idle" ? (
@@ -95,6 +115,7 @@ export function SettingsAskRow({
                 , with a note<span className="sr-only">: {warning}</span>
               </>
             )}
+            {picker}
           </div>
         )
       ) : state.kind === "pending" ? (
@@ -130,8 +151,49 @@ export function SettingsAskRow({
       ) : (
         <div role="alert" className="mt-1 text-xs whitespace-normal text-destructive-foreground">
           {state.result.error} <span className="text-sidebar-muted-foreground">Click to try again.</span>
+          {picker}
         </div>
       )}
     </div>
+  );
+}
+
+// The row asks on a click, and the menu's items are inside it as React sees it (its popup is portalled): nothing done in
+// the picker may reach the row.
+const keep = (event: SyntheticEvent) => event.stopPropagation();
+
+/** Which machine the Ask runs on, when more than one can answer it. */
+function MachinePicker({
+  machines,
+  machineId,
+  onPick,
+}: {
+  machines: readonly { id: string; name: string }[];
+  machineId: string;
+  onPick: (id: string) => void;
+}) {
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- only stops the row's own handlers
+    <span onClick={keep} onMouseDown={keep} onKeyDown={keep}>
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button type="button" size="compact" variant="ghost-muted" className="ml-1 h-5 px-1 text-xs">
+              Change machine
+              <ChevronDownIcon className="size-3" />
+            </Button>
+          }
+        />
+        <MenuPopup align="start">
+          <MenuRadioGroup value={machineId} onValueChange={(next: string) => onPick(next)}>
+            {machines.map((m) => (
+              <MenuRadioItem key={m.id} value={m.id}>
+                {m.name}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuPopup>
+      </Menu>
+    </span>
   );
 }

@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { BRAND, MACHINE_PROTOCOL_VERSION, MachineDescriptor, MachineSession, MachineStatus } from "@repo/contracts";
+import {
+  BRAND,
+  FLEET_PROVIDERS_PATH,
+  MACHINE_PROTOCOL_VERSION,
+  MachineDescriptor,
+  MachineProviderReport,
+  MachineSession,
+  MachineStatus,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { CONNECTION_PAIRING_ID } from "../integrations/fleet/outward.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -77,6 +85,7 @@ describe("machine descriptor", () => {
         "detachedSessions",
         "boards",
         "goAhead",
+        "providerReports",
         "checkouts",
         "t3Projects",
       ],
@@ -144,6 +153,31 @@ describe("status and updates over the machine API", () => {
     // Its own version is nothing to do.
     const same = await update({ version: BRAND.version });
     expect(await same.json()).toMatchObject({ state: "idle" });
+  });
+});
+
+describe("the providers report over the machine API", () => {
+  it("reads each part asked for on its own: one that fails says why, and the others still answer", async () => {
+    const { h, remote, board } = runner({
+      integrations: {
+        providerProbes: { resolve: () => null, readFile: () => null },
+        agentModelProbes: { resolve: () => null },
+      },
+    });
+    h.services.settings.update({ providers: [{ id: "claude-code", enabled: true }] });
+    h.integrations.providerLimits = () => Promise.reject(new Error("claude timed out"));
+    h.integrations.userMcpServers = (provider) => Promise.resolve(provider === "claude-code" ? ["linear"] : null);
+    const ask = { method: "POST", json: { parts: ["providers", "limits", "userMcp"] } };
+    expect((await remote(FLEET_PROVIDERS_PATH, ask)).status).toBe(401);
+    const res = await board(FLEET_PROVIDERS_PATH, ask);
+    expect(res.status).toBe(200);
+    const report = MachineProviderReport.parse(await res.json());
+    expect(report.providers).toMatchObject({ ok: true });
+    expect(report.providers?.ok && report.providers.value.providers.map((p) => p.id)).toContain("claude-code");
+    expect(report.limits).toMatchObject({ ok: false, error: "claude timed out" });
+    expect(report.userMcp).toMatchObject({ ok: true, value: { "claude-code": ["linear"] } });
+    // Only the parts asked for.
+    expect(report.models).toBeUndefined();
   });
 });
 
