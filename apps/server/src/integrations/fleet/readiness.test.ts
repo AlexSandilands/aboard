@@ -88,6 +88,19 @@ describe("the runner's check of what a CLI session there would find", () => {
     expect(ready?.items[0]).toMatchObject({ id: "tmux", state: "missing", fix: null });
   });
 
+  it("adds the live items (T3 Code's links) to each read, fresh each time, even on Windows", async () => {
+    let state: "ok" | "failing" = "failing";
+    const live = () => [{ id: "t3:antigravity-links", group: "t3" as const, state, detail: null, fix: null }];
+    const found = createReadinessDetector(
+      { enabledProviders: () => [], liveItems: live },
+      { platform: "win32", run: () => Promise.reject(new Error("not run")) },
+    );
+    expect((await found.within(1_000))?.items.at(-1)).toMatchObject({ id: "t3:antigravity-links", state: "failing" });
+    // Inside the minute's cache of the rest.
+    state = "ok";
+    expect((await found.within(1_000))?.items.at(-1)).toMatchObject({ state: "ok" });
+  });
+
   it("starts the login shell with what sshd gives a session, not the service's PATH", () => {
     expect(
       loginShellEnvironment({ HOME: "/home/riv", USER: "riv", PATH: "/opt/service/bin", SECRET_TOKEN: "x" }),

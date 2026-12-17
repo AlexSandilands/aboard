@@ -16,6 +16,7 @@ import {
   engineHints,
   failureStreak,
   SAIL_FIX_PRS,
+  SAIL_IMPROVE,
   SAIL_REVIEW_PRS,
   BOARD_RESTARTED_ERROR,
   CUSTOM_AUTOMATION_PREFIX,
@@ -35,6 +36,7 @@ import {
   isSupersededRun,
   parseLogins,
   resolveSail,
+  ReviewSkillRef,
   RateLimitDeferralOutput,
   RETRIED_PREFIX,
   RUN_DELETE_MIN_AGE_MS,
@@ -81,7 +83,13 @@ import type { Repos } from "../db/repos/index.ts";
 import type { RunDeleteFacts } from "../db/repos/sailRuns.ts";
 import { AppError } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
-import { ADOPTED_PREFIX, SAIL_ENGINE_KEY, SAIL_MACHINE_TOTALS_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
+import {
+  ADOPTED_PREFIX,
+  SAIL_ENGINE_KEY,
+  SAIL_IMPROVE_KEY,
+  SAIL_MACHINE_TOTALS_KEY,
+  SAIL_PAUSED_KEY,
+} from "./sailKeys.ts";
 import type { NotificationsService } from "./notifications.ts";
 import type { Services } from "./types.ts";
 
@@ -143,11 +151,19 @@ export function loadSailStatus(repos: Repos): SailStatus {
   };
 }
 
-/** `defaults`: what applies where no scope sets a key, the board's agent defaults included. */
+/** Whether Improve automations can learn from an automation's runs: they start an agent, and it isn't Improve itself. */
+export const improvable = (a: Pick<Automation, "key" | "needsAgent">): boolean =>
+  a.needsAgent && a.key !== SAIL_IMPROVE;
+
+/**
+ * `defaults`: what applies where no scope sets a key, the board's agent defaults included. `improve`: whether the user
+ * let machines suggest improvements to it, for one that can have them (`improvable`).
+ */
 export const describeAutomation = (
   a: Automation,
   needs: string | null = null,
   defaults: SailAutomation["defaults"] = a.defaults,
+  improve = false,
 ): SailAutomation => ({
   key: a.key,
   title: a.title,
@@ -161,6 +177,7 @@ export const describeAutomation = (
   needs,
   fields: a.fields,
   defaults,
+  improve: improvable(a) ? improve : null,
 });
 
 /** An automation's effective state for one project (or the board, with null). */
@@ -206,6 +223,13 @@ export interface SailService {
    */
   machineShareOn(machineId: string, at: Date): (OthersOnMachine & { totals: SailLimits }) | null;
   updateEngine(input: UpdateSailEngineInput): SailEngineSettings;
+  /**
+   * The automations whose runs Improve automations may review on each machine and suggest changes to (opt-in, each
+   * on its own page): keys of ones the board has that it can learn from (`improvable`).
+   */
+  improveOptIns(): string[];
+  /** Lets machines suggest improvements to an automation, or stops them. VALIDATION for one Improve can't learn from. */
+  setImprove(automation: string, improve: boolean): void;
   /** Pause Sail: no new runs start; runs already going finish. */
   setPaused(paused: boolean): SailStatus;
   /**
@@ -231,6 +255,12 @@ export interface SailService {
    * `epicId` (an epic that is archived or in another project doesn't count).
    */
   resolve(automation: Automation, projectId: string | null, epicId?: string | null): ResolvedAutomation;
+  /**
+   * The skills of the user's own chosen in built-in automations' skill settings (Implement skill, Review skill…) for the
+   * board (null) or a project, by name, with the automation and the field. A built-in skill isn't one: it is the
+   * board's, and the automation's setting names no skill to change.
+   */
+  chosenSkills(projectId: string | null): Array<{ automation: Automation; field: string; name: string }>;
   /**
    * Projects with an epic, not archived, that switches the automation on (or, unless `live`, into Preview): the engine
    * must look there even when the project is off.
@@ -268,7 +298,20 @@ export interface SailService {
    * The handover the last successful run of a scheduled agent left in a project, for its next run; null when it has
    * none yet. A failed run leaves none, so the one before it is passed on.
    */
-  lastHandover(automation: string, projectId: string): string | null;
+  lastHandover(automation: string, projectId: string, sentTo?: string): string | null;
+  /**
+   * The machines real runs of these automations in the project worked on since `since` (ISO), by id: where Improve
+   * automations sends its runs, one to each.
+   */
+  machinesThatRan(projectId: string, automations: readonly string[], since: string): string[];
+  /**
+   * For a reader limited to one machine's runs (an Improve run): which of these runs worked on it, and per task the
+   * needs-attention message of its runs there alone.
+   */
+  onMachine(machineId: string): {
+    runs(ids: readonly string[]): Set<string>;
+    attention(taskIds: readonly string[]): Map<string, string>;
+  };
   /** The run that made this headless session; null when Sail didn't. */
   runForSession(sessionId: string): SailRun | null;
   /**
@@ -702,6 +745,7 @@ export function createSailService(
   const logRun = (fx: Effects, run: SailRun) => {
     if (!run.taskId) return;
     fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+      runId: run.id,
       automation: run.automation,
       title: titleOf(run.automation),
       status: run.status,
@@ -766,6 +810,7 @@ export function createSailService(
     written(retired);
     if (run.taskId) {
       fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+        runId: run.id,
         automation: run.automation,
         title: titleOf(run.automation),
         status: "retried",
@@ -847,7 +892,7 @@ export function createSailService(
   /**
    * The Needs you list: failed runs whose flag still stands on their task (one per task, the latest), drafts waiting
    * for review, then automations that can't run as set up. Only a run on a task is flagged (and can be dismissed), so
-   * a task-less failure (a digest's) shows on its automation's row instead.
+   * a task-less failure (a scheduled agent's) shows on its automation's row instead.
    */
   const needsYou = (described: readonly SailAutomation[]): SailNeed[] => {
     const seen = new Set<string>();
@@ -980,6 +1025,16 @@ export function createSailService(
       .map((s) => s.updatedAt)
       .sort()
       .at(-1) ?? null;
+
+  /** Stored as a list of keys; one the board no longer has (a deleted custom automation) drops out here. */
+  const improveOptIns = (): string[] => {
+    const stored = repos.settings.all().get(SAIL_IMPROVE_KEY);
+    const keys = new Set(Array.isArray(stored) ? stored.filter((v): v is string => typeof v === "string") : []);
+    return deps
+      .automations()
+      .filter((a) => keys.has(a.key) && improvable(a))
+      .map((a) => a.key);
+  };
 
   const dismissedHints = (): string[] => {
     const stored = repos.settings.all().get(SAIL_DISMISSED_HINTS_KEY);
@@ -1140,14 +1195,32 @@ export function createSailService(
     };
   };
 
+  const resolveAutomation: SailService["resolve"] = (automation, projectId, epicId = null) => {
+    const epic = epicScoped(automation) && countsAsScope(epicId, projectId) ? epicId : null;
+    const resolved = resolveSail(chainFor(repos.sailSettings.all(), automation.key, projectId, epic));
+    const parsed = parseConfig(automation, resolved.config);
+    return {
+      enabled: automation.alwaysOn ? true : resolved.enabled,
+      preview: automation.alwaysOn ? false : resolved.preview,
+      source: resolved.source,
+      config: parsed.success ? parsed.data : null,
+    };
+  };
+
   return {
     overview: () => {
       const engine = loadSailEngine(repos);
+      const optedIn = new Set(improveOptIns());
       const automations = deps
         .automations()
         .filter((automation) => !automation.partOf)
         .map((automation) =>
-          describeAutomation(automation, needsOf(automation), defaultsOf(automation, engine.agentDefaults)),
+          describeAutomation(
+            automation,
+            needsOf(automation),
+            defaultsOf(automation, engine.agentDefaults),
+            optedIn.has(automation.key),
+          ),
         );
       const parts = deps
         .automations()
@@ -1209,6 +1282,18 @@ export function createSailService(
         fx.sail();
       });
       return next.data;
+    },
+    improveOptIns,
+    setImprove(key, improve) {
+      const automation = automationOf(key);
+      if (!improvable(automation)) {
+        throw new AppError("VALIDATION", `${automation.title} starts no agent, so there is nothing to improve`);
+      }
+      const kept = improveOptIns().filter((k) => k !== key);
+      core.write((fx) => {
+        repos.settings.set(SAIL_IMPROVE_KEY, improve ? [...kept, key] : kept);
+        fx.sail();
+      });
     },
     setPaused(paused) {
       const wasPaused = loadSailStatus(repos).paused;
@@ -1313,16 +1398,18 @@ export function createSailService(
       if (epicsStarted.length > 0) deps.onEpicEnabled?.(key, epicsStarted);
       return entries(kind, scopeId, projectId);
     },
-    resolve(automation, projectId, epicId = null) {
-      const epic = epicScoped(automation) && countsAsScope(epicId, projectId) ? epicId : null;
-      const resolved = resolveSail(chainFor(repos.sailSettings.all(), automation.key, projectId, epic));
-      const parsed = parseConfig(automation, resolved.config);
-      return {
-        enabled: automation.alwaysOn ? true : resolved.enabled,
-        preview: automation.alwaysOn ? false : resolved.preview,
-        source: resolved.source,
-        config: parsed.success ? parsed.data : null,
-      };
+    resolve: resolveAutomation,
+    chosenSkills(projectId) {
+      return deps.automations().flatMap((automation) =>
+        automation.fields.flatMap((field) => {
+          if (field.kind !== "skill") return [];
+          const config = resolveAutomation(automation, projectId).config;
+          const chosen = ReviewSkillRef.safeParse(config?.[field.key]);
+          return chosen.success && chosen.data.source !== "builtin"
+            ? [{ automation, field: field.label, name: chosen.data.name }]
+            : [];
+        }),
+      );
     },
     epicsWithOwnSetting: (automation) => new Set(epicsWithOwnSetting(automation)),
     projectsWithEpicOn(automation, live = false) {
@@ -1405,12 +1492,17 @@ export function createSailService(
       });
     },
     hasRun: (automation, dedupeKey, dryRun) => repos.sailRuns.exists(automation, dedupeKey, dryRun),
-    lastHandover(automation, projectId) {
+    lastHandover(automation, projectId, sentTo) {
       const parsed = ScheduledAgentRunOutput.safeParse(
-        repos.sailRuns.lastScheduledAnswer(automation, projectId)?.output,
+        repos.sailRuns.lastScheduledAnswer(automation, projectId, sentTo ?? null)?.output,
       );
       return parsed.success && parsed.data.handover ? capHandover(parsed.data.handover) : null;
     },
+    machinesThatRan: (projectId, automations, since) => repos.sailRuns.machinesSince(projectId, automations, since),
+    onMachine: (machineId) => ({
+      runs: (ids) => repos.sailRuns.onMachine(ids, machineId),
+      attention: (taskIds) => repos.sailRuns.attentionFor(taskIds, machineId),
+    }),
     runForSession: (sessionId) => repos.sailRuns.forSession(sessionId),
     settingChangedAt,
     finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),
@@ -1486,6 +1578,7 @@ export function createSailService(
         repos.sailRuns.update(retired);
         if (run.taskId) {
           fx.log(run.taskId, actor, "sail_run", {
+            runId: run.id,
             automation: run.automation,
             title: titleOf(run.automation),
             status: "retried",
@@ -1508,6 +1601,7 @@ export function createSailService(
       core.write((fx) => {
         repos.sailRuns.dismissFlagged(run.taskId!, at);
         fx.log(run.taskId!, actor, "sail_run", {
+          runId: run.id,
           automation: run.automation,
           title: titleOf(run.automation),
           status: "dismissed",
@@ -1583,6 +1677,7 @@ export function createSailService(
             written(retired);
             if (run.taskId) {
               fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+                runId: run.id,
                 automation: run.automation,
                 title: titleOf(run.automation),
                 status: "retried",
@@ -1632,6 +1727,7 @@ export function createSailService(
         written(corrected);
         if (run.taskId) {
           fx.log(run.taskId, SAIL_ACTOR, "sail_run", {
+            runId: run.id,
             automation: run.automation,
             title: titleOf(run.automation),
             status: "corrected",

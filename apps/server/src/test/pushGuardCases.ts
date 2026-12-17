@@ -99,19 +99,19 @@ export function describePushGuard(mode: "folder" | "config"): void {
 
       it("refuses force, delete and default-branch pushes in a repository the run cloned itself", () => {
         const app = clone();
-        agentGit(app, "checkout", "--quiet", "-b", "sail/digest");
+        agentGit(app, "checkout", "--quiet", "-b", "sail/scheduled");
         commit(app, "one.txt");
-        expect(push(app, "-u", "origin", "sail/digest")).toBe("pushed");
+        expect(push(app, "-u", "origin", "sail/scheduled")).toBe("pushed");
         commit(app, "two.txt");
-        expect(push(app, "origin", "sail/digest")).toBe("pushed");
+        expect(push(app, "origin", "sail/scheduled")).toBe("pushed");
 
         expect(push(app, "origin", "HEAD:main")).toContain("default branch (main)");
         expect(push(app, "origin", "HEAD:refs/heads/main")).toContain("default branch (main)");
         expect(push(app, "origin", ":feature")).toContain("it deletes refs/heads/feature");
         expect(push(app, "origin", "--delete", "feature")).toContain("it deletes");
         agentGit(app, "commit", "--quiet", "--amend", "-m", "rewritten");
-        expect(push(app, "--force", "origin", "sail/digest")).toContain("force-push");
-        expect(push(app, "origin", "+HEAD:sail/digest")).toContain("force-push");
+        expect(push(app, "--force", "origin", "sail/scheduled")).toContain("force-push");
+        expect(push(app, "origin", "+HEAD:sail/scheduled")).toContain("force-push");
         // Nothing got through.
         expect(git(repo.origin, "rev-parse", "main")).toBe(git(repo.checkout, "rev-parse", "origin/main"));
         expect(git(repo.origin, "branch", "--list", "feature")).toContain("feature");

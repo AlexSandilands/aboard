@@ -127,14 +127,16 @@ export function createSessionUsageRepo(sql: Sql) {
     },
     /**
      * Writes what a connected machine read of a task's sessions and runs, whole: everything that machine sent before
-     * for those sessions or for the task's own runs is replaced, so applying it twice changes nothing.
+     * for those sessions or for the task's own runs is replaced, so applying it twice changes nothing. What this board
+     * stored of those sessions itself (a run's reported usage, sent back with its job) goes too: the machine read the
+     * session's files, which are its one source.
      */
     replaceFromMachine(machineId: string, taskId: string, rows: ReadonlyArray<UsageRow & { ofTask: boolean }>): void {
       sql.run("DELETE FROM session_usage WHERE machine_id = ? AND task_id = ?", machineId, taskId);
       const sessions = new Map(rows.map((r) => [`${r.harness}:${r.sessionId}`, r]));
       for (const r of sessions.values()) {
         sql.run(
-          "DELETE FROM session_usage WHERE machine_id = ? AND harness = ? AND session_id = ?",
+          "DELETE FROM session_usage WHERE (machine_id = ? OR machine_id IS NULL) AND harness = ? AND session_id = ?",
           machineId,
           r.harness,
           r.sessionId,
@@ -166,6 +168,16 @@ export function createSessionUsageRepo(sql: Sql) {
           machineId,
         );
       }
+    },
+    /** Whether a connected machine has reported rows of the session (`replaceFromMachine`). */
+    reportedByMachine(harness: string, sessionId: string): boolean {
+      return (
+        sql.get(
+          "SELECT 1 FROM session_usage WHERE harness = ? AND lower(session_id) = lower(?) AND machine_id IS NOT NULL LIMIT 1",
+          harness,
+          sessionId,
+        ) !== undefined
+      );
     },
     /** Replaces everything read from one source file: for a file that shrank or was replaced, or a full reread. */
     replaceFile(key: SessionKey, sourceFile: string, rows: readonly UsageRow[]): void {
@@ -253,6 +265,17 @@ export function createSessionUsageRepo(sql: Sql) {
           ...keys.flatMap((k) => [k.harness, k.sessionId]),
         )
         .map(fromDb);
+    },
+    /** Whether any row of the session was written at or after `since` (an ISO time). */
+    changedSince(key: SessionKey, since: string): boolean {
+      return (
+        sql.get(
+          "SELECT 1 FROM session_usage WHERE harness = ? AND session_id = ? AND updated_at >= ? LIMIT 1",
+          key.harness,
+          key.sessionId,
+          since,
+        ) !== undefined
+      );
     },
     /** A task's own board runs (run_output rows that name it). */
     rowsForTask(taskId: string): UsageRow[] {

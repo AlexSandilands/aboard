@@ -444,10 +444,36 @@ describe("automations agents write on a cloud board", () => {
     });
   });
 
-  it("refuses one that brings a skill, an unknown project, and a machine for one that runs on tasks", async () => {
+  it("keeps the skill one brings with it, and puts it in the board's skills on the user's yes", async () => {
     const skill = { name: "tidy", body: "---\nname: tidy\ndescription: Tidies\n---\nTidy." };
-    const withSkill = { ...triage, action: { ...triage.action, skill: "tidy" }, skill };
-    expect((await agent.call("draft_automation", { automation: withSkill })).text).toContain("brings a skill");
+    const withSkill = { ...nightly, name: "Tidy", action: { kind: "agent", prompt: "Tidy up.", skill: "tidy" }, skill };
+    const drafted = await agent.call("draft_automation", { automation: withSkill });
+    expect(drafted.isError).toBe(false);
+    expect(drafted.text).toContain('It brings the skill "tidy"');
+    expect(await request("Tidy")).toMatchObject({ skill });
+    // Nothing is kept before the yes.
+    expect(h.services.skills.find("tidy")).toBeNull();
+
+    // It goes to every machine, so its text is read on the board's page: the connector can't take the yes.
+    const shown = await connector.call("get_automation", { automation: "Tidy" });
+    expect(shown.text).toContain("the user says yes to it on its page on the board, where the skill's text is shown");
+    expect(shown.text).not.toContain("approve_automation(automation:");
+    const read = (await request("Tidy"))!.version;
+    const refused = await connector.call("approve_automation", { automation: "Tidy", version: read });
+    expect(refused).toMatchObject({ isError: true, text: expect.stringContaining('It brings the skill "tidy"') });
+    expect(h.services.skills.find("tidy")).toBeNull();
+    expect(custom("Tidy").approval ?? null).toBeNull();
+
+    const said = await owner.request(`/api/sail/custom/${custom("Tidy").id}/approve`, {
+      method: "POST",
+      json: { version: read },
+    });
+    expect(said.status).toBe(200);
+    expect(h.services.skills.get("tidy")).toMatchObject({ source: "automation", automationId: custom("Tidy").id });
+    expect(custom("Tidy").action).toMatchObject({ skill: "tidy" });
+  });
+
+  it("refuses an unknown project, and a machine for one that runs on tasks", async () => {
     expect((await agent.call("draft_automation", { automation: nightly, projects: ["Gamma"] })).text).toContain(
       'No project "Gamma"',
     );

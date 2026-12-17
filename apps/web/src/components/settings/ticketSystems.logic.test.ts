@@ -2,6 +2,7 @@ import { TICKET_SYSTEM_PRESETS, type TicketSystem } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   addTicketSystem,
+  importMachineText,
   newTicketSystemId,
   removeTicketSystem,
   ticketSystemsDot,
@@ -52,5 +53,17 @@ describe("ticket systems settings", () => {
     expect(ticketSystemsDot(systems)).toEqual({ tone: "success", label: "1 system" });
     expect(removeTicketSystem(systems, "jira")).toEqual([]);
     expect(ticketSystemsDot([]).tone).toBe("muted");
+  });
+});
+
+describe("the machine a system's imports run on", () => {
+  const machines = [{ id: "m1", name: "engine" }];
+
+  it("names it, or any connected machine, or one removed since", () => {
+    expect(importMachineText(null, machines)).toBe("on any connected machine");
+    expect(importMachineText("m1", machines)).toBe("on engine");
+    expect(importMachineText("gone", machines)).toBe("on a machine that was removed");
+    // Before the machines have loaded.
+    expect(importMachineText("m1", undefined)).toBe("on the machine chosen below");
   });
 });

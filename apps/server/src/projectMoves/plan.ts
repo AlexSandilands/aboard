@@ -35,6 +35,8 @@ export interface MovePlan {
   labelColors: Row[];
   templates: Row[];
   automations: Row[];
+  /** Skills those automations brought, that the other board has none of that name. */
+  skills: Row[];
   fallbacks: string[];
 }
 
@@ -208,6 +210,7 @@ export function planMove(
     labelColors: missing("label_colors", "label", rows.labelColors),
     templates: missing("task_templates", "id", rows.boardTemplates),
     automations: missing("sail_custom", "id", rows.customAutomations),
+    skills: missing("skills", "name", rows.automationSkills),
     fallbacks: missingProfiles(rows, target),
   };
 }

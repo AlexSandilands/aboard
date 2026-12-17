@@ -703,6 +703,33 @@ describe("moving a project to another board", () => {
   );
 });
 
+describe("a moved folder project", () => {
+  it(
+    "has its key as its machine's row of the other board's map of folders",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const engine = A.services.fleet.add({
+        instanceId: randomUUID(),
+        name: "engine",
+        routes: [{ kind: "socket", deviceId: "engine" }],
+      }).id;
+      // The server's machines are each board's (ADR 0038).
+      expect(B.services.fleet.get(engine)).toBeTruthy();
+      const notes = A.services.projects.create({ onMachine: { machineId: engine, folder: "/srv/notes" } });
+
+      await moved(s, main, { projectId: notes.id, to: { board: personal } });
+      expect(B.services.projectFolders.forProject(notes.id)).toMatchObject([
+        { machineId: engine, path: "/srv/notes", state: "ready", seenAt: null },
+      ]);
+    },
+    TIMEOUT.timeout,
+  );
+});
+
 describe("a moved project's folder on machines", () => {
   /** One machine, laptop, that has the project's folder set up for the board it leaves. */
   const withMachine = (s: BoardsServer, from: string, to: string, projectId: string) => {

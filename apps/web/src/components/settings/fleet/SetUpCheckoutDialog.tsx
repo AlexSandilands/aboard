@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
+import { FolderBrowser } from "~/components/machines/FolderBrowser";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
@@ -82,6 +83,8 @@ export function SetUpCheckoutDialog({
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<Mode>("use");
+  // The machine's own folders, listed by it: Cortex has none of the user's to show.
+  const [browsing, setBrowsing] = useState(false);
   const suggestions = useMachineFolderSuggestions(machine.id, view.projectId);
   const found = suggestions.data?.suggestions ?? [];
   // Until the user types, the folder is the one chosen before, else the first clone found there.
@@ -158,19 +161,41 @@ export function SetUpCheckoutDialog({
                 <label htmlFor={pathId} className="text-xs font-medium text-foreground/80">
                   Folder on {machine.name}
                 </label>
-                <Input
-                  id={pathId}
-                  size="sm"
-                  className="font-mono"
-                  placeholder="~/code/app"
-                  spellCheck={false}
-                  autoComplete="off"
-                  autoFocus
-                  value={path}
-                  onChange={(e) => setPath(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && submit()}
-                />
+                <div className="flex min-w-0 gap-2">
+                  <Input
+                    id={pathId}
+                    size="sm"
+                    className="min-w-0 flex-1 font-mono"
+                    placeholder="~/code/app"
+                    spellCheck={false}
+                    autoComplete="off"
+                    autoFocus
+                    value={path}
+                    onChange={(e) => setPath(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && submit()}
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={machine.connection !== "connected"}
+                    onClick={() => setBrowsing((open) => !open)}
+                  >
+                    Browse…
+                  </Button>
+                </div>
               </div>
+              {browsing ? (
+                <FolderBrowser
+                  machineId={machine.id}
+                  machineName={machine.name}
+                  start={path}
+                  onPick={(picked) => {
+                    setPath(picked);
+                    setBrowsing(false);
+                  }}
+                  onCancel={() => setBrowsing(false)}
+                />
+              ) : null}
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs text-muted-foreground">
                   {suggestions.isPending

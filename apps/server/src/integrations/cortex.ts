@@ -12,6 +12,7 @@ import { AppError, needsRunner } from "../errors.ts";
 import { defaultRunGit } from "./backup.ts";
 import { headlessDriverFor } from "./headlessDrivers.ts";
 import type { IntegrationOverrides } from "./index.ts";
+import { noMachineRecorded } from "./sessionTranscript.ts";
 import { copyCommand } from "./terminal.ts";
 import type { Integrations } from "./types.ts";
 
@@ -62,14 +63,20 @@ export const CLOUD_STANDS = {
   remoteWork: HERE,
   machineProviders: HERE,
   machineProjects: HERE,
-  projectChecks: PARTLY,
+  // Run and proposed on the machines with the project's checkout.
+  projectChecks: HERE,
+  // Sent to the connected machines (skillSyncs.ts).
+  skillSyncs: HERE,
   machineFixes: HERE,
+  activity: HERE,
   reattach: HERE,
-  readSessionTranscript: { rejects: "Reading a session's transcript" },
+  // On the connected machine the session ran on, while its owner shares its session history (remoteWork.transcript).
+  readSessionTranscript: PARTLY,
   linkStatus: { rejects: "Reading a session's status" },
   start: HERE,
   stop: HERE,
-  // A GitHub issue or milestone is read through GitHub's API. A ticket needs an agent; the imports service refuses it.
+  // A GitHub issue or milestone is read through GitHub's API; the agent that summarises it, or reads a ticket, runs on
+  // one of the user's machines.
   startImport: HERE,
   resumeImports: HERE,
   listT3Projects: { rejects: T3 },
@@ -101,7 +108,6 @@ export const CLOUD_STANDS = {
   terminalInfo: { throws: "Opening a terminal" },
   // Asked of the connected machines (machineProviders.ts).
   providers: PARTLY,
-  repairT3AntigravityLink: { throws: T3 },
   agentModels: PARTLY,
   providerLimits: PARTLY,
   demoProviderLimits: HERE,
@@ -113,15 +119,13 @@ export const CLOUD_STANDS = {
   startPlanningSession: { rejects: "Starting a planning session" },
   modelPrices: HERE,
   t3ThreadUsage: PARTLY,
-  sessionTranscript: { rejects: "Reading a session's transcript" },
+  sessionTranscript: PARTLY,
   // Answered by a connected machine (machineProviders.ts).
   askSettings: PARTLY,
   sailPass: HERE,
   sailSettled: HERE,
   sailPlaces: HERE,
   sailPlace: HERE,
-  generateDigest: HERE,
-  digestsIdle: HERE,
   bringImage: HERE,
   backupStatus: HERE,
   runBackup: HERE,
@@ -200,8 +204,6 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     if (!look.onMachine(taskId, moveTo)) throw noMachine(taskId, SESSION);
   };
   const partly: Pick<Integrations, PartlyKey> = {
-    // Running accepted checks is the machines' work; proposing them has an agent read the project's folder.
-    projectChecks: { ...all.projectChecks, generate: throwing("Proposing a checklist") },
     // A PR's state comes from its host. A session's or a thread's is on the computer it runs on.
     async refreshLink(linkId) {
       const { kind } = look.link(linkId);
@@ -288,6 +290,11 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     checkBackupRemote: usesDeployKey,
     // Read in the background for every task with a thread: nothing to read is an answer, not an error.
     t3ThreadUsage: () => Promise.resolve(null),
+    // A session's transcript is read on the machine it ran on, which must be connected and share its session history.
+    // One that names no machine has its files nowhere this server can reach, wherever the caller is.
+    readSessionTranscript: (ref, offset) =>
+      ref.machine ? all.readSessionTranscript(ref, offset) : Promise.reject(noMachineRecorded(ref.sessionId)),
+    sessionTranscript: (taskId, input) => all.sessionTranscript(taskId, input),
   };
   const refusals = Object.entries(CLOUD_STANDS).flatMap(([name, stands]: [string, Stands[keyof Integrations]]) => {
     if (typeof stands === "string") return [];
@@ -308,7 +315,6 @@ export function withoutComputer(overrides: IntegrationOverrides): IntegrationOve
     headlessExecutor: { driverFor: headlessDriverFor, run: agent, realProcess: false },
     runAgent: agent,
     runHeadless: agent,
-    runImport: agent,
     sailRunner: { start: agent },
     runGit: projectGit,
     sailGit: projectGit,

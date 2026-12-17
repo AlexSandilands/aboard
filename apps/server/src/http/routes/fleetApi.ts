@@ -46,6 +46,8 @@ import {
   MachineJobQuery,
   MachineSettingsInput,
   MachineTranscriptRequest,
+  notSharingSessions,
+  type SessionsNotShared,
   UpdateMachineRequest,
   serverPlatformOf,
   localTimeZone,
@@ -106,6 +108,13 @@ export const CAPABILITIES: MachineCapability[] = [
   "boards",
   "goAhead",
   "providerReports",
+  "checklistProposals",
+  "skills",
+  "activityReports",
+  "baseMergeChecks",
+  "imports",
+  "fsBrowse",
+  "projectIcons",
 ];
 
 /**
@@ -446,20 +455,31 @@ export function registerFleetApiRoutes(
   app.put(
     FLEET_SETTINGS_PATH,
     handle(async (c) => {
-      const { settings, revision, configuredProviders, cliPaths } = await parseBody(c, MachineSettingsInput);
+      const { settings, revision, configuredProviders, cliPaths, shareSessions } = await parseBody(
+        c,
+        MachineSettingsInput,
+      );
       work.applySettings(settings, cliPaths);
       readiness.setConfiguredProviders(configuredProviders);
+      if (shareSessions !== undefined) copies.setSessionsShared(shareSessions);
       if (revision !== undefined) copies.setSettingsRevision(revision);
       logInfo(console, "fleet", `took the board's settings${revision === undefined ? "" : ` (revision ${revision})`}`);
       return noContent(c);
     }),
   );
   // A session that ran here, read where its files are. Found under the harness's own folder by its id, never by a
-  // path the request names.
+  // path the request names. Refused here too while this machine's copy of Share session history is off. That copy is
+  // what Cortex last sent and holds across a restart, so the machine still refuses a read Cortex's own check missed.
+  // It mirrors Cortex's choice: whoever runs Cortex sets it, so it doesn't keep the sessions from them
+  // (fleet.md#sessions-usage-and-transcripts).
   app.post(
     FLEET_TRANSCRIPT_PATH,
     handle(async (c) => {
       const { sessionId, cwd, offset } = await parseBody(c, MachineTranscriptRequest);
+      if (!copies.sessionsShared()) {
+        const details: SessionsNotShared = { sessions: "not-shared" };
+        throw new AppError("CONFLICT", notSharingSessions(services.settings.get().machineName), details);
+      }
       return c.json(await integrations.readSessionTranscript({ sessionId, cwd }, offset));
     }),
   );

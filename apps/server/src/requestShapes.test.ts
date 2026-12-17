@@ -43,19 +43,22 @@ const files = sources(SRC).map((path) => ({
 
 /**
  * Files that pass a request on rather than make one: the runner and the executor seam, and a machine starting the
- * request a board sent it (which carries the board's shape).
+ * request a board sent it (which carries the board's shape: a job's, or an agent operation's `shape`).
  */
 const RELAYS = new Set([
   "sail/runner.ts",
   "integrations/headlessExecutor.ts",
   "integrations/structuredRun.ts",
   "integrations/fleet/runnerWork.ts",
+  "integrations/fleet/agentOperation.ts",
 ]);
 
 describe("every request the board makes names its request shape", () => {
   it("finds the places requests are made", () => {
     const found = files.filter((f) => /runner\.start\(\{|resolveOperationModel\(/.test(f.text)).map((f) => f.path);
-    expect(found).toEqual(expect.arrayContaining(["sail/digest.ts", "integrations/settingsAsk.ts"]));
+    expect(found).toEqual(
+      expect.arrayContaining(["sail/automations/improveAutomations.ts", "integrations/settingsAsk.ts"]),
+    );
   });
 
   it("names it when it starts a Sail run", () => {

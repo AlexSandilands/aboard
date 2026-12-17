@@ -181,7 +181,8 @@ export function useProjectCheckouts(
     const result = results[i];
     const view = result?.data;
     if (on && !view && result?.isPending) pending.add(id);
-    byMachine.set(id, view && !view.blocked ? view.projects.find((p) => p.projectId === projectId) : undefined);
+    // A machine that can't be asked now still says where the project was, from the board's map (seenAt).
+    byMachine.set(id, view ? view.projects.find((p) => p.projectId === projectId) : undefined);
   });
   return { checkoutOf: (machineId) => byMachine.get(machineId), loading: (machineId) => pending.has(machineId) };
 }
@@ -378,11 +379,11 @@ export function useSaveProjectChecklist(projectId: string) {
   );
 }
 
-export function useRegenerateProjectChecklist(projectId: string) {
+export function useProposeProjectChecklist(projectId: string) {
   return useChecklistMutation(
     projectId,
     () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/generate`, { method: "POST" }),
-    "Couldn't read the repository",
+    "Couldn't propose checks",
   );
 }
 

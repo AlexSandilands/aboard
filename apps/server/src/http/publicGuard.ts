@@ -73,7 +73,7 @@ const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SE
  * plans, links, reviews, and adding a project.
  */
 const OWNERS_WRITES = [
-  /^\/api\/(?:settings|sail|suggestions|skill-sync|templates|fleet)(?:\/|$)/,
+  /^\/api\/(?:settings|sail|suggestions|skill-sync|skill-library|templates|fleet)(?:\/|$)/,
   /^\/api\/projects\/[^/]+(?:\/(?!recurring$).*)?$/,
   // It brings a backup's settings with it.
   /^\/api\/backup\/restore-board$/,

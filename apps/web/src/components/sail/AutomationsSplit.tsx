@@ -2,7 +2,6 @@
 // the picked one's detail on the right (the Providers page's split card). Built-ins switched off stay in the list,
 // dimmed; custom automations are listed once, under Yours.
 import {
-  SAIL_DIGEST,
   SAIL_FIX_PRS,
   SAIL_MERGE_EPIC_PRS,
   SAIL_IMPROVE,
@@ -38,7 +37,6 @@ import {
   EyeIcon,
   GitMergeIcon,
   type LucideIcon,
-  NewspaperIcon,
   PlayIcon,
   PlusIcon,
   RepeatIcon,
@@ -80,17 +78,16 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Switch } from "~/components/ui/switch";
-import { toastManager } from "~/components/ui/toast";
-import { downloadText } from "~/lib/download";
 import { cn } from "~/lib/utils";
 import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { operationTarget } from "~/components/models/operations.logic";
-import { useDeleteCustomAutomation, useExportCustomAutomation } from "~/state/customAutomations";
+import { useDeleteCustomAutomation } from "~/state/customAutomations";
 import { useReadOnly } from "~/state/connection";
 import { useBoardClock, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
 import { useSettings } from "~/state/queries";
-import { useSetSailScope } from "~/state/mutations";
+import { useSetImprove, useSetSailScope } from "~/state/mutations";
 import { AutomationField, type AutomationItem, type ConfigUpdate } from "./AutomationRows";
+import { ExportAutomationButton } from "./ExportAutomationButton";
 import {
   advancedChangedCount,
   advancedFieldNames,
@@ -122,7 +119,6 @@ import {
 import { AddAutomationDialog } from "./AddAutomationDialog";
 import { AskToChange } from "./AskAgentButtons";
 import type { QuickSetupState } from "./QuickSetup";
-import { bundleFilename } from "./customAutomationImport.logic";
 import { BlockedWarning, NeedsVariablesWarning } from "./InputsAndSlots";
 import { HintNotice, PausedRows, WeekSection } from "./HealthSections";
 import { hintsFor, pausedText, pausesFor } from "./health.logic";
@@ -145,7 +141,6 @@ const BUILTIN_ICONS: Record<string, LucideIcon> = {
   [SAIL_MERGE_EPIC_PRS]: GitMergeIcon,
   [SAIL_RECURRING]: RepeatIcon,
   auto_archive: ArchiveIcon,
-  [SAIL_DIGEST]: NewspaperIcon,
 };
 
 function AutomationIcon({ automation, className }: { automation: SailAutomation; className?: string }) {
@@ -668,6 +663,7 @@ function AutomationDetail({
         ) : essential.length > 0 ? (
           <DetailSection title="Settings">{essential.map(field)}</DetailSection>
         ) : null}
+        {automation.improve === null ? null : <ImproveSection automation={automation} improve={automation.improve} />}
       </EditingControls>
       {switchless ? null : <ProjectsOwnSettings automation={automation} />}
       {custom ? (
@@ -729,6 +725,31 @@ function AutomationDetail({
       ) : null}
       {board.dialog}
     </DetailBody>
+  );
+}
+
+/**
+ * Improve automations' opt-in (docs/features/suggestions.md#the-improve-automation): each machine that ran this
+ * automation reviews its own runs of it and suggests changes, which wait for the user in Settings › Suggestions.
+ */
+function ImproveSection({ automation, improve }: { automation: SailAutomation; improve: boolean }) {
+  const setImprove = useSetImprove();
+  return (
+    <DetailSection title="Improvements">
+      <SettingsRow
+        id={`sail.automations.${automation.key}.improve`}
+        title="Let machines suggest improvements"
+        description="Each week Improve automations, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Suggestions."
+        control={
+          <Switch
+            aria-label={`Let machines suggest improvements to ${automation.title}`}
+            checked={improve}
+            disabled={setImprove.isPending}
+            onCheckedChange={(checked) => setImprove.mutate({ automation: automation.key, improve: checked })}
+          />
+        }
+      />
+    </DetailSection>
   );
 }
 
@@ -950,26 +971,10 @@ function AdvancedSection({
 /** A custom automation's own actions in the header: Export and Delete (Edit has a row of its own). */
 function CustomActions({ custom }: { custom: CustomAutomation }) {
   const remove = useDeleteCustomAutomation();
-  const exporting = useExportCustomAutomation();
   const [deleting, setDeleting] = useState(false);
-  const onExport = () =>
-    exporting.mutate(custom.id, {
-      onSuccess: (bundle) => {
-        downloadText(bundleFilename(custom.name), `${JSON.stringify(bundle, null, 2)}\n`);
-        if (bundle.skill) {
-          toastManager.add({
-            type: "info",
-            title: `The skill ${bundle.skill.name} is in the file`,
-            description: "Only its SKILL.md travels, not other files beside it. Check it for anything private.",
-          });
-        }
-      },
-    });
   return (
     <>
-      <Button size="xs" variant="ghost-muted" disabled={exporting.isPending} onClick={onExport}>
-        Export
-      </Button>
+      <ExportAutomationButton custom={custom} />
       <EditingControls>
         <Button size="xs" variant="ghost-destructive" onClick={() => setDeleting(true)}>
           Delete

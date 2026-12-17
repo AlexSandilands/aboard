@@ -15,7 +15,7 @@ import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
-import { NO_RUNNER } from "../types.ts";
+import { NO_BASE_MERGE_CHECK, NO_RUNNER } from "../types.ts";
 
 import { epicPrBody, epicPrTitle, MERGE_ATTEMPTS, mergeEpicPrs, parseConventionalHeader } from "./mergeEpicPrs.ts";
 import { reviewPrs } from "./reviewPrs.ts";
@@ -89,7 +89,6 @@ function setup() {
     runner: NO_RUNNER,
     gitHosts,
     // A Cortex has no folder to run git in (withoutComputer).
-    runGit: () => Promise.reject(new Error("Running git in a project's folder needs a runner")),
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
@@ -461,7 +460,7 @@ describe("merge into epic branch", () => {
         services: s,
         runner: NO_RUNNER,
         gitHosts: NO_GIT_HOSTS,
-        runGit: () => Promise.reject(new Error("must not run git")),
+        baseMergeCheck: NO_BASE_MERGE_CHECK,
         engine: s.sail.engine(),
         boardUrl: "http://x",
         config: {},

@@ -56,7 +56,11 @@ describe("names from before the rename", () => {
   });
 
   it("knows a session it started by either name", () => {
-    for (const name of ["Autopilot session", "Autopilot · Digest", "#7 Add a cart · Autopilot: Fix PRs · PR #9"]) {
+    for (const name of [
+      "Autopilot session",
+      "Autopilot · Improve automations",
+      "#7 Add a cart · Autopilot: Fix PRs · PR #9",
+    ]) {
       expect(isSailSessionName(name)).toBe(true);
     }
     expect(isSailSessionName(sailSessionName("Fix PRs", { number: 7, title: "Add a cart" }))).toBe(true);

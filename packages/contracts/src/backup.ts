@@ -153,6 +153,8 @@ export const BoardDump = z.object({
   sail_recurring: z.array(BackupRow).default([]),
   /** Custom automations. Dumps taken before them have none. */
   sail_custom: z.array(BackupRow).default([]),
+  /** The board's own skills, the user's and automations' (built-ins are the app's). Dumps from before have none. */
+  skills: z.array(BackupRow).default([]),
   /** Suggested changes to prompts and skills. Dumps taken before them have none. */
   suggestions: z.array(BackupRow).default([]),
   /** Tasks this board moved in from other machines (`transfers.json`, read by them). Dumps from before have none. */

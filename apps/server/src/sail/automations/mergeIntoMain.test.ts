@@ -8,7 +8,7 @@ import { MergeTargetError } from "../../integrations/prMerge.ts";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
-import { NO_RUNNER } from "../types.ts";
+import { NO_BASE_MERGE_CHECK, NO_RUNNER } from "../types.ts";
 import { mergeEpicPrs } from "./mergeEpicPrs.ts";
 import { asOwner } from "../../test/signIn.ts";
 import type { Services } from "../../services/types.ts";
@@ -264,7 +264,7 @@ describe("Merge ready PRs: Into main", () => {
       services: s,
       runner: NO_RUNNER,
       gitHosts: { ...NO_GIT_HOSTS, mergeAutoMergeTask: () => Promise.reject(new Error("must not merge")) },
-      runGit: () => Promise.reject(new Error("must not run git")),
+      baseMergeCheck: NO_BASE_MERGE_CHECK,
       engine: s.sail.engine(),
       boardUrl: "",
       config: { intoMain: true },

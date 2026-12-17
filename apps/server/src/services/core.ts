@@ -41,6 +41,8 @@ export interface Effects {
   notificationsChanged(): void;
   /** A suggested change was made or decided (publishes suggestions.changed). */
   suggestions(): void;
+  /** The board's skills, or a machine's choice for one, changed (publishes skills.changed). */
+  skills(): void;
   /** The added providers changed (publishes providers.changed). */
   providers(): void;
   /** The board's time zone was set (publishes time_zone.changed). */
@@ -94,6 +96,7 @@ interface Pending {
   notified: Array<{ notification: InboxNotification; popup: boolean }>;
   notificationsChanged: boolean;
   suggestions: boolean;
+  skills: boolean;
   providers: boolean;
   timeZone: string | null;
 }
@@ -182,6 +185,9 @@ export function createCore(deps: {
     },
     notificationsChanged: () => {
       p.notificationsChanged = true;
+    },
+    skills: () => {
+      p.skills = true;
     },
     suggestions: () => {
       p.suggestions = true;
@@ -301,6 +307,7 @@ export function createCore(deps: {
     if (p.timeZone) events.push({ type: "time_zone.changed", timeZone: p.timeZone });
     if (p.sail) events.push({ type: "sail.changed", sail: loadSailStatus(repos) });
     if (p.suggestions) events.push({ type: "suggestions.changed", open: repos.suggestions.openCount() });
+    if (p.skills) events.push({ type: "skills.changed" });
     if (p.providers) {
       events.push({ type: "providers.changed", providers: storedProviderList(repos.settings.all().get("providers")) });
     }
@@ -336,6 +343,7 @@ export function createCore(deps: {
       notified: [],
       notificationsChanged: false,
       suggestions: false,
+      skills: false,
       providers: false,
       timeZone: null,
     };

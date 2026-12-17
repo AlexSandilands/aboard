@@ -49,11 +49,11 @@ reports `"role":"runner"`, Cortex `"role":"cortex"`.
 
 The server explains the basics when an agent connects. For the full workflow:
 
-- **Claude Code, Codex, Antigravity:** copy [`skills/aboard`](../../skills/aboard), the workflow, into the agent's
-  global skills folder (`~/.claude/skills`, `~/.codex/skills` or `~/.gemini/config/skills`), and
-  [`skills/aboard-automations`](../../skills/aboard-automations), which teaches the agent how to write a good
-  [custom automation](custom-automations.md#asking-an-agent-for-one) when you ask for one. Cortex's Settings has no
-  switch to install them and keep them updated yet, so copy them again after an update.
+- **Claude Code, Codex, Antigravity:** nothing to copy. The board installs its skills, the workflow
+  (`aboard`) and how to write a good [custom automation](custom-automations.md#asking-an-agent-for-one)
+  (`aboard-automations`), into the global skills folder of each agent you switched on under **Settings → Agents →
+  Providers**, on every machine, and keeps them current after an update. **Settings → Agents → Skills** lists them,
+  says how each machine stands and has **Sync now**; add skills of your own there too.
 - **Other agents:** paste [`skills/aboard/AGENTS-snippet.md`](../../skills/aboard/AGENTS-snippet.md) into your
   `AGENTS.md` or `CLAUDE.md`. Paste it again after an update, since tools get renamed and an old copy sends agents to
   tools that no longer exist.

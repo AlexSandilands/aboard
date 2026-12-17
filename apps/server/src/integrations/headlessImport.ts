@@ -1,26 +1,30 @@
-import { type AgentHarness, BRAND, type CliEffort, requestLockdown, type TicketSystem } from "@repo/contracts";
+import {
+  type AgentHarness,
+  BRAND,
+  type CliEffort,
+  type ImportAnswer as ImportAnswerType,
+  ImportAnswer,
+  type TicketSystem,
+} from "@repo/contracts";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { z } from "zod";
 import { IMPORT_CHILDREN_MAX } from "../services/imports.ts";
 import { claudeOutput } from "./claudeCli.ts";
-import type { RunModelUsage } from "./runUsage.ts";
-import type { HeadlessDriver, RunAgent } from "./headlessAgent.ts";
-import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
+import { runAgentOperation, type AgentOperationDeps, type AgentOperationResult } from "./fleet/agentOperation.ts";
 import { globMatches } from "./runPolicy.ts";
-import { runStructured } from "./structuredRun.ts";
 
-// Turns an issue into a task for the board with a headless CLI on the import's provider, on a small model.
-// GitHub issues are fetched by the board and put in the prompt, so the run needs no tools at all on every provider: Claude
-// Code gets none, and a CLI that can't be started with none runs read-only and held apart from the user's setup in an
-// empty folder (the headless executor's noToolsFallback), with its lockdown note (it can still read local files). A ticket
-// is read by the run itself, through the user's own MCP server and the tools its ticket system lists, on the provider
-// chosen for the user's own MCP servers (ADR 0022): Claude Code held by its tool rules, Codex by its config's
+// Turns an issue into a task for the board with a headless CLI on the import's provider, on a small model. It runs on
+// one of the user's machines (fleet/importOperations.ts): Cortex writes the prompt and picks the provider and model.
+// A GitHub issue is fetched by Cortex and put in the prompt, so its summary needs no tools at all on every provider:
+// Claude Code gets none, and a CLI that can't be started with none runs read-only and held apart from the user's setup
+// in an empty folder (the headless executor's noToolsFallback), with its lockdown note (it can still read local files).
+// A ticket is read by the run itself, through the user's own MCP server and the tools its ticket system lists, on the
+// provider chosen for the user's own MCP servers (ADR 0022): Claude Code held by its tool rules, Codex by its config's
 // enabled and approved tools, Antigravity over ACP by the board's answer to each call.
 
-const GITHUB_TIMEOUT_MS = 2 * 60_000;
+const SUMMARY_TIMEOUT_MS = 2 * 60_000;
 const TICKET_TIMEOUT_MS = 4 * 60_000;
 const MCP_LIST_TIMEOUT_MS = 60_000;
 /** What an import may be given of an issue body; a runaway thread shouldn't cost more than a summary is worth. */
@@ -47,17 +51,6 @@ export const IMPORT_OUTPUT_SCHEMA = {
   required: ["found"],
 } as const;
 
-const ImportOutput = z.object({
-  found: z.boolean(),
-  reason: z.string().optional(),
-  title: z.string().optional(),
-  description: z.string().optional(),
-  labels: z.array(z.string()).optional(),
-  isEpic: z.boolean().optional(),
-  children: z.array(z.string()).optional(),
-  childTotal: z.number().int().nonnegative().optional(),
-});
-
 export type IssueSource =
   | { kind: "issue"; repo: string; number: number; url: string; title: string; body: string; labels: string[] }
   /** A GitHub milestone, which becomes an epic: its title and description as the board read them. */
@@ -70,29 +63,27 @@ export type IssueSource =
       system: Pick<TicketSystem, "name" | "importInstructions">;
     };
 
-export interface ImportJob {
-  /** The import's provider, as the resolver picked it; Claude Code when absent. */
-  provider?: AgentHarness;
-  /** The provider's CLI; null looks it up on PATH. */
-  cli: string | null;
-  cwd: string;
+/** One import's run on this machine, as its operation has it. */
+export interface ImportRun {
+  /** A ticket read through the user's MCP servers, or the summary of a GitHub issue or milestone in the prompt. */
+  kind: "ticket" | "summary";
+  provider: AgentHarness;
   /** As `--model` takes it; null keeps the CLI's default. */
   model: string | null;
   /** As `--effort` takes it; absent or null keeps the CLI's default. */
   effort?: CliEffort | null;
   budgetUsd: number;
-  source: IssueSource;
-  /** Labels in use on the board, so the model reuses them instead of inventing near-duplicates. */
-  boardLabels: string[];
+  prompt: string;
   /** Permission rules for the tools the run may call: the ticket system's import tools. Only used for a ticket. */
-  importTools: string[];
+  importTools: readonly string[];
   /** Rules denying the write-looking tools of every MCP server, which win over any allow rule. Only used for a ticket. */
-  denyTools: string[];
+  denyTools: readonly string[];
   /**
    * The user's MCP servers in the provider's CLI (listUserMcpServers), for a ticket on Codex, which keeps their config
    * and switches off every server the import tools don't name.
    */
   mcpServers?: readonly string[];
+  signal?: AbortSignal;
 }
 
 export interface ImportOutcome {
@@ -105,14 +96,10 @@ export interface ImportOutcome {
    */
   epic?: { children: string[]; total: number };
   costUsd: number | null;
-  /** Tokens per model, from the run's own output (it keeps no session). */
-  usage?: RunModelUsage[];
 }
 
-export type RunImport = (job: ImportJob) => Promise<ImportOutcome>;
-
 /** What a ticket run's permissions are: the tools it may call and the ones denied whatever else allows them. */
-export function importSettings(job: Pick<ImportJob, "importTools" | "denyTools">): string {
+export function importSettings(job: Pick<ImportRun, "importTools" | "denyTools">): string {
   return JSON.stringify({ permissions: { allow: job.importTools, deny: job.denyTools } });
 }
 
@@ -122,7 +109,7 @@ export function importSettings(job: Pick<ImportJob, "importTools" | "denyTools">
  * can't take a command line past 8191.
  */
 export function importArgs(
-  job: Pick<ImportJob, "model" | "effort" | "budgetUsd" | "source"> & { settingsPath: string | null },
+  job: Pick<ImportRun, "model" | "effort" | "budgetUsd" | "kind"> & { settingsPath: string | null },
 ): string[] {
   const args = [
     "-p",
@@ -149,7 +136,7 @@ export function importArgs(
   ];
   // A GitHub issue or milestone is in the prompt already, so no MCP server is needed. A ticket is read through the
   // user's own.
-  if (job.source.kind !== "ticket") args.push("--strict-mcp-config");
+  if (job.kind !== "ticket") args.push("--strict-mcp-config");
   else if (job.settingsPath) args.push("--settings", job.settingsPath);
   return args;
 }
@@ -159,8 +146,8 @@ export function importArgs(
  * `claude -p` connects MCP servers in the background and `--tools ""` drops ToolSearch, which would wait for them, so
  * a ticket run makes it connect them before the first turn or a slow server's tools aren't there yet.
  */
-export function importEnv(sourceKind: IssueSource["kind"]): Record<string, string> | undefined {
-  return sourceKind === "ticket" ? { MCP_CONNECTION_NONBLOCKING: "false" } : undefined;
+export function importEnv(kind: ImportRun["kind"]): Record<string, string> | undefined {
+  return kind === "ticket" ? { MCP_CONNECTION_NONBLOCKING: "false" } : undefined;
 }
 
 const STYLE = [
@@ -245,139 +232,54 @@ export function importPrompt(
 }
 
 /**
- * An import on a provider other than Claude Code, with no session kept. A GitHub issue or milestone is a no-tools run
- * that reads untrusted text; a CLI that can't be started with no tools runs it in an empty folder the executor makes
- * (Codex reads an AGENTS.md from where it runs, and anything local could put one in the shared temp folder). A ticket
- * is a locked-down read-only run in an empty folder of its own, given the ticket system's tools of the user's own MCP
- * servers and denied their write-looking ones, as the driver holds a run to them.
+ * Runs one import on this machine's CLI for its provider, with no session kept, and returns what the agent answered,
+ * even an answer that it couldn't read the issue: Cortex reads it (importOutcome), and records what the run used.
+ *
+ * - A summary is a no-tools run that reads untrusted text. Claude Code is started with `importArgs` (no built-in tools,
+ *   no MCP servers); a CLI that can't be started with no tools runs in an empty folder the executor makes (Codex reads
+ *   an AGENTS.md from where it runs, and anything local could put one in the shared temp folder).
+ * - A ticket is a locked-down read-only run given the ticket system's tools of the user's own MCP servers and denied
+ *   their write-looking ones. Claude Code keeps those rules in a settings file of its own (`importArgs`); another CLI
+ *   runs in an empty folder of its own, as its driver holds a run to them.
  */
-async function runImportOnDriver(
-  job: ImportJob,
-  provider: AgentHarness,
-  executor: HeadlessExecutor,
-): Promise<ImportOutcome> {
-  const driver: HeadlessDriver = executor.driverFor(provider);
-  const source = job.source;
-  if (source.kind === "ticket") return runTicketOnDriver(job, source, driver, executor);
-  const { output, costUsd, usage } = await runStructured({
-    executor,
-    driver,
-    cli: job.cli,
-    cwd: job.cwd,
-    prompt: importPrompt(source, job.boardLabels),
-    timeoutMs: GITHUB_TIMEOUT_MS,
-    input: {
-      ...requestLockdown("githubImport"),
-      ephemeral: true,
-      budgetUsd: job.budgetUsd,
-      sessionId: "",
-      model: job.model,
-      effort: job.effort ?? null,
-      defaultBranch: null,
-      outputSchema: IMPORT_OUTPUT_SCHEMA,
-    },
-    schema: ImportOutput,
-    what: "import",
-  });
-  return { ...importOutcome(output, source.kind, costUsd, driver.label), usage };
-}
-
-async function runTicketOnDriver(
-  job: ImportJob,
-  source: Extract<IssueSource, { kind: "ticket" }>,
-  driver: HeadlessDriver,
-  executor: HeadlessExecutor,
-): Promise<ImportOutcome> {
+export async function runImportAgent(
+  deps: AgentOperationDeps,
+  run: ImportRun,
+): Promise<AgentOperationResult<ImportAnswerType>> {
+  const ticket = run.kind === "ticket";
+  const claude = run.provider === "claude-code";
   // Not the shared temp folder: a read-only run may read its folder, and Codex reads an AGENTS.md from it.
-  const dir = await mkdtemp(join(tmpdir(), `${BRAND.id}-import-`));
+  const dir = ticket ? await mkdtemp(join(tmpdir(), `${BRAND.id}-import-`)) : null;
   try {
-    const { output, costUsd, usage } = await runStructured({
-      executor,
-      driver,
-      cli: job.cli,
-      cwd: dir,
-      prompt: importPrompt(source, job.boardLabels),
-      timeoutMs: TICKET_TIMEOUT_MS,
-      input: {
-        ...requestLockdown("ticketImport"),
-        ephemeral: true,
-        budgetUsd: job.budgetUsd,
-        sessionId: "",
-        model: job.model,
-        effort: job.effort ?? null,
-        defaultBranch: null,
-        outputSchema: IMPORT_OUTPUT_SCHEMA,
-        tools: job.importTools,
-        deniedTools: job.denyTools,
-        ...(job.mcpServers ? { otherMcpServers: job.mcpServers } : {}),
-      },
-      schema: ImportOutput,
+    const settingsPath = dir && claude ? join(dir, "settings.json") : null;
+    if (settingsPath) await writeFile(settingsPath, importSettings(run));
+    const env = claude ? importEnv(run.kind) : undefined;
+    return await runAgentOperation(deps, {
+      // Not a project's folder: its .mcp.json and settings are the repo's, and a run in it reads its CLAUDE.md.
+      cwd: dir && !claude ? dir : tmpdir(),
+      prompt: run.prompt,
+      provider: run.provider,
+      model: run.model,
+      effort: run.effort ?? null,
+      budgetUsd: run.budgetUsd,
+      shape: ticket ? "ticketImport" : "githubImport",
+      timeoutMs: ticket ? TICKET_TIMEOUT_MS : SUMMARY_TIMEOUT_MS,
       what: "import",
-    });
-    return { ...importOutcome(output, source.kind, costUsd, driver.label), usage };
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
-/** The import runner on each provider, through the headless executor seam. */
-export function createIssueImporter(executor?: HeadlessExecutor | RunAgent): RunImport {
-  const exec = asHeadlessExecutor(executor);
-  return (job) =>
-    job.provider && job.provider !== "claude-code"
-      ? runImportOnDriver(job, job.provider, exec)
-      : runClaudeImport(job, exec);
-}
-
-/**
- * Runs one import with Claude Code through the headless executor seam. Keeps `importArgs` byte-for-byte (no built-in
- * tools at all for GitHub issues/milestones, `--disable-slash-commands`, `--setting-sources user`, and `--settings`
- * holding a ticket run's tool rules).
- */
-async function runClaudeImport(job: ImportJob, executor: HeadlessExecutor): Promise<ImportOutcome> {
-  const dir = job.source.kind === "ticket" ? await mkdtemp(join(tmpdir(), `${BRAND.id}-import-`)) : null;
-  try {
-    let settingsPath: string | null = null;
-    if (dir) {
-      settingsPath = join(dir, "settings.json");
-      await writeFile(settingsPath, importSettings(job));
-    }
-    const env = importEnv(job.source.kind);
-    const { output, costUsd, usage } = await runStructured({
-      executor,
-      driver: executor.driverFor("claude-code"),
-      cli: job.cli,
-      cwd: job.cwd,
-      prompt: importPrompt(job.source, job.boardLabels),
-      timeoutMs: job.source.kind === "ticket" ? TICKET_TIMEOUT_MS : GITHUB_TIMEOUT_MS,
+      output: { jsonSchema: IMPORT_OUTPUT_SCHEMA, schema: ImportAnswer },
+      ...(ticket ? { tools: run.importTools, deniedTools: run.denyTools } : {}),
+      ...(ticket && !claude && run.mcpServers ? { otherMcpServers: run.mcpServers } : {}),
       ...(env ? { env } : {}),
-      input: {
-        ...requestLockdown(job.source.kind === "ticket" ? "ticketImport" : "githubImport"),
-        ephemeral: true,
-        budgetUsd: job.budgetUsd,
-        sessionId: "",
-        model: job.model,
-        effort: job.effort ?? null,
-        defaultBranch: null,
-        outputSchema: IMPORT_OUTPUT_SCHEMA,
-        ...(job.source.kind === "ticket" ? { tools: job.importTools, deniedTools: job.denyTools } : {}),
-      },
-      args: () => importArgs({ ...job, settingsPath }),
-      schema: ImportOutput,
-      what: "import",
+      ...(claude ? { args: () => importArgs({ ...run, settingsPath }) } : {}),
+      ...(run.signal ? { signal: run.signal } : {}),
     });
-    return { ...importOutcome(output, job.source.kind, costUsd), usage };
   } finally {
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
-/** Runs one import on the job's provider. */
-export const runIssueImport: RunImport = createIssueImporter();
-
 /** The outcome of a run's structured output. Throws when the model couldn't read the issue or gave no title. */
 export function importOutcome(
-  output: z.infer<typeof ImportOutput>,
+  output: ImportAnswerType,
   sourceKind: IssueSource["kind"],
   costUsd: number | null,
   /** The CLI that ran it, for the error. */

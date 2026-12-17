@@ -107,7 +107,7 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 | `brandEnv("LAUNCHER")`    | none                        | Set by the headless release's launcher to its own path, for `service install` (features/fleet.md) |
 | `brandEnv("SERVICE")`     | none                        | `1` in the runner's service, set by `service install`: how a runner knows something will start it again when it exits to update (features/fleet.md) |
 | `brandEnv("RELEASE_URL")` | the GitHub release          | Where the headless server's release files are. A runner updates itself from it. For trying those without publishing a release (features/fleet.md) |
-| `brandEnv("DEMO")`        | off                         | `1` registers `/api/demo` (`http/routes/demo.ts`), which sets PR checks and pretend Sail runs for recording the README demo. Only the isolated sandbox sets it |
+| `brandEnv("DEMO")`        | off                         | `1` registers `/api/demo` (`http/routes/demo.ts`), which sets what a machine and the providers' plan limits report, so their states show without a machine or a login for each. Only the isolated sandbox sets it |
 | `brandEnv("DEV_URL")`     | none                        | Desktop only: load this URL (Vite) and attach to this computer's Cortex instead of spawning it |
 | `brandEnv("USER_HOME")`   | the OS home folder          | Where global skills are read and installed (`.claude/skills`, …). The sandbox points it at its own folder, and then the board skills ignore `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` and `CODEX_HOME` |
 | `T3CODE_HOME`             | `~/.t3`                     | Where to find T3 Code's runtime file                               |
@@ -190,7 +190,7 @@ comes with the work.
 
 `BoardEvent` (`packages/contracts/src/schemas.ts`) is `project.upserted`, `project.deleted`,
 `task.upserted` (a full `TaskSummary`), `task.deleted`, `task.detail_changed`, `integrations.changed`,
-`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `providers.changed`, `time_zone.changed`, `board.reset`, `fleet.changed` and `boards.changed`. Every `task.upserted` comes with a `task.detail_changed`.
+`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `providers.changed`, `skills.changed`, `time_zone.changed`, `board.reset`, `fleet.changed` and `boards.changed`. Every `task.upserted` comes with a `task.detail_changed`.
 
 ## Data model
 
@@ -214,7 +214,7 @@ ORM.
 | `plan_phases`     | Ordered phases of a task's plan                                                                                               |
 | `plan_steps`      | Ordered steps: status, notes, `started_at`, `completed_at`                                                                    |
 | `task_links`      | PR, ticket ([ticket systems](features/ticket-systems.md)), GitHub issue, T3 thread, agent session or URL links, with a parsed `ref_json` and a poller-written `snapshot_json`. Unique per task, kind and URL |
-| `task_imports`    | A task created from a ticket or a GitHub issue: source, `pending`/`failed`/`done`, error, attempts ([issue import](features/issue-import.md)) |
+| `task_imports`    | A task created from a ticket or a GitHub issue: source, `pending`/`failed`/`done`, error, attempts, the machine it was sent to (name and id) or why it waits for one ([issue import](features/issue-import.md)) |
 | `logbook_entries`     | The Logbook: actor, type, JSON payload                                                                                   |
 | `task_templates`  | Starting points for new tasks, board-wide or per project; `tasks.template_id` records which one a task came from ([templates](features/templates.md)) |
 | `task_relations`  | "Blocker blocks blocked" pairs, across projects; cascade on delete ([relations](features/relations.md))                       |
@@ -222,6 +222,7 @@ ORM.
 | `attention_dismissals` | Attention flags the user dismissed: task, reason key, the fingerprint of the state dismissed ([task lifecycle](features/task-lifecycle.md#dismissing-flags)) |
 | `fleet` | The machines a board is connected to: instance id, name, prefix and what each last said of itself ([Fleet](features/fleet.md#connecting-a-machine)). Not part of a backup; a machine's credential is a `devices` row |
 | `task_holds`, `fleet_sync`, `lost_holds` | Cortex's side of the tasks its machines run: which machine each task runs on, how far each machine's log is read, and the tasks a machine lost and hasn't given up yet ([Fleet](features/fleet.md#held-tasks)). Not part of a backup |
+| `project_folders` | Cortex's map of each project's folder on each machine, as the machines last reported it and as set up from the board ([Fleet](features/fleet.md#projects-on-a-machine)). Not part of a backup |
 | `machine_picks`, `machine_uptime` | Cortex's [Any machine](features/fleet.md#any-machine): the machine picked for each task, why, its go-ahead and the machines that dropped it; and how long each machine was online each day. Not part of a backup |
 | `change_log`, `copied_projects`, `runner_state` | A runner's side: the ordered log of what its own Sail did and the notifications it raised, which Cortex reads; which of the board's projects each of its projects is, and the folder chosen for it; and its log's epoch and the board's settings it works by. Not part of a backup |
 | `devices` | Cortex only: a credential per browser, app and machine, as a SHA-256 hash, with its kind, name and last use ([Cortex](features/cortex.md#devices)). Not part of a backup |
@@ -236,8 +237,8 @@ ORM.
 | `sail_settings` | A Sail automation's mode and config at one scope (board, project) ([sail](features/sail.md))               |
 | `sail_recurring` | Recurring-task rules: project, template, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
 | `sail_custom` | Custom automations: name, trigger, filters, action and when it was armed ([sail](features/sail.md#custom-automations)) |
+| `skills`, `machine_skills` | The board's own skills (the user's and those automations brought; built-ins are the app's), and each machine's choice for one: off or its own text ([MCP](features/mcp.md#the-boards-skills)). Skills are in a backup; the choices aren't |
 | `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, runner details, cost, error, needs attention             |
-| `sail_digests` | Digests of what changed: period, mode, Markdown body, cost, read state. The newest 30; not backed up ([sail](features/sail.md)) |
 | `suggestions`     | Agents' suggested changes to prompts and skills: target, base text and hash, proposed text, rationale, evidence, status ([suggestions](features/suggestions.md)) |
 | `notifications`   | The attention inbox: kind, task, title, body, dedupe key, read state. Pruned after 30 days, not backed up ([notifications](features/notifications.md)) |
 | `social_posts`    | The agents' social network: handle, kind, body, reply, private task and session refs. Pruned after 90 days, not backed up ([social](features/social.md)) |

@@ -642,6 +642,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             ...(action.mcpProvider ? { mcpProvider: action.mcpProvider } : {}),
             options: { ...ctx.config, runner: "headless" },
             repo: project?.workspaceRoot ?? null,
+            ...(action.skill ? { skill: action.skill } : {}),
             // An item often carries text anyone can write: read-only and locked down, served only a few board tools.
             ...(action.untrustedItems
               ? {
@@ -672,6 +673,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             ...(action.mcpProvider ? { mcpProvider: action.mcpProvider } : {}),
             options: { ...ctx.config, runner: "headless" },
             ...(tools.length > 0 ? { tools } : {}),
+            ...(action.skill ? { skill: action.skill } : {}),
             repo: project?.workspaceRoot ?? null,
             // Its answer is the handover the next run of this agent in this project gets.
             outputSchema: SCHEDULED_AGENT_OUTPUT_SCHEMA,
@@ -705,6 +707,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
           prompt,
           operation: "customTask",
           shape,
+          ...(action.skill ? { skill: action.skill } : {}),
           // The action's model is its author's choice, so a task label doesn't override it; the Model setting does.
           modelChoice: action.model,
           ...(action.mcpProvider ? { mcpProvider: action.mcpProvider } : {}),

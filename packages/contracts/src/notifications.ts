@@ -141,7 +141,7 @@ export const NotificationSettings = z.object({
 });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
-/** What the user is told about unless they switch it off: only what needs them. Digests and unblocks are news. */
+/** What the user is told about unless they switch it off: only what needs them. Unblocks are news. */
 export const DEFAULT_NOTIFICATION_KINDS: Record<NotificationKind, boolean> = {
   thread_waiting: true,
   session_waiting: true,

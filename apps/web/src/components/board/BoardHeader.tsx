@@ -1,7 +1,6 @@
 import { taskLabel, TASK_STATUSES, type Project } from "@repo/contracts";
 import { useMemo } from "react";
 import { PauseSailButton } from "~/components/sail/PauseSailButton";
-import { DigestButton } from "~/components/digest/DigestButton";
 import { useNewGeneralTask } from "~/components/command/useNewGeneralTask";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { LabelChip, useLabelColors } from "~/components/labels/LabelChip";
@@ -111,7 +110,6 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
           </Tooltip>
           <PauseSailButton />
         </EditingControls>
-        <DigestButton />
         <NotificationsBell />
         <Menu>
           <Tooltip>

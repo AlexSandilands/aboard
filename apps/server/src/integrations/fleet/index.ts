@@ -35,6 +35,7 @@ import {
   type JoinAddress,
   type MachineWait,
   type Project,
+  type ProviderId,
   type UpdateMachineInput,
   type UpdateMachineRequest,
 } from "@repo/contracts";
@@ -150,9 +151,14 @@ export interface FleetIntegration {
   checkouts(id: string): MachineCheckout[] | null;
   /**
    * Why the machine can't start a task of `project` now, from what it last said (contracts' machineWait); null when
-   * it can. Throws NOT_FOUND.
+   * it can. `providers`: the ones the work runs with, of which one must work there; the board's in use when absent.
+   * Throws NOT_FOUND.
    */
-  waitFor(id: string, project: Pick<Project, "id" | "title" | "repository" | "onMachine"> | null): MachineWait | null;
+  waitFor(
+    id: string,
+    project: Pick<Project, "id" | "title" | "repository" | "onMachine"> | null,
+    providers?: readonly ProviderId[],
+  ): MachineWait | null;
   /**
    * Whether the machine is a board's own runner (ADR 0017), which keeps cloning projects by itself: it is part of that
    * install and chooses no folders. A Cortex's runner is part of its install too, but has folders the user chose.
@@ -328,6 +334,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       createdAt: record.createdAt,
       replaces: replacesOf(record),
       worksHere: deps.boards?.worksHere(record.id) ?? true,
+      shareSessions: fleet().sharesSessions(record.id),
       boards: deps.boards?.list(record.id) ?? null,
       trust: trust.level,
       thisComputer: trust.thisComputer,
@@ -414,6 +421,14 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     }
     entry.status = status;
     if (status) entry.update = null;
+    // Kept on the board too, so its folders still show and count while it can't be reached (project_folders).
+    if (status?.checkouts && !clonesProjects(entry)) {
+      try {
+        deps.services().projectFolders.report(id, status.checkouts);
+      } catch (error) {
+        log.warn(`[fleet] ${machine.name}: couldn't keep its projects' folders: ${messageOf(error)}`);
+      }
+    }
     if (found.state === "connected") {
       try {
         deps.onConnected?.(id);
@@ -881,7 +896,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       return compose(fleet().get(id));
     },
 
-    waitFor: (id, project) => machineWait(compose(fleet().get(id)), project, providersInUse(deps.services())),
+    waitFor: (id, project, providers) =>
+      machineWait(compose(fleet().get(id)), project, providers ?? providersInUse(deps.services())),
 
     reading(id) {
       const last = readings.get(id);

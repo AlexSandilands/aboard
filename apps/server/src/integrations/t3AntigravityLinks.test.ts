@@ -7,7 +7,9 @@ import { AppError } from "../errors.ts";
 import {
   findT3AntigravityBrokenLinks,
   repairT3AntigravityLink,
+  repairT3AntigravityLinks,
   t3AntigravityProfilesDir,
+  t3LinksReadinessItem,
   t3LinkState,
 } from "./t3AntigravityLinks.ts";
 
@@ -125,8 +127,45 @@ describe("repairT3AntigravityLink", () => {
   });
 });
 
-// The route (POST /api/providers/antigravity/t3-links/repair) answers on no server now: Cortex refuses it and a runner's
-// providers have no T3 Code home (integrations/index.ts). What it refuses is the function's.
+describe("repairT3AntigravityLinks, the board's Repair", () => {
+  it("deletes every stray file in every profile, and leaves a folder or link alone", () => {
+    writeFileSync(join(profile(), "config", "skills"), PLACEHOLDER);
+    writeFileSync(join(profile(), "antigravity-cli", "skills"), "not a link");
+    const other = profile(OTHER);
+    writeFileSync(join(other, "config", "skills"), PLACEHOLDER);
+    mkdirSync(join(other, "antigravity-cli", "skills"));
+    const { repaired, left } = repairT3AntigravityLinks(t3Home, userHome);
+    expect(repaired.map((b) => `${b.profile.slice(0, 4)} ${b.path}`)).toEqual([
+      "0123 config/skills",
+      "ac0a config/skills",
+      "ac0a antigravity-cli/skills",
+    ]);
+    expect(left).toEqual([]);
+    expect(lstatSync(join(other, "antigravity-cli", "skills")).isDirectory()).toBe(true);
+  });
+});
+
+describe("t3LinksReadinessItem", () => {
+  it("is null without an Antigravity profile, failing with a stray file, ok once it is gone", () => {
+    expect(t3LinksReadinessItem(t3Home, userHome)).toBeNull();
+    const dir = profile();
+    expect(t3LinksReadinessItem(t3Home, userHome)).toEqual({
+      id: "t3:antigravity-links",
+      group: "t3",
+      state: "ok",
+      detail: null,
+      fix: null,
+    });
+    writeFileSync(join(dir, "config", "skills"), PLACEHOLDER);
+    expect(t3LinksReadinessItem(t3Home, userHome)).toMatchObject({
+      state: "failing",
+      detail: expect.stringMatching(/^T3 Code's Antigravity skill links are broken: .* ~\/\.gemini\/config\/skills,/),
+    });
+  });
+});
+
+// The board's Repair (t3LinksRepairOperation) calls this for each broken link it finds; what it refuses is the
+// function's.
 describe("repairT3AntigravityLink refuses", () => {
   const codeOf = (input: Partial<RepairT3AntigravityLinkInput>) => {
     try {

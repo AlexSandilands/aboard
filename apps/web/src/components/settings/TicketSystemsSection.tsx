@@ -8,6 +8,7 @@ import {
 } from "@repo/contracts";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
+import { MachinePicker } from "~/components/machines/MachinePicker";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
@@ -15,12 +16,19 @@ import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { useUpdateSettings } from "~/state/mutations";
+import { useFleet } from "~/state/fleet";
 import { useUserMcpServers } from "~/state/queries";
 import { mcpProviderItems, serversMissing } from "./providers.logic";
 import { BlurInput } from "./BlurInput";
 import { parseToolList } from "./issueImport.logic";
 import { SettingsNote, SettingsRow, SettingsSection, StatusDot } from "./settingsLayout";
-import { addTicketSystem, removeTicketSystem, ticketSystemsDot, updateTicketSystem } from "./ticketSystems.logic";
+import {
+  addTicketSystem,
+  importMachineText,
+  removeTicketSystem,
+  ticketSystemsDot,
+  updateTicketSystem,
+} from "./ticketSystems.logic";
 
 /**
  * The issue trackers the board links and imports tickets from (docs/features/ticket-systems.md). Each field saves on
@@ -131,6 +139,9 @@ function TicketSystemRows({
   )?.provider;
   const listed = useUserMcpServers(system.importTools.length > 0 ? (runsOn ?? null) : null).data?.servers;
   const missing = serversMissing(system.importTools, listed);
+  // The machine whose agent reads this system's tickets, as its import rows say.
+  const machines = useFleet().data?.machines;
+  const readsOn = importMachineText(system.importMachine ?? null, machines);
   const board = mcpProviderOf({}, settings)?.provider;
   const items = [
     { value: BOARD, label: board ? `Board's choice (${PROVIDERS[board].label})` : "Board's choice" },
@@ -182,8 +193,8 @@ function TicketSystemRows({
       />
       <SettingsRow
         title="Import tools"
-        description="The MCP tools an import may call to read a ticket, comma-separated."
-        info="Tickets are read through your own MCP server, in the provider below, with only these tools allowed, for example mcp__atlassian__getJiraIssue, plus a search tool to import an epic's tasks. Tools that look like writes are denied."
+        description={`The MCP tools an import may call to read a ticket, comma-separated, ${readsOn}.`}
+        info="Tickets are read through your own MCP server, in the provider below on the import machine, with only these tools allowed, for example mcp__atlassian__getJiraIssue, plus a search tool to import an epic's tasks. Tools that look like writes are denied."
         control={
           <BlurInput
             key={system.importTools.join(",")}
@@ -232,8 +243,24 @@ function TicketSystemRows({
         }
       />
       <SettingsRow
+        title="Import machine"
+        description="Whose agent reads this system's tickets, through the MCP servers set up there. A ticket waits while its machine is offline."
+        info="Any connected machine takes one whose CLI has the server the import tools name first, as it last reported its MCP servers."
+        control={
+          <MachinePicker
+            value={system.importMachine ?? null}
+            onChange={(machineId) => {
+              if (machineId !== (system.importMachine ?? null)) onPatch({ importMachine: machineId ?? undefined });
+            }}
+            anyLabel="Any connected machine"
+            label={`${system.name} import machine`}
+            className="sm:w-72"
+          />
+        }
+      />
+      <SettingsRow
         title="Import instructions"
-        description="What an import is told about reading this system's tickets and finding an epic's children."
+        description={`What an import is told about reading this system's tickets and finding an epic's children, ${readsOn}.`}
       >
         <InstructionsField
           key={system.importInstructions}

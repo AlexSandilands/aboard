@@ -6,7 +6,7 @@ import { actorField, run, taskField, taskResult, type ToolRegistrar } from "../s
  * merge_task_pr: the one way an agent merges into the default branch (docs/features/github-prs.md#merge_task_pr).
  * Sail's Merge ready PRs (Into main) merges through the same mergeTaskPr.
  */
-export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor }) => {
+export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor, passedOn }) => {
   server.registerTool(
     "merge_task_pr",
     {
@@ -55,7 +55,7 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
           merged.alreadyMerged
             ? `PR #${merged.number} (${merged.url}) was merged already, from elsewhere; the task is Done.`
             : `Merged PR #${merged.number} (${merged.url}) into ${merged.base} with a ${merged.method} merge.`,
-          { closing: true },
+          { closing: true, passedOn },
         );
       }),
   );

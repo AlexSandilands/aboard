@@ -2,7 +2,11 @@ import {
   AGENT_HARNESSES,
   type AgentHarness,
   BRAND,
-  harnessCliSetting,
+  IMPORT_SUMMARISE_OPERATION,
+  IMPORT_TICKET_OPERATION,
+  importJobId,
+  MachineImport,
+  type MachineOperationSpec,
   mcpRuleOf,
   userMcpServers,
   parseImportSource,
@@ -10,35 +14,31 @@ import {
   resolveOperationModel,
   type MilestoneRef,
   type TaskLink,
+  type TicketSystem,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
-import { homedir, tmpdir } from "node:os";
+import type { z } from "zod";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import { IMPORT_CHILDREN_MAX } from "../services/imports.ts";
 import type { ImportResult, Services } from "../services/types.ts";
+import type { ImportMachineNeed, ImportMachinePick } from "./fleet/importMachine.ts";
 import type { HostIssue, HostMilestone } from "./gitHost.ts";
-import { messageOf } from "./util.ts";
-import type { HeadlessExecutor } from "./headlessExecutor.ts";
-import {
-  createIssueImporter as createHeadlessIssueImporter,
-  listConnectedMcpServers,
-  runIssueImport,
-  writeToolDenyRules,
-  type ClaudeMcpListing,
-  type ImportOutcome,
-  type IssueSource,
-  type RunImport,
-} from "./headlessImport.ts";
-import type { Logger } from "./util.ts";
-import { listUserMcpServers, mcpServerKey, notInstalled } from "./userMcp.ts";
+import { importOutcome, importPrompt, type IssueSource } from "./headlessImport.ts";
+import { messageOf, type Logger } from "./util.ts";
 
 /** Runs an import may start before it is given up on; each restart mid-import counts as one. */
 export const MAX_IMPORT_ATTEMPTS = 3;
 /** Imports running at once. */
 const CONCURRENCY = 3;
-const SERVERS_TTL_MS = 5 * 60_000;
 /** How much of a GitHub issue's body becomes the description when no model is available to summarise it. */
 const RAW_BODY_MAX = 4_000;
+/**
+ * After a restart, how long a ticket's import sent to a machine before waits for that machine to come back, as its job
+ * there may still be running: sent elsewhere, a second agent would read it, and the first one's answer would be lost.
+ */
+export const RESENT_WAIT_MS = 10 * 60_000;
+
+const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /** What an import reads of an issue. */
 export type IssueDetails = Pick<HostIssue, "title" | "body" | "labels" | "state">;
@@ -48,15 +48,35 @@ export interface IssueImporter {
   start(taskId: string): void;
   /** Queues every pending import, for after a restart. */
   resume(): void;
+  /** Queues the pending imports that wait for a machine: one may take them now. */
+  retryWaiting(): void;
   /** Resolves when nothing is running or queued. */
   idle(): Promise<void>;
+  /**
+   * Stops it with the board's integrations: the restart's recheck is cleared and nothing more is queued, as the board's
+   * database may be closed next (archived, moved or deleted). Imports already running finish or fail on their own.
+   */
+  stop(): void;
+}
+
+/** The user's machines, as an import's agent runs on one (docs/features/issue-import.md#on-a-machine). */
+export interface ImportMachines {
+  /** The machine to run it on now, or why none can (fleet/importMachine.ts). */
+  pick(need: ImportMachineNeed): ImportMachinePick;
+  /** Runs one of the import operations there, under the task's job id, and returns its result. */
+  run<Args extends z.ZodType>(
+    machineId: string,
+    spec: MachineOperationSpec<Args>,
+    args: z.input<Args>,
+    jobId: string,
+  ): Promise<unknown>;
 }
 
 /**
- * Fills in tasks created from a ticket, a GitHub issue or a GitHub milestone: reads the issue, has a small model turn it into a title,
- * description and labels, and records the result (or why it failed) on the task's import. A GitHub issue still
- * imports, as its raw title and body, when the model can't run. A ticket can only be read by the model, through the
- * user's own MCP server for its system.
+ * Fills in tasks created from a ticket, a GitHub issue or a GitHub milestone: reads the issue, has a small model on one
+ * of the user's machines turn it into a title, description and labels, and records the result (or why it failed) on the
+ * task's import. A GitHub issue still imports, as its raw title and body, when no machine can run the model. A ticket can
+ * only be read by the model, through the user's own MCP server for its system on a machine, and waits for one.
  */
 export function createIssueImporter(deps: {
   services: () => Services;
@@ -68,40 +88,23 @@ export function createIssueImporter(deps: {
     /** The URLs of the milestone's open issues, without its pull requests. */
     listMilestoneIssues(ref: MilestoneRef): Promise<string[]>;
   };
-  executor?: HeadlessExecutor;
-  runImport?: RunImport;
-  /** Claude Code's servers; a plain list stands for both every listed one and the connected ones. */
-  listMcpServers?: (cli: string | null, cwd: string) => Promise<string[] | ClaudeMcpListing>;
-  /** The MCP servers in a provider's CLI (listUserMcpServers), or null when it can't say. */
-  listUserMcpServers?: (provider: AgentHarness, cli: string | null) => Promise<string[] | null>;
-  /** Where the CLIs keep the user's MCP servers (Antigravity's mcp_config.json). */
-  userHome?: string;
+  machines: ImportMachines;
   log?: Logger;
+  now?: () => number;
 }): IssueImporter {
-  const runImport = deps.runImport ?? (deps.executor ? createHeadlessIssueImporter(deps.executor) : runIssueImport);
-  const listServers = deps.listMcpServers ?? listConnectedMcpServers;
-  const userHome = deps.userHome ?? homedir();
-  const listInstalled =
-    deps.listUserMcpServers ??
-    ((provider: AgentHarness, cli: string | null) => listUserMcpServers(provider, { cli, cwd: tmpdir(), userHome }));
-  /** Each provider's list of MCP servers, kept for a while like Claude Code's connected ones; a failed one isn't. */
-  const installedLists = new Map<AgentHarness, { at: number; list: Promise<string[] | null> }>();
-  const installedServers = (provider: AgentHarness, cli: string | null): Promise<string[] | null> => {
-    const kept = installedLists.get(provider);
-    if (kept && Date.now() - kept.at < SERVERS_TTL_MS) return kept.list;
-    const entry = {
-      at: Date.now(),
-      list: listInstalled(provider, cli).then((list) => {
-        if (list === null && installedLists.get(provider) === entry) installedLists.delete(provider);
-        return list;
-      }),
-    };
-    installedLists.set(provider, entry);
-    return entry.list;
-  };
   const log = deps.log ?? console;
-  /** `claude mcp list` health-checks every server, which takes seconds; the answer is kept for a while. */
-  let listing: { at: number; list: Promise<ClaudeMcpListing> } | null = null;
+  const now = deps.now ?? Date.now;
+  const startedAt = now();
+  let recheck: NodeJS.Timeout | null = null;
+  let stopped = false;
+  /**
+   * The machine a pending import was sent to before the board restarted: it is only ever pending with one recorded
+   * then, as a run in this process ends done or failed. `waitFor` while the restart is recent.
+   */
+  const previousOf = (record: ImportRecord, waits: boolean): ImportMachineNeed["previous"] =>
+    record.machineId
+      ? { machineId: record.machineId, waitFor: waits && now() - startedAt < RESENT_WAIT_MS }
+      : undefined;
   const queue: string[] = [];
   const running = new Set<string>();
   let idleWaiters: Array<() => void> = [];
@@ -178,7 +181,7 @@ export function createIssueImporter(deps: {
   const recordUsage = async (
     taskId: string,
     run: { provider: AgentHarness; model: string | null },
-    outcome: Pick<ImportOutcome, "usage" | "costUsd">,
+    outcome: Pick<MachineImport, "usage" | "costUsd">,
   ) => {
     await deps.services().usage.recordRun({
       harness: run.provider,
@@ -188,15 +191,16 @@ export function createIssueImporter(deps: {
       taskId,
       purpose: "import",
       model: run.model,
-      usage: outcome.usage ?? [],
+      usage: outcome.usage,
       costUsd: outcome.costUsd,
       at: new Date().toISOString(),
     });
   };
 
   /**
-   * Has the model turn a GitHub issue or milestone into a title, summary and labels. When it can't run (turned off, no
-   * provider, a failure) the source's own title, body and labels stand, so the import still succeeds.
+   * Has a model on one of the user's machines turn a GitHub issue or milestone into a title, summary and labels. When
+   * it can't run (turned off, no provider, no machine, a failure) the source's own title, body and labels stand, so the
+   * import still succeeds.
    */
   const summarise = async (
     record: ImportRecord,
@@ -212,7 +216,7 @@ export function createIssueImporter(deps: {
     });
     const settings = s.settings.get();
     if (!settings.issueImportEnabled) return raw();
-    // The board fetched the issue, so the run needs no tools at all.
+    // Cortex fetched the issue, so the run needs no tools at all.
     const resolved = resolveOperationModel("issueImport", { needs: requestNeeds("githubImport") }, settings);
     if (!resolved.ok) {
       log.warn(`[import] ${record.sourceUrl}: not summarised, using the ${source.kind} as written: ${resolved.reason}`);
@@ -220,55 +224,64 @@ export function createIssueImporter(deps: {
     }
     // A provider that keeps the untrusted lockdown only in part (ADR 0022) runs it like any other; the log says so.
     if (resolved.warning) log.warn(`[import] ${record.sourceUrl}: ${resolved.warning}`);
+    // A summary never waits: without a machine the issue is kept as written.
+    const previous = previousOf(record, false);
+    const machine = deps.machines.pick({
+      machineId: null,
+      provider: resolved.provider,
+      servers: [],
+      ...(previous ? { previous } : {}),
+    });
+    if (machine.machineId === null) {
+      log.warn(`[import] ${record.sourceUrl}: not summarised, using the ${source.kind} as written: ${machine.reason}`);
+      return raw();
+    }
+    s.imports.sentTo(record.taskId, machine);
     try {
-      const outcome = await runImport({
-        provider: resolved.provider,
-        cli: harnessCliSetting(settings, resolved.provider),
-        cwd: tmpdir(),
-        model: resolved.model,
-        effort: resolved.effort,
-        budgetUsd: settings.issueImportBudgetUsd,
-        source,
-        boardLabels: s.labels.usage().map((l) => l.name),
-        importTools: [],
-        denyTools: [],
-      });
-      await recordUsage(record.taskId, resolved, outcome);
+      const result = MachineImport.parse(
+        await deps.machines.run(
+          machine.machineId,
+          IMPORT_SUMMARISE_OPERATION,
+          {
+            provider: resolved.provider,
+            model: resolved.model,
+            effort: resolved.effort ?? null,
+            budgetUsd: settings.issueImportBudgetUsd,
+            prompt: importPrompt(
+              source,
+              s.labels.usage().map((l) => l.name),
+            ),
+          },
+          importJobId(record.taskId),
+        ),
+      );
+      await recordUsage(record.taskId, resolved, result);
+      const outcome = importOutcome(
+        result.answer,
+        source.kind,
+        result.costUsd,
+        AGENT_HARNESSES[resolved.provider].label,
+      );
       return { title: outcome.title, description: outcome.description, labels: outcome.labels, ...epic };
     } catch (error) {
       log.warn(
-        `[import] ${record.sourceUrl}: summarising failed, using the ${source.kind} as written: ${messageOf(error)}`,
+        `[import] ${record.sourceUrl}: summarising on ${machine.name} failed, using the ${source.kind} as written: ${messageOf(error)}`,
       );
       return raw();
     }
   };
 
-  /**
-   * Claude Code's MCP servers, every one it lists and the connected ones, or none when the CLI can't list them. Imports
-   * that start together share one listing, and a failed one isn't kept, so the next import asks again.
-   */
-  const connectedServers = (cli: string | null): Promise<ClaudeMcpListing> => {
-    if (listing && Date.now() - listing.at < SERVERS_TTL_MS) return listing.list;
-    const entry = {
-      at: Date.now(),
-      list: listServers(cli, tmpdir())
-        .then((list): ClaudeMcpListing => (Array.isArray(list) ? { all: list, connected: list } : list))
-        .catch((error: unknown): ClaudeMcpListing => {
-          log.warn(`[import] couldn't list Claude Code's MCP servers: ${messageOf(error)}`);
-          return { all: [], connected: [] };
-        })
-        .then((list) => {
-          if (list.all.length === 0 && listing === entry) listing = null;
-          return list;
-        }),
-    };
-    listing = entry;
-    return entry.list;
-  };
+  /** What a ticket's import needs before a machine is picked: its system and the provider that reads it. */
+  interface TicketPlan {
+    key: string;
+    url: string;
+    system: TicketSystem;
+    resolved: Extract<ReturnType<typeof resolveOperationModel>, { ok: true }>;
+  }
 
-  const importTicket = async (record: ImportRecord): Promise<ImportResult> => {
-    const s = deps.services();
-    const settings = s.settings.get();
+  /** The ticket's system and provider, or throws why it can't be imported at all. */
+  const ticketPlan = (record: ImportRecord): TicketPlan => {
+    const settings = deps.services().settings.get();
     if (!settings.issueImportEnabled) {
       throw new Error("Importing a ticket needs a model, and issue import is turned off in Settings");
     }
@@ -297,51 +310,54 @@ export function createIssueImporter(deps: {
       settings,
     );
     if (!resolved.ok) throw new Error(resolved.reason);
-    const provider = resolved.provider;
-    const cli = harnessCliSetting(settings, provider);
-    // The board never installs a server: one the tools name that the provider doesn't list refuses, saying so. A list
-    // it couldn't read refuses nothing here: Claude Code and Antigravity go ahead and say what they found, and Codex's
-    // driver refuses a read-only run it can't switch the other servers off for (codexArgs).
-    // Claude Code's one `claude mcp list` (it starts every server to check it) gives both: its connected servers are
-    // what the deny rules cover and what the run can use. An empty or failed listing says nothing. Elsewhere, the
-    // servers the provider's own list has.
-    const claude = provider === "claude-code" ? await connectedServers(cli) : null;
-    // `claude mcp list` prints a server as it was named ("claude.ai Atlassian"); tool rules name it as a key
-    // (`claude_ai_Atlassian`).
-    const installed = claude
-      ? claude.all.length > 0
-        ? claude.all.map(mcpServerKey)
-        : null
-      : await installedServers(provider, cli);
-    const missing = installed ? userMcpServers(system.importTools, BRAND.id).filter((n) => !installed.includes(n)) : [];
-    if (missing.length > 0) throw new Error(notInstalled(missing[0]!, provider));
+    return { key: source.ref.key, url: source.url, system, resolved };
+  };
+
+  /** Reads the ticket on `machine`, through its own MCP servers. */
+  const importTicket = async (
+    record: ImportRecord,
+    plan: TicketPlan,
+    machine: { machineId: string; name: string },
+  ): Promise<ImportResult> => {
+    const s = deps.services();
+    const { system, resolved } = plan;
+    const label = AGENT_HARNESSES[resolved.provider].label;
     const builtIns = system.importTools.filter((rule) => !mcpRuleOf(rule));
-    if (provider !== "claude-code" && builtIns.length > 0) {
+    if (resolved.provider !== "claude-code" && builtIns.length > 0) {
       log.warn(
-        `[import] ${record.sourceUrl}: ${builtIns.join(", ")} ${builtIns.length === 1 ? "is a Claude Code tool" : "are Claude Code tools"}, so ${AGENT_HARNESSES[provider].label} reads the ticket without ${builtIns.length === 1 ? "it" : "them"}.`,
+        `[import] ${record.sourceUrl}: ${builtIns.join(", ")} ${builtIns.length === 1 ? "is a Claude Code tool" : "are Claude Code tools"}, so ${label} reads the ticket without ${builtIns.length === 1 ? "it" : "them"}.`,
       );
     }
-    const servers = claude ? claude.connected : (installed ?? []);
-    const outcome = await runImport({
-      provider,
-      cli,
-      // Not the project's folder: its .mcp.json and settings are the repo's, and a run in it reads its CLAUDE.md.
-      cwd: tmpdir(),
-      model: resolved.model,
-      effort: resolved.effort,
-      budgetUsd: settings.issueImportBudgetUsd,
-      source: {
-        kind: "ticket",
-        key: source.ref.key,
-        url: source.url,
-        system: { name: system.name, importInstructions: system.importInstructions },
-      },
-      boardLabels: s.labels.usage().map((l) => l.name),
-      importTools: system.importTools,
-      denyTools: writeToolDenyRules(servers, system.importTools),
-      ...(installed ? { mcpServers: installed } : {}),
-    });
-    await recordUsage(record.taskId, resolved, outcome);
+    s.imports.sentTo(record.taskId, machine);
+    let answer: unknown;
+    try {
+      answer = await deps.machines.run(
+        machine.machineId,
+        IMPORT_TICKET_OPERATION,
+        {
+          provider: resolved.provider,
+          model: resolved.model,
+          effort: resolved.effort ?? null,
+          budgetUsd: s.settings.get().issueImportBudgetUsd,
+          prompt: importPrompt(
+            {
+              kind: "ticket",
+              key: plan.key,
+              url: plan.url,
+              system: { name: system.name, importInstructions: system.importInstructions },
+            },
+            s.labels.usage().map((l) => l.name),
+          ),
+          system: { name: system.name, importTools: system.importTools },
+        },
+        importJobId(record.taskId),
+      );
+    } catch (error) {
+      throw new Error(`${machine.name}: ${messageOf(error)}`, { cause: error });
+    }
+    const result = MachineImport.parse(answer);
+    await recordUsage(record.taskId, resolved, result);
+    const outcome = importOutcome(result.answer, "ticket", result.costUsd, label);
     return {
       title: outcome.title,
       description: outcome.description,
@@ -352,22 +368,58 @@ export function createIssueImporter(deps: {
 
   const runOne = async (taskId: string): Promise<void> => {
     const s = deps.services();
-    // Claimed first, so a second start for the same task (or one after it finished) does nothing.
-    const record = s.imports.claim(taskId);
-    if (!record) return;
+    const pending = s.imports.get(taskId);
+    if (pending?.status !== "pending") return;
     try {
+      // A ticket waits for a machine that can read it before the attempt counts: nothing ran.
+      const plan = pending.sourceKind === "ticket" ? ticketPlan(pending) : null;
+      const previous = previousOf(pending, true);
+      const machine = plan
+        ? deps.machines.pick({
+            machineId: plan.system.importMachine ?? null,
+            provider: plan.resolved.provider,
+            servers: userMcpServers(plan.system.importTools, BRAND.id),
+            ...(previous ? { previous } : {}),
+          })
+        : null;
+      if (machine?.machineId === null) {
+        if (!machine.waits) {
+          throw new Error(`${upperFirst(machine.reason)}: pick another in Settings → Integrations → Ticket systems`);
+        }
+        s.imports.wait(taskId, `No machine can read it now: ${machine.reason}.`);
+        // Once the restart is no longer recent, any machine may take it, though none connects to say so.
+        if (previous?.waitFor && !recheck && !stopped) {
+          recheck = setTimeout(
+            () => {
+              recheck = null;
+              // A throw here would be uncaught and take the whole process down, every board with it.
+              try {
+                api.retryWaiting();
+              } catch (error) {
+                log.warn(`[import] couldn't look at the imports waiting for a machine: ${messageOf(error)}`);
+              }
+            },
+            Math.max(0, startedAt + RESENT_WAIT_MS - now()),
+          );
+          recheck.unref?.();
+        }
+        return;
+      }
+      // Claimed only now, so a second start for the same task (or one after it finished) does nothing.
+      const record = s.imports.claim(taskId);
+      if (!record) return;
       if (record.attempts > MAX_IMPORT_ATTEMPTS) {
         throw new Error(`Gave up after ${MAX_IMPORT_ATTEMPTS} attempts; use Retry to try again`);
       }
-      const result = await (record.sourceKind === "ticket"
-        ? importTicket(record)
+      const result = await (plan && machine
+        ? importTicket(record, plan, machine)
         : record.sourceKind === "milestone"
           ? importMilestone(record)
           : importGithub(record));
       // An epic's children each run their own import, through the same queue.
       for (const child of s.imports.complete(taskId, result).childImports) enqueue(child);
     } catch (error) {
-      log.warn(`[import] ${record.sourceUrl}: ${messageOf(error)}`);
+      log.warn(`[import] ${pending.sourceUrl}: ${messageOf(error)}`);
       try {
         s.imports.fail(taskId, messageOf(error));
       } catch {
@@ -391,17 +443,30 @@ export function createIssueImporter(deps: {
   };
 
   const enqueue = (taskId: string): void => {
-    if (running.has(taskId) || queue.includes(taskId)) return;
+    if (stopped || running.has(taskId) || queue.includes(taskId)) return;
     queue.push(taskId);
     pump();
   };
 
-  return {
+  const api: IssueImporter = {
     start: enqueue,
     resume() {
+      if (stopped) return;
       for (const record of deps.services().imports.pending()) enqueue(record.taskId);
+    },
+    retryWaiting() {
+      if (stopped) return;
+      for (const record of deps.services().imports.pending()) if (record.waiting) enqueue(record.taskId);
+    },
+    stop() {
+      stopped = true;
+      if (recheck) clearTimeout(recheck);
+      recheck = null;
+      queue.length = 0;
+      notifyIdle();
     },
     idle: () =>
       running.size === 0 && queue.length === 0 ? Promise.resolve() : new Promise((r) => idleWaiters.push(r)),
   };
+  return api;
 }

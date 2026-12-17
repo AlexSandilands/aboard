@@ -211,6 +211,11 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE devices ADD COLUMN trust TEXT NOT NULL DEFAULT 'ask';
   `,
+  // Share session history: whether the transcripts of the agent sessions that ran on a machine may be read from
+  // elsewhere, for every board. On until the owner switches it off.
+  `
+  ALTER TABLE machines ADD COLUMN share_sessions INTEGER NOT NULL DEFAULT 1;
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

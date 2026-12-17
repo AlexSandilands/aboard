@@ -62,10 +62,12 @@ export function ImportCallout({ task }: { task: TaskDetail }) {
           <Spinner size="md" tone="muted" className="mt-0.5 shrink-0" />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-semibold text-foreground/90">{pending}</span>
-            <span className="text-muted-foreground">
-              {milestone
-                ? `Reading ${source} to make it an epic of its open issues.`
-                : `Reading ${source} to fill in the title, description and labels.`}
+            <span className="text-muted-foreground [overflow-wrap:anywhere]">
+              {task.import?.waiting
+                ? `${task.import.waiting} It starts as soon as one can read ${source}.`
+                : milestone
+                  ? `Reading ${source} to make it an epic of its open issues.`
+                  : `Reading ${source} to fill in the title, description and labels.`}
             </span>
           </div>
           {/* An import can be left pending with nothing running it (its task was archived over a restart). */}

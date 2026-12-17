@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CopiedProject } from "./copiedProject.ts";
 
 // Apart from machineJobs.ts, which carries tasks: the modules that define operations are imported by the task
 // schemas, and would otherwise import them back.
@@ -9,7 +10,15 @@ import { z } from "zod";
  */
 export const MachineOperationTarget = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("machine") }),
-  z.object({ scope: z.literal("project"), projectId: z.string().min(1) }),
+  z.object({
+    scope: z.literal("project"),
+    projectId: z.string().min(1),
+    /**
+     * A project keyed by a folder on this machine (cortex.md#projects-by-machine-and-folder), as carried work sends it:
+     * a machine that hasn't run one of its tasks yet has no copy of it, and makes one at that folder.
+     */
+    project: CopiedProject.optional(),
+  }),
 ]);
 export type MachineOperationTarget = z.infer<typeof MachineOperationTarget>;
 

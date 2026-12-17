@@ -40,10 +40,12 @@ describe("review REST routes", () => {
     expect(started.status).toBe(201);
     expect(((await started.json()) as TaskReview).round).toBe(2);
 
-    // The prompt to paste is a computer's: Cortex refuses it (http/cortex.ts).
+    // The loop for the round just opened, to paste into a session on the machine with the task's checkout.
     const prompt = await h.request(`/api/tasks/${h.task.id}/review-prompt`);
-    expect(prompt.status).toBe(409);
-    expect(((await prompt.json()) as { error: { code: string } }).error.code).toBe("NEEDS_RUNNER");
+    expect(prompt.status).toBe(200);
+    const { prompt: text } = (await prompt.json()) as { prompt: string };
+    expect(text).toContain("round 2 is open");
+    expect(text).toContain("Reviewer brief:");
 
     const resolved = await h.request(`/api/tasks/${h.task.id}/findings/R1.1`, {
       method: "PATCH",

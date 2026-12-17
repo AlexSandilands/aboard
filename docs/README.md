@@ -46,7 +46,6 @@ files under each app.
 - [Templates](guide/templates.md): Bug, Spike, Feature and your own starting points for tasks
 - [Recurring tasks](guide/recurring-tasks.md): tasks made from a template on a schedule
 - [Custom automations](guide/custom-automations.md): your own triggers and actions, an agent or a command
-- [Digest of what changed](guide/digest.md): a daily summary of the board, plain or written by an agent
 - [Importing issues](guide/importing-issues.md): a task from a ticket or GitHub issue URL
 - [Connecting agents](guide/connect-agents.md): MCP setup and the shipped skills
 - [Connecting an assistant app](guide/connect-an-app.md): adding a board in the cloud to Claude, ChatGPT or another app you talk to
@@ -146,6 +145,7 @@ files under each app.
 - [0044 Cortex decides every run of work without a task, and Any machine picks one for each run](decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)
 - [0045 Cortex brings old boards in by reading their folder, and boards go between servers as files](decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)
 - [0046 A machine's trust belongs to its credential, and the owner approves by flagging or planning a task](decisions/0046-machine-trust-is-a-property-of-its-credential.md)
+- [0047 Machines say what happened in their checkouts, and Cortex keeps what it hands them](decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)
 
 ### Reference
 

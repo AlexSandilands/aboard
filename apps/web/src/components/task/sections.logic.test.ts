@@ -276,11 +276,13 @@ describe("sectionApplies", () => {
     expect(applies("sail", { kind: "epic" }, true)).toBe(true);
   });
 
-  it("keeps Local review only for past rounds", () => {
+  it("keeps Local review on a closed or manual task only for its past rounds", () => {
     const reviews = [{ findings: [] } as unknown as TaskReview];
-    expect(applies("review", {})).toBe(false);
+    expect(applies("review", {})).toBe(true);
     expect(applies("review", { reviews })).toBe(true);
+    expect(applies("review", { resolution: "completed" })).toBe(false);
     expect(applies("review", { resolution: "completed", reviews })).toBe(true);
+    expect(applies("review", { manual: true })).toBe(false);
     expect(applies("review", { manual: true, reviews })).toBe(true);
   });
 

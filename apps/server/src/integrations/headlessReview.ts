@@ -5,21 +5,19 @@ import {
   type CliEffort,
   FindingSeverity,
   type ReviewFindingInput,
-  type ReviewSkillRef,
+  type ReviewBriefSkill,
   requestLockdown,
 } from "@repo/contracts";
 import { z } from "zod";
 import { READ_ONLY_TOOLS, type RunAgent } from "./headlessAgent.ts";
 import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
-import { readSkillBody } from "./skillBody.ts";
 import { runStructured } from "./structuredRun.ts";
-import { messageOf } from "./util.ts";
 
 // The board's own reviewer: a headless CLI on the board reviewer's provider (`claude -p` or `codex exec`), read-only
 // and held apart from the user's MCP servers, returning its findings as structured output for the board to record. A
 // fallback for rounds no agent runs.
 
-const RUN_TIMEOUT_MS = 20 * 60_000;
+export const REVIEW_TIMEOUT_MS = 20 * 60_000;
 
 /** What `--json-schema` asks the reviewer to return. */
 export const REVIEW_OUTPUT_SCHEMA = {
@@ -82,7 +80,7 @@ export interface HeadlessPromptInput {
   round: number;
   /** The task as get_task renders it: description, plan, notes and earlier rounds' findings. */
   taskText: string;
-  skill: ReviewSkillRef;
+  skill: ReviewBriefSkill;
   /** Branch the work forked from, for the diff. */
   baseRef: string | null;
   /** Whether the task has images attached (listed in `taskText` with their paths): the reviewer opens them. */
@@ -120,27 +118,30 @@ export function headlessPrompt({
 }
 
 /**
- * How to review: the built-in skill, or the chosen one's text, inline. The reviewer isn't pointed at the file: it lives
- * outside the checkout, where a locked-down run can't read. One that can't be read gives way to the built-in skill.
+ * How to review: the built-in skill, or the board's chosen one's text, inline. A skill only the machine has isn't
+ * pointed at: it lives outside the checkout, where a locked-down run can't read, so the built-in one stands in.
  */
-function reviewSkillText(skill: ReviewSkillRef): string {
-  if (skill.source === "builtin") return BUILTIN_REVIEW_SKILL_BODY.trim();
-  try {
-    return [
-      `How to review: follow the skill "${skill.name}" below, but return your result as the structured output instead of calling any tools to record it.`,
-      "",
-      readSkillBody(skill.path),
-    ].join("\n");
-  } catch (error) {
-    return [
-      `The review skill "${skill.name}" couldn't be read (${messageOf(error)}), so follow the built-in one:`,
-      "",
-      BUILTIN_REVIEW_SKILL_BODY.trim(),
-    ].join("\n");
+function reviewSkillText(skill: ReviewBriefSkill): string {
+  switch (skill.source) {
+    case "builtin":
+      return BUILTIN_REVIEW_SKILL_BODY.trim();
+    case "board":
+      return [
+        `How to review: follow the skill "${skill.name}" below, but return your result as the structured output instead of calling any tools to record it.`,
+        "",
+        skill.body,
+      ].join("\n");
+    case "machine":
+      return [
+        `The review skill "${skill.name}" is the machine's own, not one of the board's, so its text can't be given here; follow the built-in one:`,
+        "",
+        BUILTIN_REVIEW_SKILL_BODY.trim(),
+      ].join("\n");
   }
 }
 
-const ReviewOutput = z.object({
+/** The reviewer's answer, checked. */
+export const ReviewOutput = z.object({
   summary: z.string(),
   findings: z.array(
     z.object({
@@ -195,7 +196,7 @@ export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): 
       cwd,
       ...(addDirs?.length ? { readDirs: addDirs } : {}),
       prompt,
-      timeoutMs: RUN_TIMEOUT_MS,
+      timeoutMs: REVIEW_TIMEOUT_MS,
       input: {
         ...requestLockdown("boardReviewer"),
         ephemeral: true,
@@ -216,6 +217,3 @@ export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): 
     return { summary: output.summary, findings: output.findings, costUsd, usage };
   };
 }
-
-/** Runs one headless review. */
-export const runHeadlessReview: RunHeadless = createHeadlessReviewer();

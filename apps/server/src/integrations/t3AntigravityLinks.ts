@@ -1,8 +1,10 @@
 import { closeSync, lstatSync, openSync, readdirSync, readSync, statSync, unlinkSync, constants } from "node:fs";
 import { join } from "node:path";
 import {
+  type MachineReadinessItem,
   type RepairT3AntigravityLinkInput,
   T3_ANTIGRAVITY_LINKS,
+  T3_LINKS_ITEM,
   T3AntigravityProfile,
   type T3AntigravityBrokenLink,
   type T3AntigravityLink,
@@ -11,8 +13,9 @@ import { AppError } from "../errors.ts";
 
 // T3 Code runs Antigravity with a private GEMINI_HOME per profile and links the user's skill folders from ~/.gemini into
 // it on each launch. A regular file at a link path (a Cygwin-style `IntxLNK` placeholder, say) makes that fail on every
-// launch with only a logged warning (t3code #45309), so the board's skills never reach Antigravity threads in T3. This
-// finds such files and, when the user asks, deletes them; T3 makes the link on its next Antigravity launch.
+// launch with only a logged warning (t3code #45309), so the board's skills never reach Antigravity threads in T3. The
+// runner finds such files for its readiness on the board's card and, when the user picks Repair there, deletes them;
+// T3 makes the link on its next Antigravity launch.
 //
 // The profile holds Antigravity's sign-in, so this is kept narrow: only the fixed link paths are looked at, with lstat,
 // and only a regular file's first bytes are read (for the placeholder magic). Folders, links and anything else in the
@@ -133,4 +136,48 @@ export function repairT3AntigravityLink(
   }
   unlinkSync(join(dir, input.profile, input.path));
   return findT3AntigravityBrokenLinks(t3Home, userHome);
+}
+
+/**
+ * Deletes every stray file at a link path (each checked again as `repairT3AntigravityLink` does): the board's Repair.
+ * One that changed meanwhile (T3 made the link, the user removed it) is left alone. Answers what it deleted and what is
+ * still broken.
+ */
+export function repairT3AntigravityLinks(
+  t3Home: string,
+  userHome: string,
+): { repaired: T3AntigravityBrokenLink[]; left: T3AntigravityBrokenLink[] } {
+  const repaired: T3AntigravityBrokenLink[] = [];
+  for (const link of findT3AntigravityBrokenLinks(t3Home, userHome)) {
+    try {
+      repairT3AntigravityLink(t3Home, userHome, link);
+      repaired.push(link);
+    } catch {
+      // No longer a stray file: nothing to delete.
+    }
+  }
+  return { repaired, left: findT3AntigravityBrokenLinks(t3Home, userHome) };
+}
+
+const linkPathWords = (paths: readonly T3AntigravityLink[]) =>
+  [...new Set(paths)].map((path) => `~/.gemini/${path}`).join(" and ");
+
+/**
+ * The runner's readiness item for the links, read at each status (a few lstats, so a repair shows at once): `failing`
+ * while a stray file blocks one, `ok` otherwise. Null where T3 Code has no Antigravity profile here: nothing to check.
+ */
+export function t3LinksReadinessItem(t3Home: string, userHome: string): MachineReadinessItem | null {
+  if (profilesIn(t3AntigravityProfilesDir(t3Home)).length === 0) return null;
+  const broken = findT3AntigravityBrokenLinks(t3Home, userHome);
+  const item = { id: T3_LINKS_ITEM, group: "t3", fix: null } as const;
+  if (broken.length === 0) return { ...item, state: "ok", detail: null };
+  const profiles = new Set(broken.map((b) => b.profile)).size;
+  return {
+    ...item,
+    state: "failing",
+    detail:
+      `T3 Code's Antigravity skill links are broken: a stray file sits where it links ${linkPathWords(broken.map((b) => b.path))}` +
+      `${profiles > 1 ? ` in ${profiles} profiles` : ""}, so the board's skills don't reach Antigravity threads in T3 Code. ` +
+      "Repair deletes it; T3 Code makes the link on its next Antigravity launch.",
+  };
 }

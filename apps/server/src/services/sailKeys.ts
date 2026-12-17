@@ -3,6 +3,8 @@
 /** Settings-table keys for the engine. Only the settings are exported in backups; pause stays with the machine. */
 export const SAIL_ENGINE_KEY = "sailEngine";
 export const SAIL_PAUSED_KEY = "sailPaused";
+/** The automations the user let machines suggest improvements to (Improve automations), by key. */
+export const SAIL_IMPROVE_KEY = "sailImprove";
 /** On a runner with a store for each of several boards: the machine's limits for all of them, as the board sent them. */
 export const SAIL_MACHINE_TOTALS_KEY = "sailMachineTotals";
 
