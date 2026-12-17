@@ -32,6 +32,7 @@ import type { RunShell } from "../shellCommand.ts";
 import { redact } from "../claudeTranscript.ts";
 import type { RunToolScope } from "../../mcp/runTokens.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
+import type { CarriedLinker } from "./carriedLinks.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
 
@@ -284,6 +285,8 @@ export function createRunnerWork(deps: {
   operations: readonly MachineOperation[];
   /** Where a machine-wide operation runs: the user's home folder. */
   home?: () => string;
+  /** Links what a run of a carried task started on Cortex too, in case the update that carries it is lost. */
+  linker?: CarriedLinker;
   /** Makes a carried task's epic integration branch on origin when it isn't there yet, before its run starts. */
   ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
   log?: Logger;
@@ -434,8 +437,14 @@ export function createRunnerWork(deps: {
               ...(task
                 ? {
                     carriedTask: task,
-                    onSession: (session: AgentSessionRef) => update({ [SESSION_UPDATE]: session }),
-                    onThread: (thread: T3ThreadRef) => update({ [THREAD_UPDATE]: thread }),
+                    onSession: (session: AgentSessionRef) => {
+                      update({ [SESSION_UPDATE]: session });
+                      void deps.linker?.link(task.id, { agentSession: session, label: sent.run.summary }, "sail");
+                    },
+                    onThread: (thread: T3ThreadRef) => {
+                      update({ [THREAD_UPDATE]: thread });
+                      void deps.linker?.link(task.id, { t3Thread: thread }, "sail");
+                    },
                   }
                 : {}),
               // With its task, the machine's runner picks T3 Code or headless as for any task (createMachineRunner).

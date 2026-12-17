@@ -39,6 +39,11 @@ export function createTaskStopper(deps: {
   /** Whether a thread is in this computer's T3 Code, which alone can stop it. */
   ownThread: (link: ThreadLink) => boolean;
   sessions: () => Pick<AgentSessionsIntegration, "end">;
+  /**
+   * The task's links as the Cortex this machine works for has them now (ADR 0042), or null where there is none or it
+   * can't be reached: a thread started here during a run is linked there only after the task was sent.
+   */
+  currentLinks?: (taskId: string) => Promise<readonly TaskLink[] | null>;
   /** This server's instance id: a session that names another machine ran there. */
   instanceId: string;
   /** Where this computer makes worktrees for agents. A session anywhere else may be the user's own. */
@@ -60,6 +65,18 @@ export function createTaskStopper(deps: {
     } catch {
       return [];
     }
+  };
+
+  /**
+   * The links to stop: `given` (or this machine's copy's) and those Cortex has now, which may name a thread linked since
+   * the task was sent.
+   */
+  const linksNow = async (taskId: string, given?: readonly TaskLink[]): Promise<TaskLink[]> => {
+    const known = given ? [...given] : linksOf(taskId);
+    const current = deps.currentLinks ? await deps.currentLinks(taskId).catch(() => null) : null;
+    if (!current) return known;
+    const ids = new Set(known.map((l) => l.id));
+    return [...known, ...current.filter((l) => !ids.has(l.id))];
   };
 
   const stopThreads = async (links: readonly TaskLink[], reason: string, out: StoppedWork): Promise<void> => {
@@ -140,7 +157,7 @@ export function createTaskStopper(deps: {
           );
           // Its thread started while it was being stopped.
           if (signal.aborted)
-            await stopThreads(linksOf(taskId), messageOf(signal.reason), {
+            await stopThreads(await linksNow(taskId), messageOf(signal.reason), {
               stopped: [],
               left: [],
             });
@@ -172,9 +189,10 @@ export function createTaskStopper(deps: {
           (late ? out.left : out.stopped).push(late ? `${run.name} (it is still ending)` : run.name);
         }),
       );
-      // After the runs: a thread one of them was starting is linked by now.
-      await stopThreads(links ?? linksOf(taskId), reason, out);
-      await stopSessions(links ?? linksOf(taskId), out);
+      // After the runs: a thread one of them was starting is linked by now, on Cortex if the task was carried here.
+      const all = await linksNow(taskId, links);
+      await stopThreads(all, reason, out);
+      await stopSessions(all, out);
       const { tasks } = deps.services();
       let label = taskId;
       try {

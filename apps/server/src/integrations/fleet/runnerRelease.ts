@@ -64,6 +64,8 @@ export function createRunnerRelease(deps: {
   runGit: RunGit;
   /** Where this machine makes worktrees: only folders under it are ever removed. */
   worktreesDir: string;
+  /** This machine's instance id: a session link that names another machine names a folder there, not here. */
+  instanceId: string;
   stopper: Pick<TaskStopper, "stop">;
   /** The worktree of a thread in this machine's T3 Code; null for another's, one with none, or when it can't say. */
   threadWorktree: (link: ThreadLink) => Promise<string | null>;
@@ -86,10 +88,12 @@ export function createRunnerRelease(deps: {
       if (run.worktreePath) paths.add(run.worktreePath);
     }
     for (const link of task.links) {
-      // A session whose process is still alive (idle at its prompt, waiting for the user) keeps its folder, and so
+      // Only a session that ran here: one on another machine names a folder there, whatever is at that path here. A
+      // session whose process is still alive (idle at its prompt, waiting for the user) keeps its folder, and so
       // does one linked too recently for its status to have been read.
       if (
         link.kind === "agent_session" &&
+        link.ref.machine?.id === deps.instanceId &&
         (includeRunning || (link.snapshot && !isRunningSession(link.snapshot.status)))
       ) {
         paths.add(link.ref.cwd);
