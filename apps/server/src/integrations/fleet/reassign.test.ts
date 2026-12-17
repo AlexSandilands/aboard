@@ -102,7 +102,8 @@ async function setup() {
   /** The board's pass after a read of engine's log, which tells it of the task it lost, and waits for its answer. */
   const tellEngine = async () => {
     await board.integrations.fleetSync.handBackFinished(machine.id);
-    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]), { timeout: 5_000 });
+    // The old machine stops and pushes with real git, which a loaded Windows runner can take more than 5s over.
+    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]), { timeout: 10_000 });
     // What it pushed is safe: its worktrees of the task are cleaned up after, which is waited for too.
     await vi.waitFor(() => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }));
   };
@@ -132,7 +133,7 @@ async function setup() {
   };
 }
 
-describe("reassigning a task", () => {
+describe("reassigning a task", { timeout: 30_000 }, () => {
   it("moves it to the new machine at once, while the old one is away, and pushes nothing for it meanwhile", async () => {
     const t = await setup();
     t.commit("two.txt", "never pushed");

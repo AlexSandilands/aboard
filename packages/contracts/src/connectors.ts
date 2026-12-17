@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { BRAND } from "./brand.ts";
 
 // What agent apps call the board's MCP server (docs/features/mcp.md#connector-names). One name per server, not per
@@ -25,9 +24,3 @@ export const RUN_MCP_NAME = BRAND.id;
 
 /** "on the `cortex` MCP server", for prompts: `name` is what the agent reading it calls the board. */
 export const onBoardServer = (name: string): string => `on the ${name} MCP server`;
-
-/**
- * An MCP server's name as a launch passes it on, for the short prompt a command line takes: letters, digits, `.`, `_`
- * and `-` only, so it is safe on any shell.
- */
-export const McpServerName = z.string().regex(/^[A-Za-z0-9._-]{1,64}$/, "Not an MCP server name");

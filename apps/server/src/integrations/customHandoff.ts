@@ -204,7 +204,6 @@ export function createCustomHandoffLauncher(deps: {
       return {
         name: handoff.name,
         target: handoff.target,
-        prompt,
         ...started,
         fellBack: handoff.workspace === "task_worktree" && started.workspace === "new_worktree",
         // The hand-off's own model with nothing for this target says more than T3's reason for its default.

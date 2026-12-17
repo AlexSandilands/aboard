@@ -82,7 +82,6 @@ async function startNow(
   if (harness && result.session) {
     announceSession(result.session, {
       harness,
-      prompt: result.prompt,
       taskNumbers: [task.number],
       existingWorktree: result.workspace === "task_worktree",
       title: startedHandoffTitle(result),
