@@ -153,6 +153,34 @@ describe("a run for a task a machine holds", () => {
   );
 
   it(
+    "brings back the tokens the run's agent reported, and stores them as the run's usage here",
+    async () => {
+      const modelUsage = { "claude-haiku-4-5": { inputTokens: 12, outputTokens: 34, cacheReadInputTokens: 56 } };
+      const { board, task, start } = await setup({
+        agent: () => result({ result: "Done", total_cost_usd: 0.5, modelUsage }),
+      });
+      const recorded = board.services.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: {
+          dedupeKey: `start:${task.id}`,
+          summary: "Start planned",
+          taskId: task.id,
+          projectId: task.projectId,
+        },
+        dryRun: false,
+      })!;
+      const out = await start({ run: board.services.sail.start(recorded.id), label: "Start planned" });
+      // The run records nothing of them itself.
+      expect(out).not.toHaveProperty("usage");
+      const usage = board.services.usage.taskUsage(task.id);
+      expect(usage?.tokens).toMatchObject({ input: 12, output: 34, cacheRead: 56 });
+      // Under the session the run linked, until the machine reads its transcript.
+      expect(usage?.rows[0]).toMatchObject({ kind: "session", costSource: "reported", costUsd: 0.5 });
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
     "starts from origin's copy of the branch it is given, which is all the machine has",
     async () => {
       const { repo, jobs, start } = await setup();

@@ -9,6 +9,7 @@ import { isStalledPr } from "./prThreads.ts";
 import { RETRIED_PREFIX, isRetried, unretiredKey } from "./runKeys.ts";
 import type { TaskSummary } from "./schemas.ts";
 import { WorkWait } from "./workPlace.ts";
+import { ModelTokenUsage } from "./usage.ts";
 
 // Sail: a rule engine in the server that runs a catalogue of automations (docs/decisions/0008-autopilot-engine.md).
 
@@ -478,6 +479,13 @@ export type RunMachine = z.infer<typeof RunMachine>;
  * automation's): kept as history its engine counts, never its own, so its limits and clean-up leave it out.
  */
 export const BOARD_HISTORY: RunMachine = { id: "board", name: "the board" };
+
+/**
+ * What a run sent to a machine brings back beside what it recorded: the tokens its headless agent reported, which Cortex
+ * stores as the run's usage, since the session's files stay on the machine (token-usage.md#on-a-connected-machine).
+ */
+export const MachineRunUsage = z.object({ usage: z.array(ModelTokenUsage).default([]) });
+export type MachineRunUsage = z.infer<typeof MachineRunUsage>;
 
 export const SailRun = z.object({
   id: z.string(),

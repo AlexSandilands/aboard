@@ -74,6 +74,7 @@ import { createSettingsService } from "./settings.ts";
 import { createSkillSyncService, type HarnessHomes } from "./skillSync.ts";
 import { createSocialService } from "./social.ts";
 import { createStatsService } from "./stats.ts";
+import { createActivityService } from "./activity.ts";
 import { createUsageService, type ModelPrices, type UsageDirs } from "./usage.ts";
 import { createDisconnectsService } from "./disconnects.ts";
 import { createMachinePicksService } from "./machinePicks.ts";
@@ -543,7 +544,8 @@ export function createServices(deps: ServiceDeps): Services {
       automationTitle: (key) => automationTitleOf(automations(), key),
       usage,
     }),
-    stats: createStatsService(core, { runGit: deps.runGit ?? defaultRunGit, usage }),
+    stats: createStatsService(core, { usage }),
+    activity: createActivityService(core),
     usage,
   };
   return all;

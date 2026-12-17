@@ -1,0 +1,135 @@
+import { EMPTY_TOKEN_USAGE, type ActivityReport } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { createRepos } from "../db/repos/index.ts";
+import { createTestHarness } from "../test/harness.ts";
+
+// The board's side of activity reports (docs/features/stats.md#commits, token-usage.md#on-a-connected-machine): what
+// a machine is asked about, and what its answer becomes.
+
+const S1 = "709f26ed-ce2f-4449-b7eb-3bb01f89f268";
+const S2 = "809f26ed-ce2f-4449-b7eb-3bb01f89f268";
+const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
+
+function setup() {
+  const h = createTestHarness();
+  const s = h.services;
+  const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
+  const engine = s.fleet.add({ instanceId: "engine-1", name: "engine", routes: [{ kind: "socket", deviceId: "d1" }] });
+  const laptop = s.fleet.add({ instanceId: "laptop-1", name: "laptop", routes: [{ kind: "socket", deviceId: "d2" }] });
+  const task = s.tasks.create({ projectId: project.id, title: "Build it", plan });
+  const on = (machine: { instanceId: string; name: string }) => ({ id: machine.instanceId, name: machine.name });
+  return { h, s, project, engine, laptop, task, on, repos: createRepos(h.db) };
+}
+
+describe("activity reports on the board", () => {
+  it("asks a machine about the sessions, threads and branches of the project's tasks that ran there", () => {
+    const { s, project, engine, laptop, task, on } = setup();
+    s.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: S1, cwd: "/w/app", machine: on(engine) } },
+      "t",
+    );
+    s.links.add(
+      task.id,
+      { agentSession: { harness: "codex", sessionId: S2, cwd: "/w/app", machine: on(laptop) } },
+      "t",
+    );
+    s.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th-1", machine: on(engine) } }, "t");
+    const args = s.activity.readArgs(engine.id, project.id);
+    expect(args.since).toBeNull();
+    expect(args.sessions).toEqual([{ harness: "claude-code", sessionId: S1, cwd: "/w/app", taskId: task.id }]);
+    expect(args.threads).toEqual([{ threadId: "th-1", taskId: task.id }]);
+    expect(s.activity.readArgs(laptop.id, project.id).sessions).toMatchObject([{ sessionId: S2 }]);
+  });
+
+  it("stores the usage a machine read in place of what it sent before and of the run's own output", async () => {
+    const { s, project, engine, task, on, repos } = setup();
+    s.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: S1, cwd: "/w/app", machine: on(engine) } },
+      "t",
+    );
+    // What a run sent back with its job, before the machine read the session's transcript.
+    await s.usage.recordRun({
+      harness: "claude-code",
+      sessionId: S1,
+      runId: "run-1",
+      taskId: task.id,
+      purpose: "start_planned",
+      model: "claude-opus-5-5",
+      usage: [{ model: "claude-opus-5-5", tokens: { ...EMPTY_TOKEN_USAGE, output: 999 } }],
+      costUsd: 1,
+      at: new Date().toISOString(),
+    });
+    const read = (output: number, readTo: string): ActivityReport => ({
+      commits: [],
+      readTo,
+      usage: [
+        {
+          taskId: task.id,
+          harness: "claude-code",
+          sessionId: S1,
+          behind: [],
+          rows: [
+            {
+              harness: "claude-code",
+              sessionId: S1,
+              sourceFile: `${S1}.jsonl`,
+              day: "2026-12-17",
+              model: "claude-opus-5-5",
+              source: "transcript",
+              purpose: null,
+              tokens: { ...EMPTY_TOKEN_USAGE, input: 10, output },
+              reportedCostUsd: null,
+            },
+          ],
+        },
+      ],
+    });
+    s.activity.store(engine.id, project.id, read(5, "2026-12-17T10:00:00.000Z"));
+    s.activity.store(engine.id, project.id, read(7, "2026-12-17T11:00:00.000Z"));
+    const rows = repos.sessionUsage.rowsForSessions([{ harness: "claude-code", sessionId: S1 }]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ source: "transcript", machineId: engine.id, taskId: null });
+    expect(rows[0]!.tokens.output).toBe(7);
+    const usage = s.usage.taskUsage(task.id)!;
+    expect(usage.tokens.output).toBe(7);
+    expect(usage.rows[0]).toMatchObject({ machine: "engine" });
+    expect(s.activity.readArgs(engine.id, project.id).since).toBe("2026-12-17T11:00:00.000Z");
+  });
+
+  it("names a task's branches, its Sail runs' among them, to the machine", () => {
+    const { s, project, engine, task, repos } = setup();
+    const at = new Date().toISOString();
+    const run = { id: "3f2a91c0-run", worktreePath: "/w/wt" };
+    repos.sailRuns.insert({
+      id: run.id,
+      automation: "start_planned",
+      taskId: task.id,
+      projectId: project.id,
+      dedupeKey: "k",
+      status: "succeeded",
+      summary: "",
+      dryRun: false,
+      runner: "headless",
+      sessionId: null,
+      threadUrl: null,
+      worktreePath: run.worktreePath,
+      costUsd: null,
+      detail: null,
+      exitCode: null,
+      error: null,
+      deferred: null,
+      needsAttention: false,
+      dismissedAt: null,
+      output: null,
+      model: null,
+      createdAt: at,
+      startedAt: at,
+      finishedAt: at,
+      updatedAt: at,
+    });
+    const branches = s.activity.readArgs(engine.id, project.id).branches;
+    expect(branches).toEqual({ [`sail/${task.number}-${run.id.slice(0, 8)}`]: task.id });
+  });
+});

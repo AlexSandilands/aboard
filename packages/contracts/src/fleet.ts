@@ -105,6 +105,11 @@ export const MachineCapability = z.enum([
    * (`MachineProviderReport`), and `cliPaths` in `PUT /fleet/settings`.
    */
   "providerReports",
+  /**
+   * The `activity.read` operation: the commits made in its checkouts and its agents' token usage
+   * (`ACTIVITY_READ_OPERATION`, docs/features/stats.md#commits).
+   */
+  "activityReports",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

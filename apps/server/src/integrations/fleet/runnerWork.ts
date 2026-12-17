@@ -464,7 +464,7 @@ export function createRunnerWork(deps: {
             task !== null,
           );
           const result = await deps.runner.start(request, record);
-          const { result: _text, output: _output, ...patch } = result;
+          const { result: _text, output: _output, usage: _usage, ...patch } = result;
           s.sail.settle(adopted.id, "succeeded", patch);
           return result;
         } catch (error) {

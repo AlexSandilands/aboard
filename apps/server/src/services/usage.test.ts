@@ -115,6 +115,26 @@ describe("usage service", () => {
     usage.stop();
   });
 
+  it("reports to the board the sessions that changed since its last read, each whole", async () => {
+    const { transcript, usage } = setup();
+    transcript(S1, message(S1, "m1", 5));
+    transcript(S2, message(S2, "m2", 6));
+    const sessions = [S1, S2].map((sessionId) => ({ harness: "claude-code" as const, sessionId, cwd: CWD }));
+    const first = await usage.report({ sessions, threads: [], since: null });
+    expect(first.map((r) => [r.key.sessionId, r.rows.length])).toEqual([
+      [S1, 1],
+      [S2, 1],
+    ]);
+    const since = new Date(Date.now() + 1).toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await usage.report({ sessions, threads: [], since })).toEqual([]);
+    transcript(S2, message(S2, "m3", 7));
+    const later = await usage.report({ sessions, threads: [], since });
+    expect(later.map((r) => r.key.sessionId)).toEqual([S2]);
+    expect(sum(later[0]!.rows)).toBe(110 + 6 + 110 + 7);
+    usage.stop();
+  });
+
   it("adds nothing on a reread, only what was appended after", async () => {
     const { task, transcript, usage, linkSession, stored } = setup();
     const a = task("A");

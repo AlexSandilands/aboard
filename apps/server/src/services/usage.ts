@@ -86,6 +86,16 @@ export interface AttributedUsage {
  */
 export const BOARD_RUN_PURPOSES: ReadonlySet<string> = new Set(["review", "import", "ask", "checklist"]);
 
+/** A session or thread as a board that reads this machine's activity is sent it, whole (UsageService.report). */
+export interface UsageReport {
+  /** A session, or a thread as `{harness: "t3", sessionId: threadId}`. */
+  key: SessionKey;
+  /** Every row stored for it: a thread's own turns and the rows of each session behind it. */
+  rows: UsageRow[];
+  /** A thread's: the provider sessions behind it. */
+  behind: SessionKey[];
+}
+
 export interface UsageService {
   /**
    * Reads what was appended to an agent session's files since the last read; true when anything was added. Reads of
@@ -104,6 +114,15 @@ export interface UsageService {
   recordRun(run: RunUsageRecord): Promise<void>;
   /** Reads every linked session and thread again (archived tasks included). */
   sweep(): Promise<void>;
+  /**
+   * For the board that reads this machine's activity (`activity.read`): reads each session and thread again, and
+   * answers those with a row written at or after `since` (every one, with none), each with all its rows.
+   */
+  report(input: {
+    sessions: ReadonlyArray<{ harness: AgentHarness; sessionId: string; cwd: string | null }>;
+    threads: readonly string[];
+    since: string | null;
+  }): Promise<UsageReport[]>;
   /** A task's usage: every session and thread it links, in full, and its board runs. Null when there is none. */
   taskUsage(taskId: string): TaskUsage | null;
   /** Every row used on the local days `[fromDay, toDay)`, attributed and priced once for stats and board_logbook. */
@@ -395,6 +414,35 @@ export function createUsageService(
     }
   };
 
+  const report: UsageService["report"] = async ({ sessions, threads, since }) => {
+    const out: UsageReport[] = [];
+    const changed = (keys: readonly SessionKey[]) =>
+      since === null || keys.some((key) => usage.changedSince(key, since));
+    for (const s of sessions) {
+      const key: SessionKey = { harness: s.harness, sessionId: s.sessionId.toLowerCase() };
+      try {
+        await scanSession({ ...s, fresh: true });
+      } catch {
+        // A file it can't read now is read next time; what is stored still goes.
+      }
+      if (changed([key])) out.push({ key, rows: usage.rowsForSessions([key]), behind: [] });
+      await setImmediate();
+    }
+    for (const threadId of threads) {
+      try {
+        await scanThread(threadId);
+      } catch {
+        // T3 Code not answering now: what is stored still goes.
+      }
+      const key: SessionKey = { harness: "t3", sessionId: threadId };
+      const behind = usage.threadSessions(threadId);
+      const keys = [key, ...behind.filter((b) => b.harness !== "t3" || b.sessionId !== threadId)];
+      if (changed(keys)) out.push({ key, rows: usage.rowsForSessions(keys), behind });
+      await setImmediate();
+    }
+    return out;
+  };
+
   const overrides = () => ModelPriceOverrides.safeParse(repos.settings.get("modelPriceOverrides") ?? {}).data ?? {};
   /** One price lookup per read: the user's overrides and the fetched table, if any. */
   type Pricer = (model: string | null, tokens: UsageRow["tokens"]) => number | null;
@@ -647,6 +695,7 @@ export function createUsageService(
     scanThread,
     recordRun,
     sweep,
+    report,
     taskUsage,
     rowCost,
     attributed,

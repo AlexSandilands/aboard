@@ -108,6 +108,8 @@ import {
   createT3Blocker,
   isOwnThread,
 } from "./fleet/runnerWork.ts";
+import { activityReadOperation } from "./fleet/activityOperation.ts";
+import { createActivityReports } from "./fleet/activityReports.ts";
 import { fixOperations } from "./fleet/fixOperations.ts";
 import { machineOperations, type MachineOperation } from "./fleet/operations.ts";
 import type { FolderRules } from "./fleet/projectFolders.ts";
@@ -885,6 +887,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       void reattacher.correct(machineId);
       // What its agents are, for Settings: in the background, and not while tests drive the link by hand.
       if (deps.config.pollers) machineProviders.connected(machineId);
+      // What was made there and what its agents used, for Stats and the task panels.
+      if (deps.config.pollers) activityReports.connected(machineId);
     },
     onHeard: (machineId) => contact.heard(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -913,6 +917,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ...(overrides.log ? { log: overrides.log } : {}),
     }),
     bus: deps.bus,
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
+  const activityReports = createActivityReports({
+    services: deps.services,
+    fleet,
+    work: remoteWork,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const machineProjects = createMachineProjects({
@@ -1070,6 +1080,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           threadWorkspace: (link) => ownT3.threadWorkspace(link),
         }),
         settingsAskOperation(settingsAsker),
+        activityReadOperation({
+          runGit: overrides.sailGit ?? defaultRunGit,
+          usage: { report: (input) => deps.services().usage.report(input) },
+        }),
       ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
@@ -1155,6 +1169,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     machineProjects,
     projectChecks,
     machineFixes,
+    activity: activityReports,
     reattach: async (runs) => {
       await Promise.all(runs.map(({ run, machineId }) => reattacher.reattach(run, machineId)));
     },
@@ -1201,6 +1216,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         fleetSync.start();
         sailSync.start();
         projectChecks.start();
+        activityReports.start();
       }
       if (isCortex) return;
       providers.seedFromDetection().catch((error: unknown) => {
@@ -1227,6 +1243,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       fleetSync.stop();
       sailSync.stop();
       projectChecks.stop();
+      activityReports.stop();
       // The machine's, which the first store stops.
       if (!deps.runner?.machine) runnerHost.updater.stop();
       // Cortex's read of the log held open here ends now, rather than when its wait runs out on a closed database.
@@ -1244,7 +1261,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // A session or thread linked just now has its tokens read at once, not at the next sweep.
       try {
         if (link.kind === "agent_session") await deps.services().usage.scanSession({ ...link.ref, fresh: true });
-        // A thread in a machine's T3 Code has its tokens read there, and they arrive with the task's changes.
+        // A thread in a machine's T3 Code has its tokens read there, and they arrive with its activity reports.
         if (link.kind === "t3_thread" && !link.ref.machine)
           void deps
             .services()

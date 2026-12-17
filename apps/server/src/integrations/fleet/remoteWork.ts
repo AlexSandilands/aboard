@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import {
+  AgentHarness,
   AgentSessionRef,
   ApiErrorBody,
+  MachineRunUsage,
   CarriedThread,
   T3ThreadRef,
   type CarriedTask,
@@ -516,6 +518,43 @@ export function createRemoteWork(deps: {
     return state.result;
   }
 
+  /**
+   * Stores the tokens a run's job brought back as the run's usage here: its session's files are on the machine, which
+   * reads them in its activity reports, and these give way to that (sessionUsage.replaceFromMachine). Answers the
+   * result without them, as a run records nothing of them itself. Never throws.
+   */
+  const keepUsage = async (
+    runId: string,
+    result: RunnerResult,
+    said: RunPatch["model"] = null,
+  ): Promise<RunnerResult> => {
+    const { usage: _sent, ...rest } = result;
+    const usage = MachineRunUsage.safeParse(result).data?.usage ?? [];
+    try {
+      const s = services();
+      const run = s.sail.run(runId);
+      // What the machine said it ran on, as it went; the run's record has it too once that was applied.
+      const model = said ?? run.model;
+      const harness = AgentHarness.safeParse(model?.provider);
+      if (harness.success) {
+        await s.usage.recordRun({
+          harness: harness.data,
+          sessionId: result.sessionId ?? run.sessionId,
+          runId,
+          taskId: run.taskId,
+          purpose: run.automation,
+          model: model?.model ?? null,
+          usage,
+          costUsd: result.costUsd ?? null,
+          at: new Date(now()).toISOString(),
+        });
+      }
+    } catch (error) {
+      log.warn(`[fleet] couldn't record the usage of run ${runId}: ${messageOf(error)}`);
+    }
+    return rest;
+  };
+
   const reattach: RemoteWork["reattach"] = async (machineId, runId, onUpdate) => {
     const machine = { id: machineId, name: services().fleet.get(machineId).name };
     const label = `run ${runId}`;
@@ -528,7 +567,7 @@ export function createRemoteWork(deps: {
       "fleet",
       `${label} on ${machine.name} read again: ${ending.kind}${"error" in ending ? ` (${ending.error})` : ""}`,
     );
-    return ending;
+    return ending.kind === "done" ? { kind: "done", result: await keepUsage(runId, ending.result) } : ending;
   };
 
   const readAgain = async (
@@ -770,9 +809,13 @@ export function createRemoteWork(deps: {
       // The job's own request says what is wrong with the machine.
     });
     try {
-      return (await runJob(machine, job, RUN_GRACE_MS, linkingSession(run.id, update))) as Awaited<
-        ReturnType<Runner["start"]>
-      >;
+      let model: RunPatch["model"] = null;
+      const recording = (patch: RunPatch) => {
+        if (patch.model) model = patch.model;
+        update(patch);
+      };
+      const result = (await runJob(machine, job, RUN_GRACE_MS, linkingSession(run.id, recording))) as RunnerResult;
+      return await keepUsage(run.id, result, model);
     } catch (error) {
       if (error instanceof MachineUnreachableError) markUnreachable(run.id, machine.id);
       throw error;

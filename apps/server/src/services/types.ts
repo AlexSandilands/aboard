@@ -62,6 +62,7 @@ import type { AutomationRequestsService } from "./automationRequests.ts";
 import type { RecurringService } from "./recurring.ts";
 import type { LogbookService } from "./logbook.ts";
 import type { StatsService } from "./stats.ts";
+import type { ActivityService } from "./activity.ts";
 import type { Effects } from "./core.ts";
 import type { AttentionService } from "./attention.ts";
 import type { ConnectorAccess } from "./connectorAccess.ts";
@@ -115,6 +116,8 @@ export interface Services {
   automationRequests: AutomationRequestsService;
   logbook: LogbookService;
   stats: StatsService;
+  /** What machines said was made in their checkouts and what their agents used (activity reports). */
+  activity: ActivityService;
   notifications: NotificationsService;
   social: SocialService;
   suggestions: SuggestionsService;
