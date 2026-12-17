@@ -989,7 +989,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         sync: () => fleetSync,
         remote: () => remoteWork,
         runGit: overrides.sailGit ?? defaultRunGit,
-        inCloud: isCortex,
         // The user's own start: Sail's quiet hours and caps don't hold it.
         ...(isCortex
           ? {

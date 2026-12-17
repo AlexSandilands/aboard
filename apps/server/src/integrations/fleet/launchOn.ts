@@ -106,8 +106,6 @@ export function createLaunchHandOver(deps: {
   remote: () => Pick<RemoteWork, "t3Before">;
   /** Reads the board's checkout when the task's code is here. */
   runGit: RunGit;
-  /** The cortex role, where no project has a folder and a machine has one by its repository. */
-  inCloud?: boolean;
   /** A cloud server's pick for a task on Any machine (picking.ts, fleet.md#any-machine). */
   pick?: (taskId: string) => MachinePick;
   log?: Logger;
@@ -199,7 +197,7 @@ export function createLaunchHandOver(deps: {
     const project = deps.services().projects.get(task.projectId);
     // Only what the machine reported: one not heard from yet is left to refuse the hand-over itself.
     const checkout =
-      project.workspaceRoot || (deps.inCloud && project.repository)
+      project.workspaceRoot || project.repository
         ? fleet.checkouts(machine.id)?.find((c) => c.projectId === project.id)
         : undefined;
     const projects = `Settings › Fleet › ${machine.name} › Projects`;
@@ -234,7 +232,7 @@ export function createLaunchHandOver(deps: {
         "CONFLICT",
         held
           ? `${machine.name}, which holds ${taskLabel(task)}, can't be reached; try again once it's connected.`
-          : `${machine.name} can't be reached, so ${taskLabel(task)} can't be handed to it for this session. Choose ${deps.inCloud ? "another machine" : "This machine"}, or try again once it's connected.`,
+          : `${machine.name} can't be reached, so ${taskLabel(task)} can't be handed to it for this session. Choose another machine, or try again once it's connected.`,
       );
     }
     if (!held) checkFolder(task, machine);
@@ -455,32 +453,9 @@ export function createLaunchHandOver(deps: {
     async choose(taskId, runOn, actor) {
       // Before the choice is saved: a change to the task meanwhile would fail the hand-over going on.
       assertFree(taskId);
-      const s = deps.services();
-      const saved = s.tasks.setRunOn(taskId, runOn, actor);
-      // A cloud server keeps the task until it starts, so the pick can change until then and no edit waits for the
+      // Cortex keeps the task until it starts, so the pick can change until then and no edit waits for the
       // machine (fleet.md#choosing-a-machine-on-cortex).
-      if (deps.inCloud) return saved;
-      const where = taskRunsOn(s, taskId);
-      if (!where.machineId) return saved;
-      const machine = { id: where.machineId, name: where.machineName ?? s.fleet.get(where.machineId).name };
-      launching.set(taskId, "pick");
-      try {
-        if (liveMachine(machine.id)?.connection !== "connected") {
-          throw new AppError("CONFLICT", `${machine.name} can't be reached`);
-        }
-        checkFolder(saved, machine);
-        return await deps.sync().handOver(taskId, machine.id, actor);
-      } catch (error) {
-        // Where the task is comes first: a toast clips a long reason.
-        const said =
-          `This board still holds ${taskLabel(saved)}: ${messageOf(error).replace(/[.\s]+$/, "")}. ` +
-          `Choose ${machine.name} again to hand it over.`;
-        throw error instanceof AppError
-          ? new AppError(error.code, said, error.details)
-          : new AppError("CONFLICT", said);
-      } finally {
-        launching.delete(taskId);
-      }
+      return deps.services().tasks.setRunOn(taskId, runOn, actor);
     },
   };
 

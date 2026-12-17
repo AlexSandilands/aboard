@@ -396,7 +396,6 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
         checkouts: () => [{ projectId: project.id, state: notSetUp ? "not-set-up" : "ready" }] as never,
         request: async () => new Response(null, { status: 404 }),
       }),
-      inCloud: true,
       sync: () => ({
         handingOver: () => false,
         handOver: async () => {
@@ -470,7 +469,6 @@ describe("a T3 Code thread on a Backlog task, once the machine's T3 Code can sta
         checkouts: () => null,
         request: async () => new Response(null, { status: 404 }),
       }),
-      inCloud: true,
       sync: () => ({
         handingOver: () => false,
         handOver: async () => {
