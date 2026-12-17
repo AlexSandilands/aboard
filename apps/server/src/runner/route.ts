@@ -44,6 +44,10 @@ function hasPath(store: RoutedStore, path: string): boolean {
   return store.services.projects.list().some((p) => p.workspaceRoot !== null && inside(p.workspaceRoot, path));
 }
 
+/**
+ * A store with no Cortex to ask (`findTask`) looks in its own database. A runner working for Cortex always has one, and
+ * keeps no tasks (ADR 0042); this is for a store that works for none, where the database is all there is.
+ */
 const localTask = (store: RoutedStore, ref: string): FoundTask | null => {
   try {
     const task = store.services.tasks.summary(store.services.tasks.resolveId(ref));
