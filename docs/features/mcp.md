@@ -320,6 +320,15 @@ text when both are present.
 - `get_task` has a **Board** line under the Project line (`boardWhere` in `mcp/shared.ts`): `Board: Cortex`, with the
   board's name when the server has several, and for a call a runner passed on (`createMachineToolCaller`)
   `Board: Cortex, which <machine> passes your calls to`. Other results' short form has none.
+- **An agent's own work** is asked about only on a call a runner passed on (`passedOn` on the tool context): that
+  agent is on a machine, where the board opens a linked session or thread and the runner reads the screenshots it
+  names. Such a call gets **Link your work** on `set_plan` and `move_task` to `in_progress` (`selfLinkReminder`, with
+  the session's label, "Planning #N" or "Implementing #N"; Missing links then leaves out its own self-link hints), the
+  T3 thread and session hints in **Missing links** on a task in progress (the session one in `get_task`), and the
+  screen capture nudges below. The call reaches Cortex as the machine's, so the runner sends the agent's MCP client
+  name beside the arguments (`CallToolParams.client`), and `harnessOfClient` reads the harness from that. An agent
+  that calls Cortex itself gets none of these: the board can't open a session it has nowhere, and `update_step`'s
+  `images` answer `NEEDS_RUNNER` there.
 - `get_task` returns the same render plus the newest Logbook entries (`logbook`, default 10) and a pointer when a
   review round is waiting. An open PR's link line ends with its unanswered review threads, who spoke last on them and
   which of those have no repository access ("3 unanswered review threads (@coderabbitai, @bob; no repo access:
@@ -352,13 +361,17 @@ text when both are present.
     that is already Done never nags.
   - _Stale plan_: the task is In Progress with a step in progress, but no step has changed for
     `STALE_PLAN_MS` (30 minutes).
+  - _Missing screen capture step_ (`captureStepHint`): for a call a runner passed on, in `set_plan`, `update_plan`,
+    `create_task` and (when labels were passed) `update_task` results, for an open task labelled `ui` whose plan has
+    no step mentioning a screen capture or screenshot (title or notes); names the `add_steps` call, moving the step
+    ahead of a review or PR step, and what the step must do ([plans.md](plans.md#screen-captures)).
   - _Batched completion_ is not a section: an `update_plan` result on an In Progress task that moved two or
     more steps straight to done without ever starting them (`startedAt` still null) says so after the headline
     (`batchedCompletionHint`), and tells the agent to use `update_step` as it goes. It stays quiet at Review
     and Done, where the open-steps hint asks for exactly that catch-up.
 
-  A `ui` task moved to Review with no image in any plan step's notes gets a warning after the `move_task`
-  headline (`missingScreenshotsWarning`); the move still happens. An image pasted into the description doesn't
+  A `ui` task moved to Review, on a call a runner passed on, with no image in any plan step's notes gets a warning
+  after the `move_task` headline (`missingScreenshotsWarning`); the move still happens. An image pasted into the description doesn't
   count: it is usually the bug report's own picture.
 
   Renderings that aren't for the implementing agent (the reviewer's `taskText`) leave it out: it is opt-in
@@ -466,7 +479,9 @@ Descriptions are written for agents, and they are most of what an agent knows ab
   (`add_to_backlog`, `close_task`).
 - Put guidance agents must act on in **results** too (Missing links, Missing labels, the Sail flag, review loop
   instructions): agents follow a result they just got more reliably than instructions read once. Show
-  it only where it applies, or agents learn to skip it.
+  it only where it applies, or agents learn to skip it. **Link your work**, on `set_plan` and `move_task` to
+  `in_progress`, is the case in point: it comes when an agent starts work, not when it reads a task
+  ([how an agent links itself](agent-sessions.md#how-an-agent-links-itself)).
 - `get_task` must not tell a reviewer to start a reviewer: the review loop instructions come only from
   `move_task` and `start_review`.
 - Formatting is offered, not required. The long text fields (`description` on `create_task` and `update_task`,

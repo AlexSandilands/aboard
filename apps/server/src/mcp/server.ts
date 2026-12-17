@@ -183,7 +183,7 @@ const machineCalls = new WeakMap<Request, PassedOnCall>();
  * machine's credential: every tool, as `<agent> on <machine>`, its approvals the machine's.
  */
 export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
-  return async ({ name, arguments: args, actor, files, tmux, origins }, machineId) => {
+  return async ({ name, arguments: args, actor, files, tmux, origins, client }, machineId) => {
     const record = ctx.services.fleet.list().find((m) => m.id === machineId);
     if (!record) return { text: "CONFLICT: This board doesn't have that machine any more", isError: true };
     const who = `${actor?.trim() || "agent"} on ${record.name}`.slice(0, 64);
@@ -206,6 +206,7 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       files: (files ?? []).map((file) => ({ ...file, bytes: new Uint8Array(Buffer.from(file.data, "base64")) })),
       ...(tmux ? { tmux } : {}),
       ...(origins ? { origins } : {}),
+      ...(client ? { client } : {}),
     };
     machineCalls.set(request, passedOn);
     const res = await app.request(asInternal(request, machineRequester(ctx.services.fleet.get(machineId))));

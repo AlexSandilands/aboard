@@ -30,7 +30,7 @@ import {
 } from "@repo/contracts";
 import { currentRequester } from "../services/requester.ts";
 import { machineLine } from "./machines.ts";
-import { deliveryHint, renderTaskShort, type ChildLogbook } from "./format.ts";
+import { deliveryHint, harnessOfClient, renderTaskShort, type ChildLogbook } from "./format.ts";
 import { fixPrsTrustedBots } from "../sail/automations/fixPrs.ts";
 import type { AppContext } from "../app.ts";
 import { boardUrlOf } from "../config.ts";
@@ -66,6 +66,11 @@ export interface PassedOnCall {
   tmux?: string;
   /** The git remote the machine read for each folder the arguments name, by folder; not the agent's `repository`. */
   origins?: Readonly<Record<string, string>>;
+  /**
+   * The agent's MCP client name, as the machine read it. The call reaches Cortex as the machine's, so `client()` names
+   * no agent here: this says which harness to ask to link its session (harnessOfClient).
+   */
+  client?: string;
 }
 
 /** The machine a call was passed on from, and what it read of the folders it names. */
@@ -547,10 +552,14 @@ export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string
 
 /**
  * Mutating tools answer with a one-line confirmation plus the task's new state. `planningHints` adds the
- * "Missing labels", "Suggested model" and (when Start planned tasks is on) "Sail flag" nudges; only the planning
- * moments (set_plan, create_task) ask for them, so they aren't noise elsewhere. Every result carries the "Plan progress"
- * nudges; `closing` (the move to Done) adds the open-steps one, which get_task never shows for a task that is already
- * Done.
+ * "Missing labels", "Suggested model", "Missing screen capture step" and (when Start planned tasks is on) "Sail flag"
+ * nudges; only the planning moments (set_plan, create_task) ask for them, so they aren't noise elsewhere. Every result
+ * carries the "Plan progress" nudges; `closing` (the move to Done) adds the open-steps one, which get_task never shows
+ * for a task that is already Done.
+ *
+ * What concerns the agent's own session, thread and files (Missing links' self-link hints, "Link your work", the screen
+ * capture step) is only for a call a runner passed on (`passedOn`): its agent is on a machine, where the board opens a
+ * linked session or thread and the runner reads the screenshots it names. An agent calling Cortex itself has neither.
  */
 export function taskResult(
   ctx: AppContext,
@@ -560,6 +569,11 @@ export function taskResult(
     planningHints?: boolean;
     closing?: boolean;
     deliveryHint?: boolean;
+    /** The call a runner passed on, when it was one (ToolContext's `passedOn`). */
+    passedOn?: PassedOnCall | undefined;
+    captureHint?: boolean;
+    /** The caller is starting work: the result says how to link its own session or thread, by this label. */
+    selfLink?: string;
   } = {},
 ): CallToolResult {
   const { services } = ctx;
@@ -574,13 +588,19 @@ export function taskResult(
     opts.deliveryHint || opts.planningHints
       ? epicDeliveryHint(ctx, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
       : null;
-  // The board can't read the agent's files or link its session, so it asks for neither.
-  const shared = { machineLine: machineLine(ctx, task), canApprove: isConnector(), selfLinkHints: false };
+  const { passedOn } = opts;
+  const own = passedOn
+    ? opts.selfLink
+      ? { selfLink: { harness: harnessOfClient(passedOn.client), label: opts.selfLink } }
+      : {}
+    : { selfLinkHints: false };
+  const shared = { ...own, machineLine: machineLine(ctx, task), canApprove: isConnector() };
   const body = opts.planningHints
     ? renderTaskShort(task, project, {
         ...shared,
         labelsInUse: services.labels.usage(),
         modelHint: true,
+        captureHint: Boolean(passedOn),
         sailHint: startPlannedOn(services, task.projectId, task.parent?.id ?? null),
         deliveryHint: delivery,
         progress,
@@ -595,6 +615,7 @@ export function taskResult(
         deliveryHint: delivery,
         ticketSystems,
         trustedBots,
+        ...(opts.captureHint && passedOn ? { captureHint: true } : {}),
       });
   return textResult(`${headline}\n\n${body}`);
 }

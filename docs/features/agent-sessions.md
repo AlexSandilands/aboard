@@ -76,10 +76,13 @@ absolute path, with trailing separators dropped (`AgentSessionRef`). The board l
 
 Agents are told this in four places: the `link` tool's description and the server instructions, the hand-off and
 planning prompts, the results of `set_plan` and `move_task` to `in_progress`, and `get_task`'s **Missing links**. The
-session hint in **Missing links** asks only when the MCP client is Claude Code, Codex, Copilot CLI or Antigravity
-(`harnessOfClient` in `apps/server/src/mcp/format.ts`). Codex names itself `codex-mcp-client` in `initialize` and in its
-User-Agent (checked on codex-cli 0.166.0), agy `antigravity-client` (agy 1.5.19); the server is stateless, so tool calls
-read it from the User-Agent. The shipped skill
+last two come only to an agent on a machine, whose calls its runner passes on: an agent that calls Cortex itself has
+no session or thread the board could open ([mcp.md](mcp.md#results)). The session hint in **Missing links** asks only
+when the MCP client is Claude Code, Codex, Copilot CLI or Antigravity (`harnessOfClient` in
+`apps/server/src/mcp/format.ts`). Codex names itself `codex-mcp-client` in `initialize` and in its User-Agent (checked
+on codex-cli 0.166.0), agy `antigravity-client` (agy 1.5.19); the server is stateless, so tool calls read it from the
+User-Agent. The runner reads it so and sends it with each call it passes on (`CallToolParams.client`), since the call
+reaches Cortex as the machine's. The shipped skill
 and `AGENTS.md` snippet say the same.
 
 ### How an agent links itself

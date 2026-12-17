@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CallToolReply, type CarriedFile } from "@repo/contracts";
 import { asRequester } from "../services/requester.ts";
 import { createTestHarness } from "../test/harness.ts";
 
@@ -77,6 +78,96 @@ describe("MCP on a cloud server", () => {
     expect(text).toContain(`http://127.0.0.1:5317/api/attachments/${image.id} (bug.png`);
     expect((await h.request(`/api/attachments/${image.id}`)).status).toBe(200);
     expect((await call("move_task", { task: "#1", status: "review" })).text).not.toContain("screenshot");
+  });
+
+  describe("an agent's own work", () => {
+    const phases = [{ title: "Build", steps: [{ title: "Do it" }] }];
+
+    /** A call a machine's runner passed on, from an agent whose MCP client is `agent`. */
+    const passedOn = async (
+      name: string,
+      args: Record<string, unknown>,
+      agent = "claude-code",
+      files: CarriedFile[] = [],
+    ) => {
+      const routes = [{ kind: "socket" as const, deviceId: "device-engine" }];
+      const machine =
+        h.services.fleet.list().find((m) => m.name === "engine") ??
+        h.services.fleet.add({ instanceId: randomUUID(), name: "engine", routes });
+      return CallToolReply.parse(
+        await h.integrations.fleetSync.ask(machine.id, "callTool", {
+          name,
+          arguments: args,
+          actor: agent,
+          client: agent,
+          ...(files.length ? { files } : {}),
+        }),
+      );
+    };
+
+    it("asks an agent on a machine to link itself as it starts work, by its harness", async () => {
+      await call("add_to_backlog", { repository, title: "First" });
+      const planned = await passedOn("set_plan", { task: "#1", phases });
+      expect(planned.isError).toBe(false);
+      const reminder = (text: string) => text.split("Link your work:")[1] ?? "";
+      expect(reminder(planned.text)).toContain('label: "Planning #1"');
+      expect(reminder(planned.text)).toContain('harness: "claude-code"');
+      // A harness it knows narrows the hosts to it and T3 Code.
+      expect(reminder(planned.text)).not.toContain("codex");
+
+      const started = await passedOn("move_task", { task: "#1", status: "in_progress" });
+      expect(reminder(started.text)).toContain('label: "Implementing #1"');
+      // The reminder says it all, so Missing links doesn't repeat it.
+      expect(started.text).not.toContain("T3 thread: only if");
+      expect((await passedOn("move_task", { task: "#1", status: "planned" })).text).not.toContain("Link your work:");
+
+      await passedOn("move_task", { task: "#1", status: "in_progress" });
+      const read = await passedOn("get_task", { task: "#1" });
+      expect(read.text).toContain("Missing links:");
+      expect(read.text).toContain("Your session: only if");
+      expect(read.text).toContain("T3 thread: only if");
+      // Codex's client names Codex's session.
+      expect((await passedOn("get_task", { task: "#1" }, "codex-mcp-client")).text).toContain('harness: "codex"');
+    });
+
+    it("asks nothing of the kind of an agent that calls Cortex itself", async () => {
+      await call("add_to_backlog", { repository, title: "First" });
+      expect((await call("set_plan", { task: "#1", phases })).text).not.toContain("Link your work:");
+      const started = await call("move_task", { task: "#1", status: "in_progress" });
+      expect(started.text).not.toContain("Link your work:");
+      expect(started.text).not.toContain("T3 thread:");
+      const read = await call("get_task", { task: "#1" });
+      expect(read.text).not.toContain("Your session:");
+      expect(read.text).not.toContain("T3 thread:");
+    });
+
+    it("asks an agent on a machine for a ui task's screen capture step, and warns at Review without one", async () => {
+      await call("add_to_backlog", { repository, title: "Menu", labels: ["ui"] });
+      await call("add_to_backlog", { repository, title: "Index", labels: ["backend"] });
+      const plan = (task: string, steps: string[]) =>
+        passedOn("set_plan", { task, phases: [{ title: "Build", steps: steps.map((title) => ({ title })) }] });
+      expect((await plan("#2", ["Add the index"])).text).not.toContain("screen capture");
+      expect((await plan("#1", ["Build the menu"])).text).toContain("Missing screen capture step:");
+      expect((await plan("#1", ["Build the menu", "Screen capture of each state"])).text).not.toContain(
+        "Missing screen capture step",
+      );
+
+      const toReview = (task: string) => passedOn("move_task", { task, status: "review" });
+      const moved = await toReview("#1");
+      expect(moved.text).toContain("labelled ui and no plan step has a screenshot attached");
+      expect(h.services.tasks.summary(h.services.tasks.resolveId("#1")).status).toBe("review");
+      expect((await toReview("#2")).text).not.toContain("screenshot");
+
+      // A capture the machine sent with update_step counts.
+      const path = "/home/agent/menu.png";
+      const file = { path, filename: "menu.png", mime: "image/png", data: "iVBORw0KGgo=" };
+      await passedOn("move_task", { task: "#1", status: "in_progress" });
+      const attached = await passedOn("update_step", { task: "#1", step: "1.2", status: "done", images: [path] }, "x", [
+        file,
+      ]);
+      expect(attached.text).toContain("Attached 1 image(s)");
+      expect((await toReview("#1")).text).not.toContain("screenshot attached");
+    });
   });
 
   describe("the machine a task runs on", () => {

@@ -77,10 +77,16 @@ async function joined(name = "engine", userHome?: string) {
   return { cortex, runner, machine, link };
 }
 
-/** An agent's MCP client on the machine, calling the runner as agents there do. */
-async function agentOn(runner: RunningServer, name = "claude-code") {
+/**
+ * An agent's MCP client on the machine, calling the runner as agents there do. A stateless server reads its name on a
+ * tool call from the User-Agent, which `userAgent` sets.
+ */
+async function agentOn(runner: RunningServer, name = "claude-code", userAgent?: string) {
   const client = new Client({ name, version: "1.0.0" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${runner.url}/mcp`)));
+  const requestInit = userAgent ? { headers: { "user-agent": userAgent } } : undefined;
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${runner.url}/mcp`), requestInit ? { requestInit } : undefined),
+  );
   cleanups.push(() => client.close());
   const call = async (tool: string, args: Record<string, unknown> = {}) => {
     const result = await client.callTool({ name: tool, arguments: args });
@@ -200,6 +206,18 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const path = new RegExp(`(\\S+${image!.id}\\.png)`).exec(read.text)?.[1];
     expect(path).toBeDefined();
     expect(readFileSync(path!).equals(PNG)).toBe(true);
+  });
+
+  it("is asked to link its own session by its harness, which the runner names to Cortex", async () => {
+    const { services, project, runner } = await working();
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "Started here", plan }));
+    const codex = await agentOn(runner, "codex-mcp-client", "codex-mcp-client/0.166.0");
+    const started = await codex.call("move_task", { task: taskLabel(task), status: "in_progress" });
+    const reminder = started.text.split("Link your work:")[1] ?? "";
+    expect(reminder).toContain(`label: "Implementing ${taskLabel(task)}"`);
+    expect(reminder).toContain('harness: "codex"');
+    expect(reminder).not.toContain('harness: "claude-code"');
   });
 
   it("links its own session as one on this machine", async () => {

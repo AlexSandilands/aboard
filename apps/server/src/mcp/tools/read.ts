@@ -91,7 +91,7 @@ function withOpenRoundPointer(detail: string, task: TaskDetail): string {
  * get_handoff_prompt.
  */
 export const registerReadTools: ToolRegistrar = (server, tc) => {
-  const { services, ctx, client } = tc;
+  const { services, ctx } = tc;
   server.registerTool(
     "board_overview",
     {
@@ -329,7 +329,8 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         const detail = renderTaskDetail(task, safeProject(services, task.projectId), {
           logbook: args.logbook ?? 10,
           labelsInUse: services.labels.usage(),
-          sessionHarness: harnessOfClient(client()),
+          // The call reaches Cortex as the machine's, so the agent's client is the one its runner read.
+          sessionHarness: harnessOfClient(tc.passedOn?.client),
           progress: { now: Date.now() },
           autoReview: services.reviews.effectiveAutoReview(task.id),
           // For a machine's agent, which can't sign in here: names the machine fetches each by and puts its file's
@@ -347,7 +348,8 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           canApprove: isConnector(),
           boardLine: boardWhere(tc),
           machineLine: machineLine(ctx, task),
-          selfLinkHints: false,
+          // Only an agent on a machine has a session or thread the board can open there.
+          selfLinkHints: Boolean(tc.passedOn),
           ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task) } : {}),
         });
         return textResult(withOpenRoundPointer(detail, task));

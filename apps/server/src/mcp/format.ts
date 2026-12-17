@@ -18,7 +18,9 @@ import {
   selfLinkCall,
   selfLinkUnless,
   selfLinkLookups,
+  selfLinkReminder,
   type AgentHarness,
+  attachmentIdsIn,
   TASK_STATUSES,
   checksWaitText,
   shownChecksWait,
@@ -74,6 +76,12 @@ import { redact } from "../integrations/claudeTranscript.ts";
 import type { SessionTranscript } from "../integrations/sessionTranscript.ts";
 
 /** Plaintext renderings for agents. Compact, stable, no JSON dumps. */
+
+/** Who is starting work (null for a client the board can't place), and the name its session should go by. */
+export interface SelfLinkAsk {
+  harness: AgentHarness | null;
+  label: string;
+}
 
 /**
  * The harness an MCP client is, when it can link its own session: Claude Code says `claude-code`; Copilot CLI's name
@@ -593,6 +601,49 @@ export function labelHint(task: TaskDetail, labelsInUse: ReadonlyArray<LabelUsag
   );
 }
 
+/** A step title or note that already asks for a screen capture. */
+const CAPTURE_WORDS = /screen[ -]?(?:capture|shot)|screenshot/i;
+
+/** Tasks the board treats as UI work for the screen capture nudges: the planning agent judges, the label is ours. */
+const isUiTask = (task: Pick<TaskDetail, "labels">): boolean => task.labels.some((l) => l.toLowerCase() === "ui");
+
+/** A nudge to add a screen capture step to the plan of an open task labelled ui that has none. */
+export function captureStepHint(task: TaskDetail): string | null {
+  if (!isUiTask(task) || task.kind === "epic" || task.manual || task.progress.total === 0) return null;
+  if (task.resolution || task.archivedAt || task.status === "review" || task.status === "done") return null;
+  const mentioned = task.phases.some((p) =>
+    p.steps.some((s) => CAPTURE_WORDS.test(s.title) || CAPTURE_WORDS.test(s.notes ?? "")),
+  );
+  if (mentioned) return null;
+  return (
+    "This task is labelled ui, but no plan step asks for a screen capture. Add one with " +
+    `add_steps(task: "${taskLabel(task)}", steps: [{title: "Screen capture: ...", notes: "<the states to capture>"}]), ` +
+    "and if the plan has a review or PR step, move it ahead of that with update_plan (move: {before}): " +
+    "open the changed surface in a real browser in each state the change introduced (menus open, warnings showing, " +
+    "narrow width where relevant), look at every screenshot, fix what is wrong, then attach them with " +
+    'update_step(step, status: "done", images: [absolute paths]).'
+  );
+}
+
+/**
+ * How many images the plan's steps carry: the captures an agent attached with update_step. An image pasted into the
+ * description (the bug report's screenshot) doesn't count, or a UI bug fix would never be asked for its own capture.
+ */
+export const stepImageCount = (task: Pick<TaskDetail, "phases">): number =>
+  new Set(task.phases.flatMap((p) => p.steps.flatMap((s) => attachmentIdsIn(s.notes)))).size;
+
+/** The warning, when a ui task moves to Review with no capture attached to a step. The move still happens. */
+export function missingScreenshotsWarning(task: TaskDetail): string | null {
+  if (!isUiTask(task) || task.kind === "epic" || task.manual || task.resolution || stepImageCount(task) > 0) {
+    return null;
+  }
+  return (
+    "Warning: this task is labelled ui and no plan step has a screenshot attached. Open the changed surface in a real browser " +
+    "in each state you introduced, look at your screenshots and fix anything wrong, then attach them with " +
+    `update_step(task: "${taskLabel(task)}", step, images: [absolute paths]) before you open the PR.`
+  );
+}
+
 /** A nudge, at planning moments, to suggest a model tier for a planned open task that has none. */
 export function suggestedModelHint(task: TaskDetail): string | null {
   if (task.suggestedModel || task.manual || task.progress.total === 0 || task.resolution || task.status === "done") {
@@ -926,9 +977,16 @@ export function renderTaskDetail(
     logbook?: number;
     labelsInUse?: ReadonlyArray<LabelUsage>;
     modelHint?: boolean;
+    /** Asks for a screen capture step when a ui task's plan has none (captureStepHint). */
+    captureHint?: boolean;
     /** The harness calling, when it is one that can link its own session; the Missing links hint asks for it. */
     sessionHarness?: AgentHarness | null;
-    /** False in the cloud, which can't open the agent's session or thread: nothing asks for a link to it. */
+    /** The caller is starting work on the task: tell it how to link itself, whatever is linked already. */
+    selfLink?: SelfLinkAsk;
+    /**
+     * False for an agent that calls Cortex itself rather than through a machine's runner: the board can't open a session
+     * or thread it has nowhere, so nothing asks for a link to it.
+     */
     selfLinkHints?: boolean;
     /** Whether Start planned tasks is on for the task's scope, which makes the Sail flag worth asking about. */
     sailHint?: boolean;
@@ -1100,16 +1158,25 @@ export function renderTaskDetail(
       lines.push(`- ${linkText(link, opts.ticketSystems, opts.trustedBots, wait)}`);
     }
   }
+  const reminder =
+    opts.selfLink && opts.selfLinkHints !== false && !task.manual && task.status !== "done" && !task.archivedAt
+      ? opts.selfLink
+      : null;
   const missing = missingLinkHints(
     task,
     opts.sessionHarness ?? null,
     opts.ticketSystems,
     opts.autoReview ?? false,
-    opts.selfLinkHints !== false,
+    // The reminder says it all, so Missing links doesn't repeat it.
+    opts.selfLinkHints !== false && reminder === null,
   );
   if (missing.length) {
     lines.push("", "Missing links:");
     for (const hint of missing) lines.push(`- ${hint}`);
+  }
+  if (reminder) {
+    lines.push("", "Link your work:");
+    for (const line of selfLinkReminder({ task: `"${taskLabel(task)}"`, ...reminder })) lines.push(`- ${line}`);
   }
   const progress = opts.progress
     ? progressHints(task, opts.progress.now, { closing: opts.progress.closing ?? false })
@@ -1122,6 +1189,8 @@ export function renderTaskDetail(
   if (labels) lines.push("", "Missing labels:", `- ${labels}`);
   const model = opts.modelHint ? suggestedModelHint(task) : null;
   if (model) lines.push("", "Missing suggested model:", `- ${model}`);
+  const capture = opts.captureHint ? captureStepHint(task) : null;
+  if (capture) lines.push("", "Missing screen capture step:", `- ${capture}`);
   const sail = opts.sailHint ? sailFlagHint(task) : null;
   if (sail) lines.push("", "Sail flag not set:", `- ${sail}`);
   if (opts.deliveryHint) lines.push("", "Epic delivery not chosen:", `- ${opts.deliveryHint}`);
@@ -1170,6 +1239,7 @@ export function renderTaskShort(
   opts: {
     labelsInUse?: ReadonlyArray<LabelUsage>;
     modelHint?: boolean;
+    captureHint?: boolean;
     sailHint?: boolean;
     deliveryHint?: string | null;
     progress?: { now: number; closing?: boolean };
@@ -1177,6 +1247,7 @@ export function renderTaskShort(
     ticketSystems?: readonly TicketSystem[];
     /** Fix PRs' trusted bots for the task, as get_task passes them, so the PR line reads the same in both. */
     trustedBots?: readonly string[];
+    selfLink?: SelfLinkAsk;
     selfLinkHints?: boolean;
     machineLine?: string | null;
     canApprove?: boolean;
