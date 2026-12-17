@@ -1,9 +1,7 @@
 import { z } from "zod";
-import { DEFAULT_RUNNER_PORT } from "./desktop.ts";
 import { ProviderId } from "./providers.ts";
 import { MachineCheckout } from "./machineProjects.ts";
-import { MachineLocalBoards } from "./machineBoards.ts";
-import { ServerRole } from "./schemas.ts";
+import { AnyServerRole } from "./schemas.ts";
 import { SailLimitsOverride } from "./sailLimits.ts";
 import { TimeZone } from "./timeZone.ts";
 
@@ -26,7 +24,6 @@ export const machineProtocolCompatible = (ours: number, theirs: number): boolean
  * every other one looks. `FLEET_UPDATE_PATH` is kept for the same reason.
  */
 export const FLEET_DESCRIPTOR_PATH = "/machine/descriptor";
-export const FLEET_PAIR_PATH = "/machine/pair";
 export const FLEET_SESSION_PATH = "/fleet/session";
 
 /** What a runner can do, so a board never has to guess from its version. */
@@ -56,10 +53,7 @@ export const MachineCapability = z.enum([
    * by itself and doesn't say it.
    */
   "checkouts",
-  /**
-   * `DELETE /fleet/tasks/:id` takes `ReleaseQuery`: it refuses while the task is busy there (`ifIdle`), cleans up
-   * its worktrees and says why it came back (`handBack`), so the board hands finished tasks back by itself.
-   */
+  /** A board-held copy's hand-back (`DELETE /fleet/tasks/:id`), from before machines kept no copies; still sent. */
   "releaseIfIdle",
   /** `GET`/`POST /fleet/projects/:id/t3`: whether its T3 Code has each project's checkout, and adding it there. */
   "t3Projects",
@@ -68,20 +62,14 @@ export const MachineCapability = z.enum([
    * `sudo` in its status.
    */
   "prerequisiteFixes",
-  /**
-   * Takes a task over from another machine, on a fresh branch (`HandOverRequest.fork`), stops what works on a task
-   * (`/stop`) and gives up one it lost (`/give-up`): fleet.md#reassigning-a-task.
-   */
+  /** Stops what works on a task (`/stop`) and gives up one it lost (`/give-up`): fleet.md#reassigning-a-task. */
   "reassign",
   /**
    * `POST /fleet/t3` answers `projectOptions`: the launch dialog's options for a task it doesn't hold yet, by its
    * project, so a board can hand a Backlog task over when a session starts on it (ADR 0020).
    */
   "launchHandOver",
-  /**
-   * `GET /fleet/tasks/:id/code`: what a task it holds has that origin doesn't (unpushed commits, uncommitted
-   * changes), which the board checks before it moves the task to another machine (#234).
-   */
+  /** `GET /fleet/tasks/:id/code`, from before machines kept no copies; still sent, and read by no board. */
   "codeState",
   /**
    * A Sail run there set to T3 Code (or Auto) starts a thread in the machine's own T3 Code when it is connected
@@ -110,15 +98,7 @@ export const MachineCapability = z.enum([
    * (ADR 0038). Without it a machine works for the board it was paired with only.
    */
   "boards",
-  /**
-   * `/fleet/boards*`: lists the boards on that machine's own computer and lets the server's owner make, rename,
-   * archive, restore and delete them there (ADR 0038).
-   */
-  "manageBoards",
-  /**
-   * Asks its board for the go-ahead (the bridge's `goAhead`) before it first starts a task it was picked for on Any
-   * machine, and sends its load and free slots with its heartbeat (ADR 0039). Without it a machine is never picked.
-   */
+  /** Sends its load and free slots with its heartbeat (ADR 0039). Without it a machine is never picked. */
   "goAhead",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
@@ -136,7 +116,7 @@ export const MachineDescriptor = z.object({
   name: z.string(),
   version: z.string(),
   protocolVersion: z.number().int().positive(),
-  role: ServerRole,
+  role: AnyServerRole,
   /** Capabilities this board doesn't know yet are dropped, not an error: a newer runner stays readable. */
   capabilities: z.array(z.string()).transform((list) => list.filter((c) => MachineCapability.safeParse(c).success)),
   /** Whether a board is paired with it. A runner serves one board, so a paired one refuses any other. */
@@ -155,21 +135,6 @@ export const PairedBoard = z.object({
   name: z.string().trim().min(1).max(100),
 });
 export type PairedBoard = z.infer<typeof PairedBoard>;
-
-/** `POST /machine/pair`: a one-time pairing code, and who is asking. */
-export const PairMachineInput = z.object({
-  code: z.string().trim().min(1).max(64),
-  board: PairedBoard,
-});
-export type PairMachineInput = z.infer<typeof PairMachineInput>;
-
-/** The token is returned this once and stored only hashed on the runner. */
-export const PairMachineResult = z.object({
-  token: z.string().min(1),
-  tokenId: z.string().min(1),
-  instanceId: z.uuid(),
-});
-export type PairMachineResult = z.infer<typeof PairMachineResult>;
 
 /** `GET /fleet/session`: what the token that asked is good for. */
 export const MachineSession = z.object({
@@ -342,20 +307,6 @@ export type MachineReadinessItem = z.infer<typeof MachineReadinessItem>;
 export const MachineSudo = z.enum(["passwordless", "asks", "none"]);
 export type MachineSudo = z.infer<typeof MachineSudo>;
 
-/**
- * Whether the board can open an ssh session on the machine's way in for terminals (sshRouteOf) without a prompt.
- * `none`: it has no such route. Checked by the board, never by the machine.
- */
-export const MachineSshCheck = z.object({
-  /** `ssh engine` or `ssh riv@engine:2222`, as the route reads. Null when there is no route. */
-  target: z.string().nullable(),
-  state: z.enum(["ok", "failing", "unknown", "none"]),
-  detail: z.string().nullable(),
-  fix: MachineFix.nullable(),
-  checkedAt: z.string().nullable(),
-});
-export type MachineSshCheck = z.infer<typeof MachineSshCheck>;
-
 /** `GET /fleet/status`: what the board shows about a connected machine. */
 export const MachineStatus = z.object({
   version: z.string(),
@@ -520,36 +471,6 @@ export function suggestMachinePrefix(name: string, taken: Iterable<string>): str
 }
 
 /**
- * Where ssh logs in: `host`, `user@host` or a name from `~/.ssh/config`. It becomes an argument to `ssh`, so it
- * can't start with a dash or hold anything a shell or ssh would read as more than a destination.
- */
-export const SshTarget = z
-  .string()
-  .trim()
-  .max(255)
-  .regex(/^[A-Za-z0-9_][A-Za-z0-9_.@:[\]%-]*$/, "A host, user@host or an ssh config name");
-
-const Port = z.number().int().min(1).max(65535);
-
-/** An SSH tunnel (`ssh -N -L`) to the runner's loopback port. */
-export const SshMachineRoute = z.object({
-  kind: z.literal("ssh"),
-  target: SshTarget,
-  /** The SSH port, when it isn't 22 or the one in `~/.ssh/config`. */
-  port: Port.nullable().default(null),
-  /** The port the runner listens on, on its own loopback. */
-  remotePort: Port.default(DEFAULT_RUNNER_PORT),
-});
-export type SshMachineRoute = z.infer<typeof SshMachineRoute>;
-
-/** The runner's own address: its Tailscale address or name over http, or an https URL. */
-export const DirectMachineRoute = z.object({
-  kind: z.literal("direct"),
-  url: z.url().max(500),
-});
-export type DirectMachineRoute = z.infer<typeof DirectMachineRoute>;
-
-/**
  * The connection the machine opens itself (fleetConnection.ts), with the credential `deviceId` names. It is made by the
  * machine connecting, never by the user: a board can only wait for it.
  */
@@ -560,19 +481,12 @@ export const SocketMachineRoute = z.object({
 export type SocketMachineRoute = z.infer<typeof SocketMachineRoute>;
 
 /** One way to reach a machine. A machine's routes are tried in order; the first is the one preferred. */
-export const MachineRoute = z.discriminatedUnion("kind", [SshMachineRoute, DirectMachineRoute, SocketMachineRoute]);
+export const MachineRoute = z.discriminatedUnion("kind", [SocketMachineRoute]);
 export type MachineRoute = z.infer<typeof MachineRoute>;
 
-/** How a route reads in a sentence: `ssh engine`, the URL, or the connection the machine opens. */
-export function machineRouteLabel(route: MachineRoute): string {
-  switch (route.kind) {
-    case "ssh":
-      return `ssh ${route.target}${route.port ? `:${route.port}` : ""}`;
-    case "direct":
-      return route.url;
-    case "socket":
-      return "its own connection";
-  }
+/** How a route reads in a sentence. */
+export function machineRouteLabel(_route: MachineRoute): string {
+  return "its own connection";
 }
 
 /**
@@ -649,8 +563,6 @@ export const Machine = z.object({
   os: MachineOs.nullable(),
   /** What it last reported checking beyond logins; null when not known (not reached yet, or an older runner). */
   readiness: z.array(MachineReadinessItem).nullable(),
-  /** Whether the board can open an ssh session there, as last checked; null before the first check. */
-  ssh: MachineSshCheck.nullable(),
   /**
    * Whether the board can have it fix what it is missing (`prerequisiteFixes`), and what sudo does there, which
    * decides Fix with agent; null for a runner that can't, or one not heard from yet.
@@ -686,8 +598,6 @@ export const Machine = z.object({
   worksHere: z.boolean(),
   /** The boards of the server it may work for, this one among them; null on a server with one board. */
   boards: z.array(MachineBoardState).nullable(),
-  /** The boards on the machine's own computer, as it last reported them; null until it has (ADR 0038). */
-  localBoards: MachineLocalBoards.nullable(),
 });
 export type Machine = z.infer<typeof Machine>;
 
@@ -695,77 +605,10 @@ const MachineDisplayName = z.string().trim().min(1).max(100);
 
 export const MACHINE_NOTE_MAX = 120;
 
-/**
- * `POST /api/fleet`: connect a machine. `ssh` installs the runner there over SSH and pairs with it; the answer
- * is the install to watch. `code` pairs with a runner already installed, by the code its install script printed.
- */
-export const ConnectMachineInput = z.discriminatedUnion("via", [
-  z.object({
-    via: z.literal("ssh"),
-    target: SshTarget,
-    port: Port.nullable().optional(),
-    /** Also let the runner be reached at its Tailscale address, and add that as a second route. */
-    tailscale: z.boolean().default(false),
-    name: MachineDisplayName.optional(),
-    prefix: MachinePrefix.optional(),
-  }),
-  z.object({
-    via: z.literal("code"),
-    /** The runner's address, as its install script printed it. */
-    url: z.url().max(500),
-    code: z.string().trim().min(1).max(64),
-    name: MachineDisplayName.optional(),
-    prefix: MachinePrefix.optional(),
-  }),
-]);
-export type ConnectMachineInput = z.infer<typeof ConnectMachineInput>;
-
-export const MachineInstallStepKey = z.enum(["login", "download", "verify", "service", "pair", "connect"]);
-export type MachineInstallStepKey = z.infer<typeof MachineInstallStepKey>;
-
-/** The steps of an SSH install, in order, with what each is called while it runs. */
-export const MACHINE_INSTALL_STEPS: ReadonlyArray<{ key: MachineInstallStepKey; label: string }> = [
-  { key: "login", label: "Log in over SSH" },
-  { key: "download", label: "Download the runner" },
-  { key: "verify", label: "Check the download" },
-  { key: "service", label: "Start the background service" },
-  { key: "pair", label: "Pair with this board" },
-  { key: "connect", label: "Connect" },
-];
-
-/** An install over SSH: started by `POST /api/fleet`, then read until it is done or failed. */
-export const MachineInstall = z.object({
-  id: z.string(),
-  target: z.string(),
-  status: z.enum(["running", "done", "failed"]),
-  steps: z.array(
-    z.object({
-      key: MachineInstallStepKey,
-      label: z.string(),
-      status: z.enum(["pending", "running", "done", "failed"]),
-    }),
-  ),
-  /** What went wrong, in a sentence. */
-  error: z.string().nullable(),
-  /** The end of what the remote printed, with any pairing code taken out. */
-  log: z.string(),
-  /** The machine it made, once done. */
-  machineId: z.string().nullable(),
-});
-export type MachineInstall = z.infer<typeof MachineInstall>;
-
-/** What `POST /api/fleet` answers: the machine (`code`) or the install to watch (`ssh`). */
-export const ConnectMachineResult = z.object({
-  machine: Machine.nullable(),
-  install: MachineInstall.nullable(),
-});
-export type ConnectMachineResult = z.infer<typeof ConnectMachineResult>;
-
 /** `PATCH /api/fleet/:id`. `routes` replaces the list, in the order to try them. */
 export const UpdateMachineInput = z.object({
   name: MachineDisplayName.optional(),
   prefix: MachinePrefix.optional(),
-  routes: z.array(MachineRoute).min(1).max(8).optional(),
   /** Blank or null takes the note off. */
   note: z
     .string()
@@ -784,10 +627,6 @@ export type UpdateMachineInput = z.infer<typeof UpdateMachineInput>;
 export const ReplaceMachineInput = z.object({ machineId: z.string().min(1), instanceId: z.uuid() });
 export type ReplaceMachineInput = z.infer<typeof ReplaceMachineInput>;
 
-/** `POST /api/fleet/:id/pair`: pair again with a machine that dropped this board, by a new code from it. */
-export const RepairMachineInput = z.object({ code: z.string().trim().min(1).max(64) });
-export type RepairMachineInput = z.infer<typeof RepairMachineInput>;
-
 /** `POST /api/fleet/:id/update`. `now` doesn't wait for the machine's runs to end. */
 export const RequestMachineUpdateInput = z.object({ now: z.boolean().default(false) });
 export type RequestMachineUpdateInput = z.infer<typeof RequestMachineUpdateInput>;
@@ -798,21 +637,23 @@ export type ConnectMachineT3Response = z.infer<typeof ConnectMachineT3Response>;
 
 /** Where a machine connects to this board, for the command its owner runs there. */
 export const JoinAddress = z.object({
-  /** A cloud server's public address, or a board's on the tailnet; null when the board knows none. */
+  /** A cloud server's public address, or a local Cortex's on the tailnet; null when the server knows none. */
   url: z.string().nullable(),
-  /** Whether another computer gets an answer there: not from a board that listens on its own computer only. */
+  /** Whether another computer gets an answer there: not from a server that listens on its own computer only. */
   listens: z.boolean(),
+  /**
+   * A cloud server's own address, which Add machine shows as it is. A local Cortex's (false) is only a suggestion: the
+   * owner may enter another, such as an https proxy in front of it.
+   */
+  fixed: z.boolean().default(false),
 });
 export type JoinAddress = z.infer<typeof JoinAddress>;
 
 /** `GET /api/fleet`. */
 export const FleetResponse = z.object({
   machines: z.array(Machine),
-  /** Installs over SSH that are running, or ended and not yet dismissed; newest first. */
-  installs: z.array(MachineInstall),
-  /** The commands to run on a machine the board can't reach over SSH: they install the runner and print a pairing code. */
+  /** The command that installs the runner on a machine, before it joins with a code. */
   installCommand: z.string(),
-  installCommandTailscale: z.string(),
   /** Whether this board's version has a release a machine can install: false for one run from source. */
   releaseAvailable: z.boolean(),
   /**
@@ -823,82 +664,6 @@ export const FleetResponse = z.object({
   joinAddress: JoinAddress,
 });
 export type FleetResponse = z.infer<typeof FleetResponse>;
-
-// --- A board that also runs tasks for another board (docs/features/fleet.md#a-board-that-is-also-a-runner) ---
-
-export const HOSTED_RUNNER_PATH = "/api/runner";
-export const HOSTED_RUNNER_PAIRING_PATH = "/api/runner/pairing";
-/** `POST`: joins this computer's runner to a board elsewhere with that board's join code (the desktop's Use this computer). */
-export const HOSTED_RUNNER_JOIN_PATH = "/api/runner/join";
-
-/** Where the hosted runner listens: this machine only (enough for an SSH tunnel), or the tailnet and LAN too. */
-export const HostedRunnerBind = z.enum(["loopback", "private"]);
-export type HostedRunnerBind = z.infer<typeof HostedRunnerBind>;
-
-/** "Let other machines run tasks here": stored in this board's settings, never backed up (it is this machine's). */
-export const HostedRunnerSetting = z.object({
-  enabled: z.boolean().default(false),
-  bind: HostedRunnerBind.default("loopback"),
-});
-export type HostedRunnerSetting = z.infer<typeof HostedRunnerSetting>;
-
-/** `GET /api/runner`: the runner this board hosts for another board, and who it works for. */
-export const HostedRunnerStatus = z.object({
-  /** The machine's background service runs it (ADR 0027), which switches it on and off instead of this board. */
-  service: z.boolean(),
-  enabled: z.boolean(),
-  bind: HostedRunnerBind,
-  /** `failed`: it was on and couldn't start (its port taken, say); `error` says why. */
-  state: z.enum(["off", "starting", "running", "failed"]),
-  error: z.string().nullable(),
-  port: z.number().int(),
-  /** The runner's own address on this machine, for an SSH tunnel's far end; null unless running. */
-  url: z.string().nullable(),
-  /** Its address on the tailnet, when it listens beyond loopback and this machine has one. */
-  tailscaleUrl: z.string().nullable(),
-  /** The runner's identity, which another board pairs with; null until it has started once. */
-  instanceId: z.uuid().nullable(),
-  name: z.string().nullable(),
-  /** The board it works for; null until one has paired, or the runner connects to one. */
-  board: PairedBoard.extend({ pairedAt: z.string().nullable(), lastUsedAt: z.string().nullable() }).nullable(),
-  /** Why the connection it opens to that board is down; null when it is up, or the board calls the runner instead. */
-  notConnected: z.string().nullable(),
-  /** Tasks it holds for that board, which never appear on this one. */
-  heldTasks: z.number().int().nonnegative(),
-  runsInFlight: z.number().int().nonnegative(),
-});
-export type HostedRunnerStatus = z.infer<typeof HostedRunnerStatus>;
-
-/**
- * `PATCH /api/runner`. Turning it off stops the runner; what it holds stays in its data dir for when it is back.
- * Stopping or restarting it (a new bind) with runs in flight ends them, so that is refused unless `force` is set.
- */
-export const UpdateHostedRunnerInput = z.object({
-  enabled: z.boolean().optional(),
-  bind: HostedRunnerBind.optional(),
-  force: z.boolean().optional(),
-});
-export type UpdateHostedRunnerInput = z.infer<typeof UpdateHostedRunnerInput>;
-
-/**
- * `POST /api/runner/join`: the board's address and a code from its Add machine (ADR 0031). The runner is switched on
- * first when it is off; one that works for a board already is refused.
- */
-export const JoinHostedRunnerInput = z.object({
-  url: z.string().trim().min(1).max(2048),
-  code: z.string().trim().min(1).max(40),
-});
-export type JoinHostedRunnerInput = z.infer<typeof JoinHostedRunnerInput>;
-
-/** `POST /api/runner/pairing`: a one-time code for another board's Add machine → By pairing code. */
-export const HostedRunnerPairingCode = z.object({
-  code: z.string(),
-  expiresAt: z.string(),
-  /** The addresses to give that board with it: the tailnet one when there is one, else this machine's own. */
-  url: z.string(),
-  tailscaleUrl: z.string().nullable(),
-});
-export type HostedRunnerPairingCode = z.infer<typeof HostedRunnerPairingCode>;
 
 /**
  * The `details` of a session error on a machine that a T3 Code thread there would avoid (no ssh route, no tmux, the CLI

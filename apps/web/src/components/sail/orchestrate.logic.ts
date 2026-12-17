@@ -81,7 +81,7 @@ export function orchestrateLine(
   }
 }
 
-/** Which machine Orchestrate waits for on a cloud server, and why, or that none is chosen. */
+/** Which machine Orchestrate waits for, and why, or that none is chosen. */
 function machineHold({ machineName, wait }: Pick<OrchestrateState, "machineName" | "wait">): string {
   if (wait?.reason === "no-repository") return wait.detail;
   // On Any machine: none has room now, and the next look picks again.
@@ -111,7 +111,7 @@ export const projectHasOrchestrateWork = (
 
 /**
  * When the lane pill counts down to Orchestrate's next check in the project, or null for no timer: Orchestrate off
- * there, Pause Sail, a run going (the pill sweeps instead), no machine that can take it (a cloud board), quiet hours at
+ * there, Pause Sail, a run going (the pill sweeps instead), no machine that can take it, quiet hours at
  * the slot, or nothing to look at. Worked out
  * from what the board already has, so every lane needn't ask the server; the daily caps are left to the popover.
  */
@@ -119,11 +119,11 @@ export function pillTimerAt(input: {
   entries: ReadonlyArray<SailScopeEntry> | undefined;
   paused: boolean | undefined;
   running: boolean;
-  /** The limits it runs under: the board's, or its machine's on a cloud board. */
+  /** The limits it runs under: its machine's. */
   engine: Pick<SailEngineSettings, "quietHours"> | undefined;
   /** The clock it goes by: the board's own unless given. */
   timeZone?: string | null | undefined;
-  /** On a cloud board, nothing can take a look now: no machine, or one that is waited for. */
+  /** Nothing can take a look now: no machine, or one that is waited for. */
   waiting?: boolean | undefined;
   /** The project has a task Orchestrate would look at (projectHasOrchestrateWork). */
   hasWork: boolean;

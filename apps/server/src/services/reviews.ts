@@ -128,13 +128,6 @@ export function createReviewsService(
   };
 
   const openRoundIn = (taskId: string, opts: OpenRoundOptions, fx: Effects): ReviewRecord => {
-    if (deps.local?.(taskId) === false) {
-      throw needsRunner(
-        "Local review",
-        "It runs on the machine the task runs on, and this one runs on none yet: start work on it on one of the " +
-          "user's machines (a session, or Sail), then call start_review from that work.",
-      );
-    }
     const task = deps.task(taskId);
     if (task.kind === "epic") {
       throw new AppError("VALIDATION", `${taskLabel(task)} is an epic; review its child tasks instead`);
@@ -143,6 +136,14 @@ export function createReviewsService(
       throw new AppError(
         "VALIDATION",
         `${taskLabel(task)} is a manual task, a to-do for a person, so it has no change to review. Make it a code task first if it does.`,
+      );
+    }
+    // After those: no machine ever holds an epic or a manual task, so "start work on it" would send an agent nowhere.
+    if (deps.local?.(taskId) === false) {
+      throw needsRunner(
+        "Local review",
+        "It runs on the machine the task runs on, and this one runs on none yet: start work on it on one of the " +
+          "user's machines (a session, or Sail), then call start_review from that work.",
       );
     }
     const latest = repos.reviews.latest(taskId);

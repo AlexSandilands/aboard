@@ -53,8 +53,8 @@ about one. Notifications still tell you when finishing one unblocks a task.
 and what they cost, and your limits in one line, with **Pause Sail** beside it. Under it, **Needs you** lists what only
 you can sort out, and is hidden when there's nothing: a run that failed on a task (**Retry** or **Dismiss**; a
 run with no task, such as the digest's, shows as a red dot on its automation instead), someone else's pull request
-Review PRs found clean but left for you to approve (**Open PR**), an automation an agent drafted for you (**Review**
-or **Dismiss**), and an automation that can't run until you fill in a tool, a variable or a setting (**Fix**).
+Review PRs found clean but left for you to approve (**Open PR**), an automation an agent wrote or changed for you, waiting for
+your yes (**Review**), and an automation that can't run until you fill in a tool, a variable or a setting (**Fix**).
 
 Then every automation, in a list down the left grouped as **Ship work**, **Pull requests**, **Upkeep** and
 **Yours** (the ones you made or imported). Each row has the automation's switch for the whole board and says where
@@ -140,7 +140,8 @@ automation alone.
   round still has some, the card says "Sail gave up" under Needs attention and you get a notification.
 - Its settings: **Rounds per PR**, the **review skill** it follows (the built-in one by default), **Review drafts**,
   and the model, budget and timeout, plus the reviewers ([several reviewers](#several-reviewers)). It always runs headless, since it must be held to read-only. It
-  needs `gh` signed in to the PR's host and the PR's branch on `origin`, so a PR from a fork isn't reviewed.
+  needs `gh` signed in to the PR's host on the machine and the PR's branch on `origin`, so a PR from a fork isn't
+  reviewed.
 - Switching it on reviews every open PR already linked in the project, once per head commit. **Preview** shows
   which first.
 
@@ -273,17 +274,17 @@ its Advanced settings. The **runner**:
 - **Auto** (the default): a new T3 Code thread when T3 Code is connected, otherwise a headless Claude Code run.
 - **T3 Code only**: the thread gets the task's model (below), and never more access than T3 Code's
   own default. You can lower it further.
-- **Headless only**: a CLI in a git worktree of its own under the board's data folder, never your checkout, on
-  a new `sail/…` branch: `claude -p` unless the run's model says otherwise (below). It has a timeout, and
-  on Claude Code a budget. Its session is linked on the card, so **Open in terminal** picks it up where it stopped.
-- **In a terminal**: the CLI's interactive session, opened in your terminal the way the hand-off menu's **New
-  session** opens one, in a new worktree (or the PR's branch, for Fix PRs). You can watch it and step in. Unless the
+- **Headless only**: a CLI in a git worktree of its own on the machine, never your checkout, on a new `sail/…`
+  branch: `claude -p` unless the run's model says otherwise (below). It has a timeout, and on Claude Code a budget.
+  Its session is linked on the card, so you can resume it where it stopped.
+- **In a terminal**: the CLI's interactive session, started on the machine the way the hand-off menu's **New
+  session** starts one, in a new worktree (or the PR's branch, for Fix PRs). You can watch it and step in. Unless the
   T3 Code access is **Full access**, it keeps your CLI's own permission settings, so it may stop to ask before an edit
   or a command; the agent is told you may answer there or be away. Nobody answering still counts against the
   **Start grace period**. Its session is linked on the card, and the run ends once the terminal is open; Sail reads whether the agent is still at work
-  from the session. A CLI that can't say when it's idle (Codex, Copilot) counts as at work until you close its
-  terminal, and until then it takes one of Sail's agent slots and Fix PRs leaves that PR to it. Runs that need to be held to read-only or given extra tools (PR reviews, the digest, a custom
-  agent with tools) still run headless, and so does a run on a task another machine holds.
+  from the session. A CLI that can't say when it's idle (Codex, Copilot) counts as at work until its session
+  ends, and until then it takes one of Sail's agent slots and Fix PRs leaves that PR to it. Runs that need to be held to read-only or given extra tools (PR reviews, the digest, a custom
+  agent with tools) still run headless.
 
 A task can pick its own model and place for each run Sail starts on it, in its panel's Sail section:
 **Start task**, **Fix PR** and **Automations** (your custom automations). Each is the same model picker. **Inherit**
@@ -301,29 +302,27 @@ suggested tier, else the Light tier. Orchestrate, PR reviews and the digest defa
 Standard and Light). The board's model for each kind of run is set under **Settings → Agents → Operations**, where
 each row says what it resolves to now.
 
-A headless run runs on a provider you added in Settings → Agents → Providers: the model's preferred one (the **Preferred** radio
-under a provider's column for each tier and custom model in Settings → Agents → Models) when it can do the job, else the first in your Providers list
-that can and has a model for it. So a `codex61` label can mean Codex in T3 Code and headless alike. Add the provider
-with its CLI path if it isn't on your PATH, and register the board's MCP server with it
-([connecting agents](connect-agents.md)) so the agent can move its task. A run that uses an MCP server of your own (a
-custom automation whose tools or slots name one, a ticket import) goes to the provider you chose for your own MCP
-servers in Settings → Agents → Providers, or that the automation chose for itself, on the model's model for that
-provider (or the CLI's default when it has none), and the run says why; with several providers on and none chosen,
-it fails and says what to set, rather than running somewhere else. The board never installs the server: set it up in
-that provider's CLI yourself. Codex runs every kind of run: a scheduled
-custom agent with no task (the board guards its pushes as it does a task's), the board reviewer, the digest and the
-settings Ask (with no tools, which on Codex means read-only in an empty folder, with a warning that it could still read
-your files), and the runs that read text anyone can write: Orchestrate, Improve automations, a custom automation's
-untrusted check items (the board serves those their tools), PR review and GitHub issue import. For those the model
+A headless run runs on a provider you switched on in Settings → Agents → Providers: the model's preferred one (the
+**Preferred** radio under a provider's column for each tier and custom model in Settings → Agents → Models) when it can
+do the job, else the first in the Providers list that can and has a model for it. So a `codex61` label can mean Codex in
+T3 Code and headless alike. The CLI has to be installed and signed in on the machine: its card under Settings →
+Integrations → Fleet says which are ready. The run is given the board's MCP server by itself. A run that uses an MCP
+server of your own (a custom automation whose tools or slots name one) goes to the provider the automation chose for
+itself, else the only provider switched on, on the model's model for that provider (or the CLI's default when it has
+none), and the run says why; with several providers on and none chosen, it fails and says so, rather than running
+somewhere else. Cortex has no board-wide choice for this yet. The board never installs the server: set it up in that
+provider's CLI on the machine yourself. Codex runs every kind of run: a scheduled
+custom agent with no task (the board guards its pushes as it does a task's), the board reviewer, the digest, and the runs that read text anyone can write: Orchestrate, Improve automations, a custom automation's
+untrusted check items (the board serves those their tools) and PR review. For those the model
 picker shows a warning on Codex: it can't keep its file reads inside its folder, so text in a pull request, a CI log,
 an issue or a task's notes could make it leak local files into what it writes. Codex counts like any other provider
-for them (a tier that prefers it, or your Providers order, picks it), and each run on it repeats the warning. Antigravity
+for them (a tier that prefers it, or the Providers order, picks it), and each run on it repeats the warning. Antigravity
 runs all of them with no warning, each in a conversation where it asks the board before each tool call. A run that
 only reads is allowed reads inside the run's folder and the run's own tools, and its conversation can't be reopened
 afterwards (the run says so). An edit works in its worktree with your own Antigravity skills and servers, and the board
 refuses merging, pushing past its push guard and MCP tools the run wasn't given; its conversation is linked on the task,
-and Open in terminal reopens it. So that it asks before every call, an edit reads its settings from a `-headless`
-folder the board keeps in `~/.gemini/antigravity-cli/`, not from your own. Codex and Antigravity have no budget and report no
+and can be resumed from there. So that it asks before every call, an edit reads its settings from a `-headless`
+folder the board keeps in `~/.gemini/antigravity-cli/` on the machine, not from your own. Codex and Antigravity have no budget and report no
 cost, so only the timeout stops them and the spend cap doesn't count them. A model with none set for its provider runs
 on the CLI's default, and the run says so. Each run records the provider and model it ran on.
 
@@ -340,8 +339,8 @@ board, then flag the tasks you want it to take: turn on **start it** under **Sai
 Default or Off is never started.
 
 A task is picked up when it's in **Planned**, flagged On, has a plan and nothing unfinished blocks it, and the
-limits below leave room. On a board [in the cloud](hosting.md#approving-tasks), a task you didn't add yourself also needs
-your approval. [Priority](using-the-board.md#priority) tasks go first, then the rest in the order they sit
+limits below leave room. A task that came from another machine's agent, an import or an automation may also need
+[your approval](hosting.md#approving-tasks). [Priority](using-the-board.md#priority) tasks go first, then the rest in the order they sit
 in the Planned column, so drag the one you want first to the top.
 
 The agent gets the same prompt as the **Copy prompt** hand-off in work mode, plus a note that nobody is watching:
@@ -404,9 +403,8 @@ start means the epic stops every time a task is done. An epic can instead delive
 
 - Set it with the branch button next to the epic's Sail button in its panel, or at the bottom of the epic's
   Sail popover: **Delivery: Pull requests to main** (the default) or **Integration branch**. The board makes
-  the branch `epic/<number>-<title>` on origin from your default branch. A board in the cloud makes it on GitHub
-  with its GitHub App, so there the choice waits until you connect GitHub in Settings, and the app has to be installed
-  on the repository. A branch of that name already there is used as it is. Agents ask you about this when they plan
+  the branch `epic/<number>-<title>` on origin from your default branch, on GitHub with its GitHub App, so the choice
+  waits until you connect GitHub in Settings, and the app has to be installed on the repository. A branch of that name already there is used as it is. Agents ask you about this when they plan
   an epic whose tasks depend on each other; they never choose for you.
 - The epic isn't Done until that branch has merged into main. With every task done it waits in **Review**, with a
   **waiting for merge into main** badge, and finishes by itself once you merge its pull request (the draft one Sail
@@ -585,9 +583,8 @@ and Needs you show why, with **Resume**. Resuming starts the count again.
 In **Settings → Sail → Limits & safety**:
 
 - **Agent runs at once**, a **daily run cap** and a **daily spend cap**.
-- **Quiet hours**: a window (local time, it may cross midnight) in which no agent runs start. Automations that
-  only change the board still run. With a board in the cloud, each machine goes by its own clock for this and for the daily
-  caps.
+- **Quiet hours**: a window (it may cross midnight) in which no agent runs start. Automations that only change the
+  board still run. Each machine goes by its own clock for this and for the daily caps.
 - **Defaults for agent runs**: where agents run (Auto, T3 Code, headless or in a terminal), the **budget** and **timeout** of a
   headless run ($5 and 60 minutes by default) and **T3 Code access**. Every automation that starts an agent uses
   these unless it overrides them. Models are set per kind of run in Settings → Agents → Operations.

@@ -18,7 +18,6 @@ const DemoReport = Machine.pick({
   t3: true,
   os: true,
   readiness: true,
-  ssh: true,
   fixes: true,
 })
   .partial()

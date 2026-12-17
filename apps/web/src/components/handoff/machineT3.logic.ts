@@ -1,14 +1,14 @@
 // The hand-off's T3 Code entry for a task a machine holds (docs/features/fleet.md#its-project-in-t3-code):
 // its thread starts in that machine's T3 Code, in the project's checkout there, so what decides the entry is that
 // machine and its T3 Code, never the board's own.
-import { providerActive, type AppSettings, type Machine, type MachineProjectT3, type TaskHold } from "@repo/contracts";
+import { type AppSettings, type Machine, type MachineProjectT3, type TaskHold } from "@repo/contracts";
 
-/** Whether T3 Code is in the hand-off menus at all: added and on in Settings › Agents, and not hidden from them. */
-export const t3InMenus = (
-  settings: (Pick<AppSettings, "providers"> & Partial<Pick<AppSettings, "handoffMenus">>) | undefined,
-  /** A board in the cloud has no apps of its own to add as providers: the machine's T3 Code is what counts. */
-  inCloud = false,
-): boolean => (inCloud || providerActive(settings, "t3-code")) && settings?.handoffMenus?.["t3-code"] !== false;
+/**
+ * Whether T3 Code is in the hand-off menus at all: not hidden from them. The server has no apps of its own to add as
+ * providers: the machine's T3 Code is what counts.
+ */
+export const t3InMenus = (settings: Partial<Pick<AppSettings, "handoffMenus">> | undefined): boolean =>
+  settings?.handoffMenus?.["t3-code"] !== false;
 
 /** Whether the machine's T3 Code is connected well enough to ask it about the project: that's when to read it. */
 export const askMachineT3 = (machine: Pick<Machine, "connection" | "t3"> | undefined): boolean =>

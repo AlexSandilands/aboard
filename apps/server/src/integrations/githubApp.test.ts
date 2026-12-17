@@ -317,8 +317,8 @@ describe("the routes", () => {
     expect(((await (await browser.request(GITHUB_APP_PATH)).json()) as GithubAppStatus).state).toBe("none");
   });
 
-  it("aren't there on a board on a computer", async () => {
-    const h = createTestHarness();
+  it("aren't there on a machine's runner", async () => {
+    const h = createTestHarness({ role: "runner" });
     expect(h.integrations.githubApp).toBeNull();
     expect((await h.request(`${GITHUB_APP_PATH}/start`, { method: "POST" })).status).toBe(404);
   });

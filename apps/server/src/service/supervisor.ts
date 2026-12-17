@@ -17,10 +17,10 @@ import type { RunningServer, ServiceParts } from "../server.ts";
 import { runningServer } from "../serverFile.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
 
-// The machine's background service (docs/features/fleet.md#the-service, ADR 0027): one process holding the runner, the
-// local server and this computer's Cortex, which are servers with a data dir each. It starts and stops them to match the
-// switches, and one that can't start leaves the others alone. Cortex has this computer's runner inside it (ADR 0041), so
-// while Cortex is switched on the service runs no runner of its own.
+// The machine's background service (docs/features/fleet.md#the-service, ADR 0027): one process holding the runner and
+// this computer's Cortex, which are servers with a data dir each. It starts and stops them to match the switches, and one
+// that can't start leaves the other alone. Cortex has this computer's runner inside it (ADR 0041), so while Cortex is
+// switched on the service runs no runner of its own.
 
 const CHECK_MS = 2_000;
 /** How long a server that couldn't start waits for another try: its port may be the desktop app's for now. */
@@ -28,9 +28,7 @@ const RETRY_MS = 15_000;
 
 export interface SupervisorDeps {
   runner: Config;
-  /** Read when it is first switched on, as that makes its data dir. */
-  server: () => Config;
-  /** The same for this computer's Cortex. */
+  /** This computer's Cortex. Read when it is first switched on, as that makes its data dir. */
   cortex: () => Config;
   start(config: Config, parts: ServiceParts): Promise<RunningServer>;
   /** The runner has put a new release in place: the process has to start again. */
@@ -48,22 +46,14 @@ export interface Supervisor extends ServiceParts {
   close(): Promise<void>;
 }
 
-const NAMES: Record<ServicePart, string> = { runner: "runner", server: "local server", cortex: "local Cortex" };
-// The runner first: the local server asks which runner it runs beside as it starts. Cortex last: it starts this
-// computer's runner itself, once the service's has stopped.
-const PARTS: readonly ServicePart[] = ["runner", "server", "cortex"];
+const NAMES: Record<ServicePart, string> = { runner: "runner", cortex: "local Cortex" };
+// The runner first, Cortex last: it starts this computer's runner itself, once the service's has stopped.
+const PARTS: readonly ServicePart[] = ["runner", "cortex"];
 
-/** The runs stopping it would cut short: a board's own, and those of a runner it hosts or runs inside it. */
-const runsOf = ({ ctx, contexts, hostedRunner, localRunner }: RunningServer): number => {
-  if (ctx.config.role === "runner") return ctx.integrations.runnerHost.machineWorkInFlight();
-  const inside = localRunner?.server()?.ctx.integrations.runnerHost.machineWorkInFlight() ?? 0;
+/** The runs stopping it would cut short: a runner's, or those of the runner a Cortex runs inside it. */
+const runsOf = ({ ctx, localRunner }: RunningServer): number =>
   // Cortex runs nothing itself: what it starts runs on a runner.
-  if (ctx.config.role === "cortex") return inside;
-  return (
-    contexts().reduce((sum, board) => sum + board.integrations.asLocalBoard().workInFlight(), 0) +
-    (hostedRunner?.own().runs ?? 0)
-  );
-};
+  (ctx.config.role === "runner" ? ctx : localRunner?.server()?.ctx)?.integrations.runnerHost.machineWorkInFlight() ?? 0;
 
 /** Whether the service wants `part` running: the runner only while Cortex, which has one inside, is off. */
 const wanted = (switches: ServiceSwitches, part: ServicePart): boolean =>
@@ -75,10 +65,10 @@ const dataIsNewer = ({ dbPath, homeDir }: Pick<Config, "dbPath" | "homeDir">): b
 
 export function createSupervisor(deps: SupervisorDeps): Supervisor {
   const log = deps.log ?? console;
-  const running: Record<ServicePart, RunningServer | null> = { runner: null, server: null, cortex: null };
-  const retryAt: Record<ServicePart, number> = { runner: 0, server: 0, cortex: 0 };
+  const running: Record<ServicePart, RunningServer | null> = { runner: null, cortex: null };
+  const retryAt: Record<ServicePart, number> = { runner: 0, cortex: 0 };
   /** The last thing said of each, so a wait or a failure that goes on is said once. */
-  const said: Record<ServicePart, string | null> = { runner: null, server: null, cortex: null };
+  const said: Record<ServicePart, string | null> = { runner: null, cortex: null };
   let switches: ServiceSwitches | null = null;
   let timer: NodeJS.Timeout | null = null;
   let closed = false;
@@ -87,18 +77,10 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   const parts: ServiceParts = {
     runner: () => running.runner,
-    server: () => running.server,
     cortexConfig: () => deps.cortex(),
     switchToCortex: () => {
-      writeSwitches(deps.runner.homeDir, { ...readFile(), cortex: true, server: false });
+      writeSwitches(deps.runner.homeDir, { ...readFile(), cortex: true });
       void enqueue(check);
-    },
-    runnerOn: () => {
-      // A runner inside Cortex holds the runner's port and data dir as the service's would: the local server hosts none.
-      if (switches?.cortex) return { problem: null };
-      if (!switches?.runner) return null;
-      const problem = running.runner ? null : said.runner;
-      return { problem: problem && problem[0]!.toUpperCase() + problem.slice(1) };
     },
   };
 
@@ -113,37 +95,19 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       return readSwitches(deps.runner.homeDir);
     } catch (error) {
       say("runner", `the switches can't be read, so nothing changes: ${messageOf(error)}`);
-      return switches ?? { runner: true, server: false, cortex: false, now: [] };
+      return switches ?? { runner: true, cortex: false, now: [] };
     }
-  }
-
-  const hostedRuns = () => running.server?.hostedRunner?.own().runs ?? 0;
-
-  /**
-   * Makes way for the service's runner: the local server may be hosting one of its own, from while this one was off, and
-   * a machine has one. False while that one still has runs going.
-   */
-  async function hostedRunnerGone(part: "runner" | "cortex"): Promise<boolean> {
-    const hosted = running.server?.hostedRunner;
-    if (!hosted?.own().running) return true;
-    if (hostedRuns() > 0) {
-      say(part, `the ${NAMES[part]} starts when the runs of the runner the local server hosts have ended`);
-      return false;
-    }
-    await hosted.start();
-    return true;
   }
 
   async function startPart(part: ServicePart): Promise<void> {
     if (Date.now() < retryAt[part]) return;
-    if (part !== "server" && !(await hostedRunnerGone(part))) return;
     // Its runner takes the service's place on the runner's data dir, which the service's leaves once its runs have ended.
     if (part === "cortex" && running.runner) {
       say("cortex", "the local Cortex starts when the runs of the service's runner have ended");
       return;
     }
     try {
-      const config = part === "runner" ? deps.runner : part === "server" ? deps.server() : deps.cortex();
+      const config = part === "runner" ? deps.runner : deps.cortex();
       // Two servers on one database would fight. The desktop app may be running its own here: this one takes over when
       // it ends.
       const other = await runningServer(config.homeDir);
@@ -203,8 +167,6 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   async function check(): Promise<void> {
     if (closed) return;
-    const runnerNow = () => [running.runner, switches?.runner, switches?.cortex, said.runner];
-    const before = runnerNow();
     const was = switches;
     switches = readFile();
     for (const part of PARTS) {
@@ -215,12 +177,6 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       // Switched off before it could start: the next time starts at once.
       if (!on) retryAt[part] = 0;
       if (was && wanted(was, part) && !on && !running[part]) said[part] = null;
-    }
-    // The local server shows the runner beside it, and hosts one of its own only while that is switched off. One with runs
-    // still going is left to finish them.
-    const finishing = (standaloneRunner(switches) || switches.cortex) && hostedRuns() > 0;
-    if (!finishing && runnerNow().some((value, i) => value !== before[i])) {
-      await running.server?.hostedRunner?.start();
     }
   }
 
@@ -244,7 +200,6 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       closed = true;
       if (timer) clearInterval(timer);
       await enqueue(async () => {
-        // The local server first: it reads the runner beside it as it stops.
         for (const part of [...PARTS].reverse()) {
           const server = running[part];
           running[part] = null;

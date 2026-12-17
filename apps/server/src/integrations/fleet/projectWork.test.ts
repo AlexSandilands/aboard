@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createBoardAndRunner, type PairOptions } from "../../test/boardAndRunner.ts";
+import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asRequester } from "../../services/requester.ts";
 import { asOwner } from "../../test/signIn.ts";
 import type { ScriptRequest } from "../scriptRunner.ts";
@@ -97,8 +97,7 @@ const overridesFor = (did: Did, hold: { agent: Promise<void> | null } = { agent:
 
 const nothing = (): Did => ({ agents: [], commands: [], scripts: [] });
 
-/** `hosted`: the machine is a board's own runner, which never held a task of the project; `clone` is its git's. */
-async function setup(own: { hosted?: boolean; clone?: PairOptions["clone"] } = {}) {
+async function setup() {
   const did = nothing();
   const hold: { agent: Promise<void> | null } = { agent: null };
   /** What the machine's scripts print. */
@@ -110,15 +109,13 @@ async function setup(own: { hosted?: boolean; clone?: PairOptions["clone"] } = {
   const pair = await createBoardAndRunner({
     boardRole: "cortex",
     runner: overridesFor(did, hold, printed),
-    ...(own.hosted ? { runnerHostedBy: "its-own-board" } : {}),
-    ...(own.clone ? { clone: own.clone } : {}),
   });
   stops.push(pair.stop);
   const { board, runner, machine, clock, setUpFor } = pair;
   // The engines' clocks run on from the time the services stamp.
   clock.now = new Date();
   const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
-  if (!own.hosted) await setUpFor({ id: project.id, ...COPIED });
+  await setUpFor({ id: project.id, ...COPIED });
   await board.integrations.fleet.check(machine.id);
   board.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
   const runOn = (machineId: string | null) =>
@@ -520,43 +517,6 @@ describe("an automation set off by a task no machine holds", () => {
     expect(did.agents).toHaveLength(1);
   });
 
-  it("runs on a board's own runner that has none of the project's tasks, which clones it once", async () => {
-    const { board, runner, machine, did, cloned, runOn, automation, passes, task, finish, later, runs } = await setup({
-      hosted: true,
-    });
-    runOn(machine.id);
-    const release = automation("Release", ON_DONE, SHELL).key;
-    const write = automation("Write it up", ON_DONE, AGENT).key;
-    const done = task("Ship it");
-    expect(runner.services.projects.list().filter((p) => p.title === "App")).toEqual([]);
-    later(1);
-    finish(done.id);
-    await passes(board);
-    expect(runs(release)).toMatchObject([{ status: "succeeded", error: null }]);
-    expect(runs(write)).toMatchObject([{ status: "succeeded", error: null }]);
-    expect(cloned).toMatchObject([{ url: COPIED.remoteUrl }]);
-    expect(did.commands).toMatchObject([{ cwd: cloned[0]!.dir }]);
-    expect(did.agents).toHaveLength(1);
-    const own = runner.services.projects.list().filter((p) => p.title === "App");
-    expect(own).toMatchObject([{ workspaceRoot: cloned[0]!.dir }]);
-  });
-
-  it("fails with git's reason when a board's own runner can't clone the project", async () => {
-    const { board, runner, machine, did, runOn, automation, passes, task, finish, later, runs } = await setup({
-      hosted: true,
-      clone: () => Promise.resolve({ code: 128, stdout: "", stderr: "fatal: repository not found" }),
-    });
-    runOn(machine.id);
-    const { key } = automation("Release", ON_DONE, SHELL);
-    const done = task("Ship it");
-    later(1);
-    finish(done.id);
-    await passes(board);
-    expect(runs(key)).toMatchObject([{ status: "failed", error: expect.stringContaining("repository not found") }]);
-    expect(did.commands).toEqual([]);
-    expect(runner.services.projects.list().filter((p) => p.title === "App")).toEqual([]);
-  });
-
   it("starts no agent on a task nobody approved", async () => {
     const { board, machine, project, did, runOn, automation, passes, later, runs } = await setup();
     runOn(machine.id);
@@ -760,8 +720,16 @@ describe("a script of a cloud server's automation", () => {
     const { key } = automation("Tickets", HOURLY, CustomAction.parse({ kind: "agent", prompt: "Do it", check: CHECK }));
     printed.stdout = '{"key":"T-1"}\n';
     later(61);
-    await passes(board, board, board);
+    // The machine runs each job on its own; the server reads how it went on a later pass.
+    await vi.waitFor(async () => {
+      await passes(board);
+      expect(runs(key)).toHaveLength(1);
+    });
     later(60);
+    await vi.waitFor(async () => {
+      await passes(board);
+      expect(did.scripts).toHaveLength(2);
+    });
     await passes(board, board, board);
     expect(did.scripts).toHaveLength(2);
     expect(did.scripts[0]!.cwd).toBe(runner.services.projects.list()[0]!.workspaceRoot);

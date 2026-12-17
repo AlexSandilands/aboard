@@ -6,7 +6,7 @@ import { api } from "~/lib/api";
 import { queryKeys } from "./queries";
 
 /*
- * A cloud server's GitHub App (Settings › Integrations › GitHub, docs/features/cortex.md#github). No event says that it
+ * The server's GitHub App (Settings › Integrations › GitHub, docs/features/cortex.md#github). No event says that it
  * was connected or installed: GitHub sends the browser back to Settings, so the status is read when the page opens.
  */
 

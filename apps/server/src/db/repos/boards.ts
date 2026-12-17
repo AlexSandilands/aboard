@@ -11,7 +11,7 @@ export interface BoardRecord {
   archivedAt: string | null;
   /** The board the server had before it could hold several, whose files are in the data dir itself. */
   first: boolean;
-  /** Where a move took it (ADR 0037); null for a board that never moved, or was turned back on. */
+  /** Where a move of the server took it (ADR 0043); null for a board that never moved, or was turned back on. */
   moved?: BoardMove | null;
 }
 

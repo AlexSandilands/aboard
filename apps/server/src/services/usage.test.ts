@@ -39,7 +39,7 @@ function setup(threads: Record<string, T3ThreadUsage> = {}, modelPrices?: ModelP
   roots.push(claudeDir);
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: CWD });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
   const task = (title: string) => s.tasks.create({ projectId: project.id, title, plan });
   const folder = join(claudeDir, "projects", claudeProjectSlug(CWD));

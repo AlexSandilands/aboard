@@ -6,7 +6,6 @@ import {
   T3ThreadRef,
   type CarriedTask,
   type TaskLink,
-  MACHINE_ATTACHMENT_FILENAME_HEADER,
   FLEET_JOBS_PATH,
   FLEET_SESSIONS_PATH,
   FLEET_DETACHED_SESSIONS_PATH,
@@ -22,8 +21,6 @@ import {
   MachineSessionResult,
   TaskCodeState,
   type CodeStateRequest,
-  attachmentExtension,
-  attachmentNamesIn,
   fleetAttachmentPath,
   fleetJobPath,
   fleetTaskCodePath,
@@ -38,13 +35,11 @@ import {
   type MachineSessionRequest,
   type MachineT3Request,
   type ProviderId,
-  type TaskSummary,
   taskLabel,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
 import type { Runner, RunnerRequest, RunnerResult, RunPatch } from "../../sail/types.ts";
-import { defaultBranchOf } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
@@ -52,14 +47,13 @@ import { InterpreterMissingError, type ScriptRequest, type ScriptResult } from "
 import type { TranscriptRead } from "../sessionTranscript.ts";
 import type { CarriedThreadLaunch, TaskThreadLaunch } from "../t3.ts";
 import type { SentWork, ShellRequest, ShellResult } from "../shellCommand.ts";
-import { taskBranches } from "../taskBranches.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 import { reviveJobError } from "./jobs.ts";
 import { providersInUse } from "./providersInUse.ts";
 import { carriedTask, copiedProject } from "./repositoryOf.ts";
 import { machineSettingsOf, SESSION_UPDATE, THREAD_UPDATE } from "./runnerWork.ts";
-import { catchUp, createSilence, type CatchUpDeps } from "./silence.ts";
+import { createSilence } from "./silence.ts";
 
 // A board's side of work on a connected machine (docs/features/fleet.md#work-on-the-machine): a run, a
 // command or a script for a task a machine holds is sent there as a job and read until it ends. Also what the
@@ -181,26 +175,6 @@ export interface RemoteWork {
    * undefined from a version that doesn't say. One that has another is sent them again.
    */
   observeSettings(machineId: string, revision: string | null | undefined): void;
-  /**
-   * Copies a task's pasted images to a machine, so the paths in its prompts resolve there. Never throws. `again`
-   * sends them whatever was sent before: after a hand-over, since the machine drops a task's images with its copy.
-   */
-  sendImages(taskId: string, machineId: string, opts?: { again?: boolean }): Promise<void>;
-  /**
-   * Copies back the images the machine attached to these tasks (in their description, plan or notes) that the board
-   * has no file for, so they show here. Not awaited by the log's read; the returned promise ends when every task asked
-   * for so far was looked at. Never throws. The first call for a machine also looks at every task it holds.
-   */
-  fetchImages(machineId: string, taskIds: readonly string[]): Promise<void>;
-  /**
-   * What the machine can't see of a task's work: its branches in the board's checkout with commits that aren't on
-   * origin, as a sentence; null when there are none (or no checkout to look in).
-   */
-  unpushed(
-    taskId: string,
-    machineName: string,
-    also?: ReadonlyArray<string | null | undefined>,
-  ): Promise<string | null>;
 }
 
 export interface TasklessOptions {
@@ -233,16 +207,6 @@ export function createRemoteWork(deps: {
   runGit: RunGit;
   /** The providers worth checking on a machine, sent with the settings; the board's own by default (providersInUse). */
   providersInUse?: () => ProviderId[];
-  /**
-   * One round of a machine's log (FleetSync.pump), read through once a run's job ends there before it is judged.
-   * Absent, it isn't read first.
-   */
-  pump?: CatchUpDeps["pump"];
-  /**
-   * False on Cortex, whose machines keep no copies (ADR 0042): the work of a task they run goes there carrying the task,
-   * and the thread or session it starts is linked here.
-   */
-  copies?: boolean;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   log?: Logger;
@@ -263,12 +227,6 @@ export function createRemoteWork(deps: {
    * what it was sent since. Absent for a machine that doesn't say (an older version).
    */
   const heldSettings = new Map<string, string | null>();
-  /**
-   * Images a machine has, as `<machine>:<image>`, so the send before each run of one hold skips them. Only good for
-   * as long as the machine holds the task: a hand-over sends them all again.
-   */
-  const sentImages = new Set<string>();
-
   const json = (method: string, body: unknown): RequestInit => ({
     method,
     headers: { "content-type": "application/json" },
@@ -675,51 +633,17 @@ export function createRemoteWork(deps: {
     else heldSettings.set(machineId, revision);
   };
 
-  const unpushed: RemoteWork["unpushed"] = async (taskId, machineName, also = []) => {
-    try {
-      const task = services().tasks.summary(taskId);
-      const root = services().projects.get(task.projectId).workspaceRoot;
-      if (!root) return null;
-      const defaultBranch = await defaultBranchOf(deps.runGit, root).catch(() => null);
-      const found = await taskBranches({ task, root, defaultBranch, runGit: deps.runGit });
-      const names = new Set([...found.map((b) => b.name), ...also.filter((n): n is string => Boolean(n))]);
-      const behind: string[] = [];
-      for (const name of names) {
-        if (name === defaultBranch || name.startsWith("-")) continue;
-        const exists = await deps.runGit(["rev-parse", "--verify", "--quiet", `refs/heads/${name}^{commit}`], root);
-        if (exists.code !== 0) continue;
-        // Commits on the branch that no branch of origin has, as this checkout last saw origin.
-        const count = await deps.runGit(
-          ["rev-list", "--count", `refs/heads/${name}`, "--not", "--remotes=origin"],
-          root,
-        );
-        const n = count.code === 0 ? Number(count.stdout.trim()) : 0;
-        if (n > 0) behind.push(`\`${name}\` (${n} commit${n === 1 ? "" : "s"})`);
-      }
-      if (behind.length === 0) return null;
-      return (
-        `${behind.join(", ")} ${behind.length === 1 ? "has" : "have"} commits that aren't pushed, so ${machineName} ` +
-        `doesn't have them: it works from what is on origin. Push ${behind.length === 1 ? "the branch" : "them"} first.`
-      );
-    } catch (error) {
-      log.warn(`[fleet] couldn't look for unpushed commits: ${messageOf(error)}`);
-      return null;
-    }
-  };
-
   /**
-   * Sends one image to the machine as the task's. The machine stores it under the task, claimed or not here. False
-   * for a machine from before images travelled (a 404).
+   * Sends one image to the machine, unclaimed: it has no copy of the task to give it to (ADR 0042). False for a machine
+   * from before images travelled (a 404).
    */
-  /** `taskId` null: sent unclaimed, for a machine of Cortex, which has no copy of the task to give it to (ADR 0042). */
   const putImage = async (
     machineId: string,
-    taskId: string | null,
     image: { id: string; filename: string; mime: string },
   ): Promise<boolean> => {
     await deps.bringImage?.(image.id);
     const { bytes } = services().attachments.read(image.id);
-    const query = new URLSearchParams({ ...(taskId ? { taskId } : {}), filename: image.filename });
+    const query = new URLSearchParams({ filename: image.filename });
     const res = await deps.fleet.request(machineId, `${fleetAttachmentPath(image.id)}?${query.toString()}`, {
       method: "PUT",
       headers: { "content-type": image.mime },
@@ -731,155 +655,15 @@ export function createRemoteWork(deps: {
         "fleet",
         `sent ${services().fleet.get(machineId).name} the image ${image.filename} (${bytes.length} bytes)`,
       );
-      sentImages.add(`${machineId}:${image.id}`);
       return true;
     }
     if (res.status !== 404) throw new Error(`the machine answered ${res.status}`);
     return false;
   };
 
-  const sendImages: RemoteWork["sendImages"] = async (taskId, machineId, opts = {}) => {
-    const s = services();
-    for (const image of s.attachments.forTask(taskId)) {
-      if (!opts.again && sentImages.has(`${machineId}:${image.id}`)) continue;
-      // One at a time, each on its own: a file that is gone, or a link that dropped, doesn't keep the rest back.
-      try {
-        await putImage(machineId, taskId, image);
-      } catch (error) {
-        log.warn(`[fleet] couldn't send the image ${image.filename} of a held task: ${messageOf(error)}`);
-      }
-    }
-  };
-
-  /**
-   * Per machine, the tasks whose images are still to be looked at, those to look at again on the next call (the
-   * machine couldn't be reached), and the pass looking at them.
-   */
-  const imageQueues = new Map<string, { tasks: Set<string>; retry: Set<string>; pass: Promise<void> | null }>();
-  /** Images a machine said it doesn't have, as `<machine>:<image>`: asked once. */
-  const missingImages = new Set<string>();
-
-  /** The images a task's text names that the board has no image for, with the name each is written with. */
-  const imagesToFetch = (taskId: string): Array<{ id: string; name: string }> => {
-    const s = services();
-    let detail;
-    try {
-      detail = s.tasks.detail(taskId);
-    } catch {
-      return [];
-    }
-    const texts = [
-      detail.description,
-      detail.planContext,
-      ...detail.phases.flatMap((phase) => phase.steps.map((step) => step.notes)),
-      ...detail.events.flatMap((event) =>
-        event.type === "note" && typeof event.payload?.text === "string" ? [event.payload.text] : [],
-      ),
-    ];
-    const names = new Map<string, string>();
-    for (const text of texts) for (const [id, name] of attachmentNamesIn(text)) if (!names.has(id)) names.set(id, name);
-    return [...names].flatMap(([id, name]) => {
-      try {
-        s.attachments.get(id);
-        return [];
-      } catch {
-        return [{ id, name }];
-      }
-    });
-  };
-
-  /** Reads one image from the machine and keeps it under the same id. False when it should be asked for again later. */
-  const fetchImage = async (machineId: string, taskId: string, { id, name }: { id: string; name: string }) => {
-    const key = `${machineId}:${id}`;
-    if (missingImages.has(key)) return true;
-    let res: Response;
-    try {
-      res = await deps.fleet.request(
-        machineId,
-        `${fleetAttachmentPath(id)}?${new URLSearchParams({ taskId }).toString()}`,
-      );
-    } catch {
-      // Not connected, or the link dropped: asked again after the next read of the log.
-      return false;
-    }
-    if (res.status === 404) {
-      // The runner's own refusal (given back over a day ago) is for good; any other 404 is a runner without the
-      // route, asked again once it says it has it.
-      const body = ApiErrorBody.safeParse(await res.json().catch(() => null));
-      if (!body.success) return false;
-      missingImages.add(key);
-      return true;
-    }
-    if (!res.ok) {
-      log.warn(`[fleet] couldn't copy an image back: the machine answered ${res.status}`);
-      return false;
-    }
-    const mime = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-    const named = res.headers.get(MACHINE_ATTACHMENT_FILENAME_HEADER);
-    let filename = "";
-    try {
-      if (named) filename = decodeURIComponent(named);
-    } catch {
-      // A name that isn't encoded as it should be: the image is still worth having.
-    }
-    // A task given back has no rows there, so the file comes as `<id>.<ext>`: the name in the text is the better one.
-    if (!filename || filename === `${id}.${attachmentExtension(mime) ?? ""}`) filename = name || filename || "image";
-    try {
-      services().attachments.adopt({ id, taskId, filename, mime, bytes: new Uint8Array(await res.arrayBuffer()) });
-    } catch (error) {
-      // Not an image the board would keep (or the task went meanwhile): asking again would get the same.
-      missingImages.add(key);
-      log.warn(`[fleet] didn't keep an image from a machine: ${messageOf(error)}`);
-      return true;
-    }
-    logInfo(log, "fleet", `copied back the image ${filename} from ${services().fleet.get(machineId).name}`);
-    return true;
-  };
-
-  const fetchImages: RemoteWork["fetchImages"] = (machineId, taskIds) => {
-    let queue = imageQueues.get(machineId);
-    if (!queue) {
-      // The first look at a machine covers what it attached before the board knew to copy images back.
-      const held = services()
-        .holds.forMachine(machineId)
-        .map((hold) => hold.taskId);
-      queue = { tasks: new Set(held), retry: new Set(), pass: null };
-      imageQueues.set(machineId, queue);
-    }
-    for (const taskId of [...queue.retry, ...taskIds]) if (taskId) queue.tasks.add(taskId);
-    queue.retry.clear();
-    const q = queue;
-    const drain = async () => {
-      try {
-        while (q.tasks.size > 0) {
-          const [taskId] = q.tasks;
-          q.tasks.delete(taskId!);
-          // A runner from before images came back is asked once it says it can; its tasks wait until then.
-          if (deps.fleet.can(machineId, "attachmentsBack") === false) {
-            q.retry.add(taskId!);
-            continue;
-          }
-          // One at a time: a machine with a slow link isn't asked for many images at once.
-          for (const image of imagesToFetch(taskId!)) {
-            if (await fetchImage(machineId, taskId!, image)) continue;
-            q.retry.add(taskId!);
-            break;
-          }
-        }
-      } catch (error) {
-        log.warn(`[fleet] couldn't copy images back: ${messageOf(error)}`);
-      } finally {
-        q.pass = null;
-      }
-    };
-    // Started after it is stored: a pass with nothing to wait on ends at once, and must clear what it stored.
-    q.pass ??= Promise.resolve().then(drain);
-    return q.pass;
-  };
-
   /**
    * The images pasted into a launch dialog, sent before the launch: they aren't the task's yet (the launch claims
-   * them), so `sendImages` wouldn't send them, and the machine uploads them to its T3 Code from its own copies. Every
+   * them), and the machine uploads them to its T3 Code from its own copies. Every
    * one must arrive, or the launch would fail there with a sentence about an image the user can see.
    */
   const sendLaunchImages = async (machine: { id: string; name: string }, taskId: string, ids: readonly string[]) => {
@@ -890,7 +674,7 @@ export function createRemoteWork(deps: {
     for (const image of images) {
       let sent: boolean;
       try {
-        sent = await putImage(machine.id, deps.copies === false ? null : taskId, image);
+        sent = await putImage(machine.id, image);
       } catch (error) {
         throw new AppError("CONFLICT", `Couldn't send ${image.filename} to ${machine.name}: ${messageOf(error)}`);
       }
@@ -901,79 +685,6 @@ export function createRemoteWork(deps: {
         );
       }
     }
-  };
-
-  /** Sends an agent run for a held task to its machine, recording there what the runner here would. */
-  const startThere = async (
-    machine: { id: string; name: string },
-    task: TaskSummary,
-    request: RunnerRequest,
-    update: (patch: RunPatch) => void,
-  ) => {
-    const s = services();
-    const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults);
-    // The task's own pick for the run's operation (a T3 Code model, a CLI pick's Runs) over the automation's runner.
-    const options = { ...configured, runner: effectiveRunner(configured.runner, task, request.operation) };
-    // A machine on this version starts a T3 Code thread in its own T3 Code when it can, and says why when it can't
-    // (`createMachineRunner`); an older one runs every job headless.
-    const t3There = deps.fleet.can(machine.id, "t3Runs") !== false;
-    // A terminal opens only on this computer, where someone sees it: on a machine the run is headless.
-    const terminal = options.runner === "terminal";
-    const keepRunner = t3There && !terminal;
-    const notes = [
-      await unpushed(task.id, machine.name, [request.workspace?.branch, request.workspace?.baseRef]),
-      terminal
-        ? `Ran headless on ${machine.name}: Sail opens a terminal only on this computer, and the task is on ${machine.name}.`
-        : options.runner !== "headless" && !t3There
-          ? `Ran headless on ${machine.name}: its version runs Sail only headless; update it to use its T3 Code.`
-          : null,
-    ].filter(Boolean);
-    const withNotes = (patch: RunPatch): RunPatch =>
-      notes.length > 0 && patch.detail !== undefined
-        ? { ...patch, detail: [...notes, patch.detail].filter(Boolean).join("\n") }
-        : patch;
-    if (notes.length > 0) update({ detail: notes.join("\n") });
-    // The run started here, so it named the board's folder: it works in the machine's checkout, as the machine last
-    // reported it. The machine says the folder itself once it has the job (runnerWork); one too old to leaves this.
-    const reported = deps.fleet.checkouts?.(machine.id)?.find((c) => c.projectId === task.projectId);
-    update({ checkoutPath: reported?.path ?? null });
-    await syncSettings(machine.id).catch(() => {
-      // The job's own request says what is wrong with the machine.
-    });
-    // Images pasted since the hand-over: the prompt may name them.
-    await sendImages(task.id, machine.id);
-    const { stillWanted: _stillWanted, ...sent } = request;
-    let result: Awaited<ReturnType<Runner["start"]>>;
-    try {
-      result = (await runJob(
-        machine,
-        {
-          id: request.run.id,
-          kind: "run",
-          taskId: task.id,
-          // The board's own defaults resolved here: the machine has none of the board's Sail settings.
-          params: {
-            request: {
-              ...sent,
-              options: { ...request.options, ...options, ...(keepRunner ? {} : { runner: "headless" }) },
-            },
-          },
-        },
-        RUN_GRACE_MS,
-        (patch) => update(withNotes(patch)),
-      )) as typeof result;
-    } catch (error) {
-      if (error instanceof MachineUnreachableError) {
-        // Said as a fact on the run, whatever the action makes of the error: once the machine is back, how the job
-        // really ended is read and the run corrected (fleet.md#a-machine-that-couldnt-be-reached).
-        markUnreachable(request.run.id, machine.id);
-        throw error;
-      }
-      await caughtUp(machine.id);
-      throw error;
-    }
-    await caughtUp(machine.id);
-    return withNotes(result) as typeof result;
   };
 
   /** The request of a job in one of the board's projects, for no held task. Refuses a machine that can't do one. */
@@ -1048,26 +759,6 @@ export function createRemoteWork(deps: {
     }
   };
 
-  /**
-   * Once a run's job has ended there, the board reads the machine's log through before the action judges the task:
-   * what the agent did (moving the task out of Planned) reaches the board only that way, and the machine logged it
-   * before the job ended.
-   */
-  const caughtUp = async (machineId: string): Promise<void> => {
-    if (!deps.pump) return;
-    await catchUp(
-      {
-        pump: deps.pump,
-        ...(deps.fleet.comingUp ? { comingUp: deps.fleet.comingUp } : {}),
-        now,
-        sleep,
-        log,
-      },
-      machineId,
-      "a run that ended on a machine",
-    );
-  };
-
   /** A command or a script for no held task, on the machine `to` names. */
   const sentCommand = async <T>(
     kind: "shell" | "script",
@@ -1087,19 +778,10 @@ export function createRemoteWork(deps: {
     }
     const machine = holderOf(request.taskId);
     if (!machine || !request.taskId) return null;
-    // Cortex's machines keep no copy of the task: it runs in their folder for its project (ADR 0042).
-    if (deps.copies === false) {
-      const { cwd: _folder, taskId, sentTo: _sentTo, signal: _signal, ...rest } = request;
-      const projectId = services().tasks.summary(taskId).projectId;
-      return sentCommand<T>(kind, { machineId: machine.id, projectId }, rest);
-    }
-    // The folder is the machine's own checkout, and the task goes as the job's.
-    const { cwd: _cwd, taskId, ...rest } = request;
-    return runJob(
-      machine,
-      { id: jobId(kind), kind, taskId, params: { request: rest } },
-      COMMAND_GRACE_MS,
-    ) as Promise<T>;
+    // A machine keeps no copy of the task: it runs in its folder for the task's project (ADR 0042).
+    const { cwd: _folder, taskId, sentTo: _sentTo, signal: _signal, ...rest } = request;
+    const projectId = services().tasks.summary(taskId).projectId;
+    return sentCommand<T>(kind, { machineId: machine.id, projectId }, rest);
   };
 
   return {
@@ -1110,11 +792,7 @@ export function createRemoteWork(deps: {
       const machine = holderOf(taskId);
       if (!machine) return null;
       return (async () => {
-        if (deps.copies !== false) {
-          if (request.op === "start") await sendLaunchImages(machine, taskId, request.input.attachmentIds ?? []);
-          return askNow(machine, "t3", "start T3 Code threads", FLEET_T3_PATH, request);
-        }
-        // Cortex's machines keep no copy (ADR 0042): the task goes with the request, and a thread started is linked here.
+        // A machine keeps no copy (ADR 0042): the task goes with the request, and a thread started is linked here.
         const images = request.op === "start" ? (request.input.attachmentIds ?? []) : [];
         await sendLaunchImages(machine, taskId, images);
         const carried = await carriedOf(machine, taskId);
@@ -1156,17 +834,17 @@ export function createRemoteWork(deps: {
       const machine = holderOf(taskId);
       if (!machine) return null;
       return (async () => {
-        const carried = deps.copies === false ? await carriedOf(machine, taskId) : undefined;
+        const carried = await carriedOf(machine, taskId);
         const answer = await askNow(
           machine,
           request.start ? "detachedSessions" : "sessions",
           request.start ? "start a session by itself" : "start sessions",
           FLEET_SESSIONS_PATH,
-          carried ? { ...request, carried } : request,
+          { ...request, carried },
         );
         const result = MachineSessionResult.parse(answer);
         // A machine with no copy of the task answers the session it made, which is linked here (ADR 0042).
-        if (!carried || !result.session) return { ...result, machine };
+        if (!result.session) return { ...result, machine };
         const link = services().links.add(
           taskId,
           { agentSession: result.session, label: request.label },
@@ -1197,12 +875,11 @@ export function createRemoteWork(deps: {
           "No connected machine holds this session's task, so it can't be opened from here",
         );
       }
-      const carried = deps.copies === false ? await carriedOf(machine, taskId) : undefined;
       const request: MachineDetachedSessionRequest = {
         op: "open",
         taskId,
         linkId,
-        ...(carried ? { carried } : {}),
+        carried: await carriedOf(machine, taskId),
       };
       const answer = await askNow(
         machine,
@@ -1221,9 +898,8 @@ export function createRemoteWork(deps: {
         // A nudge goes into the task's thread through the board's T3 integration, which reaches a thread in the
         // holding machine's T3 Code through that machine (withMachineThreads).
         if (!machine || request.kind === "nudge") return local.start(request, update);
-        // Cortex's machines keep no copy: the run goes with its task (ADR 0042).
-        if (deps.copies === false) return sendRun(machine, request, update);
-        return startThere(machine, services().tasks.summary(request.run.taskId!), request, update);
+        // A machine keeps no copy: the run goes with its task (ADR 0042).
+        return sendRun(machine, request, update);
       },
     }),
 
@@ -1300,10 +976,5 @@ export function createRemoteWork(deps: {
     syncSettings,
 
     observeSettings,
-
-    sendImages,
-    fetchImages,
-
-    unpushed,
   };
 }

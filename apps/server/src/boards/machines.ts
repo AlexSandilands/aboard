@@ -1,24 +1,10 @@
-import { existsSync } from "node:fs";
-import {
-  MachineLocalBoard,
-  type MachineBoardState,
-  type PairedBoard,
-  type SailLimits,
-  type SailLimitsOverride,
-} from "@repo/contracts";
-import { z } from "zod";
+import type { MachineBoardState, PairedBoard, SailLimits, SailLimitsOverride } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { AppError } from "../errors.ts";
 import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } from "../db/repos/serverMachines.ts";
 import { createMachineConnections, type MachineConnections } from "../integrations/fleet/connections.ts";
 import { readDescriptor } from "../integrations/fleetClient.ts";
-import {
-  createFleetSecrets,
-  createMemoryFleetSecrets,
-  fleetSecretsPath,
-  type FleetSecrets,
-} from "../integrations/fleetSecrets.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import type { ServerStore } from "./store.ts";
 
@@ -48,7 +34,6 @@ export interface SharedMachines {
    * store it always had there, and `/b/<board id>` for every other.
    */
   addressOn(instanceId: string, board: { id: string; instanceId: string }): string;
-  secrets: FleetSecrets;
   connections: MachineConnections;
   /** A board wrote these machines (null: removed it): the list and every other board that runs follow. */
   changedOn(
@@ -96,26 +81,10 @@ export interface SharedMachines {
   setOverride(machineId: string, boardId: string, limits: SailLimitsOverride | null): void;
   /** The board was deleted: every machine is told to remove its store of it, now if it can be reached. */
   boardDeleted(boardId: string): void;
-  /** The boards on the machine's own computer as it last reported them, and when; null before any report. */
-  localBoardsOf(machineId: string): { report: LocalBoardsReport; at: string } | null;
-  /** Keeps what the machine reported of its boards; every board that runs shows it when it changed. */
-  setLocalBoards(machineId: string, report: LocalBoardsReport, at: string): void;
 }
-
-/** What the server keeps of the boards on a machine's own computer (ADR 0038). */
-export const LocalBoardsReport = z.object({
-  boards: z.array(MachineLocalBoard),
-  /** Whether their server ran when the machine said so. Not running, the boards are those it last reported. */
-  running: z.boolean(),
-});
-export type LocalBoardsReport = z.infer<typeof LocalBoardsReport>;
 
 export interface SharedMachinesDeps {
   store: ServerStore;
-  /** The data dir; null keeps the tokens in memory. */
-  homeDir: string | null;
-  /** Each board's folder, for the tokens it kept before machines were the server's. */
-  boardFolders: () => string[];
   /** The boards that run now. */
   running: () => MachineBoard[];
   /** The boards of a server that is moving away, which its machines stay connected through; none otherwise. */
@@ -140,7 +109,6 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
   const log = deps.log ?? console;
   const { store } = deps;
   const repo = store.machines;
-  const secrets = deps.homeDir ? createFleetSecrets(fleetSecretsPath(deps.homeDir)) : createMemoryFleetSecrets();
 
   const identityFor = (instanceId: string | null | undefined, board: PairedBoard): PairedBoard => {
     const knownAs = instanceId ? repo.byInstance(instanceId)?.knownAs : undefined;
@@ -241,7 +209,6 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       const knownAs = repo.byInstance(instanceId)?.knownAs;
       return knownAs === undefined || knownAs === board.instanceId ? "" : `/b/${board.id}`;
     },
-    secrets,
     connections,
 
     changedOn({ id: boardId, instanceId }, machines) {
@@ -296,7 +263,6 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       for (const { id, ctx } of others) {
         try {
           ctx.services.replacements.followed(oldId, actor);
-          ctx.services.heldIntents.applyDue();
           ctx.integrations.fleet.machinesChanged(oldId);
         } catch (error) {
           log.warn(
@@ -335,20 +301,6 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
         }
         store.settings.set(TAKEN_IN_KEY, true);
       });
-      // Each board kept the tokens of its own machines.
-      for (const folder of deps.boardFolders()) {
-        const path = fleetSecretsPath(folder);
-        if (!deps.homeDir || folder === deps.homeDir || !existsSync(path)) continue;
-        try {
-          const theirs = createFleetSecrets(path);
-          for (const machine of repo.all()) {
-            const token = theirs.get(machine.instanceId);
-            if (token && !secrets.get(machine.instanceId)) secrets.set(machine.instanceId, token);
-          }
-        } catch (error) {
-          log.warn(`[fleet] couldn't read the machine tokens in ${folder}: ${messageOf(error)}`);
-        }
-      }
       const count = repo.all().length;
       if (count > 0) logInfo(log, "fleet", `${count} machine${count === 1 ? "" : "s"} now work for every board here`);
       for (const board of deps.running()) shared.follow(board);
@@ -395,19 +347,6 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       if (!repo.get(machineId)) return;
       store.write(() => repo.setBoardLimits(machineId, boardId, limits));
       limitsChanged(machineId);
-    },
-
-    localBoardsOf(machineId) {
-      const saved = repo.boardsReport(machineId);
-      const report = saved ? LocalBoardsReport.safeParse(saved.json) : null;
-      return report?.success ? { report: report.data, at: saved!.at } : null;
-    },
-    setLocalBoards(machineId, report, at) {
-      if (!repo.get(machineId)) return;
-      const before = shared.localBoardsOf(machineId)?.report;
-      store.write(() => repo.setBoardsReport(machineId, report, at));
-      if (JSON.stringify(before) === JSON.stringify(report)) return;
-      for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
     },
 
     boardDeleted(boardId) {

@@ -1,5 +1,4 @@
 import { SIGN_IN_PATH } from "@repo/contracts";
-import { GATED_STATE } from "../db/repos/index.ts";
 import { STAND_IN_PATH, type StandInAccount } from "../integrations/signIn/standIn.ts";
 import { asRequester } from "../services/requester.ts";
 import type { createTestHarness } from "./harness.ts";
@@ -69,11 +68,3 @@ export async function signInBrowser(h: Harness) {
 
 /** Runs `fn` as a request of the owner's signed-in browser would, for tests that call the services themselves. */
 export const asOwner = <T>(fn: () => T): T => asRequester({ kind: "owner", id: "browser", name: "Test browser" }, fn);
-
-/**
- * Puts a board under the approval gate as a machine of a cloud board is, so a test of an automation can run its agents
- * here: none of its tasks is approved. Off again, the gate is gone.
- */
-export const underGate = ({ db }: Pick<ReturnType<typeof createTestHarness>, "db">, on = true): void => {
-  db.prepare("INSERT OR REPLACE INTO runner_state (key, value) VALUES (?, ?)").run(GATED_STATE, on ? "1" : "0");
-};

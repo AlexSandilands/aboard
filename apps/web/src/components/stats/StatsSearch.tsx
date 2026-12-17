@@ -21,7 +21,6 @@ import { searchStatsNav, type StatsSearchEntry } from "./statsNav.logic";
  */
 export function StatsSearch({
   data,
-  planLimits,
   disabled,
   onJump,
   expanded,
@@ -29,7 +28,6 @@ export function StatsSearch({
   children,
 }: {
   data: StatsResponse | undefined;
-  planLimits: boolean;
   disabled: boolean;
   onJump: (id: string) => void;
   expanded: boolean;
@@ -41,7 +39,7 @@ export function StatsSearch({
   const listId = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const results = useMemo(() => searchStatsNav(data, query, { planLimits }), [data, query, planLimits]);
+  const results = useMemo(() => searchStatsNav(data, query), [data, query]);
   const searching = !disabled && query.trim() !== "";
 
   const focusBox = () => {

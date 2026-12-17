@@ -4,11 +4,13 @@ import { join } from "node:path";
 import type { ProjectChecklistView } from "@repo/contracts";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
 import type { AgentJob, RunAgent } from "./headlessAgent.ts";
 import { checklistPrompt, readProposal } from "./projectChecklist.ts";
 
 // The agent that reads a project's repository for its checklist (docs/features/fleet.md#a-projects-checklist):
-// what it returns is checked row by row, kept as drafts, and only the user's route writes the list.
+// what it returns is checked row by row, kept as drafts, and only the user's route writes the list. Proposing reads a
+// checkout, so it runs on a machine's runner: Cortex refuses it (cortex.ts).
 
 const folder = mkdtempSync(join(tmpdir(), "checklist-"));
 writeFileSync(
@@ -45,7 +47,7 @@ function setup(answer: unknown) {
     jobs.push(job);
     return Promise.resolve(typeof answer === "string" ? answer : cliResult(answer));
   };
-  const h = createTestHarness({ integrations: { runAgent } });
+  const h = createTestHarness({ role: "runner", integrations: { runAgent } });
   h.services.settings.update({
     providers: [{ id: "claude-code", enabled: true }],
     modelTiers: { light: { description: null, t3: null, cli: { "claude-code": "haiku" } } },
@@ -54,7 +56,7 @@ function setup(answer: unknown) {
   return { h, project, jobs };
 }
 
-const view = async (h: ReturnType<typeof setup>["h"], id: string) =>
+const view = async (h: Pick<ReturnType<typeof setup>["h"], "request">, id: string) =>
   (await (await h.request(`/api/projects/${id}/checklist`)).json()) as ProjectChecklistView;
 
 const generated = async (h: ReturnType<typeof setup>["h"], id: string) => {
@@ -80,7 +82,7 @@ describe("a project's checklist from its repository", () => {
       );
     };
     const log = { info: () => {}, warn: (m: string) => warnings.push(m), error: () => {} };
-    const h = createTestHarness({ integrations: { runAgent, log } });
+    const h = createTestHarness({ role: "runner", integrations: { runAgent, log } });
     h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
     const project = h.services.projects.create({ title: "App", workspaceRoot: folder });
     const done = await generated(h, project.id);
@@ -146,23 +148,32 @@ describe("a project's checklist from its repository", () => {
     expect((await view(h, project.id)).stale).toBe(false);
   });
 
+  // The list is the board's, on Cortex, and only the owner writes it (publicGuard.ts).
   it("is written only by the user's route, which checks every row", async () => {
-    const { h, project } = setup({ checks: [row()] });
-    const draft = (await generated(h, project.id)).checklist!.checks[0]!;
-    const refused = await h.request(`/api/projects/${project.id}/checklist`, {
+    const h = createTestHarness();
+    const project = h.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    h.services.projects.proposeChecks(project.id, readProposal({ checks: [row()] }).checks, "0123456789abcdef");
+    const owner = await signInBrowser(h);
+    const draft = (await view(h, project.id)).checklist!.checks[0]!;
+    const asApp = await h.request(`/api/projects/${project.id}/checklist`, {
+      method: "PUT",
+      json: { enabled: true, checks: [draft] },
+    });
+    expect(asApp.status).toBe(403);
+    const refused = await owner.request(`/api/projects/${project.id}/checklist`, {
       method: "PUT",
       json: { enabled: true, checks: [{ ...draft, args: ["--version; rm -rf ~"] }] },
     });
     expect(refused.status).toBe(400);
     // At most 20 checks, which is also the most one run on a machine takes.
-    const tooMany = await h.request(`/api/projects/${project.id}/checklist`, {
+    const tooMany = await owner.request(`/api/projects/${project.id}/checklist`, {
       method: "PUT",
       json: { enabled: true, checks: Array.from({ length: 21 }, (_, i) => ({ ...draft, id: `c${i}` })) },
     });
     expect(tooMany.status).toBe(400);
 
     h.events.length = 0;
-    const res = await h.request(`/api/projects/${project.id}/checklist`, {
+    const res = await owner.request(`/api/projects/${project.id}/checklist`, {
       method: "PUT",
       json: { enabled: true, checks: [{ ...draft, accepted: true }] },
     });
@@ -170,7 +181,7 @@ describe("a project's checklist from its repository", () => {
     const saved = (await res.json()) as ProjectChecklistView;
     expect(saved.checklist?.checks).toMatchObject([{ id: draft.id, accepted: true }]);
     // Kept from the agent's run, so a later change of stack still shows.
-    expect(saved.checklist?.fingerprint).not.toBeNull();
+    expect(saved.checklist?.fingerprint).toBe("0123456789abcdef");
     expect(h.events).toContainEqual(expect.objectContaining({ type: "project.upserted" }));
     expect(h.services.projects.get(project.id).checklist?.checks[0]?.accepted).toBe(true);
   });

@@ -1,7 +1,7 @@
 # Local review
 
-Local review gets an agent's work reviewed before it opens a pull request. It's off by default; turn it
-on in **Settings → Tasks → Review**.
+Local review gets an agent's work reviewed before it opens a pull request. It runs where the task runs: on the machine
+of yours that has it.
 
 When an agent moves a task to Review, the board tells it to run a review loop:
 
@@ -9,18 +9,20 @@ When an agent moves a task to Review, the board tells it to run a review loop:
 2. The agent fixes them, or says why it won't.
 3. The loop repeats until nothing blocking is left.
 
-The card shows the review state, and the task panel lists every finding and how it was resolved.
+The card shows the review state, and the task panel's **Local review** section lists every finding and how it was
+resolved.
 
-The reviewer follows the built-in review skill, or any skill you have installed for Claude Code
-or Codex, chosen per project if you like.
+Turn it on for a task with **Turn auto-review on** in the card's right-click menu, which also works on several picked
+cards. Cortex can't read the changes in a project's folder, so **Settings → Tasks → Review** only says so, and what the
+board server from before Cortex had there and in the task panel isn't available on Cortex yet: the switch for every task, the
+review skill and round limit, a project's or a task's own reviewer, **Run review** and **Copy prompt**. A task that
+runs on no machine can't be reviewed; link its pull request first.
 
-By default the reviewer runs on the same model as the agent that did the work. To have a specific model review
-everything (say, Opus), pick it for **Reviewer subagent** under **Settings → Agents → Operations**: a tier, a custom
-model, or any provider's model with its effort. **Board reviewer** beside it is the board's own reviewer, which runs
-on the Standard tier unless you pick another; it needs a provider that can return a structured verdict, so the picker
-greys out the ones that can't. **Settings → Tasks → Review** shows what both come down to, with a link. A project can
-choose its own reviewer for both (**Settings → Projects → This project's overrides**), and a task under **Reviewer** in its panel's
-**Local review** section, beside its **Auto-review** switch. Agents can set the task's with `update_task`, when you ask them to. If no agent runs the review, the board nudges the task's T3
-Code thread, and can run the review itself with Claude Code headless.
+The reviewer follows the built-in review skill. By default it runs on the same model as the agent that did the work.
+To have a specific model review everything (say, Opus), pick it for **Reviewer subagent** under **Settings → Agents →
+Operations**: a tier, a custom model, or any provider's model with its effort. **Board reviewer** beside it is the
+board's own reviewer, which runs on the Standard tier unless you pick another; it needs a provider that can return a
+structured verdict, so the picker greys out the ones that can't. If no agent runs the review, the board nudges the
+task's T3 Code thread, then has the task's machine run the board reviewer, headless.
 
 How it works: [docs/features/local-review.md](../features/local-review.md).

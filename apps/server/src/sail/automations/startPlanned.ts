@@ -355,9 +355,6 @@ export const startPlanned = defineAutomation({
           : services.tasks
               .summaries({ projectId: project.id, status: "planned" })
               .filter((task) => notStartable(task) === null)
-              // Its project waits for its held tasks to come back, so a hand-over is refused: wait with it rather than
-              // spend the task's one attempt on a refusal.
-              .filter((task) => !(project.waiting && handsOver?.(task.id)))
               .filter((task) => project.workspaceRoot || project.t3ProjectId || handsOver?.(task.id))
               .map((task) => ({ task, projectIndex })),
       )

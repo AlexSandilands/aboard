@@ -51,7 +51,7 @@ Aboard moves it onto a board, and the agents keep the board up to date themselve
 - **Ideas don't get lost.** Anything worth doing later goes into the Backlog in one call, and the agent
   carries on with what it was doing.
 
-Everything runs on your machine: a local server and a SQLite file, with no account and no cloud unless you
+Everything runs on your machine: a local server, Cortex, and a SQLite file, with no account and no cloud unless you
 [want one](#host-it).
 
 ## Install
@@ -104,16 +104,17 @@ pnpm install
 Then pick one:
 
 ```sh
-pnpm start              # in the browser: http://127.0.0.1:4317
+pnpm start              # in the browser: http://127.0.0.1:4319
 pnpm desktop:package    # the Windows app: apps/desktop/release/Aboard-Setup-<version>.exe
 ```
 
-The desktop app keeps the board running in the tray, so agents can reach it with no terminal open.
+`pnpm start` runs Cortex on this computer, with this computer's runner inside it on port 4318. The desktop app keeps it
+running in the tray, so agents can reach it with no terminal open.
 
 ## Host it
 
-To keep a board in reach while your computer is off, run it as a server: on Railway, or on any machine with Docker. It is
-optional, and does [less than the app](docs/guide/hosting.md) so far.
+To keep your boards in reach while your computer is off, run Cortex as a server: on Railway, or on any machine with
+Docker. It is optional; your computers then connect to it and run its tasks.
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/aboard-cortex)
 
@@ -124,19 +125,15 @@ The [hosting guide](docs/guide/hosting.md) covers sign-in, backups, Docker Compo
 Add the MCP server once for your user (Claude Code shown; [other agents](docs/guide/connect-agents.md)):
 
 ```sh
-claude mcp add --scope user --transport http aboard-local http://127.0.0.1:4317/mcp
+claude mcp add --scope user --transport http cortex http://127.0.0.1:4318/mcp
 ```
 
-If you chose **This computer** at the [first run](docs/guide/install.md), the server is on port 4319:
-`http://127.0.0.1:4319/mcp`.
+That is the runner on this computer, which passes every call on to your Cortex, here or in the cloud.
 
-Then teach it the workflow: in **Settings → Agents → Providers**, add Claude Code, Codex or Antigravity and turn
-on **Board skills**. The board installs [`skills/aboard`](skills/aboard) (and [`skills/aboard-automations`](skills/aboard-automations),
-for writing custom automations) into that agent's skills folder and keeps them updated
-with the app, without overwriting a copy you edited. Other agents: copy the
-[`AGENTS-snippet.md`](skills/aboard/AGENTS-snippet.md) into your `AGENTS.md` (Settings has a Copy button that
-tells you when it changes). Agents identify the project by their working directory, so there's nothing to set up
-per repo.
+Then teach it the workflow: copy [`skills/aboard`](skills/aboard) (and [`skills/aboard-automations`](skills/aboard-automations),
+for writing custom automations) into the agent's skills folder, such as `~/.claude/skills`. Other agents: copy the
+[`AGENTS-snippet.md`](skills/aboard/AGENTS-snippet.md) into your `AGENTS.md`. Agents identify the project by their
+working directory, so there's nothing to set up per repo.
 
 ## Learn more
 
@@ -154,10 +151,10 @@ per repo.
 | [Connecting an assistant app](docs/guide/connect-an-app.md) | Claude, ChatGPT or another app you talk to, on a board in the cloud    |
 | [Local review](docs/guide/local-review.md)                  | Have agents' work reviewed on the board before they open a PR          |
 | [Sail](docs/guide/sail.md)                                  | Let the board act on its own: switch automations on, set limits, pause |
-| [Fleet](docs/guide/fleet.md)                                | Add a server or second computer over SSH or by a pairing code          |
-| [Hosting](docs/guide/hosting.md)                            | The board as a server: Railway or Docker, backups, upgrading           |
+| [Fleet](docs/guide/fleet.md)                                | Connect another computer with a code, and choose where tasks run       |
+| [Hosting](docs/guide/hosting.md)                            | Cortex as a server: Railway or Docker, backups, upgrading              |
 | [T3 Code](docs/guide/t3-code.md)                            | Thread links, live thread status, starting threads from a task         |
-| [Configuration](docs/guide/configuration.md)                | Data folder, ports, access token, the desktop app's tray               |
+| [Configuration](docs/guide/configuration.md)                | Data folder, ports, who gets in, backups, the desktop app's tray       |
 | [Notifications](docs/guide/notifications.md)                | The inbox, pop-ups, the taskbar badge and what you're told about       |
 | [Stats](docs/guide/stats.md)                                | Weekly charts of tasks, cycle time, reviews, PRs and Sail              |
 | [Contributing](CONTRIBUTING.md)                             | Developing, checks, and where the design docs are                      |

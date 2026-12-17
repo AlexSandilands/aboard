@@ -24,6 +24,16 @@ import { testBrowser } from "../test/signIn.ts";
 
 const TIMEOUT = { timeout: 60_000 };
 const CLOUD = { role: "cortex", signIn: TEST_SIGN_IN } as const;
+/** A Cortex on this computer, with `local` sign-in: a page of its own needs no credential there (ADR 0041). */
+const ON_THIS_COMPUTER = {
+  role: "cortex",
+  signIn: {
+    provider: { kind: "local" },
+    ownerEmail: "",
+    origin: null,
+    cookieSecret: "a cookie secret that only tests use",
+  },
+} as const;
 
 /** A browser of the owner's, on a whole server. */
 async function signIn(s: BoardsServer, returnTo?: string) {
@@ -72,18 +82,28 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     const before = await boardsServer(CLOUD);
     const browser = await signIn(before);
     const { token } = await read<{ token: string }>(
-      browser.request(DEVICES_PATH, { method: "POST", json: { kind: "client", name: "laptop" } }),
+      browser.request(DEVICES_PATH, {
+        method: "POST",
+        json: { kind: "client", name: "laptop" },
+      }),
     );
     await before.stop();
     reposOf(before, (repos) => repos.settings.delete("serverCopy"));
-    for (const end of ["", "-wal", "-shm"]) rmSync(join(before.config.homeDir, `server.sqlite${end}`), { force: true });
+    for (const end of ["", "-wal", "-shm"])
+      rmSync(join(before.config.homeDir, `server.sqlite${end}`), {
+        force: true,
+      });
 
     const s = await boardsServer(before.config);
-    const agent = await fetch(`${s.server.url}/api/session`, { headers: { authorization: `Bearer ${token}` } });
+    const agent = await fetch(`${s.server.url}/api/session`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
     expect(agent.status).toBe(200);
     const request = (path: string) =>
       fetch(`${s.server.url}${path}`, {
-        headers: { cookie: [...browser.cookies].map(([name, value]) => `${name}=${value}`).join("; ") },
+        headers: {
+          cookie: [...browser.cookies].map(([name, value]) => `${name}=${value}`).join("; "),
+        },
       });
     // Its cookie was for the port before: the server's own address is all it is checked against.
     expect((await request("/api/session")).status).toBe(200);
@@ -94,10 +114,15 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     const browser = await signIn(first);
     const add = (name: string) =>
       read<{ device: { id: string }; token: string }>(
-        browser.request(DEVICES_PATH, { method: "POST", json: { kind: "client", name } }),
+        browser.request(DEVICES_PATH, {
+          method: "POST",
+          json: { kind: "client", name },
+        }),
       );
     const [kept, revokedThere, revokedHere] = [await add("kept"), await add("there"), await add("here")];
-    await browser.request(`${DEVICES_PATH}/${revokedHere.device.id}`, { method: "DELETE" });
+    await browser.request(`${DEVICES_PATH}/${revokedHere.device.id}`, {
+      method: "DELETE",
+    });
     await first.stop();
 
     // An older version reads its own table: everyone is still in it.
@@ -120,7 +145,11 @@ describe("the devices of a cloud server", TIMEOUT, () => {
       .map((d) => d.name);
     expect(names.toSorted()).toEqual(["kept, renamed", "made there"]);
     expect(
-      (await fetch(`${s.server.url}/api/session`, { headers: { authorization: `Bearer ${kept.token}` } })).status,
+      (
+        await fetch(`${s.server.url}/api/session`, {
+          headers: { authorization: `Bearer ${kept.token}` },
+        })
+      ).status,
     ).toBe(200);
   });
 
@@ -142,9 +171,15 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     const browser = await signIn(s);
     const credential = async (kind: "client" | "connector") => {
       const { token } = await read<{ token: string }>(
-        browser.request(DEVICES_PATH, { method: "POST", json: { kind, name: kind } }),
+        browser.request(DEVICES_PATH, {
+          method: "POST",
+          json: { kind, name: kind },
+        }),
       );
-      return { authorization: `Bearer ${token}`, "content-type": "application/json" };
+      return {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      };
     };
     const headers = await credential("client");
     const refused = await fetch(`${s.server.url}${BOARDS_PATH}`, {
@@ -157,8 +192,16 @@ describe("the devices of a cloud server", TIMEOUT, () => {
       canManage: false,
     });
     // The assistant the owner talks to works over MCP alone, even with a credential made by hand.
-    expect((await fetch(`${s.server.url}${BOARDS_PATH}`, { headers: await credential("connector") })).status).toBe(403);
-    expect(await read<BoardList>(browser.request(BOARDS_PATH))).toMatchObject({ canManage: true });
+    expect(
+      (
+        await fetch(`${s.server.url}${BOARDS_PATH}`, {
+          headers: await credential("connector"),
+        })
+      ).status,
+    ).toBe(403);
+    expect(await read<BoardList>(browser.request(BOARDS_PATH))).toMatchObject({
+      canManage: true,
+    });
   });
 
   it("counts wrong join codes for every board together", async () => {
@@ -166,13 +209,19 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     const browser = await signIn(s);
     const { id } = await addBoard(browser, "Personal");
     const { code } = await read<{ code: string }>(
-      browser.request(`/b/${id}/api/fleet/join-codes`, { method: "POST", json: {} }),
+      browser.request(`/b/${id}/api/fleet/join-codes`, {
+        method: "POST",
+        json: {},
+      }),
     );
     const tryCode = async (board: string, tried: string) => {
       const res = await fetch(`${s.server.url}/b/${board}/fleet/join`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code: tried, machine: { instanceId: crypto.randomUUID(), name: "desk" } }),
+        body: JSON.stringify({
+          code: tried,
+          machine: { instanceId: crypto.randomUUID(), name: "desk" },
+        }),
       });
       return res.text();
     };
@@ -201,13 +250,22 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     const browser = await signIn(s);
     const { id } = await addBoard(browser, "Personal");
     const code = await read<{ code: string }>(
-      browser.request(`/b/${id}/api/fleet/join-codes`, { method: "POST", json: {} }),
+      browser.request(`/b/${id}/api/fleet/join-codes`, {
+        method: "POST",
+        json: {},
+      }),
     );
-    const joined = await read<{ token: string; board: { instanceId: string; name: string } }>(
+    const joined = await read<{
+      token: string;
+      board: { instanceId: string; name: string };
+    }>(
       fetch(`${s.server.url}/fleet/join`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code: code.code, machine: { instanceId: crypto.randomUUID(), name: "desk" } }),
+        body: JSON.stringify({
+          code: code.code,
+          machine: { instanceId: crypto.randomUUID(), name: "desk" },
+        }),
       }),
     );
     const personal = s.host.readable().find((b) => b.id === id)!.ctx;
@@ -216,7 +274,10 @@ describe("the devices of a cloud server", TIMEOUT, () => {
 
     // The address its page shows names the board, so the machine checks the right one before it sends the code.
     const second = await read<{ code: string }>(
-      browser.request(`/b/${id}/api/fleet/join-codes`, { method: "POST", json: {} }),
+      browser.request(`/b/${id}/api/fleet/join-codes`, {
+        method: "POST",
+        json: {},
+      }),
     );
     const admitted: string[] = [];
     await joinBoard(`${s.server.url}/b/${id}/settings`, {
@@ -227,8 +288,12 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     expect(admitted).toEqual([personal.instanceId]);
 
     const connect = (path: string) =>
-      fetch(`${s.server.url}${path}`, { headers: { authorization: `Bearer ${joined.token}` } });
-    expect(await read(connect("/fleet/connect"))).toMatchObject({ board: { instanceId: personal.instanceId } });
+      fetch(`${s.server.url}${path}`, {
+        headers: { authorization: `Bearer ${joined.token}` },
+      });
+    expect(await read(connect("/fleet/connect"))).toMatchObject({
+      board: { instanceId: personal.instanceId },
+    });
     expect((await connect(`/b/${id}/fleet/connect`)).status).toBe(200);
     // A machine works for every board of the server (ADR 0038), so its credential is good on each.
     const main = s.host.defaultId();
@@ -239,8 +304,13 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     // Not gone with the board it joined. Having never connected, it is the next board's as it does.
     await browser.request(`${BOARDS_PATH}/${id}/archive`, { method: "POST" });
     const mainBoard = s.host.readable().find((b) => b.id === main)!.ctx;
-    expect(await read(connect("/fleet/connect"))).toMatchObject({ board: { instanceId: mainBoard.instanceId } });
-    await browser.request(`${BOARDS_PATH}/${id}`, { method: "DELETE", json: { name: "Personal" } });
+    expect(await read(connect("/fleet/connect"))).toMatchObject({
+      board: { instanceId: mainBoard.instanceId },
+    });
+    await browser.request(`${BOARDS_PATH}/${id}`, {
+      method: "DELETE",
+      json: { name: "Personal" },
+    });
     expect((await connect("/fleet/connect")).status).toBe(200);
   });
 });
@@ -269,15 +339,23 @@ describe("the clock of a cloud server", TIMEOUT, () => {
       services.recurring.list(services.projects.list().find((p) => p.title === "Alpha")!.id)[0]!.lastDueAt;
     const dueOf = (s: BoardsServer, i: number) => cursor(s.host.contexts()[i]!);
     for (const { services } of first.host.contexts()) {
-      const template = services.templates.create({ name: "Bump", titlePattern: "Bump {{date}}" });
-      const project = services.projects.create({ title: "Alpha", repository: "github.com/o/alpha" });
+      const template = services.templates.create({
+        name: "Bump",
+        titlePattern: "Bump {{date}}",
+      });
+      const project = services.projects.create({
+        title: "Alpha",
+        repository: "github.com/o/alpha",
+      });
       services.recurring.create(project.id, {
         name: "Daily",
         templateId: template.id,
         schedule: { kind: "weekly", days: [1], time: "09:00" },
       });
     }
-    await browser.request(`${BOARDS_PATH}/${third.id}/archive`, { method: "POST" });
+    await browser.request(`${BOARDS_PATH}/${third.id}/archive`, {
+      method: "POST",
+    });
 
     const before = [dueOf(first, 0), dueOf(first, 1), dueOf(first, 2)];
     const set = await browser.request(`/b/${id}/api/settings`, {
@@ -296,12 +374,21 @@ describe("the clock of a cloud server", TIMEOUT, () => {
     expect(dueOf(first, 2)).toBe(before[2]);
     // Only the first browser to come fills it in, on whichever board.
     const filled = await read<{ filled: boolean }>(
-      browser.request("/api/settings/time-zone", { method: "POST", json: { timeZone: "Europe/London" } }),
+      browser.request("/api/settings/time-zone", {
+        method: "POST",
+        json: { timeZone: "Europe/London" },
+      }),
     );
     expect(filled.filled).toBe(false);
 
     // A board that slept through it catches up as it starts again.
-    expect((await browser.request(`${BOARDS_PATH}/${third.id}/restore`, { method: "POST" })).status).toBe(200);
+    expect(
+      (
+        await browser.request(`${BOARDS_PATH}/${third.id}/restore`, {
+          method: "POST",
+        })
+      ).status,
+    ).toBe(200);
     expect(dueOf(first, 2)).not.toBe(before[2]);
 
     // And the next start has it before it opens a board, without starting the schedules again.
@@ -318,11 +405,14 @@ describe("the agents of a computer", TIMEOUT, () => {
   afterEach(stopServers);
 
   it("fill one limit, whichever board they work for", async () => {
-    const s = await boardsServer();
+    const s = await boardsServer(ON_THIS_COMPUTER);
     const { id } = await s.add("Personal");
     const [main, personal] = s.host.contexts().map((ctx) => ctx.services);
     const { generalProjectId } = await s.json<BoardSnapshot>(`/b/${id}/api/board`);
-    const task = personal!.tasks.create({ projectId: generalProjectId!, title: "Home" });
+    const task = personal!.tasks.create({
+      projectId: generalProjectId!,
+      title: "Home",
+    });
     const run = personal!.sail.record({
       automation: "review_prs",
       candidate: { dedupeKey: "k", summary: "review", taskId: task.id },
@@ -336,14 +426,5 @@ describe("the agents of a computer", TIMEOUT, () => {
     expect(agentHold(main!, { ...main!.sail.engine(), maxConcurrent: 2 }, at)).toBeNull();
     personal!.sail.finish(run.id, { status: "succeeded", summary: "done" });
     expect(agentHold(main!, { ...main!.sail.engine(), maxConcurrent: 1 }, at)).toBeNull();
-  });
-
-  it("have one record of the installed skills, and one switch for the hosted runner", async () => {
-    const s = await boardsServer();
-    await s.add("Personal");
-    const [main, personal] = s.host.contexts().map((ctx) => ctx.services.settings);
-    personal!.setHostedRunner({ enabled: true, bind: "private" });
-    expect(main!.hostedRunner()).toEqual({ enabled: true, bind: "private" });
-    personal!.setHostedRunner({ enabled: false, bind: "loopback" });
   });
 });

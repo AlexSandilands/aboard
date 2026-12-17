@@ -418,14 +418,6 @@ describe("Any machine (ADR 0039)", () => {
     expect(services.machinePicks.get(task.id)).toBeNull();
     expect(gate(task.id).needed).toBe(false);
   });
-
-  it("is no choice on a board at home", () => {
-    const h = createTestHarness();
-    const project = h.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-    const task = h.services.tasks.create({ projectId: project.id, title: "Work", plan });
-    expect(() => h.services.tasks.setRunOn(task.id, "any", "user")).toThrow(/cloud/);
-    expect(() => h.services.projects.update(project.id, { runOn: "any" })).toThrow(/cloud/);
-  });
 });
 
 describe("approving", () => {
@@ -699,20 +691,5 @@ describe("approving", () => {
     }
     expect(services.tasks.detail(owners.id).phases).toEqual(owners.phases);
     expect(gate(owners.id).needed).toBe(false);
-  });
-});
-
-describe("a board at home", () => {
-  it("has no gate", () => {
-    const { services } = createTestHarness();
-    const { id: projectId } = services.projects.create({ title: "App" });
-    const task = services.tasks.create({ projectId, title: "Work", plan, sail: true, actor: "agent" });
-    expect(services.tasks.summary(task.id).gate).toBeUndefined();
-    expect(notStartable(services.tasks.summary(task.id))).toBeNull();
-    services.tasks.update(task.id, { title: "Other" }, "agent");
-    expect(() => services.approvals.start(task.id, {})).not.toThrow();
-    expect(() => asOwner(() => services.approvals.approve(task.id, ""))).toThrow("Only a board in the cloud");
-    expect(services.tasks.detail(task.id).events.map((e) => e.type)).not.toContain("approval_cancelled");
-    expect(services.sail.machineConfig(addMachine(services))).toMatchObject({ approvals: false });
   });
 });

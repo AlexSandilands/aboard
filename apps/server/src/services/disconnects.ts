@@ -26,10 +26,9 @@ export interface DisconnectsService {
 
 export function createDisconnectsService(
   core: Core,
-  /** The held-edit wrapped tasks: turning Sail off travels to the machine, which has Sail of its own. */
   deps: {
     tasks: () => Pick<TasksService, "update">;
-    holds: () => Pick<HoldsService, "forceRelease">;
+    holds: () => Pick<HoldsService, "unplace">;
     machinePicks: () => Pick<MachinePicksService, "mustAsk">;
   },
 ): DisconnectsService {
@@ -50,7 +49,7 @@ export function createDisconnectsService(
           // Picked and never told it may start: nothing can have started on it there, so it goes back to be picked
           // again. Asked in this write, so the machine's question for the go-ahead comes before or after, never between.
           if (notStartedYet(task.status) && deps.machinePicks().mustAsk(task.id, machineId)) {
-            deps.holds().forceRelease(task.id, BOARD_ACTOR);
+            deps.holds().unplace(task.id, BOARD_ACTOR, { forced: true });
             fx.log(task.id, BOARD_ACTOR, "machine_pick_lost", {
               machine: machine.name,
               lastSeenAt: machine.lastSeenAt,

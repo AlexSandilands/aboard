@@ -13,7 +13,6 @@ import {
   type HandoffMode,
   type TaskStatus,
   type Project,
-  runOnLocked,
   withBoardNote,
   type TaskDetail,
   MACHINE_IMAGE_PREFIX,
@@ -38,14 +37,13 @@ import {
   childLogbook,
   epicBranchOf,
   findProject,
-  inCloud,
   isConnector,
   hasProjectRef,
   projectFields,
   projectRefText,
   run,
   safeProject,
-  t3LaunchBlocker,
+  T3_UNAVAILABLE,
   epicDeliveryHint,
   taskField,
   textResult,
@@ -54,9 +52,7 @@ import {
 import { openRoundPointer } from "./reviews.ts";
 import { renderLogbook } from "../logbookFormat.ts";
 import { machineLine } from "../machines.ts";
-import { taskRunsOn } from "../../services/runOn.ts";
 import { fixPrsTrustedBots } from "../../sail/automations/fixPrs.ts";
-import type { Services } from "../../services/types.ts";
 
 const HOUR_MS = 3_600_000;
 
@@ -115,7 +111,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         const lines: string[] = [];
         if (snapshot.projects.length === 0) {
           lines.push(
-            `The board is empty. add_to_backlog or create_task with your ${inCloud(ctx) ? "repository" : "workspacePath"} to start a project.`,
+            `The board is empty. add_to_backlog or create_task with your workspacePath (through your runner) or your repository to start a project.`,
           );
         }
         for (const project of snapshot.projects.filter((p) => !p.archivedAt)) {
@@ -343,17 +339,15 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
                 .forTask(task.id)
                 .map((image) => ({ ...image, path: `${MACHINE_IMAGE_PREFIX}${image.id}` }))
             : services.attachments.forTask(task.id),
-          ...(inCloud(ctx) && !tc.passedOn ? { imagesUrl: `${boardUrl(ctx)}/api/attachments` } : {}),
+          ...(tc.passedOn ? {} : { imagesUrl: `${boardUrl(ctx)}/api/attachments` }),
           ticketSystems: services.settings.get().ticketSystems,
           trustedBots: fixPrsTrustedBots(services, task),
           modelSettings: services.settings.get(),
           epicBranch: epicBranchOf(services, task),
           canApprove: isConnector(),
           boardLine: boardWhere(tc),
-          ...(inCloud(ctx)
-            ? { machineLine: machineLine(ctx, task), copyFreeHolds: true }
-            : { startsOn: startsOnOf(services, task) }),
-          selfLinkHints: !inCloud(ctx),
+          machineLine: machineLine(ctx, task),
+          selfLinkHints: false,
           ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task) } : {}),
         });
         return textResult(withOpenRoundPointer(detail, task));
@@ -386,10 +380,8 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         }
         const project = safeProject(services, epic.projectId);
         const header = `Epic ${taskLabel(epic)} ${epic.title} [${statusLabel(epic.status)}]  ·  ${projectLabel(project)}`;
-        const blocker = project ? t3LaunchBlocker(ctx, project) : "its project is missing";
-        const t3 = blocker
-          ? `T3 Code: not available (${blocker}). Start tasks as subagents or with prompts for the user.`
-          : `T3 Code: available. start_task_thread starts a task in a new thread${epic.integrationBranch ? ` from ${epic.integrationBranch}` : ""}; message_task_thread talks to it.`;
+        const blocker = project ? T3_UNAVAILABLE : "its project is missing";
+        const t3 = `T3 Code: not available (${blocker}). Start tasks as subagents or with prompts for the user.`;
         const delivery = deliveryLine(epic) ?? "Delivery: pull requests to the default branch, which the user merges.";
         const hint = epicDeliveryHint(ctx, epic.id);
         const ask = hint ? `\n\nEpic delivery not chosen:\n- ${hint}` : "";
@@ -490,15 +482,3 @@ ${withBoardNote(prompt, ctx.server?.ref() ?? null)}
       }),
   );
 };
-
-/** Where a task that hasn't started is set to run, for get_task's Machine line; null for this machine. */
-function startsOnOf(
-  services: Services,
-  task: TaskDetail,
-): { machineName: string; source: "task" | "epic" | "project" } | null {
-  if (task.kind === "epic" || task.manual || task.hold || runOnLocked(task)) return null;
-  const where = taskRunsOn(services, task.id);
-  return where.machineName && where.source !== "board"
-    ? { machineName: where.machineName, source: where.source }
-    : null;
-}

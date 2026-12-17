@@ -153,7 +153,7 @@ export function createMachinePicksService(core: Core): MachinePicksService {
     stillHasCopy(taskId, machineId) {
       return (
         (repos.machinePicks.get(taskId)?.dropped.includes(machineId) ?? false) &&
-        repos.holds.lostOf(taskId).some((lost) => lost.machineId === machineId)
+        repos.holds.lostOf(taskId).includes(machineId)
       );
     },
 

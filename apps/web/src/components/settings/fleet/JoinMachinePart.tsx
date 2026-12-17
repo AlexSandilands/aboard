@@ -25,7 +25,7 @@ function NotListening() {
       <ul className="flex list-disc flex-col gap-1 ps-4">
         <li>
           <strong className="font-semibold">Over Tailscale:</strong> start the board with{" "}
-          <Code>{brandEnv("BIND")}=private</Code>, or <Code>{brandEnv("BOARD_BIND")}=private</Code> if the background
+          <Code>{brandEnv("BIND")}=private</Code>, or <Code>{brandEnv("CORTEX_BIND")}=private</Code> if the background
           service runs it. Other computers can then connect as machines and do nothing else.
         </li>
         <li>
@@ -122,24 +122,15 @@ function Outcome({ step, onClose }: { step: JoinStep; onClose: () => void }) {
  * Adding a machine that opens the connection itself (docs/features/fleet.md#joining-with-a-code): the two commands to
  * run there, the second with a code, and what becomes of the code.
  */
-export function JoinMachinePart({
-  data,
-  inCloud,
-  join,
-  onClose,
-}: {
-  data: FleetResponse;
-  inCloud: boolean;
-  join: JoinCode;
-  onClose: () => void;
-}) {
-  const [typed, setTyped] = useState(data.joinAddress.url ?? "");
-  const addressId = useId();
+export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; join: JoinCode; onClose: () => void }) {
   const { code } = join;
   const step = joinStep(join, data.machines);
   const open = code !== null && step.kind === "waiting";
   const now = useNow(1_000, open);
-  const url = joinUrlFrom(typed);
+  // A local Cortex's tailnet address is only a suggestion: an https proxy in front of it works too.
+  const [typed, setTyped] = useState(data.joinAddress.url ?? "");
+  const addressId = useId();
+  const url = joinUrlFrom(data.joinAddress.fixed ? (data.joinAddress.url ?? "") : typed);
   const ready = canJoinAt(url, data.joinAddress);
 
   const newCode = (label: string, variant: "default" | "outline") => (
@@ -170,10 +161,7 @@ export function JoinMachinePart({
         <li className="flex min-w-0 flex-col gap-1.5">
           <span>1. On the machine, install the runner, unless it is there already:</span>
           {data.releaseAvailable ? (
-            <>
-              <CommandSnippet command={data.installCommand} />
-              <Hint>You don&apos;t need the pairing code it prints.</Hint>
-            </>
+            <CommandSnippet command={data.installCommand} />
           ) : (
             <Hint>
               This board runs from source, so there is no release for an install command to download. Install a runner
@@ -183,7 +171,7 @@ export function JoinMachinePart({
         </li>
         <li className="flex min-w-0 flex-col gap-2.5">
           <span>2. Then connect it to this board:</span>
-          {inCloud ? null : (
+          {data.joinAddress.fixed ? null : (
             <div className="flex min-w-0 flex-col gap-1">
               <label htmlFor={addressId} className="text-xs font-medium text-foreground/80">
                 This board&apos;s address, as the machine reaches it

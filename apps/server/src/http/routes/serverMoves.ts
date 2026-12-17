@@ -1,12 +1,12 @@
 import {
   LOCAL_SERVER_MOVES_PATH,
-  MoveKeyExchange,
   SERVER_MOVE_ALLOW_PATH,
   SERVER_MOVE_ALLOWED_PATH,
   SERVER_MOVE_BACK_PATH,
   SERVER_MOVE_HELLO_PATH,
   SERVER_MOVE_KEY_PATH,
   SERVER_MOVE_PART_BYTES,
+  ServerMoveKeyExchange,
   SERVER_MOVES_PATH,
   SIGN_IN_PAGE_PATH,
   ServerMoveAllowRequest,
@@ -215,7 +215,7 @@ function registerNewSide(
     const address = clientAddressOf(c);
     const failures = server.failedSignIns;
     if (failures.exceeded(address)) return tooMany(c);
-    const input = MoveKeyExchange.safeParse(await c.req.json().catch(() => null));
+    const input = ServerMoveKeyExchange.safeParse(await c.req.json().catch(() => null));
     const key = input.success ? receiver().trade(input.data.code, input.data.secret) : null;
     if (!key) {
       failures.failed(address);

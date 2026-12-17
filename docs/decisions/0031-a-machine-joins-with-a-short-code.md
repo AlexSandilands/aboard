@@ -1,6 +1,7 @@
 # 0031 A machine joins with a short code, and a new install takes an old machine's place only when the user says so
 
-Status: Accepted
+Status: Accepted. Since #401 no machine is reached over SSH or at an address: every one joins with a code, or with a
+credential piped to `connect`
 
 Amends [0026](0026-cortex-sign-in-and-devices.md) (one more open path), [0027](0027-runners-connect-outward.md) (a
 credential made for one machine, and replacing one) and

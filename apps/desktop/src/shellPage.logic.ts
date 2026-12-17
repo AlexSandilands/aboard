@@ -13,13 +13,10 @@ export const SHELL_ACTIONS = [
   "choose-elsewhere",
   "choose-again",
   "connect",
-  "keep-board",
   "export-old-boards",
   "show-old-boards-file",
   "open-hosting-guide",
   "retry",
-  "show-local",
-  "show-cortex",
   "sign-in",
   "cancel-sign-in",
   "restart-server",
@@ -49,22 +46,21 @@ export function shellFormAddress(url: string): string | null {
   return new URL(url).searchParams.get(ADDRESS_FIELD);
 }
 
+/**
+ * `canChoose` on the pages that say why Cortex isn't on screen: they offer to choose where the server runs, which a
+ * development shell can't (it only attaches to the Cortex `pnpm dev` runs).
+ */
 export type ShellPage =
-  /**
-   * Cortex didn't answer, or isn't a Cortex any more. `hasLocal`: there is a board on this computer to switch to (the
-   * old board role); without one the page offers to choose where the server runs instead.
-   */
-  | { kind: "unreachable"; cortexUrl: string; error: string | null; hasLocal?: boolean }
+  /** Cortex didn't answer, or isn't a Cortex any more. */
+  | { kind: "unreachable"; cortexUrl: string; error: string | null; canChoose: boolean }
   /** Cortex wants the app to sign in; `status` is how signing in through the browser goes. */
   | {
       kind: "sign-in";
       cortexUrl: string;
       status: DesktopSignInStatus | "signed-out";
       error: string | null;
-      hasLocal?: boolean;
+      canChoose: boolean;
     }
-  /** This computer's board was chosen, and its server isn't running. */
-  | { kind: "local-stopped"; error: string | null; canRestart: boolean; hasCortex: boolean }
   /**
    * The first run (docs/features/desktop.md#where-the-server-runs): where the server runs. `oldBoard` is the data dir of a board from
    * before Cortex, which stays as it is; `platform` says whether Cortex here outlives the app.
@@ -88,7 +84,7 @@ export type ShellPage =
   /** This computer's Cortex is starting. */
   | { kind: "cortex-starting" }
   /** This computer's Cortex didn't start, or stopped. */
-  | { kind: "cortex-stopped"; error: string | null; canRestart: boolean };
+  | { kind: "cortex-stopped"; error: string | null; canRestart: boolean; canChoose: boolean };
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
@@ -140,12 +136,8 @@ interface PageContent {
 
 /** What a page says and offers. Exported for its tests. */
 export function shellPageContent(page: ShellPage): PageContent {
-  const toLocal: Button =
-    page.kind !== "unreachable" && page.kind !== "sign-in"
-      ? { action: "show-local", label: "Switch to this computer" }
-      : page.hasLocal === false
-        ? { action: "choose-again", label: "Choose where the server runs" }
-        : { action: "show-local", label: "Switch to this computer" };
+  const choose: Button[] =
+    "canChoose" in page && page.canChoose ? [{ action: "choose-again", label: "Choose where the server runs" }] : [];
   switch (page.kind) {
     case "first-run":
       return firstRunContent(page);
@@ -186,7 +178,7 @@ export function shellPageContent(page: ShellPage): PageContent {
         detail: page.error,
         buttons: [
           ...(page.canRestart ? [{ action: "restart-server", label: "Start it again", primary: true } as Button] : []),
-          { action: "choose-again", label: "Choose where the server runs" },
+          ...choose,
           { action: "open-logs", label: "Open log folder" },
         ],
       };
@@ -195,21 +187,10 @@ export function shellPageContent(page: ShellPage): PageContent {
         title: "Can't reach Cortex",
         text: `${hostOf(page.cortexUrl)} didn't answer. Nothing of the board is kept on this computer, so it opens once Cortex answers again.`,
         detail: page.error,
-        buttons: [{ action: "retry", label: "Try again", primary: true }, toLocal],
-      };
-    case "local-stopped":
-      return {
-        title: "This computer's server isn't running",
-        text: "Its boards open once the server starts. The log folder has what it wrote.",
-        detail: page.error,
-        buttons: [
-          ...(page.canRestart ? [{ action: "restart-server", label: "Start it again", primary: true } as Button] : []),
-          ...(page.hasCortex ? [{ action: "show-cortex", label: "Switch to Cortex" } as Button] : []),
-          { action: "open-logs", label: "Open log folder" },
-        ],
+        buttons: [{ action: "retry", label: "Try again", primary: true }, ...choose],
       };
     case "sign-in":
-      return signInContent(page, toLocal);
+      return signInContent(page, choose);
   }
 }
 
@@ -227,7 +208,7 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
       [
         page.refused ? `${page.refused} Nothing was changed.` : null,
         page.oldBoard
-          ? `This computer has boards from before Cortex, in ${page.oldBoard}, and the app keeps them running until you choose. Nothing in that folder changes. Choose This computer, and Cortex's ${BOARDS_SETTINGS_PLACE} brings them in with all their history. For a Cortex in the cloud or elsewhere, export them to a file below and import it there, in the same place.`
+          ? `This computer has boards from before Cortex, in ${page.oldBoard}. Nothing in that folder changes. Choose This computer, and Cortex's ${BOARDS_SETTINGS_PLACE} brings them in with all their history. For a Cortex in the cloud or elsewhere, export them to a file below and import it there, in the same place.`
           : null,
       ]
         .filter(Boolean)
@@ -251,12 +232,7 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
       },
     ],
     buttons: [
-      ...(page.oldBoard
-        ? [
-            { action: "export-old-boards", label: "Export the old boards to a file…" } as Button,
-            { action: "keep-board", label: "Keep using this computer's board for now" } as Button,
-          ]
-        : []),
+      ...(page.oldBoard ? [{ action: "export-old-boards", label: "Export the old boards to a file…" } as Button] : []),
       ...(page.back ? [{ action: "retry", label: "Back" } as Button] : []),
     ],
   };
@@ -268,7 +244,7 @@ function oldBoardsExportContent(page: Extract<ShellPage, { kind: "old-boards-exp
     case "writing":
       return {
         title: "Exporting the old boards",
-        text: `Writing every board, with its history and images, to ${page.file}. The old board server stops while it reads them and starts again after.`,
+        text: `Writing every board, with its history and images, to ${page.file}.`,
         detail: null,
         busy: true,
         buttons: [],
@@ -290,7 +266,7 @@ function oldBoardsExportContent(page: Extract<ShellPage, { kind: "old-boards-exp
   }
 }
 
-function signInContent(page: Extract<ShellPage, { kind: "sign-in" }>, toLocal: Button): PageContent {
+function signInContent(page: Extract<ShellPage, { kind: "sign-in" }>, choose: Button[]): PageContent {
   const host = hostOf(page.cortexUrl);
   const signIn = (label: string): Button => ({ action: "sign-in", label, primary: true });
   switch (page.status) {
@@ -310,35 +286,35 @@ function signInContent(page: Extract<ShellPage, { kind: "sign-in" }>, toLocal: B
         title: "Sign-in cancelled",
         text: "The app isn't signed in to Cortex. Sign in again whenever you like.",
         detail: null,
-        buttons: [signIn("Sign in again"), toLocal],
+        buttons: [signIn("Sign in again"), ...choose],
       };
     case "expired":
       return {
         title: "The sign-in took too long",
         text: "The browser didn't answer in time. Start again, and finish in the browser within ten minutes.",
         detail: null,
-        buttons: [signIn("Sign in again"), toLocal],
+        buttons: [signIn("Sign in again"), ...choose],
       };
     case "failed":
       return {
         title: "Couldn't sign in",
         text: `The app couldn't sign in to ${host}.`,
         detail: page.error,
-        buttons: [signIn("Try again"), toLocal],
+        buttons: [signIn("Try again"), ...choose],
       };
     case "signed-out":
       return {
         title: "Signed out of Cortex",
         text: "The app's session on Cortex ended or was revoked. Sign in again to open its boards.",
         detail: null,
-        buttons: [signIn("Sign in"), toLocal],
+        buttons: [signIn("Sign in"), ...choose],
       };
     case "idle":
       return {
         title: "Sign in to Cortex",
         text: `The app signs in to ${host} through your browser, where your passkey works. It asks you there to let the app in.`,
         detail: null,
-        buttons: [signIn("Sign in with your browser"), toLocal],
+        buttons: [signIn("Sign in with your browser"), ...choose],
       };
   }
 }

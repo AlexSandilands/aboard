@@ -1,6 +1,6 @@
 ## Aboard (task board)
 
-Track work on the user's task board via its MCP server, `aboard-local` (or `aboard`) on their computer and `cortex` in the cloud (Backlog → Planned → In Progress → Review → Done). Pass `workspacePath` = your cwd to identify the project (a git worktree finds its main repo's project; on a board in the cloud pass `repository`, your git remote, instead, or `workspacePath` through your machine's server for a folder with no remote), or `general: true` on `add_to_backlog` / `create_task` for work that belongs to no code project (it goes in the General project; never for work in a repo). Tasks are `#42`, steps `"2.3"`.
+Track work on the user's task board (Backlog → Planned → In Progress → Review → Done). It lives on Cortex, their board server; you reach it through your machine's runner, `cortex` at `127.0.0.1:4318`, which passes every call on to Cortex. Pass `workspacePath` = your cwd to identify the project (a git worktree finds its main repo's project; when you call Cortex itself, pass `repository`, your git remote, instead, or `workspacePath` through the runner for a folder with no remote), or `general: true` on `add_to_backlog` / `create_task` for work that belongs to no code project (it goes in the General project; never for work in a repo). Tasks are `#42`, steps `"2.3"`.
 
 - **Orient:** `board_overview` / `list_tasks` at the start of meaningful work. `board_logbook(since: "7d")` looks back over a period: tasks finished, review findings, Sail failures, stalls, notes.
 - **Several boards:** the user can keep more than one on the server, each with its own projects and task numbers (the server's instructions name them when you connect). A call goes to the board that has the task, folder, repository or project it names. One that could be about two is refused: pass `board` (a name or id) then, and whenever the user or your first message names the board; ask when you don't know. Results end with `Board: <name>`, and `list_boards` lists them.
@@ -11,7 +11,7 @@ Track work on the user's task board via its MCP server, `aboard-local` (or `aboa
 - **Planning several tasks:** a session the board starts from a lane's **Plan tasks** plans each task it lists with the user; `get_handoff_prompt(tasks: ["#3", "#4"])` gives the same prompt. Approve simple tasks as a set, complex ones one at a time; `set_plan` each, then `move_task` → `planned`.
 - **Labels:** tag tasks with the kind of work (`labels: ["ui"]`, `["backend", "bug"]`) on `create_task` / `add_to_backlog` or `update_task` (replaces the list). Reuse the labels `board_overview` lists. If a task you plan has none (**Missing labels** in the result), suggest 1–3 to the user and apply them once they agree.
 - **Sail** (the board's own automation): when a planning result says **Sail flag not set**, ask the user whether to flag the task, then `update_task(sail: "on" | "off")`; never set it unasked. You can flag tasks but never change Sail's own settings.
-- **Custom automations:** when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), `draft_automation(automation, note)` keeps it as a draft and returns a link to its import page. Only the user can import it and switch it on: give them the link and never say it is set up. On a board in the cloud it is saved switched off instead, and waits for their yes. To change one of their custom automations, pass `replaces` (its id or name) with the whole new version; they apply it from a diff. A refused draft lists every problem; fix them all and call again. Where the `aboard-automations` skill is installed, read it first: it covers triggers, variables, inputs, tool slots, the script contract and testing.
+- **Custom automations:** when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), `draft_automation(automation, note)` saves it switched off and returns a link to its page. Only the user can switch it on, there or by telling their connector yes: give them the link and never say it is set up. To change one of their custom automations, pass `replaces` (its id or name) with the whole new version; they apply it from a diff. A refused draft lists every problem; fix them all and call again. Where the `aboard-automations` skill is installed, read it first: it covers triggers, variables, inputs, tool slots, the script contract and testing.
 - **Manual tasks:** `manual: true` on `create_task` / `add_to_backlog` / `update_task` makes a to-do for a person (an access request, a sign-off). It needs no plan, and agents and Sail leave it alone: never work on a task marked manual. Block your own task on one with `blockedBy` when your work waits on a person.
 - **Due date:** `update_task(dueDate: "YYYY-MM-DD" | null)`. Set it only when the user gives a date.
 - **Priority:** `priority: true | false` on `create_task` / `add_to_backlog` / `update_task` puts a task in the lane above every project, and Sail starts it first. Set it only when the user asks.
@@ -32,17 +32,16 @@ Track work on the user's task board via its MCP server, `aboard-local` (or `aboa
 - **T3 Code:** get your thread id from the T3 tool `t3_thread_configure` (call it with no arguments; threadId is in its result), else from the T3 references attached to this conversation's messages, only one that identifies the thread you are running in, not a thread someone mentioned, then `link(value: "<thread id>")`; when creating a task you will work on, pass that id in `links`. If the board refuses the bare id, call the T3 tool t3_environment_read and retry with link(t3Thread: {environmentId, threadId}).
 - **Your session:** in Claude Code, Codex or Antigravity (inside T3 Code too, except Antigravity, which there links only its T3 thread: when `$T3CODE_THREAD_ID` is set), `link(agentSession: {harness: "claude-code" | "codex" | "antigravity", sessionId, cwd}, label)` with the id from `$CLAUDE_CODE_SESSION_ID`, `$CODEX_THREAD_ID` or `$ANTIGRAVITY_CONVERSATION_ID` and your working directory. The `label` says what the session does (`Implementing #42`, `Planning #42`, `Orchestrating #42` for an epic) and is the name the board shows. A subagent shares its parent's session id, so only the main session links; a subagent must not. The board can reopen it in a terminal, and shows whether it is running.
 - **When a lookup fails:** Read only the variable named for your host; never list your environment. On a host not listed here, if your session or thread has a URL, link(value: "<url>", label: "<what this session does>"). If nothing works, carry on with the work, say in your reply what you tried, and record the same with add_note; never guess an id or use request_attention for it.
-- **Transcripts:** to audit how a task went, `get_session_transcript(task)` reads a condensed, redacted transcript of a Claude Code session linked to it, a page at a time.
 
-Register the server (it runs on 127.0.0.1:4317):
+Register your machine's runner (it serves on 127.0.0.1:4318):
 
 ```sh
 # Claude Code
-claude mcp add --scope user --transport http aboard http://127.0.0.1:4317/mcp
+claude mcp add --scope user --transport http cortex http://127.0.0.1:4318/mcp
 # Codex
-codex mcp add aboard --url http://127.0.0.1:4317/mcp
+codex mcp add cortex --url http://127.0.0.1:4318/mcp
 # Antigravity's agy
-agy mcp add --type http aboard http://127.0.0.1:4317/mcp
+agy mcp add --type http cortex http://127.0.0.1:4318/mcp
 # GitHub Copilot in VS Code (or add to .vscode/mcp.json under "servers")
-code --add-mcp '{"name":"aboard","type":"http","url":"http://127.0.0.1:4317/mcp"}'
+code --add-mcp '{"name":"cortex","type":"http","url":"http://127.0.0.1:4318/mcp"}'
 ```

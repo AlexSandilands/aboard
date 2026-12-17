@@ -19,6 +19,7 @@ import { dumpBoard } from "../services/backup/dump.ts";
 import { readDumpDir, writeDumpDir } from "../services/backup/files.ts";
 import { loadDump } from "../services/backup/restore.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
+import { freePort } from "../test/moves.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
 import { MOVED_TABLES } from "./collect.ts";
 import { SimulatedCrash, type MovePoint } from "./index.ts";
@@ -32,6 +33,26 @@ type Ctx = AppContext & { db: Db };
 
 afterEach(stopServers);
 
+/**
+ * A Cortex on this computer (ADR 0041), on a free port: with `local` sign-in a request from here is the owner's, so the
+ * test's requests need no credential. Another test may take the port first, and then it tries another.
+ */
+async function cortexHere(overrides: Parameters<typeof boardsServer>[1] = {}): Promise<BoardsServer> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await boardsServer({ port: await freePort(), signIn: LOCAL_SIGN_IN, localRunner: null }, overrides);
+    } catch (error) {
+      if (attempt >= 5 || (error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    }
+  }
+}
+const LOCAL_SIGN_IN = {
+  provider: { kind: "local" },
+  ownerEmail: "",
+  origin: null,
+  cookieSecret: "a cookie secret that only tests use",
+} as const;
+
 const ctxOf = (s: BoardsServer, id: string): Ctx => s.host.moving.contextOf(id)!;
 const pathOf = (s: BoardsServer, id: string) => (id === s.host.defaultId() ? "" : `/b/${id}`);
 const now = () => new Date().toISOString();
@@ -42,7 +63,10 @@ const preview = (s: BoardsServer, from: string, body: Record<string, unknown>) =
     json: { into: null, ...body },
   });
 const move = (s: BoardsServer, from: string, body: Record<string, unknown>) =>
-  s.request(`${pathOf(s, from)}${PROJECT_MOVES_PATH}`, { method: "POST", json: { into: null, ...body } });
+  s.request(`${pathOf(s, from)}${PROJECT_MOVES_PATH}`, {
+    method: "POST",
+    json: { into: null, ...body },
+  });
 const moved = async (s: BoardsServer, from: string, body: Record<string, unknown>) => {
   const res = await move(s, from, body);
   if (!res.ok) throw new Error(`The move answered ${res.status}: ${await res.text()}`);
@@ -62,16 +86,34 @@ const numbers = (db: Db, projectId: string) =>
 function seed(ctx: Ctx, title = "App") {
   const { services, db } = ctx;
   const project = services.projects.create({ title });
-  const epic = services.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
+  const epic = services.tasks.create({
+    projectId: project.id,
+    title: "Epic",
+    kind: "epic",
+  });
   const task = services.tasks.create({
     projectId: project.id,
     title: "Build it",
     epicId: epic.id,
     labels: ["ui"],
-    plan: { phases: [{ title: "Do", steps: [{ title: "Step one" }, { title: "Step two" }] }] },
-    links: [{ agentSession: { harness: "claude-code", sessionId: "AAAA-1111", cwd: "/tmp" } }],
+    plan: {
+      phases: [{ title: "Do", steps: [{ title: "Step one" }, { title: "Step two" }] }],
+    },
+    links: [
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: "AAAA-1111",
+          cwd: "/tmp",
+        },
+      },
+    ],
   });
-  const other = services.tasks.create({ projectId: project.id, title: "Second", blockedBy: [task.id] });
+  const other = services.tasks.create({
+    projectId: project.id,
+    title: "Second",
+    blockedBy: [task.id],
+  });
   db.prepare("UPDATE tasks SET status = 'done' WHERE id = ?").run(task.id);
   const at = now();
   db.prepare("INSERT OR REPLACE INTO label_colors (label, hue) VALUES ('ui', 120)").run();
@@ -124,13 +166,19 @@ function addImage(s: BoardsServer, boardId: string, taskId: string, { file = tru
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, "png");
   }
-  return { id, path: (board: string) => join(s.host.moving.attachmentsDirOf(board), taskId, `${id}.png`) };
+  return {
+    id,
+    path: (board: string) => join(s.host.moving.attachmentsDirOf(board), taskId, `${id}.png`),
+  };
 }
 
 /** What a board holds, for telling that a refused move changed nothing. */
 const snapshot = (db: Db) => {
   const dump = dumpBoard(db);
-  return JSON.stringify({ ...dump, manifest: { ...dump.manifest, appVersion: "" } });
+  return JSON.stringify({
+    ...dump,
+    manifest: { ...dump.manifest, appVersion: "" },
+  });
 };
 
 describe("the tables a move sorts", () => {
@@ -155,7 +203,7 @@ describe("moving a project to another board", () => {
   it(
     "takes the project whole, keeps its ids and numbers, and leaves pointers",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
@@ -164,25 +212,53 @@ describe("moving a project to another board", () => {
       const stays = A.services.tasks.create({
         projectId: A.services.projects.general().id,
         title: "Shared session",
-        links: [{ agentSession: { harness: "claude-code", sessionId: "SHARED-2222", cwd: "/tmp" } }],
+        links: [
+          {
+            agentSession: {
+              harness: "claude-code",
+              sessionId: "SHARED-2222",
+              cwd: "/tmp",
+            },
+          },
+        ],
       });
       A.services.links.add(
         task.id,
-        { agentSession: { harness: "claude-code", sessionId: "SHARED-2222", cwd: "/tmp" } },
+        {
+          agentSession: {
+            harness: "claude-code",
+            sessionId: "SHARED-2222",
+            cwd: "/tmp",
+          },
+        },
         "user",
       );
       ageLinks(A.db);
-      const trashed = A.services.tasks.create({ projectId: project.id, title: "Thrown away" });
+      const trashed = A.services.tasks.create({
+        projectId: project.id,
+        title: "Thrown away",
+      });
       A.services.tasks.delete([trashed.id], {}, "user");
       const before = count(A.db, "SELECT coalesce(sum(input), 0) AS n FROM session_usage");
 
-      const shown = await preview(s, main, { projectId: project.id, board: personal });
+      const shown = await preview(s, main, {
+        projectId: project.id,
+        board: personal,
+      });
       expect(shown.refusals).toEqual([]);
-      expect(shown.counts).toMatchObject({ tasks: 4, epics: 1, images: 1, deleted: 1 });
+      expect(shown.counts).toMatchObject({
+        tasks: 4,
+        epics: 1,
+        images: 1,
+        deleted: 1,
+      });
       expect(shown.renumbered).toEqual([]);
       expect(shown.switchedOff.switches).toBe(1);
 
-      const result = await moved(s, main, { projectId: project.id, to: { board: personal } });
+      const result = await moved(s, main, {
+        projectId: project.id,
+        to: { board: personal },
+      });
       expect(result).toMatchObject({
         projectId: project.id,
         tasks: 4,
@@ -230,7 +306,11 @@ describe("moving a project to another board", () => {
       expect(count(A.db, "SELECT count(*) AS n FROM moved_tasks")).toBe(4);
       expect(A.services.tasks.detail(stays.id).title).toBe("Shared session");
       const where = s.host.projectMoves.whereIs(main, `#${task.number}`);
-      expect(where?.now).toMatchObject({ boardId: personal, taskId: task.id, number: task.number });
+      expect(where?.now).toMatchObject({
+        boardId: personal,
+        taskId: task.id,
+        number: task.number,
+      });
       expect(s.host.store.projectMoves.open()).toEqual([]);
     },
     TIMEOUT.timeout,
@@ -239,7 +319,7 @@ describe("moving a project to another board", () => {
   it(
     "gives a task whose number is taken the board's next, and its old one back when it moves back",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
@@ -250,7 +330,10 @@ describe("moving a project to another board", () => {
       B.services.tasks.create({ projectId: general, title: "Mine 1" });
       B.services.tasks.create({ projectId: general, title: "Mine 2" });
 
-      const shown = await preview(s, main, { projectId: project.id, board: personal });
+      const shown = await preview(s, main, {
+        projectId: project.id,
+        board: personal,
+      });
       expect(shown.renumbered.map((r) => `${r.from}->${r.to}`)).toEqual(["#1->#4", "#2->#5"]);
       await moved(s, main, { projectId: project.id, to: { board: personal } });
       expect(numbers(B.db, project.id).toSorted()).toEqual(["3", "4", "5"]);
@@ -259,7 +342,12 @@ describe("moving a project to another board", () => {
       // A new task there takes a number none of them has.
       expect(B.services.tasks.create({ projectId: general, title: "Mine 3" }).number).toBe(6);
       // Main keeps the numbers for the pointers: a new task there doesn't reuse them.
-      expect(A.services.tasks.create({ projectId: A.services.projects.general().id, title: "New" }).number).toBe(4);
+      expect(
+        A.services.tasks.create({
+          projectId: A.services.projects.general().id,
+          title: "New",
+        }).number,
+      ).toBe(4);
 
       await moved(s, personal, { projectId: project.id, to: { board: main } });
       expect(numbers(A.db, project.id)).toEqual(["1", "2", "3"]);
@@ -273,7 +361,7 @@ describe("moving a project to another board", () => {
   it(
     "doesn't give a moved task a number the other board had for a task it purged",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
@@ -283,11 +371,17 @@ describe("moving a project to another board", () => {
       const general = B.services.projects.general().id;
       B.services.tasks.create({ projectId: general, title: "Mine 1" });
       B.services.tasks.create({ projectId: general, title: "Mine 2" });
-      const gone = B.services.tasks.create({ projectId: general, title: "Gone" });
+      const gone = B.services.tasks.create({
+        projectId: general,
+        title: "Gone",
+      });
       B.services.tasks.delete([gone.id], {}, "user");
       B.services.tasks.purge([gone.id], "user");
 
-      const shown = await preview(s, main, { projectId: project.id, board: personal });
+      const shown = await preview(s, main, {
+        projectId: project.id,
+        board: personal,
+      });
       expect(shown.renumbered.map((r) => `${r.from}->${r.to}`)).toEqual(["#1->#4", "#2->#5", "#3->#6"]);
       await moved(s, main, { projectId: project.id, to: { board: personal } });
       expect(numbers(B.db, project.id).toSorted()).toEqual(["4", "5", "6"]);
@@ -298,7 +392,7 @@ describe("moving a project to another board", () => {
   it(
     "drops links to other projects, logs them on both sides, and stops Sail on what loses a blocker",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
@@ -310,14 +404,20 @@ describe("moving a project to another board", () => {
         blockedBy: [other.id],
         sail: true,
       });
-      const blocker = A.services.tasks.create({ projectId: elsewhere.id, title: "Blocker" });
+      const blocker = A.services.tasks.create({
+        projectId: elsewhere.id,
+        title: "Blocker",
+      });
       A.db.prepare("UPDATE tasks SET sail = 1 WHERE id = ?").run(other.id);
       A.db
         .prepare("INSERT INTO task_relations (blocker_id, blocked_id, created_at, actor) VALUES (?, ?, ?, 'user')")
         .run(blocker.id, other.id, now());
       A.db.prepare("UPDATE tasks SET resolved_by_task_id = ? WHERE id = ?").run(task.id, blocker.id);
 
-      const shown = await preview(s, main, { projectId: project.id, board: personal });
+      const shown = await preview(s, main, {
+        projectId: project.id,
+        board: personal,
+      });
       expect(shown.lostLinks.map((l) => l.kind).toSorted()).toEqual(["blocked-by", "blocks", "closes"]);
       expect(shown.sailFlagsOff.toSorted()).toEqual([`#${other.number} Second`, `#${waits.number} Waits`]);
       await moved(s, main, { projectId: project.id, to: { board: personal } });
@@ -337,28 +437,58 @@ describe("moving a project to another board", () => {
   it(
     "puts the tasks into the project there when the owner says so, which needs them approved again",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
       const B = ctxOf(s, personal);
-      const folder = mkdtempSync(join(tmpdir(), "folder-"));
-      const project = A.services.projects.create({ title: "App", workspaceRoot: folder });
-      const task = A.services.tasks.create({ projectId: project.id, title: "Approved" });
-      A.db
-        .prepare("UPDATE tasks SET approval_json = ? WHERE id = ?")
-        .run(
-          JSON.stringify({ at: now(), by: "owner", content: "x", place: "y", drifted: false, begun: false }),
-          task.id,
-        );
-      const there = B.services.projects.create({ title: "App there", workspaceRoot: folder });
+      const repository = "github.com/acme/app";
+      const project = A.services.projects.create({ title: "App", repository });
+      const task = A.services.tasks.create({
+        projectId: project.id,
+        title: "Approved",
+      });
+      A.db.prepare("UPDATE tasks SET approval_json = ? WHERE id = ?").run(
+        JSON.stringify({
+          at: now(),
+          by: "owner",
+          content: "x",
+          place: "y",
+          drifted: false,
+          begun: false,
+        }),
+        task.id,
+      );
+      const there = B.services.projects.create({
+        title: "App there",
+        repository,
+      });
 
-      const shown = await preview(s, main, { projectId: project.id, board: personal });
-      expect(shown.existing).toEqual({ id: there.id, title: "App there", why: "folder", required: true });
+      const shown = await preview(s, main, {
+        projectId: project.id,
+        board: personal,
+      });
+      expect(shown.existing).toEqual({
+        id: there.id,
+        title: "App there",
+        why: "repository",
+        required: true,
+      });
       expect(shown.refusals.map((r) => r.kind)).toEqual(["into"]);
-      expect((await move(s, main, { projectId: project.id, to: { board: personal } })).status).toBe(409);
+      expect(
+        (
+          await move(s, main, {
+            projectId: project.id,
+            to: { board: personal },
+          })
+        ).status,
+      ).toBe(409);
 
-      const result = await moved(s, main, { projectId: project.id, to: { board: personal }, into: there.id });
+      const result = await moved(s, main, {
+        projectId: project.id,
+        to: { board: personal },
+        into: there.id,
+      });
       expect(result.projectId).toBe(there.id);
       expect(B.services.tasks.detail(task.id).projectId).toBe(there.id);
       expect(B.db.prepare("SELECT approval_json FROM tasks WHERE id = ?").get(task.id)).toEqual({
@@ -377,12 +507,15 @@ describe("moving a project to another board", () => {
   it(
     "keeps an approval when the project stays itself",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
       const project = A.services.projects.create({ title: "App" });
-      const task = A.services.tasks.create({ projectId: project.id, title: "Approved" });
+      const task = A.services.tasks.create({
+        projectId: project.id,
+        title: "Approved",
+      });
       const approval = JSON.stringify({
         at: now(),
         by: "owner",
@@ -403,16 +536,25 @@ describe("moving a project to another board", () => {
   it(
     "finds a repository's project on the other boards, for a folder that gained its remote",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
-      const there = ctxOf(s, personal).services.projects.create({ title: "Site", repository: "github.com/acme/site" });
-      ctxOf(s, main).services.projects.create({ title: "Site here", repository: "github.com/acme/site" });
+      const there = ctxOf(s, personal).services.projects.create({
+        title: "Site",
+        repository: "github.com/acme/site",
+      });
+      ctxOf(s, main).services.projects.create({
+        title: "Site here",
+        repository: "github.com/acme/site",
+      });
       const elsewhere = (address: string) =>
         s.json<unknown[]>(`${REPOSITORY_ELSEWHERE_PATH}?address=${encodeURIComponent(address)}`);
       // The board asked from is left out: it has its own projects.
       expect(await elsewhere("git@github.com:acme/site.git")).toEqual([
-        { board: { id: personal, name: "Personal" }, project: { id: there.id, title: "Site" } },
+        {
+          board: { id: personal, name: "Personal" },
+          project: { id: there.id, title: "Site" },
+        },
       ]);
       expect(await elsewhere("github.com/acme/other")).toEqual([]);
       expect(await elsewhere("not an address")).toEqual([]);
@@ -432,19 +574,35 @@ describe("moving a project to another board", () => {
         name: "engine",
         routes: [{ kind: "socket", deviceId: "engine" }],
       }).id;
-      const site = A.services.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
+      const site = A.services.projects.create({
+        onMachine: { machineId: engine, folder: "/srv/site" },
+      });
       A.services.projects.resolve({
         workspacePath: "/srv/site",
         machineId: engine,
         repository: "github.com/acme/site",
         origin: "github.com/acme/site",
       });
-      const there = ctxOf(s, personal).services.projects.create({ repository: "github.com/acme/site" });
+      const there = ctxOf(s, personal).services.projects.create({
+        repository: "github.com/acme/site",
+      });
       expect(s.host.projectMoves.repositoryElsewhere(main, "github.com/acme/site")).toEqual([
-        { board: { id: personal, name: "Personal" }, project: { id: there.id, title: "site" } },
+        {
+          board: { id: personal, name: "Personal" },
+          project: { id: there.id, title: "site" },
+        },
       ]);
-      const shown = s.host.projectMoves.preview(main, { projectId: site.id, board: personal, into: null });
-      expect(shown.existing).toEqual({ id: there.id, title: "site", why: "repository", required: true });
+      const shown = s.host.projectMoves.preview(main, {
+        projectId: site.id,
+        board: personal,
+        into: null,
+      });
+      expect(shown.existing).toEqual({
+        id: there.id,
+        title: "site",
+        why: "repository",
+        required: true,
+      });
     },
     TIMEOUT.timeout,
   );
@@ -460,10 +618,16 @@ describe("moving a project to another board", () => {
         name: "engine",
         routes: [{ kind: "socket", deviceId: "engine" }],
       }).id;
-      const site = B.services.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
+      const site = B.services.projects.create({
+        onMachine: { machineId: engine, folder: "/srv/site" },
+      });
       await s.host.archive(personal);
       const archived = s.host.readable().find((b) => b.id === personal)!.ctx;
-      const call = { workspacePath: "/srv/site", machineId: engine, origin: "github.com/acme/site" };
+      const call = {
+        workspacePath: "/srv/site",
+        machineId: engine,
+        origin: "github.com/acme/site",
+      };
       expect(archived.services.projects.resolve(call).id).toBe(site.id);
       expect(archived.services.projects.get(site.id).onMachine?.remote).toBeNull();
     },
@@ -473,13 +637,19 @@ describe("moving a project to another board", () => {
   it(
     "makes a new board for it",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const A = ctxOf(s, main);
       const { project } = seed(A);
-      const shown = await preview(s, main, { projectId: project.id, board: null });
+      const shown = await preview(s, main, {
+        projectId: project.id,
+        board: null,
+      });
       expect(shown).toMatchObject({ to: null, refusals: [], renumbered: [] });
-      const result = await moved(s, main, { projectId: project.id, to: { newBoard: { name: "Work", color: 40 } } });
+      const result = await moved(s, main, {
+        projectId: project.id,
+        to: { newBoard: { name: "Work", color: 40 } },
+      });
       expect(result.board.name).toBe("Work");
       expect(numbers(ctxOf(s, result.board.id).db, project.id)).toEqual(["1", "2", "3"]);
     },
@@ -489,7 +659,7 @@ describe("moving a project to another board", () => {
   it(
     "switches recurring tasks off and brings the custom automations it uses in Preview",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
@@ -513,7 +683,10 @@ describe("moving a project to another board", () => {
        VALUES ('board', '', 'custom:c1', 'on', '{}', ?)`,
         )
         .run(at);
-      const shown = await preview(s, main, { projectId: project.id, board: personal });
+      const shown = await preview(s, main, {
+        projectId: project.id,
+        board: personal,
+      });
       expect(shown.copied.automations).toEqual(["Mine"]);
       expect(shown.switchedOff.recurring).toBe(1);
       await moved(s, main, { projectId: project.id, to: { board: personal } });
@@ -537,7 +710,9 @@ describe("a moved project's folder on machines", () => {
     const B = ctxOf(s, to);
     const machine = { id: "m-1", name: "laptop" };
     for (const ctx of [A, B]) {
-      vi.spyOn(ctx.integrations.fleet, "list").mockReturnValue({ machines: [machine] } as never);
+      vi.spyOn(ctx.integrations.fleet, "list").mockReturnValue({
+        machines: [machine],
+      } as never);
     }
     vi.spyOn(A.integrations.fleet, "checkouts").mockReturnValue([
       { projectId, title: "App", path: "~/code/app", state: "ready" },
@@ -551,13 +726,16 @@ describe("a moved project's folder on machines", () => {
   it(
     "is set up for the new board and forgotten for the old one, so the folder is one board's there",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const { project } = seed(ctxOf(s, main));
       const { set, forget } = withMachine(s, main, personal, project.id);
 
-      const result = await moved(s, main, { projectId: project.id, to: { board: personal } });
+      const result = await moved(s, main, {
+        projectId: project.id,
+        to: { board: personal },
+      });
       expect(set).toHaveBeenCalledWith("m-1", project.id, "~/code/app");
       expect(forget).toHaveBeenCalledWith("m-1", project.id);
       expect(set.mock.invocationCallOrder[0]!).toBeLessThan(forget.mock.invocationCallOrder[0]!);
@@ -569,7 +747,7 @@ describe("a moved project's folder on machines", () => {
   it(
     "sets every machine up for the new board even when the old board's reports drop it meanwhile",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const { project } = seed(ctxOf(s, main));
@@ -579,19 +757,33 @@ describe("a moved project's folder on machines", () => {
         { id: "m-2", name: "desk" },
       ];
       for (const board of [main, personal]) {
-        vi.spyOn(ctxOf(s, board).integrations.fleet, "list").mockReturnValue({ machines } as never);
+        vi.spyOn(ctxOf(s, board).integrations.fleet, "list").mockReturnValue({
+          machines,
+        } as never);
       }
       // As the old board's reconciler does: once a machine was asked to forget it, no report lists it any more.
       let forgotten = false;
       vi.spyOn(ctxOf(s, main).integrations.fleet, "checkouts").mockImplementation(() =>
-        forgotten ? [] : [{ projectId: project.id, title: "App", path: "~/code/app", state: "ready" }],
+        forgotten
+          ? []
+          : [
+              {
+                projectId: project.id,
+                title: "App",
+                path: "~/code/app",
+                state: "ready",
+              },
+            ],
       );
       forget.mockImplementation(() => {
         forgotten = true;
         return Promise.resolve(null);
       });
 
-      const result = await moved(s, main, { projectId: project.id, to: { board: personal } });
+      const result = await moved(s, main, {
+        projectId: project.id,
+        to: { board: personal },
+      });
       expect(set.mock.calls.map(([machine]) => machine)).toEqual(["m-1", "m-2"]);
       expect(forget.mock.calls.map(([machine]) => machine)).toEqual(["m-1", "m-2"]);
       expect(result.folders.map((f) => f.machine)).toEqual(["laptop", "desk"]);
@@ -602,16 +794,24 @@ describe("a moved project's folder on machines", () => {
   it(
     "forgets a folder that wasn't ready without setting it up there, and lists no line for it",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const { project } = seed(ctxOf(s, main));
       const { set, forget } = withMachine(s, main, personal, project.id);
       vi.spyOn(ctxOf(s, main).integrations.fleet, "checkouts").mockReturnValue([
-        { projectId: project.id, title: "App", path: "~/code/app", state: "missing" },
+        {
+          projectId: project.id,
+          title: "App",
+          path: "~/code/app",
+          state: "missing",
+        },
       ]);
 
-      const result = await moved(s, main, { projectId: project.id, to: { board: personal } });
+      const result = await moved(s, main, {
+        projectId: project.id,
+        to: { board: personal },
+      });
       expect(set).not.toHaveBeenCalled();
       expect(forget).toHaveBeenCalledWith("m-1", project.id);
       expect(result.folders).toEqual([]);
@@ -622,14 +822,17 @@ describe("a moved project's folder on machines", () => {
   it(
     "still moves when the machine is too old to forget it, and says to update it",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const { project } = seed(ctxOf(s, main));
       const { forget } = withMachine(s, main, personal, project.id);
       forget.mockResolvedValue("laptop runs a version that can't forget a project's folder; update it");
 
-      const result = await moved(s, main, { projectId: project.id, to: { board: personal } });
+      const result = await moved(s, main, {
+        projectId: project.id,
+        to: { board: personal },
+      });
       expect(result.folders).toEqual([
         {
           machine: "laptop",
@@ -647,7 +850,7 @@ describe("a moved project and the backup", () => {
   it(
     "keeps the pointers in the backup, and an older backup doesn't bring a moved task back here",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
@@ -674,7 +877,10 @@ describe("a moved project and the backup", () => {
       // A backup from before the move: its tasks are missing here, and the restore says where they are.
       const diff = A.services.backup.diff(before);
       const shown = diff.tasks.find((t) => t.taskId === task.id);
-      expect(shown?.movedAway?.board).toEqual({ id: personal, name: "Personal" });
+      expect(shown?.movedAway?.board).toEqual({
+        id: personal,
+        name: "Personal",
+      });
       expect(() => A.services.backup.restoreTask(before, task.number, { actor: "user" })).toThrow(
         /moved with its project to the board "Personal"/,
       );
@@ -688,10 +894,20 @@ describe("a moved project and the backup", () => {
 async function tool(s: BoardsServer, name: string, args: Record<string, unknown>): Promise<string> {
   const res = await fetch(`${s.server.url}/mcp`, {
     method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
   });
-  const { result } = (await res.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+  const { result } = (await res.json()) as {
+    result: { isError?: boolean; content: Array<{ text: string }> };
+  };
   return `${result.isError ? "! " : ""}${result.content.map((part) => part.text).join("\n")}`;
 }
 
@@ -699,14 +915,17 @@ describe("finding a task that moved", () => {
   it(
     "leads old links, numbers and agents to the task's new place",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
       const B = ctxOf(s, personal);
       const { project, epic, task } = seed(A);
       // Personal has a #1 of its own, so the epic gets a new number there.
-      const theirs = B.services.tasks.create({ projectId: B.services.projects.general().id, title: "Buy milk" });
+      const theirs = B.services.tasks.create({
+        projectId: B.services.projects.general().id,
+        title: "Buy milk",
+      });
       expect([epic.number, task.number, theirs.number]).toEqual([1, 2, 1]);
       // Tabs open on either board follow the move: each board's own stream says to load it afresh.
       const heard: string[] = [];
@@ -735,7 +954,9 @@ describe("finding a task that moved", () => {
       // The old board's API says where it went, for the web app to lead there.
       const api = await s.request("/api/tasks/1");
       expect(api.status).toBe(404);
-      const { error } = (await api.json()) as { error: { message: string; details: { movedAway: MovedAwayNow } } };
+      const { error } = (await api.json()) as {
+        error: { message: string; details: { movedAway: MovedAwayNow } };
+      };
       expect(error.message).toBe(
         `#1 moved with its project to the board "Personal", where it is #${epicThere.number}.`,
       );
@@ -755,11 +976,17 @@ describe("finding a task that moved", () => {
       expect(clash).toContain(epic.id);
       expect(clash).toContain(theirs.id);
       // An agent whose project is on Personal means Personal's own #1, as it did before anything moved there.
-      const own = await tool(s, "get_task", { task: "#1", projectId: B.services.projects.general().id });
+      const own = await tool(s, "get_task", {
+        task: "#1",
+        projectId: B.services.projects.general().id,
+      });
       expect(own).toContain("Buy milk");
       expect(own).not.toContain("CONFLICT");
       // An agent of the project that moved still means its old #1, so it is asked, never sent to Personal's own #1.
-      const mine = await tool(s, "get_task", { task: "#1", projectId: project.id });
+      const mine = await tool(s, "get_task", {
+        task: "#1",
+        projectId: project.id,
+      });
       expect(mine).toMatch(/^! CONFLICT: #1 names two tasks/);
       expect(mine).toContain(epic.id);
       // Asked by its uuid, the renumbered epic says what it was.
@@ -771,7 +998,7 @@ describe("finding a task that moved", () => {
   it(
     "asks which task an old number means when two boards each left one with it",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const work = (await s.add("Work")).id;
@@ -779,7 +1006,10 @@ describe("finding a task that moved", () => {
       const B = ctxOf(s, personal);
       const { project, epic } = seed(A);
       const theirs = B.services.projects.create({ title: "Garden" });
-      const weed = B.services.tasks.create({ projectId: theirs.id, title: "Weed it" });
+      const weed = B.services.tasks.create({
+        projectId: theirs.id,
+        title: "Weed it",
+      });
       expect([epic.number, weed.number]).toEqual([1, 1]);
       await moved(s, main, { projectId: project.id, to: { board: work } });
       await moved(s, personal, { projectId: theirs.id, to: { board: work } });
@@ -801,7 +1031,7 @@ describe("what stands in the way", () => {
   it(
     "refuses General, the same board, an archived board, tasks already there and work going on, changing nothing",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const old = (await s.add("Old")).id;
@@ -825,10 +1055,16 @@ describe("what stands in the way", () => {
        VALUES (?, ?, ?, ?, 'busy', 'running', 'working', ?, ?)`,
         )
         .run(run, SAIL_START_PLANNED, task.id, project.id, now(), now());
-      const busy = await preview(s, main, { projectId: project.id, board: personal });
+      const busy = await preview(s, main, {
+        projectId: project.id,
+        board: personal,
+      });
       expect(busy.refusals.map((r) => r.kind)).toEqual(["running"]);
       expect(busy.refusals[0]!.items[0]).toContain(`#${task.number} Build it`);
-      const refused = await move(s, main, { projectId: project.id, to: { board: personal } });
+      const refused = await move(s, main, {
+        projectId: project.id,
+        to: { board: personal },
+      });
       expect(refused.status).toBe(409);
       expect(await refused.text()).toContain("Agents are at work");
       A.db.prepare("DELETE FROM sail_runs WHERE id = ?").run(run);
@@ -843,7 +1079,14 @@ describe("what stands in the way", () => {
         .run(task.id, B.services.projects.general().id, now(), now(), now());
       B.db.prepare("PRAGMA foreign_keys = ON").run();
       expect(await kinds({ projectId: project.id, board: personal })).toEqual(["tasks-there"]);
-      expect((await move(s, main, { projectId: project.id, to: { board: personal } })).status).toBe(409);
+      expect(
+        (
+          await move(s, main, {
+            projectId: project.id,
+            to: { board: personal },
+          })
+        ).status,
+      ).toBe(409);
       B.db.prepare("DELETE FROM tasks WHERE id = ?").run(task.id);
 
       expect([snapshot(A.db), snapshot(B.db)]).toEqual(before);
@@ -855,7 +1098,7 @@ describe("what stands in the way", () => {
   it(
     "moves once when asked twice at once, and says where it went the second time",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const { project } = seed(ctxOf(s, main));
@@ -874,7 +1117,7 @@ describe("what stands in the way", () => {
   it(
     "keeps the project read-only while it moves",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const A = ctxOf(s, main);
       const project = A.services.projects.create({ title: "App" });
@@ -920,13 +1163,20 @@ describe("a move the server stopped in", () => {
     it(
       `is ${ends} at the next start when it stopped at ${point}`,
       async () => {
-        const s = await boardsServer({}, crashing(point));
+        const s = await cortexHere(crashing(point));
         const main = s.host.defaultId();
         const personal = (await s.add("Personal")).id;
         const A = ctxOf(s, main);
         const { project, task } = seed(A);
         const image = addImage(s, main, task.id);
-        expect((await move(s, main, { projectId: project.id, to: { board: personal } })).status).toBe(500);
+        expect(
+          (
+            await move(s, main, {
+              projectId: project.id,
+              to: { board: personal },
+            })
+          ).status,
+        ).toBe(500);
         const [onMain, onPersonal] = [image.path(main), image.path(personal)];
 
         const again = await s.restart(quiet);
@@ -942,9 +1192,12 @@ describe("a move the server stopped in", () => {
         expect(again.host.store.projectMoves.open()).toEqual([]);
         // It can be changed again where it is.
         const where = ends === "undone" ? main : personal;
-        expect(ctxOf(again, where).services.tasks.create({ projectId: project.id, title: "After" }).title).toBe(
-          "After",
-        );
+        expect(
+          ctxOf(again, where).services.tasks.create({
+            projectId: project.id,
+            title: "After",
+          }).title,
+        ).toBe("After");
       },
       TIMEOUT.timeout,
     );
@@ -953,11 +1206,18 @@ describe("a move the server stopped in", () => {
   it(
     "finishes a stopped move whose task was purged on the other board in between",
     async () => {
-      const s = await boardsServer({}, crashing("loaded"));
+      const s = await cortexHere(crashing("loaded"));
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const { project, task } = seed(ctxOf(s, main));
-      expect((await move(s, main, { projectId: project.id, to: { board: personal } })).status).toBe(500);
+      expect(
+        (
+          await move(s, main, {
+            projectId: project.id,
+            to: { board: personal },
+          })
+        ).status,
+      ).toBe(500);
       const B = ctxOf(s, personal);
       B.services.tasks.delete([task.id], {}, "user");
       B.services.tasks.purge([task.id], "user");
@@ -975,11 +1235,18 @@ describe("a move the server stopped in", () => {
   it(
     "keeps the old board's copy locked while a stopped move waits for the other board, and loses nothing",
     async () => {
-      const s = await boardsServer({}, crashing("loaded"));
+      const s = await cortexHere(crashing("loaded"));
       const main = s.host.defaultId();
       const personal = await s.add("Personal");
       const { project, task } = seed(ctxOf(s, main));
-      expect((await move(s, main, { projectId: project.id, to: { board: personal.id } })).status).toBe(500);
+      expect(
+        (
+          await move(s, main, {
+            projectId: project.id,
+            to: { board: personal.id },
+          })
+        ).status,
+      ).toBe(500);
       await s.stop();
       // The other board can't be opened at the next start, so the move waits; the board it left runs meanwhile.
       const file = join(personal.folder, "data.sqlite");
@@ -1003,15 +1270,25 @@ describe("a move the server stopped in", () => {
   it(
     "keeps a task added where the project was after the move stopped, instead of removing it unmoved",
     async () => {
-      const s = await boardsServer({}, crashing("loaded"));
+      const s = await cortexHere(crashing("loaded"));
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
       const { project } = seed(A);
-      expect((await move(s, main, { projectId: project.id, to: { board: personal } })).status).toBe(500);
+      expect(
+        (
+          await move(s, main, {
+            projectId: project.id,
+            to: { board: personal },
+          })
+        ).status,
+      ).toBe(500);
       // As if the lock had been lost: a task the other board never got.
       A.services.projects.lockForMove(project.id, null);
-      const late = A.services.tasks.create({ projectId: project.id, title: "Late" });
+      const late = A.services.tasks.create({
+        projectId: project.id,
+        title: "Late",
+      });
 
       const again = await s.restart(quiet);
       const onA = ctxOf(again, main);
@@ -1035,17 +1312,27 @@ describe("a move the server stopped in", () => {
   it(
     "ends a held move into a project there by its tasks, leaving that project's own tasks alone",
     async () => {
-      const s = await boardsServer({}, crashing("loaded"));
+      const s = await cortexHere(crashing("loaded"));
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
       const B = ctxOf(s, personal);
-      const folder = mkdtempSync(join(tmpdir(), "folder-"));
-      const project = A.services.projects.create({ title: "App", workspaceRoot: folder });
+      const repository = "github.com/acme/app";
+      const project = A.services.projects.create({ title: "App", repository });
       const came = ["One", "Two"].map((title) => A.services.tasks.create({ projectId: project.id, title }));
-      const there = B.services.projects.create({ title: "App there", workspaceRoot: folder });
-      const own = B.services.tasks.create({ projectId: there.id, title: "Theirs" });
-      const res = await move(s, main, { projectId: project.id, to: { board: personal }, into: there.id });
+      const there = B.services.projects.create({
+        title: "App there",
+        repository,
+      });
+      const own = B.services.tasks.create({
+        projectId: there.id,
+        title: "Theirs",
+      });
+      const res = await move(s, main, {
+        projectId: project.id,
+        to: { board: personal },
+        into: there.id,
+      });
       expect(res.status).toBe(500);
       // As if the lock had been lost: a task the other board never got holds the move at the next start.
       A.services.projects.lockForMove(project.id, null);
@@ -1075,11 +1362,18 @@ describe("a move the server stopped in", () => {
     it(
       `gives the project back where it was when the board a move stopped at ${point} went to is deleted`,
       async () => {
-        const s = await boardsServer({}, crashing(point));
+        const s = await cortexHere(crashing(point));
         const main = s.host.defaultId();
         const personal = await s.add("Personal");
         const { project } = seed(ctxOf(s, main));
-        expect((await move(s, main, { projectId: project.id, to: { board: personal.id } })).status).toBe(500);
+        expect(
+          (
+            await move(s, main, {
+              projectId: project.id,
+              to: { board: personal.id },
+            })
+          ).status,
+        ).toBe(500);
         await s.stop();
         // The board it went to won't open, and the owner deletes it.
         const file = join(personal.folder, "data.sqlite");
@@ -1101,7 +1395,7 @@ describe("a move the server stopped in", () => {
   it(
     "undoes a move whose write on the other board fails, and leaves both boards as they were",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
@@ -1112,7 +1406,10 @@ describe("a move the server stopped in", () => {
       B.db.exec(
         "CREATE TRIGGER no_room BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
       );
-      const res = await move(s, main, { projectId: project.id, to: { board: personal } });
+      const res = await move(s, main, {
+        projectId: project.id,
+        to: { board: personal },
+      });
       expect(res.status).toBe(500);
       expect(await res.text()).toContain("disk is full");
       B.db.exec("DROP TRIGGER no_room");
@@ -1126,7 +1423,7 @@ describe("a move the server stopped in", () => {
   it(
     "deletes the board it made for the move when the move is undone",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const { project } = seed(ctxOf(s, main));
       const create = s.host.create.bind(s.host);
@@ -1138,7 +1435,10 @@ describe("a move the server stopped in", () => {
         );
         return board;
       });
-      const res = await move(s, main, { projectId: project.id, to: { newBoard: { name: "Work", color: 3 } } });
+      const res = await move(s, main, {
+        projectId: project.id,
+        to: { newBoard: { name: "Work", color: 3 } },
+      });
       expect(res.status).toBe(500);
       expect(s.host.all().map((b) => b.name)).not.toContain("Work");
       expect(s.host.store.projectMoves.open()).toEqual([]);
@@ -1149,14 +1449,17 @@ describe("a move the server stopped in", () => {
   it(
     "moves the row of an image whose file is missing, and says so",
     async () => {
-      const s = await boardsServer({}, quiet);
+      const s = await cortexHere(quiet);
       const main = s.host.defaultId();
       const personal = (await s.add("Personal")).id;
       const A = ctxOf(s, main);
       const { project, task } = seed(A);
       addImage(s, main, task.id, { file: false });
       expect((await preview(s, main, { projectId: project.id, board: personal })).missingImages).toBe(1);
-      const result = await moved(s, main, { projectId: project.id, to: { board: personal } });
+      const result = await moved(s, main, {
+        projectId: project.id,
+        to: { board: personal },
+      });
       expect(result.images).toEqual({ copied: 0, missing: 1 });
       expect(count(ctxOf(s, personal).db, "SELECT count(*) AS n FROM task_attachments")).toBe(1);
     },

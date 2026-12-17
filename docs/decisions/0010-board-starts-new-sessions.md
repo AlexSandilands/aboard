@@ -1,6 +1,8 @@
 # 0010 The board may start a new agent session with the user's prompt
 
-Status: Accepted; amended for sessions on a connected machine (below)
+Status: Accepted; amended for sessions on a connected machine (below). That amendment is retired by #401: no server
+reaches a machine over SSH, so a new session on a machine starts detached in tmux there, asked for over the machine's
+connection
 
 ## Context
 

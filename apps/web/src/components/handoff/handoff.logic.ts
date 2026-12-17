@@ -120,25 +120,18 @@ export interface HandoffCli {
 }
 
 /**
- * The CLIs the menus offer for a task a machine holds: its session runs there, so whether the CLI is installed here
- * doesn't matter. Each provider added, on and shown in the menus, turned off only when the machine's checks say it
- * can't open (cliSessionAvailability); anything not known for sure leaves it on, for the launch's own check.
+ * The CLIs the menus offer for a task a machine holds: its session runs there, so the server has no providers of its own
+ * to add (docs/features/agent-sessions.md#started-by-a-cloud-board). Each one shown in the menus, turned off only when
+ * the machine's checks say it can't open (cliSessionAvailability); anything not known for sure leaves it on, for the
+ * launch's own check.
  */
 export function heldHandoffClis(
-  settings: (Pick<AppSettings, "providers"> & Partial<Pick<AppSettings, "handoffMenus">>) | undefined,
+  settings: Partial<Pick<AppSettings, "handoffMenus">> | undefined,
   machine: Parameters<typeof cliSessionAvailability>[0] | undefined,
-  now: number = Date.now(),
-  /**
-   * A cloud board's: it has no providers of its own to add, and the machine starts the session by itself, so ssh to it
-   * doesn't matter (docs/features/agent-sessions.md#started-by-a-cloud-board).
-   */
-  { inCloud = false }: { inCloud?: boolean } = {},
 ): HandoffCli[] {
   const menus: Partial<Record<AgentHarness, boolean>> | undefined = settings?.handoffMenus;
-  return LAUNCHABLE_HARNESSES.filter(
-    (harness) => (inCloud || providerActive(settings, providerOfHarness(harness))) && menus?.[harness] !== false,
-  ).map((harness) => {
-    const found = machine ? cliSessionAvailability(machine, harness, now, { detached: inCloud }) : null;
+  return LAUNCHABLE_HARNESSES.filter((harness) => menus?.[harness] !== false).map((harness) => {
+    const found = machine ? cliSessionAvailability(machine, harness) : null;
     return { harness, unavailable: found?.state === "unavailable" ? found.reason : null };
   });
 }

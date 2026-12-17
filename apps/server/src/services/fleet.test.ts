@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
 
-const routes: MachineRoute[] = [{ kind: "ssh", target: "engine", port: null, remotePort: 4318 }];
+const routes: MachineRoute[] = [{ kind: "socket" as const, deviceId: "device-1" }];
 
 const codeOf = (fn: () => unknown): string | null => {
   try {
@@ -38,7 +38,7 @@ describe("fleet", () => {
 
   it("stores no route it couldn't read back", () => {
     const { services } = createTestHarness();
-    const bad = [...routes, { kind: "direct", url: "not a url" } as MachineRoute];
+    const bad = [...routes, { kind: "ssh", target: "engine" } as unknown as MachineRoute];
     expect(codeOf(() => services.fleet.add({ instanceId: randomUUID(), name: "engine", routes: bad }))).toBe(
       "VALIDATION",
     );
@@ -51,7 +51,7 @@ describe("fleet", () => {
   it("changes the name, prefix and routes until a task carries the prefix", () => {
     const { services } = createTestHarness();
     const engine = services.fleet.add({ instanceId: randomUUID(), name: "engine", routes });
-    const direct: MachineRoute[] = [{ kind: "direct", url: "http://100.101.102.103:4318" }, ...routes];
+    const direct: MachineRoute[] = [{ kind: "socket" as const, deviceId: "device-3" }, ...routes];
     expect(services.fleet.update(engine.id, { name: "Engine room", prefix: "ER", routes: direct })).toMatchObject({
       name: "Engine room",
       prefix: "ER",

@@ -704,13 +704,7 @@ export const OrchestrateHold = z.enum(["off", "paused", "machine", "quiet_hours"
 export type OrchestrateHold = z.infer<typeof OrchestrateHold>;
 
 /** Attention that is the user's to answer: an orchestrator can only wait on it. */
-const WAITING_ON_USER = new Set([
-  "agent_request",
-  "session_needs_input",
-  "machine_disconnected",
-  "choose_machine",
-  "machine_letting_go",
-]);
+const WAITING_ON_USER = new Set(["agent_request", "session_needs_input", "machine_disconnected", "choose_machine"]);
 
 /**
  * A T3 thread or Claude Code session on the task is at work now (a follow-up thread is the user's, so it doesn't
@@ -896,7 +890,7 @@ export { RETRIED_PREFIX, isRetried, unretiredKey };
 /**
  * A board's Start planned run that handed its task to a machine running Sail itself takes this key
  * (`handover:<task>:<runId>`) in place of its `start:` one, so the machine's own run of the start has that key to
- * itself and nothing retires either (fleet.md#handing-over-at-start). It started no agent, and has no Retry:
+ * itself and nothing retires either (fleet.md#choosing-the-machine). It started no agent, and has no Retry:
  * the machine starts the task.
  */
 export const HANDOVER_KEY_PREFIX = "handover:";

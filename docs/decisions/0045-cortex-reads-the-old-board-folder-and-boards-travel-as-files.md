@@ -69,7 +69,8 @@ The outline was decided on #410.
 
 The live migration: the old server's migration screen and `<id>-server migrate`, its routes, the join codes Cortex
 made for a migration's machines and the call that told a machine to join. Moving one board between a computer and
-Cortex (0037) is unchanged.
+Cortex (0037) went with the board role in #401: a board comes in from its old folder or a board file, and a whole Cortex
+moves by [0043](0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md).
 
 ## Consequences
 
@@ -80,5 +81,4 @@ Cortex (0037) is unchanged.
   owner's alone, and both its routes are owner-only.
 - Machines join Cortex by hand, with a code from Add machine. A migration could point them; a folder that is only read
   can't, and a file has no connection to them.
-- The board role's move code for a migration (`kind: "migration"` in the move protocol) is unreachable, and goes when
-  the board role does (#401).
+- The board role's move code, a migration's included, went with the board role (#401).

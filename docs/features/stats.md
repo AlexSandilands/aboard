@@ -18,8 +18,7 @@ opening or leaving the page carries the board's project scope both ways.
 The response (`StatsResponse` in `packages/contracts/src/stats.ts`) holds:
 
 - `buckets`: the calendar weeks of the period, oldest first, each `{ start, end }` as instants. A week starts
-  on **Monday at 00:00 in the server's local time** (a cloud board's [time zone](cortex.md#time-zone), in which the
-  client also names the days); the last bucket is the current week, so it is partial.
+  on **Monday at 00:00 in the board's [time zone](cortex.md#time-zone)** (in which the client also names the days); the last bucket is the current week, so it is partial.
 - `bucket`: what a bucket spans, `"week"` or `"day"` (when `weeks` is 1). The rest of this doc says "week" for
   either; the client words labels from this field.
 - `series`: a **map by name** to `{ unit, values, total, previousTotal }`. `values` has one entry per bucket.
@@ -110,7 +109,10 @@ counted (the commits it brought are). Commit times are bucketed like every other
 
 - Projects that point at one repository (a folder inside it, or a second clone) share its commits: the board-wide sum
   counts each commit hash once.
-- A project without a folder is skipped. When it is one of those asked for, a note says so.
+- A project without a folder is skipped. When it is one of those asked for, a note says so. On Cortex no project has
+  a folder (its projects are a repository address, and their folders are on the machines), so the series is empty
+  there and the page shows the note for each project asked for; reading commits through a project's machine isn't
+  built.
 - Git failing (no folder on disk, not a repository, no default branch, a timeout) gives that project no commits and a
   note in `notes`, never an error, so the other series still load.
 - Times are cached per project, folder and period start for 10 minutes, in memory (a restart clears them); a failed
@@ -125,7 +127,7 @@ before). It is empty when the board has no machines, and then the page has no Fl
 for it. It shares the series' scope: `projectIds` limits every column.
 
 - **Tasks finished** are the `tasks_completed` tasks, each under the machine that held it when it finished: the
-  task's `handed_over` and `released` events are replayed, by event order, up to its finishing event. A task a machine created logs no hand-over; it starts out held by the machine whose prefix its number carries (`#E7`), or, for a machine removed since, the one it ran on. A task handed
+  task's `handed_over` and `released` events are replayed, by event order, up to its finishing event. A task a machine created logs no hand-over; it starts out held by the machine whose prefix its number carries (`#E7`), or, for a machine removed since, the one it ran on. Only older data has such tasks: machines no longer number tasks of their own ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)). A task handed
   back before it finished counts on this board. The events name the machine and not its id (backups leave machine ids
   out), so a held task is matched to a machine by name. One known limit follows: a machine renamed since gets
   its earlier tasks in a row under its old name (and two machines with one name share a row). Removing a machine
@@ -239,8 +241,7 @@ passes the bucket kind to the charts through `BucketKindContext`, and the tiles 
 and refetches when the window regains focus and when the period or projects change (a new query key). While a new key
 loads, the previous charts stay up, dimmed. A selection that names a project that no longer exists (404) offers "Show all projects".
 
-The sections, in page order, are Plan limits (only with a provider enabled; not a chart of the period, see
-[plan-limits.md](plan-limits.md#the-section)), Throughput (with the period's finished tasks by label and by suggested model tier),
+The sections, in page order, are Throughput (with the period's finished tasks by label and by suggested model tier),
 Tokens & cost, Models ([The Models section](#the-models-section)), Cycle time, Flow, PRs, commits and reviews, PR flow, Sessions (with sessions by harness), Sail,
 Fleet (only with machines set up) and Friction. Their ids, titles and chart cards are listed once in `STATS_SECTIONS` (`statsNav.logic.ts`); the charts are
 built in `StatsPage.tsx` from the series above, with labels and colours written there, and each section and card takes
@@ -265,10 +266,9 @@ sections and cards (`data-stats-nav`) and lights the one being read: a section w
 card. A pick is lit at once and the spy waits until the scroll comes to rest (`useScrollSpyJump`, shared with the
 task's [side nav](board-layout.md#the-side-nav)). The rail keeps the lit item in view.
 
-The rail lists exactly the sections and cards drawn (`visibleStatsSections`, `visibleStatsCards`): Plan limits only when
-a provider is enabled, Runs by automation only when some automation ran, and Fleet only when `machines` has rows (so
-not while the stats load). While the stats load, on an error, or when nothing happened, it lists only the sections,
-disabled, except Plan limits, which is on the page regardless.
+The rail lists exactly the sections and cards drawn (`visibleStatsSections`, `visibleStatsCards`): Runs by automation
+only when some automation ran, and Fleet only when `machines` has rows (so not while the stats load). While the stats
+load, on an error, or when nothing happened, it lists only the sections, disabled.
 
 A search box tops the rail, as in Settings (`StatsSearch`, without Settings' Ask row): typing lists the sections and
 drawn cards whose label matches, or whose section does (`searchStatsNav`), with the section beneath each; arrows move,

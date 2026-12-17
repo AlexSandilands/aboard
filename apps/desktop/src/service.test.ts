@@ -21,29 +21,36 @@ const switches = (text: string) => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, SERVICE_SWITCHES_FILE), text);
 };
-const runs = (part: "runner" | "server" | "cortex", platform: NodeJS.Platform = "linux") =>
+const runs = (part: "runner" | "cortex", platform: NodeJS.Platform = "linux") =>
   serviceRuns(part, { env: {}, home, platform });
 
 describe("serviceRuns", () => {
   it("is for the part that is switched on in an installed service", () => {
-    expect(runs("server")).toBe(false);
+    expect(runs("runner")).toBe(false);
     unit('"/opt/x" "--service"');
     // The defaults: the runner alone.
     expect(runs("runner")).toBe(true);
-    expect(runs("server")).toBe(false);
-    switches('{ "runner": false, "server": true }');
+    expect(runs("cortex")).toBe(false);
+    switches('{ "runner": false }');
     expect(runs("runner")).toBe(false);
-    expect(runs("server")).toBe(true);
-    expect(runs("server", "win32")).toBe(false);
+    switches('{ "runner": true }');
+    expect(runs("runner", "win32")).toBe(false);
+  });
+
+  it("reads switches from when the service held the board server, without its part", () => {
+    unit('"/opt/x" "--service"');
+    switches('{ "runner": true, "server": true, "now": ["server"] }');
+    expect(runs("runner")).toBe(true);
+    expect(runs("cortex")).toBe(false);
   });
 
   it("isn't for a service that runs the runner alone, or switches that can't be read", () => {
-    switches('{ "server": true }');
+    switches('{ "cortex": true }');
     unit('"/opt/x" "--runner"');
-    expect(runs("server")).toBe(false);
+    expect(runs("cortex")).toBe(false);
     unit('"/opt/x" "--service"');
     switches("{ nonsense");
-    expect(runs("server")).toBe(false);
+    expect(runs("runner")).toBe(false);
   });
 
   it("is for this computer's Cortex when it is switched on, and not for the runner inside it", () => {

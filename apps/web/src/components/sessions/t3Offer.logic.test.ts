@@ -2,7 +2,7 @@ import type { Machine, TaskHold } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { t3OfferAction } from "./t3Offer.logic";
 
-const hold: TaskHold = { machineId: "m1", machineName: "engine", since: "2026-11-17T10:00:00.000Z", waiting: 0 };
+const hold: TaskHold = { machineId: "m1", machineName: "engine", since: "2026-11-17T10:00:00.000Z" };
 const offer = { t3: "offer", machineId: "m1" };
 const engine = (state: NonNullable<Machine["t3"]>["state"] | null) => ({
   id: "m1",

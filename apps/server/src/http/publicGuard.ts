@@ -2,9 +2,8 @@ import {
   brandEnv,
   APP_SIGN_IN_PATH,
   APP_SIGN_IN_TOKEN_PATH,
+  FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
-  MOVE_ALLOW_PATH,
-  MOVE_KEY_PATH,
   PASSKEY_NEW_OPTIONS_PATH,
   SERVER_MOVE_ALLOW_PATH,
   SERVER_MOVE_KEY_PATH,
@@ -55,18 +54,14 @@ const OPEN_PATHS = new Set([
   APP_SIGN_IN_TOKEN_PATH,
   // A machine swaps its join code for a credential there (ADR 0031). The route refuses a browser.
   FLEET_JOIN_PATH,
-  // Moving a board (ADR 0037): the question checks the owner's browser itself, and the computer has no key yet when it
-  // trades its code.
-  MOVE_ALLOW_PATH,
-  MOVE_KEY_PATH,
-  // Moving the whole server here (ADR 0043), the same way.
+  // Moving the whole server here (ADR 0043): the question checks the owner's browser itself, and the old Cortex has no
+  // key yet when it trades its code.
   SERVER_MOVE_ALLOW_PATH,
   SERVER_MOVE_KEY_PATH,
 ]);
 
 /** Paths a program calls, which get a 401 to act on. Anything else a browser opens is a page: it goes to sign in. */
-const isProgramPath = (path: string) =>
-  /^\/(?:api|mcp|events|fleet|machine|auth|moves|server-moves)(?:\/|$)/.test(path);
+const isProgramPath = (path: string) => /^\/(?:api|mcp|events|fleet|machine|auth|server-moves)(?:\/|$)/.test(path);
 
 /** What a runner's credential opens: the machine API, and asking whose credential it is. Never the board. */
 const isRunnerPath = (path: string) => path.startsWith("/fleet/") || path === SESSION_PATH;
@@ -132,7 +127,7 @@ function refusalLog() {
 }
 
 export interface PublicGuardOptions {
-  config: Pick<Config, "port"> & Partial<Pick<Config, "bind" | "proxy">>;
+  config: Pick<Config, "port"> & Partial<Pick<Config, "bind" | "proxy" | "webPort">>;
   signIn: SignInConfig;
   devices: Pick<DevicesService, "verify" | "keep">;
   /** The connections apps made by signing in, whose keys open the resource they were issued for only (ADR 0035). */
@@ -177,6 +172,22 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
 
     const origin = publicOrigin(signIn, config.port);
     const { host } = new URL(origin);
+    // With `local`, a machine joins and connects at the address the owner gave Add machine, which may be a proxy in front
+    // of this computer for https (Caddy, nginx, `tailscale serve`) with a Host and headers of its own. On these two paths
+    // what gets in is the code or a machine's credential alone, as on the localhost guard before: never a browser, so a
+    // page that names this computer by a name of its own gets nothing from them.
+    if (local && (path === FLEET_JOIN_PATH || path === FLEET_CONNECT_PATH)) {
+      if (c.req.header("origin") !== undefined) return forbidden(c, "Forbidden origin");
+      if (path === FLEET_CONNECT_PATH) {
+        const token = /^Bearer (.+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
+        const device = token ? devices.verify(token) : null;
+        if (device?.kind !== "runner") return unauthorized(c);
+        setCaller(c, { device, address: peer });
+      } else {
+        setCaller(c, { device: null, address: peer });
+      }
+      return withHeaders(c, next, origin);
+    }
     const forwarding = readForwarding(c, config.proxy ?? null, host);
     if (forwarding.refused !== null) {
       logRefusal(`proxy: ${forwarding.refused}`, forwarding.refused);
@@ -193,8 +204,9 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
       logRefusal("local", `${peer} has no credential, and only this computer gets in without one`);
       return forbidden(c, otherComputerRefusal());
     }
-    // On this computer `local` answers the names the localhost guard does (ADR 0003), so `localhost` works as well.
-    const hosts = local ? localHosts(config.port) : new Set([host]);
+    // On this computer `local` answers the names the localhost guard does (ADR 0003), so `localhost` works as well, and
+    // at Vite's port as that guard did: in development the page is Vite's, whose proxy passes on its Host and Origin.
+    const hosts = local ? localHosts(config.port, config.webPort) : new Set([host]);
     if (!otherComputer && !hosts.has(c.req.header("host")?.toLowerCase() ?? "")) {
       logRefusal("host", `it asked for another host than ${host}`);
       return forbidden(c, "Forbidden host");
@@ -281,9 +293,17 @@ const otherComputerRefusal = (): string =>
   "This server lets in its own computer only, and has no sign-in for another. To open it from here, start it " +
   `with ${brandEnv("SIGN_IN")}=passkey, tailscale, oidc or workos. An agent or a machine here needs a credential from it.`;
 
-/** The Host a call on this computer may name a `local` Cortex by: the localhost guard's names, at its port. */
-const localHosts = (port: number): Set<string> =>
-  new Set(["127.0.0.1", "localhost", "[::1]"].map((name) => `${name}:${port}`));
+/**
+ * The Host a call on this computer may name a `local` Cortex by: the localhost guard's names, at its port or the Vite dev
+ * server's (`pnpm dev`, the sandbox). Only loopback names, so a page elsewhere can't use them (DNS rebinding gives its
+ * own name), and only on this computer, whose callers are the owner already: a program here sends whatever it likes.
+ */
+const localHosts = (port: number, webPort?: number): Set<string> =>
+  new Set(
+    ["127.0.0.1", "localhost", "[::1]"].flatMap((name) =>
+      [port, ...(webPort === undefined ? [] : [webPort])].map((p) => `${name}:${p}`),
+    ),
+  );
 
 /** An Origin's host and port, or "" for one that isn't plain http (a `local` Cortex has no https). */
 function originHost(origin: string): string {

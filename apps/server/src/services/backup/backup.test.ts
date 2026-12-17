@@ -7,8 +7,10 @@ import { openDatabase, type Db } from "../../db/database.ts";
 import { AppError } from "../../errors.ts";
 import { dumpBeforeSail, SCHEMA_BEFORE_SAIL, seedBoardBeforeSail } from "../../test/boardBeforeSail.ts";
 import { createTestHarness } from "../../test/harness.ts";
+import { signInBrowser } from "../../test/signIn.ts";
 import { DISK_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import { EXPORTED_SETTINGS, loadSettings } from "../settings.ts";
+import { promptHash } from "../suggestions.ts";
 import { createRepos } from "../../db/repos/index.ts";
 import { dumpFileJson, readDump, readDumpDir, writeDumpDir } from "./files.ts";
 import { restoreBoard, restoreBoardLive } from "./restore.ts";
@@ -36,7 +38,7 @@ const jiraPreset = TICKET_SYSTEM_PRESETS.find((p) => p.system.id === "jira")!.sy
 function seed() {
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   s.projects.ensureGeneral();
   s.settings.update({ ticketSystems: [{ ...jiraPreset, linkTemplate: "https://jira.example.com/browse/{key}" }] });
   const a = s.tasks.create({
@@ -64,11 +66,16 @@ function seed() {
   s.tasks.setDelivery(epic.id, "integration", "epic/4-checkout", "agent");
   s.tasks.addNote(a.id, "handover", "agent");
   s.attention.request(a.id, "Check the plan", "agent");
+  // On Cortex a task is reviewed on the machine that holds it (ADR 0042); the hold itself stays out of the board here.
+  const engine = s.fleet.add({ instanceId: "engine-1", name: "engine", routes: [{ kind: "socket", deviceId: "d-1" }] });
+  const repos = createRepos(h.db);
+  repos.holds.insert({ taskId: a.id, machineId: engine.id, heldAt: "2026-10-16T00:00:00.000Z" });
   s.reviews.submit(
     a.id,
     { summary: "One issue", findings: [{ severity: "major", title: "Bug", file: "x.ts" }] },
     "rev",
   );
+  repos.holds.delete(a.id);
   // The reviewer model overrides, so every round trip below carries both columns.
   s.projects.update(project.id, { reviewModel: { tier: "standard" } });
   s.tasks.update(a.id, { reviewModel: { provider: "claude-code", model: "claude-opus-5-5" } }, "agent");
@@ -95,17 +102,26 @@ function seed() {
     trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 6 } },
     action: { kind: "script", language: "python", body: "print(1)\n  # kept as written\n" },
   });
-  // An open suggestion: the user hasn't decided yet, so a restore keeps it.
-  s.suggestions.suggest(
-    {
-      target: "builtin:review",
-      baseHash: s.suggestions.read("builtin:review").hash,
-      proposed: "Be brief.",
-      rationale: "Shorter.",
-      evidence: ["#1"],
-    },
-    "improver",
-  );
+  // An open suggestion: the user hasn't decided yet, so a restore keeps it. Stored as is: on Cortex the service takes
+  // suggestions to automations' prompts only, and a dump carries the row whatever its target.
+  const baseText = "Review the change.";
+  repos.suggestions.insert({
+    id: "suggestion-1",
+    targetKey: "builtin:review",
+    target: { kind: "builtin", skill: "review" },
+    title: "Review skill",
+    baseText,
+    baseHash: promptHash(baseText),
+    proposed: "Be brief.",
+    rationale: "Shorter.",
+    evidence: ["#1"],
+    status: "open",
+    actor: "improver",
+    createdAt: "2026-10-16T00:00:00.000Z",
+    resolvedAt: null,
+    resolvedBy: null,
+    outcome: null,
+  });
   // Sail settings are exported; its runs are history and stay out.
   h.db.exec(`INSERT INTO sail_settings (scope_kind, scope_id, automation, mode, config_json, updated_at) VALUES
     ('board', '', 'noop', 'on', '{}', '2026-10-16T00:00:00.000Z'),
@@ -785,21 +801,28 @@ describe("backups from before Sail had its name", { timeout: DISK_TEST_TIMEOUT }
 
 describe("backup routes", () => {
   it("refuses to restore without a backup repo, and a whole-board restore that isn't confirmed", async () => {
-    const { request } = seed();
+    const h = seed();
+    const { request } = h;
     expect((await request("/api/backup/history")).status).toBe(400);
     expect((await request("/api/backup/diff?commit=HEAD")).status).toBe(400);
-    const unconfirmed = await request("/api/backup/restore-board", { method: "POST", json: { confirm: "yes" } });
+    // It brings a backup's settings with it, so only the owner's browser restores a whole board.
+    const browser = await signInBrowser(h);
+    const unconfirmed = await browser.request("/api/backup/restore-board", {
+      method: "POST",
+      json: { confirm: "yes" },
+    });
     expect(unconfirmed.status).toBe(400);
     const tasks = await request("/api/backup/restore-tasks", { method: "POST", json: { numbers: [1] } });
     expect(tasks.status).toBe(400);
   });
 
-  it("serves the status, reports a run without a folder, and restores a task over HTTP", async () => {
+  it("serves the status, reports a run without a repository, and restores a task over HTTP", async () => {
     const { s, a, request } = seed();
     s.settings.update({ backupDir: "" });
     expect(await (await request("/api/backup/status")).json()).toMatchObject({ lastRunAt: null, running: false });
     const run = (await (await request("/api/backup/run", { method: "POST" })).json()) as { lastError: string };
-    expect(run.lastError).toMatch(/backup folder/);
+    // A server in the cloud backs up to a repository it clones itself, not to a folder of the user's.
+    expect(run.lastError).toMatch(/Connect a backup repository first/);
 
     const dump = s.backup.dump();
     s.tasks.update(a.id, { archived: true }, "user");
@@ -953,7 +976,7 @@ describe("restoreTask", { timeout: DISK_TEST_TIMEOUT }, () => {
 
   it("leaves out of a restored epic any task that moved to another project since", () => {
     const { s, project } = seed();
-    const other = s.projects.create({ title: "Other", workspaceRoot: "/work/other" });
+    const other = s.projects.create({ title: "Other", repository: "github.com/acme/other" });
     const epic = s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
     const stays = s.tasks.create({ projectId: project.id, title: "Stays", plan, epicId: epic.id });
     const moves = s.tasks.create({ projectId: project.id, title: "Moves", plan, epicId: epic.id });

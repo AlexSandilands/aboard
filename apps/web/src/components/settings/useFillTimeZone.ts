@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { queryKeys, useInCloud, useSettingsSelect } from "~/state/queries";
+import { queryKeys, useSettingsSelect } from "~/state/queries";
 import { withPendingSettingsWrites } from "~/state/settingsWrites";
 import { useOpenSettings } from "./settingsNavigation";
 
@@ -13,13 +13,12 @@ let offered = false;
 const isUnset = (settings: AppSettings): boolean => settings.timeZone === null;
 
 /**
- * Gives a board in the cloud this browser's time zone while it has none, and says so once. The server only takes it
+ * Gives the board this browser's time zone while it has none, and says so once. The server only takes it
  * while the setting is empty, so of two browsers the first one's stays, and only that one shows the notice.
  */
 export function useFillTimeZone(): void {
   const queryClient = useQueryClient();
   const openSettings = useOpenSettings();
-  const inCloud = useInCloud();
   const unset = useSettingsSelect(isUnset) === true;
 
   const offer = useEffectEvent(async () => {
@@ -42,9 +41,9 @@ export function useFillTimeZone(): void {
   });
 
   useEffect(() => {
-    if (!inCloud || !unset || offered) return;
+    if (!unset || offered) return;
     offered = true;
     // Left unset, the board goes by its host's clock, as before; the setting still offers this browser's.
     offer().catch(() => undefined);
-  }, [inCloud, unset]);
+  }, [unset]);
 }

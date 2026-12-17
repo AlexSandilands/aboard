@@ -44,12 +44,6 @@ export function addressKind(address: string): AddressKind {
  * the tailnet. Both ends must be: a cloud VM or a router's port forward hands a public client to a private local
  * address, and a machine with a public address gets private-looking sources only from someone forging them.
  */
-/** Whether an address is this computer's own, which no other computer can use. */
-export function isOwnComputer(url: string): boolean {
-  const host = new URL(url).hostname;
-  return host === "localhost" || addressKind(host) === "loopback";
-}
-
 export function acceptsPeer(socket: {
   localAddress?: string | undefined;
   remoteAddress?: string | undefined;
@@ -79,7 +73,8 @@ export function joinAddressOf(
   tailnet: () => string | null = tailnetAddress,
 ): JoinAddress {
   // A Cortex with `local` sign-in is reached from other computers as a board at home is (ADR 0041).
-  if (signIn && signIn.provider.kind !== "local") return { url: publicOrigin(signIn, port), listens: true };
+  if (signIn && signIn.provider.kind !== "local")
+    return { url: publicOrigin(signIn, port), listens: true, fixed: true };
   const address = tailnet();
-  return { url: address && `http://${address}:${port}`, listens: bind === "private" };
+  return { url: address && `http://${address}:${port}`, listens: bind === "private", fixed: false };
 }

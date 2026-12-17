@@ -1,27 +1,20 @@
-// Pure helpers for Settings → Agents → Providers: what each provider's dot says, what the list and the Add provider dialog
-// show, and the CLI checks the menus read. Detection comes from `GET /api/providers` (useProviders).
+// Pure helpers for Settings → Agents → Providers: what each provider's dot says, and what the list and the Add provider
+// dialog show. Detection comes from `GET /api/providers` (useProviders).
+import type { AgentHarness } from "@repo/contracts";
 import {
-  AgentHarness,
   OFFERED_HARNESSES,
   OFFERED_PROVIDERS,
   PROVIDERS,
   ProviderId,
   providerOffered,
-  type AgentCliStatus,
   type AppSettings,
   mcpProviderOf,
   BRAND,
   userMcpServers,
   HandoffTarget,
-  type OperationSettings,
   type ProviderSetting,
   type ProviderStatus,
-  type ProvidersStatus,
-  type T3IntegrationStatus,
   relaxedNotes,
-  requestNeeds,
-  resolveOperationModel,
-  t3ProviderStatus,
 } from "@repo/contracts";
 import type { IntegrationDot, IntegrationTone } from "./integrations.logic";
 
@@ -129,8 +122,8 @@ export const shownProviders = <T extends Pick<ProviderSetting, "id">>(providers:
 
 /**
  * The targets a custom hand-off's Starts picker offers: every one the board offers, plus the saved one when it is a
- * provider the board has since hidden, so the picker still shows what is saved. A board in the cloud offers the same:
- * it starts each on the machine that has the task (docs/features/agent-sessions.md#started-by-a-cloud-board).
+ * provider the board has since hidden, so the picker still shows what is saved. Each starts on the machine that has
+ * the task (docs/features/agent-sessions.md#started-by-a-cloud-board).
  */
 export function offeredHandoffTargets(current: HandoffTarget): HandoffTarget[] {
   return HandoffTarget.options.filter((target) => target === current || providerOffered(target));
@@ -177,71 +170,6 @@ export function providerNotes(id: ProviderId): string[] {
   return harness ? relaxedNotes(harness) : [];
 }
 
-/**
- * What stops working when a provider is switched off or removed, for the confirm. Sessions and threads already
- * linked to tasks still open; the CLI path is kept while it is only switched off.
- */
-export function providerLosses(id: ProviderId): string[] {
-  switch (id) {
-    case "t3-code":
-      return [
-        "“New T3 Code thread” leaves the hand-off, Plan tasks and Suggest epics menus.",
-        "T3 Code models leave the model pickers.",
-      ];
-    case "claude-code":
-      return [
-        "“New Claude Code session” leaves the hand-off menus and the launch and plan dialogs.",
-        "Claude Code models leave the tier and custom-model pickers.",
-      ];
-    case "codex":
-      return [
-        "“New Codex session” leaves the hand-off menus and the launch and plan dialogs.",
-        "Codex leaves the Headless runs select and the tier and custom-model pickers.",
-      ];
-    case "copilot-cli":
-      return [
-        "“New Copilot CLI session” leaves the hand-off menus and the launch and plan dialogs.",
-        "Copilot models leave the tier and custom-model pickers.",
-      ];
-    case "antigravity":
-      return ["Antigravity models leave the tier and custom-model pickers."];
-  }
-}
-
-/**
- * The cached providers with T3 Code's part replaced by a fresh integration status (the `integrations.changed` event),
- * so an open page follows T3 starting or stopping without re-running the CLI and MCP checks. The event doesn't carry
- * whether a token is saved, so that stays as cached. Nothing cached yet stays nothing: the first fetch will be current.
- */
-export function withT3Status(
-  status: ProvidersStatus | undefined,
-  t3: T3IntegrationStatus,
-): ProvidersStatus | undefined {
-  if (!status) return status;
-  return {
-    ...status,
-    providers: status.providers.map((p) =>
-      p.id === "t3-code" ? { ...p, t3: t3ProviderStatus(t3, p.t3?.tokenSet ?? false) } : p,
-    ),
-  };
-}
-
-const NO_CLIS: AgentCliStatus[] = [];
-
-/**
- * Each harness's CLI check, for the menus and the session rows. Whether the CLI is found doesn't depend on the
- * provider being added: a linked session still reopens. What the menus offer is filtered by handoffClis.
- */
-export function agentClisOf(status: ProvidersStatus | undefined, inCloud = false): AgentCliStatus[] | undefined {
-  // None, rather than not looked up yet, which the session menus read as available.
-  if (inCloud) return NO_CLIS;
-  if (!status) return undefined;
-  return AgentHarness.options.map((harness) => {
-    const cli = status.providers.find((p) => p.id === harness)?.cli;
-    return { harness, available: cli?.found ?? false, path: cli?.path ?? null };
-  });
-}
-
 /** The offered harnesses the user added and switched on: what the tier and custom-model pickers offer. */
 export const activeHarnesses = (settings: Pick<AppSettings, "providers"> | undefined): AgentHarness[] =>
   OFFERED_HARNESSES.filter((harness) => settings?.providers.some((p) => p.id === harness && p.enabled));
@@ -256,47 +184,18 @@ export interface AskStatus {
   runsOn: string | null;
   /** The lockdown note the provider carries for Ask (needsNote), else null. */
   warning: string | null;
-  /**
-   * Where the setup button goes: the provider's CLI path when its CLI isn't found, else the Providers list. Null in
-   * the cloud, where nothing sets it up.
-   */
+  /** Where the setup button goes, or null when nothing here sets it up. */
   setUp: { entryId: string; label: string } | null;
 }
 
-const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
-
-/**
- * What the settings Ask runs on. It resolves the Ask operation with the needs the server runs it with
- * (requestNeeds("ask")), so the row names the provider and model that will answer, and needs one added and on that can
- * run it, with its CLI found.
- */
-export function askStatus(
-  settings: OperationSettings | undefined,
-  statuses: readonly ProviderStatus[] | undefined,
-  inCloud = false,
-): AskStatus {
-  const none = { provider: null, runsOn: null, warning: null, setUp: OPEN_PROVIDERS };
-  if (inCloud)
-    return { unavailable: "Ask needs a coding agent, and a board in the cloud has none.", ...none, setUp: null };
-  if (!settings) return { unavailable: null, ...none };
-  const resolved = resolveOperationModel("ask", { needs: requestNeeds("ask") }, settings);
-  if (!resolved.ok) return { unavailable: resolved.reason, ...none };
-  const label = PROVIDERS[resolved.provider].label;
-  const runsOn = resolved.model
-    ? `${label} · ${resolved.model}${resolved.effort ? ` (${resolved.effort})` : ""}`
-    : label;
-  const available = { provider: label, runsOn, warning: resolved.warning };
-  const cli = statuses?.find((p) => p.id === resolved.provider)?.cli;
-  if (!cli || cli.found) return { unavailable: null, ...available, setUp: OPEN_PROVIDERS };
-  const path = settings.providers.find((p) => p.id === resolved.provider)?.cliPath;
-  return {
-    unavailable: path
-      ? `The ${label} CLI wasn't found at ${path}.`
-      : `The ${label} CLI (${PROVIDERS[resolved.provider].cli}) wasn't found on your PATH.`,
-    ...available,
-    setUp: { entryId: `agents.providers.${resolved.provider}.cli-path`, label: `Set the ${label} CLI path` },
-  };
-}
+/** What the settings Ask runs on: nothing, since it needs a coding agent and the server runs none. */
+export const ASK_STATUS: AskStatus = {
+  unavailable: "Ask needs a coding agent, and this server runs none.",
+  provider: null,
+  runsOn: null,
+  warning: null,
+  setUp: null,
+};
 
 /** What the board-wide choice for the user's own MCP servers offers: each provider switched on, by label. */
 export function mcpProviderItems(settings: Pick<AppSettings, "providers">): { value: AgentHarness; label: string }[] {

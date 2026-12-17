@@ -266,8 +266,8 @@ describe("withCollapseChoice", () => {
 });
 
 describe("sectionApplies", () => {
-  const applies = (id: SectionId, patch: Partial<SectionTask>, hasSailRuns = false, inCloud = false) =>
-    sectionApplies(id, task(patch), { hasSailRuns, inCloud });
+  const applies = (id: SectionId, patch: Partial<SectionTask>, hasSailRuns = false) =>
+    sectionApplies(id, task(patch), { hasSailRuns });
 
   it("leaves out an epic's plan and review, and its Sail section until Sail has run on it", () => {
     expect(applies("plan", { kind: "epic" })).toBe(false);
@@ -276,19 +276,12 @@ describe("sectionApplies", () => {
     expect(applies("sail", { kind: "epic" }, true)).toBe(true);
   });
 
-  it("keeps Local review on a closed or manual task only for its past rounds", () => {
+  it("keeps Local review only for past rounds", () => {
     const reviews = [{ findings: [] } as unknown as TaskReview];
-    expect(applies("review", {})).toBe(true);
-    expect(applies("review", { resolution: "completed" })).toBe(false);
+    expect(applies("review", {})).toBe(false);
+    expect(applies("review", { reviews })).toBe(true);
     expect(applies("review", { resolution: "completed", reviews })).toBe(true);
-    expect(applies("review", { manual: true })).toBe(false);
     expect(applies("review", { manual: true, reviews })).toBe(true);
-  });
-
-  it("keeps Local review on a cloud board only for past rounds", () => {
-    const reviews = [{ findings: [] } as unknown as TaskReview];
-    expect(applies("review", {}, false, true)).toBe(false);
-    expect(applies("review", { reviews }, false, true)).toBe(true);
   });
 
   it("shows a manual task's Sail section only once Sail has run on it", () => {

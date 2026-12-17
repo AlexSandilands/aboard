@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { SailRun } from "@repo/contracts";
+import { SAIL_START_PLANNED, type SailRun } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Runner, RunPatch } from "../../sail/types.ts";
 import { WorktreeHeadError } from "../../sail/types.ts";
@@ -9,6 +9,7 @@ import type { AgentJob } from "../headlessAgent.ts";
 import { defaultRunGit } from "../backup.ts";
 import { createRemoteWork } from "./remoteWork.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 
@@ -51,14 +52,13 @@ const runOf = (taskId: string, projectId: string): SailRun => ({
 /** The board's own runner, which a held task's run must never reach. */
 const HERE: Runner = { start: () => Promise.reject(new Error("ran on the board")) };
 
-/** A paired board and runner with one real repository: the board's checkout, and the runner's clone of its origin. */
+/** A Cortex and its runner with one real repository: the runner's clone of its origin is the project's folder there. */
 async function setup(opts: { agent?: (job: AgentJob) => string | Promise<string> } = {}) {
   const repo = createGitFixture();
   cleanups.push(() => repo.cleanup());
   const jobs: AgentJob[] = [];
   const shells: Array<{ command: string; cwd: string }> = [];
   const pair = await createBoardAndRunner({
-    remotes: { [repo.checkout]: REMOTE },
     clone: (_url, dir) => {
       mkdirSync(dirname(dir), { recursive: true });
       git(repo.root, "clone", "--quiet", repo.origin, dir);
@@ -79,13 +79,21 @@ async function setup(opts: { agent?: (job: AgentJob) => string | Promise<string>
   cleanups.push(pair.stop);
   const { board, machine } = pair;
   board.services.settings.update({ providers: [{ id: "claude-code", enabled: true }] });
-  const project = board.services.projects.create({ title: "App", workspaceRoot: repo.checkout });
-  const task = board.services.tasks.create({
-    projectId: project.id,
-    title: "Ship the thing",
-    plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
-  });
-  await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+  const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+  const task = asOwner(() =>
+    board.services.tasks.create({
+      projectId: project.id,
+      title: "Ship the thing",
+      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+    }),
+  );
+  // The user chose the project's folder on the machine (ADR 0019): its clone of origin.
+  const copied = { id: project.id, title: "App", remote: "github.com/acme/app", remoteUrl: REMOTE };
+  await pair.setUpFor(copied);
+  await board.integrations.fleet.check(machine.id);
+  await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+  /** The machine's project for the board's: its folder is the machine's own checkout. */
+  const there = () => pair.runner.services.workingCopies.projectFor(copied)!;
   const patches: RunPatch[] = [];
   const start = (request: Record<string, unknown> = {}) =>
     board.integrations.remoteWork.runner(HERE).start(
@@ -98,15 +106,26 @@ async function setup(opts: { agent?: (job: AgentJob) => string | Promise<string>
       },
       (patch) => patches.push(patch),
     );
-  return { ...pair, repo, project, task, jobs, shells, patches, start };
+  return { ...pair, repo, project, task, jobs, shells, patches, start, there };
 }
 
 describe("a run for a task a machine holds", () => {
   it(
     "runs on the machine, in a worktree of its clone, and reports back what it recorded",
     async () => {
-      const { board, runner, task, jobs, patches, start, sync } = await setup();
-      const out = await start({ label: "Start planned" });
+      const { board, runner, task, jobs, patches, start, there } = await setup();
+      // A run the board recorded, which the session the machine reports is linked under.
+      const recorded = board.services.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: {
+          dedupeKey: `start:${task.id}`,
+          summary: "Start planned",
+          taskId: task.id,
+          projectId: task.projectId,
+        },
+        dryRun: false,
+      })!;
+      const out = await start({ run: board.services.sail.start(recorded.id), label: "Start planned" });
 
       expect(out).toMatchObject({ runner: "headless", costUsd: 0.5, result: "Done" });
       const session = out.sessionId;
@@ -118,78 +137,17 @@ describe("a run for a task a machine holds", () => {
       expect(git(jobs[0]!.cwd, "rev-parse", "HEAD")).toBe(git(jobs[0]!.cwd, "rev-parse", "origin/main"));
       expect(patches.some((p) => p.sessionId === session)).toBe(true);
       expect(patches.some((p) => p.worktreePath === out.worktreePath)).toBe(true);
-      // The folder it ran in is the machine's checkout, which the machine says itself, not the board's folder.
-      const there = runner.services.projects.get(runner.services.tasks.summary(task.id).projectId).workspaceRoot;
-      expect(there).not.toBe(board.services.projects.get(task.projectId).workspaceRoot);
-      expect(patches.findLast((p) => "checkoutPath" in p)?.checkoutPath).toBe(there);
+      // The folder it ran in is the machine's checkout, which the machine says itself: Cortex has no folder.
+      const checkout = there().workspaceRoot;
+      expect(checkout).toBeTruthy();
+      expect(board.services.projects.get(task.projectId).workspaceRoot).toBeNull();
+      expect(patches.findLast((p) => "checkoutPath" in p)?.checkoutPath).toBe(checkout);
       // The machine kept the run as its own while it went, and ended it quietly.
       expect(runner.services.sail.status().active).toEqual([]);
-      expect(runner.services.tasks.detail(task.id).events.some((e) => e.type === "sail_run")).toBe(false);
 
-      // The session it linked arrives through the log, naming the machine it ran on.
-      await sync();
+      // The session it started is linked here as the job tells it, naming the machine it ran on.
       const link = board.services.tasks.summary(task.id).links.find((l) => l.kind === "agent_session");
       expect(link).toMatchObject({ ref: { sessionId: session, machine: { name: "engine" } } });
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
-
-  it(
-    "doesn't count the board's own sleep as the machine's silence, and reads its log through before answering",
-    async () => {
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => (release = resolve));
-      const pair: { moved?: () => unknown } = {};
-      const { board, runner, task, machine } = await setup({
-        agent: async () => {
-          await gate;
-          // The agent there moves its task out of Planned, as Start planned judges it by.
-          pair.moved?.();
-          return result({ result: "Done", total_cost_usd: 0.5 });
-        },
-      });
-      const clock = { now: 0 };
-      const checks: string[] = [];
-      let reads = 0;
-      const work = createRemoteWork({
-        services: () => board.services,
-        fleet: {
-          can: (id, capability) => board.integrations.fleet.can(id, capability),
-          comingUp: () => false,
-          check: (id) => {
-            checks.push(id);
-            return board.integrations.fleet.check(id);
-          },
-          request: (id, path, init, opts) => {
-            if (!init?.method && path.startsWith("/fleet/jobs/") && (reads += 1) === 1) {
-              // The board slept for four hours in this read, while the agent there finished; the tunnel died with it.
-              clock.now += 4 * 60 * 60_000;
-              release();
-              return Promise.reject(new TypeError("fetch failed"));
-            }
-            return board.integrations.fleet.request(id, path, init, opts);
-          },
-        },
-        runGit: defaultRunGit,
-        pump: (id) => board.integrations.fleetSync.pump(id),
-        now: () => clock.now,
-        sleep: (ms) => {
-          clock.now += ms;
-          return Promise.resolve();
-        },
-        log: { warn: () => {} },
-      });
-      pair.moved = () => runner.services.tasks.move(task.id, { status: "in_progress" }, "claude");
-      const out = await work.runner(HERE).start({
-        run: runOf(task.id, task.projectId),
-        prompt: "Do the task",
-        operation: "taskRun",
-        options: { modelChoice: { provider: "claude-code", model: "haiku" }, timeoutMinutes: 5 },
-      });
-      expect(out).toMatchObject({ runner: "headless", result: "Done", costUsd: 0.5 });
-      expect(checks).toEqual([machine.id]);
-      // Read through before the answer came back: the action judges the task by what the agent did.
-      expect(board.services.tasks.summary(task.id).status).toBe("in_progress");
     },
     PROCESS_TEST_TIMEOUT,
   );
@@ -209,80 +167,33 @@ describe("a run for a task a machine holds", () => {
   );
 
   it(
-    "says on the run which of the task's branches has commits the machine can't see",
-    async () => {
-      const { board, repo, task, patches } = await setup();
-      git(repo.checkout, "checkout", "--quiet", "feature");
-      git(repo.checkout, "commit", "--quiet", "--allow-empty", "-m", "not pushed");
-      git(repo.checkout, "checkout", "--quiet", "main");
-      const work = createRemoteWork({
-        services: () => board.services,
-        fleet: board.integrations.fleet,
-        runGit: defaultRunGit,
-      });
-      expect(await work.unpushed(task.id, "engine", ["feature", "main"])).toBe(
-        "`feature` (1 commit) has commits that aren't pushed, so engine doesn't have them: it works from what is on origin. Push the branch first.",
-      );
-      expect(await work.unpushed(task.id, "engine", ["main"])).toBeNull();
-
-      const out = await work.runner(HERE).start(
-        {
-          run: runOf(task.id, task.projectId),
-          prompt: "Fix the PR",
-          operation: "taskRun",
-          options: { modelChoice: { provider: "claude-code", model: "haiku" }, runner: "t3" },
-          workspace: { branch: "feature" },
-        },
-        (patch) => patches.push(patch),
-      );
-      expect(patches[0]?.detail).toContain("`feature` (1 commit) has commits that aren't pushed");
-      // The automation's T3-only runner doesn't stop it: with no T3 Code there, the machine runs it headless.
-      expect(out.runner).toBe("headless");
-      // And the notes stay on top of what the run itself records as its detail (its model): the board's, then why
-      // the machine ran it headless.
-      const details = patches.flatMap((p) => (p.detail ? [p.detail] : []));
-      expect(details.length).toBeGreaterThan(2);
-      expect(details.every((d) => d.includes("`feature` (1 commit)"))).toBe(true);
-      expect(details.slice(1).every((d) => d.includes("Ran headless on engine: T3 Code isn't running there."))).toBe(
-        true,
-      );
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
-
-  it(
-    "sends a machine too old to choose a job forced headless, and says so",
-    async () => {
-      const { board, machine, net, jobs, patches, start } = await setup();
-      net.rewrite = async (path, res) => {
-        if (path !== "/machine/descriptor") return res;
-        const body = (await res.json()) as { capabilities: string[] };
-        return Response.json({ ...body, capabilities: body.capabilities.filter((c) => c !== "t3Runs") });
-      };
-      await board.integrations.fleet.check(machine.id);
-      const out = await start({ options: { runner: "t3", modelChoice: { provider: "claude-code", model: "haiku" } } });
-      expect(out.runner).toBe("headless");
-      expect(jobs).toHaveLength(1);
-      // The board's note; the machine was sent a headless run, so it has nothing to add.
-      expect(patches[0]?.detail).toBe(
-        "Ran headless on engine: its version runs Sail only headless; update it to use its T3 Code.",
-      );
-      expect(patches.every((p) => !p.detail?.includes("T3 Code isn't running there"))).toBe(true);
-    },
-    PROCESS_TEST_TIMEOUT,
-  );
-
-  it(
-    "runs a terminal run headless on the machine, saying why",
+    "runs a T3 Code run headless on a machine whose T3 Code isn't running, saying why",
     async () => {
       const { patches, start } = await setup();
+      const out = await start({
+        prompt: "Fix the PR",
+        options: { modelChoice: { provider: "claude-code", model: "haiku" }, runner: "t3" },
+        workspace: { branch: "feature" },
+      });
+      // The automation's T3-only runner doesn't stop it: with no T3 Code there, the machine runs it headless.
+      expect(out.runner).toBe("headless");
+      // And the note stays on top of what the run itself records as its detail (its model).
+      const details = patches.flatMap((p) => (p.detail ? [p.detail] : []));
+      expect(details.length).toBeGreaterThan(1);
+      expect(details.every((d) => d.startsWith("Ran headless on engine: T3 Code isn't running there."))).toBe(true);
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
+    "runs a terminal run headless on the machine",
+    async () => {
+      const { jobs, start } = await setup();
       const out = await start({
         options: { runner: "terminal", modelChoice: { provider: "claude-code", model: "haiku" } },
       });
       expect(out.runner).toBe("headless");
-      expect(patches[0]?.detail).toBe(
-        "Ran headless on engine: Sail opens a terminal only on this computer, and the task is on engine.",
-      );
+      expect(jobs).toHaveLength(1);
     },
     PROCESS_TEST_TIMEOUT,
   );
@@ -316,7 +227,7 @@ describe("a run for a task a machine holds", () => {
   it(
     "runs a custom automation's command in the machine's checkout",
     async () => {
-      const { board, runner, task, shells } = await setup();
+      const { board, task, shells, there } = await setup();
       const ran = await board.integrations.remoteWork.shell({
         command: "pnpm test",
         cwd: "/the/boards/own/folder",
@@ -325,8 +236,7 @@ describe("a run for a task a machine holds", () => {
         timeoutMs: 5_000,
       });
       expect(ran).toEqual({ exitCode: 0, output: "ok\n", timedOut: false });
-      const there = runner.services.projects.get(runner.services.tasks.summary(task.id).projectId);
-      expect(shells).toEqual([{ command: "pnpm test", cwd: there.workspaceRoot }]);
+      expect(shells).toEqual([{ command: "pnpm test", cwd: there().workspaceRoot }]);
       // A request with no task, or for a task held here, is the board's own.
       expect(board.integrations.remoteWork.shell({ command: "x", cwd: "/a", env: {}, timeoutMs: 1 })).toBeNull();
     },

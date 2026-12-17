@@ -1,21 +1,9 @@
 import { z } from "zod";
 import { approvalText, CameFrom, needsApproval, originText, taskLabel, type TaskSummary } from "@repo/contracts";
-import {
-  boardInCloud,
-  inCloud,
-  isConnector,
-  run,
-  taskField,
-  taskResult,
-  type ToolContext,
-  type ToolRegistrar,
-} from "../shared.ts";
+import { isConnector, run, taskField, taskResult, type ToolRegistrar } from "../shared.ts";
 
-/** `cameFrom` on the tools that create a task, offered only where it does something: a board in the cloud. */
-export const cameFromFields = (ctx: ToolContext["ctx"]): { cameFrom: ReturnType<typeof cameFromField> } =>
-  (boardInCloud(ctx) ? { cameFrom: cameFromField() } : {}) as { cameFrom: ReturnType<typeof cameFromField> };
-
-const cameFromField = () =>
+/** `cameFrom` on the tools that create a task. */
+export const cameFromField = () =>
   CameFrom.optional().describe(
     'Pass "email" when you made the task from an email. The board keeps it with the task\'s origin, so the user hears ' +
       "where it came from when they are asked to approve it.",
@@ -30,7 +18,7 @@ export const needsApprovalNote = (task: TaskSummary): string =>
  * a connector's credential only, so no other agent is offered it; the service refuses them anyway.
  */
 export const registerApprovalTools: ToolRegistrar = (server, { services, ctx }) => {
-  if (!inCloud(ctx) || !isConnector()) return;
+  if (!isConnector()) return;
   server.registerTool(
     "approve_task",
     {

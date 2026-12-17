@@ -226,8 +226,8 @@ describe("a cloud server's writes and imports", () => {
     expect(gh.mutations.map((m) => m.operation)).toEqual(["CreatePullRequest", "UpdatePullRequestBody"]);
   });
 
-  it("leaves a board on a computer with gh", () => {
-    const h = createTestHarness();
+  it("leaves a machine's runner with gh", () => {
+    const h = createTestHarness({ role: "runner" });
     expect(h.integrations.githubApp).toBeNull();
     expect(h.integrations.gitHostStatuses()[0]?.kind).toBe("github");
   });

@@ -428,14 +428,8 @@ export function createTransferService(
       const twice = task.movedTo !== null;
       const changed = !twice && task.updatedAt > transfer.sourceUpdatedAt;
       const busy = busyTaskIds().includes(task.id);
-      // Moved away while a machine here held it (handed over after the backup the other board read): the hold ends,
-      // and what the machine changes from now on is not this board's.
-      if (repos.holds.delete(task.id)) {
-        for (const edit of repos.holds.editsForTask(task.id)) repos.holds.deleteEdit(edit.id);
-        // Archive, delete or move waiting for it: it is the other board's now.
-        repos.holds.deleteIntentsFor(task.id);
-        fx.log(task.id, actor, "released", { moved: true });
-      }
+      // Moved away while a machine here held it (handed over after the backup the other board read): the hold ends.
+      if (repos.holds.delete(task.id)) fx.log(task.id, actor, "released", { moved: true });
       // The machine the board picked for it on Any machine is this board's pick, of no use to the other one.
       repos.machinePicks.delete(task.id);
       // Its open tasks stay here, loose: an archived epic would hide them while they still claim it.

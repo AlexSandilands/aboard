@@ -7,8 +7,7 @@ have, to another board of the same server, or to a new board made for it. It is 
 such as a personal board and a work board. The board it leaves keeps only a pointer for each task, so old numbers and
 links still lead to the task. The rules are in [ADR 0040](../decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md).
 
-Moving between a computer and Cortex isn't done here. Move the project to a new board first, then move that board with
-[Moving a board](board-moves.md).
+A project doesn't move to another server: only the whole server moves ([Moving the server](server-moves.md)).
 
 ## How it works
 

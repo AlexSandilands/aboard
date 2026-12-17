@@ -1,5 +1,6 @@
 import {
   BRAND,
+  type AnyServerRole,
   GitHubApiRelease,
   Health,
   INSIDERS_PACKAGE_TYPE,
@@ -12,14 +13,13 @@ import {
   type DesktopUpdateMode,
   type DesktopUpdateState,
   type GitHubRepository,
-  type ServerRole,
 } from "@repo/contracts";
 
 /**
- * True when a `/api/health` body comes from our server in `role`, not some other app holding the port: by default a
- * board, which the app shows. A runner or a Cortex is ours too, but isn't the board the app would attach to.
+ * True when a `/api/health` body comes from our server in `role`, not some other app holding the port, nor one of ours
+ * in another role. `board` is an older version's board server, which the app only names when it holds a port.
  */
-export function isOwnHealth(body: unknown, role: ServerRole = "board"): boolean {
+export function isOwnHealth(body: unknown, role: AnyServerRole): boolean {
   const parsed = Health.safeParse(body);
   return parsed.success && parsed.data.id === BRAND.id && parsed.data.role === role;
 }

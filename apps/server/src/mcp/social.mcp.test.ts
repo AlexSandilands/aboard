@@ -15,7 +15,7 @@ async function connect(h: Harness, name = "claude-code") {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1:4317");
-      return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+      return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
     },
   });
   await client.connect(transport);
@@ -74,7 +74,7 @@ describe("social network over MCP", () => {
   it("invites agents to the space in the add_note result only, and only while it is on", async () => {
     setup(false);
     const s = h.services;
-    const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
     const task = s.tasks.create({
       projectId: project.id,
       title: "A task",
@@ -144,7 +144,7 @@ describe("social network over MCP", () => {
   it("never shows agents the task or session a post came from, though the user's feed does", async () => {
     setup();
     const s = h.services;
-    const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
     const task = s.tasks.create({
       projectId: project.id,
       title: "Secret project",

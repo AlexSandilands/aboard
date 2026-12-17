@@ -8,8 +8,6 @@ interface FakeTask {
   id: string;
   number: string;
   title: string;
-  /** A copy the board handed this machine (ADR 0016). */
-  held?: boolean;
 }
 
 const store = (
@@ -28,10 +26,7 @@ const store = (
       summary: (id: string) => ({ ...tasks.find((t) => t.id === id)!, number: 0, numberLabel: null }),
     },
     projects: { list: () => projects },
-    workingCopies: {
-      boardProjects: () => [],
-      role: (id: string) => (tasks.find((t) => t.id === id)?.held ? "held" : null),
-    },
+    workingCopies: { boardProjects: () => [] },
   } as unknown as Services;
   const folder = boardId ? `/data/runner/boards/${boardId}` : "/data/runner";
   return { boardId, services, config: { dbPath: `${folder}/data.sqlite`, worktreesDir: `${folder}/worktrees` } };
@@ -107,18 +102,5 @@ describe("an agent's call at a machine's one address", () => {
     });
     const route = await routeAmongStores(names({ tasks: ["#12"] }), [ours, theirs]);
     expect(route.to === "ambiguous" && route.message).toMatch(/c-1.*c-2/);
-  });
-
-  it("finds a task the machine holds in its own copy, without asking Cortex, so it routes while Cortex is away", async () => {
-    const away = (boardId: string | null, tasks: FakeTask[]): RoutedStore => ({
-      ...store(boardId, tasks, []),
-      findTask: () => Promise.reject(new Error("Cortex is unreachable")),
-    });
-    const ours = away(null, []);
-    const theirs = away("side1234", [{ id: "h-1", number: "E7", title: "Held", held: true }]);
-    expect(await routeAmongStores(names({ tasks: ["#E7"] }), [ours, theirs])).toEqual({
-      to: "store",
-      boardId: "side1234",
-    });
   });
 });

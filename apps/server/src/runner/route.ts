@@ -1,6 +1,6 @@
 import { dirname, isAbsolute } from "node:path";
 import { taskLabel } from "@repo/contracts";
-import type { CallNames } from "../hostedRunner.ts";
+import type { CallNames } from "../http/toolCall.ts";
 import { canonicalPath, isInside } from "../sail/worktrees.ts";
 import type { Services } from "../services/types.ts";
 
@@ -55,9 +55,6 @@ const localTask = (store: RoutedStore, ref: string): FoundTask | null => {
 
 const taskIn = async (store: RoutedStore, ref: string): Promise<FoundTask | null> => {
   if (!store.findTask) return localTask(store, ref);
-  // A task the machine holds is found in its own copy first, so calls about it still route while the board is away.
-  const held = localTask(store, ref);
-  if (held && store.services.workingCopies.role(held.id) === "held") return held;
   return store.findTask(ref).catch(() => null);
 };
 

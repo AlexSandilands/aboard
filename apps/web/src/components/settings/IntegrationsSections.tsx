@@ -1,4 +1,4 @@
-import { gitHostDefinition, type AppSettings, type GitHostStatus } from "@repo/contracts";
+import { type AppSettings } from "@repo/contracts";
 import { useEffect, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -14,105 +14,12 @@ import {
   githubRepositoryRow,
   installedOnText,
 } from "./githubApp.logic";
-import { gitHostAccountRow, gitHostDot, type IntegrationDot } from "./integrations.logic";
+import { type IntegrationDot } from "./integrations.logic";
 import { SettingsNote, SettingsRow, SettingsSection, StatusDot } from "./settingsLayout";
 
 const Dot = ({ dot }: { dot: IntegrationDot }) => <StatusDot tone={dot.tone} label={dot.label} />;
 
-/** One section per git host kind the board knows (GitHub today): its CLI, the hosts it is signed in to, and polling. */
-export function GitHostsSection({
-  settings,
-  statuses,
-}: {
-  settings: AppSettings;
-  statuses: readonly GitHostStatus[] | undefined;
-}) {
-  // While the status loads, GitHub's section shows as checking, so the page doesn't jump when it arrives.
-  const shown = statuses ?? [undefined];
-  return (
-    <>
-      {shown.map((status, i) => (
-        <GitHostSection
-          key={status?.kind ?? "loading"}
-          settings={settings}
-          status={status}
-          withPolling={i === shown.length - 1}
-        />
-      ))}
-    </>
-  );
-}
-
-function GitHostSection({
-  settings,
-  status,
-  withPolling,
-}: {
-  settings: AppSettings;
-  status: GitHostStatus | undefined;
-  /** Polling is one setting for every host, shown once, under the last. */
-  withPolling: boolean;
-}) {
-  const updateSettings = useUpdateSettings();
-  const host = gitHostDefinition(status?.kind ?? "github");
-  const { cli } = host;
-  const description =
-    status === undefined
-      ? `Checking the ${cli.label}...`
-      : !status.available
-        ? `${cli.name} isn't installed. ${host.terminology.short} links still work, without live status.`
-        : !status.authenticated
-          ? (status.error ?? `${cli.name} isn't signed in. Run \`${cli.loginCommand()}\`.`)
-          : `${host.terminology.short} status and merging use the account ${cli.name} is signed in with.`;
-  return (
-    // The ids are GitHub's, the one kind there is: the settings search finds rows by their literal ids. A second kind
-    // gets ids of its own here and entries in settingsIndex.
-    <SettingsSection id="integrations.github.status" title={host.label} status={<Dot dot={gitHostDot(status)} />}>
-      <SettingsRow
-        id="integrations.github.cli"
-        title={status?.version ? `${cli.label} ${status.version}` : cli.label}
-        description={description}
-        info={`Add a ${host.label} Enterprise host with \`${cli.loginCommand("<host>")}\`.`}
-        control={
-          status === undefined ? null : status.available && status.authenticated ? (
-            <Badge variant="success">Ready</Badge>
-          ) : (
-            <Badge variant="warning">{status.available ? "Not signed in" : "Not found"}</Badge>
-          )
-        }
-      />
-      {status?.accounts.map((account) => {
-        const row = gitHostAccountRow(status.kind, account);
-        return (
-          <SettingsRow
-            key={account.host}
-            id={`integrations.github.host-${account.host}`}
-            title={account.host}
-            description={row.description}
-            control={<Badge variant={row.badge.variant}>{row.badge.text}</Badge>}
-          />
-        );
-      })}
-      {withPolling ? (
-        <SettingsRow
-          id="integrations.github.poll-prs"
-          title={`Poll ${host.terminology.short} status`}
-          description={`Refresh the state, checks and reviews of ${host.terminology.short} links every 2 minutes.`}
-          info={`Covers ${host.site} and the Enterprise hosts ${cli.name} is signed in to.`}
-          control={
-            <Switch
-              aria-label={`Poll ${host.terminology.short} status`}
-              checked={settings.githubPolling}
-              onCheckedChange={(checked) => updateSettings.mutate({ githubPolling: checked })}
-            />
-          }
-        />
-      ) : null}
-    </SettingsSection>
-  );
-}
-
-/** Polling is one setting for every host; on a cloud board it sits under the app's section. */
+/** Polling is one setting for every host, under the app's section. */
 function PollRow({ settings }: { settings: AppSettings }) {
   const updateSettings = useUpdateSettings();
   return (
@@ -151,8 +58,8 @@ function useGithubOutcome() {
 }
 
 /**
- * Settings › Integrations › GitHub on a cloud board (ADR 0034): the server's own GitHub App in place of `gh`. Connecting
- * and disconnecting are the owner's, and apply to every board on the server.
+ * Settings › Integrations › GitHub (ADR 0034): the server's own GitHub App in place of `gh`. Connecting and
+ * disconnecting are the owner's, and apply to every board on the server.
  */
 export function GithubAppSection({ settings }: { settings: AppSettings }) {
   const status = useGithubAppStatus();

@@ -1,7 +1,7 @@
 import { FIRST_STORE, type MachineLoad } from "@repo/contracts";
 import type { OthersOnMachine } from "../sail/limits.ts";
-import { freeSlots, ownAgentHold, startOfDay } from "../sail/limits.ts";
-import { agentsAtWork, wouldStart, workingAgents } from "../sail/automations/startPlanned.ts";
+import { freeSlots, startOfDay } from "../sail/limits.ts";
+import { agentsAtWork, workingAgents } from "../sail/automations/startPlanned.ts";
 import type { Services } from "../services/types.ts";
 import type { RunnerScope } from "./types.ts";
 
@@ -9,10 +9,11 @@ import type { RunnerScope } from "./types.ts";
 
 /** What the runner's other stores use of the machine now: agents at work, and today's runs and spend. */
 export function othersOnMachine(runner: Pick<RunnerScope, "boardId" | "stores">, at: Date): OthersOnMachine {
+  // None waits for a turn: a store holds no Planned tasks of its board's (ADR 0042), so none asks for a slot ahead.
   const others: OthersOnMachine = { active: 0, started: 0, spendUsd: 0, waiting: 0 };
   for (const store of runner.stores()) {
     if (store.boardId === runner.boardId) continue;
-    const { sail, tasks, workingCopies } = store.services;
+    const { sail } = store.services;
     const agents = sail
       .automations()
       .filter((a) => a.needsAgent)
@@ -21,16 +22,6 @@ export function othersOnMachine(runner: Pick<RunnerScope, "boardId" | "stores">,
     others.active += agentsAtWork(store.services, at);
     others.started += today.started;
     others.spendUsd += today.spendUsd;
-    // A board hands a machine only the tasks it is to start: one it holds still Planned waits for a slot. It takes a turn
-    // only if its own Sail would start it now: a reference copy, or a board in its own quiet hours or past its own cap,
-    // would hold the others to their share while slots stay empty.
-    const wants =
-      !sail.status().paused &&
-      ownAgentHold(store.services, sail.engine(), at) === null &&
-      tasks
-        .summaries({ status: "planned" })
-        .some((t) => workingCopies.role(t.id) === "held" && wouldStart(store.services, t));
-    if (wants) others.waiting += 1;
   }
   return others;
 }

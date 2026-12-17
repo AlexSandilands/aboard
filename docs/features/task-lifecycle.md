@@ -180,8 +180,10 @@ Tasks get a global, increasing `number`, shown as `#42`. It comes from the `coun
 counter is a high-water mark: numbers of deleted tasks are never reused, and a task in the trash keeps its number. Anywhere a task is referenced
 (REST `:id`, MCP `task`, `byTask`), a uuid, `#42` or `42` is accepted.
 
-A task made on a [connected machine](fleet.md#numbers-given-by-a-machine) while the board couldn't be
-reached is numbered by that machine: its prefix and its own counter, `#E7`, for good. The prefix is a second
+A task an older version made on a connected machine while the board couldn't be reached was numbered by that
+machine: its prefix and its own counter, `#E7`, for good. Machines make no tasks of their own now: an agent's call on
+one goes to the board, which numbers the task ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)),
+so only older data has such numbers. The prefix is a second
 column (`number_prefix`, empty for the board's own numbers), unique together with `number`, so `#7` and `#E7` are
 two tasks and sorting stays numeric (`compareTaskNumbers`: the board's own first, then each prefix's). Such a task
 is referenced as `#E7`, `E7` or `e7`. Code never builds `#${task.number}` itself: `taskLabel(task)` prints a
@@ -204,10 +206,9 @@ doesn't give the number to another task: its pointer holds it. A task a machine 
 number when its board [migrates into Cortex](board-moves.md#migrating-into-cortex), shown as **was #E7**, and `#E7` still
 finds it there (`sameBoard`).
 
-Archiving, deleting or moving to another project a task a connected machine holds ([held
-tasks](fleet.md#held-tasks)) waits until the machine gives it back, and is then done
-([archiving, deleting and moving a held task](fleet.md#archiving-deleting-and-moving-a-held-task)). It
-can't be made an epic until it is taken back, and Sail doesn't start it.
+Archiving, deleting or moving to another project a task that runs on a connected machine happens at once, as for any
+task: the machine keeps no copy of it ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). A task that is archived or
+finished is let go there, and the machine cleans up its worktrees.
 
 ### Ordering and moving between projects
 

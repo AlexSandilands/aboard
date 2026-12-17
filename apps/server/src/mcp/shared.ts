@@ -20,7 +20,6 @@ import {
   ModelTier,
   PlanInput,
   parsePlanMarkdown,
-  providerActive,
   selfLinkLookups,
   SUGGESTED_MODEL_REASON_MAX,
   type Project,
@@ -31,7 +30,7 @@ import {
 } from "@repo/contracts";
 import { currentRequester } from "../services/requester.ts";
 import { machineLine } from "./machines.ts";
-import { deliveryHint, renderTaskShort, type ChildLogbook, type SelfLinkAsk } from "./format.ts";
+import { deliveryHint, renderTaskShort, type ChildLogbook } from "./format.ts";
 import { fixPrsTrustedBots } from "../sail/automations/fixPrs.ts";
 import type { AppContext } from "../app.ts";
 import { boardUrlOf } from "../config.ts";
@@ -46,7 +45,7 @@ export interface ToolContext {
   actor: (explicit?: string) => string;
   /** The MCP client's name (from initialize, else the User-Agent), to tailor hints to the harness. */
   client: () => string | undefined;
-  /** The machine this board answers for, when a runner passed one of its agents' reads on (createMachineToolCaller). */
+  /** The machine whose agent made the call, when a runner passed it on (createMachineToolCaller). */
   forMachine?: string;
   /**
    * On a Cortex, the machine whose agent made the call, which keeps no copies and passes every call on (ADR 0042): what
@@ -74,28 +73,13 @@ export type CallerMachine = Pick<PassedOnCall, "machineId" | "origins">;
 
 /**
  * "Board: …" for a reply about a task: which board it is on, seen from the agent reading it
- * (docs/features/mcp.md#connector-names). Cortex, or the computer the board runs on, with the board's name when the
- * server has several. A machine holding the task for a board names that board, not itself; a board answering a
- * machine's agent names its own computer, which isn't the agent's.
+ * (docs/features/mcp.md#connector-names): Cortex, with the board's name when the server has several. An agent on a
+ * machine that passes its calls on (ADR 0042) is told where they go.
  */
-export function boardWhere(tc: Pick<ToolContext, "ctx" | "services" | "forMachine">): string {
-  const { ctx, services } = tc;
-  const machine = services.settings.get().machineName;
-  if (ctx.config.role === "runner") {
-    // A runner works for one board: the one it connects out to (a join code, or Cortex), else the one paired with it.
-    const owner = (ctx.outward?.board() ?? services.fleetAuth.pairings()[0]?.board)?.name;
-    return `Board: ${owner ? `"${owner}"` : "the board this machine works for"}, which handed the task to this machine (${machine})`;
-  }
+export function boardWhere(tc: Pick<ToolContext, "ctx" | "forMachine">): string {
+  const { ctx } = tc;
   const named = ctx.server?.boards.several() ? `, "${ctx.server.name()}"` : "";
-  if (ctx.config.role === "cortex") {
-    // An agent on a machine that passes its calls on (ADR 0042) is told where they go.
-    return tc.forMachine
-      ? `Board: Cortex${named}, which ${tc.forMachine} passes your calls to`
-      : `Board: Cortex${named}`;
-  }
-  return tc.forMachine
-    ? `Board: the user's board on ${machine}${named}, not on this machine (${tc.forMachine})`
-    : `Board: this computer (${machine})${named}`;
+  return tc.forMachine ? `Board: Cortex${named}, which ${tc.forMachine} passes your calls to` : `Board: Cortex${named}`;
 }
 
 export type ToolRegistrar = (server: McpServer, tc: ToolContext) => void;
@@ -103,22 +87,26 @@ export type ToolRegistrar = (server: McpServer, tc: ToolContext) => void;
 // ── Shared input fields ──────────────────────────────────────────────────
 
 export const projectFields = {
-  projectId: z.string().optional().describe("Project id. Usually omit and pass workspacePath instead."),
+  projectId: z
+    .string()
+    .optional()
+    .describe("Project id. Usually omit it and pass workspacePath or repository, as the server's instructions say."),
   workspacePath: z
     .string()
     .optional()
     .describe(
-      "Absolute path of the repo/workspace you are working in (your cwd). Identifies the project. A path inside " +
-        "a git worktree finds the main checkout's project.",
+      "Absolute path of the repo/workspace you are working in (your cwd). Identifies the project when you call through " +
+        "the runner on your machine. A path inside a git worktree finds the main checkout's project. Cortex itself reads " +
+        "no folders and refuses it alone: pass repository there.",
     ),
   repository: z
     .string()
     .optional()
     .describe(
       "The project's repository: its git remote (git remote get-url origin) or host/owner/repo. Identifies the " +
-        "project on a board in the cloud, which has no folders: there a folder with no git remote is named by " +
-        "workspacePath, through the board's server on the machine it is on. On the user's computer pass " +
-        "workspacePath; this one helps when the board doesn't know the folder.",
+        "project when you call Cortex directly, which reads no folders; there a folder with no git remote is named by " +
+        "workspacePath through the runner on the machine it is on, or by projectId. Through a runner, workspacePath is " +
+        "enough: the runner reads the folder's remote for you.",
     ),
 };
 
@@ -133,7 +121,9 @@ export const generalField = z
 export const taskField = z
   .string()
   .min(1)
-  .describe('Task reference: "#42", "42", or the task uuid. A task numbered by a connected machine is "#E7" or "E7".');
+  .describe(
+    'Task reference: "#42", "42", or the task uuid. An older task may have a machine\'s prefix, "#E7": pass it as written.',
+  );
 
 export const epicField = z
   .string()
@@ -516,15 +506,6 @@ export function childLogbook(services: Services, epic: TaskDetail): ChildLogbook
   return entries;
 }
 
-/** Whether this is a cloud server: nothing on the agent's computer can be opened or read from it. */
-export const inCloud = (ctx: AppContext): boolean => ctx.config.role === "cortex";
-
-/**
- * Whether the board that runs an agent's calls is a cloud server: this one, or the Cortex a runner passes every call on
- * to (ADR 0042). It decides which tools and fields are offered, so a field Cortex reads isn't dropped on the machine.
- */
-export const boardInCloud = (ctx: AppContext): boolean => inCloud(ctx) || Boolean(ctx.runner?.cortex());
-
 /** Whether the caller's credential is the user's connector: the one that may pass on their approval. */
 export const isConnector = (): boolean => currentRequester()?.kind === "connector";
 
@@ -533,22 +514,8 @@ export function boardUrl(ctx: AppContext): string {
   return boardUrlOf(ctx.config);
 }
 
-/**
- * Why an agent can't start T3 threads for a project's tasks, or null when it may: the board's canStartT3Thread,
- * plus the user's opt-in, since nobody sees the model or access before the agent starts.
- */
-export function t3LaunchBlocker(ctx: AppContext, project: Project): string | null {
-  if (inCloud(ctx)) return "T3 Code runs on the user's computer, and this board runs in the cloud";
-  if (!ctx.integrations.t3Status().detected) return "T3 Code isn't running";
-  const settings = ctx.services.settings.get();
-  if (!providerActive(settings, "t3-code")) return "T3 Code isn't added as a provider (Settings, Providers)";
-  if (!settings.t3TokenSet) return "No T3 Code token is set (Settings, Providers, T3 Code)";
-  if (!settings.agentT3Threads) {
-    return "The user hasn't let agents start T3 threads (Settings, Providers, T3 Code, Let agents start threads)";
-  }
-  if (!project.t3ProjectId && !project.workspaceRoot) return `${project.title} has no folder for T3 Code to use`;
-  return null;
-}
+/** Why an agent can't start T3 threads for a board's tasks here: T3 Code runs on a machine, which Cortex isn't. */
+export const T3_UNAVAILABLE = "T3 Code runs on the user's machines, and Cortex has no T3 Code of its own";
 
 export function safeProject(services: Services, id: string): Project | undefined {
   try {
@@ -566,11 +533,11 @@ function startPlannedOn(services: Services, projectId: string, epicId: string | 
 
 /**
  * The question to put to the user about an epic's delivery (deliveryHint), when deliveryHintApplies to it: nobody chose
- * one yet and its tasks look like they build on each other. Null otherwise, for a task with no epic, and in the cloud
- * until GitHub is connected there, since the server makes the integration branch the question offers with its app.
+ * one yet and its tasks look like they build on each other. Null otherwise, for a task with no epic, and until GitHub
+ * is connected to the server, since it makes the integration branch the question offers with its app.
  */
 export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string | null {
-  if (!epicId || (inCloud(ctx) && ctx.integrations.githubApp?.connected() !== "ok")) return null;
+  if (!epicId || ctx.integrations.githubApp?.connected() !== "ok") return null;
   const { services } = ctx;
   const epic = services.tasks.summary(epicId);
   if (epic.kind !== "epic") return null;
@@ -580,7 +547,7 @@ export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string
 
 /**
  * Mutating tools answer with a one-line confirmation plus the task's new state. `planningHints` adds the
- * "Missing labels", "Suggested model", "Missing screen capture step" and (when Start planned tasks is on) "Sail flag" nudges; only the planning
+ * "Missing labels", "Suggested model" and (when Start planned tasks is on) "Sail flag" nudges; only the planning
  * moments (set_plan, create_task) ask for them, so they aren't noise elsewhere. Every result carries the "Plan progress"
  * nudges; `closing` (the move to Done) adds the open-steps one, which get_task never shows for a task that is already
  * Done.
@@ -593,9 +560,6 @@ export function taskResult(
     planningHints?: boolean;
     closing?: boolean;
     deliveryHint?: boolean;
-    captureHint?: boolean;
-    /** The caller is starting work: the result says how to link its own session or thread. */
-    selfLink?: SelfLinkAsk;
   } = {},
 ): CallToolResult {
   const { services } = ctx;
@@ -610,15 +574,13 @@ export function taskResult(
     opts.deliveryHint || opts.planningHints
       ? epicDeliveryHint(ctx, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
       : null;
-  const machine = { machineLine: machineLine(ctx, task), copyFreeHolds: inCloud(ctx), canApprove: isConnector() };
-  const selfLink = inCloud(ctx) ? { selfLinkHints: false } : opts.selfLink ? { selfLink: opts.selfLink } : {};
+  // The board can't read the agent's files or link its session, so it asks for neither.
+  const shared = { machineLine: machineLine(ctx, task), canApprove: isConnector(), selfLinkHints: false };
   const body = opts.planningHints
     ? renderTaskShort(task, project, {
-        ...selfLink,
-        ...machine,
+        ...shared,
         labelsInUse: services.labels.usage(),
         modelHint: true,
-        captureHint: !inCloud(ctx),
         sailHint: startPlannedOn(services, task.projectId, task.parent?.id ?? null),
         deliveryHint: delivery,
         progress,
@@ -627,14 +589,12 @@ export function taskResult(
         trustedBots,
       })
     : renderTaskShort(task, project, {
-        ...selfLink,
-        ...machine,
+        ...shared,
         progress,
         autoReview,
         deliveryHint: delivery,
         ticketSystems,
         trustedBots,
-        ...(opts.captureHint && !inCloud(ctx) ? { captureHint: true } : {}),
       });
   return textResult(`${headline}\n\n${body}`);
 }

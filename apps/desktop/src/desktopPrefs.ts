@@ -27,15 +27,15 @@ export interface DesktopPrefs {
   cacheVersion: string | null;
   /**
    * Where the server runs, as the first run chose (docs/features/desktop.md#where-the-server-runs); null until it has, which shows
-   * the first-run page.
+   * the first-run page. A choice this version doesn't offer, such as an older version's `board`, reads as none.
    */
   setup: DesktopSetup | null;
   /**
    * The Cortex the app shows, as an origin; checked to be one before it was saved. This computer's own with
-   * `this-computer`; with `board`, the one it shows boards of beside this computer's.
+   * `this-computer`.
    */
   cortexUrl: string | null;
-  /** The board last shown, on either server, which the app opens again at start. */
+  /** The board of Cortex's last shown, which the app opens again at start. */
   shown: DesktopBoardChoice;
 }
 
@@ -49,7 +49,7 @@ const DEFAULTS: DesktopPrefs = {
   cacheVersion: null,
   setup: null,
   cortexUrl: null,
-  shown: { server: "local", board: null },
+  shown: { board: null },
 };
 
 const version = (value: unknown): string | null => (typeof value === "string" && value.length <= 50 ? value : null);
@@ -63,15 +63,13 @@ function cortexUrl(value: unknown): string | null {
 }
 
 /**
- * A Cortex board is shown only while there is a Cortex address; otherwise this computer's default board. Once the first
- * run chose a Cortex (here or elsewhere) there is no board on this computer to show: only Cortex's.
+ * Every board the app shows is Cortex's. Older versions also kept which server it was on: a board of this computer's
+ * (`server: "local"`) isn't one of Cortex's, so Cortex's default board opens in its place.
  */
-function shown(value: unknown, cortex: string | null, setup: DesktopSetup | null): DesktopBoardChoice {
+function shown(value: unknown): DesktopBoardChoice {
   const raw = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
-  const onlyCortex = cortex !== null && setup !== null && setup !== "board";
-  const server = (raw.server === "cortex" || onlyCortex) && cortex ? "cortex" : "local";
   const board = typeof raw.board === "string" && BOARD_ID_PATTERN.test(raw.board) ? raw.board : null;
-  return server === raw.server ? { server, board } : { server, board: null };
+  return { board: raw.server === "local" ? null : board };
 }
 
 /** Keeps what is valid and defaults the rest, so a hand-edited or older file never stops the shell starting. */
@@ -89,7 +87,7 @@ export function parsePrefs(value: unknown): DesktopPrefs {
     cacheVersion: version(raw.cacheVersion),
     setup,
     cortexUrl: cortexUrl(raw.cortexUrl),
-    shown: shown(raw.shown, cortexUrl(raw.cortexUrl), setup),
+    shown: shown(raw.shown),
   };
 }
 

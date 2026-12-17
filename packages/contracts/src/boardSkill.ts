@@ -5,33 +5,36 @@ import { BRAND, brandEnv } from "./brand.ts";
 // them identical); it lives here so the bundled server can install and keep them in sync without the repo's files.
 
 /** The board skill's frontmatter description; `skills/aboard/SKILL.md` ships the same text. */
-export const BOARD_SKILL_DESCRIPTION = `Track work on the user's local task board (kanban over MCP). Use when starting or resuming meaningful work in a repo, when an idea, follow-up or ticket to pick up later comes up mid-task, when writing an implementation plan, when splitting a large feature into tasks, when finishing steps, opening PRs, or ending a session. Covers the backlog, plans, epics, blocking between tasks, step progress, PR/ticket/T3 thread links and handover notes.`;
+export const BOARD_SKILL_DESCRIPTION = `Track work on the user's task board (kanban over MCP). Use when starting or resuming meaningful work in a repo, when an idea, follow-up or ticket to pick up later comes up mid-task, when writing an implementation plan, when splitting a large feature into tasks, when finishing steps, opening PRs, or ending a session. Covers the backlog, plans, epics, blocking between tasks, step progress, PR/ticket/T3 thread links and handover notes.`;
 
 export const BOARD_SKILL_BODY = `# ${BRAND.name} (task board)
 
-The user keeps a local kanban board of their work across projects. Columns: **Backlog → Planned → In
-Progress → Review → Done**, one swimlane per project. You read and update it through the \`${BRAND.id}\`
-MCP server; the board updates live in the user's browser. Identify the project by passing
-\`workspacePath\` = your current working directory; from a git worktree the board finds the main repo's
-project. Unknown paths create the project automatically, and the result then starts with "Created a NEW
-project": if the task belongs to a project the board already has, move it with \`update_task(moveToProjectId)\`.
-Work that belongs to no code project (a document to update, something to review) goes in the **General**
-project: pass \`general: true\` to \`add_to_backlog\` / \`create_task\` instead of \`workspacePath\`. Leaving the
-path out never defaults to it, and work in a repo belongs in the repo's project.
+The user keeps a kanban board of their work across projects. Columns: **Backlog → Planned → In
+Progress → Review → Done**, one swimlane per project. You read and update it through its MCP server; the board
+updates live in the user's browser.
 
-A board can also run in the cloud; its server instructions say so when you connect. It can't see your folders, so
-pass \`repository\` (the output of \`git remote get-url origin\`) wherever this says \`workspacePath\`. A folder with no
-git remote is a project of its own there, known by its machine and folder, whose tasks run on that machine only:
-\`workspacePath\` names it when you call through the board's server on that machine, which passes your calls on, and
-\`projectId\` names it anywhere. What needs the
-user's computer (threads, session transcripts, local review rounds of a task that runs on no machine, \`update_step\`'s
-\`images\`) answers \`NEEDS_RUNNER\` there: don't retry it, and don't link your own session or thread. Put a UI change's screenshots in the PR instead.
+The board lives on **Cortex**, the user's one board server, in the cloud or on their computer. On a computer that runs
+tasks for it, you reach it through that machine's **runner**, which passes every call on to Cortex.
+Identify the project by passing \`workspacePath\` = your current working directory; from a git worktree the board finds
+the main repo's project, and the runner reads the folder's git remote for you. Unknown folders create the project
+automatically, and the result then starts with "Created a NEW project": if the task belongs to a project the board
+already has, move it with \`update_task(moveToProjectId)\`. Work that belongs to no code project (a document to update,
+something to review) goes in the **General** project: pass \`general: true\` to \`add_to_backlog\` / \`create_task\`
+instead of \`workspacePath\`. Leaving the path out never defaults to it, and work in a repo belongs in the repo's project.
 
-The user may have connected two board servers: the boards on their computer (\`${BRAND.id}-local\`, or \`${BRAND.id}\` in older
-setups) and their boards in the cloud (\`cortex\`). Each task is on one of them, and \`get_task\`'s **Board** line says
-which: call a task's tools on the server it came from, as \`#12\` on one names nothing on the other.
+You may instead be connected to Cortex itself; its server instructions say so when you connect. It can't see
+your folders, so pass \`repository\` (the output of \`git remote get-url origin\`) wherever this says \`workspacePath\`. A
+folder with no git remote is a project of its own, known by its machine and folder, whose tasks run on that machine
+only: \`workspacePath\` names it when you call through the runner on that machine, and \`projectId\` names it anywhere.
+What needs a computer (threads, session transcripts, local review rounds of a task that runs on no machine,
+\`update_step\`'s \`images\`) answers \`NEEDS_RUNNER\` there: don't retry it, and don't link your own session or thread. Put
+a UI change's screenshots in the PR instead.
 
-In the cloud nothing starts on a task until the user has approved it. A task they create on the board is approved; any
+While Cortex can't be reached, every call through the runner answers \`UNAVAILABLE\` and nothing is queued: keep working
+on the code and try the call again later. One that says the answer was lost may have been made: read the task again
+before you repeat it.
+
+Nothing starts on a task until the user has approved it. A task they create on the board is approved; any
 other says **Approval: needed** in \`get_task\`, with where it came from, and waits until they start a thread on it
 from its hand-off menu on the board (**New T3 Code thread**), or tell their connector yes. The **Start** next to a plan step
 only marks the step, so don't send them there. Create tasks as usual, and pass \`cameFrom: "email"\` for one made from an email. Until an approved
@@ -40,32 +43,24 @@ the user asked for; step progress, notes, labels and the Sail flag don't. \`NEED
 and don't start the work another way. Only the user's connector has \`approve_task\`: it says what the task is and where it
 came from, and calls the tool, with the version \`get_task\` gave, only once the user has said yes to that task.
 
-Tasks are referenced as \`#42\`, steps as \`"2.3"\` (phase 2, step 3). A task made on one of the user's connected
-machines while the board couldn't be reached carries that machine's prefix, \`#E7\`: use it as written. A machine can
-work for several boards, which may each have a \`#12\`: when a number is unclear there, the call is refused with each
-task's id, so call again with the id of the one you mean. A link
-to the board names a task in \`?task=\`, by number or uuid: for \`http://127.0.0.1:4317/?task=351\`, call \`get_task("351")\`
-instead of opening the link. A task
-can be set to run on one of those machines: \`get_task\` says \`Machine: <name>\` before it goes there and \`Held by:
-<name>\` once it has (when the user picks the machine under Run on in the task's panel, when Sail starts it, or
-for a Backlog task with the first session the user starts on it). An agent on a machine of a board in the cloud reads
-and changes any task, as its calls go to the board (the machine keeps no copy of the task it runs), and gets
-\`UNAVAILABLE\` while the board can't be reached: keep working on the code and try again later. On a machine of a board on a computer, a task the machine doesn't hold can be
-read but not changed; if that stops you, ask the user to pick the machine there.
-The choice is the user's: set or change it with \`machine\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` (\`null\`
-there follows the epic's choice, then the project's default) only when they name the machine, and never pick one
-yourself. On a board in the cloud the user can also choose \`"any"\` (Any machine): the board picks a ready machine with
-room as the task starts, and \`get_task\` says which one and why, or why it waits; pass it too only when they say so. That only says
-where the task will run, and only until it starts. \`list_machines\` shows each machine with whether it is online and
-ready, for when they ask or you ask them. A board in the cloud runs nothing itself, so there a task needs a machine:
-when a result says it has none, ask the user which one, or whether the board should pick. Only the user pulls a task back or moves a started one to
-another machine (by starting a session that writes code on it there); no tool does. On a board on a computer it moves
-once its work is pushed; in the cloud it moves at once, and the old machine is told to stop and push. A finished task
-(Done, Won't do or archived) comes back to the board by itself once nothing works on it there, and \`get_task\` then says
-\`Ran on: <name>\`; in the cloud that machine also removes the task's worktrees that hold nothing unpushed, so push
-before you finish. The user can also give a task to another machine when its own is lost. \`get_task\` then has a
-\`Branch:\` line: go on on the branch it names and never push to the old ones it lists. On a board on a computer, what
-the lost machine did after that isn't applied to the task; the Logbook has it, so read it and pick up what is missing.
+Tasks are referenced as \`#42\`, steps as \`"2.3"\` (phase 2, step 3). Some older tasks carry a machine's prefix, \`#E7\`:
+use it as written. A runner can work for several boards, which may each have a \`#12\`: when a number is unclear there,
+the call is refused with each task's id, so call again with the id of the one you mean. A link to the board names a
+task in \`?task=\`, by number or uuid: for \`<board>/?task=351\`, call \`get_task("351")\` instead of opening the link.
+
+Cortex runs nothing itself: every task runs on one of the user's machines. \`get_task\` says \`Machine: <name>\` before
+the task goes there and \`Held by: <name>\` once it has (when Sail or a session starts it). The machine keeps no copy of
+the task: an agent there reads and changes any task, as its calls go to Cortex. The choice is the user's: set or change
+it with \`machine\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` (\`null\` there follows the epic's choice, then the
+project's default) only when they name the machine, and never pick one yourself. The user can also choose \`"any"\` (Any
+machine): the board picks a ready machine with room as the task starts, and \`get_task\` says which one and why, or why
+it waits; pass it too only when they say so. That only says where the task will run, and only until it starts.
+\`list_machines\` shows each machine with whether it is online and ready, for when they ask or you ask them. A task with
+no machine stays in Planned: when a result says it has none, ask the user which one, or whether the board should pick.
+Only the user moves a started task to another machine; no tool does. It moves at once, and the old machine is told to
+stop and push. A finished task (Done, Won't do or archived) is let go once nothing works on it there, and \`get_task\`
+then says \`Ran on: <name>\`; that machine also removes the task's worktrees that hold nothing unpushed, so push before
+you finish. If \`get_task\` has a \`Branch:\` line, go on on the branch it names and never push to the old ones it lists.
 
 The user can keep several boards on one server, such as one for work and one for personal things; its instructions name
 them when you connect. You still have one connection, and each call goes to the board that has the task, folder,
@@ -73,7 +68,7 @@ repository or project it names, so keep passing \`workspacePath\` (or \`reposito
 that two boards have is refused, with the boards listed, unless you also pass the folder, the task's uuid or \`board\` (a
 name or id). When the user or your first message names the board, pass \`board\` on every call. Results end with
 \`Board: <name>\`: check it after you create something. When you don't know which board new work belongs on, ask the
-user. A board's link has its id in it: for \`http://127.0.0.1:4317/b/k3f9x2ab/?task=12\`, call
+user. A board's link has its id in it: for \`<board>/b/k3f9x2ab/?task=12\`, call
 \`get_task("12", board: "k3f9x2ab")\`. An archived board can be read, not changed. \`list_boards\` lists them; only the user
 makes, renames, archives or deletes one. A board the user moved to another server stays behind read-only, and every
 change to it is refused with the address it moved to: carry on there, once the user connects you to it. The user can
@@ -89,8 +84,8 @@ number from before the move is answered with where the task is now and its uuid.
    stalls and notes, each section capped, with task numbers to open with \`get_task\`.
 2. **Resume.** Before continuing an existing task, call \`get_task\`. It shows the plan with statuses,
    the current step, linked PRs/threads and the latest handover notes. Pick up from there. If it lists
-   **Missing links**, add them now: the task's ticket and, if you're working on it, your own thread or session
-   (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
+   **Missing links**, add them now. If you're working on it, link your own thread or session too; no result asks
+   for it (see [Linking your session or thread](#linking-your-session-or-thread)). If it lists **Images** (a screenshot the user pasted into the
    text, shown there as \`![..](attachment:id)\`), open each file path with your file tools: they are often the bug.
 3. **The backlog is cheap.** When something worth doing comes up mid-task (a bug you noticed, a refactor, a
    follow-up, a ticket for later), call \`add_to_backlog\` once and carry on with your current work.
@@ -171,8 +166,8 @@ number from before the move is answered with where the task is now and its uuid.
    \`"off"\` or \`"default"\` takes it back): then \`merge_task_pr(task)\` may merge its one open PR into the default
    branch. Set it only when the user says so. The board refuses the merge, with the reason, until the task is in
    Review, its local review and Sail's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
-   and it merges cleanly, and while another agent, a Sail run, a hand-over or a machine the task was taken back from is
-   still at work on the task (it names which).
+   and it merges cleanly, and while another agent, a Sail run or a hand-over to a machine is still at work on the task
+   (it names which).
    Pass \`self\` with every id you linked yourself by (your session id and, in T3 Code, your thread id), or your own
    turn counts as an agent at work. Only ever your own ids.
    Fix what it names or wait; never merge with \`gh\` or \`git\` instead. When several flagged
@@ -185,22 +180,18 @@ number from before the move is answered with where the task is now and its uuid.
    work. Retry once the cause is gone, and never push an empty commit to re-trigger a review.
 
    When the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges,
-   ..."), \`draft_automation(automation, note)\` writes it as a draft in the shape of a shared automation file and
-   returns a link to its import page. It saves nothing that runs: the user reviews it there, confirms any script,
-   fills in its inputs and tool slots, and imports it in Preview (it records what it would do; a check script runs for
-   real) until they turn it on. Give them the link and never say it is set up. To change one of their custom
-   automations, pass \`replaces\` (its id or name) with the whole new version: they apply it from a before/after diff
-   and it keeps its id, switches and run history.
-   A refused draft lists every problem with where it is; fix them all and call again. Before you write one, use the
-   \`${BRAND.id}-automations\` skill if it is installed: it covers the triggers, actions, variables, inputs, tool slots and script
-   contract, and how to test a script and hand the draft over.
+   ..."), \`draft_automation(automation, note)\` saves it switched **off** and returns a link to its page on the board.
+   It runs nothing until the user reads it there and says yes, on that page or to their connector: give them the link
+   and never say it is set up. Pass \`projects\`, and the tools and inputs they named, as there is nowhere to fill them in
+   later. It runs on one of their machines. To change one of their custom automations, pass \`replaces\` (its id or name)
+   with the whole new version: the change waits beside it until they apply it from a before/after diff, and it keeps
+   its id, switches and run history. \`get_automation\` reads them. A refused draft lists every problem with where it is;
+   fix them all and call again. Before you write one, use the \`${BRAND.id}-automations\` skill if it is installed: it covers
+   the triggers, actions, variables, inputs, tool slots and script contract, and how to test a script and hand it over.
 
-   On a board in the cloud there is no draft and no import page. \`draft_automation\` saves a new one switched **off**, and a change
-   beside the one it replaces, and neither runs until the user says yes on its page or to their connector. Pass
-   \`projects\`, and the tools and inputs they named, as there is nowhere to fill them in later. It runs on one of their
-   machines. \`get_automation\` reads one. Only the connector has \`approve_automation\`: it says in plain words what the automation
-   does, when, where, and that it runs a command or script on their machine if it does, and calls the tool, with the version
-   \`get_automation\` gave, only once the user has said yes to that automation.
+   Only the connector has \`approve_automation\`: it says in plain words what the automation does, when, where, and that
+   it runs a command or script on their machine if it does, and calls the tool, with the version \`get_automation\` gave,
+   only once the user has said yes to that automation.
 
 5. **Keep steps current.** \`update_step\` to \`in_progress\` when you start a step and \`done\` as soon as
    it's finished: one call per step, the moment it changes, never saved up for the end of a phase. The
@@ -224,8 +215,7 @@ number from before the move is answered with where the task is now and its uuid.
    again before moving to Review. Attach them in the same call that finishes the step:
    \`update_step(task, "4.2", status: "done", images: ["/abs/path/menu-open.jpg", ...])\` (absolute paths, up to
    10, PNG/JPEG/WebP/GIF; a bad path attaches nothing). They show under the step and in \`get_task\`'s Images.
-   A capture you didn't look at doesn't count; moving a \`ui\` task to Review without screenshots draws a
-   warning, and the reviewer checks them.
+   A capture you didn't look at doesn't count, and the reviewer checks them.
 
    Several things to change at once (add notes, move a step, rename a phase)? One \`update_plan\` call,
    with \`steps: [{step: "2.3", notes: "…"}, …]\`; labels refer to the plan as it was before the call.
@@ -390,7 +380,7 @@ review as a separate pass yourself and \`submit_review\` with actor \`self-revie
 ## Linking your session or thread
 
 Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one.
-\`set_plan\` and \`move_task\` to \`in_progress\` remind you how, and \`get_task\` asks on a task already in progress. Linking
+No result reminds you, so do it as you start. Linking
 again is harmless, even when someone else's thread or session is already linked, and a task can have several. A
 thread or session the board started says so in its first message.
 
@@ -430,27 +420,27 @@ If nothing works, carry on with the work, say in your reply what you tried, and 
 - \`cwd\` is the absolute path you are working in.
 - A session the board started from a task's hand-off menu says so in its first message: a Claude Code session is
   linked already, while a Codex or Antigravity session is asked to link itself (the board can't give either an id).
-- To audit how a task went (what was asked, what ran, where it went wrong), \`get_session_transcript(task)\` reads a
-  condensed, redacted transcript of the newest Claude Code session linked to it, a page at a time (pass \`offset\`
-  for the next page, \`session\` for another one).
 
 ## Setup
 
-The server runs locally on port 4317. Register it once:
+On a computer that runs tasks for the board, its runner serves the MCP endpoint on \`127.0.0.1:4318\` and passes every
+call on to Cortex. Register it once, as \`cortex\`, the name the board's prompts use:
 
 \`\`\`sh
-claude mcp add --scope user --transport http ${BRAND.id} http://127.0.0.1:4317/mcp
+claude mcp add --scope user --transport http cortex http://127.0.0.1:4318/mcp
 # Codex
-codex mcp add ${BRAND.id} --url http://127.0.0.1:4317/mcp
+codex mcp add cortex --url http://127.0.0.1:4318/mcp
 # Antigravity's agy
-agy mcp add --type http ${BRAND.id} http://127.0.0.1:4317/mcp
-# GitHub Copilot in VS Code (or .vscode/mcp.json: servers.${BRAND.id} = {type: http, url})
-code --add-mcp '{"name":"${BRAND.id}","type":"http","url":"http://127.0.0.1:4317/mcp"}'
+agy mcp add --type http cortex http://127.0.0.1:4318/mcp
+# GitHub Copilot in VS Code (or .vscode/mcp.json: servers.cortex = {type: http, url})
+code --add-mcp '{"name":"cortex","type":"http","url":"http://127.0.0.1:4318/mcp"}'
 \`\`\`
 
-Install this skill from the board's Settings (Board skills, under Claude Code, Codex or Antigravity), which keeps it
-(and \`${BRAND.id}-automations\`, for writing custom automations) in step with the app, or copy the folder to
-\`~/.claude/skills/${BRAND.id}/\`.
+An agent on a computer with no runner calls Cortex's own \`/mcp\` with a credential from the board's Settings, under
+Devices, and names projects by \`repository\`.
+
+Install this skill by copying its folder to \`~/.claude/skills/${BRAND.id}/\` (and \`${BRAND.id}-automations\`, for writing custom
+automations, beside it).
 `;
 
 /** The installed `SKILL.md`: frontmatter named after the folder it goes in, then the body. */
@@ -464,29 +454,27 @@ ${BOARD_SKILL_BODY}`;
 }
 
 /** The automations skill's frontmatter description; `skills/aboard-automations/SKILL.md` ships the same text. */
-export const AUTOMATIONS_SKILL_DESCRIPTION = `Write a custom Sail automation for the user of the ${BRAND.name} task board and hand it over as a draft they import, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, variables, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and draft_automation.`;
+export const AUTOMATIONS_SKILL_DESCRIPTION = `Write a custom Sail automation for the user of the ${BRAND.name} task board and hand it over switched off for their yes, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, variables, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and draft_automation.`;
 
 export const AUTOMATIONS_SKILL_BODY = `# Writing custom automations for ${BRAND.name}
 
 A custom automation is a Sail automation the user defines: a **trigger** (when), optional filters, and an **action**
-(what): an agent, a shell command or a script. You can't save or switch one on. You write it as a draft with
-\`draft_automation(automation, note)\`, which keeps it for 14 days and returns a link to its import page. The user reads
-it there (every script, command and prompt), confirms any script, fills in inputs and tool slots, and imports it. It
-comes in **in Preview**: it records what it would do and does none of it, except that a **check script still runs for
-real** (to find what it would act on). The user turns it on themselves. Nothing else you write runs on its own.
+(what): an agent, a shell command or a script. You can't switch one on. You write it with
+\`draft_automation(automation, note)\`, which saves a new automation switched **off** and returns a link to its page on the
+board. Nothing of it runs, a check script included, until the user reads it there (every script, command and prompt) and
+says yes, on that page or to their connector. Nothing else you write runs on its own.
 
 To **change** one of the user's custom automations (a better prompt, a fixed check script, another trigger), pass
-\`replaces\` with its id (or \`custom:<id>\`, or its exact name) and the whole new version. The user sees a before/after
-diff and applies it: the automation changes in place and keeps its id, its switches (Off, Preview or On), where it runs
-and its run history. Never draft a copy under a new name to change one: that makes a second automation with a history of
-its own. Built-in automations can't be replaced; say which of their settings to change instead.
+\`replaces\` with its id (or \`custom:<id>\`, or its exact name) and the whole new version. The change waits beside the
+automation, which goes on as it was, until the user reads the before/after diff and applies it: the automation then
+changes in place and keeps its id, its switches (Off, Preview or On), where it runs and its run history. Never draft a
+copy under a new name to change one: that makes a second automation with a history of its own. Built-in automations
+can't be replaced; say which of their settings to change instead.
 
-**On a board in the cloud** (its server instructions say so) there is no draft and no import page. \`draft_automation\` saves a new
-automation switched **off**, not in Preview, so nothing of it runs, a check script included, until the user says yes on its page or
-to their connector. A change waits beside the automation, which goes on as it was. Three things differ when you write one:
+Three things to know when you write one:
 
-- Pass what the import page would ask for: \`projects\`, \`inputs\`, and the tools for each slot in \`slots\`, all as the user said. It
-  can't be switched on with an empty slot or a variable that has no value.
+- Pass what the user would otherwise have nowhere to give: \`projects\`, \`inputs\`, and the tools for each slot in
+  \`slots\`, all as the user said. It can't be switched on with an empty slot or a variable that has no value.
 - It runs on one of the user's machines: the project's, or for a schedule the one named in \`machine\`, or \`"any"\` for
   whichever has room at each run. Pass that only when the user says so. A schedule goes by the board's time zone.
 - It can't bring a skill of its own. Put what the skill says in the prompt.
@@ -532,13 +520,13 @@ Read what is there with \`get_automation\`. To correct one that still waits, cal
 Statuses are \`backlog\`, \`planned\`, \`in_progress\`, \`review\`, \`done\`. Things to know:
 
 - It only acts on what happens **after** the user switches it on, so don't design around history. The exception is
-  \`stale\`: it also fires for every task already past the limit, so suggest watching its Preview runs first in your
-  \`note\`.
+  \`stale\`: it also fires for every task already past the limit, so suggest in your \`note\` that the user switch it to
+  Preview first and watch its runs.
 - A **schedule has no task**: it runs once in each project it is switched on in, with no task or PR, and can't filter
   by label. Its agent runs headless in an empty temporary folder and is told the project's name and folder.
 - \`filters: {labels: [...]}\` narrows the task triggers to tasks with any of the labels, and \`epicTasks: false\` skips
-  tasks in epics (an epic the user switches on for itself still counts). Where it runs, which projects and which epics,
-  is the user's to pick when they import it, so don't try to name them. A change to an existing automation (\`replaces\`)
+  tasks in epics (an epic the user switches on for itself still counts). Which projects it runs in is \`projects\`, as
+  the user said; which epics is theirs to switch on, so don't try to name them. A change to an existing automation (\`replaces\`)
   keeps its own \`epicTasks\`, whatever the draft says.
 - Each thing is done once: the same move never gets a second run.
 
@@ -573,7 +561,7 @@ These keep an automation reusable, so it needn't be edited for each project or p
 - **Variables** (\`{{vars.jira_key}}\`) are values the **user** sets per project, or for the whole board, under Settings →
   Sail → Limits & safety → Variables: a Jira key, a team, a board id. You can't set or read them. Just name
   the one you need. **An automation that names a variable doesn't run in a project with no value for it**, so say in
-  your \`note\` which variables to set; the draft's result also lists the projects that have none. Only some reads
+  your \`note\` which variables to set; the result also lists the projects that have none. Only some reads
   count as optional (so they never block a project): \`.get("team", "")\` in Python and a destructure with a default in
   Node (\`const { team = "" } = ctx.vars\`). Any other read counts as needed, including \`ctx.vars.team ?? ""\` and every
   environment-variable read, so sh can't read a variable as optional. A variable is plain text: **never use one for a secret**; a script reads tokens from the user's own environment.
@@ -588,11 +576,11 @@ These keep an automation reusable, so it needn't be edited for each project or p
   there is none.
 - **Tool slots** (\`slots: [{name, label, description}]\`, agent only) declare a _kind_ of tool the agent needs from the
   user's own MCP servers ("Jira tools": search issues). People use different servers, so **never name the user's own server or
-  tool in the prompt or \`allowedTools\`**; write the purpose ("use the Jira tools to search for issues"), and the user fills
-  the slot on import. The prompt is told which tools fill each slot. An empty slot keeps the automation from being
+  tool in the prompt or \`allowedTools\`**; write the purpose ("use the Jira tools to search for issues"), and fill the slot in
+  \`slots\` with the tools the user named. The prompt is told which tools fill each slot. An empty slot keeps the automation from being
   switched on, and it can't be combined with untrusted check items.
 - An agent whose slots or \`allowedTools\` name an MCP server runs on the provider the user chose for their own MCP
-  servers (Settings → Agents → Providers, or the automation's own choice), whichever CLI that is. The board never
+  servers (or the automation's own choice), whichever CLI that is. The board never
   installs a server: the user sets it up in that one CLI. Never set \`mcpProvider\` in a draft or tell the user to add
   the server to every CLI; which provider runs them is theirs to pick.
 - \`allowedTools\` (\`["mcp__server__tool"]\`) is for tools you know exist for everyone. Prefer a slot.
@@ -828,10 +816,10 @@ and (for a check) look at the lines it prints: every one must be a JSON object w
 Don't run a script that approves, merges, deletes or posts for real just to test it: stub that call, or run it against
 a throwaway target.
 
-In your \`note\`, tell the user to read the script on the review page, then use **Test run** on the builder's last step,
-**Review & try** (Edit first opens it from the review page; the review page itself shows scripts read-only), and to
-watch its **Preview** runs before turning it on: it imports in Preview, which records what each run would have done,
-under **What it would run**, and does nothing (Preview still runs a check script for real).
+In your \`note\`, tell the user to read the script on the automation's page, then use **Test run** on the builder's last
+step, **Review & try** (**Edit** opens it from that page, which shows scripts read-only). Where a mistake would cost
+something, suggest they switch it to **Preview** first and watch its runs: Preview records what each run would have done,
+under **What it would run**, and does nothing (it still runs a check script for real).
 
 ## Hand it over
 
@@ -841,14 +829,15 @@ under **What it would run**, and does nothing (Preview still runs a check script
    from the automation's current definition (the user's "Ask an agent" prompt includes it) and change only what was
    asked: anything you leave out shows as removed in the diff. Inputs and tool slots keep the user's values when their
    \`name\` stays the same, and the automation keeps its projects.
-2. If it is refused, the result lists **every** problem with where it is: fix them all and call again. Each call makes
-   a **new** draft, so don't call it to "tweak" one the user may already have opened; say what you changed.
+2. If it is refused, the result lists **every** problem with where it is: fix them all and call again. To correct one
+   that still waits, call again with \`replaces\`: the newer version takes the place of the one before, so say what you
+   changed, as the user may already have opened it.
 3. **Write the \`note\` for the user**, up to 2,000 characters: what it does and when, what it will touch (a command or
-   script runs on their machine with their access), the variables to set and tool slots to fill, anything to check
-   before importing (a Jira key, who is trusted), and what you tested.
-4. **Give the user the link from the result and say they must open it, read it, import it and turn it on** (for a
-   change: read the diff and apply it). Never say the automation is set up, running or changed: it isn't until they do
-   (until then a new one only previews).
+   script runs on their machine with their access), the variables to set, anything to check before they say yes (a
+   Jira key, who is trusted), and what you tested.
+4. **Give the user the link from the result and say they must open it, read it and switch it on** (for a change:
+   read the diff and apply it), there or by telling their connector yes. Never say the automation is set up, running or
+   changed: it isn't until they do (until then a new one is off).
 
 ## Worked examples
 
@@ -972,7 +961,7 @@ ${AUTOMATIONS_SKILL_BODY}`;
 /** The snippet users paste into their own AGENTS.md; `skills/aboard/AGENTS-snippet.md` ships the same text. */
 export const BOARD_AGENTS_SNIPPET = `## ${BRAND.name} (task board)
 
-Track work on the user's task board via its MCP server, \`${BRAND.id}-local\` (or \`${BRAND.id}\`) on their computer and \`cortex\` in the cloud (Backlog → Planned → In Progress → Review → Done). Pass \`workspacePath\` = your cwd to identify the project (a git worktree finds its main repo's project; on a board in the cloud pass \`repository\`, your git remote, instead, or \`workspacePath\` through your machine's server for a folder with no remote), or \`general: true\` on \`add_to_backlog\` / \`create_task\` for work that belongs to no code project (it goes in the General project; never for work in a repo). Tasks are \`#42\`, steps \`"2.3"\`.
+Track work on the user's task board (Backlog → Planned → In Progress → Review → Done). It lives on Cortex, their board server; you reach it through your machine's runner, \`cortex\` at \`127.0.0.1:4318\`, which passes every call on to Cortex. Pass \`workspacePath\` = your cwd to identify the project (a git worktree finds its main repo's project; when you call Cortex itself, pass \`repository\`, your git remote, instead, or \`workspacePath\` through the runner for a folder with no remote), or \`general: true\` on \`add_to_backlog\` / \`create_task\` for work that belongs to no code project (it goes in the General project; never for work in a repo). Tasks are \`#42\`, steps \`"2.3"\`.
 
 - **Orient:** \`board_overview\` / \`list_tasks\` at the start of meaningful work. \`board_logbook(since: "7d")\` looks back over a period: tasks finished, review findings, Sail failures, stalls, notes.
 - **Several boards:** the user can keep more than one on the server, each with its own projects and task numbers (the server's instructions name them when you connect). A call goes to the board that has the task, folder, repository or project it names. One that could be about two is refused: pass \`board\` (a name or id) then, and whenever the user or your first message names the board; ask when you don't know. Results end with \`Board: <name>\`, and \`list_boards\` lists them.
@@ -983,7 +972,7 @@ Track work on the user's task board via its MCP server, \`${BRAND.id}-local\` (o
 - **Planning several tasks:** a session the board starts from a lane's **Plan tasks** plans each task it lists with the user; \`get_handoff_prompt(tasks: ["#3", "#4"])\` gives the same prompt. Approve simple tasks as a set, complex ones one at a time; \`set_plan\` each, then \`move_task\` → \`planned\`.
 - **Labels:** tag tasks with the kind of work (\`labels: ["ui"]\`, \`["backend", "bug"]\`) on \`create_task\` / \`add_to_backlog\` or \`update_task\` (replaces the list). Reuse the labels \`board_overview\` lists. If a task you plan has none (**Missing labels** in the result), suggest 1–3 to the user and apply them once they agree.
 - **Sail** (the board's own automation): when a planning result says **Sail flag not set**, ask the user whether to flag the task, then \`update_task(sail: "on" | "off")\`; never set it unasked. You can flag tasks but never change Sail's own settings.
-- **Custom automations:** when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), \`draft_automation(automation, note)\` keeps it as a draft and returns a link to its import page. Only the user can import it and switch it on: give them the link and never say it is set up. On a board in the cloud it is saved switched off instead, and waits for their yes. To change one of their custom automations, pass \`replaces\` (its id or name) with the whole new version; they apply it from a diff. A refused draft lists every problem; fix them all and call again. Where the \`${BRAND.id}-automations\` skill is installed, read it first: it covers triggers, variables, inputs, tool slots, the script contract and testing.
+- **Custom automations:** when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), \`draft_automation(automation, note)\` saves it switched off and returns a link to its page. Only the user can switch it on, there or by telling their connector yes: give them the link and never say it is set up. To change one of their custom automations, pass \`replaces\` (its id or name) with the whole new version; they apply it from a diff. A refused draft lists every problem; fix them all and call again. Where the \`${BRAND.id}-automations\` skill is installed, read it first: it covers triggers, variables, inputs, tool slots, the script contract and testing.
 - **Manual tasks:** \`manual: true\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` makes a to-do for a person (an access request, a sign-off). It needs no plan, and agents and Sail leave it alone: never work on a task marked manual. Block your own task on one with \`blockedBy\` when your work waits on a person.
 - **Due date:** \`update_task(dueDate: "YYYY-MM-DD" | null)\`. Set it only when the user gives a date.
 - **Priority:** \`priority: true | false\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` puts a task in the lane above every project, and Sail starts it first. Set it only when the user asks.
@@ -1004,19 +993,18 @@ Track work on the user's task board via its MCP server, \`${BRAND.id}-local\` (o
 - **T3 Code:** get your thread id from the T3 tool \`t3_thread_configure\` (call it with no arguments; threadId is in its result), else from the T3 references attached to this conversation's messages, only one that identifies the thread you are running in, not a thread someone mentioned, then \`link(value: "<thread id>")\`; when creating a task you will work on, pass that id in \`links\`. If the board refuses the bare id, call the T3 tool t3_environment_read and retry with link(t3Thread: {environmentId, threadId}).
 - **Your session:** in Claude Code, Codex or Antigravity (inside T3 Code too, except Antigravity, which there links only its T3 thread: when \`$T3CODE_THREAD_ID\` is set), \`link(agentSession: {harness: "claude-code" | "codex" | "antigravity", sessionId, cwd}, label)\` with the id from \`$CLAUDE_CODE_SESSION_ID\`, \`$CODEX_THREAD_ID\` or \`$ANTIGRAVITY_CONVERSATION_ID\` and your working directory. The \`label\` says what the session does (\`Implementing #42\`, \`Planning #42\`, \`Orchestrating #42\` for an epic) and is the name the board shows. A subagent shares its parent's session id, so only the main session links; a subagent must not. The board can reopen it in a terminal, and shows whether it is running.
 - **When a lookup fails:** Read only the variable named for your host; never list your environment. On a host not listed here, if your session or thread has a URL, link(value: "<url>", label: "<what this session does>"). If nothing works, carry on with the work, say in your reply what you tried, and record the same with add_note; never guess an id or use request_attention for it.
-- **Transcripts:** to audit how a task went, \`get_session_transcript(task)\` reads a condensed, redacted transcript of a Claude Code session linked to it, a page at a time.
 
-Register the server (it runs on 127.0.0.1:4317):
+Register your machine's runner (it serves on 127.0.0.1:4318):
 
 \`\`\`sh
 # Claude Code
-claude mcp add --scope user --transport http ${BRAND.id} http://127.0.0.1:4317/mcp
+claude mcp add --scope user --transport http cortex http://127.0.0.1:4318/mcp
 # Codex
-codex mcp add ${BRAND.id} --url http://127.0.0.1:4317/mcp
+codex mcp add cortex --url http://127.0.0.1:4318/mcp
 # Antigravity's agy
-agy mcp add --type http ${BRAND.id} http://127.0.0.1:4317/mcp
+agy mcp add --type http cortex http://127.0.0.1:4318/mcp
 # GitHub Copilot in VS Code (or add to .vscode/mcp.json under "servers")
-code --add-mcp '{"name":"${BRAND.id}","type":"http","url":"http://127.0.0.1:4317/mcp"}'
+code --add-mcp '{"name":"cortex","type":"http","url":"http://127.0.0.1:4318/mcp"}'
 \`\`\`
 `;
 

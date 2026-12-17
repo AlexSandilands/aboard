@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { asOwner } from "../../test/signIn.ts";
 
 // Removing a machine takes back the tasks it holds (docs/features/fleet.md), and says so in each task's log, so
 // the Fleet stats (docs/features/stats.md#fleet) don't count a later finish under the removed machine.
@@ -14,20 +15,25 @@ describe("removing a machine that holds a task", () => {
     const pair = await createBoardAndRunner();
     stops.push(pair.stop);
     const { board, machine } = pair;
-    const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-    const task = board.services.tasks.create({
-      projectId: project.id,
-      title: "Ship the thing",
-      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
-    });
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    const remote = "github.com/acme/app";
+    const project = board.services.projects.create({ title: "App", repository: remote });
+    await pair.setUpFor({ id: project.id, title: "App", remote, remoteUrl: `https://${remote}` });
+    await board.integrations.fleet.check(machine.id);
+    const task = asOwner(() =>
+      board.services.tasks.create({
+        projectId: project.id,
+        title: "Ship the thing",
+        plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+      }),
+    );
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
     expect(board.services.tasks.summary(task.id).hold).not.toBeNull();
 
     // Another machine stays: with none set up the stats have no Fleet rows at all.
     board.services.fleet.add({
       instanceId: "instance-other",
       name: "other",
-      routes: [{ kind: "direct", url: "http://100.101.102.104:4318" }],
+      routes: [{ kind: "socket" as const, deviceId: "device-1" }],
     });
     await board.integrations.fleet.remove(machine.id);
 

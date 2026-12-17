@@ -37,8 +37,11 @@ export interface FleetService {
    * name. Throws CONFLICT when the machine is already connected or the prefix is another machine's.
    */
   add(input: { instanceId: string; name: string; prefix?: string | undefined; routes: MachineRoute[] }): MachineRecord;
-  /** Renames, re-prefixes or re-routes. Throws CONFLICT for a prefix in use, or one that can no longer change. */
-  update(id: string, input: UpdateMachineInput): MachineRecord;
+  /**
+   * Renames or re-prefixes, or (for the board itself, as a machine connects with a new credential) re-routes. Throws
+   * CONFLICT for a prefix in use, or one that can no longer change.
+   */
+  update(id: string, input: UpdateMachineInput & { routes?: MachineRoute[] }): MachineRecord;
   /**
    * Forgets the machine. Throws NOT_FOUND. On its own this only cascades the machine's `task_holds`, logging nothing: the
    * caller, `integrations.fleet.remove`, releases each held task by force first, which logs `released`.

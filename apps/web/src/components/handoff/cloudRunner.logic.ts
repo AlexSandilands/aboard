@@ -1,4 +1,4 @@
-// What a cloud board's menus say of the things that run on a computer (docs/features/cortex.md#in-the-web-app). The
+// What the board's menus say of the things that run on a computer (docs/features/cortex.md#in-the-web-app). The
 // server has none of its own, so a T3 Code thread or a CLI session starts on the connected machine that has the task,
 // or not at all.
 import {
@@ -27,32 +27,28 @@ export function cloudThreadHint(
   if (anyPick && anyPick.machineId === null) return `Needs a runner: no machine can take it now (${anyPick.reason})`;
   if (task.kind === "epic")
     return "Needs a runner, and an epic has none: copy its prompt, or start its tasks one by one";
-  if (!runsOnMachines(project, true))
+  if (!runsOnMachines(project))
     return "Needs a runner: give the project its repository first, so a machine can have it";
   if (runOnLocked(task)) return "Needs a runner: move the task back to Planned to choose its machine";
   return "Needs a runner: choose a machine under Run on first";
 }
 
 /**
- * What a task's custom hand-offs can start. In the cloud a T3 Code one starts where a plain thread does, on the machine
- * that has the task (`heldT3`, its entry from useHeldT3Entry), since the server has no T3 Code for `canStartT3` to find.
+ * What a task's custom hand-offs can start. A T3 Code one starts where a plain thread does, on the machine that has the
+ * task (`heldT3`, its entry from useHeldT3Entry), since the server has no T3 Code of its own.
  */
 export const customHandoffStarts = ({
-  inCloud,
-  canStartT3,
   heldT3,
   clis,
 }: {
-  inCloud: boolean;
-  canStartT3: boolean;
   heldT3: { enabled: boolean } | null;
   clis: readonly AgentHarness[];
-}): HandoffAvailability => ({ t3: inCloud ? heldT3?.enabled === true : canStartT3, clis });
+}): HandoffAvailability => ({ t3: heldT3?.enabled === true, clis });
 
-/** Why a session that ran on no connected machine can't be reopened from a cloud board. */
+/** Why a session that ran on no connected machine can't be reopened from the board. */
 export const CLOUD_RESUME_HINT =
   "It ran on a computer this board doesn't reach. Copy the resume command, and run it where the session ran";
 
-/** What opening a session on a machine does from a cloud board: there's no terminal to open it in here. */
+/** What opening a session on a machine does from the board: there's no terminal to open it in here. */
 export const cloudOpenTitle = (machine: string): string =>
   `Open on ${machine}: resumed there in tmux if it ended, then copy the command that attaches to it`;

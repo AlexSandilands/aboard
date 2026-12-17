@@ -1,12 +1,9 @@
 import {
   handoffTargetHarness,
-  McpServerName,
-  userMcpName,
   type AppSettings,
   type CustomHandoff,
   type StartCustomHandoffInput,
   type StartCustomHandoffResult,
-  type ProvidersStatus,
   type T3IntegrationStatus,
   type TaskSummary,
 } from "@repo/contracts";
@@ -43,8 +40,6 @@ export function runCustomHandoff(
 interface LaunchContext {
   t3: T3IntegrationStatus | undefined;
   settings: Pick<AppSettings, "t3LinkTarget"> | undefined;
-  /** The provider check, for what a CLI here calls the board (userMcpName); absent on a cloud board. */
-  providers?: ProvidersStatus | undefined;
 }
 
 async function startNow(
@@ -58,7 +53,6 @@ async function startNow(
     commandId: crypto.randomUUID(),
     // The start approves the task as the user has it here (cortex.md#approval).
     ...(task.gate?.version ? { approving: task.gate.version } : {}),
-    ...cliMcpName(handoff, context.providers),
   };
   let result: StartCustomHandoffResult;
   try {
@@ -106,12 +100,4 @@ async function startNow(
     data: { actionLayout: "stacked-end" },
     ...(open ? { actionProps: { children: "Open thread", onClick: () => openHref(open.href) } } : {}),
   });
-}
-
-/** What a CLI hand-off on this computer calls the board, for its prompt; the server uses its own on a machine. */
-function cliMcpName(handoff: CustomHandoff, providers: ProvidersStatus | undefined): { mcpName?: string } {
-  const harness = handoffTargetHarness(handoff.target);
-  if (!harness || !providers) return {};
-  const name = userMcpName(providers, harness, false);
-  return McpServerName.safeParse(name).success ? { mcpName: name } : {};
 }

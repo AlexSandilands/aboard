@@ -5,7 +5,7 @@ import { createRepos } from "./index.ts";
 
 function setup() {
   const h = createTestHarness();
-  const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
   const task = h.services.tasks.create({ projectId: project.id, title: "One", plan });
   const other = h.services.tasks.create({ projectId: project.id, title: "Two", plan });

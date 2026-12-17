@@ -6,7 +6,7 @@ import { SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "
 import { ProviderIcon } from "./ProviderIcon";
 
 /**
- * Providers on a board in the cloud: which ones its machines use for its tasks. The CLIs, their paths and their logins
+ * Providers: which ones its machines use for its tasks. The CLIs, their paths and their logins
  * are each machine's own (Integrations › Fleet), so there is nothing else to set here.
  */
 export function CloudProvidersSection({ providers }: { providers: AppSettings["providers"] }) {

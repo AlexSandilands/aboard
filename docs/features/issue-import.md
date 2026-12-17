@@ -34,9 +34,16 @@ Imported tasks land in Backlog like any task created without a plan, and a sourc
 
 `integrations/issueImport.ts` runs up to three imports at once, in the server process.
 
+> [!NOTE]
+> Cortex starts no CLI (`runImport` refuses there, `withoutComputer` in `integrations/cortex.ts`), so on it a GitHub
+> issue or milestone always imports as written, the fallback below, and a ticket is refused when the task is created
+> (`needsRunner`, the imports service's `tickets: false`): reading one needs an agent with the user's own MCP servers.
+> Running imports on a runner isn't built. What follows is the whole job, as a server that can start a CLI runs it.
+
 - **GitHub.** The git host the issue is on reads it (`getIssue` through `gitHostIssues`, `integrations/gitHosts.ts`;
-  GitHub's reads REST `repos/{o}/{r}/issues/{n}` with the token `gh` holds), and its state is stored as the `issue`
-  link's snapshot. Without `gh`, or without a login for the host, the import fails saying so. A headless CLI on the issue import operation's model and provider (the light tier by
+  GitHub's reads REST `repos/{o}/{r}/issues/{n}`), and its state is stored as the `issue`
+  link's snapshot (with Cortex's GitHub App instead of `gh`, [GitHub PRs](github-prs.md#hosts-and-sign-in)). Without a
+  login for the host, the import fails saying so. A headless CLI on the issue import operation's model and provider (the light tier by
   default, see [Settings](#settings)) then turns it into a concise title, a summary and labels. The issue text goes in
   the prompt, so it is a no-tools run on every provider: on Claude Code it has no tools and no MCP servers; on
   Antigravity it runs over ACP with every tool refused but the result tool it answers through
@@ -46,8 +53,8 @@ Imported tasks land in Backlog like any task created without a plan, and a sourc
   [No-tools runs](sail.md#no-tools-runs)), in an empty folder it makes for the run (Codex reads an `AGENTS.md`
   from where it runs, so not the shared temp folder). Its sandbox can still read local files, so its untrusted lockdown
   and its no-tools run are relaxed: it runs like any other provider, and its
-  [note](sail.md#lockdown-notes) is on its Providers entry, in the picker (which also says where ticket imports
-  run when that is another provider) and in the server log: an import has no run note to carry it. If the model can't run (import turned off, no provider that can, CLI missing, a failure), the task gets the
+  [note](sail.md#lockdown-notes) is in the model picker (which also says where ticket imports run when that is
+  another provider) and in the server log: an import has no run note to carry it. If the model can't run (import turned off, no provider that can, CLI missing, a failure), the task gets the
   issue's own title, its body cut to 4000 characters and its GitHub labels, and the import still succeeds.
 - **Ticket.** Only the model can read it, through the user's own MCP server for its system, on the provider chosen for
   the user's own MCP servers: the system's own **Provider**, else the board-wide choice, else the only provider switched
@@ -83,7 +90,7 @@ don't apply; the user's do, because sign-in can live there) and `--max-budget-us
 structured output (`{found, reason?, title, description, labels, isEpic?, children?, childTotal?}`; the last three
 only for a ticket epic, see [Epics](#epics)).
 `found: false` is how the model reports an issue it couldn't read. The CLI path is the provider's
-(`harnessCliSetting`, Settings → Agents → Providers).
+(`harnessCliSetting`, [provider settings](sail.md#provider-settings)).
 
 The result is applied by `ImportsService.complete`: the title is replaced only while it is still the
 placeholder and the description only while it is empty, so anything the user typed in the meantime stands.
@@ -225,6 +232,9 @@ cache; nothing polls an issue, so a restored `issue` link shows no open/closed b
 
 ### Settings
 
+The settings have no section now: Settings → Tasks → Issue import says a ticket needs a runner. The section was
+removed in #401 and isn't on Cortex yet; `PATCH /api/settings` sets them.
+
 | Setting                | Default | What it does                                                          |
 | ---------------------- | ------- | --------------------------------------------------------------------- |
 | `issueImportEnabled`   | on      | Run the model. Off: GitHub issues import as written, tickets fail     |
@@ -241,8 +251,8 @@ lock a run down to read untrusted input: Claude Code, Antigravity, or Codex with
 needs the user's own MCP servers (`IMPORT_TICKET_NEEDS`, `userMcp`), so it runs only on the provider chosen for them,
 and a model typed for Issue import on another provider refuses it. With no such provider, a GitHub issue imports
 as written (the log says why) and a ticket import fails with the reason. A tier runs its model for that provider at
-its effort; a tier with none leaves `--model` off, so the CLI's own default runs. It is set under Settings → Agents → Operations, whose line says
-which model it resolves to; the Issue import card in Tasks shows that line with a **Change** link. It was `issueImportModel` (default `haiku`) before 041_operation_models, which moved a saved one
+its effort; a tier with none leaves `--model` off, so the CLI's own default runs. It is set under Settings → Agents →
+Operations, whose line says which model it resolves to. It was `issueImportModel` (default `haiku`) before 041_operation_models, which moved a saved one
 over as that model on Claude Code; an install that never saved one now runs the light tier.
 
 ## Decisions
@@ -250,8 +260,8 @@ over as that model on Claude Code; an install that never saved one now runs the 
 - **Create first, fill in later.** A paste is never slower than typing a title, and a failed import costs
   nothing but a warning. The cost is a placeholder title for a few seconds.
 - **State in a table, not memory.** A restart mid-import doesn't lose it, and the card can say why one failed.
-- **GitHub through `gh`, tickets through the user's MCP.** The board already depends on `gh` and holds no tracker
-  credentials, so the only way to read a ticket is the access the user's own CLI already has: the one they chose for
+- **GitHub through its API, tickets through the user's MCP.** The board already reads GitHub (with its app, or `gh` on
+  a runner) and holds no tracker credentials, so the only way to read a ticket is the access the user's own CLI already has: the one they chose for
   their MCP servers (ADR 0022), where they set the server up themselves.
 - **A system says how; the board doesn't know.** The prompt's instructions, the allowed tools and the epic search come
   from the ticket system's own configuration, so Linear or an in-house tracker imports like Jira. The Jira preset
@@ -298,4 +308,4 @@ over as that model on Claude Code; an install that never saved one now runs the 
 | `apps/server/src/db/migrations/047_milestone_imports.sql` | `milestone` in `task_imports`' source kinds              |
 | `apps/web/src/components/command/palette.logic.ts` | `issueImportRow`                                                |
 | `apps/web/src/components/task/ImportCallout.tsx`   | Pending and failed states in the panel; an epic's progress      |
-| `apps/web/src/components/settings/IssueImportSection.tsx` | The settings                                             |
+| `apps/web/src/components/settings/issueImport.logic.ts` | `parseToolList`, a ticket system's import tools as typed     |

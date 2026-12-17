@@ -188,7 +188,7 @@ export async function startRunToolsServer(): Promise<{
   const tokens = createRunTokens();
   const app = new Hono();
   const ctx = {
-    config: { role: "board" },
+    config: { role: "cortex" },
     integrations: { runTools: { tokens, gitHost: () => null } },
   } as unknown as AppContext;
   registerRunMcp(app, ctx);

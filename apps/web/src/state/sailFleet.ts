@@ -50,7 +50,7 @@ export function useUpdateMachineLimits(machineId: string) {
 }
 
 /**
- * Where a cloud board's automations run in each project, and why they don't now. Under the machines' key, so a machine
+ * Where the board's automations run in each project, and why they don't now. Under the machines' key, so a machine
  * connecting or dropping refetches it as well; the next runs move with the clock.
  */
 export function useSailPlaces(enabled = true) {
@@ -63,7 +63,7 @@ export function useSailPlaces(enabled = true) {
   });
 }
 
-/** Picks the machine Orchestrate runs on in a project of a cloud board; null follows the project's Runs on. */
+/** Picks the machine Orchestrate runs on in a project; null follows the project's Runs on. */
 export function useSetOrchestrateMachine() {
   return useMutation({
     mutationFn: ({ projectId, machineId }: { projectId: string; machineId: string | null }) =>
@@ -72,7 +72,7 @@ export function useSetOrchestrateMachine() {
   });
 }
 
-/** Pins a scheduled custom automation to a machine (null: the board, or each project's machine on a cloud board). */
+/** Pins a scheduled custom automation to a machine (null: each project's machine). */
 export function useSetAutomationMachine(automationId: string) {
   return useMutation({
     mutationFn: (machineId: string | null) =>

@@ -37,8 +37,9 @@ const runOf = (taskId: string, projectId: string): SailRun => ({
   updatedAt: "2026-10-17T00:00:00.000Z",
 });
 
+/** The machine's runner, whose own services stand in for the task Cortex sends with each run. */
 function setup(blocker: string | null = null) {
-  const s = createTestHarness().services;
+  const s = createTestHarness({ role: "runner" }).services;
   s.settings.update({ machineName: "engine" });
   const project = s.projects.create({ title: "App", workspaceRoot: "/work/app" });
   const task = s.tasks.create({
@@ -75,6 +76,8 @@ function setup(blocker: string | null = null) {
     const result = await runner.start(
       {
         run: runOf(task.id, project.id),
+        // The task comes with the run, as Cortex sends it (ADR 0042).
+        carriedTask: s.tasks.summary(task.id),
         prompt: "Do it",
         operation: "taskRun",
         options: { runner: "t3" },
@@ -214,10 +217,9 @@ describe("t3StateBlocker", () => {
 const blockerFor = (opts: {
   states: MachineT3Status["state"][];
   project?: "found" | "none" | "unreachable";
-  hosted?: boolean;
   agentMcp?: string | null;
 }) => {
-  const s = createTestHarness().services;
+  const s = createTestHarness({ role: "runner" }).services;
   const project = s.projects.create({ title: "App", workspaceRoot: "/work/app" });
   const states = [...opts.states];
   const looked: string[] = [];
@@ -238,7 +240,6 @@ const blockerFor = (opts: {
       },
     },
     status: () => ({ state: states[0]!, detail: null }),
-    ...(opts.hosted ? { hosted: true } : {}),
     ...(opts.agentMcp !== undefined
       ? {
           agentMcp: () => {
@@ -272,10 +273,6 @@ describe("createT3Blocker", () => {
   it("says when T3 Code has no project for the task's, and where to add it", async () => {
     expect(await blockerFor({ states: ["connected"], project: "none" }).blocker()).toBe(
       "its T3 Code has no project for App; add it under Settings › Fleet, in its Projects",
-    );
-    // A board's own runner shares that board's T3 Code: there is no Projects card to add it from.
-    expect(await blockerFor({ states: ["connected"], project: "none", hosted: true }).blocker()).toBe(
-      "its T3 Code has no project for App",
     );
     expect(await blockerFor({ states: ["connected"], project: "unreachable" }).blocker()).toBe(
       "its T3 Code couldn't say whether it has App (T3 Code is not running)",

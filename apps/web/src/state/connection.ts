@@ -9,7 +9,7 @@ interface ConnectionStore {
   setArchived: (archived: boolean) => void;
 }
 
-/** An open cloud board's connection. It stays `opening` on a board served from the user's computer. */
+/** An open board's connection to its server. */
 export const useConnection = create<ConnectionStore>()((set) => ({
   phase: "opening",
   archived: false,

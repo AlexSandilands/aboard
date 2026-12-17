@@ -216,21 +216,13 @@ describe("visibility", () => {
       providers: [...settings.providers, { id: "antigravity" as const, enabled: true, cliPath: null }],
     };
     expect(handoffClis(agy, withAgy)).toEqual(["antigravity"]);
-    expect(heldHandoffClis(withAgy, undefined).map((cli) => cli.harness)).toContain("antigravity");
   });
 
-  it("offers a cloud board's sessions on a machine without providers of its own, and without ssh", () => {
-    const none = { ...settings, providers: [] };
-    expect(heldHandoffClis(none, undefined)).toEqual([]);
-    const machine = {
-      name: "engine",
-      connection: "connected" as const,
-      ssh: { target: null, state: "none" as const, detail: null, fix: null, checkedAt: new Date().toISOString() },
-    };
-    const clis = heldHandoffClis(none, machine, Date.now(), { inCloud: true });
+  it("offers sessions on a machine without providers of the board's own", () => {
+    const machine = { name: "engine", connection: "connected" as const };
+    const clis = heldHandoffClis(undefined, machine);
     expect(clis.length).toBeGreaterThan(0);
     expect(clis.every((cli) => cli.unavailable === null)).toBe(true);
-    expect(heldHandoffClis(settings, machine).every((cli) => cli.unavailable?.includes("SSH"))).toBe(true);
   });
 
   it("leaves out a provider that isn't added or is switched off, or isn't offered", () => {
@@ -493,13 +485,8 @@ describe("a custom hand-off's workspace in the T3 dialog", () => {
 });
 
 describe("the CLIs offered for a task a machine holds", () => {
-  const settings = {
-    providers: [
-      { id: "claude-code" as const, enabled: true },
-      { id: "codex" as const, enabled: true },
-    ],
-    handoffMenus: { ...DEFAULT_HANDOFF_MENUS },
-  };
+  // The board has no providers of its own: the menus show every CLI but those hidden from them.
+  const settings = { handoffMenus: { ...DEFAULT_HANDOFF_MENUS, "copilot-cli": false, antigravity: false } };
   const engine = (readiness: Array<{ id: string; state: "ok" | "missing" }> | null) => ({
     name: "engine",
     connection: "connected" as const,
@@ -507,14 +494,14 @@ describe("the CLIs offered for a task a machine holds", () => {
     readiness: readiness?.map((r) => ({ ...r, group: "cli" as const, detail: null, fix: null })) ?? null,
   });
 
-  it("are the providers added and shown, whether or not they are installed here", () => {
+  it("are those shown in the menus, whether or not they are installed here", () => {
     expect(heldHandoffClis(settings, engine(null))).toEqual([
       { harness: "claude-code", unavailable: null },
       { harness: "codex", unavailable: null },
     ]);
-    expect(
-      heldHandoffClis({ ...settings, handoffMenus: { ...DEFAULT_HANDOFF_MENUS, codex: false } }, undefined),
-    ).toEqual([{ harness: "claude-code", unavailable: null }]);
+    expect(heldHandoffClis({ handoffMenus: { ...settings.handoffMenus, codex: false } }, undefined)).toEqual([
+      { harness: "claude-code", unavailable: null },
+    ]);
   });
 
   it("say why one can't open on the machine: all of them without tmux, one without its CLI", () => {

@@ -3,6 +3,7 @@ import {
   APP_SIGN_IN_PATH,
   DEVICES_PATH,
   FLEET_CONNECT_PATH,
+  FLEET_JOIN_PATH,
   JOIN_CODES_PATH,
   SESSION_PATH,
   SIGN_IN_PAGE_PATH,
@@ -283,7 +284,7 @@ describe("a cloud server's guard", () => {
   it("won't run without sign-in", () => {
     const h = createTestHarness({ role: "cortex" });
     const { port, webPort, token, userHome, role } = h.config;
-    expect(() => createApp({ ...h, config: { port, webPort, token, userHome, role: role! } })).toThrow(/needs sign-in/);
+    expect(() => createApp({ ...h, config: { port, webPort, token, userHome, role } })).toThrow(/needs sign-in/);
   });
 });
 
@@ -528,6 +529,39 @@ describe("a Cortex with local sign-in", () => {
     }
   });
 
+  it("answers the Vite dev server's port on this computer too, as the localhost guard did, and no other", async () => {
+    const { ask } = localCortex();
+    // What Vite's proxy passes on: the page's Host, and its Origin with a write (the harness's webPort is 5317).
+    for (const name of ["127.0.0.1", "localhost"]) {
+      const vite = { host: `${name}:5317`, origin: `http://${name}:5317` };
+      expect([name, (await ask("/api/board", { headers: { host: vite.host } })).status]).toEqual([name, 200]);
+      const write = await ask(
+        "/api/settings",
+        { method: "PATCH", headers: { ...vite, "content-type": "application/json" } },
+        "{}",
+      );
+      expect([name, write.status]).toEqual([name, 200]);
+    }
+    // Through it, a page from anywhere else is still refused.
+    for (const origin of ["https://evil.example.com", "http://evil.example.com:5317", "http://127.0.0.1:5318"]) {
+      const headers = { host: "127.0.0.1:5317", origin };
+      expect([origin, (await ask("/api/board", { method: "POST", headers })).status]).toEqual([origin, 403]);
+    }
+    expect((await ask("/api/board", { headers: { host: "evil.example.com:5317" } })).status).toBe(403);
+  });
+
+  it("never lets another computer in by Vite's port", async () => {
+    const { h, ask } = localCortex("private");
+    const headers = {
+      host: "127.0.0.1:5317",
+      origin: "http://127.0.0.1:5317",
+      authorization: `Bearer ${h.credential}`,
+    };
+    expect((await ask("/api/board", { peer: "100.64.0.9", method: "POST", headers })).status).toBe(403);
+    const { authorization: _, ...without } = headers;
+    expect((await ask("/api/board", { peer: "100.64.0.9", headers: without })).status).toBe(403);
+  });
+
   it("still checks a credential that comes along: a runner's opens the machine API alone", async () => {
     const { h, ask } = localCortex();
     const { device, token } = h.services.devices.add({ kind: "runner", name: "engine" });
@@ -570,6 +604,30 @@ describe("a Cortex with local sign-in", () => {
     ).toBe(403);
   });
 
+  it("lets a machine join and connect through a proxy in front of this computer, and nothing else through it", async () => {
+    const { h, ask } = localCortex();
+    // What Caddy or `tailscale serve` sends on: its own name, and the client it forwards.
+    const proxied = { host: "board.example.com", "x-forwarded-for": "203.0.113.7", "x-forwarded-proto": "https" };
+    expect((await ask(FLEET_JOIN_PATH, { headers: proxied })).status).toBe(200);
+    const runner = h.services.devices.add({ kind: "runner", name: "engine" }).token;
+    const connect = await ask(FLEET_CONNECT_PATH, { headers: { ...proxied, authorization: `Bearer ${runner}` } });
+    expect(connect.status).toBe(200);
+    // Only a machine's credential, and never a browser, a page of this server's own included.
+    expect((await ask(FLEET_CONNECT_PATH, { headers: proxied })).status).toBe(401);
+    expect(
+      (await ask(FLEET_CONNECT_PATH, { headers: { ...proxied, authorization: `Bearer ${h.credential}` } })).status,
+    ).toBe(401);
+    const page = { ...proxied, origin: "https://board.example.com" };
+    expect((await ask(FLEET_JOIN_PATH, { method: "POST", headers: page })).status).toBe(403);
+    expect((await ask(FLEET_JOIN_PATH, { method: "POST", headers: { origin: "http://127.0.0.1:4317" } })).status).toBe(
+      403,
+    );
+    // The board itself stays this computer's alone.
+    for (const path of ["/api/board", "/mcp", SESSION_PATH, JOIN_CODES_PATH]) {
+      expect([path, (await ask(path, { headers: proxied })).status]).toEqual([path, 403]);
+    }
+  });
+
   it("keeps a live update open for the owner on this computer", async () => {
     const { ask } = localCortex();
     const res = await ask("/events");
@@ -585,26 +643,24 @@ describe("live updates of a cloud server", () => {
     const res = await h.request("/events", { headers: { authorization: `Bearer ${token}` } });
     const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
     expect((await reader.read()).value).toContain("ready");
-    h.bus.publish({ type: "runner.changed" } satisfies BoardEvent);
-    expect((await reader.read()).value).toContain("runner.changed");
+    h.bus.publish({ type: "fleet.changed" } satisfies BoardEvent);
+    expect((await reader.read()).value).toContain("fleet.changed");
     h.services.devices.revoke(device.id);
-    h.bus.publish({ type: "runner.changed" } satisfies BoardEvent);
+    h.bus.publish({ type: "fleet.changed" } satisfies BoardEvent);
     expect((await reader.read()).done).toBe(true);
   });
 });
 
-describe("every other server", () => {
-  it("has no sign-in and the localhost guard it had, and only a board hands out credentials", async () => {
-    for (const role of ["board", "runner"] as const) {
-      const h = createTestHarness({ role });
-      expect((await h.request("/api/board")).status).toBe(200);
-      expect((await h.request("/api/board", { headers: { host: "board.example.com" } })).status).toBe(403);
-      for (const path of [SIGN_IN_PAGE_PATH, SESSION_PATH]) {
-        expect([`${role} ${path}`, (await h.request(path)).status]).toEqual([`${role} ${path}`, 404]);
-      }
-      // A board's are for the machines that connect to it (ADR 0027), and behind the same guard.
-      expect((await h.request(DEVICES_PATH)).status).toBe(role === "board" ? 200 : 404);
-      expect((await h.request(DEVICES_PATH, { headers: { host: "board.example.com" } })).status).toBe(403);
+describe("a runner", () => {
+  it("has no sign-in and the localhost guard, and hands out no credentials", async () => {
+    const h = createTestHarness({ role: "runner" });
+    expect((await h.request("/api/board")).status).toBe(200);
+    expect((await h.request("/api/board", { headers: { host: "board.example.com" } })).status).toBe(403);
+    for (const path of [SIGN_IN_PAGE_PATH, SESSION_PATH]) {
+      expect([path, (await h.request(path)).status]).toEqual([path, 404]);
     }
+    // Devices are a Cortex's, for the machines that connect to it (ADR 0027).
+    expect((await h.request(DEVICES_PATH)).status).toBe(404);
+    expect((await h.request(DEVICES_PATH, { headers: { host: "board.example.com" } })).status).toBe(403);
   });
 });

@@ -21,7 +21,6 @@ import {
   type Candidate,
   type Runner,
   type RunPatch,
-  type Standby,
 } from "./types.ts";
 
 export const SAIL_TICK_MS = 60_000;
@@ -162,13 +161,7 @@ export function createSailEngine(deps: {
     logInfo(log, "sail", `${runLabel(s, run)} ${run.status} after ${elapsed(Date.now() - startedAt)}${tail}`);
   };
 
-  const act = async (
-    automation: Automation,
-    run: SailRun,
-    candidate: Candidate,
-    config: AutomationConfig,
-    standby: Standby | null,
-  ) => {
+  const act = async (automation: Automation, run: SailRun, candidate: Candidate, config: AutomationConfig) => {
     const s = deps.services();
     const startedAt = Date.now();
     try {
@@ -191,7 +184,6 @@ export function createSailEngine(deps: {
           run: started,
           actor: SAIL_ACTOR,
           update,
-          ...(standby ? { standby } : {}),
         });
       const result = await self(() => asRequester(requester, perform));
       const finished = self(() => s.sail.finish(run.id, result));
@@ -256,16 +248,10 @@ export function createSailEngine(deps: {
   };
 
   /** Starts the action without waiting for it; agent runs are long. */
-  const launch = (
-    automation: Automation,
-    run: SailRun,
-    candidate: Candidate,
-    config: AutomationConfig,
-    standby: Standby | null,
-  ) => {
+  const launch = (automation: Automation, run: SailRun, candidate: Candidate, config: AutomationConfig) => {
     const counted = Boolean(automation.background) && !automation.needsAgent;
     if (counted) background += 1;
-    const done = act(automation, run, candidate, config, standby).finally(() => {
+    const done = act(automation, run, candidate, config).finally(() => {
       inFlight.delete(done);
       if (counted) background -= 1;
       // A finished agent run or background action frees a slot that held candidates are waiting for.
@@ -338,8 +324,6 @@ export function createSailEngine(deps: {
       return resolved;
     };
 
-    // A runner standing in for its board while it is away (Orchestrate's standby): the check and its runs know it.
-    const standby = deps.placement?.standby?.(automation) ?? null;
     const candidates = await automation.check({
       services: s,
       engine: allDry && !engine.dryRun ? { ...engine, dryRun: true } : engine,
@@ -353,7 +337,6 @@ export function createSailEngine(deps: {
       ...(deps.placement?.reviewsOthersIn
         ? { reviewsOthersIn: (projectId: string) => deps.placement!.reviewsOthersIn!(projectId) }
         : {}),
-      ...(standby ? { standby } : {}),
       ...(deps.placement?.handsOver ? { handsOver: (taskId: string) => deps.placement!.handsOver!(taskId) } : {}),
       ...(deps.placement?.handsOverByRoom ? { handsOverByRoom: true } : {}),
       ...(deps.placement?.picksFor
@@ -428,7 +411,7 @@ export function createSailEngine(deps: {
       if (automation.background && !automation.needsAgent && background >= SAIL_BACKGROUND_MAX) continue;
       const run = self(() => s.sail.record({ automation: automation.key, candidate, dryRun: false, sentTo, ranOn }));
       if (!run) continue;
-      const done = launch(automation, run, candidate, config, standby);
+      const done = launch(automation, run, candidate, config);
       // Quick board changes run one after another; agent runs and slow actions (shell commands, digests) go on in
       // the background.
       if (!automation.needsAgent && !automation.background) await done;

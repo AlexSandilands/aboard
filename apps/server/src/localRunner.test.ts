@@ -83,8 +83,8 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     const descriptor = (await (await fetch(`${runner.url}${FLEET_DESCRIPTOR_PATH}`)).json()) as MachineDescriptor;
     expect(descriptor).toMatchObject({ role: "runner", updatesWithApp: true });
     expect(descriptor.capabilities).toContain("checkouts");
-    // So it isn't taken for a board's own runner, which clones its projects and uses that board's T3 Code: each
-    // project's folder there is the user's to choose, once it has said which it has.
+    // So it isn't taken for a board's own runner of an older version, which cloned its projects and used that board's
+    // T3 Code: each project's folder there is the user's to choose, once it has said which it has.
     expect(machine.clonesProjects).toBe(false);
     expect(cortex.ctx.integrations.fleet.clonesProjects(machine.id)).toBe(false);
     await until(() =>
@@ -180,23 +180,6 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     expect(cortex.localRunner!.server()).toBeNull();
     expect(runnerDevices(cortex)).toEqual([]);
     expect(createConnectionFile(homes.runner).read()?.board.instanceId).toBe(elsewhere);
-  });
-
-  it("starts none in a home a board paired with over SSH, and leaves the pairing alone", async () => {
-    const homes = dirs();
-    const paired = await start(serverConfig({ role: "runner", homeDir: homes.runner }));
-    const auth = paired.ctx.services.fleetAuth;
-    auth.pair({ code: auth.createPairingCode().code, board: { instanceId: randomUUID(), name: "bridge" } });
-    await paired.close();
-
-    const cortex = await startCortex(homes);
-    await until(() => expect(cortex.localRunner!.status().state).toBe("failed"));
-    expect(cortex.localRunner!.status().error).toContain("is paired with bridge");
-    expect(cortex.localRunner!.server()).toBeNull();
-    expect(runnerDevices(cortex)).toEqual([]);
-    expect(createConnectionFile(homes.runner).read()).toBeNull();
-    const again = await start(serverConfig({ role: "runner", homeDir: homes.runner }));
-    expect(again.ctx.services.fleetAuth.pairings().map((p) => p.board.name)).toEqual(["bridge"]);
   });
 
   it("starts none beside a runner that already runs in its data dir", async () => {

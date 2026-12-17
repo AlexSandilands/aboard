@@ -28,7 +28,7 @@ import {
 } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useBoard, useInCloud } from "~/state/queries";
+import { useBoard } from "~/state/queries";
 import { useDialogs, usePalette } from "~/state/ui";
 import { useSavedViews } from "~/state/views";
 import { activeView, canAddView } from "~/components/views/views.logic";
@@ -66,7 +66,6 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
   const filtered = activeFilterCount(filters) > 0;
   const scopedProjectIds = useMemo(() => scopedProjects.map((p) => p.id), [scopedProjects]);
   const newGeneralTask = useNewGeneralTask();
-  const inCloud = useInCloud();
   // With the task panel closed this header reaches the window's right edge and the native controls.
   const atRightEdge = useSelectedTaskId() === null;
 
@@ -144,15 +143,12 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
               >
                 Needs attention only
               </MenuCheckboxItem>
-              {/* Only a board in the cloud has the gate. A view saved there can still turn it on here, so it shows then. */}
-              {inCloud || filters.approval ? (
-                <MenuCheckboxItem
-                  checked={filters.approval}
-                  onCheckedChange={(approval) => void setFilters({ approval })}
-                >
-                  Needs approval
-                </MenuCheckboxItem>
-              ) : null}
+              <MenuCheckboxItem
+                checked={filters.approval}
+                onCheckedChange={(approval) => void setFilters({ approval })}
+              >
+                Needs approval
+              </MenuCheckboxItem>
               <MenuCheckboxItem checked={filters.hasPr} onCheckedChange={(hasPr) => void setFilters({ hasPr })}>
                 Has PR
               </MenuCheckboxItem>

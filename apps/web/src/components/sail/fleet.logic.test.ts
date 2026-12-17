@@ -4,7 +4,6 @@ import {
   limitMachines,
   machineLimitsNote,
   pauseDeliveryText,
-  runsOnDescription,
   targetMachine,
   targetOf,
   targetValue,
@@ -83,17 +82,5 @@ describe("pauseDeliveryText", () => {
 
   it("ignores machines that don't run Sail", () => {
     expect(pauseDeliveryText([machine({ runsSail: false, pauseDelivered: false })], true)).toBeNull();
-  });
-});
-
-describe("runsOnDescription", () => {
-  it("says which machine runs a scheduled automation", () => {
-    expect(runsOnDescription(null, [machine()]).text).toBe("This board runs it, while the board is on.");
-    expect(runsOnDescription("m1", [machine()]).text).toBe(
-      "engine runs it by its own Sail, whether or not this board is on.",
-    );
-    expect(runsOnDescription("m1", [machine({ connection: "unreachable" })]).tone).toBe("warning");
-    expect(runsOnDescription("gone", [machine()]).text).toBe("Its machine was removed, so this board runs it.");
-    expect(runsOnDescription("m1", [machine({ runsSail: false })]).text).toContain("so this board runs it until");
   });
 });

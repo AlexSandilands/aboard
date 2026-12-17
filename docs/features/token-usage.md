@@ -197,13 +197,20 @@ task-less run's.
 
 ### On a connected machine
 
-The sessions and runs of a task a machine holds leave their files on that machine, so its readers count them: the
-same transcripts and run output, into the runner's own `session_usage`. Each entry of the machine's change log
-carries the task's rows whole (`usage`: the rows of the sessions it links and of its own runs there), and the
-board writes them over what that machine sent before (`replaceFromMachine`), so an entry applied twice changes
-nothing. They are stored with `machine_id`, the board's machine they came from; `TaskUsageRow.machine` is its name,
-which the panel shows as "on devbox". The rows are priced on the board, like its own. Nothing on the board rereads
-them: their files aren't here ([Fleet](fleet.md#sessions-usage-and-transcripts)).
+> [!NOTE]
+> On Cortex this records next to nothing: every session and run is on a machine, and no machine's rows reach Cortex.
+
+Cortex reads no files of its own: its harness homes are an empty folder in its data dir (`cloudHomes` in `config.ts`),
+so the readers above find nothing there, and it reads no T3 thread's turns (`t3ThreadUsage` answers nothing in
+`integrations/cortex.ts`). The sessions and runs of a task that runs
+on a machine leave their files on that machine, whose runner reads them into its own `session_usage`. Nothing passes
+those rows to Cortex: a Sail run sent to a machine brings back only its reported cost with the job's result
+(`sail_runs.cost_usd`), which Sail's spend counts. Bringing a machine's rows over isn't built.
+
+Rows a machine sent before are kept with `machine_id`, the board's machine they came from; `TaskUsageRow.machine` is
+its name, which the panel shows as "on devbox", and they are priced on the board like its own.
+`replaceFromMachine` (`db/repos/sessionUsage.ts`) wrote them over what that machine sent before, and nothing calls it
+now.
 
 ## Decisions
 

@@ -1,19 +1,14 @@
 import { reviewBadgeLabel, type ReviewFinding, type TaskDetail, type TaskReview } from "@repo/contracts";
-import { CheckIcon, CopyIcon, PlayIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import { CheckIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { Markdown } from "~/components/markdown/Markdown";
-import { copyPrompt, InlineInput } from "~/components/task/InlineInput";
-import { ReviewModelPicker, Row } from "~/components/task/SailFlags";
-import { automationUpdate, mayState, type AutomationChange } from "~/components/task/automation.logic";
+import { InlineInput } from "~/components/task/InlineInput";
 import { PanelControl, ROW_HOVER_ACTION_CLASS } from "~/components/task/PanelControl";
 import { TaskSection } from "~/components/task/TaskSection";
 import { ReviewBadge } from "./ReviewBadge";
 import { Badge } from "~/components/ui/badge";
-import { Switch } from "~/components/ui/switch";
-import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
-import { fetchReviewPrompt, useResolveFinding, useStartReview, useUpdateTask } from "~/state/mutations";
-import { useInCloud, useSettings } from "~/state/queries";
+import { useResolveFinding } from "~/state/mutations";
 import { findingLocation, reviewBadgeVariant, SEVERITY_VARIANT, sortFindings, visibleFindings } from "./review.logic";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 
@@ -24,87 +19,15 @@ const STATUS_LABEL: Record<ReviewFinding["status"], string> = {
 };
 
 /**
- * The task's local review: actions to run a review or copy the loop prompt, its Auto-review switch and reviewer model,
- * the latest round's findings and anything still open from earlier rounds.
+ * The task's past local review rounds: the latest round's findings and anything still open from earlier rounds. No
+ * new round opens, since the server has no working tree to review (`sectionApplies` shows the section only for past ones).
  */
 export function ReviewSection({ task }: { task: TaskDetail }) {
-  const settings = useSettings().data;
-  const { mutate: startReview, isPending: starting } = useStartReview();
-  const { mutate: updateTask } = useUpdateTask();
-  const inCloud = useInCloud();
-  // Closed and manual tasks get no new round, and nor does any task on a cloud board, which has no working tree to
-  // review: they keep the section only for past ones (`sectionApplies`).
-  const noRounds = task.resolution !== null || task.manual || inCloud;
-
   const latest = task.reviews.at(-1);
   const earlierOpen = task.reviews.slice(0, -1).flatMap((r) => visibleFindings(r, false));
-  const globalReview = settings?.autoReview ?? false;
-  const effectiveOn = mayState(task, globalReview).review;
-  const change = (next: AutomationChange) => updateTask({ id: task.id, ...automationUpdate(next, globalReview) });
 
   return (
-    <TaskSection
-      title="Local review"
-      summary={task.review && <ReviewBadge summary={task.review} />}
-      actions={
-        <EditingControls>
-          {task.manual || inCloud ? null : (
-            <PanelControl
-              part="meta"
-              title="Copy the review loop prompt, to run it in any agent session"
-              onClick={() =>
-                void fetchReviewPrompt(task.id).then(
-                  (prompt) => copyPrompt(prompt, "review prompt"),
-                  (error: unknown) =>
-                    toastManager.add({
-                      type: "error",
-                      title: "Couldn't load the review prompt",
-                      description: error instanceof Error ? error.message : String(error),
-                    }),
-                )
-              }
-            >
-              <CopyIcon className="size-3.5" />
-              Copy prompt
-            </PanelControl>
-          )}
-          {task.manual || inCloud ? null : (
-            <PanelControl
-              part="meta"
-              title="Open a new review round; an agent or the board's fallbacks pick it up"
-              disabled={starting || latest?.status === "pending" || latest?.status === "running"}
-              onClick={() => startReview(task.id)}
-            >
-              <PlayIcon className="size-3.5" />
-              Run review
-            </PanelControl>
-          )}
-        </EditingControls>
-      }
-    >
-      {noRounds ? null : (
-        <EditingControls>
-          <div className="flex flex-col gap-1 px-1.5 pb-1">
-            <Row
-              label="Auto-review"
-              hint="Open a review round when the task moves to Review. It follows the board's Auto-review setting until you change it here"
-            >
-              <Switch
-                size="sm"
-                checked={effectiveOn}
-                aria-label="Auto-review"
-                onCheckedChange={(on) => change({ setting: "may", flag: "review", on })}
-              />
-            </Row>
-            <Row
-              label="Reviewer"
-              hint="The model that reviews this task: a tier, a custom model or a provider's model. Inherit follows the project, then the board"
-            >
-              <ReviewModelPicker task={task} onChange={(model) => change({ setting: "reviewModel", model })} />
-            </Row>
-          </div>
-        </EditingControls>
-      )}
+    <TaskSection title="Local review" summary={task.review && <ReviewBadge summary={task.review} />}>
       {latest && task.review ? (
         <div className="flex flex-col gap-1 px-1.5">
           <RoundHeader review={latest} badge={task.review} />
@@ -120,11 +43,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
           ) : null}
         </div>
       ) : (
-        <p className="px-3 pb-1 text-xs text-muted-foreground">
-          {effectiveOn
-            ? "Not reviewed yet. A review round opens when the task moves to Review."
-            : "Not reviewed yet. Turn auto-review on, or run a review now."}
-        </p>
+        <p className="px-3 pb-1 text-xs text-muted-foreground">Not reviewed yet.</p>
       )}
     </TaskSection>
   );

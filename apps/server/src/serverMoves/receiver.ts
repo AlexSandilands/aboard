@@ -2,8 +2,8 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  MOVE_CODE_MS,
-  MOVE_COPY_MS,
+  SERVER_MOVE_CODE_MS,
+  SERVER_MOVE_COPY_MS,
   SERVER_MOVE_KEEP_MS,
   SERVER_MOVE_PROTOCOL,
   ServerMoveManifest,
@@ -274,7 +274,7 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       data: {
         from: input.from,
         by: input.by,
-        copyUntil: new Date(at.getTime() + MOVE_COPY_MS).toISOString(),
+        copyUntil: new Date(at.getTime() + SERVER_MOVE_COPY_MS).toISOString(),
         finishBy: new Date(at.getTime() + SERVER_MOVE_KEEP_MS).toISOString(),
         backFrom: input.backFrom,
       } satisfies ReceiverData,
@@ -346,7 +346,12 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       if (!from) throw new AppError("VALIDATION", "The move names an address that isn't one");
       for (const [code, pending] of codes) if (pending.expiresAt <= now().getTime()) codes.delete(code);
       const code = randomBytes(24).toString("base64url");
-      codes.set(code, { challenge: request.challenge, from, by: owner, expiresAt: now().getTime() + MOVE_CODE_MS });
+      codes.set(code, {
+        challenge: request.challenge,
+        from,
+        by: owner,
+        expiresAt: now().getTime() + SERVER_MOVE_CODE_MS,
+      });
       return code;
     },
 
@@ -574,7 +579,7 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       for (const board of manifest.boards) {
         const record = store.boards.get(board.id);
         if (!record) continue;
-        if (record.archivedAt === null) await host.moving.leave(board.id, { to: data.from, direction: "from-cortex" });
+        if (record.archivedAt === null) await host.moving.leave(board.id, { to: data.from });
         host.moving.left(board.id, data.from);
       }
       host.contexts()[0]?.services.serverSecrets.remove(RETURN_KEY_SECRET);

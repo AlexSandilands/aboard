@@ -4,7 +4,9 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { clockTime, NO_CHECKS_WAIT_MS } from "@repo/contracts";
 import { createFakeGithub, fakePr, type FakePr } from "../test/fakeGithub.ts";
+import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { asOwner } from "../test/signIn.ts";
 import { WORKFLOW_REFUSED } from "../integrations/prMerge.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
@@ -16,7 +18,7 @@ async function connect(h: Harness) {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1:4317");
-      return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+      return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
     },
   });
   await client.connect(transport);
@@ -41,6 +43,7 @@ const failing = {
 describe("merge_task_pr", () => {
   let h: Harness;
   let gh: ReturnType<typeof createFakeGithub>;
+  let github: ReturnType<typeof createFakeGithubApp>;
   let agent: Client;
 
   const call = async (name: string, args: Record<string, unknown>) => {
@@ -55,7 +58,7 @@ describe("merge_task_pr", () => {
   const reviewTask = async (opts: { autoMerge?: boolean | null; pr?: Partial<FakePr> } = {}) => {
     const s = h.services;
     gh.prs.set("o/r#7", fakePr(opts.pr));
-    const project = s.projects.list()[0] ?? s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const project = s.projects.list()[0] ?? s.projects.create({ title: "Alpha", repository: "github.com/o/r" });
     const task = s.tasks.create({
       projectId: project.id,
       title: "Add the thing",
@@ -74,7 +77,13 @@ describe("merge_task_pr", () => {
 
   beforeEach(async () => {
     gh = createFakeGithub();
-    h = createTestHarness({ integrations: { runGh: gh.runGh, githubFetch: gh.fetch } });
+    // A Cortex reaches GitHub through its app (ADR 0034), installed on the repository with the rights to merge.
+    github = createFakeGithubApp({ owner: "o", api: gh.fetch });
+    h = createTestHarness({ integrations: { githubFetch: github.fetch } });
+    const app = h.integrations.githubApp!;
+    const start = app.start("http://127.0.0.1:4317");
+    await app.finish(github.issueCode(), new URL(start.action).searchParams.get("state")!);
+    github.install({ id: 1, account: "o", repositories: ["r"] });
     agent = await connect(h);
   });
   afterEach(async () => {
@@ -230,12 +239,13 @@ describe("merge_task_pr", () => {
   });
 
   it("refuses when the signed-in account can't merge, naming the host", async () => {
-    gh.repos.set("o/r", {
-      squashMergeAllowed: true,
-      mergeCommitAllowed: true,
-      rebaseMergeAllowed: false,
-      autoMergeAllowed: true,
-      viewerPermission: "READ",
+    // On a Cortex the account is the server's GitHub App: installed here with the right to read the code only.
+    github.uninstall(1);
+    github.install({
+      id: 2,
+      account: "o",
+      repositories: ["r"],
+      permissions: { contents: "read", pull_requests: "write", metadata: "read" },
     });
     const task = await reviewTask({ autoMerge: true });
     const result = await call("merge_task_pr", { task: `#${task.number}` });
@@ -346,6 +356,14 @@ describe("merge_task_pr", () => {
   it("refuses while the local review is going or left blocking or major findings open", async () => {
     const task = await reviewTask({ autoMerge: true });
     const s = h.services;
+    // On a Cortex a local review runs on the machine that holds the task.
+    const machine = s.fleet.add({
+      instanceId: crypto.randomUUID(),
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "device-engine" }],
+    });
+    asOwner(() => s.approvals.approve(task.id, s.tasks.summary(task.id).gate?.version ?? ""));
+    s.holds.place(task.id, machine.id, "user");
     s.tasks.update(task.id, { autoReview: true }, "user");
     s.tasks.move(task.id, { status: "in_progress" }, "agent");
     s.tasks.move(task.id, { status: "review" }, "agent");
@@ -442,7 +460,7 @@ describe("merge_task_pr", () => {
   });
 
   it("sets the flag over MCP and shows it in the task", async () => {
-    const created = await call("add_to_backlog", { title: "Flag me", workspacePath: "C:/Fake/proj" });
+    const created = await call("add_to_backlog", { title: "Flag me", repository: "github.com/acme/proj" });
     const ref = /#(\d+)/.exec(created.text)![0];
     expect((await call("update_task", { task: ref, autoMerge: "on" })).text).toContain("Auto-merge: on");
     expect((await call("update_task", { task: ref, autoMerge: "off" })).text).toContain("Auto-merge: off");

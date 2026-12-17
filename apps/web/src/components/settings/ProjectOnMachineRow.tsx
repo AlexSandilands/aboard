@@ -31,7 +31,7 @@ export const onMachineName = (onMachine: ProjectOnMachine, machines: readonly Pi
   machines.find((m) => m.id === onMachine.machineId)?.name ?? null;
 
 /**
- * On a board in the cloud, a project with no repository is keyed by a folder on one machine
+ * A project with no repository is keyed by a folder on one machine
  * (docs/features/cortex.md#projects-by-machine-and-folder): which, and where its tasks run. Change points it at a
  * folder on that machine or another, as when the machine was removed; a project with neither key (moved from a computer
  * none of whose runners was one of the board's machines) chooses one. Once the folder has a git remote, it offers to key

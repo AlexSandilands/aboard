@@ -36,7 +36,7 @@ function setup() {
   });
   engines.push(engine);
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/app" });
   const done = (title = "Done one", links: string[] = []) => {
     const task = s.tasks.create({ projectId: project.id, title, plan, links: links.map((value) => ({ value })) });
     s.tasks.move(task.id, { status: "done" }, "agent");

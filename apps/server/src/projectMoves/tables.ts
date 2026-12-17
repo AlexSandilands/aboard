@@ -36,9 +36,8 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   sail_machines: "moves",
   sail_work: "moves",
   repo_pr_reviews: "moves",
-  // What a machine knows of tasks it lost or was replaced on: the machine works for both boards (ADR 0038).
+  // What a machine is still to be told of the tasks it lost: the machine works for both boards (ADR 0038).
   lost_holds: "moves",
-  replaced_holds: "moves",
   // Usage of the sessions and threads only the project's tasks link, and of its runs.
   session_usage: "moves",
   session_usage_cursor: "moves",
@@ -49,12 +48,8 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
 
   // Held tasks are taken back before a move, so none of the project's is in these.
   task_holds: "stays",
-  held_edits: "stays",
-  held_intents: "stays",
   // A runner's: a board has none.
-  working_copies: "stays",
   change_log: "stays",
-  applied_edits: "stays",
   copied_projects: "stays",
   runner_state: "stays",
   // A cloud board's Any machine (ADR 0039): its own pick for a task is of no use to the other board, which picks again
@@ -71,8 +66,6 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   counters: "stays",
   fleet: "stays",
   fleet_sync: "stays",
-  fleet_tokens: "stays",
-  fleet_pairing_codes: "stays",
   devices: "stays",
   oauth_clients: "stays",
   oauth_codes: "stays",

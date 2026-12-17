@@ -39,11 +39,16 @@ function setup(
     listServers?: () => Promise<string[] | ClaudeMcpListing>;
     /** The MCP servers each provider's CLI lists (listUserMcpServers); unknown (null) by default. */
     installed?: Partial<Record<AgentHarness, string[] | null>>;
+    /**
+     * A machine's runner's services, which take a task from a ticket. Cortex refuses one (services/imports.ts): reading
+     * it needs an agent with the user's own MCP servers.
+     */
+    role?: "runner";
   } = {},
 ) {
-  const h = createTestHarness();
+  const h = createTestHarness(opts.role ? { role: opts.role } : {});
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   s.settings.update({ ticketSystems: [JIRA], providers: [{ id: "claude-code", enabled: true }] });
   const jobs: ImportJob[] = [];
   const listed: string[] = [];
@@ -84,7 +89,7 @@ function setup(
 describe("issue import", () => {
   it("records each import run's tokens and reported cost on its task, for a GitHub issue and a ticket", async () => {
     const usage = [{ model: "claude-haiku-5-5", tokens: { ...EMPTY_TOKEN_USAGE, input: 1_000, output: 200 } }];
-    const { s, create, run } = setup({ runImport: () => Promise.resolve({ ...outcome, usage }) });
+    const { s, create, run } = setup({ role: "runner", runImport: () => Promise.resolve({ ...outcome, usage }) });
     for (const url of [GH_URL, "PROJ-7"]) {
       const task = await run(create(url).id);
       const rows = s.usage.taskUsage(task.id)?.rows ?? [];
@@ -168,6 +173,7 @@ describe("issue import", () => {
 
   it("reads a ticket with its system's tools and instructions", async () => {
     const { create, run, jobs, listed } = setup({
+      role: "runner",
       servers: ["jira", "slack"],
       runImport: () => Promise.resolve({ ...outcome, labels: ["Jira"] }),
     });
@@ -190,7 +196,7 @@ describe("issue import", () => {
   });
 
   it("reads a ticket of another system with that system's own tools", async () => {
-    const { s, create, run, jobs } = setup({ servers: ["jira", "shop"] });
+    const { s, create, run, jobs } = setup({ role: "runner", servers: ["jira", "shop"] });
     const shop: TicketSystem = {
       id: "shop",
       name: "Shop tracker",
@@ -214,7 +220,7 @@ describe("issue import", () => {
   });
 
   it("fails a ticket import, and keeps a GitHub issue as written, when no provider can run it", async () => {
-    const { s, create, run, jobs, warnings } = setup();
+    const { s, create, run, jobs, warnings } = setup({ role: "runner" });
     // Every offered provider runs both now, so only switching them all off leaves none.
     s.settings.update({ providers: [{ id: "claude-code", enabled: false }] });
     const ticket = await run(create("PROJ-9").id);
@@ -229,7 +235,7 @@ describe("issue import", () => {
   });
 
   it("summarises a GitHub issue on a Codex model typed for it, and reads a ticket there too", async () => {
-    const { s, create, run, jobs, warnings } = setup({ installed: { codex: ["jira", "github"] } });
+    const { s, create, run, jobs, warnings } = setup({ role: "runner", installed: { codex: ["jira", "github"] } });
     s.settings.update({
       providers: [{ id: "codex", enabled: true, cliPath: "/opt/codex" }],
       operationModels: { issueImport: { provider: "codex", model: "gpt-mini" } },
@@ -246,7 +252,10 @@ describe("issue import", () => {
   });
 
   it("reads a ticket on the provider chosen for the user's own MCP servers, or the ticket system's own choice", async () => {
-    const { s, create, run, jobs, warnings } = setup({ installed: { codex: ["jira"], "claude-code": ["jira"] } });
+    const { s, create, run, jobs, warnings } = setup({
+      role: "runner",
+      installed: { codex: ["jira"], "claude-code": ["jira"] },
+    });
     s.settings.update({
       providers: [
         { id: "claude-code", enabled: true },
@@ -264,7 +273,10 @@ describe("issue import", () => {
   });
 
   it("refuses a ticket whose server isn't installed in the provider that runs them, and never runs elsewhere", async () => {
-    const { s, create, run, jobs } = setup({ installed: { codex: ["github"], "claude-code": ["jira"] } });
+    const { s, create, run, jobs } = setup({
+      role: "runner",
+      installed: { codex: ["github"], "claude-code": ["jira"] },
+    });
     s.settings.update({
       providers: [
         { id: "claude-code", enabled: true },
@@ -287,7 +299,7 @@ describe("issue import", () => {
   });
 
   it("on Claude Code, reads one `claude mcp list` for both the deny rules and the not-installed check", async () => {
-    const { create, run, jobs, listed, installedAsked } = setup({ servers: ["github"] });
+    const { create, run, jobs, listed, installedAsked } = setup({ role: "runner", servers: ["github"] });
     const done = await run(create("PROJ-7").id);
     expect(done.import).toMatchObject({
       status: "failed",
@@ -300,6 +312,7 @@ describe("issue import", () => {
 
   it("on Claude Code, matches a server listed by its display name (claude.ai Atlassian) to the rule's key", async () => {
     const { s, create, run, jobs } = setup({
+      role: "runner",
       listServers: () => Promise.resolve({ all: ["claude.ai Atlassian"], connected: ["claude.ai Atlassian"] }),
     });
     s.settings.update({ ticketSystems: [{ ...JIRA, importTools: ["mcp__claude_ai_Atlassian__getJiraIssue"] }] });
@@ -309,7 +322,7 @@ describe("issue import", () => {
 
   // The importer refuses nothing; Codex's driver then refuses a read-only run with no list (headlessImport.test.ts).
   it("passes no server list to the run when the provider's list couldn't be read", async () => {
-    const { s, create, run, jobs } = setup({ installed: { codex: null } });
+    const { s, create, run, jobs } = setup({ role: "runner", installed: { codex: null } });
     s.settings.update({ providers: [{ id: "codex", enabled: true }] });
     expect((await run(create("PROJ-8").id)).import).toMatchObject({ status: "done" });
     expect(jobs[0]).toMatchObject({ provider: "codex" });
@@ -317,7 +330,7 @@ describe("issue import", () => {
   });
 
   it("asks which servers are connected once for several imports", async () => {
-    const { create, run, listed } = setup();
+    const { create, run, listed } = setup({ role: "runner" });
     await run(create("PROJ-7").id);
     await run(create("PROJ-8").id);
     expect(listed).toHaveLength(1);
@@ -326,6 +339,7 @@ describe("issue import", () => {
   it("shares one listing of MCP servers between imports that start together", async () => {
     let release: (servers: string[]) => void = () => {};
     const { s, create, importer, listed } = setup({
+      role: "runner",
       listServers: () => new Promise<string[]>((resolve) => (release = resolve)),
     });
     importer.start(create("PROJ-7").id);
@@ -338,7 +352,10 @@ describe("issue import", () => {
   });
 
   it("still runs when the MCP servers couldn't be listed, denying writes on the system's own server", async () => {
-    const { create, run, warnings, jobs } = setup({ listServers: () => Promise.reject(new Error("claude not found")) });
+    const { create, run, warnings, jobs } = setup({
+      role: "runner",
+      listServers: () => Promise.reject(new Error("claude not found")),
+    });
     const done = await run(create("PROJ-7").id);
     expect(done.import).toMatchObject({ status: "done" });
     expect(warnings.join()).toContain("claude not found");
@@ -346,7 +363,7 @@ describe("issue import", () => {
   });
 
   it("asks again after a listing that came back empty", async () => {
-    const { create, run, listed } = setup({ servers: [] });
+    const { create, run, listed } = setup({ role: "runner", servers: [] });
     await run(create("PROJ-7").id);
     await run(create("PROJ-8").id);
     expect(listed).toHaveLength(2);
@@ -355,6 +372,7 @@ describe("issue import", () => {
   it("covers the servers its tools name in the deny rules even when the CLI didn't list them", async () => {
     // Listed but not connected (its health check failed): it is installed, so the run goes ahead with it denied writes.
     const { s, create, run, jobs } = setup({
+      role: "runner",
       listServers: () => Promise.resolve({ all: ["other", "corp"], connected: ["other"] }),
     });
     s.settings.update({ ticketSystems: [{ ...TEST_JIRA, importTools: ["mcp__corp__read_ticket"] }] });
@@ -364,7 +382,7 @@ describe("issue import", () => {
   });
 
   it("fails a ticket import whose system has no import tools, saying where to add them", async () => {
-    const none = setup();
+    const none = setup({ role: "runner" });
     none.s.settings.update({ ticketSystems: [{ ...TEST_JIRA, importTools: [] }] });
     const noTool = await none.run(none.create("PROJ-7").id);
     expect(noTool.import).toMatchObject({
@@ -376,14 +394,14 @@ describe("issue import", () => {
   });
 
   it("fails a ticket import when import is turned off, saying so", async () => {
-    const off = setup();
+    const off = setup({ role: "runner" });
     off.s.settings.update({ issueImportEnabled: false });
     const disabled = await off.run(off.create("PROJ-7").id);
     expect(disabled.import?.error).toContain("turned off");
   });
 
   it("fails a ticket import the model can't read, with its reason", async () => {
-    const { create, run } = setup({ runImport: () => Promise.reject(new Error("PROJ-7 not found")) });
+    const { create, run } = setup({ role: "runner", runImport: () => Promise.reject(new Error("PROJ-7 not found")) });
     expect((await run(create("PROJ-7").id)).import).toMatchObject({ status: "failed", error: "PROJ-7 not found" });
   });
 
@@ -461,6 +479,7 @@ describe("importing an epic", () => {
 
   it("turns a Jira epic into an epic whose children each import on their own", async () => {
     const { s, create, run, jobs } = setup({
+      role: "runner",
       runImport: ticketEpic(["PROJ-8", "PROJ-9", "not a key", "PROJ-8", "https://github.com/acme/app/issues/99"]),
     });
     const epic = await run(create("PROJ-7").id);
@@ -484,6 +503,7 @@ describe("importing an epic", () => {
       urlPattern: String.raw`^https://linear\.app/[^/]+/issue/([A-Z][A-Z0-9]+-\d+)`,
     };
     const { s, create, run, jobs } = setup({
+      role: "runner",
       runImport: ticketEpic(["PROJ-8", "https://linear.app/acme/issue/ENG-4"]),
     });
     s.settings.update({ ticketSystems: [JIRA, linear] });
@@ -503,6 +523,7 @@ describe("importing an epic", () => {
       urlPattern: String.raw`^https://second\.example\.com/issue/([A-Z][A-Z0-9_]+-\d+)`,
     };
     const { s, create, run, jobs } = setup({
+      role: "runner",
       runImport: (job) =>
         Promise.resolve(
           job.source.kind === "ticket" && job.source.key === "BB-7"
@@ -555,7 +576,10 @@ describe("importing an epic", () => {
   });
 
   it("puts children already on the board in the epic instead of creating them again", async () => {
-    const { s, project, create, run } = setup({ runImport: ticketEpic(["PROJ-8", "PROJ-9", "PROJ-10", "PROJ-11"]) });
+    const { s, project, create, run } = setup({
+      role: "runner",
+      runImport: ticketEpic(["PROJ-8", "PROJ-9", "PROJ-10", "PROJ-11"]),
+    });
     const loose = s.tasks.create({ projectId: project.id, title: "Loose", links: [{ value: "PROJ-8" }] });
     const other = s.tasks.createEpic({ projectId: project.id, title: "Other epic" }, [], "user");
     const taken = s.tasks.create({
@@ -566,7 +590,7 @@ describe("importing an epic", () => {
     });
     const archived = s.tasks.create({ projectId: project.id, title: "Old", links: [{ value: "PROJ-10" }] });
     s.tasks.update(archived.id, { archived: true }, "user");
-    const elsewhere = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+    const elsewhere = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
     s.tasks.create({ projectId: elsewhere.id, title: "Beta's", links: [{ value: "PROJ-11" }] });
 
     const epic = await run(create("PROJ-7").id);
@@ -584,7 +608,7 @@ describe("importing an epic", () => {
   });
 
   it("leaves a Jira epic whose children couldn't be listed a task, and says what to check", async () => {
-    const { create, run, jobs } = setup({ runImport: ticketEpic([], 0) });
+    const { create, run, jobs } = setup({ role: "runner", runImport: ticketEpic([], 0) });
     const done = await run(create("PROJ-7").id);
     expect(done).toMatchObject({ kind: "task", title: "One-page checkout", import: { status: "done" } });
     expect(notes(done)[0]).toContain("none of its child issues could be listed");
@@ -594,7 +618,7 @@ describe("importing an epic", () => {
 
   it("imports at most 50 children and says how many there are", async () => {
     const keys = Array.from({ length: 50 }, (_, i) => `PROJ-${100 + i}`);
-    const { run, create } = setup({ runImport: ticketEpic(keys, 120) });
+    const { run, create } = setup({ role: "runner", runImport: ticketEpic(keys, 120) });
     const epic = await run(create("PROJ-7").id);
     expect(epic.children).toHaveLength(50);
     expect(notes(epic)).toEqual([
@@ -605,6 +629,7 @@ describe("importing an epic", () => {
   it("keeps the epic when a child's import fails", async () => {
     const base = ticketEpic(["PROJ-8", "PROJ-9"]);
     const { run, create } = setup({
+      role: "runner",
       runImport: (job) =>
         job.source.kind === "ticket" && job.source.key === "PROJ-9"
           ? Promise.reject(new Error("no access"))
@@ -616,7 +641,7 @@ describe("importing an epic", () => {
   });
 
   it("leaves a task that can't be an epic as it is, and says why", async () => {
-    const { s, create, run, jobs } = setup({ runImport: ticketEpic(["PROJ-8"]) });
+    const { s, create, run, jobs } = setup({ role: "runner", runImport: ticketEpic(["PROJ-8"]) });
     const task = create("PROJ-7");
     s.tasks.update(task.id, { priority: true }, "user");
     const done = await run(task.id);
