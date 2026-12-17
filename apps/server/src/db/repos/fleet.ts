@@ -63,7 +63,6 @@ const NAMES_A_MACHINE = [
   ["sail_work", "machine_id"],
   ["session_usage", "machine_id"],
   ["machine_commits", "machine_id"],
-  ["task_session_requests", "passed_to"],
   ["lost_holds", "machine_id"],
   ["machine_picks", "machine_id"],
   // Where each project is on it: a new install of it has the same folders. One `to` has already keeps its own.

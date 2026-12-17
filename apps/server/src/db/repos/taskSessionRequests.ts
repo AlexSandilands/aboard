@@ -13,11 +13,6 @@ export interface TaskSessionRequest {
   runId: string | null;
   droppedAt: string | null;
   droppedReason: string | null;
-  /**
-   * The machine the request was passed to (a held task's, whose own Sail looks after it): the board keeps it for
-   * the cooldown and never runs it.
-   */
-  passedTo: string | null;
 }
 
 interface Row {
@@ -31,7 +26,6 @@ interface Row {
   run_id: string | null;
   dropped_at: string | null;
   dropped_reason: string | null;
-  passed_to: string | null;
 }
 
 const toRequest = (r: Row): TaskSessionRequest => ({
@@ -45,7 +39,6 @@ const toRequest = (r: Row): TaskSessionRequest => ({
   runId: r.run_id,
   droppedAt: r.dropped_at,
   droppedReason: r.dropped_reason,
-  passedTo: r.passed_to,
 });
 
 /** Typed access to task_session_requests. */
@@ -55,9 +48,7 @@ export function createTaskSessionRequestsRepo(sql: Sql) {
       const row = sql.get<Row>("SELECT * FROM task_session_requests WHERE id = ?", id);
       return row ? toRequest(row) : null;
     },
-    insert(
-      r: Omit<TaskSessionRequest, "runId" | "droppedAt" | "droppedReason" | "passedTo"> & { passedTo?: string | null },
-    ): void {
+    insert(r: Omit<TaskSessionRequest, "runId" | "droppedAt" | "droppedReason">): void {
       sql.insert("task_session_requests", {
         id: r.id,
         task_id: r.taskId,
@@ -66,23 +57,7 @@ export function createTaskSessionRequestsRepo(sql: Sql) {
         actor: r.actor,
         requested_by_run_id: r.requestedByRunId,
         created_at: r.createdAt,
-        passed_to: r.passedTo ?? null,
       });
-    },
-    /** The task's requests passed to `machineId` that weren't dropped, oldest first. */
-    passedTo(taskId: string, machineId: string): TaskSessionRequest[] {
-      return sql
-        .all<Row>(
-          "SELECT * FROM task_session_requests WHERE task_id = ? AND passed_to = ? AND dropped_at IS NULL " +
-            "ORDER BY created_at, id",
-          taskId,
-          machineId,
-        )
-        .map(toRequest);
-    },
-    /** Makes a request passed to a machine the board's own again. */
-    reopen(id: string): void {
-      sql.run("UPDATE task_session_requests SET passed_to = NULL WHERE id = ?", id);
     },
     /** A request a run took up waits for a run again. */
     untake(id: string): void {
@@ -102,11 +77,11 @@ export function createTaskSessionRequestsRepo(sql: Sql) {
     delete(id: string): void {
       sql.run("DELETE FROM task_session_requests WHERE id = ?", id);
     },
-    /** Requests made at or after `since` that weren't dropped or passed to a machine, taken up or not, oldest first. */
+    /** Requests made at or after `since` that weren't dropped, taken up or not, oldest first. */
     open(since: string): TaskSessionRequest[] {
       return sql
         .all<Row>(
-          "SELECT * FROM task_session_requests WHERE dropped_at IS NULL AND passed_to IS NULL AND created_at >= ? " +
+          "SELECT * FROM task_session_requests WHERE dropped_at IS NULL AND created_at >= ? " +
             "ORDER BY created_at, id",
           since,
         )

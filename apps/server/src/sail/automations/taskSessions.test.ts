@@ -352,9 +352,8 @@ describe("start_task_session's refusals", () => {
     const held = ownersTask(s, { projectId: project.id, title: "Held", plan });
     s.tasks.move(held.id, { status: "in_progress" }, "agent");
     createRepos(h.db).holds.insert({ taskId: held.id, machineId: machine.id, heldAt: new Date().toISOString() });
-    const passed = ask(held.id);
-    expect(passed).toMatchObject({ passedTo: null });
-    expect(s.taskSessions.open().map((r) => r.id)).toContain(passed.id);
+    const kept = ask(held.id);
+    expect(s.taskSessions.open().map((r) => r.id)).toContain(kept.id);
 
     expect(refused(() => ask())).toBeNull();
     expect(refused(() => ask())).toMatch(/already asked for .* one session per task per hour/);

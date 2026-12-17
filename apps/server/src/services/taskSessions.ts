@@ -6,7 +6,6 @@ import {
   SAIL_TASK_SESSIONS,
   taskLabel,
   type SailRun,
-  type MachineCapability,
   type TaskSummary,
 } from "@repo/contracts";
 import type { TaskSessionRequest } from "../db/repos/taskSessionRequests.ts";
@@ -73,19 +72,6 @@ export interface RequestTaskSessionInput {
   /** The project the asking run is bound to: a task in any other is refused. */
   projectId: string;
   requestedByRunId?: string | null;
-  /**
-   * When the board asked, on a machine replaying the board's request: its 2h wait counts from then, and the request
-   * keeps the board's time.
-   */
-  requestedAt?: string;
-  /** The Task sessions run passing the request on (`passOn`): not itself a reason to refuse it. */
-  passedOnBy?: string;
-}
-
-/** The connected machine holding a task whose own Sail looks after it. */
-export interface TaskHolder {
-  id: string;
-  name: string;
 }
 
 /**
@@ -94,11 +80,7 @@ export interface TaskHolder {
  * and caps.
  */
 export interface TaskSessionsService {
-  /**
-   * Records a request, or throws CONFLICT with the reason the session can't start. On a task a machine holds whose
-   * own Sail looks after it, the request is passed to that machine (`passedTo`; services/heldEdits.ts queues the
-   * call for it), which replays it under the same id and runs it; one whose version can't is refused here.
-   */
+  /** Records a request, or throws CONFLICT with the reason the session can't start. */
   request(input: RequestTaskSessionInput): TaskSessionRequest;
   get(id: string): TaskSessionRequest | null;
   /** Requests made in the last TASK_SESSION_RETRY_MS that weren't dropped, oldest first. */
@@ -115,29 +97,10 @@ export interface TaskSessionsService {
    * hold the next ask: for a request that could never run where it is (its task went to or came back from a machine).
    */
   forget(id: string, reason: string): void;
-  /**
-   * In the cloud: the request's task has just gone to a machine, so the request goes there too, and that machine's Task
-   * sessions runs it. Throws CONFLICT when the session can't start there.
-   */
-  passOn(id: string, runId: string): void;
   /** The run that took the request up started nothing, through no fault of the request's: it waits again. */
   putBack(id: string): void;
   /** Why a session on the task would have no place to work, or null. */
   nowhere(taskId: string): string | null;
-  /**
-   * The board's side of a hold ending: the task's requests passed to the machine that never came back as a run. After
-   * a release the machine's log is complete, so they are the board's to run again (on their own two hours); after a
-   * forced or lost one the machine may have started them unseen, so they are forgotten with a note instead.
-   */
-  takeBack(taskId: string, machineId: string, opts: { forced: boolean }): void;
-  /** The connected machine holding the task whose own Sail looks after it, or null. */
-  holder(taskId: string): TaskHolder | null;
-  /**
-   * The name of the connected machine holding the task whose own Sail looks after it, or null. The board doesn't
-   * run its automations on such a task (sail/placement.ts): the machine's Task sessions runs what was passed to
-   * it, and a request the board took up itself would never run.
-   */
-  heldElsewhere(taskId: string): string | null;
 }
 
 export function createTaskSessionsService(
@@ -146,14 +109,8 @@ export function createTaskSessionsService(
     tasks: () => TasksService;
     projects: ProjectsService;
     runsForTask: (taskId: string) => SailRun[];
-    /** The connected machine holding the task whose own Sail looks after it (boardPlacement's rule), or null. */
-    holder: (taskId: string) => TaskHolder | null;
     /** A cloud server's: the machine the task runs on, or null without one. Sessions work there and nowhere else. */
     machineOf?: (taskId: string) => string | null;
-    /** The service as everyone calls it, whose edits to a held task go to its machine (services/heldEdits.ts). */
-    self: () => TaskSessionsService;
-    /** Whether a machine said it can do `capability`; null while unknown (it hasn't answered yet). */
-    machineCan?: (machineId: string, capability: MachineCapability) => boolean | null;
   },
 ): TaskSessionsService {
   const { repos } = core;
@@ -210,27 +167,10 @@ export function createTaskSessionsService(
       if (note.length > TASK_SESSION_NOTE_MAX) {
         throw new AppError("VALIDATION", `Keep the note under ${TASK_SESSION_NOTE_MAX} characters`);
       }
-      const askedAt = input.requestedAt ?? new Date(now).toISOString();
-      // Replayed on a machine that was away for longer than the request may wait: nothing runs it, and the next
-      // Orchestrate run is told so.
-      const expired = now - Date.parse(askedAt) > TASK_SESSION_REQUEST_TTL_MS;
-      if (!expired) {
-        const runs = deps.runsForTask(task.id).filter((r) => r.id !== input.passedOnBy);
-        const refusal = sessionRefusal(task, nowhere(task.id), runs, now);
-        if (refusal) throw new AppError("CONFLICT", `Not started: ${refusal}.`);
-      }
-      const holder = deps.holder(task.id);
-      // A machine that answered without the capability runs a version from before it: it would refuse the edit.
-      if (holder && deps.machineCan?.(holder.id, "taskSessions") === false) {
-        throw new AppError(
-          "CONFLICT",
-          `Not started: ${taskLabel(task)} is held by ${holder.name}, whose version can't start the sessions ` +
-            "Orchestrate asks for (the user can update it). Message the task's thread, or request_attention if " +
-            "nothing is working on it.",
-        );
-      }
+      const refusal = sessionRefusal(task, nowhere(task.id), deps.runsForTask(task.id), now);
+      if (refusal) throw new AppError("CONFLICT", `Not started: ${refusal}.`);
       const since = new Date(now - TASK_SESSION_COOLDOWN_MS).toISOString();
-      const recent = expired ? undefined : repos.taskSessionRequests.forTaskSince(task.id, since)[0];
+      const recent = repos.taskSessionRequests.forTaskSince(task.id, since)[0];
       if (recent) {
         const at = recent.createdAt.slice(11, 16);
         throw new AppError(
@@ -240,33 +180,20 @@ export function createTaskSessionsService(
         );
       }
       const request = {
-        // Through core.newId, so a machine replaying the request names it the same: one task_sessions:<id> key.
         id: core.newId(),
         taskId: task.id,
         projectId: task.projectId,
         note,
         actor: input.actor,
         requestedByRunId: input.requestedByRunId ?? null,
-        createdAt: askedAt,
-        passedTo: holder?.id ?? null,
+        createdAt: new Date(now).toISOString(),
       };
       core.write((fx) => {
         repos.taskSessionRequests.insert(request);
         // A pass picks it up.
-        if (!holder) fx.sail();
+        fx.sail();
       });
-      // Through the task service, so a held task's note goes to its machine (with the request, when it is passed on:
-      // the machine adds it as it replays the request, and its log replaces the one shown here).
-      // One passed on has its note already, which went with the task.
-      if (!input.passedOnBy) {
-        tasks.addNote(task.id, `Orchestrate asked for a new agent session on this task:\n\n${note}`, input.actor);
-      }
-      if (expired) {
-        dropRequest(
-          request.id,
-          `it reached this machine more than ${TASK_SESSION_REQUEST_TTL_MS / 3_600_000} hours after Orchestrate asked`,
-        );
-      }
+      tasks.addNote(task.id, `Orchestrate asked for a new agent session on this task:\n\n${note}`, input.actor);
       return repos.taskSessionRequests.get(request.id)!;
     },
     get: (id) => repos.taskSessionRequests.get(id),
@@ -280,22 +207,6 @@ export function createTaskSessionsService(
     },
     drop: (id, reason) => dropRequest(id, reason),
     forget,
-    passOn(id, runId) {
-      const request = repos.taskSessionRequests.get(id);
-      if (!request) return;
-      core.write(() => {
-        repos.taskSessionRequests.delete(id);
-        deps.self().request({
-          taskId: request.taskId,
-          note: request.note,
-          actor: request.actor,
-          projectId: request.projectId,
-          requestedByRunId: request.requestedByRunId,
-          requestedAt: request.createdAt,
-          passedOnBy: runId,
-        });
-      });
-    },
     putBack(id) {
       core.write((fx) => {
         repos.taskSessionRequests.untake(id);
@@ -303,27 +214,6 @@ export function createTaskSessionsService(
       });
     },
     nowhere,
-    takeBack(taskId, machineId, { forced }) {
-      const name = repos.fleet.get(machineId)?.name ?? "the machine";
-      for (const request of repos.taskSessionRequests.passedTo(taskId, machineId)) {
-        // The machine took it up: its run came back, and is what counts.
-        if (repos.sailRuns.exists(SAIL_TASK_SESSIONS, taskSessionKey(request.id), false)) continue;
-        if (forced) forget(request.id, `the task came back from ${name} before its session was known to start`);
-        else if (core.now().getTime() - Date.parse(request.createdAt) > TASK_SESSION_REQUEST_TTL_MS) {
-          // Past its two hours, the machine dropped it with a note already: closed here without another.
-          core.write(() => {
-            repos.taskSessionRequests.drop(request.id, core.now().toISOString(), `it waited too long on ${name}`);
-          });
-        } else {
-          core.write((fx) => {
-            repos.taskSessionRequests.reopen(request.id);
-            fx.sail();
-          });
-        }
-      }
-    },
-    holder: (taskId) => deps.holder(taskId),
-    heldElsewhere: (taskId) => deps.holder(taskId)?.name ?? null,
   };
 }
 

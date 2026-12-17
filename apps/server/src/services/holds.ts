@@ -132,8 +132,6 @@ export function createHoldsService(
     resolve?: (match: ResolveMatch) => void;
     /** Ends a machine's runs the board has going, when nothing on the machine will end them any more. */
     endMachineRuns?: (machineId: string, error: string, taskId?: string) => void;
-    /** Takes back the session requests the board passed to the machine for the task, once its hold ends. */
-    takeBackRequests?: (taskId: string, machineId: string, opts: { forced: boolean }) => void;
   },
 ): HoldsService {
   const { repos } = core;
@@ -200,11 +198,10 @@ export function createHoldsService(
   };
 
   /** Ends a hold inside a write. False when there was none. */
-  const endHold = (taskId: string, machine: MachineRecord, forced: boolean): boolean => {
+  const endHold = (taskId: string, machine: MachineRecord): boolean => {
     if (!holds.delete(taskId)) return false;
     forgetMachineSessions(taskId, machine.instanceId);
     pickEnded(taskId, machine.id);
-    deps.takeBackRequests?.(taskId, machine.id, { forced });
     return true;
   };
 
@@ -216,7 +213,7 @@ export function createHoldsService(
     why: Record<string, unknown>,
     fx: Effects,
   ): void => {
-    if (!endHold(taskId, machine, why.forced === true)) return;
+    if (!endHold(taskId, machine)) return;
     fx.log(taskId, actor, "released", { machine: machine.name, ...why });
   };
 
@@ -283,7 +280,7 @@ export function createHoldsService(
         if (from) {
           // Told to stop and push now when it is connected, else once it is (sync.ts, giveUpThere).
           loseHold(task, from, `${taskLabel(task)} was moved from ${from.name} to ${machine.name}`);
-          endHold(taskId, from, false);
+          endHold(taskId, from);
         }
         holds.insert({ taskId, machineId, heldAt: core.now().toISOString() });
         // Held there now (pinned or moved there, not picked), it is no longer one that lost it before the go-ahead.
