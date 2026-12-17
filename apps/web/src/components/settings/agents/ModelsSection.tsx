@@ -16,7 +16,7 @@ import {
   type T3ModelCatalog,
   type T3ModelSelection,
 } from "@repo/contracts";
-import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, PlusIcon, XIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { selectionLabel } from "~/components/handoff/handoff.logic";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
@@ -24,10 +24,9 @@ import { CliModelPicker } from "~/components/models/ModelChoicePicker";
 import { PickerIcon } from "~/components/models/PickerIcon";
 import { Button } from "~/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
-import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { useRescanAgentModels, useUpdateSettings } from "~/state/mutations";
-import { useAgentModels, useInCloud, useT3ModelCatalog } from "~/state/queries";
+import { useUpdateSettings } from "~/state/mutations";
+import { useT3ModelCatalog } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
 import { BlurInput } from "../BlurInput";
 import {
@@ -47,13 +46,7 @@ import {
   type TierChange,
   type TierProvider,
 } from "../modelTiers.logic";
-import {
-  SETTINGS_PICKER_WIDTH,
-  SettingsLink,
-  SettingsRow,
-  SettingsSectionHeader,
-  SettingsSubsection,
-} from "../settingsLayout";
+import { SETTINGS_PICKER_WIDTH, SettingsRow, SettingsSectionHeader, SettingsSubsection } from "../settingsLayout";
 import {
   modelItemOfTarget,
   modelSummary,
@@ -117,10 +110,6 @@ export function ModelsSection({ settings, t3 }: { settings: ModelsSettings; t3: 
     catalog: catalog.data,
     catalogError: catalog.error?.message ?? null,
   };
-  const anyCli = shown.some((p) => p !== "t3");
-  const scanned = useAgentModels(anyCli);
-  const rescan = useRescanAgentModels();
-  const inCloud = useInCloud();
   const profiles = settings.modelProfiles;
 
   // The item the user picked; a reload keeps the one in the URL hash, and a link to a tier or custom model (search,
@@ -151,25 +140,7 @@ export function ModelsSection({ settings, t3 }: { settings: ModelsSettings; t3: 
   return (
     <SettingsSubsection id="agents.models">
       <section className="space-y-2.5">
-        <SettingsSectionHeader
-          title="Models"
-          headerAction={
-            // The CLIs are on the machines, so a board in the cloud offers the models it knows.
-            anyCli && !inCloud ? (
-              <Button
-                size="xs"
-                variant="ghost-muted"
-                className="-me-2"
-                disabled={rescan.isPending || scanned.isFetching}
-                onClick={() => rescan.mutate()}
-                title="Ask the CLIs which models they offer"
-              >
-                {rescan.isPending || scanned.isFetching ? <Spinner /> : <RefreshCwIcon />}
-                <span className="hidden sm:inline">Rescan models</span>
-              </Button>
-            ) : null
-          }
-        />
+        <SettingsSectionHeader title="Models" />
         <SplitCard
           list={
             <SplitList label="Tiers and custom models">
@@ -422,9 +393,7 @@ function ModelRows({
             }
             status={
               provider === "t3" && !providers.t3Ready ? (
-                <span>
-                  <SettingsLink to="agents.providers.t3-code.pairing">Connect T3 Code</SettingsLink> to pick its models.
-                </span>
+                <span>Connect T3 Code on a machine under Fleet to pick its models.</span>
               ) : null
             }
             control={

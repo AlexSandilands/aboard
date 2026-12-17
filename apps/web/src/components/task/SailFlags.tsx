@@ -1,11 +1,8 @@
-import { overrideValue, type ModelChoice, type TaskDetail, type TaskOperationId } from "@repo/contracts";
+import { type TaskDetail, type TaskOperationId } from "@repo/contracts";
 import { useId, type ReactNode } from "react";
 
-import { TriangleAlertIcon } from "lucide-react";
-import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logic";
-import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { useUpdateTask } from "~/state/mutations";
-import { useBoard, useSettings } from "~/state/queries";
+import { useSettings } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { automationUpdate, MAY_FLAGS, mayState, type AutomationChange } from "./automation.logic";
 import { PrReviewersControl } from "./PrReviewersControl";
@@ -105,43 +102,5 @@ export function Row({ label, hint, children }: { label: string; hint: string; ch
         {hint}
       </span>
     </div>
-  );
-}
-
-/**
- * The task's reviewer model, for the reviewer subagent and the board reviewer, in the Local review section. Inherit follows the project's, then the
- * board's, and says what that comes down to for this task.
- */
-export function ReviewModelPicker({
-  task,
-  onChange,
-}: {
-  task: TaskDetail;
-  onChange: (next: ModelChoice | null) => void;
-}) {
-  const settings = useSettings().data;
-  const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
-  if (!settings) return null;
-  const ctx = { task, projectOverride: project?.reviewModel ?? null, taskOverride: task.reviewModel };
-  // The override drives the board reviewer too, which needs more of its provider than the subagent does.
-  const board = resolvesTo("boardReviewer", ctx, settings);
-  return (
-    <>
-      <ModelChoicePicker
-        op="reviewer"
-        value={task.reviewModel}
-        inherit={{ label: "Inherit", detail: inheritDetail("reviewer", { ...ctx, taskOverride: null }, settings) }}
-        ariaLabel="Reviewer model for this task"
-        size="xs"
-        className="-ms-1.75 min-w-28"
-        onChange={(next) => onChange(overrideValue(next))}
-      />
-      {board.ok ? null : (
-        <span title={`Board reviewer: ${board.text}`} className="flex text-warning">
-          <TriangleAlertIcon aria-hidden className="size-3.5" />
-          <span className="sr-only">Board reviewer: {board.text}</span>
-        </span>
-      )}
-    </>
   );
 }

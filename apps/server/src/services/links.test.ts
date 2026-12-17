@@ -16,7 +16,7 @@ const pr = (state: PrSnapshot["state"]): PrSnapshot => ({
 function setup(status: TaskStatus = "review", prNumbers: number[] = [1]) {
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const task = s.tasks.create({
     projectId: project.id,
     title: "Ship it",
@@ -241,13 +241,13 @@ describe("agent session links", () => {
     expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({ type: "link_added", actor: "sail" });
   });
 
-  it("links an Antigravity session", async () => {
+  it("links an Antigravity session its machine passes on, and none over REST, which names no machine", async () => {
     const { s, task, request } = setup("in_progress", []);
-    const res = await request(`/api/tasks/${task.id}/links`, {
-      method: "POST",
-      json: { agentSession: { harness: "antigravity", sessionId: ID, cwd: "/work" } },
-    });
-    expect(res.status).toBe(201);
+    const agentSession = { harness: "antigravity" as const, sessionId: ID, cwd: "/work" };
+    const res = await request(`/api/tasks/${task.id}/links`, { method: "POST", json: { agentSession } });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("NEEDS_RUNNER");
+    s.links.add(task.id, { agentSession }, "antigravity");
     expect(s.tasks.summary(task.id).links).toMatchObject([
       { kind: "agent_session", url: `agent-session://antigravity/${ID}` },
     ]);

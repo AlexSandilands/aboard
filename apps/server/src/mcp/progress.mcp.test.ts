@@ -13,7 +13,7 @@ async function connect(h: Harness) {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1:4317");
-      return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+      return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
     },
   });
   await client.connect(transport);
@@ -33,7 +33,7 @@ describe("plan progress hints over MCP", () => {
   beforeEach(async () => {
     h = createTestHarness();
     agent = await connect(h);
-    const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
     const created = h.services.tasks.create({ projectId: project.id, title: "Ship it" });
     task = `#${created.number}`;
     await call(agent, "set_plan", {

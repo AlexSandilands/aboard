@@ -7,7 +7,7 @@ import type { Config } from "./config.ts";
 import { startServer } from "./server.ts";
 import { runningServerUrl } from "./serverFile.ts";
 import { withoutProcesses } from "./test/harness.ts";
-import { serverConfig } from "./test/serverConfig.ts";
+import { localCortexConfig, serverConfig } from "./test/serverConfig.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -20,15 +20,22 @@ function testConfig(overrides: Partial<Config> = {}): Config {
   return config;
 }
 
+/** A Cortex for this computer, which lets in a request from it with no credential, without its runner. */
+function localConfig(overrides: Partial<Config> = {}): Config {
+  const config = localCortexConfig(overrides, { runner: false });
+  dirs.push(config.homeDir);
+  return config;
+}
+
 // Each test boots real servers (DB + migrations), which can exceed vitest's 5s default on the Windows CI runner.
 describe("startServer", { timeout: 20_000 }, () => {
   it("listens on a free port, serves health, and closes despite an open SSE stream", async () => {
-    const server = await startServer(testConfig(), withoutProcesses());
+    const server = await startServer(localConfig(), withoutProcesses());
     expect(server.port).toBeGreaterThan(0);
     expect(server.url).toBe(`http://127.0.0.1:${server.port}`);
 
     const health = await fetch(`${server.url}/api/health`);
-    expect(await health.json()).toEqual({ ok: true, id: BRAND.id, version: BRAND.version, role: "board" });
+    expect(await health.json()).toEqual({ ok: true, id: BRAND.id, version: BRAND.version, role: "cortex" });
     // The Origin guard must know the real port, not the 0 we asked for.
     const sameOrigin = await fetch(`${server.url}/api/health`, { headers: { origin: server.url } });
     expect(sameOrigin.status).toBe(200);
@@ -42,7 +49,8 @@ describe("startServer", { timeout: 20_000 }, () => {
     await server.close();
   });
 
-  it("sweeps the ACP run folders of dead processes at startup, and keeps a live process's", async () => {
+  // A runner's: Cortex runs no agents of its own.
+  it("sweeps the ACP run folders of dead processes at startup on a runner, and keeps a live process's", async () => {
     const acpTempDir = mkdtempSync(join(tmpdir(), `${BRAND.id}-server-acp-`));
     dirs.push(acpTempDir);
     const stale = join(acpTempDir, `${BRAND.id}-acp-999999999-aB3dE9`);
@@ -51,7 +59,11 @@ describe("startServer", { timeout: 20_000 }, () => {
     const untagged = join(acpTempDir, `${BRAND.id}-acp-aB3dE9`);
     for (const dir of [stale, staleCwd, mine, untagged]) mkdirSync(dir);
 
-    const server = await startServer(testConfig(), withoutProcesses({ acpTempDir }));
+    const cortex = await startServer(testConfig(), withoutProcesses({ acpTempDir }));
+    await cortex.close();
+    expect(existsSync(stale)).toBe(true);
+
+    const server = await startServer(testConfig({ role: "runner" }), withoutProcesses({ acpTempDir }));
     await server.close();
 
     expect(existsSync(stale)).toBe(false);
@@ -68,7 +80,7 @@ describe("startServer", { timeout: 20_000 }, () => {
   });
 
   it("starts every board with a General project, once across restarts", async () => {
-    const config = testConfig();
+    const config = localConfig();
     const projectsOf = async (url: string) =>
       (await (await fetch(`${url}/api/projects`)).json()) as Array<{ id: string; title: string }>;
     const first = await startServer(config, withoutProcesses());
@@ -112,7 +124,7 @@ describe("startServer", { timeout: 20_000 }, () => {
     writeFileSync(join(webDist, "favicon.svg"), "<svg/>");
     mkdirSync(join(webDist, "assets"));
     writeFileSync(join(webDist, "assets", "app-abc.js"), "console.log(1)");
-    const server = await startServer(testConfig({ webDist }), withoutProcesses());
+    const server = await startServer(localConfig({ webDist }), withoutProcesses());
     const cacheControl = async (path: string) => {
       const response = await fetch(`${server.url}${path}`);
       expect(response.status).toBe(200);

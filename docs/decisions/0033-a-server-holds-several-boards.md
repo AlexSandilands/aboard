@@ -2,7 +2,9 @@
 
 Status: Accepted. Amended by [0037](0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md): a board that moves
 away is archived even when it is the last that runs. Amended by [0038](0038-a-machine-works-for-every-board-of-one-server.md):
-a machine works for every board of one server.
+a machine works for every board of one server. The hosted runner it puts beside the boards is gone
+([0017](0017-board-hosts-a-runner.md), #401), and since moving one board went with the board role, a board is archived as
+it moves away only when the whole Cortex moves ([0043](0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md)).
 
 Amends [0017](0017-board-hosts-a-runner.md) (which board a hosted runner sits beside, and whose setting switches it on),
 [0025](0025-cortex-cloud-server.md) (one process held one board) and

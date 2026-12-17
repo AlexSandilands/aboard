@@ -1,9 +1,9 @@
-import { BRAND, type ApiErrorBody } from "@repo/contracts";
+import { BRAND, type RepairT3AntigravityLinkInput } from "@repo/contracts";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createTestHarness } from "../test/harness.ts";
+import { AppError } from "../errors.ts";
 import {
   findT3AntigravityBrokenLinks,
   repairT3AntigravityLink,
@@ -125,48 +125,45 @@ describe("repairT3AntigravityLink", () => {
   });
 });
 
-describe("POST /api/providers/antigravity/t3-links/repair", () => {
-  const repair = (json: unknown) =>
-    createTestHarness({ t3Home, userHome }).request("/api/providers/antigravity/t3-links/repair", {
-      method: "POST",
-      json,
-    });
+// The route (POST /api/providers/antigravity/t3-links/repair) answers on no server now: Cortex refuses it and a runner's
+// providers have no T3 Code home (integrations/index.ts). What it refuses is the function's.
+describe("repairT3AntigravityLink refuses", () => {
+  const codeOf = (input: Partial<RepairT3AntigravityLinkInput>) => {
+    try {
+      repairT3AntigravityLink(t3Home, userHome, input as RepairT3AntigravityLinkInput);
+    } catch (error) {
+      return error instanceof AppError ? { code: error.code, message: error.message } : { code: String(error) };
+    }
+    return { code: "none" };
+  };
 
-  it("repairs a placeholder and answers with what is left", async () => {
-    const dir = profile();
-    writeFileSync(join(dir, "config", "skills"), PLACEHOLDER);
-    const res = await repair({ profile: PROFILE, path: "config/skills" });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ t3Links: [] });
-    expect(existsSync(join(dir, "config", "skills"))).toBe(false);
-  });
-
-  it("refuses a folder, a link, a missing path or a file whose target is gone, and keeps them", async () => {
+  it("a folder, a link, a missing path or a file whose target is gone, and keeps them", () => {
     const dir = profile();
     mkdirSync(join(dir, "config", "skills"));
     symlinkSync(join(userHome, ".gemini", "antigravity-cli", "skills"), join(dir, "antigravity-cli", "skills"));
-    for (const path of ["config/skills", "antigravity-cli/skills"]) {
-      const res = await repair({ profile: PROFILE, path });
-      expect(res.status).toBe(400);
-      expect(((await res.json()) as ApiErrorBody).error.message).toMatch(/left alone/);
+    for (const path of ["config/skills", "antigravity-cli/skills"] as const) {
+      expect(codeOf({ profile: PROFILE, path })).toEqual({
+        code: "VALIDATION",
+        message: expect.stringMatching(/left alone/),
+      });
     }
     expect(lstatSync(join(dir, "config", "skills")).isDirectory()).toBe(true);
     expect(lstatSync(join(dir, "antigravity-cli", "skills")).isSymbolicLink()).toBe(true);
 
     rmSync(join(dir, "config", "skills"), { recursive: true });
-    expect((await repair({ profile: PROFILE, path: "config/skills" })).status).toBe(400);
+    expect(codeOf({ profile: PROFILE, path: "config/skills" }).code).toBe("VALIDATION");
 
     writeFileSync(join(dir, "config", "skills"), PLACEHOLDER);
     rmSync(join(userHome, ".gemini", "config", "skills"), { recursive: true });
-    expect((await repair({ profile: PROFILE, path: "config/skills" })).status).toBe(400);
+    expect(codeOf({ profile: PROFILE, path: "config/skills" }).code).toBe("VALIDATION");
     expect(existsSync(join(dir, "config", "skills"))).toBe(true);
   });
 
-  it("refuses paths outside the list and profiles that aren't one", async () => {
+  it("paths outside the list and profiles that aren't one", () => {
     const dir = profile();
     writeFileSync(join(dir, "GEMINI.md"), PLACEHOLDER);
     writeFileSync(join(dir, "config", "skills"), PLACEHOLDER);
-    for (const body of [
+    for (const input of [
       { profile: PROFILE, path: "GEMINI.md" },
       { profile: PROFILE, path: "config/config.json" },
       { profile: PROFILE, path: "../../config/skills" },
@@ -174,9 +171,9 @@ describe("POST /api/providers/antigravity/t3-links/repair", () => {
       { profile: "..", path: "config/skills" },
       { path: "config/skills" },
     ]) {
-      expect((await repair(body)).status).toBe(400);
+      expect(codeOf(input as Partial<RepairT3AntigravityLinkInput>).code).toBe("VALIDATION");
     }
-    expect((await repair({ profile: OTHER, path: "config/skills" })).status).toBe(404);
+    expect(codeOf({ profile: OTHER, path: "config/skills" }).code).toBe("NOT_FOUND");
     expect(existsSync(join(dir, "GEMINI.md"))).toBe(true);
     expect(existsSync(join(dir, "config", "skills"))).toBe(true);
   });

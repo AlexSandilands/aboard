@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BRAND, prMergeAction } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createContext } from "../context.ts";
+import { readInstanceId } from "../instance.ts";
 import { SCENARIOS, seedDatabase, type ScenarioName } from "./seeds.ts";
 
 const dirs: string[] = [];
@@ -25,12 +26,10 @@ function seeded(scenario: ScenarioName) {
   return result;
 }
 
-function seedFresh(scenario: ScenarioName) {
-  const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-seed-`));
-  dirs.push(dir);
-  const dbPath = join(dir, "data.sqlite");
-  seedDatabase(dbPath, scenario, { workspaceRoot: dir });
-  const ctx = createContext({
+/** A Cortex's context on a seeded data dir, as the sandbox's server opens it. */
+const cortexOn = (dbPath: string) =>
+  createContext({
+    role: "cortex",
     dbPath,
     port: 0,
     webPort: 0,
@@ -46,12 +45,24 @@ function seedFresh(scenario: ScenarioName) {
       codexHome: "/nonexistent/.codex",
     },
   });
+
+/** Seeds `scenario` as the sandbox does, with this computer's runner (`thisComputer: false` leaves it out). */
+function seedFresh(scenario: ScenarioName, { thisComputer = true } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-seed-`));
+  dirs.push(dir);
+  const dbPath = join(dir, "data.sqlite");
+  seedDatabase(dbPath, scenario, thisComputer ? { thisComputer: { homeDir: join(dir, "runner"), folder: dir } } : {});
+  // Read now: the data dir goes once the test that seeded it ends.
+  const runnerId = readInstanceId(join(dir, "runner"));
+  const ctx = cortexOn(dbPath);
+  const projects = ctx.services.projects.list();
+  const machines = ctx.services.fleet.list();
   const tasks = ctx.services.tasks.summaries({ includeArchived: true });
   const details = tasks.map((t) => ctx.services.tasks.detail(t.id));
   const runs = tasks.flatMap((t) => ctx.services.sail.runsForTask(t.id));
   const suggestions = ctx.services.suggestions.list();
   ctx.db.close();
-  return { tasks, details, runs, suggestions };
+  return { dir, runnerId, projects, machines, tasks, details, runs, suggestions };
 }
 
 describe("seed scenarios", () => {
@@ -66,6 +77,29 @@ describe("seed scenarios", () => {
     },
     60_000,
   );
+
+  it("puts a project with a folder on this computer's runner, and every other one by repository", () => {
+    const { dir, runnerId, projects, machines } = seeded("basic");
+    // The machine the runner becomes when it joins, by the id the seed gave its data dir.
+    expect(machines).toHaveLength(1);
+    expect(runnerId).toBe(machines[0]!.instanceId);
+    expect(projects.map((p) => [p.title, p.repository, p.onMachine?.folder ?? null])).toEqual([
+      ["Web shop", null, dir],
+      ["Billing API", "github.com/acme/billing-api", null],
+    ]);
+    expect(projects[0]!.onMachine?.machineId).toBe(machines[0]!.id);
+    // Without the runner, by repository too.
+    const alone = seedFresh("basic", { thisComputer: false });
+    expect(alone.machines).toEqual([]);
+    expect(alone.projects.map((p) => p.repository)).toEqual(["github.com/acme/shop", "github.com/acme/billing-api"]);
+    // Each scenario's projects have a repository of their own, or a folder on the runner, and never one of the Cortex.
+    for (const scenario of Object.keys(SCENARIOS) as ScenarioName[]) {
+      for (const p of seeded(scenario).projects) {
+        const keyed = p.title === "Flat" ? true : Boolean(p.repository ?? p.onMachine);
+        expect([scenario, p.title, p.workspaceRoot, keyed]).toEqual([scenario, p.title, null, true]);
+      }
+    }
+  });
 
   it("basic fills every column with epics and a dependency chain", () => {
     const { tasks, details } = seeded("basic");
@@ -89,15 +123,20 @@ describe("seed scenarios", () => {
     expect(tasks.some((t) => t.blocks.length > 0 && t.blockedBy.length > 0)).toBe(true);
   });
 
-  it("merging has a ready PR, a busy one, one waiting for a machine to let go and a stuck one", () => {
+  it("merging has a ready PR, a busy one and a stuck one", () => {
     const { tasks } = seeded("merging");
     const byTitle = new Map(tasks.map((t) => [t.title, t]));
+    expect([...byTitle.keys()].toSorted()).toEqual([
+      "Add a size guide to product pages",
+      "Cache the product images",
+      "Retry failed card payments",
+    ]);
     expect(byTitle.get("Add a size guide to product pages")?.attention).toEqual([]);
-    expect(byTitle.get("Show stock on the product page")).toMatchObject({
-      hold: null,
-      lettingGo: [{ machineName: "Engine" }],
-      attention: [expect.objectContaining({ kind: "machine_letting_go" })],
-    });
+    expect(byTitle.get("Cache the product images")?.links).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "t3_thread", snapshot: expect.objectContaining({ status: "working" }) }),
+      ]),
+    );
     expect(byTitle.get("Retry failed card payments")?.attention.map((a) => a.kind)).toEqual(
       expect.arrayContaining(["pr_conflict", "pr_checks_failing"]),
     );
@@ -143,23 +182,8 @@ describe("seed scenarios", () => {
     const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-seed-`));
     dirs.push(dir);
     const dbPath = join(dir, "data.sqlite");
-    seedDatabase(dbPath, "stats", { workspaceRoot: dir });
-    const ctx = createContext({
-      dbPath,
-      port: 0,
-      webPort: 0,
-      token: null,
-      t3Home: "/nonexistent",
-      pollers: false,
-      userHome: "/nonexistent",
-      sessionDirs: {
-        claudeDir: "/nonexistent/.claude",
-        copilotDir: "/nonexistent/.copilot",
-        antigravityDir: "/nonexistent/.gemini/antigravity-cli",
-        antigravityAppDir: "/nonexistent/.gemini/antigravity",
-        codexHome: "/nonexistent/.codex",
-      },
-    });
+    seedDatabase(dbPath, "stats", { thisComputer: { homeDir: join(dir, "runner"), folder: dir } });
+    const ctx = cortexOn(dbPath);
     const stats = await ctx.services.stats.weekly(12);
     // The run history page has Orchestrate and custom-automation runs with answers across projects to page through.
     const agentRuns = ctx.services.sail.history({ automation: "orchestrate", limit: 100 });
@@ -255,12 +279,11 @@ describe("seed scenarios", () => {
     }
     const next = children.find((t) => t.status === "backlog")!;
     expect(next.blockedBy).toHaveLength(2);
-    // Suggested changes waiting for the user, and one already rejected.
-    expect(suggestions.open).toBe(2);
-    expect(suggestions.items.map((i) => [i.target.kind, i.status, i.current])).toEqual([
-      ["automation", "open", "same"],
-      ["builtin", "open", "same"],
-      ["builtin", "rejected", null],
+    // A suggested change waiting for the user, and one already rejected.
+    expect(suggestions.open).toBe(1);
+    expect(suggestions.items.map((i) => [i.target.kind, i.status])).toEqual([
+      ["automation", "open"],
+      ["automation", "rejected"],
     ]);
     // Sail history: a finished run, a failed one that needs attention, and a dry run.
     expect(runs.some((r) => r.status === "succeeded" && r.threadUrl && r.costUsd)).toBe(true);

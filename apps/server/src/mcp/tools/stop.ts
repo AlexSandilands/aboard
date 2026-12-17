@@ -1,13 +1,13 @@
 import { taskLabel } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import { inCloud, isConnector, run, taskField, textResult, type ToolRegistrar } from "../shared.ts";
+import { isConnector, run, taskField, textResult, type ToolRegistrar } from "../shared.ts";
 
 /**
  * stop_task: the user asks the app they talk to to stop a task that is running (docs/features/cortex.md#stopping-a-task).
  * Only for the connector's credential: a coding agent stops its own work by itself, and never another's.
  */
 export const registerStopTools: ToolRegistrar = (server, { services, ctx, actor }) => {
-  if (!inCloud(ctx) || !isConnector()) return;
+  if (!isConnector()) return;
   server.registerTool(
     "stop_task",
     {
@@ -47,9 +47,7 @@ export const registerStopTools: ToolRegistrar = (server, { services, ctx, actor 
             isError: true,
           };
         }
-        const where = hold.branch
-          ? `Its work stays on ${machine}, on the branch ${hold.branch}, uncommitted changes included.`
-          : `Its work stays on ${machine}, in the worktrees made for it, uncommitted changes included.`;
+        const where = `Its work stays on ${machine}, in the worktrees made for it, uncommitted changes included.`;
         const lines = [
           stopped.length > 0
             ? `Stopped on ${machine} for ${label} ${task.title}: ${stopped.join("; ")}.`

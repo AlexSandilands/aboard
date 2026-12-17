@@ -7,14 +7,6 @@ import {
   type Machine,
   type TaskSummary,
 } from "@repo/contracts";
-import { directRouteFrom } from "./fleet.logic";
-
-/** The ways to add a machine, in the order shown. */
-export type AddMachineWay = "ssh" | "code" | "machine";
-
-/** A board in the cloud reaches no machine itself, so there the machine connects. */
-export const addMachineWays = (inCloud: boolean): AddMachineWay[] =>
-  inCloud ? ["machine"] : ["ssh", "code", "machine"];
 
 export type JoinStep =
   | { kind: "waiting" }
@@ -48,10 +40,19 @@ export function countdown(expiresAt: string, now: Date): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** The address a machine can connect to, from what is typed: its origin, as `connect` takes it. Null when it is none. */
+/**
+ * The address a machine can connect to, from what is typed: a full URL, or a bare address given `http://`, as its
+ * origin, which `connect` takes. Null when it is neither.
+ */
 export function joinUrlFrom(typed: string): string | null {
-  const route = directRouteFrom(typed);
-  return route?.kind === "direct" ? route.url : null;
+  const text = typed.trim();
+  if (text === "") return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(text) ? text : `http://${text}`);
+    return url.hostname ? url.origin : null;
+  } catch {
+    return null;
+  }
 }
 
 export const connectCommand = (url: string, code: string): string => `${SERVER_LAUNCHER_NAME} connect ${url} ${code}`;

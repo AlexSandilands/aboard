@@ -11,9 +11,9 @@ const SOURCE = { folder: "laptop", instanceId: "laptop-id" };
 function boards() {
   const from = createTestHarness({ instanceId: SOURCE.instanceId });
   const to = createTestHarness();
-  const fromProject = from.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const fromProject = from.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const task = from.services.tasks.create({ projectId: fromProject.id, title: "Feature" });
-  const toProject = to.services.projects.create({ title: "Elsewhere", workspaceRoot: "/desk/alpha" });
+  const toProject = to.services.projects.create({ title: "Elsewhere", repository: "github.com/acme/alpha" });
   return { from, to, fromProject, toProject, task };
 }
 

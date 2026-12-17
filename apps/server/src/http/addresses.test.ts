@@ -61,20 +61,33 @@ describe("joinAddressOf", () => {
     expect(joinAddressOf({ signIn, port: 8080, bind: "public" }, onTailnet)).toEqual({
       url: "https://board.example.com",
       listens: true,
+      fixed: true,
     });
   });
 
   it("is a Cortex with local sign-in's address on the tailnet, as a board's is", () => {
     const signIn = { provider: { kind: "local" }, origin: null } as never;
     const url = "http://100.101.102.103:4319";
-    expect(joinAddressOf({ signIn, port: 4319, bind: "private" }, onTailnet)).toEqual({ url, listens: true });
-    expect(joinAddressOf({ signIn, port: 4319, bind: "loopback" }, onTailnet)).toEqual({ url, listens: false });
+    expect(joinAddressOf({ signIn, port: 4319, bind: "private" }, onTailnet)).toEqual({
+      url,
+      listens: true,
+      fixed: false,
+    });
+    expect(joinAddressOf({ signIn, port: 4319, bind: "loopback" }, onTailnet)).toEqual({
+      url,
+      listens: false,
+      fixed: false,
+    });
   });
 
   it("is a board's address on the tailnet, answered there only when it is told to listen", () => {
     const url = "http://100.101.102.103:4317";
-    expect(joinAddressOf({ port: 4317, bind: "private" }, onTailnet)).toEqual({ url, listens: true });
-    expect(joinAddressOf({ port: 4317, bind: "loopback" }, onTailnet)).toEqual({ url, listens: false });
-    expect(joinAddressOf({ port: 4317, bind: "private" }, () => null)).toEqual({ url: null, listens: true });
+    expect(joinAddressOf({ port: 4317, bind: "private" }, onTailnet)).toEqual({ url, listens: true, fixed: false });
+    expect(joinAddressOf({ port: 4317, bind: "loopback" }, onTailnet)).toEqual({ url, listens: false, fixed: false });
+    expect(joinAddressOf({ port: 4317, bind: "private" }, () => null)).toEqual({
+      url: null,
+      listens: true,
+      fixed: false,
+    });
   });
 });

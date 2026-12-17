@@ -13,7 +13,7 @@ async function connect(h: Harness) {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1:4317");
-      return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+      return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
     },
   });
   await client.connect(transport);
@@ -40,11 +40,11 @@ describe("board_logbook over MCP", () => {
     agent = await connect(h);
     const alpha = h.services.projects.create({
       title: "Alpha",
-      workspaceRoot: "/work/alpha",
+      repository: "github.com/acme/alpha",
     });
     const beta = h.services.projects.create({
       title: "Beta",
-      workspaceRoot: "/work/beta",
+      repository: "github.com/acme/beta",
     });
     const plan = { phases: [{ title: "Build", steps: [{ title: "a" }] }] };
     for (const [project, title] of [
@@ -73,10 +73,10 @@ describe("board_logbook over MCP", () => {
     expect(text).toContain("Drill into a task with get_task.");
   });
 
-  it("limits to one project by workspacePath or projectId", async () => {
+  it("limits to one project by repository or projectId", async () => {
     const byPath = await call(agent, {
       since: "24h",
-      workspacePath: "/work/alpha",
+      repository: "github.com/acme/alpha",
     });
     expect(byPath.text).toContain("·  Alpha");
     expect(byPath.text).toContain("Tasks finished (1):");
@@ -96,7 +96,7 @@ describe("board_logbook over MCP", () => {
     expect(past.text).toContain("Tasks finished (0):");
     const unknown = await call(agent, {
       since: "7d",
-      workspacePath: "/work/none",
+      repository: "github.com/acme/none",
     });
     expect(unknown.text).toContain("no such project");
   });

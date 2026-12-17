@@ -8,16 +8,17 @@ import { SidebarContent, SidebarHeader, SidebarInput, SidebarMenuButton } from "
 import { desktopBridge } from "~/lib/desktopBridge";
 import { cn } from "~/lib/utils";
 import { useAskSettings } from "~/state/mutations";
-import { useInCloud, useProviders, useSettings } from "~/state/queries";
 import { usePalette } from "~/state/ui";
 import { settingsIndex, settingsLocation, type SettingsIndexEntry } from "./settingsIndex.logic";
 import { SettingsAskRow, type AskState } from "./SettingsAskRow";
-import { askStatus } from "./providers.logic";
+import { ASK_STATUS } from "./providers.logic";
 import { DESKTOP_ONLY_SECTIONS, rowIsShown } from "./settingsNav.logic";
 import { askEntries, initialActive, isSearchShortcut, moveResult, searchSettings } from "./settingsSearch.logic";
 
 // The Desktop app section only exists in the desktop shell; the preload runs before any of the page does.
-const ENTRIES = settingsIndex().filter((entry) => desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.sectionId));
+const ENTRIES = settingsIndex().filter(
+  (entry) => (desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.sectionId)) && rowIsShown(entry.id),
+);
 
 /**
  * The settings list with a search box above it. While something is typed the results take the list's place: the
@@ -44,15 +45,11 @@ export function SettingsSearch({
   const listId = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const inCloud = useInCloud();
-  const entries = useMemo(() => ENTRIES.filter((entry) => rowIsShown(entry.id, inCloud)), [inCloud]);
-  const results = useMemo(() => searchSettings(entries, query), [entries, query]);
+  const results = useMemo(() => searchSettings(ENTRIES, query), [query]);
   const question = query.trim();
   const searching = question !== "";
   // The options are the Ask row, then the results: `active` counts both.
   const optionCount = results.length + 1;
-  const settings = useSettings();
-  const statuses = useProviders().data?.providers;
   const askMutation = useAskSettings();
   const askState: AskState = askMutation.isPending
     ? { kind: "pending" }
@@ -62,10 +59,9 @@ export function SettingsSearch({
         ? { kind: "done", result: { ok: false, error: askMutation.error.message } }
         : { kind: "idle" };
   const answered = askMutation.data?.ok ? askMutation.data : null;
-  const askTarget = answered?.settingId ? (entries.find((entry) => entry.id === answered.settingId) ?? null) : null;
-  // Until the check comes back the row is shown as available: a miss only shows when the question is asked.
-  const ask = askStatus(settings.data, statuses, inCloud);
-  const askSetUp = entries.find((entry) => entry.id === ask.setUp?.entryId);
+  const askTarget = answered?.settingId ? (ENTRIES.find((entry) => entry.id === answered.settingId) ?? null) : null;
+  const ask = ASK_STATUS;
+  const askSetUp = ENTRIES.find((entry) => entry.id === ask.setUp?.entryId);
 
   const focusBox = () => {
     onExpandedChange(true);
@@ -106,7 +102,7 @@ export function SettingsSearch({
     if (ask.unavailable !== null || askMutation.isPending) return;
     if (askTarget) choose(askTarget);
     // An answer that names no setting has nowhere to go; changing the question asks again.
-    else if (!askMutation.data?.ok) askMutation.mutate({ question, entries: askEntries(entries) });
+    else if (!askMutation.data?.ok) askMutation.mutate({ question, entries: askEntries(ENTRIES) });
   };
 
   return (
@@ -146,7 +142,7 @@ export function SettingsSearch({
               setQuery(next);
               // The answer belongs to the question that was asked.
               askMutation.reset();
-              setActive(initialActive(next, searchSettings(entries, next).length));
+              setActive(initialActive(next, searchSettings(ENTRIES, next).length));
             }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;

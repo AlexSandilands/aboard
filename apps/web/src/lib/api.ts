@@ -2,7 +2,6 @@ import { attachmentUrl, storageKey, type ApiErrorBody, type ApiErrorCode, type T
 import { OFFLINE_MESSAGE } from "~/state/connection.logic";
 import { isOffline } from "~/state/connection";
 import { onBoard } from "./boardAddress";
-import { loadServerRole } from "./serverRole";
 import { needsSignIn, signInUrl } from "./signIn.logic";
 
 export class ApiError extends Error {
@@ -55,16 +54,14 @@ export function iconCandidateSrc(projectId: string, path: string): string {
   return onBoard(`/api/projects/${encodeURIComponent(projectId)}/icon-candidates/file?${query}`);
 }
 
-/** Refuses an edit while a cloud board is offline, rather than leave it to a request that can't arrive. */
+/** Refuses an edit while the board is offline, rather than leave it to a request that can't arrive. */
 function assertOnline(): void {
   if (isOffline()) throw new ApiError("CONFLICT", OFFLINE_MESSAGE, 0);
 }
 
-/** Takes the browser to a cloud server's sign-in when its session is over. The request still fails as it would. */
-async function signInIfNeeded(status: number): Promise<void> {
-  if (status !== 401) return;
-  const role = await loadServerRole().catch(() => "board");
-  if (needsSignIn(status, role)) window.location.assign(signInUrl(window.location));
+/** Takes the browser to the server's sign-in when its session is over. The request still fails as it would. */
+function signInIfNeeded(status: number): void {
+  if (needsSignIn(status)) window.location.assign(signInUrl(window.location));
 }
 
 /** Uploads an image (the body is the file itself). `taskId` is null in the new-task box, whose task isn't created yet. */
@@ -79,7 +76,7 @@ export async function uploadAttachment(file: Blob, filename: string, taskId: str
   });
   const json = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) {
-    await signInIfNeeded(res.status);
+    signInIfNeeded(res.status);
     const err = (json as ApiErrorBody | null)?.error;
     throw new ApiError(
       err?.code ?? "INTERNAL",
@@ -111,7 +108,7 @@ export async function api<T>(
   if (res.status === 204) return undefined as T;
   const json = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) {
-    await signInIfNeeded(res.status);
+    signInIfNeeded(res.status);
     const err = (json as ApiErrorBody | null)?.error;
     throw new ApiError(
       err?.code ?? "INTERNAL",
@@ -139,7 +136,7 @@ export async function apiBytes<T>(
   });
   const json = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) {
-    await signInIfNeeded(res.status);
+    signInIfNeeded(res.status);
     const err = (json as ApiErrorBody | null)?.error;
     throw new ApiError(
       err?.code ?? "INTERNAL",

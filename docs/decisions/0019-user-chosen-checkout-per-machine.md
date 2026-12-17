@@ -1,6 +1,7 @@
 # 0019 A project has a checkout the user chose on each machine; a runner never clones on its own
 
-Status: Accepted
+Status: Accepted. The hosted runner it leaves on the old rule is gone ([0017](0017-board-hosts-a-runner.md), removed in #401), so
+every runner follows this ADR
 
 Replaces the "projects map by git remote, cloned on demand" rule of the first remote-machines epic (#178), which was
 written only in [remote machines](../features/fleet.md#projects-on-a-machine). The hosted runner

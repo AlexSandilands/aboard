@@ -1,4 +1,4 @@
-import { DesktopBoards, DesktopCortexAddressResult, type DesktopBoardChoice } from "@repo/contracts";
+import { DesktopBoards, type DesktopBoardChoice } from "@repo/contracts";
 import { useEffect, useMemo, useState } from "react";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { boardsBridgeOf } from "./desktopBoards.logic";
@@ -6,10 +6,8 @@ import { boardsBridgeOf } from "./desktopBoards.logic";
 export interface DesktopBoardsControl {
   boards: DesktopBoards;
   show: (choice: DesktopBoardChoice) => void;
-  setCortexAddress: (address: string | null) => Promise<DesktopCortexAddressResult>;
   signIn: () => void;
   cancelSignIn: () => void;
-  signOut: () => void;
 }
 
 /** What the shell sent, read so a shell newer or older than the page can't hand it a shape it doesn't know. */
@@ -19,8 +17,8 @@ const parse = (value: unknown): DesktopBoards | null => {
 };
 
 /**
- * The boards the desktop app can show, on this computer and on Cortex, kept current as the shell reports changes. Null
- * outside the desktop shell, in one from before Cortex, and until it has answered.
+ * The boards of Cortex's the desktop app can show, kept current as the shell reports changes. Null outside the desktop
+ * shell, in one from before Cortex, and until it has answered.
  */
 export function useDesktopBoards(): DesktopBoardsControl | null {
   const bridge = useMemo(() => boardsBridgeOf(desktopBridge()), []);
@@ -28,7 +26,6 @@ export function useDesktopBoards(): DesktopBoardsControl | null {
   useEffect(() => {
     if (!bridge) return;
     let live = true;
-    // What the shell pushes is said for the page on screen, which is this one: it may change the address only there.
     const unsubscribe = bridge.onBoards((next) => {
       const parsed = parse(next);
       if (parsed) setBoards(parsed);
@@ -50,15 +47,8 @@ export function useDesktopBoards(): DesktopBoardsControl | null {
         ? {
             boards,
             show: (choice) => bridge.showBoard(choice),
-            setCortexAddress: async (address) => {
-              const parsed = DesktopCortexAddressResult.safeParse(await bridge.setCortexAddress(address));
-              return parsed.success
-                ? parsed.data
-                : { ok: false, error: "The app gave an answer this page can't read." };
-            },
             signIn: () => bridge.signInToCortex(),
             cancelSignIn: () => bridge.cancelCortexSignIn(),
-            signOut: () => bridge.signOutOfCortex(),
           }
         : null,
     [bridge, boards],

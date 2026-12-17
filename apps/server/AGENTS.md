@@ -21,45 +21,48 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
 - Services throw `AppError` codes from `errors.ts` (`NOT_FOUND`, `VALIDATION`, `CONFLICT`,
   `PLAN_REQUIRED`, `NEEDS_RUNNER`, `NEEDS_APPROVAL`, `INTERNAL`). Routes and tools map them; don't build error responses by hand.
 - Schema changes are new numbered files in `db/migrations/`. Never edit a shipped migration.
-- The server binds `127.0.0.1` unless the user opts in to `private`. Keep the Host/Origin guard in `http/guard.ts` intact
-  ([ADR 0003](../../docs/decisions/0003-localhost-guard.md)). A cloud server has a guard of its own instead,
-  `http/publicGuard.ts`, where every path needs a credential unless its list names it
-  ([ADR 0026](../../docs/decisions/0026-cortex-sign-in-and-devices.md)). Who is asking is `deviceOf(c)`; what only the
-  owner may do goes behind `ownerOnly`, or in `OWNERS_WRITES` when it decides what a task is started with; and a connection that outlives its request asks `services.devices.active`
-  again before it sends.
-- A board answers other computers two paths: `GET /fleet/connect`, where a machine opens its connection with a `runner`
-  device's credential ([ADR 0027](../../docs/decisions/0027-runners-connect-outward.md)), and `/fleet/join`, where it swaps a
-  short code for one ([ADR 0031](../../docs/decisions/0031-a-machine-joins-with-a-short-code.md)). The board's calls go back
-  through it into the runner's own app, so a new Fleet call needs nothing for it. The only thing a machine asks over it
-  is a Cortex's `ask` frames ([ADR 0042](../../docs/decisions/0042-runners-pass-every-call-through-to-cortex.md)): answer
-  one only through `fleetSync.ask`, for a board that lists the machine, never by acting on what the frame says itself.
-- The other exception is a runner's machine API, `/fleet/*`, which a board on another machine calls with a paired
-  token ([ADR 0015](../../docs/decisions/0015-machine-api-auth.md)). Its descriptor, pairing and update routes stay
-  under `/machine/*`, so two versions can still tell each other to update
-  ([ADR 0024](../../docs/decisions/0024-sail-fleet-logbook.md)). Register its routes in `http/routes/fleetApi.ts`
-  and let the guard check the token (`machinePairingOf(c)`). Only `integrations/fleetClient.ts` sends a machine
-  token anywhere, and nothing returns `machine-tokens.json` through the API. The board's side is
-  `integrations/fleet/`: talk to a connected machine through `integrations.fleet.request`, which uses the
-  route that works and refuses a machine that isn't connected.
-- In the cortex role ([Cortex](../../docs/features/cortex.md)) the server has no folders, terminals or agents, and
-  `project.workspaceRoot` is null. Code that uses the user's computer answers `needsRunner(…)` there: a new method of
+- The server is Cortex (`config.role` `cortex`), on this computer or in the cloud, or a runner (`runner`), which
+  serves no web app ([architecture](../../docs/architecture.md#processes-and-ports)). Both bind `127.0.0.1` unless the
+  user opts in to `private` (or `public`, Cortex only, behind a proxy).
+- Cortex has the guard `http/publicGuard.ts`, where every path needs a credential unless its list names it
+  ([ADR 0026](../../docs/decisions/0026-cortex-sign-in-and-devices.md)). With `local` sign-in a caller on this computer
+  needs none and is the owner, under the localhost guard's Host, Origin and peer checks
+  ([ADR 0041](../../docs/decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)). Who is asking
+  is `deviceOf(c)`; what only the owner may do goes behind `ownerOnly`, or in `OWNERS_WRITES` when it decides what a
+  task is started with; and a connection that outlives its request asks `services.devices.active` again before it sends.
+- A runner has the localhost guard, `http/guard.ts`, which is how the agents on its machine reach it. Keep its
+  Host/Origin/peer checks intact ([ADR 0003](../../docs/decisions/0003-localhost-guard.md)).
+- Machines reach Cortex at two paths: `/fleet/join`, where one swaps a short code for a `runner` device's credential
+  ([ADR 0031](../../docs/decisions/0031-a-machine-joins-with-a-short-code.md)), and `GET /fleet/connect`, where it
+  opens its connection with that credential ([ADR 0027](../../docs/decisions/0027-runners-connect-outward.md)). A
+  runner's credential opens nothing else of the board. Cortex's calls go back through that connection into the runner's
+  own app, so a new Fleet call needs nothing for it. The only thing a machine asks over it is `ask` frames, its agents'
+  MCP calls passed through ([ADR 0042](../../docs/decisions/0042-runners-pass-every-call-through-to-cortex.md)):
+  answer one only through `fleetSync.ask`, for a board that lists the machine, never by acting on what the frame says
+  itself.
+- The runner's side is its machine API, `/fleet/*`, with its descriptor and update routes kept under `/machine/*`, so
+  two versions can still tell each other to update ([ADR 0024](../../docs/decisions/0024-sail-fleet-logbook.md)). Its
+  listener answers only the descriptor; every other call comes over the connection the runner opened, which is the
+  credential (`machinePairingOf(c)` says which board sent it). Register its routes in `http/routes/fleetApi.ts`.
+  Cortex's side is `integrations/fleet/` and `integrations/fleetClient.ts`: talk to a connected machine through
+  `integrations.fleet.request`, which refuses a machine that isn't connected.
+- Cortex has no folders, terminals or agents ([Cortex](../../docs/features/cortex.md)), and `project.workspaceRoot`
+  is null. Code that uses the user's computer answers `needsRunner(…)` there and runs on a runner: a new method of
   `Integrations` says where it stands in `CLOUD_STANDS` (`integrations/cortex.ts`), a new way to start a process is
   refused in `withoutComputer`, and a service or route that does it otherwise refuses by itself.
-- On a cloud board nothing starts on a task its owner hasn't approved
+- On Cortex nothing starts on a task its owner hasn't approved (with `local` sign-in, an agent on this computer is the owner)
   ([Approval](../../docs/features/cortex.md#approval)). A new way to start an agent on a task calls
   `services.approvals.start` first; one of Sail's checks
   `isUnapproved(task)` (not `needsApproval`, which is what to show and follows the status). Code that changes tasks for somebody other
   than the request it runs in says who with `asRequester`.
-- Work that belongs to no task is decided on a cloud board by the server, run by run, and sent to a machine as a job
+- Work that belongs to no task is decided by Cortex, run by run, and sent to a machine as a job
   ([ADR 0044](../../docs/decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)). Ask `workMachine` /
   `taskWorkMachine` (`integrations/fleet/workWait.ts`) where a run goes, `services.workPlaces` what was chosen, never
   `project.runOn`, and settle a run's machine as it is recorded (`sentTo`). An automation is switched on for anyone but the
   signed-in owner only through `services.automationRequests`.
-- A task a connected machine holds is changed on that machine. Change tasks only through the service methods (they
-  are wrapped in `services/heldEdits.ts`, which queues the edit for the machine); a new method that changes a task
-  needs a route there, or its change is overwritten by the machine's next log entry. Print a task's number with
-  `taskLabel`, never `#${task.number}`: a machine numbers its own tasks `#E7`
-  ([Fleet](../../docs/features/fleet.md#held-tasks)).
+- Print a task's number with `taskLabel`, never `#${task.number}`: a task a machine numbered while the board couldn't
+  be reached keeps a prefixed number like `#E7`
+  ([numbering](../../docs/features/task-lifecycle.md#numbering)).
 - MCP results are plain text. Tool descriptions are written for agents; read
   [docs/features/mcp.md](../../docs/features/mcp.md) before adding or changing a tool, and update
   `skills/aboard/` when the workflow changes (then `pnpm skill:embed`, which the installed copies sync from).
@@ -69,9 +72,9 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   under `concurrently` on Windows, an inherited idle stdin pipe hangs the server before it listens.
   `scripts/bundle.ts` builds `dist/server.mjs` for the desktop app, and with `--tarballs` the headless server
   release for remote machines (`scripts/tarball.ts`, [Fleet](../../docs/features/fleet.md)).
-- `--runner` starts the runner role, which serves no web app; `/api/health` reports the role, and `pair` makes its
-  pairing codes. Code that only a
-  board should run checks `config.role`.
+- `main.ts` starts Cortex signing in as in the cloud; `--cortex` starts this computer's Cortex (`local` sign-in, its
+  runner inside it), which is what `dev` and `start` run; `--runner` starts a runner alone. `/api/health` reports the
+  role. Code that only one role should run checks `config.role`.
 
 ## Tests
 

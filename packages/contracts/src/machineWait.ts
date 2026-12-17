@@ -64,7 +64,7 @@ export function machineWait(
     return { reason: "update", detail: `${name} needs an update first` };
   }
   if (machine.connection === "unpaired") {
-    return { reason: "offline", detail: `${name} no longer accepts this board; pair it again` };
+    return { reason: "offline", detail: `${name} no longer works for this board; connect it again from Add machine` };
   }
   if (machine.connection !== "connected") return { reason: "offline", detail: `${name} is offline` };
   // A project keyed by a folder on a machine is set up there, by its runner, and nowhere else.

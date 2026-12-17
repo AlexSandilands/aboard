@@ -13,7 +13,7 @@ import {
   type TaskDetail,
 } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
-import { actorField, inCloud, run, taskField, taskResult, textResult, type ToolRegistrar } from "../shared.ts";
+import { actorField, run, taskField, taskResult, textResult, type ToolRegistrar } from "../shared.ts";
 
 /** The loop instructions for the task's open round, or null when no round is waiting for a reviewer. */
 export function openRoundInstructions(services: Services, taskId: string): string | null {
@@ -170,8 +170,8 @@ export const registerReviewTools: ToolRegistrar = (server, { services, ctx, acto
           const open = services.reviews.list(id).at(-1);
           const by = open?.openedBy === BOARD_ACTOR ? "The board opened" : "There is";
           next = `No blocking or major findings are open. ${by} review round ${open?.round}: call start_review("${taskLabel(task)}") for its reviewer brief and run it with a fresh reviewer. Hold the PR until the loop ends.`;
-        } else if (reviewWantsAnotherRound(review) && (!inCloud(ctx) || task.hold)) {
-          // In the cloud a round runs only for a task on a machine, whose reviewer reads the code there (ADR 0042).
+        } else if (reviewWantsAnotherRound(review) && task.hold) {
+          // A round runs only for a task on a machine, whose reviewer reads the code there (ADR 0042).
           next = `No blocking or major findings are open. Call start_review("${taskLabel(task)}") for the next round with a fresh reviewer.`;
         } else if (reviewIsDone(review)) {
           next = `No blocking or major findings are open. ${REVIEW_DONE_NEXT}`;

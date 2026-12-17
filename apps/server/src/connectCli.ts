@@ -75,14 +75,11 @@ async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
   throw new ConnectError(`Nothing answers at ${url}${last ? ` (${messageOf(last)})` : ""}.`);
 }
 
-/** What this machine calls itself and the board it is paired with, from the runner's database. */
-function thisMachine(config: Config): { name: string; paired: PairedBoard | null } {
+/** What this machine calls itself, from the runner's database. */
+function thisMachine(config: Config): { name: string } {
   const ctx = createContext({ ...config, pollers: false });
   try {
-    return {
-      name: ctx.services.settings.get().machineName,
-      paired: ctx.services.fleetAuth.pairings()[0]?.board ?? null,
-    };
+    return { name: ctx.services.settings.get().machineName };
   } finally {
     ctx.db.close();
   }
@@ -136,13 +133,13 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
       `No code given. Make one on the board under Add machine, then run \`${SERVER_LAUNCHER_NAME} connect ${url} <code>\`.`,
     );
   }
-  const { name, paired } = thisMachine(config);
+  const { name } = thisMachine(config);
   const requireSameBoard = (instanceId: string): void => {
-    const other = [file.read()?.board, paired].find((b) => b && b.instanceId !== instanceId);
-    if (!other) return;
+    const other = file.read()?.board;
+    if (!other || other.instanceId === instanceId) return;
     throw new ConnectError(
       `This machine already works for another board (${other.name}), and a machine serves one. End that first: ` +
-        `\`${SERVER_LAUNCHER_NAME} connect stop\`, or \`${SERVER_LAUNCHER_NAME} pair revoke --all\`.`,
+        `\`${SERVER_LAUNCHER_NAME} connect stop\`.`,
     );
   };
 

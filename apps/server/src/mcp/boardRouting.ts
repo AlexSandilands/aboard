@@ -12,7 +12,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import type { Boards, BoardSummary, ReadableBoard } from "../boards/types.ts";
-import { routeMcpCall, toolCallOf, type ToolCall } from "../http/hostedForward.ts";
+import { toolCallOf, type ToolCall } from "../http/toolCall.ts";
 import { AppError } from "../errors.ts";
 import type { ProjectRef } from "../services/types.ts";
 import { isConnector, run, textResult } from "./shared.ts";
@@ -347,22 +347,12 @@ const namesNoBoard = (request: Request): boolean => splitBoardPath(new URL(reque
 /** More boards than one, whatever state they are in: until then, nothing an agent sees has boards in it. */
 const hasBoards = (ctx: Pick<AppContext, "server">): boolean => (ctx.server?.boards.all().length ?? 0) > 1;
 
-/**
- * The answer to a call on this board's `/mcp` that another store gives: the runner this server hosts, or another board.
- * Null to run it here.
- */
+/** The answer to a call on this board's `/mcp` that another board gives. Null to run it here. */
 export async function routeCall(ctx: AppContext, request: Request, env: unknown): Promise<Response | null> {
-  const { server, hostedRunner } = ctx;
+  const { server } = ctx;
   const open = namesNoBoard(request) && !routed.has(request);
   const parsed = server ? await toolCallOf(request) : null;
   const [wanted] = parsed && parsed !== "batch" ? strings(parsed.args.board) : [];
-  // A task number is looked for on every board the call may be for. A board that is named settles it. A board's own
-  // address, which its runs and machines are given, stays the board's: the runner's tasks are another board's.
-  if (hostedRunner && (open || !server) && !wanted?.trim()) {
-    const boards = open && server ? server.boards.readable().map((b) => b.ctx.services) : [ctx.services];
-    const elsewhere = await routeMcpCall(hostedRunner, boards, request);
-    if (elsewhere) return elsewhere;
-  }
   if (!server || !parsed) return null;
   if (!open || !hasBoards(ctx)) {
     if (parsed === "batch" || !wanted?.trim() || routed.has(request)) return null;

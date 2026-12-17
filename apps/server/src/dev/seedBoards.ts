@@ -1,9 +1,9 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { openDatabase } from "../db/database.ts";
 import { boardDatabase, SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { openServerStore } from "../boards/store.ts";
-import { seedDatabase, type ScenarioName } from "./seeds.ts";
+import { seedDatabase, type ScenarioName, type SeedOptions } from "./seeds.ts";
 
 // The other boards of `pnpm sandbox --boards`, beside the seeded one: one to switch to, an archived one, and one whose
 // files are gone, so it can't be opened.
@@ -23,21 +23,23 @@ const OTHERS: ReadonlyArray<{
   { id: "lost0001", name: "Side projects", color: 275, scenario: null, made: 120, used: 12 },
 ];
 
-/** Adds them to a data dir no server uses yet. The board in the data dir itself joins the list when the server starts. */
-export function seedBoards(dataDir: string, { empty = false }: { empty?: boolean } = {}): void {
+/**
+ * Adds them to a data dir no server uses yet. The board in the data dir itself joins the list when the server starts.
+ * `opts` are the seeds', so their tasks run on this computer's runner too.
+ */
+export function seedBoards(dataDir: string, opts: Pick<SeedOptions, "thisComputer"> = {}): void {
   const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
   mkdirSync(dataDir, { recursive: true });
   // The server's first, when no scenario was seeded into it: without its database it wouldn't be one of several.
-  if (empty) openDatabase(boardDatabase(dataDir, { id: "", first: true })).close();
+  const first = boardDatabase(dataDir, { id: "", first: true });
+  if (!existsSync(first)) openDatabase(first).close();
   const store = openServerStore(join(dataDir, SERVER_DB_FILE));
   try {
     for (const { id, name, color, scenario, made, used, archived } of OTHERS) {
       const path = boardDatabase(dataDir, { id, first: false });
       if (scenario) {
         mkdirSync(dirname(path), { recursive: true });
-        // The scenarios' projects are folders, which a cloud server's board has none of.
-        if (empty) openDatabase(path).close();
-        else seedDatabase(path, scenario);
+        seedDatabase(path, scenario, opts);
       }
       store.write(() =>
         store.boards.add({

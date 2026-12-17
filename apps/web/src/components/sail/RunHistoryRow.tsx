@@ -8,13 +8,10 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
-import { useSessionActions } from "~/components/sessions/useSessionActions";
 import { useRetrySailRun } from "~/state/mutations";
-import { useBoard } from "~/state/queries";
 import { formatCost, runStatusLabel, runStatusVariant, scheduledAnswerOf } from "./sail.logic";
-import { runMachineOf, runSessionLink, shortSessionId, threadLinkLabel } from "./runHistory.logic";
+import { runMachineOf, shortSessionId, threadLinkLabel } from "./runHistory.logic";
 import { RunReviewerLabel } from "./RunReviewerLabel";
-import { useInCloud } from "~/state/queries";
 
 /** The machine a run ran on, beside its automation: one whose own Sail made it, or one the board sent it to. */
 export function RunMachineBadge({ run }: { run: Pick<SailRun, "machine" | "sentTo" | "checkoutPath"> }) {
@@ -175,7 +172,7 @@ function RunDetail({ run, summary, cost }: { run: SailRun; summary: string; cost
     ]);
   }
   if (run.exitCode !== null) rows.push(["Exit code", String(run.exitCode)]);
-  if (run.sessionId) rows.push(["Session", <SessionValue key="sessionId" run={run} sessionId={run.sessionId} />]);
+  if (run.sessionId) rows.push(["Session", <SessionValue key="sessionId" sessionId={run.sessionId} />]);
   if (run.worktreePath)
     rows.push([
       "Worktree",
@@ -224,36 +221,12 @@ export function DetailLink({ href, external, label }: { href: string; external: 
   );
 }
 
-/**
- * The run's agent session: Open session (in a terminal, as from the task panel) when it is linked on the run's task,
- * then its short id; the whole id is in the tooltip.
- */
-export function SessionValue({ run, sessionId }: { run: SailRun; sessionId: string }) {
-  const link = runSessionLink(useBoard().data?.tasks, run);
-  const inCloud = useInCloud();
-  const short = (
+/** The run's agent session, by its short id; the whole id is in the tooltip. No terminal here opens it. */
+export function SessionValue({ sessionId }: { sessionId: string }) {
+  return (
     <span className="font-mono text-muted-foreground" title={`Session ${sessionId}`}>
       {shortSessionId(sessionId)}
     </span>
-  );
-  // A cloud board has no terminal to open it in.
-  return link && run.taskId && !inCloud ? (
-    <span className="inline-flex flex-wrap items-center gap-x-2">
-      <OpenSessionLink taskId={run.taskId} link={link} />
-      {short}
-    </span>
-  ) : (
-    short
-  );
-}
-
-function OpenSessionLink({ taskId, link }: { taskId: string; link: NonNullable<ReturnType<typeof runSessionLink>> }) {
-  const session = useSessionActions(taskId);
-  return (
-    <button type="button" className={LINK_CLASS} disabled={session.pending} onClick={() => session.open(link)}>
-      Open session
-      <ExternalLinkIcon aria-hidden className="size-3" />
-    </button>
   );
 }
 

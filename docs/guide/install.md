@@ -14,16 +14,18 @@ The first time it opens, it asks **Where should the server run?**
 | **In the cloud**             | Opens the [hosting guide](hosting.md), to put Cortex on Railway or a machine with Docker. Then enter its address, as below                                                                         |
 | **Somewhere else**           | Enter the address of a Cortex already running on another machine. You sign in through your browser, and this computer joins it as one of its machines, ready to run tasks                        |
 
-With **This computer**, agents on this computer reach the board at `http://127.0.0.1:4319/mcp`
-([connecting agents](connect-agents.md)). Its data is in `~/.aboard-cortex`, and this computer's runner keeps its own
-in `~/.aboard-runner`.
+With **This computer**, Cortex is at `http://127.0.0.1:4319`, and this computer's runner, which runs its tasks, is
+started inside it on port 4318. Agents on this computer use the runner's address, `http://127.0.0.1:4318/mcp`
+([connecting agents](connect-agents.md)). Cortex's data is in `~/.aboard-cortex`, and the runner keeps its own in
+`~/.aboard-runner`.
 
 **On Windows**, there's no background service, so Cortex runs while the app is open, in the tray. For work that runs
 overnight, put Cortex on a machine that is always on: one in the cloud, or another computer of yours.
 
-**Already have a board on this computer?** The first run says so, and the app keeps running that board until you
-choose, so your agents keep working. **Keep using this computer's board for now** leaves everything as it was. Choosing
-Cortex doesn't touch the old board's data in `~/.aboard`: it stays there until you bring its boards in, as below.
+**Had a board on this computer before Cortex?** The first run says so. Its data in `~/.aboard` isn't touched: it stays
+there until you bring its boards in, as below, and **Export the old boards to a file…** on the same page writes them to
+a file for a Cortex elsewhere. This version doesn't run the old board server any more, so agents that used it need the
+new address.
 
 ### Choosing again
 
@@ -75,8 +77,8 @@ If this computer had a board before Cortex, bring its boards in once, keeping ev
 epics, images, templates, saved views, automations, Sail's run history, notifications and usage. Every board in the old
 folder comes, archived ones too, archived. The old folder is only read: nothing in it changes.
 
-**Cortex on this computer.** Stop the old board server first (quit the app's board, or
-`aboard-server service server off`). Then, in Cortex, open **Settings › Integrations › Boards › Boards from before
+**Cortex on this computer.** If an older version still runs the old board server, stop it first: quit that app, or
+the older background service that runs it. Then, in Cortex, open **Settings › Integrations › Boards › Boards from before
 Cortex**. It shows each board and what each project becomes:
 
 - a project with a repository is found by it, and its folder becomes this computer's checkout;

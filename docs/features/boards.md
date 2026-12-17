@@ -2,7 +2,7 @@
 
 Board task: #E2. Why it is built this way: [ADR 0033](../decisions/0033-a-server-holds-several-boards.md).
 
-A server, on a computer or in the cloud, holds as many boards as its owner makes. Each has its own projects, tasks and
+Cortex, on a computer or in the cloud, holds as many boards as its owner makes. Each has its own projects, tasks and
 numbers, settings, Sail, notifications, machines and images. Sign-in, devices, the time zone and the list of boards are
 the server's. With one board nothing shows that there could be more, apart from the **Boards** page in Settings.
 
@@ -48,8 +48,9 @@ read-only, and the agents at work for the other boards. A runner, and a test of 
 
 `boards/front.ts` takes `/b/<id>` off a request's path and hands it to that board's app, which has the guard. Without it,
 a request is the default board's: the first board, or the oldest active one once the first is archived. A board that
-couldn't be opened is never the default while another opens, even archived: once moves to Cortex have archived every
-board that opens, one of those answers, so its pages say where the boards went.
+couldn't be opened is never the default while another opens, even archived: once a [move of the whole
+server](server-moves.md) has archived every board that opens, one of those answers, so its pages say where the boards
+went.
 
 - The first board's pages stay at `/`; `/b/<first>/…` redirects there. The others are always at `/b/<id>/`.
 - `/?task=<uuid>` goes to the board that has the task. `/?task=12` goes to the first board, whose links look like that.
@@ -81,23 +82,19 @@ one, as after archiving the first, it moves itself to `/b/<id>/`.
 
 ### The Boards page
 
-**Settings → Integrations → Boards** (`components/settings/boards/`), below Devices in the cloud. Each row says where the
+**Settings → Integrations → Boards** (`components/settings/boards/`), below Devices. Each row says where the
 board is stored, how many tasks it has, and when it was made, last used and archived. `boardActions` decides which
 buttons a row has and the server checks again, so a refusal (agents at work, the last active board) shows in the
 row that asked. A delete is typed, and the question says what goes and which copies stay.
 
 **New board** suggests the first colour no board has (`nextBoardColor`), and opens the board it made.
 
-Below the server's own, a group for each connected machine lists the boards on its computer as it last reported them
-(`MachineBoardsSection`, `machineBoards.logic.ts`), and changes them through the machine
-([fleet](fleet.md#the-boards-on-a-machines-computer), ADR 0038): grayed out with when it was last seen while it is
-offline, and every question naming the machine. A machine's card on the Fleet page has which boards it works for and
-each one's own limits ([a machine for several boards](fleet.md#a-machine-for-several-boards)).
+A machine's card on the Fleet page has which boards it works for and each one's own limits (`MachineBoardsPart`,
+`machineBoards.logic.ts`, [a machine for several boards](fleet.md#a-machine-for-several-boards), ADR 0038).
 
-A board a move archived ([Moving a board](board-moves.md)) carries `moved` (`{state, to, at}`) on the list: its row says
-**Moving to** or **Moved to** in place of when it was archived, it can't be deleted while it moves, and
-**Turn back on…** warns that the two copies go their own ways. Turned back on while it moves, the move stops; that is
-also the way out of a move that ended without settling with Cortex. Below the list, **Move board** starts and follows a move.
+A board a move of the whole server archived ([Moving the server](server-moves.md)) carries `moved` (`{state, to, at}`)
+on the list: its row says **Moving to** or **Moved to** in place of when it was archived, it can't be deleted while it
+moves, and **Turn back on…** warns that the two copies go their own ways.
 
 ### The list's API
 
@@ -110,8 +107,8 @@ also the way out of a move that ended without settling with Cortex. Below the li
 | `POST /api/boards/:id/restore`   | Also tries a board again that couldn't be opened                                             |
 | `DELETE /api/boards/:id`         | With its name typed, when it is archived or can't be opened, and no worktree of it has uncommitted changes |
 
-All but the first are the owner's: the signed-in owner on a cloud server, a page of the board's own on a computer. No
-MCP tool does any of it.
+All but the first are the owner's browser's (`ownerAtBrowser`): signed in, or with [`local`
+sign-in](cortex.md#local-sign-in) a page of the server's own. No MCP tool does any of it.
 
 ### Deleting
 
@@ -124,7 +121,7 @@ deleted board's own database never is.
 
 ### What is done once
 
-The hosted runner, the installed skills, the sweep of temp folders, the price list, the process's clock and the
+The installed skills, the sweep of temp folders, the price list, the process's clock and the
 limits on wrong join codes and failed sign-ins are the server's. The stall monitor is one board's, and another takes over
 when that one is archived (`integrations/loopMonitor.ts`). `agentHold` counts the agents at work on every board against each board's own limit, as they share a computer.
 A change of time zone starts the schedules (recurring tasks and the digest) of every board again (`boards/zone.ts`); a
@@ -147,4 +144,4 @@ board that was archived meanwhile catches up when it is restored.
 
 `boards/boards.test.ts` and `boards/shared.test.ts` start whole servers on temp data dirs (`test/boards.ts`), and
 `boards.logic.test.ts` covers what the web app makes of the list. `pnpm sandbox --boards` starts a server with a board to
-switch to, an archived one and one that can't be opened; with `--cortex` the cloud server has them too.
+switch to, an archived one and one that can't be opened, with `local` sign-in or with `--stand-in`.

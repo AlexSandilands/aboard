@@ -117,7 +117,7 @@ export function CustomAutomationEditorPage() {
   );
 }
 
-/** Route component for `/settings/sail/custom/$customId/review`: what an agent asks for on a cloud board. */
+/** Route component for `/settings/sail/custom/$customId/review`: what an agent asks for. */
 export function AutomationRequestPage() {
   const { customId } = useParams({ from: "/_app/settings/sail/custom/$customId/review" });
   const custom = useCustomAutomations().data?.find((c) => c.id === customId);

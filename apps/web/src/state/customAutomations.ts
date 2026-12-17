@@ -95,7 +95,7 @@ export const useApplyAutomationDraft = () =>
 export const useDismissAutomationDraft = () =>
   useCustomMutation((id: string) => api<void>(`/api/sail/drafts/${enc(id)}`, { method: "DELETE" }));
 
-/** What waits for the owner's yes on an automation of a cloud board; null when nothing does. */
+/** What waits for the owner's yes on an automation; null when nothing does. */
 export function useAutomationRequest(id: string) {
   return useQuery({
     queryKey: [...queryKeys.customAutomations, id, "request"],

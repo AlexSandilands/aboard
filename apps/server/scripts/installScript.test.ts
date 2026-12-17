@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   BRAND,
-  RUNNER_INSTALL_RESULT_PREFIX,
   SERVER_CHECKSUMS,
   SERVER_LAUNCHER_NAME,
   brandEnv,
@@ -38,7 +37,7 @@ function published(options: { tamper?: boolean; version?: string } = {}) {
   writeFileSync(
     join(release, name, "bin", SERVER_LAUNCHER_NAME),
     // It says which version it is, as the real launcher does, without counting that as a call.
-    `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit 0; fi\necho "$* bind=\${${bind}:-} path=$PATH" >> "$HOME/calls"\nif [ "$1" = pair ]; then echo '{"code":"N5PA"}'; fi\n`,
+    `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit 0; fi\necho "$* bind=\${${bind}:-} path=$PATH" >> "$HOME/calls"\n`,
     { mode: 0o755 },
   );
   spawnSync("tar", ["-czf", join(release, `${name}.tar.gz`), "-C", release, name]);
@@ -62,37 +61,27 @@ function published(options: { tamper?: boolean; version?: string } = {}) {
 }
 
 describe.skipIf(platform === null)("install-runner.sh", () => {
-  it("downloads, checks and unpacks the release, links it, installs the service and prints a pairing code", () => {
+  it("downloads, checks and unpacks the release, links it, installs the service and says how to join a board", () => {
     const { run, root, home, name, calls } = published();
-    const out = run("--porcelain", "--tailscale");
+    const out = run("--port", "4400");
     expect(out.stderr).toBe("");
     expect(out.status).toBe(0);
-    expect(out.stdout.split("\n").filter((l) => l.startsWith("@@step"))).toEqual([
-      "@@step download",
-      "@@step verify",
-      "@@step service",
-      "@@step pair",
-    ]);
-    expect(out.stdout).toContain(`${RUNNER_INSTALL_RESULT_PREFIX}{"code":"N5PA"}`);
+    expect(out.stdout).toContain(`${SERVER_LAUNCHER_NAME} connect command`);
     expect(readlinkSync(join(root, "current"))).toBe(`releases/${name}`);
     expect(readlinkSync(join(home, ".local", "bin", SERVER_LAUNCHER_NAME))).toBe(
       join(root, "current", "bin", SERVER_LAUNCHER_NAME),
     );
-    const [service, pair] = calls().trim().split("\n");
-    expect(service).toMatch(/^service install bind=private path=/);
-    // With this machine's Tailscale address, when it has one.
-    expect(pair).toMatch(/^pair --json --tailscale-ip [\d.]* bind=private/);
+    // Listening on this machine only: the machine connects out to its board.
+    expect(calls().trim().split("\n")).toEqual([expect.stringMatching(/^service install bind= path=/)]);
   });
 
-  it("installs over what is there without downloading again, and talks to a person without --porcelain", () => {
+  it("installs over what is there without downloading again", () => {
     const { run, calls } = published();
     expect(run().status).toBe(0);
     const again = run();
     expect(again.status).toBe(0);
     expect(again.stdout).toContain("already downloaded");
-    expect(again.stdout).toContain("run this script\nagain with --tailscale");
-    expect(again.stdout).not.toContain("@@");
-    expect(calls().trim().split("\n")).toHaveLength(4);
+    expect(calls().trim().split("\n")).toHaveLength(2);
   });
 
   it("never moves a runner that is already there back a version", () => {
@@ -100,11 +89,11 @@ describe.skipIf(platform === null)("install-runner.sh", () => {
     expect(run().status).toBe(0);
     const before = calls();
     for (const older of ["9.9.8", "1.20.0", `${VERSION}-rc.1`]) {
-      const out = run("--version", older, "--porcelain");
+      const out = run("--version", older);
       expect([older, out.status]).toEqual([older, 1]);
       expect(out.stderr).toContain(`is on ${VERSION}, newer than ${older}`);
       // Refused before anything is downloaded or touched.
-      expect(out.stdout).not.toContain("@@step");
+      expect(out.stdout).not.toContain("Downloading");
     }
     expect(readlinkSync(join(root, "current"))).toBe(`releases/${name}`);
     expect(calls()).toBe(before);
@@ -114,12 +103,12 @@ describe.skipIf(platform === null)("install-runner.sh", () => {
     const rc = `${VERSION}-rc.10`;
     const { run } = published({ version: rc });
     expect(run().status).toBe(0);
-    const older = run("--version", `${VERSION}-rc.2`, "--porcelain");
+    const older = run("--version", `${VERSION}-rc.2`);
     expect(older.status).toBe(1);
     expect(older.stderr).toContain(`is on ${rc}, newer than ${VERSION}-rc.2`);
     // A later rc and the release are newer: refused only because this stand-in release doesn't have them.
     for (const newer of [`${VERSION}-rc.11`, VERSION]) {
-      const out = run("--version", newer, "--porcelain");
+      const out = run("--version", newer);
       expect(out.stderr).not.toContain("newer than");
       expect(out.stderr).toContain("Couldn't download");
     }
@@ -127,7 +116,7 @@ describe.skipIf(platform === null)("install-runner.sh", () => {
 
   it("installs nothing when the download doesn't match its checksum", () => {
     const { run, root, calls } = published({ tamper: true });
-    const out = run("--porcelain");
+    const out = run();
     expect(out.status).toBe(1);
     expect(out.stderr).toContain("doesn't match its checksum");
     expect(existsSync(join(root, "current"))).toBe(false);

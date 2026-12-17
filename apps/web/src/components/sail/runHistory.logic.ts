@@ -6,7 +6,6 @@ import {
   type SailRun,
   type SailRunFilter,
   type DeleteSailRunsResult,
-  type TaskLink,
 } from "@repo/contracts";
 import { z } from "zod";
 
@@ -143,22 +142,6 @@ export function deleteTitle(count: number): string {
   return count === 1 ? "Delete 1 run?" : `Delete ${count} runs?`;
 }
 
-/**
- * The agent session link a run's session was linked as on its task, so the run can open it as the task panel does;
- * null when the run has no task or session, or the link has since been removed.
- */
-export function runSessionLink(
-  tasks: ReadonlyArray<{ id: string; links: readonly TaskLink[] }> | undefined,
-  run: Pick<SailRun, "taskId" | "sessionId">,
-): Extract<TaskLink, { kind: "agent_session" }> | null {
-  if (!run.taskId || !run.sessionId) return null;
-  const links = tasks?.find((t) => t.id === run.taskId)?.links ?? [];
-  for (const link of links) {
-    if (link.kind === "agent_session" && link.ref.sessionId === run.sessionId) return link;
-  }
-  return null;
-}
-
 /** The first 8 characters of a session id, for a compact row; the whole id goes in its tooltip. */
 export const shortSessionId = (sessionId: string): string => sessionId.slice(0, 8);
 
@@ -191,7 +174,7 @@ export function automationChoices(
 
 /**
  * The machine a run ran on, and how it got there: a connected machine's own Sail made it, or this server sent it there
- * (work without a task on a cloud board, ADR 0044). Null for a run made here.
+ * (work without a task, ADR 0044). Null when it says neither.
  */
 export function runMachineOf(run: Pick<SailRun, "machine" | "sentTo">): { name: string; how: string } | null {
   if (run.machine) return { name: run.machine.name, how: "by its own Sail" };

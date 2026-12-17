@@ -11,7 +11,7 @@ import {
   standaloneRunner,
   type ServiceSwitches,
 } from "@repo/contracts";
-import { defaultHomeDir } from "../config.ts";
+import { defaultHomeDir, oldBoardHomeOf } from "../config.ts";
 import { runConnectCommand } from "../connectCli.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { runServiceCommand } from "./cli.ts";
@@ -43,7 +43,7 @@ export interface SetupDeps {
   connect: (args: string[]) => Promise<number>;
   switches: () => ServiceSwitches;
   setSwitches: (switches: ServiceSwitches) => void;
-  /** The data dir of this computer's old board (the board role), when it has one. */
+  /** The data dir of the board server this computer ran before Cortex (`oldBoardHomeOf`), when it has one. */
   oldBoard: () => string | null;
   /** `<id>-server old-boards export`: the old boards written to a file for a Cortex elsewhere (#410). */
   exportOld: () => Promise<number>;
@@ -189,7 +189,7 @@ export async function runSetupCommand(args: string[], deps: SetupDeps = defaultD
 function defaultDeps(): SetupDeps {
   const env = process.env;
   const runnerHome = env[brandEnv("HOME")] ?? defaultHomeDir("runner");
-  const boardHome = env[brandEnv("BOARD_HOME")] ?? defaultHomeDir("board");
+  const boardHome = oldBoardHomeOf(env);
   return {
     platform: process.platform,
     ask: process.stdin.isTTY

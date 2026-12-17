@@ -12,8 +12,9 @@ finds its way back to the task.
 
 There are two directions, and they use different channels.
 
-**Agent → board: MCP.** Every agent session talks to the board through the MCP server at
-`http://127.0.0.1:4317/mcp`. The agent reads the task (`get_task`), writes the plan (`set_plan`), updates
+**Agent → board: MCP.** Every agent session talks to the board through Cortex's MCP server, `<address>/mcp`
+(`http://127.0.0.1:4319/mcp` for this computer's Cortex), or through its machine's runner, which passes each call on to
+Cortex. The agent reads the task (`get_task`), writes the plan (`set_plan`), updates
 steps, links PRs and leaves handover notes. The skill in `skills/aboard/` teaches agents that workflow.
 This direction works with any MCP-capable harness and needs no configuration on the board's side.
 
@@ -135,9 +136,9 @@ PR doesn't carry the unmerged epic to the default branch).
 - `start_task_thread(task, mode: "followup")` does the same over MCP, beside a thread still busy on the task.
 
 Agents get the same prompts over MCP with `get_handoff_prompt(task, mode?, subagent?)`, which defaults the mode
-like the menu does. Its board link points at this server when it serves the built web app, else at the Vite dev
-server (`boardUrl` in `apps/server/src/mcp/shared.ts`). Under `pnpm dev` with a `dist/` left from an earlier
-build, that means the server's stale copy on :4317 rather than Vite.
+like the menu does. Its board link points at the address the owner opens Cortex at (`boardUrl` in
+`apps/server/src/mcp/shared.ts`, `publicOrigin`): with `local` sign-in Cortex's own port, never Vite's, so under
+`pnpm dev` it opens the build in `apps/web/dist`, which may be older than the code.
 
 ### Suggested model
 
@@ -210,10 +211,11 @@ an epic, when the provider is added and on in Settings → Agents → Providers 
 - a token is set;
 - the project has a T3 project id or a workspace folder T3 could know.
 
-Each of these entries also has a **Show in hand-off menus** switch in Settings → Agents → Providers (T3 Code, Claude Code,
-Copilot), stored as `handoffMenus` (each switch merges in, like notification kinds). Turning one off takes it out of the hand-off, Plan tasks, Suggest epics
-and Fix PR menus (`canStartProjectT3Thread`, `handoffClis`), for someone who has the tool but doesn't want it offered.
-Sessions and threads already linked still open, and agents can still start threads (`agentT3Threads`).
+Each of these entries can be left out of the menus by the `handoffMenus` setting (T3 Code, Claude Code, Copilot; each
+switch merges in, like notification kinds). Its **Show in hand-off menus** switches were on the Providers page, removed
+in #401 and not on Cortex yet ([provider settings](sail.md#provider-settings)), so `PATCH /api/settings` sets it. Turning
+one off takes it out of the hand-off, Plan tasks, Suggest epics and Fix PR menus (`canStartProjectT3Thread`,
+`handoffClis`), for someone who has the tool but doesn't want it offered. Sessions and threads already linked still open.
 
 After those entries comes **Custom hand-offs**, listing the user's saved prompts shown on the task's project whose
 target can start here (see [Custom hand-offs](#custom-hand-offs)). With none, it stays and leads to their settings.
@@ -579,8 +581,8 @@ For starting T3 threads:
 The chosen option means the board writes to T3 Code, which it originally never did. It still never touches
 T3's database or files; it only acts through T3's own API, with a token you issue. [Local review](local-review.md) uses the same channel for one more write: when nobody runs a review
 round, it posts a message into the task's linked thread (`orchestration.dispatchCommand`, `message.dispatch`).
-Epics add the only writes an agent can trigger: `start_task_thread` and `message_task_thread`. They stay off until
-the user turns on **Let agents start threads** ([epics.md](epics.md#t3-code-threads)).
+Epics add the only write an agent can trigger, `message_task_thread`; `start_task_thread` is refused on Cortex
+([epics.md](epics.md#t3-code-threads)).
 
 ## Code map
 

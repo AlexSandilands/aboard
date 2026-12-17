@@ -112,13 +112,6 @@ export function createJoinCodesService(
         throw new AppError("VALIDATION", "That code is wrong, already used or expired. Make a new one on the board.");
       }
       const known = fleet.byInstance(machine.instanceId);
-      if (known && !known.routes.some((r) => r.kind === "socket")) {
-        // Thrown before the code is spent: it works once the user has removed the machine.
-        throw new AppError(
-          "CONFLICT",
-          `The board already reaches this machine itself, as ${known.name}. Remove it there first, then use the same code.`,
-        );
-      }
       const name = known?.name ?? fleet.freeName(machine.name);
       const added = devices.add({ kind: "runner", name, instanceId: machine.instanceId });
       entry.state = "taken";

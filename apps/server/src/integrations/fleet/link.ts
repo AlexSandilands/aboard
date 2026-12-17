@@ -62,7 +62,7 @@ export const LINK_RETRY_MAX_MS = 5 * 60_000;
 export const retryDelayMs = (failures: number): number =>
   Math.min(RETRY_BASE_MS * 2 ** Math.max(0, failures - 1), LINK_RETRY_MAX_MS);
 
-const UNPAIRED = "It no longer accepts this board. Pair it again with a new code.";
+const UNPAIRED = "It no longer works for this board. Connect it again with a new code from Add machine.";
 const NEEDS_UPDATE = "It runs a version this board can't talk to until it is updated.";
 
 export function createMachineLink(deps: LinkDeps): MachineLink {

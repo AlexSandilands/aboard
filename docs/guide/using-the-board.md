@@ -78,10 +78,10 @@ A task can link to:
   a preset. Pasting a key or URL makes a link to it, and with **Link keys in titles** on, a key in a task's title is
   linked by itself. A key no system matches stays plain text.
 - **T3 Code threads**, one click back to the conversation (see [T3 Code](t3-code.md)).
-- **Claude Code, Codex and Antigravity sessions**, which agents link themselves. The card shows whether a
-  session is still running (a Codex or Antigravity session's only on Linux), and **Open in
-  terminal** resumes it in its folder (or forks it, for Claude Code, when it is still running). Choose the terminal in **Settings → Integrations → Terminal**; **Copy resume command**
-  works anywhere.
+- **Claude Code, Codex and Antigravity sessions**, which agents link themselves through their machine's runner. A
+  session the board started runs in tmux on the task's machine, and its menu copies the command that attaches to it
+  there ([Terminal sessions](hosting.md#terminal-sessions)); **Copy resume command** gives the line that resumes one
+  that ended.
 - **Any URL.**
 
 In the task panel, sessions (T3 threads, CLI sessions, Sail's runs) have a
@@ -144,9 +144,8 @@ start a blocked task.
 
 The agent that plans a task suggests a model tier (light, standard or deep) for implementing it. Say what
 each tier means in **Settings → Agents → Models**; copied prompts name it, and new T3 Code threads start on it. For
-Claude Code, Codex and Antigravity you choose the model from the list the CLI gives (or type one the list doesn't have) and
-how hard it thinks (its effort); new sessions and Sail's headless runs on that tier use both. **Rescan models**
-asks the CLIs again after you update them.
+Claude Code, Codex and Antigravity you type the model and choose how hard it thinks (its effort); new sessions and
+Sail's headless runs on that tier use both.
 
 The task panel's Details section shows the tier, the model you mapped to it and the planner's reason. Change
 or clear the tier from the dropdown there; picking one drops the planner's reason.
@@ -227,8 +226,8 @@ included in backups.
 ## Handing a task to an agent
 
 Every open task has a hand-off menu. **Copy prompt** copies a ready-to-paste prompt for any agent
-(Claude Code, Codex, …), with a planning variant for tasks that have no plan yet. With [T3 Code](t3-code.md) paired,
-**New T3 Code thread…** starts a thread for the task directly.
+(Claude Code, Codex, …), with a planning variant for tasks that have no plan yet. With [T3 Code](t3-code.md) connected on the task's
+machine, **New T3 Code thread…** starts a thread for the task there directly.
 
 For a prompt you send often, save it as a [custom hand-off](#custom-hand-offs): it then sits in the same menu.
 
@@ -236,16 +235,15 @@ A task of an epic delivered through an integration branch (the branch button in 
 [Merge ready PRs](sail.md#merge-ready-prs)) is handed off to start from that branch: the prompt
 says to open its pull request against it, and the T3 dialog opens on a new worktree from it.
 
-When Claude Code, Codex or Antigravity is installed and added in **Settings → Agents → Providers** (on your PATH, or at the path
-set there), **New Claude Code session…**, **New Codex session…** and **New Antigravity session…** open the CLI in a
-terminal with the task's prompt already typed in. The dialog lets you edit the prompt, switch to planning, pick a model (filled in from the task's
+When Claude Code, Codex or Antigravity is switched on in **Settings → Agents → Providers** and installed on the task's
+machine, **New Claude Code session…**, **New Codex session…** and **New Antigravity session…** start the CLI there,
+in tmux, with the task's prompt already typed in ([Terminal sessions](hosting.md#terminal-sessions)). The dialog lets you edit the prompt, switch to planning, pick a model (filled in from the task's
 suggested tier, set in **Settings → Agents → Models**), choose whether the CLI asks before it acts (**Your CLI's
 settings**, the default) or runs everything without asking (**Bypass**, remembered for each CLI) and choose where it runs: a new git worktree
 from a branch you pick (the default), the task's own worktree, or the project's own folder. The board links the session to the task straight
-away; a Codex or Antigravity session links itself once it starts, since those CLIs pick their own session id. On Windows Terminal, a task's sessions open as tabs of one window named after the task, and
-opening a session that is still running brings that window back to the front. On Windows a prompt with a `%` in it,
-or longer than about 8,000 characters, can't go on the command line: the session starts with a short pointer to the
-task instead, and the full prompt is on your clipboard to paste.
+away; a Codex or Antigravity session links itself once it starts, since those CLIs pick their own session id. Click
+**Copy command** in the message that says it started, and run it on that machine, or over SSH, to open the session.
+Windows machines have no tmux, so sessions can't start there.
 
 In both dialogs the branch list starts with the task's own branches, under **This task**: its pull requests' branches,
 its T3 threads' and the ones its sessions run on, each marked with where it came from. Pick one that already has a
@@ -274,14 +272,14 @@ Each one has:
 
 Drag a hand-off by its grip to change the menu's order. **Delete** asks before removing one. Until you have any, the
 menu's **Custom hand-offs** entry links to their settings instead. A hand-off is only offered where what it starts is: with the
-provider added, switched on and shown in the hand-off menus. Epics don't offer them.
+provider switched on, and able to start on the task's machine. Epics don't offer them.
 
 ## The card menu
 
 Right-click a card or an epic's header (or press the Menu key or Shift+F10 on it) for its menu: **Move to** a column,
 **Turn Sail on**, **Turn auto-merge on** and **Turn auto-review on** (or off, whichever would change something; not
 for epics or manual tasks), and everything in the task panel's **More actions** menu, so you don't have to open the
-panel first. **Copy link** copies a short link to the task, such as `http://127.0.0.1:4317/?task=42`, that you can open in the
+panel first. **Copy link** copies a short link to the task, such as `http://127.0.0.1:4319/?task=42`, that you can open in the
 browser or paste to an agent.
 
 To act on several tasks at once, Ctrl-click (⌘-click on a Mac) their cards to pick them, then right-click one of the
@@ -300,6 +298,9 @@ T3 Code thread, a Claude Code, Codex or Antigravity session, or **Copy planning 
 the code, shows you its draft and asks its questions, lets you approve simple tasks together and goes through bigger
 ones one at a time, and saves each plan with its suggested model and labels. The thread or session is linked to every
 task, and runs in the project's own folder since planning writes no code.
+
+Cortex can't start the planning thread or session itself yet, since no one machine has all the tasks: choose **Copy
+planning prompt** and paste it into an agent on a computer with the project.
 
 The agent follows the built-in planning skill. To use one of your own, pick it under **Settings → Tasks → Planning**,
 or for one project under **Settings → Projects → This project's overrides**.

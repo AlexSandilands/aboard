@@ -9,7 +9,7 @@ import { LogTail, isOwnHealth } from "./shell.logic.ts";
 export interface BoardServer {
   /** Base URL of the API/MCP server. */
   url: string;
-  /** False when we attached to a server someone else started (e.g. `pnpm dev`); we never stop that one. */
+  /** False when we attached to a server someone else started (e.g. `pnpm dev`'s Cortex); we never stop that one. */
   owned: boolean;
   /** Not ours because the machine's background service runs it, as the user chose. */
   fromService: boolean;
@@ -17,13 +17,13 @@ export interface BoardServer {
 }
 
 export interface ServerOptions {
-  /** Which server: this computer's board, its Cortex, or its runner alone (localServer.logic.ts). */
+  /** Which server: this computer's Cortex, or its runner alone (localServer.logic.ts). */
   server: ManagedServer;
   /** Bundled server entry (`server.mjs`). */
   bundle: string;
   /** Built web app, or null to keep the server's own default (the repo's `apps/web/dist`). */
   webDist: string | null;
-  /** Never start a server; `pnpm desktop` starts the dev server and waits for it before launching us. */
+  /** Never start a server: in development `pnpm dev` (or the sandbox) runs the Cortex, and the app waits for it. */
   attachOnly: boolean;
   /** Called if a server we own dies after startup. */
   onUnexpectedExit(details: string): void;
@@ -43,10 +43,13 @@ export class ServerStartError extends Error {
 const READY_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 5000;
 
-async function probe(url: string, role: ManagedServer["role"]): Promise<"ours" | "other" | "none"> {
+/** What answers on `url`: our server in `role`, an older version's board server, something else, or nothing. */
+async function probe(url: string, role: ManagedServer["role"]): Promise<"ours" | "older" | "other" | "none"> {
   try {
     const res = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1500) });
-    return isOwnHealth(await res.json().catch(() => null), role) ? "ours" : "other";
+    const body: unknown = await res.json().catch(() => null);
+    if (isOwnHealth(body, role)) return "ours";
+    return isOwnHealth(body, "board") ? "older" : "other";
   } catch {
     return "none";
   }
@@ -55,7 +58,7 @@ async function probe(url: string, role: ManagedServer["role"]): Promise<"ours" |
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Connects to this computer's server (the board, Cortex or the runner, as `options.server` says): reuses one already
+ * Connects to this computer's server (its Cortex or the runner, as `options.server` says): reuses one already
  * answering on the port (two servers on one SQLite file would fight), or the background service's when that runs one,
  * otherwise runs the bundled server in an Electron utilityProcess.
  */
@@ -67,13 +70,16 @@ export async function connectServer(options: ServerOptions): Promise<BoardServer
 
   const found = await probe(url, role);
   if (found === "ours") return attached;
-  if (found === "other") {
-    const what =
-      (await probe(url, "board")) === "ours" && role !== "board" ? `${BRAND.name}'s old board` : "another application";
+  if (found === "older" || found === "other") {
+    const what = found === "older" ? `an older version of ${BRAND.name}'s server` : "another application";
     throw new ServerStartError(`Port ${port} is in use by ${what}, so the ${name} can't start there.`, "");
   }
   if (options.attachOnly) {
-    throw new ServerStartError(`No ${BRAND.name} dev server on ${url}. Start the app with \`pnpm desktop\`.`, "");
+    throw new ServerStartError(
+      `No ${BRAND.name} ${name} answers on ${url}. In development the app only attaches to the one \`pnpm dev\` or ` +
+        `the sandbox runs: start the app with \`pnpm desktop\` or \`pnpm sandbox --desktop\`.`,
+      "",
+    );
   }
   if (fromService) {
     await waitForService(url, options.server);

@@ -3,11 +3,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGitFixture, git } from "../../test/gitRepo.ts";
 import { defaultRunGit, type RunGit } from "../backup.ts";
-import { branchSlug, forkBranch } from "./handoverFork.ts";
 import { looksSecret, pushLeftovers } from "./leftovers.ts";
 
-// What a reassign does to origin's branches (docs/features/fleet.md#handover-branches), on real git: a fork makes a
-// branch and moves none, leftover work only adds to its own.
+// What a machine that gives a task up does to origin's branches (docs/features/fleet.md#the-old-machine-gives-up), on
+// real git: leftover work only adds to its own branches.
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -36,106 +35,6 @@ function setup() {
     );
   return { repo, commit, worktree, origin };
 }
-
-describe("forking a fresh branch", () => {
-  const fork = (root: string, branches: string[], machineName = "Alex's Laptop", runGit: RunGit = defaultRunGit) =>
-    forkBranch({ runGit, root, branches, never: ["main"], machineName });
-
-  it("makes a new name each time from what is on origin, and moves no branch that is there", async () => {
-    const t = setup();
-    const before = t.origin();
-    // This clone is behind and has a commit nobody pushed: neither counts.
-    t.commit(t.worktree("feature"), "local.txt");
-    expect(await fork(t.repo.checkout, ["never-pushed", "feature"])).toEqual({
-      name: "feature-alexs-laptop",
-      from: "feature",
-      base: before.feature,
-      retired: ["never-pushed", "feature"],
-    });
-    expect((await fork(t.repo.checkout, ["feature"])).name).toBe("feature-alexs-laptop-2");
-    expect(t.origin()).toEqual({
-      ...before,
-      "feature-alexs-laptop": before.feature,
-      "feature-alexs-laptop-2": before.feature,
-    });
-  });
-
-  it("retires the branches it goes on from, but not a further pull request's", async () => {
-    const t = setup();
-    const made = await forkBranch({
-      runGit: defaultRunGit,
-      root: t.repo.checkout,
-      branches: ["feature", "gone", "other-pr"],
-      never: ["main"],
-      kept: ["feature", "other-pr"],
-      machineName: "laptop",
-    });
-    expect(made).toMatchObject({ from: "feature", retired: ["feature", "gone"] });
-  });
-
-  it("starts from the furthest branch that goes on from it, but not another pull request's or one beside it", async () => {
-    const t = setup();
-    const start = (name: string, from: string) => {
-      const path = t.worktree(name, from);
-      const tip = t.commit(path, `${name}.txt`);
-      git(path, "push", "--quiet", "origin", `${name}:${name}`);
-      return tip;
-    };
-    const session = start("session", "origin/feature");
-    const later = start("later", "origin/session");
-    start("beside", "main");
-    start("stacked-pr", "origin/later");
-    const made = await forkBranch({
-      runGit: defaultRunGit,
-      root: t.repo.checkout,
-      branches: ["feature", "session", "later", "beside", "stacked-pr"],
-      never: ["main"],
-      kept: ["feature", "stacked-pr"],
-      machineName: "laptop",
-    });
-    expect(later).not.toBe(session);
-    expect(made).toMatchObject({ name: "feature-laptop", from: "feature", base: later });
-    expect(t.origin()["feature-laptop"]).toBe(later);
-  });
-
-  it("doesn't go on from a branch that is where a pull request merged, unless one is open from it", async () => {
-    const t = setup();
-    const path = t.worktree("next", "main");
-    t.commit(path, "next.txt");
-    git(path, "push", "--quiet", "origin", "next");
-    const { feature } = t.origin();
-    const input = {
-      runGit: defaultRunGit,
-      root: t.repo.checkout,
-      branches: ["feature", "next"],
-      never: ["main"],
-      mergedHeads: [feature!],
-      machineName: "laptop",
-    };
-    expect(await forkBranch(input)).toMatchObject({ from: "next", retired: ["feature", "next"] });
-    expect(await forkBranch({ ...input, kept: ["feature"] })).toMatchObject({ from: "feature", base: feature });
-  });
-
-  it("has no name to give when nothing was pushed, or only the default branch is left", async () => {
-    const t = setup();
-    expect(await fork(t.repo.checkout, ["gone"])).toEqual({ name: null, from: null, base: null, retired: ["gone"] });
-    expect(await fork(t.repo.checkout, ["main"])).toMatchObject({ name: null, retired: [] });
-  });
-
-  it("refuses when origin can't be read", async () => {
-    const t = setup();
-    const offline: RunGit = async (args, cwd) =>
-      args[0] === "ls-remote" ? { code: 128, stdout: "", stderr: "no route to host" } : defaultRunGit(args, cwd);
-    await expect(fork(t.repo.checkout, ["feature"], "laptop", offline)).rejects.toThrow(
-      "laptop couldn't read origin's branches: no route to host",
-    );
-  });
-
-  it("names a branch after any machine", () => {
-    expect(branchSlug("Büro / PC #2")).toBe("b-ro-pc-2");
-    expect(branchSlug("電腦")).toBe("machine");
-  });
-});
 
 describe("pushing leftover work", () => {
   const push = (

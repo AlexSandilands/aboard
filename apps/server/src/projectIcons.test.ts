@@ -76,8 +76,9 @@ describe("findIconCandidates", () => {
 });
 
 describe("icon candidate routes", () => {
+  // A project has a folder only on a runner; on a Cortex every project's list is empty (below).
   const setup = async () => {
-    const h = createTestHarness();
+    const h = createTestHarness({ role: "runner" });
     const root = tempDir();
     put(root, "assets/logo.svg");
     put(root, "photo.png");
@@ -145,5 +146,13 @@ describe("icon candidate routes", () => {
   it("404s an unknown project", async () => {
     const { h } = await setup();
     expect((await h.request("/api/projects/nope/icon-candidates")).status).toBe(404);
+  });
+  it("lists none on a Cortex, whose projects have no folder there", async () => {
+    const h = createTestHarness();
+    const project = h.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const list = await h.request(`/api/projects/${project.id}/icon-candidates`);
+    expect(list.status).toBe(200);
+    expect(await list.json()).toEqual([]);
+    expect((await h.request(`/api/projects/${project.id}/icon-candidates/file?path=a.png`)).status).toBe(404);
   });
 });

@@ -1,7 +1,6 @@
-import { MachineRoute, SailLimits, SailLimitsOverride } from "@repo/contracts";
-import { z } from "zod";
+import { SailLimits, SailLimitsOverride } from "@repo/contracts";
 import { parseJson } from "../database.ts";
-import type { MachineRecord } from "./fleet.ts";
+import { routesOf, type MachineRecord } from "./fleet.ts";
 import type { Sql } from "./sql.ts";
 
 /**
@@ -35,14 +34,12 @@ interface Row {
   created_at: string;
 }
 
-const Routes = z.array(MachineRoute);
-
 const recordOf = (r: Row): ServerMachineRecord => ({
   id: r.id,
   instanceId: r.instance_id,
   name: r.name,
   prefix: r.prefix,
-  routes: Routes.safeParse(parseJson(r.routes_json)).data ?? [],
+  routes: routesOf(r.routes_json),
   note: r.note,
   knownAs: r.known_as,
   replacedAt: r.replaced_at,
@@ -147,18 +144,6 @@ export function createServerMachinesRepo(sql: Sql) {
     /** What is a board's own on every machine goes with it. */
     forgetBoard(boardId: string): void {
       sql.run("DELETE FROM machine_boards WHERE board_id = ?", boardId);
-    },
-
-    /** The boards on the machine's own computer as it last reported them, as JSON, and when; null before any report. */
-    boardsReport(machineId: string): { json: unknown; at: string } | null {
-      const row = sql.get<{ boards_json: string | null; boards_at: string | null }>(
-        "SELECT boards_json, boards_at FROM machines WHERE id = ?",
-        machineId,
-      );
-      return row?.boards_json && row.boards_at ? { json: parseJson(row.boards_json), at: row.boards_at } : null;
-    },
-    setBoardsReport(machineId: string, report: unknown, at: string): void {
-      sql.run("UPDATE machines SET boards_json = ?, boards_at = ? WHERE id = ?", JSON.stringify(report), at, machineId);
     },
   };
 }

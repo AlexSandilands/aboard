@@ -1,38 +1,32 @@
 # T3 Code
 
-The board works with [T3 Code](https://github.com/pingdotgg/t3code) when it's running and detects it
-automatically. Everything here is optional.
+The board works with [T3 Code](https://github.com/pingdotgg/t3code) on each machine that runs its tasks. Everything here
+is optional.
 
 ## Thread links
 
 Agents inside T3 Code attach their thread to the task they're working on. The card (while the thread is
-active) and the task panel then get an **Open in T3 Code** button. Choose in Settings whether it opens
-the desktop app or your paired browser.
-
-## Import projects
-
-Command palette → _Add project → From T3 Code_. This only reads; the board never touches T3 Code's data
-files, and only starts threads through T3 Code's own API when you ask it to.
+active) and the task panel then get an **Open in T3 Code** button.
 
 ## Live thread status and new threads
 
-Pair the board with T3 Code to see whether each linked thread is working, waiting for input or done, and
-to start new threads from a task:
+Connect a machine's T3 Code to see whether each linked thread there is working, waiting for input or done, and to start
+new threads from a task:
 
-1. In T3 Code, open **Settings → Connections → Create link** and allow "View environment" and "Operate
-   tasks".
-2. Paste the pairing link into the board's **Settings → Agents → Providers → T3 Code** (add T3 Code first) within 5 minutes. The board exchanges
-   it for a 30-day token.
+1. In the T3 Code desktop app, switch to that machine's environment (one connected over SSH counts), open **Settings →
+   Connections → Create link** and allow "Operate tasks". Or, on the machine, run
+   `t3 auth pairing create --ttl 10m`.
+2. Paste the link or token into **T3 Code on the machine**, in the machine's card under **Settings → Integrations →
+   Fleet**, and click **Connect**. The link works once.
 
-If you have the `t3` CLI, you can paste a token from it instead:
+A T3 Code server the desktop app started over SSH stops when the app disconnects. To keep one running, run
+`t3 service install` (or `t3 up`) on the machine.
 
-```sh
-t3 auth session issue --scope orchestration:read --scope orchestration:operate --token-only
-```
+With the link allowing "Operate tasks", the hand-off menu gets **New T3 Code thread…**, which opens a new thread for
+the task on its machine; you pick the model, access, worktree and branch in a dialog. A link that only reads shows the
+threads' status.
 
-`orchestration:read` alone is enough for thread status. With `orchestration:operate` too, the hand-off
-menu gets **New T3 Code thread…**, which opens a new thread for the task; you pick the model, access,
-worktree and branch in a dialog. To keep it out of the menu, turn off **Show in hand-off menus** under
-**Settings → Agents → Providers → T3 Code**.
+The board server from before Cortex could import projects from T3 Code and choose whether its links open the
+desktop app or the browser; neither is available on Cortex yet. Add a project by its repository address instead (**Add project…** in the command palette).
 
 More detail: [docs/features/agent-handoff.md](../features/agent-handoff.md).

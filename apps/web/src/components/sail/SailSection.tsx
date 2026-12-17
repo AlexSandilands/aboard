@@ -90,7 +90,7 @@ export function SailSection({ task }: { task: TaskDetail }) {
 }
 
 /**
- * On a board in the cloud: that the task needs approval and where it came from, or how it was approved. There is no
+ * That the task needs approval and where it came from, or how it was approved. There is no
  * button for it, since starting the task is what approves it.
  */
 function Approval({ task }: { task: TaskDetail }) {
@@ -228,7 +228,7 @@ function RunRow({ run, title, retryable }: { run: SailRun; title: string; retrya
         {run.threadUrl && isOpenable(run.threadUrl) ? (
           <DetailLink href={run.threadUrl} external={isWebUrl(run.threadUrl)} label={threadLinkLabel(run.threadUrl)} />
         ) : null}
-        {run.sessionId ? <SessionValue run={run} sessionId={run.sessionId} /> : null}
+        {run.sessionId ? <SessionValue sessionId={run.sessionId} /> : null}
         {cost ? <span className="tabular-nums">{cost}</span> : null}
         {run.exitCode !== null ? <span className="tabular-nums">exit {run.exitCode}</span> : null}
       </div>

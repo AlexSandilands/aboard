@@ -30,21 +30,22 @@ stored on the board and written into the text as a pill; agents get its file pat
 - **A task that doesn't exist yet:** the palette uploads without a `taskId` (the row's `task_id` is null, the
   file waits in `attachments/_pending/`). Creating the task claims the images its description refers to and
   moves them into its folder. The server removes unclaimed images older than a day when it starts.
-- **On a machine of a Cortex** the runner keeps the images of Cortex's tasks it fetches for its agents in
+- **On a connected machine** the runner keeps the images of Cortex's tasks it fetches for its agents in
   `attachments/_fetched/` of its own data dir (`keepFetched`), swept after a day like unclaimed ones.
 - **Deleting a task** deletes its folder. Deleting a project leaves its folders until the next start, when
   folders of tasks that no longer exist are swept.
 - **Agents:** `get_task` lists the task's images under **Images** with absolute paths, so Claude Code can open
-  a screenshot as a file. Nothing else shows them to agents. In [Cortex](cortex.md), whose files an agent can't open,
-  it lists their URLs.
+  a screenshot as a file. Nothing else shows them to agents. Called on [Cortex](cortex.md) itself, whose files an agent
+  can't open, it lists their URLs; an agent on a machine gets the machine's paths (below).
 - **Agents attach images too:** `update_step(step, images: [absolute paths])` stores image files from the
-  board's machine for the task (the screen capture step of a UI task, see [plans.md](plans.md#screen-captures)).
+  agent's machine for the task (the screen capture step of a UI task, see [plans.md](plans.md#screen-captures)).
   `AttachmentsService.uploadFromPaths` reads each file, takes the type from its leading bytes (the file name is
   not trusted) and applies the same rules as an upload: PNG, JPEG, GIF or WebP, up to 5 MB, signature checked.
   Every path is checked before any is stored, so one bad path attaches nothing. Each image's token is appended
   to the step's notes, which is what shows its thumbnail under the step. The server doesn't shrink images, so a
   file over 5 MB is refused with a message to save it as JPEG or WebP or scale it down; agents are told to do that
-  up front. Cortex can't read an agent's files either, so there it answers `NEEDS_RUNNER`.
+  up front. Cortex can't read an agent's files, so a call made to it directly answers `NEEDS_RUNNER`; on a machine the
+  runner reads them and sends them along (below).
 
 ## In the launch dialogs
 
@@ -67,22 +68,22 @@ previews, × removes), and Send waits for uploads to finish.
 
 ## On a connected machine
 
-A task handed to a connected machine takes its images along: after the hand-over, and before each run, the board
-sends the ones the machine doesn't have, and the runner stores them under the same ids in its own attachments
-folder (`attachments.adopt`, with the same type and size checks). The paths an agent on the machine is given are
-therefore the machine's. Images attached on the machine (an agent's screenshots) are copied back to the board after
-it reads the machine's log, under the same ids ([Fleet](fleet.md#images)).
+A task that runs on a connected machine keeps its images on the board: the machine keeps no copy of the task
+([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)). An agent there gets them by asking:
+`get_task` names each one, and the runner fetches it from the board over its connection into `attachments/_fetched/`
+(above), so the paths it is given are the machine's ([Fleet](fleet.md#images)). Images an agent attaches there
+(`update_step(images)`) are read by the runner and carried to the board with the call (`prepare` in
+`mcp/runnerTools.ts`), which stores them like an upload.
 
-A machine of a Cortex keeps no copy of the task (ADR 0042), so a launch there in the machine's T3 Code sends the
-dialog's images unclaimed (`PUT /fleet/attachments/:id` without `taskId`), for the machine to upload to its T3 Code;
-Cortex gives them to the task once the start is sent, and the machine sweeps its unclaimed copies after a day.
+A launch in the machine's T3 Code sends the dialog's images unclaimed (`PUT /fleet/attachments/:id` without
+`taskId`), for the machine to upload to its T3 Code; the board gives them to the task once the start is sent, and the
+machine sweeps its unclaimed copies after a day.
 
-Until one arrives, its pill says where it is. The task panel gives the images in it the holding machine's name and a
-revision (the detail query's `dataUpdatedAt`, since the image's arrival changes nothing in the detail) through
-`AttachmentSourceProvider`; `useImageMissing` loads each image again when the revision moves. One that doesn't load
-shows as a dashed pill reading "On <machine>, not here yet" for a held task and "Image missing" otherwise
-(`missingImage.logic.ts`), an inline image falls back to that pill, thumbnails leave it out, and the preview (which reads the task's detail for its revision) shows the same words
-instead of a broken image until it loads.
+The task panel gives the images in it the name of the machine the task runs on and a revision (the detail query's
+`dataUpdatedAt`) through `AttachmentSourceProvider`; `useImageMissing` loads each image again when the revision moves.
+One that doesn't load shows as a dashed pill reading "On <machine>, not here yet" for a task on a machine and "Image
+missing" otherwise (`missingImage.logic.ts`), an inline image falls back to that pill, thumbnails leave it out, and the
+preview (which reads the task's detail for its revision) shows the same words instead of a broken image until it loads.
 
 ## In a cloud server's bucket
 
@@ -97,8 +98,8 @@ failure. They are in a folder beside the database's, `<ABOARD_BUCKET_PATH>-image
   before the deletion finds it.
 
 
-A [move](board-moves.md) carries each image by itself, checked against its SHA-256 on the side that receives it, so
-the new board on Cortex has them in its bucket too. An image with a row and no file isn't moved; the preview counts it.
+A board [brought into Cortex](board-moves.md) carries each image by itself, checked against its SHA-256 as the board is
+built, so the new board has them in its bucket too. An image with a row and no file isn't brought.
 
 ## Backup
 

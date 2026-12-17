@@ -4,13 +4,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useNow } from "~/hooks/useNow";
-import {
-  useInCloud,
-  useProjectHasOrchestrateWork,
-  useSailOverview,
-  useSailScope,
-  useSailStatus,
-} from "~/state/queries";
+import { useProjectHasOrchestrateWork, useSailOverview, useSailScope, useSailStatus } from "~/state/queries";
 import { useSailMachines, useSailPlaces } from "~/state/sailFleet";
 import { useBoardView } from "~/state/ui";
 import { pillActivity, type PillActivity } from "./activity.logic";
@@ -100,9 +94,8 @@ export function SailPill({ project }: { project: Project }) {
   const hasWork = useProjectHasOrchestrateWork(project.id);
   const showTimer = useBoardView((s) => s.showSailTimer);
   const orchestrateOn = showTimer && Boolean(scope.data?.some((e) => e.automation === SAIL_ORCHESTRATE && e.enabled));
-  const inCloud = useInCloud();
-  const places = useSailPlaces(inCloud && orchestrateOn);
-  const machines = useSailMachines(inCloud && orchestrateOn);
+  const places = useSailPlaces(orchestrateOn);
+  const machines = useSailMachines(orchestrateOn);
   const place = places.data?.find((p) => p.automation === SAIL_ORCHESTRATE && p.projectId === project.id);
   // Minutes are all the pill shows, so a few ticks a minute keep it close enough.
   const now = useNow(15_000, orchestrateOn);
@@ -119,9 +112,9 @@ export function SailPill({ project }: { project: Project }) {
           entries: scope.data,
           paused: status?.paused,
           running: false,
-          engine: inCloud ? machines.data?.find((m) => m.id === place?.machineId)?.limits : overview.data.engine,
+          engine: machines.data?.find((m) => m.id === place?.machineId)?.limits,
           timeZone: place?.timeZone,
-          waiting: inCloud && (!place || place.wait !== null),
+          waiting: !place || place.wait !== null,
           hasWork,
           now,
         })

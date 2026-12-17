@@ -10,6 +10,7 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { signInBrowser } from "../../test/signIn.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import { fixError } from "./fixes.ts";
 import { defineOperation } from "./operations.ts";
@@ -64,18 +65,15 @@ async function setup(os: { pm: string; id: string } = { pm: "brew", id: "macos" 
   const { board, machine } = pair;
   const fixes = async (): Promise<MachineFixProgress[]> =>
     MachineFixesResponse.parse(await (await board.request(`/api/fleet/${machine.id}/fixes`)).json()).fixes;
-  const start = (body: unknown) =>
-    board.request(`/api/fleet/${machine.id}/fixes`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
+  // Starting and stopping a fix change the Fleet: the owner's, from a browser.
+  const owner = await signInBrowser(board);
+  const start = (body: unknown) => owner.request(`/api/fleet/${machine.id}/fixes`, { method: "POST", json: body });
   const tmux = () =>
     board.integrations.fleet
       .list()
       .machines.find((m) => m.id === machine.id)
       ?.readiness?.find((i) => i.id === "tmux");
-  return { ...pair, log, fixes, start, tmux };
+  return { ...pair, log, fixes, start, tmux, owner };
 }
 
 describe.skipIf(process.platform === "win32")("fixing a machine's prerequisites from the board", () => {
@@ -176,13 +174,10 @@ async function withStandIns(command: "fails" | "waits" | "unverified") {
   const { board, machine } = pair;
   const fixes = async (): Promise<MachineFixProgress[]> =>
     MachineFixesResponse.parse(await (await board.request(`/api/fleet/${machine.id}/fixes`)).json()).fixes;
-  const start = (body: unknown) =>
-    board.request(`/api/fleet/${machine.id}/fixes`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  return { ...pair, agentArgs, fixes, start };
+  // Starting and stopping a fix change the Fleet: the owner's, from a browser.
+  const owner = await signInBrowser(board);
+  const start = (body: unknown) => owner.request(`/api/fleet/${machine.id}/fixes`, { method: "POST", json: body });
+  return { ...pair, agentArgs, fixes, start, owner };
 }
 
 describe("a fix's error", () => {
@@ -197,11 +192,11 @@ describe("a fix's error", () => {
 
 describe("following a fix on the board", () => {
   it("stops a fix still running, cancelling its job on the machine", async () => {
-    const { machine, board, start, fixes, net } = await withStandIns("waits");
+    const { machine, owner, start, fixes, net } = await withStandIns("waits");
     expect((await start({ fix: "install-codex", mode: "command" })).status).toBe(202);
     await vi.waitFor(async () => expect((await fixes())[0]?.state).toBe("running"), { timeout: 10_000 });
     await vi.waitFor(() => expect(net.sent.some((r) => r.path === "/fleet/jobs" && r.method === "POST")).toBe(true));
-    const res = await board.request(`/api/fleet/${machine.id}/fixes/install-codex`, { method: "DELETE" });
+    const res = await owner.request(`/api/fleet/${machine.id}/fixes/install-codex`, { method: "DELETE" });
     expect(res.status).toBe(204);
     await vi.waitFor(async () => expect(await fixes()).toEqual([]), { timeout: 15_000 });
     expect(net.sent.some((r) => r.method === "DELETE" && r.path.startsWith("/fleet/jobs/operation-"))).toBe(true);
@@ -243,10 +238,10 @@ describe("following a fix on the board", () => {
   });
 
   it("forgets a failed Fix once its result is dismissed, as the card does", async () => {
-    const { machine, board, start, fixes } = await withStandIns("fails");
+    const { machine, owner, start, fixes } = await withStandIns("fails");
     expect((await start({ fix: "install-codex", mode: "command" })).status).toBe(202);
     await vi.waitFor(async () => expect((await fixes())[0]?.state).toBe("failed"), { timeout: 10_000 });
-    await board.request(`/api/fleet/${machine.id}/fixes/install-codex`, { method: "DELETE" });
+    await owner.request(`/api/fleet/${machine.id}/fixes/install-codex`, { method: "DELETE" });
     expect(await fixes()).toEqual([]);
     expect((await start({ fix: "install-codex", mode: "agent" })).status).toBe(409);
   });

@@ -65,7 +65,7 @@ function MachineSelect({
 }
 
 /**
- * Which machine a cloud board's automation runs on, project by project, what it waits for and its next run
+ * Which machine an automation runs on, project by project, what it waits for and its next run
  * (docs/features/cortex.md#work-without-a-task). Nothing for an automation that only ever acts on tasks.
  */
 export function PlacesSection({

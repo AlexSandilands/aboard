@@ -26,7 +26,6 @@ import { cycleStepStatus, railSegmentTone, STEP_STATUS_LABELS, type RailTone } f
 import { STEP_TITLE_TONE, StepStatusGlyph } from "./StepVisuals";
 import { useReadsLarge } from "./taskLayout";
 import type { PlanActions } from "./usePlanActions";
-import { StepWaitingMark } from "./RunOn";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { useReadOnly } from "~/state/connection";
 
@@ -166,7 +165,6 @@ export function PlanStepRow({
                 </button>
               )}
             </EditingControls>
-            <StepWaitingMark stepId={step.id} />
             {isCurrent && !editingTitle ? (
               <Badge variant="default" size="sm">
                 Now

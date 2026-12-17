@@ -1,6 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   taskNumberValue,
@@ -54,18 +53,7 @@ import type { Services } from "../services/types.ts";
 import type { RunGit } from "./backup.ts";
 import { resolveExecutable } from "./claudeCli.ts";
 import type { RemoteWork } from "./fleet/remoteWork.ts";
-import { spawnSsh, type SpawnSsh } from "./fleet/ssh.ts";
-import {
-  noSshRoute,
-  remotePreflight,
-  remoteSessionArgv,
-  remoteSessionScript,
-  REMOTE_SCRIPT_MAX,
-  runnerPortOf,
-  sshRouteOf,
-  tmuxSessionName,
-  type SshRoute,
-} from "./remoteTerminal.ts";
+import { tmuxSessionName } from "./remoteTerminal.ts";
 import { findWorktree, taskBranches, worktreesOf } from "./taskBranches.ts";
 import { messageOf } from "./util.ts";
 import {
@@ -286,19 +274,12 @@ export function createSessionLaunch(deps: {
   /** The machine holding a task, which makes a session's folder and link there; a board's only. */
   remote?: () => Pick<RemoteWork, "holder" | "prepareSession" | "can" | "sessionOptions">;
   /**
-   * A board with no terminal (a cloud board): the machine with the task starts its session by itself, detached in
-   * tmux, and the launch dialog's folder, branches and CLIs are that machine's (fleet/detachedSessions.ts).
-   */
-  detached?: boolean;
-  /**
    * The machine a session on a task it doesn't hold would be handed to first (ADR 0020, machines/launchOn.ts): its
    * options are that machine's, as for a held task. The start goes through the hand-over, wrapped by the caller.
    */
   launchTarget?: (taskId: string, moveTo?: string | null) => { id: string; name: string } | null;
   /** Whether a session that writes code started with `moveTo` moves the task (machines/launchOn.ts `move`, #234). */
   moves?: (taskId: string, moveTo: string) => boolean;
-  /** Runs `ssh` to ask a machine whether a session can open there. */
-  spawnSsh?: SpawnSsh;
   /** Whether a CLI session can open on a machine, from its last checks; a session is offered unless it can't. */
   sessionAvailability?: (machineId: string, harness: AgentHarness) => SessionAvailability;
   log?: Logger;
@@ -386,25 +367,9 @@ export function createSessionLaunch(deps: {
       short: (platform: NodeJS.Platform) => string;
       taskIds: readonly string[];
       actor: string;
-      /**
-       * A session on a connected machine: the terminal here runs ssh and tmux there, and the machine has already
-       * linked the session (`linkId`), since the task is its to change.
-       */
-      remote?: { route: SshRoute; tmuxName: string; mcpUrl: string; linkId: string | null };
     },
   ): Promise<StartSessionResult> => {
-    const { sessionId, cwd, label, remote } = session;
-    /** The command the terminal runs, and the folder it opens in here. */
-    const there = (argv: string[]): { argv: string[]; cwd: string } =>
-      remote
-        ? {
-            argv: remoteSessionArgv(
-              remote.route,
-              remoteSessionScript({ cwd, argv, tmuxName: remote.tmuxName, mcpUrl: remote.mcpUrl }),
-            ),
-            cwd: homedir(),
-          }
-        : { argv, cwd };
+    const { sessionId, cwd, label } = session;
     const argvFor = (prompt: string) => {
       const argv = newSessionArgv({
         harness,
@@ -422,7 +387,7 @@ export function createSessionLaunch(deps: {
 
     // The prompt as it can go on this command line, else a short one built from the task alone (the web app copies
     // the full prompt to the clipboard instead).
-    const board = remote ? null : (deps.boardRef?.() ?? null);
+    const board = deps.boardRef?.() ?? null;
     // The name is the user's own text, so it is made safe for this command line; the id is what the agent passes.
     const noted = (prompt: string) =>
       withBoardNote(prompt, board && { id: board.id, name: nameArgument(board.name, h.platform) });
@@ -432,19 +397,10 @@ export function createSessionLaunch(deps: {
     let argv = argvFor("value" in fitted ? fitted.value : short());
     let spec: LaunchSpec | null = null;
     let launchError: string | null = null;
-    const open = (cliArgv: string[]) => {
-      const run = there(cliArgv);
-      return resolved.launch(run.argv, run.cwd, window ? { window } : {});
-    };
-    /** Why the prompt's command doesn't fit where it runs, if it doesn't: tmux on a machine takes far less than here. */
+    const open = (cliArgv: string[]) => resolved.launch(cliArgv, cwd, window ? { window } : {});
+    /** Why the prompt's command doesn't fit the command line, if it doesn't. */
     const tooLong = (built: LaunchSpec): string | null =>
-      !fitsCommandLine(built, h.platform)
-        ? "The prompt is too long for the command line."
-        : remote &&
-            remoteSessionScript({ cwd, argv, tmuxName: remote.tmuxName, mcpUrl: remote.mcpUrl }).length >
-              REMOTE_SCRIPT_MAX
-          ? "The prompt is too long for tmux on the machine."
-          : null;
+      !fitsCommandLine(built, h.platform) ? "The prompt is too long for the command line." : null;
     try {
       spec = open(argv);
       const longReason = shortReason ? null : tooLong(spec);
@@ -458,9 +414,8 @@ export function createSessionLaunch(deps: {
       spec = null;
       launchError = messageOf(error);
     }
-    const pasted = there(argv);
     const result = {
-      command: copyCommand(resolved.shell, pasted.argv, pasted.cwd),
+      command: copyCommand(resolved.shell, argv, cwd),
       cwd,
       branch: session.branch,
       shortPrompt: shortReason ? argv.at(-1)! : null,
@@ -469,7 +424,6 @@ export function createSessionLaunch(deps: {
     // Linked whether or not the terminal starts: the prompt tells the agent the board linked it, and the command
     // to run by hand carries the same session id. Only a launched session has a window to bring back.
     const link = (opened: boolean): string | null => {
-      if (remote) return remote.linkId;
       if (!sessionId) return null;
       const ids = session.taskIds.map((taskId) => {
         const added = deps
@@ -537,72 +491,9 @@ export function createSessionLaunch(deps: {
     return { input, task, root };
   };
 
-  const startOnMachine = async (
-    task: TaskSummary,
-    input: StartSessionInput,
-    machine: { id: string; name: string },
-    actor: string,
-  ): Promise<StartSessionResult> => {
-    const record = deps.services().fleet.get(machine.id);
-    const route = sshRouteOf(record.routes);
-    if (!route) throw noSshRoute(machine);
-    const workspace = machineWorkspace(task, input, machine);
-    const ready = prepare(input.harness, true);
-    const effort = launchEffort(input.harness, input.effort);
-    const runId = randomUUID();
-    const sessionId = AGENT_HARNESSES[input.harness].presetSessionId ? runId : null;
-    const tmuxName = tmuxSessionName(runId);
-    // A session that links itself is told a token for its link call, which the machine finds this terminal by; a
-    // machine from before launch tokens guesses it by the CLI and the folder instead.
-    const launchToken =
-      sessionId === null && deps.remote!().can(machine.id, "launchTokens") === true
-        ? randomBytes(9).toString("hex")
-        : undefined;
-    await remotePreflight(deps.spawnSsh ?? spawnSsh, machine, route, {
-      harness: input.harness,
-      exe: ready.exe,
-      tmuxName,
-    });
-    const label = input.label ?? sessionLabel(input.mode, taskNumberValue(task));
-    const prepared = await deps.remote!().prepareSession(task.id, {
-      taskId: task.id,
-      harness: input.harness,
-      sessionId,
-      label,
-      tmux: tmuxName,
-      ...(launchToken ? { launch: launchToken } : {}),
-      workspace:
-        workspace.mode === "new_worktree" ? { mode: "new_worktree", baseRef: workspace.baseRef } : { mode: "current" },
-      actor,
-    })!;
-    return launch(ready, {
-      sessionId,
-      model: input.model,
-      effort,
-      permissions: input.permissions ?? "default",
-      prompt: launchToken ? withLaunchToken(input.prompt, input.harness, launchToken) : input.prompt,
-      cwd: prepared.cwd,
-      branch: prepared.branch,
-      label,
-      windowTask: taskNumberValue(task),
-      short: (platform) =>
-        input.label
-          ? handoffShortPrompt(input.label, task, input.harness, platform, [], launchToken)
-          : shortPrompt(input.mode, task, input.harness, platform, undefined, [], launchToken),
-      taskIds: [task.id],
-      actor,
-      remote: {
-        route,
-        tmuxName,
-        mcpUrl: `http://127.0.0.1:${runnerPortOf(record.routes)}/mcp`,
-        linkId: prepared.linkId,
-      },
-    });
-  };
-
   /**
-   * A session for a task a connected machine holds, on a board with no terminal: the machine makes the folder, links
-   * the session and starts the CLI by itself in a detached tmux session, which the user attaches to there.
+   * A session for a task a connected machine holds: the machine makes the folder, links the session and starts the CLI
+   * by itself in a detached tmux session, which the user attaches to there.
    */
   const startDetachedOnMachine = async (
     task: TaskSummary,
@@ -697,7 +588,7 @@ export function createSessionLaunch(deps: {
       const movedBranches = moved
         ? linkBranches(task.links, { exclude: [defaultBranch, task.integrationBranch], working: task.workingBranch })
         : null;
-      const there = deps.detached && holder ? await optionsThere(holder, task.projectId) : null;
+      const there = holder ? await optionsThere(holder, task.projectId) : null;
       return {
         clis: LAUNCHABLE_HARNESSES.map((harness) =>
           holder ? heldCliStatus(holder.id, harness) : cliStatus(settings, harness, h),
@@ -761,9 +652,7 @@ export function createSessionLaunch(deps: {
       const { input, task, root } = checkInput(taskId, rawInput);
       const holder = deps.remote?.().holder(task.id);
       if (holder) {
-        return deps.detached
-          ? startDetachedOnMachine(task, input, holder, actor)
-          : startOnMachine(task, input, holder, actor);
+        return startDetachedOnMachine(task, input, holder, actor);
       }
       if (!root) throw new AppError("VALIDATION", "The task's project has no folder to start a session in");
       const ready = prepare(input.harness);

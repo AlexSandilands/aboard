@@ -1,6 +1,6 @@
-import type { StartT3ThreadInput, TaskLink } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
 import { planSkillFor, tasksToPlan } from "./planning.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
@@ -62,48 +62,23 @@ describe("bulk planning", () => {
     expect(h.services.settings.get().planSkill).toEqual(global);
   });
 
-  it("starts one T3 thread for the tasks and links it to each", async () => {
+  // Planning the tasks together starts a session on a machine (plan-session, integrations/sessionLaunch.test.ts):
+  // Cortex has no T3 Code of its own to start a thread in.
+  it("starts no T3 thread on Cortex, and links nothing", async () => {
     const a = task("A");
-    const b = task("B");
-    const started: Array<{ input: StartT3ThreadInput; title: string }> = [];
-    h.integrations.startT3ProjectThread = (_id, input, title) => {
-      started.push({ input, title });
-      return Promise.resolve({ environmentId: "env-1", threadId: "th-plan" });
-    };
-    const res = await h.request(`/api/projects/${projectId}/plan-thread`, {
-      method: "POST",
-      json: { ...LAUNCH, taskIds: [a.id, b.id] },
-    });
-    expect(res.status).toBe(201);
-    expect(((await res.json()) as TaskLink[]).map((l) => l.taskId)).toEqual([a.id, b.id]);
-    expect(started).toHaveLength(1);
-    expect(started[0]!.title).toBe(`Planning #${a.number}, #${b.number}: Alpha`);
-    expect(started[0]!.input).not.toHaveProperty("taskIds");
-    for (const id of [a.id, b.id]) {
-      expect(h.services.tasks.summary(id).links).toMatchObject([
-        { kind: "t3_thread", ref: { environmentId: "env-1", threadId: "th-plan" } },
-      ]);
-    }
-  });
-
-  it("starts no thread when a task can't be planned", async () => {
-    const a = task("A");
-    const epic = task("Epic", { kind: "epic" });
     let started = 0;
     h.integrations.startT3ProjectThread = () => {
       started++;
       return Promise.resolve({ environmentId: "env-1", threadId: "th" });
     };
-    const res = await h.request(`/api/projects/${projectId}/plan-thread`, {
+    const { request } = await signInBrowser(h);
+    const res = await request(`/api/projects/${projectId}/plan-thread`, {
       method: "POST",
-      json: { ...LAUNCH, taskIds: [a.id, epic.id] },
+      json: { ...LAUNCH, taskIds: [a.id] },
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("NEEDS_RUNNER");
     expect(started).toBe(0);
-    const empty = await h.request(`/api/projects/${projectId}/plan-thread`, {
-      method: "POST",
-      json: { ...LAUNCH, taskIds: [] },
-    });
-    expect(empty.status).toBe(400);
+    expect(h.services.tasks.summary(a.id).links).toEqual([]);
   });
 });

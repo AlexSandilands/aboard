@@ -10,13 +10,12 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useUpdateSettings } from "~/state/mutations";
 import { queryKeys, useBackupStatus, useCloudBackups } from "~/state/queries";
 import { BackupIntervalRow, RestoreRows, useRunBackup } from "./backupRows";
-import { Verdict } from "./BackupSetupDialog";
 import { BlurInput } from "./BlurInput";
 import { backupProblem, bucketLines, hasBackup, PUBLIC_REPOSITORY } from "./cloudBackup.logic";
-import { CloudBackupDialog } from "./CloudBackupDialog";
+import { CloudBackupDialog, Verdict } from "./CloudBackupDialog";
 import { SettingsNote, SettingsRow, SettingsSection } from "./settingsLayout";
 
-/** The backups of a board in the cloud: its bucket, set up by its host, and a GitHub repository of the owner's. */
+/** The server's backups: its bucket, set up by its host, and a GitHub repository of the owner's. */
 export function CloudBackupSection({ settings }: { settings: AppSettings }) {
   const backups = useCloudBackups();
   return (

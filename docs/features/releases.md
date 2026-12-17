@@ -42,7 +42,7 @@ Publishing starts `.github/workflows/release.yml`. When it finishes, the release
 | `aboard-<version>.x86_64.rpm`                    | Fedora, openSUSE                                    |
 | `aboard-<version>-linux-x64.tar.gz`              | The unpacked app; the Arch package installs this    |
 | `aboard-server-<version>-<platform>.tar.gz`      | The headless server for a remote machine, with its own Node: `linux-x64`, `linux-arm64`, `darwin-arm64` ([Fleet](fleet.md)) |
-| `install-runner.sh`                              | Installs the headless server of this version on a machine as a runner, and prints a pairing code ([Fleet](fleet.md#installing-a-runner)) |
+| `install-runner.sh`                              | Installs the headless server of this version on a machine as a runner and starts its service; the machine then joins a board with the `connect` command Add machine shows ([Fleet](fleet.md#installing-a-runner)) |
 | `SHA256SUMS-windows.txt`, `SHA256SUMS-linux.txt`, `SHA256SUMS-server.txt` | Checksums of the files above |
 | `Aboard-Setup-<version>.exe.blockmap`            | Lets the Windows updater fetch only changed blocks  |
 | `latest.yml`, `latest-linux.yml`                 | The update feed the installed app reads             |

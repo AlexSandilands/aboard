@@ -15,9 +15,23 @@ import { createContext } from "../context.ts";
 import { openDatabase } from "../db/database.ts";
 import { openServerDatabase } from "../db/serverDatabase.ts";
 import { startServer } from "../server.ts";
-import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
+import type { Config } from "../config.ts";
+import type { IntegrationOverrides } from "../integrations/index.ts";
+import type { SignInConfig } from "../signInConfig.ts";
+import { boardsServer as startBoards, stopServers, type BoardsServer } from "../test/boards.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { serverConfig } from "../test/serverConfig.ts";
+
+/** `local` sign-in, as the Cortex on this computer has it: a page of its own needs no credential there (ADR 0041). */
+const LOCAL_SIGN_IN: SignInConfig = {
+  provider: { kind: "local" },
+  ownerEmail: "",
+  origin: null,
+  cookieSecret: "a cookie secret that only tests use",
+};
+/** The boards of a Cortex on this computer, which its own pages reach as the owner. */
+const boardsServer = (given: Partial<Config> = {}, overrides?: IntegrationOverrides) =>
+  startBoards({ signIn: LOCAL_SIGN_IN, ...given }, overrides);
 
 // Each test runs whole servers.
 const TIMEOUT = { timeout: 60_000 };
@@ -25,7 +39,10 @@ const quiet = { log: { warn: () => {}, info: () => {} } };
 
 const addTask = async (s: BoardsServer, board: string, title: string) => {
   const { generalProjectId } = await s.json<BoardSnapshot>(`${board}/api/board`);
-  return s.json<TaskDetail>(`${board}/api/tasks`, { method: "POST", json: { title, projectId: generalProjectId } });
+  return s.json<TaskDetail>(`${board}/api/tasks`, {
+    method: "POST",
+    json: { title, projectId: generalProjectId },
+  });
 };
 const tasksOf = async (s: BoardsServer, board: string) =>
   (await s.json<BoardSnapshot>(`${board}/api/board`)).tasks.map((t) => `#${t.number} ${t.title}`);
@@ -35,7 +52,9 @@ const archive = (s: BoardsServer, id: string) => s.request(`${BOARDS_PATH}/${id}
 /** Reads a board's live updates until `done`, and returns what came. */
 async function follow(s: BoardsServer, board: string) {
   const abort = new AbortController();
-  const res = await fetch(`${s.server.url}${board}/events`, { signal: abort.signal });
+  const res = await fetch(`${s.server.url}${board}/events`, {
+    signal: abort.signal,
+  });
   const events: Array<{ type: string }> = [];
   let ended = false;
   const reader = res.body!.getReader();
@@ -83,14 +102,20 @@ describe("the boards of a server", TIMEOUT, () => {
     });
     expect(existsSync(join(s.config.homeDir, "data.sqlite"))).toBe(true);
     expect(existsSync(join(s.config.homeDir, "boards"))).toBe(false);
-    expect(await s.json("/api/health")).toMatchObject({ ok: true, role: "board" });
+    expect(await s.json("/api/health")).toMatchObject({
+      ok: true,
+      role: "cortex",
+    });
   });
 
   it("keeps tasks, numbers, settings, images and live updates apart", async () => {
     const s = await boardsServer();
     const personal = await s.add("Personal");
     const at = `/b/${personal.id}`;
-    expect(personal).toMatchObject({ path: `${at}/`, folder: join(s.config.homeDir, "boards", personal.id) });
+    expect(personal).toMatchObject({
+      path: `${at}/`,
+      folder: join(s.config.homeDir, "boards", personal.id),
+    });
 
     const [here, there] = [await follow(s, ""), await follow(s, at)];
     const mine = await addTask(s, "", "Work");
@@ -103,7 +128,10 @@ describe("the boards of a server", TIMEOUT, () => {
     expect(await tasksOf(s, `/b/${first!.id}`)).toEqual(["#1 Work"]);
     expect((await s.request(`${at}/api/tasks/${mine.id}`)).status).toBe(404);
 
-    await s.json(`${at}/api/settings`, { method: "PATCH", json: { autoReview: true } });
+    await s.json(`${at}/api/settings`, {
+      method: "PATCH",
+      json: { autoReview: true },
+    });
     expect((await s.json<AppSettings>("/api/settings")).autoReview).toBe(false);
     expect((await s.json<AppSettings>(`${at}/api/settings`)).autoReview).toBe(true);
 
@@ -161,11 +189,22 @@ describe("the boards of a server", TIMEOUT, () => {
     const s = await boardsServer();
     await s.json("/api/settings", {
       method: "PATCH",
-      json: { autoReview: true, t3Token: "secret", backupEnabled: true, trashRetentionDays: 3, machineName: "desk" },
+      json: {
+        autoReview: true,
+        t3Token: "secret",
+        backupEnabled: true,
+        trashRetentionDays: 3,
+        machineName: "desk",
+      },
     });
-    await s.json("/api/sail/engine", { method: "PATCH", json: { maxConcurrent: 4, dryRun: true } });
+    await s.json("/api/sail/engine", {
+      method: "PATCH",
+      json: { maxConcurrent: 4, dryRun: true },
+    });
     const services = () => s.host.contexts().map((ctx) => ctx.services);
-    services()[0]!.sail.setScope("board", null, "start_planned", { mode: "on" });
+    services()[0]!.sail.setScope("board", null, "start_planned", {
+      mode: "on",
+    });
     expect(services()[0]!.sail.modes()).not.toEqual([]);
     const handoff = {
       name: "Ask",
@@ -208,7 +247,11 @@ describe("the boards of a server", TIMEOUT, () => {
     const s = await boardsServer(first.config, quiet);
     const [main, broken] = await s.list();
     expect(main).toMatchObject({ state: "open", taskCount: 1 });
-    expect(broken).toMatchObject({ name: "Personal", state: "failed", taskCount: null });
+    expect(broken).toMatchObject({
+      name: "Personal",
+      state: "failed",
+      taskCount: null,
+    });
     expect(broken!.error).toMatch(/not a database/);
 
     const at = `/b/${personal.id}`;
@@ -226,8 +269,8 @@ describe("the boards of a server", TIMEOUT, () => {
     rmSync(personal.folder, { recursive: true });
     const s = await boardsServer(first.config, quiet);
     const [main] = await s.list();
-    // A migration archives every board that opens, the last one too.
-    await s.host.moving.leave(main!.id, { to: "http://cortex.test", direction: "to-cortex", kind: "migration" });
+    // A move of the server archives every board that opens, the last one too.
+    await s.host.moving.leave(main!.id, { to: "http://cortex.test" });
     s.host.moving.left(main!.id, "http://cortex.test");
     expect(s.host.defaultId()).toBe(main!.id);
     expect((await s.request(BOARDS_PATH)).status).toBe(200);
@@ -244,7 +287,10 @@ describe("the boards of a server", TIMEOUT, () => {
     await first.stop();
     rmSync(personal.folder, { recursive: true });
     const s = await boardsServer(first.config, quiet);
-    expect((await s.list())[1]).toMatchObject({ state: "failed", error: expect.stringContaining("isn't there") });
+    expect((await s.list())[1]).toMatchObject({
+      state: "failed",
+      error: expect.stringContaining("isn't there"),
+    });
     expect(existsSync(personal.folder)).toBe(false);
   });
 
@@ -257,14 +303,24 @@ describe("the boards of a server", TIMEOUT, () => {
     renameSync(dbPath, `${dbPath}.away`);
     const s = await boardsServer(first.config, quiet);
     const [main] = await s.list();
-    expect(main).toMatchObject({ name: "Main", state: "failed", error: expect.stringContaining("isn't there") });
+    expect(main).toMatchObject({
+      name: "Main",
+      state: "failed",
+      error: expect.stringContaining("isn't there"),
+    });
     // What is the server's still changes, and its copy there has nowhere to go.
     s.host.store.write(() => s.host.store.settings.set("timeZone", "Europe/Oslo"));
     await new Promise((resolve) => setImmediate(resolve));
     expect(existsSync(dbPath)).toBe(false);
 
     renameSync(`${dbPath}.away`, dbPath);
-    expect((await s.request(`${BOARDS_PATH}/${main!.id}/restore`, { method: "POST" })).status).toBe(200);
+    expect(
+      (
+        await s.request(`${BOARDS_PATH}/${main!.id}/restore`, {
+          method: "POST",
+        })
+      ).status,
+    ).toBe(200);
     expect(await tasksOf(s, "")).toEqual(["#1 Work"]);
   });
 
@@ -337,7 +393,14 @@ describe("the boards of a server", TIMEOUT, () => {
     const rename = (name: string) => s.request(`${BOARDS_PATH}/${id}`, { method: "PATCH", json: { name } });
     expect((await rename("Home")).status).toBe(200);
     expect((await rename("main")).status).toBe(409);
-    expect((await s.request(BOARDS_PATH, { method: "POST", json: { name: "HOME", color: 1 } })).status).toBe(409);
+    expect(
+      (
+        await s.request(BOARDS_PATH, {
+          method: "POST",
+          json: { name: "HOME", color: 1 },
+        })
+      ).status,
+    ).toBe(409);
     expect((await s.list()).map((b) => b.name)).toEqual(["Main", "Home"]);
   });
 
@@ -345,7 +408,11 @@ describe("the boards of a server", TIMEOUT, () => {
     const s = await boardsServer();
     const { id } = await s.add("Personal");
     const bare = (path: string, method: string) =>
-      fetch(`${s.server.url}${path}`, { method, headers: { "content-type": "application/json" }, body: "{}" });
+      fetch(`${s.server.url}${path}`, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
     expect((await bare(BOARDS_PATH, "POST")).status).toBe(403);
     expect((await bare(`${BOARDS_PATH}/${id}`, "PATCH")).status).toBe(403);
     expect((await bare(`${BOARDS_PATH}/${id}/archive`, "POST")).status).toBe(403);
@@ -371,7 +438,10 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     await expect.poll(stream.ended).toBe(true);
 
     expect(await tasksOf(s, at)).toEqual(["#1 Home"]);
-    const refused = await s.request(`${at}/api/tasks/${task.id}`, { method: "PATCH", json: { title: "Changed" } });
+    const refused = await s.request(`${at}/api/tasks/${task.id}`, {
+      method: "PATCH",
+      json: { title: "Changed" },
+    });
     expect(refused.status).toBe(409);
     expect(await refused.text()).toContain("archived");
     // Past the route and the service, the database refuses too.
@@ -385,8 +455,12 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     // Still so after a restart.
     const again = await s.restart();
     expect(
-      (await again.request(`${at}/api/tasks`, { method: "POST", json: { title: "x", projectId: task.projectId } }))
-        .status,
+      (
+        await again.request(`${at}/api/tasks`, {
+          method: "POST",
+          json: { title: "x", projectId: task.projectId },
+        })
+      ).status,
     ).toBe(409);
     expect((await again.request(`${BOARDS_PATH}/${id}/restore`, { method: "POST" })).status).toBe(200);
     await addTask(again, at, "Again");
@@ -426,17 +500,31 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     // A session the user started counts as much as Sail's, until it is done.
     services.links.add(
       task.id,
-      { agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: s.config.homeDir } },
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: crypto.randomUUID(),
+          cwd: s.config.homeDir,
+        },
+      },
       "user",
     );
     const [link] = services.tasks.detail(task.id).links;
     services.links.setSnapshot(link!.id, { status: "input", inApp: false });
     expect((await archive(s, id)).status).toBe(409);
-    services.links.setSnapshot(link!.id, { status: "not_running", inApp: false });
+    services.links.setSnapshot(link!.id, {
+      status: "not_running",
+      inApp: false,
+    });
 
     // A machine that was removed says nothing any more.
     const machine = { id: crypto.randomUUID(), name: "Gone" };
-    const there = { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: "/work", machine } as const;
+    const there = {
+      harness: "claude-code",
+      sessionId: crypto.randomUUID(),
+      cwd: "/work",
+      machine,
+    } as const;
     services.links.setSnapshot(services.links.add(task.id, { agentSession: there }, "user").id, {
       status: "busy",
       inApp: false,
@@ -449,7 +537,11 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     const { id } = await s.add("Personal");
     const { services } = s.host.readable().find((b) => b.id === id)!.ctx;
     const task = await addTask(s, `/b/${id}`, "Home");
-    const session = { harness: "codex", sessionId: crypto.randomUUID(), cwd: s.config.homeDir } as const;
+    const session = {
+      harness: "codex",
+      sessionId: crypto.randomUUID(),
+      cwd: s.config.homeDir,
+    } as const;
     const link = services.links.add(task.id, { agentSession: session }, "user");
     services.links.setSnapshot(link.id, { status: "running", inApp: false });
     expect((await archive(s, id)).status).toBe(409);

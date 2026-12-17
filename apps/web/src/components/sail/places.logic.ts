@@ -7,7 +7,7 @@ import {
 } from "@repo/contracts";
 import { clockOf, withZone, zonedFormat } from "~/lib/boardClock.logic";
 
-// Where a cloud board's automations run, project by project (docs/features/cortex.md#work-without-a-task).
+// Where the board's automations run, project by project (docs/features/cortex.md#work-without-a-task).
 
 /** Follows the project's Runs on, as a select's value. */
 export const PROJECTS_MACHINE = "project";

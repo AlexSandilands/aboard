@@ -13,6 +13,7 @@ import { SAIL_FIX_PRS, fixPrs } from "../sail/automations/fixPrs.ts";
 import { reviewPrs } from "../sail/automations/reviewPrs.ts";
 import { SAIL_START_PLANNED, startPlanned } from "../sail/automations/startPlanned.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
@@ -23,7 +24,7 @@ async function connect(h: Harness) {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1:4317");
-      return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+      return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
     },
   });
   await client.connect(transport);
@@ -65,7 +66,7 @@ describe("retrying a Sail run", () => {
   beforeEach(async () => {
     h = createTestHarness({ integrations: { automations: [startPlanned, fixPrs, reviewPrs] } });
     agent = await connect(h);
-    const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
     taskId = h.services.tasks.create({ projectId: project.id, title: "Thing" }).id;
   });
   afterEach(async () => {
@@ -152,7 +153,9 @@ describe("retrying a Sail run", () => {
 
     // It fails the same way again, and can be handed back again.
     const again = endedRun(SAIL_REVIEW_PRS, codex, "failed");
-    const response = await h.request(`/api/sail/runs/${again.id}/retry`, { method: "POST" });
+    // Sail's routes are the owner's, at a signed-in browser, on a Cortex.
+    const browser = await signInBrowser(h);
+    const response = await browser.request(`/api/sail/runs/${again.id}/retry`, { method: "POST" });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ dedupeKey: `retried:${again.id}:${codex}`, needsAttention: false });
   });
@@ -172,24 +175,26 @@ describe("retrying a Sail run", () => {
 
   it("retries over REST, once, and never a dry run", async () => {
     const failed = endedRun(SAIL_START_PLANNED, "start:a", "failed");
-    const first = await h.request(`/api/sail/runs/${failed.id}/retry`, { method: "POST" });
+    // Sail's routes are the owner's, at a signed-in browser, on a Cortex.
+    const browser = await signInBrowser(h);
+    const first = await browser.request(`/api/sail/runs/${failed.id}/retry`, { method: "POST" });
     expect(first.status).toBe(200);
     expect(await first.json()).toMatchObject({ dedupeKey: `retried:${failed.id}:start:a` });
-    expect((await h.request(`/api/sail/runs/${failed.id}/retry`, { method: "POST" })).status).toBe(409);
+    expect((await browser.request(`/api/sail/runs/${failed.id}/retry`, { method: "POST" })).status).toBe(409);
 
     const dry = h.services.sail.record({
       automation: SAIL_START_PLANNED,
       candidate: { dedupeKey: "start:dry", summary: "start", taskId },
       dryRun: true,
     })!;
-    expect((await h.request(`/api/sail/runs/${dry.id}/retry`, { method: "POST" })).status).toBe(400);
-    expect((await h.request("/api/sail/runs/nope/retry", { method: "POST" })).status).toBe(404);
+    expect((await browser.request(`/api/sail/runs/${dry.id}/retry`, { method: "POST" })).status).toBe(400);
+    expect((await browser.request("/api/sail/runs/nope/retry", { method: "POST" })).status).toBe(404);
 
     // A run the automation has run again since is history, over REST too.
     const old = endedRun(SAIL_START_PLANNED, "start:old", "failed");
     await new Promise((r) => setTimeout(r, 5));
     endedRun(SAIL_START_PLANNED, "start:new", "succeeded");
-    const superseded = await h.request(`/api/sail/runs/${old.id}/retry`, { method: "POST" });
+    const superseded = await browser.request(`/api/sail/runs/${old.id}/retry`, { method: "POST" });
     expect(superseded.status).toBe(409);
     expect(h.services.sail.runsForTask(taskId).find((r) => r.id === old.id)?.dedupeKey).toBe("start:old");
   });

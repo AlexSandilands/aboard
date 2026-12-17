@@ -16,7 +16,6 @@ import {
   type OutwardStatus,
   type PairedBoard,
 } from "@repo/contracts";
-import type { MachinePairing } from "../../services/fleetAuth.ts";
 import { safeBoardAddresses } from "../fleetClient.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
 import { credentialId, type ConnectionFile, type StoredConnection } from "./connectionFile.ts";
@@ -31,6 +30,14 @@ import { PING_EVERY_MS, bytesOf, decodeFrame, encodeFrame, keepAlive } from "./s
 
 /** The pairing a call over the connection counts as. There is no token behind it: the connection is the credential. */
 export const CONNECTION_PAIRING_ID = "connection";
+
+/** The board a call over the connection came from (guard.ts), and since when this machine has worked for it. */
+export interface MachinePairing {
+  tokenId: string;
+  board: PairedBoard;
+  pairedAt: string;
+  lastUsedAt: string | null;
+}
 
 /** How often the file is looked at, so that `connect` and `connect stop` need no restart. */
 const FILE_CHECK_MS = 2_000;
@@ -65,8 +72,6 @@ export interface OutwardDeps {
   file: ConnectionFile;
   /** Answers a call of the board's as the runner's own app does, marked as coming from `pairing` (guard.ts). */
   serve: (request: Request, pairing: MachinePairing) => Promise<Response>;
-  /** Why this machine may not work for `board`, in a sentence (it is paired with another); null when it may. */
-  refuse: (board: PairedBoard) => string | null;
   resolve?: (hostname: string) => Promise<string[]>;
   retryDelay?: (failures: number) => number;
   fileCheckMs?: number;
@@ -224,12 +229,6 @@ export function createOutward(deps: OutwardDeps): Outward {
           settleAsk(ws, head, body);
         } else if (head.type === "welcome") {
           if (mine !== generation) return ws.terminate();
-          const why = deps.refuse(head.board);
-          if (why !== null) {
-            refusal = why;
-            ws.close(1000);
-            return;
-          }
           pairing = pairingWith(head.board);
           welcomed(to, head.board, head.protocolVersion, head.asks === true);
           if (head.asks === true) asker = { ws, lastId: 0, waiting: new Map() };
@@ -320,8 +319,6 @@ export function createOutward(deps: OutwardDeps): Outward {
     retryAt = null;
     const startedAt = Date.now();
     try {
-      const why = deps.refuse(to.board);
-      if (why !== null) throw new RefusedError(why);
       const origins = await safeBoardAddresses(to.url, deps.resolve);
       for (const [i, origin] of origins.entries()) {
         if (mine !== generation) return;

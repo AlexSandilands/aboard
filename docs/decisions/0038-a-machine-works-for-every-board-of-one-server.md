@@ -1,6 +1,8 @@
 # 0038 A machine works for every board of one server, with a store for each, and its owner manages the boards there
 
-Status: Accepted
+Status: Accepted. Since #401 a machine joins with a code and connects outward ([0027](0027-runners-connect-outward.md),
+[0031](0031-a-machine-joins-with-a-short-code.md)), and keeps no copies ([0042](0042-runners-pass-every-call-through-to-cortex.md)): what it says of pairing, tunnels and
+direct addresses, a board beside the runner, working copies, a change log the board polls and held tasks no longer applies
 
 Amends [0015](0015-machine-api-auth.md) and [0027](0027-runners-connect-outward.md) (one board per runner becomes one
 server per runner), [0017](0017-board-hosts-a-runner.md) (the hosted runner's one store, and the board it won't work for)

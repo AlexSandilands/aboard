@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SERVICE_SWITCHES_FILE, ServiceSwitches } from "@repo/contracts";
 
-// What the machine's background service runs, in a file of the runner's data dir: `service runner|server on|off` writes
+// What the machine's background service runs, in a file of the runner's data dir: `service runner|cortex on|off` writes
 // it and the running service follows it (supervisor.ts), so neither has to reach the other.
 
 /** The defaults when there is no file. Throws when there is one that can't be read. */

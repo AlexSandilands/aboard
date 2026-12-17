@@ -1,7 +1,11 @@
 # 0027 A runner opens the connection to its board, and one service per machine holds it
 
 Status: Accepted, amended by [0031](0031-a-machine-joins-with-a-short-code.md) for joining with a short code and replacing a machine,
-and by [0038](0038-a-machine-works-for-every-board-of-one-server.md): one server per runner, and its connection is shared by that server's boards, and by [0042](0042-runners-pass-every-call-through-to-cortex.md): a runner of a Cortex asks it over the connection
+and by [0038](0038-a-machine-works-for-every-board-of-one-server.md): one server per runner, and its connection is shared by that server's boards, and by [0042](0042-runners-pass-every-call-through-to-cortex.md): a runner of a Cortex asks it over the connection.
+Since #401 the socket is the only route: the `ssh` and `direct` routes, pairing, a runner refusing a paired board's
+server, the board's long poll on a change log, and the hosted runner are gone; a server listening on the user's network
+is Cortex's `BIND=private` ([0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)), and the service's parts are a runner and a Cortex. The connection, the runner's
+device credential, `connect`, reconnecting and one service per machine hold as written
 
 Supersedes the rule that a runner never calls the board: "the board calls the runner" in
 [0015](0015-machine-api-auth.md), kept as an open point by
@@ -12,7 +16,7 @@ that the user opens to their own network, and [0017](0017-board-hosts-a-runner.m
 ## Context
 
 Until now the board dialled each machine, over an SSH tunnel or at an address
-([Fleet](../features/fleet.md#routes-and-the-link)). A cloud server has no SSH keys to the user's computers and can't
+([Fleet](../features/fleet.md#routes)). A cloud server has no SSH keys to the user's computers and can't
 reach one behind a home router, so there the machine has to open the connection. A board at home gains from the same
 thing: a laptop that joins when it wakes needs no address the board can find.
 

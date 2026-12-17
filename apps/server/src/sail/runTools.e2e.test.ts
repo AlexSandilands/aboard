@@ -106,7 +106,7 @@ describe("a run on the board's run tools", { timeout: PROCESS_TEST_TIMEOUT }, ()
   afterEach(() => repo.cleanup());
 
   function setup(agent: (job: AgentJob, h: Harness) => Promise<string>) {
-    const h = createTestHarness({ integrations: { gitHost: host } });
+    const h = createTestHarness({ role: "runner", integrations: { gitHost: host } });
     h.services.settings.update({ providers: ALL_PROVIDERS });
     const project = h.services.projects.create({ title: "App", workspaceRoot: repo.checkout });
     const task = h.services.tasks.create({

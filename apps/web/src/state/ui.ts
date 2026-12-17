@@ -342,7 +342,6 @@ export function useSectionLayout(): SectionLayout {
 export type PaletteIntent =
   | { kind: "root" }
   | { kind: "add-project" }
-  | { kind: "import-t3" }
   /** A task for the Backlog: just a title and description. `epicId` puts it in that epic. */
   | { kind: "new-task"; projectId?: string; epicId?: string }
   /** An epic, which groups tasks. */

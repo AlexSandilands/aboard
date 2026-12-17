@@ -6,7 +6,7 @@ import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Context, Hono } from "hono";
-import { BRAND, MAX_FLEET_FRAME_BYTES, type PairedBoard } from "@repo/contracts";
+import { BRAND, MAX_FLEET_FRAME_BYTES } from "@repo/contracts";
 import { createApp, type AppContext } from "./app.ts";
 import { createClosedApp, createFront } from "./boards/front.ts";
 import { openBoards, type BoardFetch } from "./boards/host.ts";
@@ -17,7 +17,6 @@ import { isPidAlive } from "./integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
 import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
 import { createOutward } from "./integrations/fleet/outward.ts";
-import { boardsBeside, createHostedRunner, type HostedRunner } from "./hostedRunner.ts";
 import { acceptsPeer } from "./http/addresses.ts";
 import { instanceIdOf } from "./instance.ts";
 import { createLocalRunner, type LocalRunner } from "./localRunner.ts";
@@ -43,13 +42,6 @@ function staticCacheControl(root: string) {
   };
 }
 
-/** Why a runner may not connect to `board`: it serves one board, and never one it runs beside. */
-function refusalOf(board: PairedBoard, paired: PairedBoard | null, own: readonly string[]): string | null {
-  if (own.includes(board.instanceId)) return "This is the board's own machine: its tasks already run here.";
-  if (!paired || paired.instanceId === board.instanceId) return null;
-  return `This machine is paired with another board (${paired.name}). Unpair it first: ${BRAND.id}-server pair revoke --all`;
-}
-
 export interface RunningServer {
   /** The bound port (differs from `config.port` when that was 0). */
   port: number;
@@ -72,17 +64,13 @@ export interface RunningServer {
   contexts: () => AppContext[];
   /** The server's boards; a runner has none. */
   boards: Boards | null;
-  hostedRunner: HostedRunner | null;
   /** A Cortex's: this computer's runner, in its process (ADR 0041); null when it has none. */
   localRunner: LocalRunner | null;
 }
 
-/** The two servers of a machine's background service (service/supervisor.ts), each null while it doesn't run. */
+/** A machine's background service (service/supervisor.ts) as its servers see it; its runner is null while off. */
 export interface ServiceParts {
   runner: () => RunningServer | null;
-  server: () => RunningServer | null;
-  /** Set while the runner is switched on, whether or not it runs yet; `problem` says why it can't start. */
-  runnerOn: () => { problem: string | null } | null;
   /** The config the service starts this computer's Cortex with: a server move to this machine starts it so first. */
   cortexConfig?: () => Config;
   /** Switches the service to running the Cortex, its runner inside it: a server move here just switched to the copy. */
@@ -106,7 +94,6 @@ interface Served {
   contexts: () => AppContext[];
   ctx(): AppContext;
   boards: Boards | null;
-  hostedRunner: HostedRunner | null;
   localRunner: LocalRunner | null;
   serverMoves?: ServerMoves | null;
 }
@@ -124,9 +111,7 @@ export async function startServer(
   // Copied because the Origin guard reads the port per request and port 0 is only known after listen.
   const runtime: Config = { ...config };
   const served =
-    runtime.role === "runner"
-      ? serveRunner(runtime, overrides, service, inside)
-      : serveBoards(runtime, overrides, service);
+    runtime.role === "runner" ? serveRunner(runtime, overrides, service, inside) : serveBoards(runtime, overrides);
 
   const listen = (hostname: string) =>
     new Promise<Server>((resolve, reject) => {
@@ -167,9 +152,8 @@ export async function startServer(
 
   const address = server.address();
   runtime.port = typeof address === "object" && address ? address.port : runtime.port;
-  // Once for the computer, whatever runs on it. A hosted runner leaves both to the server it runs in, which installs the
-  // same skills into the same folders, and shares its temp folder and its process id.
-  const onUsersComputer = runtime.role !== "cortex" && !runtime.hostedBy;
+  // Once for the computer, by its runner: Cortex has no agent apps of the user's.
+  const onUsersComputer = runtime.role === "runner";
   // After an update, installed copies of the board skill catch up with the app.
   if (onUsersComputer) served.ctx().services.skillSync.syncAll();
   // The folders ACP runs of a process that is gone left in the temp folder; before any run of this one starts.
@@ -184,9 +168,7 @@ export async function startServer(
     );
   }
   for (const { outward } of served.contexts()) outward?.start();
-  // Not awaited: the boards are up whether or not their runner starts, which says why it didn't in Settings.
-  void served.hostedRunner?.start();
-  // Likewise: Cortex is up whether or not this computer's runner is, and its log says why not.
+  // Not awaited: Cortex is up whether or not this computer's runner is, and its log says why not.
   void served.localRunner?.start();
 
   let closing: Promise<void> | null = null;
@@ -202,7 +184,6 @@ export async function startServer(
     },
     contexts: served.contexts,
     boards: served.boards,
-    hostedRunner: served.hostedRunner,
     localRunner: served.localRunner,
     close() {
       const stop = () =>
@@ -220,9 +201,10 @@ export async function startServer(
           // SSE streams never end on their own; without this close() waits for every open board tab.
           server.closeAllConnections();
         });
-      // The runner it hosts first: it reads the boards' settings as it stops.
-      const runners = () =>
-        Promise.all([served.hostedRunner?.close(), served.localRunner?.close()]).then(() => undefined);
+      // Its runner first: it reads the boards' settings as it stops.
+      const runners = async () => {
+        await served.localRunner?.close();
+      };
       closing ??= runners().then(stop, stop);
       return closing;
     },
@@ -254,21 +236,7 @@ function serveRunner(
     overrides,
     app: (store) => createApp(store).fetch,
     prepare: (ctx, all) => {
-      const { fleetAuth } = ctx.services;
       ctx.serverMoveHosting = hosting;
-      if (service) {
-        ctx.integrations.runnerHost.besideBoard(() => {
-          const contexts = service.server()?.contexts() ?? [];
-          if (contexts.length === 0) return null;
-          const boards = contexts.map((board) => board.integrations.asLocalBoard());
-          return {
-            instanceIds: contexts.map((board) => board.instanceId),
-            workInFlight: () => boards.reduce((sum, board) => sum + board.workInFlight(), 0),
-            agentMcp: () => boards[0]!.agentMcp(),
-            boards: service.server()?.boards ?? null,
-          };
-        });
-      }
       ctx.outward = createOutward({
         file: createConnectionFile(runtime.homeDir),
         // How busy it is and the tasks it can start, for a board's pick on Any machine (ADR 0039).
@@ -279,8 +247,7 @@ function serveRunner(
           ),
         ),
         serve: async (request, pairing) => all.fetch(request, undefined, pairing),
-        refuse: (board) =>
-          refusalOf(board, fleetAuth.pairings()[0]?.board ?? null, boardsBeside(runtime, ctx.integrations.runnerHost)),
+        // No board server runs beside a runner any more (ADR 0041): it may work for any Cortex.
         ...overrides?.runnerHost?.outward,
         ...(overrides?.log ? { log: overrides.log } : {}),
       });
@@ -289,7 +256,7 @@ function serveRunner(
   });
   const ctx = stores.first;
   return {
-    fetch: (request, env) => stores.fetch(request, env),
+    fetch: (request, env, pairing) => stores.fetch(request, env, pairing),
     start: () => stores.start(),
     close: () => {
       void hosting.close();
@@ -298,14 +265,12 @@ function serveRunner(
     contexts: () => stores.contexts(),
     ctx: () => ctx,
     boards: null,
-    hostedRunner: null,
     localRunner: null,
   };
 }
 
-/** A board or a cloud server: every board on its list, each behind its own address (boards/front.ts). */
-function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?: ServiceParts): Served {
-  let hosted: HostedRunner | null = null;
+/** A Cortex: every board on its list, each behind its own address (boards/front.ts). */
+function serveBoards(runtime: Config, overrides?: IntegrationOverrides): Served {
   const web = runtime.webDist && existsSync(runtime.webDist) ? runtime.webDist : null;
   const withWeb = (app: Hono): BoardFetch => {
     if (web) {
@@ -316,40 +281,18 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     }
     return (request, env) => app.fetch(request, env);
   };
-  const runnerHere = runtime.role === "cortex" ? (runtime.localRunner ?? null) : null;
+  const runnerHere = runtime.localRunner ?? null;
   const host = openBoards({
     config: runtime,
     overrides,
     app: (ctx) => withWeb(createApp(ctx)),
     closedApp: (boards, board) => withWeb(createClosedApp(boards, board)),
-    hostedRunner: () => hosted ?? undefined,
     ownRunner: () => (runnerHere ? instanceIdOf(runnerHere.homeDir) : null),
   });
   const current = (): AppContext => {
     const [board] = host.readable();
     return (host.readable().find((b) => b.id === host.defaultId()) ?? board!).ctx;
   };
-  // A board may also run tasks for another board, in a second server in this process; off unless the user lets it.
-  if (runtime.role === "board") {
-    hosted = createHostedRunner({
-      board: runtime,
-      boardInstanceIds: () => host.contexts().map((ctx) => ctx.instanceId),
-      boards: () => host,
-      boardServices: () => current().services,
-      // A hosted runner gets the same fakes, so a test's board and its runner reach nothing real.
-      start: (runner) => startServer(runner, overrides),
-      changed: () => {
-        for (const ctx of host.contexts()) ctx.bus.publish({ type: "runner.changed" });
-      },
-      ...(service ? { serviceRunner: service.runner, serviceRunnerOn: service.runnerOn } : {}),
-      otherRunner: async () => {
-        const found = runtime.otherRunnerHome ? await runningServer(runtime.otherRunnerHome) : null;
-        return found?.health.role === "runner" ? found.url : null;
-      },
-    });
-    // The boards were opened before it was there to show.
-    host.withHostedRunner();
-  }
   const front = createFront(host, withWeb);
   // A Cortex on this computer runs this computer's tasks in a runner of its own, joined to it like any other (ADR 0041).
   const localRunner = runnerHere
@@ -379,7 +322,6 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     contexts: host.contexts,
     ctx: current,
     boards: host,
-    hostedRunner: hosted,
     localRunner,
     serverMoves: host.serverMoves,
   };

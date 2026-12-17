@@ -37,7 +37,7 @@ import { dumpMigrationExtras } from "../services/backup/dump.ts";
 import { bringBoards, folderMachineOf, placeFolders, type WaitingFolder } from "./bring.ts";
 import { boardFileStream, readBoardFile, type FileBoard } from "./file.ts";
 import { hasOldData, oldDatabasesStamp, oldFolderRefusal, oldGitDirs, readOldFolder, workOnlyHere } from "./folder.ts";
-import { boardImages } from "../moves/parts.ts";
+import { boardImages } from "./build.ts";
 import { isConnected } from "../serverMoves/runners.ts";
 
 // Cortex's side of bringing boards in and of board files (#410, docs/features/board-moves.md#migrating-into-cortex): the

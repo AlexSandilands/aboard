@@ -44,8 +44,7 @@ import { SERVER_SCHEMA_VERSION } from "../db/serverDatabase.ts";
 import { AppError } from "../errors.ts";
 import type { SecretsService } from "../services/secrets.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
-import { moveRefusals } from "../moves/checks.ts";
-import { isMoveOver, type MoveStage } from "@repo/contracts";
+import { moveRefusals } from "./checks.ts";
 import { publicOrigin } from "../signInConfig.ts";
 import { RETURN_KEY_SECRET, keyHashOf, moveOrigin, newServerMoveId, type ReceiverData } from "./receiver.ts";
 import { deviceOfMachine, machinesOf, repointMachines, requestMachine } from "./runners.ts";
@@ -341,26 +340,20 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
 
   // --- Checks ---
 
-  /** What stands in the way of the server leaving now: work on any board, a machine holding a task, another move. */
+  /** What stands in the way of the server leaving now: work on any board, a machine holding a task, a project's move. */
   function refusals(): BoardMoveRefusal[] {
     const found: BoardMoveRefusal[] = [];
     for (const { id, name, archived } of host.readable()) {
       const ctx = archived ? null : host.moving.contextOf(id);
       if (!ctx) continue;
-      for (const refusal of moveRefusals(ctx, "from-cortex")) {
+      for (const refusal of moveRefusals(ctx)) {
         found.push({ ...refusal, items: refusal.items.map((item) => `${name}: ${item}`) });
       }
     }
-    const boardMove = [...store.moves.all("computer"), ...store.moves.all("cortex")].some(
-      (m) =>
-        (m.side === "computer" && !isMoveOver(m.state as MoveStage)) ||
-        (m.side === "cortex" && ["allowed", "exported", "built"].includes(m.state)),
-    );
-    const projectMove = store.projectMoves.open().length > 0;
-    if (boardMove || projectMove) {
+    if (store.projectMoves.open().length > 0) {
       found.push({
         kind: "running",
-        message: "A board or a project is being moved. Wait for that move to end, then move the server.",
+        message: "A project is being moved. Wait for that move to end, then move the server.",
         items: [],
       });
     }
@@ -601,7 +594,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     const done: string[] = [];
     try {
       for (const board of running) {
-        await host.moving.leave(board.id, { to, direction: "from-cortex" });
+        await host.moving.leave(board.id, { to });
         done.push(board.id);
       }
     } catch (error) {

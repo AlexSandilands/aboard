@@ -1,4 +1,4 @@
-// What the Devices page says of each device of a board in the cloud, and of a credential just made
+// What the Devices page says of each device of the server, and of a credential just made
 // (docs/features/cortex.md#the-devices-page).
 import {
   OFFERED_PROVIDERS,

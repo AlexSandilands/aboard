@@ -6,7 +6,6 @@ import type { Config } from "./config.ts";
 import type { EventBus } from "./bus.ts";
 import { createFailureLimit, type FailureLimit } from "./services/failureLimit.ts";
 import type { DevicesService } from "./services/devices.ts";
-import type { MachinePairing } from "./services/fleetAuth.ts";
 import type { Services } from "./services/types.ts";
 import type { Integrations } from "./integrations/types.ts";
 import { registerSse } from "./sse.ts";
@@ -26,7 +25,6 @@ import { createClientMetadataReader, type ClientMetadataReader } from "./integra
 import { createAppSignInCodes, type AppSignInCodes } from "./services/appSignIn.ts";
 import type { ConnectorAccess } from "./services/connectorAccess.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
-import { registerMoveRoutes } from "./http/routes/moves.ts";
 import { registerOldBoardRoutes } from "./http/routes/oldBoards.ts";
 import { registerServerMoveRoutes } from "./http/routes/serverMoves.ts";
 import { registerProjectMoveRoutes } from "./http/routes/projectMoves.ts";
@@ -37,30 +35,17 @@ import { registerFleetConnectRoute } from "./http/routes/fleetConnect.ts";
 import { registerFleetJoinRoutes } from "./http/routes/fleetJoin.ts";
 import { registerFleetApiRoutes } from "./http/routes/fleetApi.ts";
 import { registerServerMoveHostingRoutes } from "./http/routes/serverMoveHosting.ts";
-import { registerHostedRunnerForwarding } from "./http/hostedForward.ts";
-import type { HostedRunner } from "./hostedRunner.ts";
 import type { Outward } from "./integrations/fleet/outward.ts";
 import type { ServerMoveHosting } from "./serverMoves/hosting.ts";
 import type { RunnerScope } from "./runner/types.ts";
 import { requestLabel, track } from "./integrations/loopMonitor.ts";
 
 export interface AppContext {
-  config: Pick<Config, "port" | "webPort" | "token" | "userHome"> &
+  config: Pick<Config, "port" | "webPort" | "token" | "userHome" | "role"> &
     Partial<
       Pick<
         Config,
-        | "webDist"
-        | "demo"
-        | "role"
-        | "bind"
-        | "hostedBy"
-        | "insideCortex"
-        | "signIn"
-        | "proxy"
-        | "basePath"
-        | "pagePath"
-        | "boardRef"
-        | "besideBoards"
+        "webDist" | "demo" | "bind" | "insideCortex" | "signIn" | "proxy" | "basePath" | "pagePath" | "boardRef"
       >
     >;
   /** This server's identity (instance.ts), which the machine descriptor reports. */
@@ -68,8 +53,6 @@ export interface AppContext {
   bus: EventBus;
   services: Services;
   integrations: Integrations;
-  /** A board's: the runner it hosts for another board when the user lets other machines run tasks here. */
-  hostedRunner?: HostedRunner;
   /** A board's: the server it shares with others. None for a runner, or a test of one board. */
   server?: BoardScope;
   /** A runner's: the connection it opens to its board, when its user gave it one to connect to. */
@@ -88,8 +71,6 @@ export interface AppContext {
 export interface GuardedBy {
   config: AppContext["config"];
   devices: DevicesService;
-  /** A runner's: whose a paired board's token is. */
-  verifyFleetToken: (token: string) => MachinePairing | null;
   signInProvider?: SignInProvider;
   /** The server's count of them, which its boards share; one of its own unless set. */
   failedSignIns?: FailureLimit;
@@ -114,7 +95,7 @@ let processMetadataReader: ClientMetadataReader | null = null;
  * An app behind the guard of its role, with nothing in it yet. The board in front of a path is taken off before any route
  * or rule looks at it, so `/b/<id>/api/tasks` is `/api/tasks` to all of them: the server picked this app by it.
  */
-export function guardedApp({ config, devices, verifyFleetToken, connectorAccess }: GuardedBy): Hono {
+export function guardedApp({ config, devices, connectorAccess }: GuardedBy): Hono {
   const app = new Hono({ getPath: (request) => splitBoardPath(getPath(request)).path });
   const { signIn } = config;
   if (config.role === "cortex") {
@@ -124,7 +105,7 @@ export function guardedApp({ config, devices, verifyFleetToken, connectorAccess 
     // What a request changes is put down to its credential, whatever name it gives itself (cortex.md#approval).
     app.use("*", (c, next) => asRequester(internalRequester(c.req.raw) ?? requesterOf(deviceOf(c)), next));
   } else {
-    app.use("*", guard({ config, verifyFleetToken, verifyDevice: (token) => devices.verify(token) }));
+    app.use("*", guard({ config }));
   }
   // Names the request in an event-loop stall line (integrations/loopMonitor.ts).
   app.use("*", (c, next) => {
@@ -132,7 +113,7 @@ export function guardedApp({ config, devices, verifyFleetToken, connectorAccess 
     return label ? track(label, next) : next();
   });
   app.get("/api/health", (c) =>
-    c.json({ ok: true, id: BRAND.id, version: BRAND.version, role: config.role ?? "board" } satisfies Health),
+    c.json({ ok: true, id: BRAND.id, version: BRAND.version, role: config.role } satisfies Health),
   );
   return app;
 }
@@ -182,11 +163,10 @@ export function registerSignIn(
 
 /** Composes the HTTP app of one board. Exported separately from main.ts so tests can drive it via app.request(). */
 export function createApp(ctx: AppContext): Hono {
-  const { devices, fleetAuth } = ctx.services;
+  const { devices } = ctx.services;
   const by: GuardedBy = {
     config: ctx.config,
     devices,
-    verifyFleetToken: (token) => fleetAuth.verify(token),
     connectorAccess: ctx.services.connectorAccess,
     passkeys: ctx.services.passkeys,
     ...(ctx.readClientMetadata ? { readClientMetadata: ctx.readClientMetadata } : {}),
@@ -203,12 +183,9 @@ export function createApp(ctx: AppContext): Hono {
   const app = guardedApp(by);
   registerSignIn(app, by);
   if (ctx.server) registerBoardRules(app, ctx.server);
-  // Before the routes: a task the hosted runner holds is the runner's to answer for.
-  if (ctx.hostedRunner) registerHostedRunnerForwarding(app, ctx.hostedRunner, ctx.services);
   if (ctx.config.role !== "runner") {
     if (ctx.server) registerBoardRoutes(app, { config: ctx.config, server: ctx.server });
     if (ctx.server) registerProjectMoveRoutes(app, { config: ctx.config, server: ctx.server });
-    registerMoveRoutes(app, ctx);
     registerOldBoardRoutes(app, ctx);
     registerServerMoveRoutes(app, ctx);
     registerDeviceRoutes(app, {

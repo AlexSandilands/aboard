@@ -112,33 +112,16 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor,
                 : {}),
               ...(agentSession?.success
                 ? {
-                    agentSession:
-                      // An agent on a runner links a session that is on this machine: the link says which, so the
-                      // board it is shown on knows where the session's files are.
-                      ctx.config.role === "runner"
-                        ? {
-                            ...withoutTmux(agentSession.data),
-                            machine: { id: ctx.instanceId, name: services.settings.get().machineName },
-                            // A session the board opened here in tmux, that links itself (Codex): where to find it.
-                            ...tmuxOf(
-                              ctx.integrations.runnerHost.interactive.terminalFor({
-                                taskId: id,
-                                harness: agentSession.data.harness,
-                                sessionId: agentSession.data.sessionId,
-                                cwd: agentSession.data.cwd,
-                                launch: args.agentSession?.launch,
-                              }),
-                            ),
-                          }
-                        : passedOn
-                          ? {
-                              // The same, from a runner of a Cortex that passed its agent's call on (ADR 0042): the
-                              // machine is the one that called, and the terminal is what that runner found for it.
-                              ...withoutTmux(agentSession.data),
-                              machine: { id: passedOn.instanceId, name: passedOn.name },
-                              ...tmuxOf(passedOn.tmux ?? null),
-                            }
-                          : withoutTmux(agentSession.data),
+                    agentSession: passedOn
+                      ? {
+                          // From a runner of a Cortex that passed its agent's call on (ADR 0042): the link says which
+                          // machine the session is on, so the board it is shown on knows where its files are, and the
+                          // terminal is what that runner found for it.
+                          ...withoutTmux(agentSession.data),
+                          machine: { id: passedOn.instanceId, name: passedOn.name },
+                          ...tmuxOf(passedOn.tmux ?? null),
+                        }
+                      : withoutTmux(agentSession.data),
                   }
                 : {}),
               ...(args.label ? { label: args.label } : {}),

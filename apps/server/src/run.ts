@@ -21,8 +21,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   installLogStamp();
   const config = loadConfig(env, args);
   let server = await startServer(config);
-  const role = config.role === "board" ? "" : ` in the ${config.role} role`;
-  console.log(`[${BRAND.id}] listening on ${server.url}${role}  (data: ${config.homeDir})`);
+  console.log(`[${BRAND.id}] listening on ${server.url} in the ${config.role} role  (data: ${config.homeDir})`);
   // A cloud server answers to the address it is signed in at and no other.
   const address = config.signIn ? boardUrlOf({ ...config, port: server.port }) : server.url;
   if (config.signIn?.provider.kind === "local") {
@@ -87,8 +86,8 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
 }
 
 /**
- * Runs this machine's background service as this process until it is told to stop: the runner and the local server,
- * whichever are switched on (service/supervisor.ts).
+ * Runs this machine's background service as this process until it is told to stop: the runner and this computer's
+ * Cortex, whichever are switched on (service/supervisor.ts).
  */
 export async function runService(env: NodeJS.ProcessEnv): Promise<void> {
   installLogStamp();

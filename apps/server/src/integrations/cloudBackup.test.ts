@@ -299,8 +299,8 @@ describe("the routes", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(h.integrations.cloudBackups().repository).toBeNull();
   });
 
-  it("aren't there for a board at home, whose setup stays as it was", async () => {
-    const h = createTestHarness();
+  it("aren't there for a machine's runner, whose setup stays as it was", async () => {
+    const h = createTestHarness({ role: "runner" });
     expect((await h.request(CLOUD_BACKUPS_PATH)).status).toBe(400);
     const body = { backupDir: "/nonexistent/x", backupRemote: "/nonexistent/y" };
     expect((await h.request("/api/settings", { method: "PATCH", json: body })).status).toBe(200);

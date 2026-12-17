@@ -12,14 +12,23 @@ import {
 import { describe, expect, it } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
 
 const DAY = 24 * 60 * 60_000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
-function setup() {
-  const h = createTestHarness();
-  const alpha = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const beta = h.services.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+/** On Cortex what Sail keeps is the owner's to change, signed in with a browser: `h.request` is that browser's. */
+async function setup() {
+  const harness = createTestHarness();
+  const h = { ...harness, request: (await signInBrowser(harness)).request };
+  const alpha = h.services.projects.create({
+    title: "Alpha",
+    repository: "github.com/acme/alpha",
+  });
+  const beta = h.services.projects.create({
+    title: "Beta",
+    repository: "github.com/acme/beta",
+  });
   const repo = createRepos(h.db).sailRuns;
   let n = 0;
   const insert = (over: Partial<SailRun> = {}): SailRun => {
@@ -67,7 +76,7 @@ function setup() {
 
 describe("GET /api/sail/runs/history", () => {
   it("pages newest first by (created_at, id), and new runs don't shift the pages", async () => {
-    const { insert, page } = setup();
+    const { insert, page } = await setup();
     // Two runs share a millisecond: the id breaks the tie.
     const same = ago(5 * DAY);
     insert({ createdAt: ago(9 * DAY) });
@@ -91,14 +100,14 @@ describe("GET /api/sail/runs/history", () => {
   });
 
   it("has no next cursor when the page is exactly the rest", async () => {
-    const { insert, page } = setup();
+    const { insert, page } = await setup();
     insert();
     insert();
     expect((await page("automation=orchestrate&limit=2")).nextCursor).toBeNull();
   });
 
   it("filters by automation, with 'all' listing every automation", async () => {
-    const { insert, ids } = setup();
+    const { insert, ids } = await setup();
     insert({ automation: "orchestrate" });
     insert({ automation: "custom:abc" });
     insert({ automation: "review_prs" });
@@ -108,9 +117,13 @@ describe("GET /api/sail/runs/history", () => {
   });
 
   it("filters by outcome, telling deferred runs and dry runs from plain skips", async () => {
-    const { insert, ids } = setup();
+    const { insert, ids } = await setup();
     insert({ status: "failed", error: "boom" });
-    insert({ status: "skipped", deferred: "head_moved", summary: "PR #3 moved on" });
+    insert({
+      status: "skipped",
+      deferred: "head_moved",
+      summary: "PR #3 moved on",
+    });
     insert({ status: "skipped" });
     insert({ status: "skipped", dryRun: true });
     insert({ status: "running", finishedAt: null });
@@ -125,13 +138,13 @@ describe("GET /api/sail/runs/history", () => {
   });
 
   it("keeps a run's deferral", async () => {
-    const { insert, page } = setup();
+    const { insert, page } = await setup();
     insert({ status: "skipped", deferred: "head_moved" });
     expect((await page("automation=orchestrate")).runs[0]?.deferred).toBe("head_moved");
   });
 
   it("filters by project", async () => {
-    const { insert, ids, beta } = setup();
+    const { insert, ids, beta } = await setup();
     insert();
     insert({ projectId: beta.id });
     insert({ projectId: null });
@@ -139,7 +152,7 @@ describe("GET /api/sail/runs/history", () => {
   });
 
   it("filters by time: since is inclusive, until is exclusive", async () => {
-    const { insert, ids } = setup();
+    const { insert, ids } = await setup();
     insert({ createdAt: "2026-03-01T00:00:00.000Z" });
     insert({ createdAt: "2026-03-02T00:00:00.000Z" });
     insert({ createdAt: "2026-03-03T00:00:00.000Z" });
@@ -155,10 +168,16 @@ describe("GET /api/sail/runs/history", () => {
   });
 
   it("searches the id, the project's title, #N, and the summary and handover text", async () => {
-    const { h, insert, ids, beta } = setup();
+    const { h, insert, ids, beta } = await setup();
     const task = h.services.tasks.create({ projectId: beta.id, title: "T" });
     insert({ summary: "restarted the flaky job" });
-    insert({ output: { kind: "scheduled_agent", summary: "triaged", handover: "waiting on the DEPLOY window" } });
+    insert({
+      output: {
+        kind: "scheduled_agent",
+        summary: "triaged",
+        handover: "waiting on the DEPLOY window",
+      },
+    });
     insert({ projectId: beta.id });
     insert({ taskId: task.id, projectId: beta.id });
     expect(await ids("automation=all&q=flaky")).toEqual(["run-001"]);
@@ -170,7 +189,7 @@ describe("GET /api/sail/runs/history", () => {
   });
 
   it("treats % and _ in the search as text", async () => {
-    const { insert, ids } = setup();
+    const { insert, ids } = await setup();
     insert({ summary: "100% done" });
     insert({ summary: "1000 done" });
     insert({ summary: "a_b" });
@@ -180,7 +199,7 @@ describe("GET /api/sail/runs/history", () => {
   });
 
   it("answers 400 to bad dates, cursors, limits and a missing automation", async () => {
-    const { insert, history } = setup();
+    const { insert, history } = await setup();
     insert();
     expect((await history("automation=all&since=yesterday")).status).toBe(400);
     expect((await history("automation=all&until=2026-03-01")).status).toBe(400);
@@ -194,32 +213,39 @@ describe("GET /api/sail/runs/history", () => {
 
 describe("POST /api/sail/runs/delete", () => {
   it("deletes the runs asked for by id and publishes sail.changed", async () => {
-    const { h, insert, del, count } = setup();
+    const { h, insert, del, count } = await setup();
     insert();
     insert();
     insert();
     h.events.length = 0;
     const result = await del({ ids: ["run-001", "run-003", "missing"] });
-    expect(result).toEqual({ preview: false, deleted: 2, kept: 0, keptReasons: [] });
+    expect(result).toEqual({
+      preview: false,
+      deleted: 2,
+      kept: 0,
+      keptReasons: [],
+    });
     expect(count()).toBe(1);
     expect(h.events.some((e) => e.type === "sail.changed")).toBe(true);
   });
 
   it("deletes every run matching a filter, and only those", async () => {
-    const { insert, del, count, ids } = setup();
+    const { insert, del, count, ids } = await setup();
     insert({ createdAt: "2026-03-01T00:00:00.000Z" });
     insert({ createdAt: "2026-03-02T00:00:00.000Z" });
     insert({ createdAt: "2026-03-03T00:00:00.000Z" });
     insert({ createdAt: "2026-03-01T00:00:00.000Z", automation: "review_prs" });
     // `until` is exclusive: the run at exactly that time stays.
-    const result = await del({ filter: { automation: "orchestrate", until: "2026-03-02T00:00:00.000Z" } });
+    const result = await del({
+      filter: { automation: "orchestrate", until: "2026-03-02T00:00:00.000Z" },
+    });
     expect(result.deleted).toBe(1);
     expect(count()).toBe(3);
     expect(await ids("automation=all")).toEqual(["run-003", "run-002", "run-004"]);
   });
 
   it("a preview counts what would go and deletes nothing", async () => {
-    const { h, insert, del, count } = setup();
+    const { h, insert, del, count } = await setup();
     insert();
     insert({ status: "running", finishedAt: null });
     h.events.length = 0;
@@ -235,41 +261,65 @@ describe("POST /api/sail/runs/delete", () => {
   });
 
   it("keeps runs still queued or running", async () => {
-    const { insert, del, count } = setup();
+    const { insert, del, count } = await setup();
     insert({ status: "queued", finishedAt: null });
     insert({ status: "running", finishedAt: null });
     const result = await del({ filter: { automation: "all" } });
-    expect(result).toMatchObject({ deleted: 0, kept: 2, keptReasons: [{ reason: "active", count: 2 }] });
+    expect(result).toMatchObject({
+      deleted: 0,
+      kept: 2,
+      keptReasons: [{ reason: "active", count: 2 }],
+    });
     expect(count()).toBe(2);
   });
 
   it("keeps a run whose worktree is still on disk, and deletes it once the folder is gone", async () => {
-    const { insert, del, count } = setup();
+    const { insert, del, count } = await setup();
     const dir = mkdtempSync(join(tmpdir(), "aboard-run-worktree-"));
     insert({ runner: "headless", worktreePath: dir });
     insert({ runner: "headless", worktreePath: join(dir, "gone") });
     const result = await del({ filter: { automation: "all" } });
-    expect(result).toMatchObject({ deleted: 1, kept: 1, keptReasons: [{ reason: "worktree", count: 1 }] });
+    expect(result).toMatchObject({
+      deleted: 1,
+      kept: 1,
+      keptReasons: [{ reason: "worktree", count: 1 }],
+    });
     expect(count()).toBe(1);
   });
 
   it("keeps runs on a task that isn't done, and lets go of them once it is done or archived", async () => {
-    const { h, alpha, insert, del, count } = setup();
+    const { h, alpha, insert, del, count } = await setup();
     const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
-    const open = h.services.tasks.create({ projectId: alpha.id, title: "Open", plan });
-    const finished = h.services.tasks.create({ projectId: alpha.id, title: "Finished", plan });
+    const open = h.services.tasks.create({
+      projectId: alpha.id,
+      title: "Open",
+      plan,
+    });
+    const finished = h.services.tasks.create({
+      projectId: alpha.id,
+      title: "Finished",
+      plan,
+    });
     h.services.tasks.move(finished.id, { status: "done" }, "user");
     insert({ taskId: open.id, automation: "review_prs" });
     insert({ taskId: finished.id, automation: "review_prs" });
     const result = await del({ filter: { automation: "review_prs" } });
-    expect(result).toMatchObject({ deleted: 1, kept: 1, keptReasons: [{ reason: "open_task", count: 1 }] });
+    expect(result).toMatchObject({
+      deleted: 1,
+      kept: 1,
+      keptReasons: [{ reason: "open_task", count: 1 }],
+    });
     expect(count()).toBe(1);
   });
 
   it("keeps Auto-archive and custom runs on a task, whose keys stop them acting on it again", async () => {
-    const { h, alpha, insert, del, count } = setup();
+    const { h, alpha, insert, del, count } = await setup();
     const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
-    const finished = h.services.tasks.create({ projectId: alpha.id, title: "Finished", plan });
+    const finished = h.services.tasks.create({
+      projectId: alpha.id,
+      title: "Finished",
+      plan,
+    });
     h.services.tasks.move(finished.id, { status: "done" }, "user");
     insert({ taskId: finished.id, automation: "auto_archive" });
     insert({ taskId: finished.id, automation: "custom:abc" });
@@ -277,12 +327,16 @@ describe("POST /api/sail/runs/delete", () => {
     // A task-less custom run (a schedule slot) is only held by its age.
     insert({ automation: "custom:abc" });
     const result = await del({ filter: { automation: "all" } });
-    expect(result).toMatchObject({ deleted: 2, kept: 2, keptReasons: [{ reason: "task_key", count: 2 }] });
+    expect(result).toMatchObject({
+      deleted: 2,
+      kept: 2,
+      keptReasons: [{ reason: "task_key", count: 2 }],
+    });
     expect(count()).toBe(2);
   });
 
   it("keeps each scheduled agent's latest successful answer per project", async () => {
-    const { insert, del, beta, count } = setup();
+    const { insert, del, beta, count } = await setup();
     const answer = (at: string, over: Partial<SailRun> = {}) =>
       insert({
         output: { kind: "scheduled_agent", summary: "s", handover: "h" },
@@ -298,21 +352,29 @@ describe("POST /api/sail/runs/delete", () => {
     answer(ago(25 * DAY), { projectId: beta.id });
     answer(ago(25 * DAY), { automation: "custom:abc" });
     const result = await del({ filter: { automation: "all" } });
-    expect(result).toMatchObject({ deleted: 2, kept: 3, keptReasons: [{ reason: "latest_answer", count: 3 }] });
+    expect(result).toMatchObject({
+      deleted: 2,
+      kept: 3,
+      keptReasons: [{ reason: "latest_answer", count: 3 }],
+    });
     expect(count()).toBe(3);
   });
 
   it("keeps runs less than a day old", async () => {
-    const { insert, del, count } = setup();
+    const { insert, del, count } = await setup();
     insert({ createdAt: ago(2 * 60 * 60_000) });
     insert({ createdAt: ago(2 * DAY) });
     const result = await del({ filter: { automation: "all" } });
-    expect(result).toMatchObject({ deleted: 1, kept: 1, keptReasons: [{ reason: "recent", count: 1 }] });
+    expect(result).toMatchObject({
+      deleted: 1,
+      kept: 1,
+      keptReasons: [{ reason: "recent", count: 1 }],
+    });
     expect(count()).toBe(1);
   });
 
   it("applies the same rules to ids as to a filter", async () => {
-    const { insert, del, count } = setup();
+    const { insert, del, count } = await setup();
     insert({ status: "running", finishedAt: null });
     insert();
     const result = await del({ ids: ["run-001", "run-002"] });
@@ -321,7 +383,7 @@ describe("POST /api/sail/runs/delete", () => {
   });
 
   it("answers 400 unless it gets ids or a filter, and not both", async () => {
-    const { h } = setup();
+    const { h } = await setup();
     const post = (json: unknown) => h.request("/api/sail/runs/delete", { method: "POST", json });
     expect((await post({})).status).toBe(400);
     expect((await post({ ids: [] })).status).toBe(400);
@@ -334,17 +396,49 @@ describe("POST /api/sail/runs/delete", () => {
 
 describe("GET /api/sail/automations/:automation/week", () => {
   it("counts the week's runs, failures, spend, dry runs and give-ups, a bar a day", async () => {
-    const { h, insert } = setup();
+    const { h, insert } = await setup();
     const now = new Date().toISOString();
     insert({ automation: "fix_prs", createdAt: now, costUsd: 0.5 });
-    insert({ automation: "fix_prs", createdAt: now, status: "failed", error: "boom", costUsd: 0.25 });
-    insert({ automation: "fix_prs", createdAt: now, status: "skipped", deferred: "head_moved" });
-    insert({ automation: "fix_prs", createdAt: now, status: "skipped", dryRun: true });
-    insert({ automation: "fix_prs", createdAt: now, dedupeKey: "fix:gave_up:link1:review" });
-    insert({ automation: "fix_prs", createdAt: now, dedupeKey: "fix:gave_up:link2:review" });
-    insert({ automation: "fix_prs", createdAt: now, dedupeKey: "fix:gave_up:link3:comments" });
+    insert({
+      automation: "fix_prs",
+      createdAt: now,
+      status: "failed",
+      error: "boom",
+      costUsd: 0.25,
+    });
+    insert({
+      automation: "fix_prs",
+      createdAt: now,
+      status: "skipped",
+      deferred: "head_moved",
+    });
+    insert({
+      automation: "fix_prs",
+      createdAt: now,
+      status: "skipped",
+      dryRun: true,
+    });
+    insert({
+      automation: "fix_prs",
+      createdAt: now,
+      dedupeKey: "fix:gave_up:link1:review",
+    });
+    insert({
+      automation: "fix_prs",
+      createdAt: now,
+      dedupeKey: "fix:gave_up:link2:review",
+    });
+    insert({
+      automation: "fix_prs",
+      createdAt: now,
+      dedupeKey: "fix:gave_up:link3:comments",
+    });
     // Older than the week, and another automation's: neither counts.
-    insert({ automation: "fix_prs", createdAt: ago(10 * DAY), status: "failed" });
+    insert({
+      automation: "fix_prs",
+      createdAt: ago(10 * DAY),
+      status: "failed",
+    });
     insert({ automation: "orchestrate", createdAt: now });
     const res = await h.request("/api/sail/automations/fix_prs/week");
     expect(res.status).toBe(200);
@@ -364,16 +458,25 @@ describe("GET /api/sail/automations/:automation/week", () => {
   });
 
   it("is not found for an automation the board doesn't have", async () => {
-    const { h } = setup();
+    const { h } = await setup();
     expect((await h.request("/api/sail/automations/nothing/week")).status).toBe(404);
   });
 });
 
 describe("auto-pause", () => {
-  const fail = (h: ReturnType<typeof setup>["h"], projectId: string, n: number, error = "exited with code 1") => {
+  const fail = (
+    h: Awaited<ReturnType<typeof setup>>["h"],
+    projectId: string,
+    n: number,
+    error = "exited with code 1",
+  ) => {
     const run = h.services.sail.record({
       automation: "orchestrate",
-      candidate: { dedupeKey: `slot:${n}`, summary: "look over the project", projectId },
+      candidate: {
+        dedupeKey: `slot:${n}`,
+        summary: "look over the project",
+        projectId,
+      },
       dryRun: false,
     })!;
     h.services.sail.start(run.id);
@@ -381,7 +484,7 @@ describe("auto-pause", () => {
   };
 
   it("pauses an automation in a project after three failures in a row there, with the reason", async () => {
-    const { h, alpha, beta } = setup();
+    const { h, alpha, beta } = await setup();
     fail(h, alpha.id, 1);
     fail(h, alpha.id, 2);
     fail(h, beta.id, 3);
@@ -402,8 +505,8 @@ describe("auto-pause", () => {
     expect(inbox.some((n) => n.title === "Orchestrate paused in Alpha")).toBe(true);
   });
 
-  it("doesn't count a success in between, or a board restart", () => {
-    const { h, alpha } = setup();
+  it("doesn't count a success in between, or a board restart", async () => {
+    const { h, alpha } = await setup();
     fail(h, alpha.id, 1);
     fail(h, alpha.id, 2);
     const ok = h.services.sail.record({
@@ -420,7 +523,7 @@ describe("auto-pause", () => {
   });
 
   it("resumes, counting failures again from then", async () => {
-    const { h, alpha } = setup();
+    const { h, alpha } = await setup();
     for (const n of [1, 2, 3]) fail(h, alpha.id, n);
     const resume = (json: unknown) => h.request("/api/sail/auto-pauses/resume", { method: "POST", json });
     expect((await resume({ automation: "orchestrate", projectId: alpha.id })).status).toBe(204);
@@ -439,16 +542,29 @@ describe("auto-pause", () => {
 
 describe("tuning hints", () => {
   it("lists a hint until it is dismissed", async () => {
-    const { h, alpha, insert } = setup();
+    const { h, alpha, insert } = await setup();
     h.services.sail.setScope("board", null, "orchestrate", { mode: "on" });
     const now = new Date().toISOString();
     for (const n of [1, 2, 3]) {
-      insert({ status: "failed", error: "boom", createdAt: now, finishedAt: now, projectId: alpha.id, id: `f${n}` });
+      insert({
+        status: "failed",
+        error: "boom",
+        createdAt: now,
+        finishedAt: now,
+        projectId: alpha.id,
+        id: `f${n}`,
+      });
     }
     const hints = async () => ((await (await h.request("/api/sail")).json()) as SailOverview).hints;
     const [hint] = await hints();
-    expect(hint).toMatchObject({ automation: "orchestrate", action: { kind: "ask_agent" } });
-    const res = await h.request("/api/sail/hints/dismiss", { method: "POST", json: { id: hint!.id } });
+    expect(hint).toMatchObject({
+      automation: "orchestrate",
+      action: { kind: "ask_agent" },
+    });
+    const res = await h.request("/api/sail/hints/dismiss", {
+      method: "POST",
+      json: { id: hint!.id },
+    });
     expect(res.status).toBe(204);
     expect(await hints()).toEqual([]);
   });

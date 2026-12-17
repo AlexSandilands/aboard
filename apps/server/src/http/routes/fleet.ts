@@ -1,6 +1,5 @@
 import {
   CloneMachineProjectInput,
-  ConnectMachineInput,
   MachineCheckoutInput,
   MachineFixId,
   type MachineFixesResponse,
@@ -10,53 +9,27 @@ import {
   type MachineProjectT3,
   ConnectMachineT3Input,
   type ConnectMachineT3Response,
-  HOSTED_RUNNER_JOIN_PATH,
-  HOSTED_RUNNER_PAIRING_PATH,
-  JoinHostedRunnerInput,
-  HOSTED_RUNNER_PATH,
-  UpdateHostedRunnerInput,
-  type HostedRunnerPairingCode,
-  type HostedRunnerStatus,
-  RepairMachineInput,
   ReplaceMachineInput,
   RequestMachineUpdateInput,
   UpdateMachineInput,
   MachineBoardInput,
-  LocalBoardChange,
-  type ConnectMachineResult,
   type FleetResponse,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
-import type { HostedRunner } from "../../hostedRunner.ts";
 import { handle, idParam, noContent, parseBody } from "../respond.ts";
-import { boardsOwnerOnly } from "./boards.ts";
 
 /**
  * The machines a board is connected to (docs/features/fleet.md#connecting-a-machine), for Settings. A
- * board's routes only: a runner connects to no machines. Nothing here returns a pairing code or a token.
+ * board's routes only: a runner connects to no machines. Machines join with a code (joinCodes); nothing here returns a
+ * credential.
  */
-export function registerFleetRoutes(app: Hono, { config, integrations, hostedRunner }: AppContext): void {
-  if (hostedRunner) registerHostedRunnerRoutes(app, hostedRunner);
+export function registerFleetRoutes(app: Hono, { integrations }: AppContext): void {
   const { fleet } = integrations;
   app.get(
     "/api/fleet",
     handle((c) => c.json(fleet.list() satisfies FleetResponse)),
-  );
-  // `via: "code"` answers with the machine; `via: "ssh"` with an install, which then shows in the list until dismissed.
-  app.post(
-    "/api/fleet",
-    handle(async (c) =>
-      c.json((await fleet.connect(await parseBody(c, ConnectMachineInput))) satisfies ConnectMachineResult, 201),
-    ),
-  );
-  app.delete(
-    "/api/fleet/installs/:id",
-    handle((c) => {
-      fleet.dismissInstall(idParam(c));
-      return noContent(c);
-    }),
   );
   app.patch(
     "/api/fleet/:id",
@@ -68,12 +41,6 @@ export function registerFleetRoutes(app: Hono, { config, integrations, hostedRun
     handle(async (c) =>
       c.json(fleet.setForBoard(idParam(c), c.req.param("boardId") ?? "", await parseBody(c, MachineBoardInput))),
     ),
-  );
-  // The boards on the machine's own computer (ADR 0038): only the owner changes them, never a program's credential.
-  app.post(
-    "/api/fleet/:id/local-boards",
-    boardsOwnerOnly(config),
-    handle(async (c) => c.json(await fleet.manageBoards(idParam(c), await parseBody(c, LocalBoardChange)))),
   );
   app.delete(
     "/api/fleet/:id",
@@ -178,10 +145,6 @@ export function registerFleetRoutes(app: Hono, { config, integrations, hostedRun
       return noContent(c);
     }),
   );
-  app.post(
-    "/api/fleet/:id/pair",
-    handle(async (c) => c.json(await fleet.repair(idParam(c), (await parseBody(c, RepairMachineInput)).code))),
-  );
   // Connects the machine's own T3 Code; the pairing link or token is passed on to it, never kept or returned here.
   app.post(
     "/api/fleet/:id/t3/connect",
@@ -203,43 +166,5 @@ export function registerFleetRoutes(app: Hono, { config, integrations, hostedRun
     handle(async (c) =>
       c.json(await fleet.requestUpdate(idParam(c), (await parseBody(c, RequestMachineUpdateInput)).now)),
     ),
-  );
-}
-
-/**
- * This board's own runner, for another board (docs/features/fleet.md#a-board-that-is-also-a-runner).
- * Making a pairing code here is what `<id>-server pair` is on a runner: a local request, which ADR 0003 already
- * trusts as the user, and the code goes only to this machine's Settings.
- */
-function registerHostedRunnerRoutes(app: Hono, hosted: HostedRunner): void {
-  app.get(
-    HOSTED_RUNNER_PATH,
-    handle((c) => c.json(hosted.status() satisfies HostedRunnerStatus)),
-  );
-  app.patch(
-    HOSTED_RUNNER_PATH,
-    handle(async (c) =>
-      c.json((await hosted.configure(await parseBody(c, UpdateHostedRunnerInput))) satisfies HostedRunnerStatus),
-    ),
-  );
-  app.post(
-    HOSTED_RUNNER_PAIRING_PATH,
-    handle((c) => {
-      c.header("cache-control", "no-store");
-      return c.json(hosted.pairingCode() satisfies HostedRunnerPairingCode);
-    }),
-  );
-  // Use this computer, from the desktop app showing a board elsewhere: the app asks the user first, in a dialog of its own.
-  app.post(
-    HOSTED_RUNNER_JOIN_PATH,
-    handle(async (c) => {
-      c.header("cache-control", "no-store");
-      return c.json((await hosted.join(await parseBody(c, JoinHostedRunnerInput))) satisfies HostedRunnerStatus);
-    }),
-  );
-  // Unpairs the board it works for; the tasks it holds stay in its data dir until that board, paired again, takes them.
-  app.delete(
-    HOSTED_RUNNER_PAIRING_PATH,
-    handle((c) => c.json(hosted.unpair() satisfies HostedRunnerStatus)),
   );
 }

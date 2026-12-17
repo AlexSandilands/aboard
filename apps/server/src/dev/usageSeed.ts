@@ -28,11 +28,12 @@ function random(seed: number) {
   };
 }
 
-export function seedUsage(s: Services, db: Db, opts: { workspaceRoot?: string } = {}): void {
+export function seedUsage(s: Services, db: Db, opts: { cwd?: string | undefined } = {}): void {
   const project = s.projects.list()[0];
   if (!project) return;
   const usage = createRepos(db).sessionUsage;
-  const cwd = opts.workspaceRoot ?? "/work/usage";
+  // The folder the sessions ran in, on this computer.
+  const cwd = opts.cwd ?? "/home/you/work/usage";
   const plan = { phases: [{ title: "Build", steps: [{ title: "Read the transcripts" }, { title: "Show the cost" }] }] };
   const row = (
     over: Partial<UsageRow> & Pick<UsageRow, "harness" | "sessionId" | "day" | "model" | "tokens">,

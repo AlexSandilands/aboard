@@ -4,7 +4,7 @@ import { Input } from "~/components/ui/input";
 import { useUpdateProject } from "~/state/mutations";
 import { SettingsRow } from "./settingsLayout";
 
-/** On a board in the cloud, what a project has instead of a folder: the repository agents and machines know it by. */
+/** What a project has instead of a folder: the repository agents and machines know it by. */
 export function ProjectRepositoryRow({ project }: { project: Project }) {
   const updateProject = useUpdateProject();
   const [value, setValue] = useState(project.repository ?? "");

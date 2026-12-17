@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { inspect } from "node:util";
 
 // The server's log lines (docs/features/fleet.md#logs): each one stamped with the time in ISO UTC and, for a
-// hosted runner sharing the board's process and log, a `[runner]` prefix. Installed only by a running server, so a
+// server sharing another's process and log (Cortex's runner, a board of several), a prefix such as `[runner]`. Installed only by a running server, so a
 // one-shot command's output (`--version`, which self-update compares exactly, or `pair --json`) stays as printed.
 
 const LEVELS = ["log", "info", "warn", "error", "debug"] as const;
@@ -34,7 +34,7 @@ const scope = new AsyncLocalStorage<string>();
 
 /**
  * Runs `fn` so that every line logged from what it starts (its timers, requests and pollers too) carries `prefix`:
- * how a hosted runner's lines are told from the board's in the log they share.
+ * how Cortex's runner's lines are told from Cortex's in the log they share.
  */
 export function withLogPrefix<T>(prefix: string, fn: () => T): T {
   return scope.run(prefix, fn);

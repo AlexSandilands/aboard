@@ -3,6 +3,7 @@ import {
   SAIL_REVIEW_PRS,
   BRAND,
   isSailMarked,
+  isUnapproved,
   isRetried,
   parseSailReply,
   prCommentReply,
@@ -24,7 +25,7 @@ import type { PrThreadState, ReviewThreadDetail } from "../../integrations/gitHo
 import { afterEach, describe, expect, it } from "vitest";
 import { GithubApiError } from "../../integrations/githubApi.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { underGate } from "../../test/signIn.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { githubAgentHints } from "../../integrations/githubHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
@@ -46,6 +47,11 @@ import {
   resolveDedupeKey,
 } from "./fixPrs.ts";
 import { reviewPrs } from "./reviewPrs.ts";
+import type { Services } from "../../services/types.ts";
+
+/** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
+const ownersTask = (s: Services, ...args: Parameters<Services["tasks"]["create"]>) =>
+  asOwner(() => s.tasks.create(...args));
 
 const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -191,8 +197,8 @@ function setup() {
   });
   engines.push(engine);
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const task = s.tasks.create({
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/app" });
+  const task = ownersTask(s, {
     projectId: project.id,
     title: "Add the thing",
     plan,
@@ -484,14 +490,15 @@ describe("fix PRs: tasks that haven't started", () => {
   });
 
   it("leaves the PR of a task that waits for approval alone", async () => {
-    const h = setup();
-    const { requests, setPr, pass, turnOn } = h;
-    underGate(h);
+    const { requests, setPr, pass, turnOn, s, task } = setup();
+    // Rewritten by somebody else before any agent began on it: the owner's yes no longer covers it.
+    s.tasks.update(task.id, { description: "Something else" }, "agent");
+    expect(isUnapproved(s.tasks.summary(task.id))).toBe(true);
     turnOn();
     setPr({ checks: "failing" });
     await pass();
     expect(requests).toHaveLength(0);
-    underGate(h, false);
+    asOwner(() => s.approvals.approve(task.id, s.tasks.summary(task.id).gate!.version!));
     await pass();
     expect(requests).toHaveLength(1);
   });

@@ -15,9 +15,10 @@ import { createTestHarness } from "../test/harness.ts";
 import { harnessHomesFrom, SKILL_SYNC_KEY } from "./skillSync.ts";
 import { promptHash } from "./suggestions.ts";
 
+/** The agent apps are on the user's computer, so its runner installs the skills there: Cortex refuses (http/cortex.ts). */
 function setup() {
   const home = mkdtempSync(join(tmpdir(), "skill-sync-home-"));
-  const h = createTestHarness({ userHome: home });
+  const h = createTestHarness({ userHome: home, role: "runner" });
   const path = join(home, ".claude/skills", BRAND.id, "SKILL.md");
   const automationsPath = join(home, ".claude/skills", `${BRAND.id}-automations`, "SKILL.md");
   const put = (text: string, at = path) => {
@@ -248,7 +249,7 @@ describe("skill sync", () => {
       antigravity: join(home, ".gemini", "config"),
     });
 
-    const h = createTestHarness({ userHome: home, harnessHomes: homes });
+    const h = createTestHarness({ userHome: home, harnessHomes: homes, role: "runner" });
     const status = h.services.skillSync.enable("copilot").harnesses.find((s) => s.harness === "copilot")!;
     expect(status.path).toBe(join(copilotHome, "skills"));
     expect(readFileSync(status.skills[0]!.path, "utf8")).toBe(boardSkillFile());
@@ -276,7 +277,7 @@ describe("skill sync", () => {
     const homes = harnessHomesFrom({ GEMINI_HOME: "/somewhere/else" }, home);
     expect(homes.antigravity).toBe(join(home, ".gemini", "config"));
 
-    const h = createTestHarness({ userHome: home, harnessHomes: homes });
+    const h = createTestHarness({ userHome: home, harnessHomes: homes, role: "runner" });
     const status = h.services.skillSync.enable("antigravity").harnesses.find((s) => s.harness === "antigravity")!;
     expect(status.path).toBe(join(home, ".gemini", "config", "skills"));
     expect(readFileSync(join(home, ".gemini", "config", "skills", BRAND.id, "SKILL.md"), "utf8")).toBe(

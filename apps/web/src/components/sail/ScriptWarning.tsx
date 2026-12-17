@@ -2,35 +2,13 @@ import { TriangleAlertIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
-import { useFleet } from "~/state/fleet";
-import { useInCloud } from "~/state/queries";
 
-/** "engine", "engine or forge": the machines this board is connected to, for a sentence. */
-function machineNames(names: readonly string[]): string {
-  return names.length <= 2 ? names.join(" or ") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
-}
-
-/**
- * Where the code runs when that isn't this computer. A board with connected machines runs it there for a task one of
- * them holds, as the user the runner runs as; one in the cloud always runs it on a machine. Nothing on a board with none.
- */
+/** Where the code runs: the server runs nothing itself, so always on a machine, as the user its runner runs as. */
 function OnMachinesNote({ className }: { className?: string }) {
-  const names = (useFleet().data?.machines ?? []).map((m) => m.name);
-  const inCloud = useInCloud();
-  if (inCloud) {
-    return (
-      <p className={className}>
-        <span className="font-medium text-foreground">On your machines:</span> it runs on the machine the work is on, in
-        that machine&apos;s own clone, as the user its runner runs as and with that user&apos;s logins.
-      </p>
-    );
-  }
-  if (names.length === 0) return null;
   return (
     <p className={className}>
-      <span className="font-medium text-foreground">On {machineNames(names)}:</span> for a task that machine holds, it
-      runs there instead, in the machine&apos;s own clone, as the user its runner runs as and with that user&apos;s
-      logins.
+      <span className="font-medium text-foreground">On your machines:</span> it runs on the machine the work is on, in
+      that machine&apos;s own clone, as the user its runner runs as and with that user&apos;s logins.
     </p>
   );
 }
