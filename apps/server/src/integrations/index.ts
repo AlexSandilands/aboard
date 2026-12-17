@@ -10,9 +10,7 @@ import {
   TaskLinksReply,
   cliSessionAvailability,
   harnessCliSetting,
-  MachineReview,
   providerActive,
-  REVIEW_TASK_OPERATION,
   taskLabel,
   epicBranchName,
   repositoryAt,
@@ -123,7 +121,7 @@ import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";
 import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
-import { reviewTaskOperation } from "./fleet/reviewOperation.ts";
+import { reviewOnMachine, reviewTaskOperation } from "./fleet/reviewOperation.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
 import { createSessionTranscriptReader } from "./sessionTranscript.ts";
@@ -396,16 +394,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     executor: headless,
     // A task on a machine is reviewed by its board, in the machine's worktree for it: the machine keeps no copy of the
     // task to run rounds of its own (ADR 0042).
-    reviewOn: async (machineId, task, job) => {
-      const carried = await remoteWork.carried(task.id, machineId);
-      const answer = await remoteWork.taskless(
-        machineId,
-        { scope: "project", projectId: task.projectId },
-        REVIEW_TASK_OPERATION,
-        { carried, ...job },
-      );
-      return MachineReview.parse(answer);
-    },
+    reviewOn: (...args) => reviewOnMachine(remoteWork)(...args),
     ...(deps.config.role === "runner"
       ? {
           worktreeOf: (task) => machineWorktreeOf(task, deps.config.instanceId),

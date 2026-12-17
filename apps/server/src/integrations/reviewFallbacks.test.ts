@@ -1,4 +1,10 @@
-import { BOARD_REVIEWER, type ModelChoice, type T3ThreadSnapshot } from "@repo/contracts";
+import {
+  BOARD_REVIEWER,
+  MACHINE_IMAGE_PREFIX,
+  type ModelChoice,
+  type ReviewImage,
+  type T3ThreadSnapshot,
+} from "@repo/contracts";
 import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
@@ -27,6 +33,7 @@ function setup(
     review?: () => Promise<HeadlessReview>;
     /** Leaves the task as an agent made it: not approved by the owner yet. */
     unapproved?: boolean;
+    imagesMaxBytes?: number;
   } = {},
 ) {
   // Cortex decides when a round is nudged, reviewed or stalled; the board review runs on the machine with the task
@@ -60,7 +67,7 @@ function setup(
   }
   let clock = Date.now();
   const sent: Array<{ text: string; commandId: string; threadId: string }> = [];
-  const jobs: Array<MachineReviewJob & { machineId: string }> = [];
+  const jobs: Array<MachineReviewJob & { machineId: string; round: { id: string; images: ReviewImage[] } }> = [];
   const t3 = {
     sendToThread: (link: { ref: { threadId: string } }, text: string, commandId: string) => {
       sent.push({ text, commandId, threadId: link.ref.threadId });
@@ -82,8 +89,9 @@ function setup(
     now: () => clock,
     log: { warn: () => {} },
     runHeadless: () => Promise.reject(new Error("A task on a machine is reviewed there")),
-    reviewOn: (machineId, _task, job) => {
-      jobs.push({ machineId, ...job });
+    ...(opts.imagesMaxBytes ? { imagesMaxBytes: opts.imagesMaxBytes } : {}),
+    reviewOn: (machineId, _task, job, round) => {
+      jobs.push({ machineId, ...job, round });
       return opts.review ? opts.review() : Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1 });
     },
   });
@@ -322,29 +330,83 @@ describe("review fallbacks", () => {
   });
 
   // The screenshots are in Cortex's data dir, which the machine's reviewer can't open (reviewFallbacks.ts).
-  it("sends the machine's reviewer no screenshot folder of Cortex's, with images or without", async () => {
-    const reviewed = async (withImage: boolean) => {
-      const { s, task, fallbacks, advance, jobs } = setup({ headless: true });
-      if (withImage) {
-        s.attachments.upload({
-          taskId: task.id,
-          filename: "menu.png",
-          mime: "image/png",
-          bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]),
-        });
-      }
-      const [image] = s.attachments.forTask(task.id);
+  it("sends the machine's reviewer the task's images, named as the machine will, never Cortex's folder", async () => {
+    const bytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const reviewed = async (images: string[], imagesMaxBytes?: number) => {
+      const { s, task, fallbacks, advance, jobs } = setup({
+        headless: true,
+        ...(imagesMaxBytes ? { imagesMaxBytes } : {}),
+      });
+      for (const filename of images) s.attachments.upload({ taskId: task.id, filename, mime: "image/png", bytes });
       s.tasks.move(task.id, { status: "review" }, "user");
       advance(PAST_GRACE);
       await fallbacks.tick();
-      return { job: jobs[0]!, image };
+      return { job: jobs[0]!, own: s.attachments.forTask(task.id) };
     };
-    const { job, image } = await reviewed(true);
-    expect(image).toBeDefined();
+    const { job, own } = await reviewed(["menu.png"]);
+    const [image] = own;
     expect(job).not.toHaveProperty("addDirs");
     expect(job.prompt).not.toContain(dirname(image!.path));
-    expect(job.prompt).not.toContain("Open each one (with the Read tool");
-    expect((await reviewed(false)).job).not.toHaveProperty("addDirs");
+    expect(job.prompt).toContain(`${MACHINE_IMAGE_PREFIX}${image!.id}`);
+    expect(job.prompt).toContain("Open each one (with the Read tool");
+    expect(job.round.images).toEqual([
+      { id: image!.id, filename: "menu.png", mime: "image/png", data: Buffer.from(bytes).toString("base64") },
+    ]);
+
+    const none = (await reviewed([])).job;
+    expect(none.round.images).toEqual([]);
+    expect(none.prompt).not.toContain("Open each one (with the Read tool");
+  });
+
+  it("leaves out the images past what a review on a machine may carry, and says so", async () => {
+    const { s, task, fallbacks, advance, jobs } = setup({ headless: true, imagesMaxBytes: 10 });
+    const bytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    s.attachments.upload({ taskId: task.id, filename: "first.png", mime: "image/png", bytes });
+    s.attachments.upload({ taskId: task.id, filename: "second.png", mime: "image/png", bytes });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    advance(PAST_GRACE);
+    await fallbacks.tick();
+    const [first, second] = s.attachments.forTask(task.id);
+    const [job] = jobs;
+    expect(job!.round.images.map((i) => i.filename)).toEqual(["first.png"]);
+    expect(job!.prompt).toContain(`${MACHINE_IMAGE_PREFIX}${first!.id}`);
+    expect(job!.prompt).not.toContain(`${MACHINE_IMAGE_PREFIX}${second!.id}`);
+    expect(job!.prompt).toContain("too large to send to the machine it runs on: second.png");
+  });
+
+  it("sends a review cut short by a restart again under the same round, so the machine runs it once", async () => {
+    let finish!: (review: HeadlessReview) => void;
+    const { s, task, fallbacks, round, jobs } = setup({
+      headless: true,
+      review: () => new Promise((resolve) => (finish = resolve)),
+    });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    await fallbacks.tick();
+    expect(round()?.status).toBe("running");
+    // Cortex restarts: the round goes back in the queue and is sent again.
+    const again = createReviewFallbacks({
+      services: () => s,
+      t3: { sendToThread: () => Promise.resolve(), threadWorkspace: () => Promise.resolve(null) },
+      log: { warn: () => {} },
+      reviewOn: (machineId, _task, job, sent) => {
+        jobs.push({ machineId, ...job, round: sent });
+        return Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1 });
+      },
+    });
+    again.start();
+    again.stop();
+    await again.tick();
+    await again.idle();
+    expect(jobs.map((j) => j.round.id)).toEqual([round()!.id, round()!.id]);
+    expect(round()?.status).toBe("submitted");
+    // The first send ends too, with the review the machine ran once: the round has its submission, so it is dropped.
+    finish({ summary: "Clean", findings: [], costUsd: 0.1 });
+    await fallbacks.idle();
+    expect(s.reviews.list(task.id)).toHaveLength(1);
+    // A round with a submission is never sent again.
+    await again.tick();
+    await again.idle();
+    expect(jobs).toHaveLength(2);
   });
 
   it("records why a headless review failed", async () => {

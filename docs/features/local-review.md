@@ -223,10 +223,19 @@ A task that runs on a connected machine is reviewed there, where its change is
 board's settings, and the agent's `start_review`, `submit_review` and `resolve_finding`, passed on from the machine,
 reach it like any call. A task on no machine answers `NEEDS_RUNNER`. Cortex's watchdog runs the fallbacks: it nudges
 the task's T3 thread on the machine (the message goes as a job), then sends the board reviewer there as the task-less
-operation `review.task` (`REVIEW_TASK_OPERATION`, `reviewOn` in `integrations/index.ts`), with Cortex's prompt, model
-and budget and no images. The machine runs its own headless reviewer, with its own CLI, in the worktree of the task's
-T3 thread there or its run's worktree (`integrations/fleet/reviewOperation.ts`), and answers `MachineReview`. A machine
-that can't be reached, or has no worktree for the task, fails the round with the reason.
+operation `review.task` (`REVIEW_TASK_OPERATION`, `reviewOnMachine` in `integrations/fleet/reviewOperation.ts`), with
+Cortex's prompt, model and budget. The machine runs its own headless reviewer, with its own CLI, in the worktree of the
+task's T3 thread there or its run's worktree, and answers `MachineReview`. A machine that can't be reached, or has no
+worktree for the task, fails the round with the reason.
+
+- **Images.** The task's images go with the operation, up to 32 MB together (`REVIEW_IMAGES_MAX_BYTES`), in the order
+  they were added. The prompt names each as `cortex-image:<id>`, and the machine writes them to a folder of the review's
+  own in its temp folder, puts each file's path in their place, lets the reviewer read that folder (`--add-dir`) and
+  removes it once the reviewer is done. The ones past the cap are left out, and the task text names them.
+- **One review per round.** The operation's job id is the round's (`reviewJobId`). A restart of Cortex mid-review puts
+  the round back to pending and sends it again; the machine still has the job and answers with it, so Cortex reads the
+  review going there to its end rather than paying for a second. A round with a submission is never sent again: only a
+  pending round is claimed.
 
 ## Decisions
 
