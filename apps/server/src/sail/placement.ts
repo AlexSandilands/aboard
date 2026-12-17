@@ -16,7 +16,7 @@ import type { Services } from "../services/types.ts";
 import { improveMachineOf } from "./automations/improveAutomations.ts";
 import type { Automation, Candidate } from "./types.ts";
 
-// Which server's Sail acts on what (docs/features/fleet.md#sail-on-the-machine). The board runs every task's Sail and
+// Which server's Sail acts on what (docs/features/fleet.md#sail-on-the-machine). Cortex runs every task's Sail and
 // sends a run to the task's machine with the task (ADR 0042); a machine runs only the scheduled automations pinned to
 // it and the work without a task a cloud server gives it. Each candidate has exactly one server that acts on it, so
 // nothing runs twice.
@@ -68,7 +68,7 @@ export interface Placement {
    */
   handsOverByRoom?: boolean;
   /**
-   * On Any machine (ADR 0039): the machine the board would pick for the task now, `roomOf` saying how many more tasks
+   * On Any machine (ADR 0039): the machine Cortex would pick for the task now, `roomOf` saying how many more tasks
    * each can still be given this pass; null when none can take it. A cloud server's.
    */
   picksFor?(taskId: string, roomOf: (machineId: string) => number): string | null;
@@ -231,7 +231,7 @@ export function cloudPlacement(
 
 /**
  * A runner's: the scheduled automations pinned to it, and the work without a task a cloud server gave it (ADR 0032). It
- * holds no tasks (ADR 0042), so none of their candidates is its own: the board runs every task's Sail and sends the
+ * holds no tasks (ADR 0042), so none of their candidates is its own: Cortex runs every task's Sail and sends the
  * run here with the task.
  */
 export function runnerPlacement(services: () => Services): Placement {

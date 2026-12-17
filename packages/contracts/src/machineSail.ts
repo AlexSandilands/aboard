@@ -62,9 +62,8 @@ export const MachineSailConfig = z.object({
     .object({ board: AutomationVariables, projects: z.record(z.string(), AutomationVariables) })
     .default({ board: [], projects: {} }),
   /**
-   * The work without a task that is this machine's, by the board's project ids (ADR 0032). Only a cloud server says it,
-   * and then the machine acts on nothing else without a task, whatever an automation's `machineId` says. Absent from a
-   * board on a computer, whose machines go by that.
+   * The work without a task that is this machine's, by the board's project ids (ADR 0032). The machine acts on nothing
+   * else without a task, whatever an automation's `machineId` says. Absent for a machine without `projectWork`.
    */
   work: z.array(SailWork).optional(),
   /** The board has the approval gate (approvals.ts): the machine starts no task the owner hasn't approved. */

@@ -33,7 +33,7 @@ const toCustom = (r: CustomRow): CustomAutomation => ({
   armedAt: r.armed_at,
   armedProjects: JSON.parse(r.armed_projects_json || "{}") as Record<string, string>,
   machineId: r.machine_id,
-  // Only where there is one: a board on a computer has neither.
+  // Only where there is one: an automation the owner wrote has neither.
   ...(r.proposal_json ? { proposal: AutomationProposal.parse(JSON.parse(r.proposal_json)) } : {}),
   ...(r.approval_json ? { approval: AutomationApproval.parse(JSON.parse(r.approval_json)) } : {}),
   createdAt: r.created_at,

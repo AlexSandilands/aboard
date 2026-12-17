@@ -885,9 +885,9 @@ export const OrchestrateState = z.object({
   nextSlotAt: z.string(),
   /** Whose clock the slots go by: the board's (ADR 0044). */
   timeZone: z.string().optional(),
-  /** The machine it runs on, on a cloud server (on Any machine, the one a look would pick now); null without one, and on a board at home. */
+  /** The machine it runs on (on Any machine, the one a look would pick now); null without one. */
   machineName: z.string().nullish(),
-  /** Why that machine can't take a look now; null when it can, and on a board at home. */
+  /** Why that machine can't take a look now; null when it can. */
   wait: WorkWait.nullish(),
   /** When quiet hours end where it runs ("07:00"), by that clock. */
   quietUntil: z.string().optional(),

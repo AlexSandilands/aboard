@@ -1303,8 +1303,7 @@ export const AppSettings = z
     /** Fetch model prices from LiteLLM once a day; off uses the overrides and the built-in table only. */
     modelPriceFetch: z.boolean(),
     /**
-     * The zone a cloud server's clock runs in. Null until a browser fills it in, when the server goes by its host's
-     * clock, and always on a board on a computer, which goes by that computer's.
+     * The zone Cortex's clock runs in. Null until a browser fills it in, when the server goes by its host's clock.
      */
     timeZone: TimeZone.nullable(),
   })

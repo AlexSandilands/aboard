@@ -692,7 +692,7 @@ describe("buildLanes: task filters", () => {
         task("e", { kind: "epic" }),
         task("a", { gate: { origin, approval: null, needed: true, version: "v1" } }),
         task("b", { gate: { origin, approval: approved, needed: false, version: null } }),
-        // A board at home sends no gate at all.
+        // A task from before the gate has none.
         task("c"),
       ]),
       { ...noFilters, taskFilters: { ...own, approval: true } },
