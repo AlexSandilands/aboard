@@ -261,7 +261,7 @@ export function moreOptionsSummary(form: CustomForm): string {
 }
 
 /**
- * The builder's form for a shared file or an agent's draft, for "Edit first": the definition as it would be imported
+ * The builder's form for a shared file, for "Edit first": the definition as it would be imported
  * with what the reader filled in so far. A skill the file carries isn't installed this way, so the action names the
  * skill only if the reader already has it.
  */
