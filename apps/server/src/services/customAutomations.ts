@@ -3,9 +3,7 @@ import {
   ANY_MACHINE,
   awaitsFirstYes,
   actionScripts,
-  AUTOMATION_DRAFT_TTL_DAYS,
   AUTOMATION_DRAFTS_MAX,
-  ApplyAutomationDraftInput,
   bundleToDefinition,
   checkAutomationDraft,
   DraftAutomationInput,
@@ -22,7 +20,6 @@ import {
   UpdateCustomAutomationInput,
   type AutomationApproval,
   type AutomationBundle,
-  type AutomationDraft,
   type AutomationProposal,
   type AutomationVariable,
   variableHasValue,
@@ -46,7 +43,7 @@ import { createTestScript } from "./testScript.ts";
 /**
  * The automations the user defines (docs/features/sail.md#custom-automations). Each is a catalogue entry
  * `custom:<id>`; its switches are ordinary Sail settings. Edited over REST only; over MCP an agent can only
- * draft one, which the user imports.
+ * propose one, which waits for the user's yes.
  */
 export interface CustomAutomationsService {
   /** Oldest first. */
@@ -65,26 +62,9 @@ export interface CustomAutomationsService {
    */
   importBundle(input: ImportAutomationInput): ImportedAutomation;
   /**
-   * Keeps an automation an agent drafted for the user to review and import (docs/features/sail.md#drafts). Saves
-   * no automation: only the user's import does. Throws VALIDATION listing every problem, so the agent can fix them all.
-   */
-  draft(input: DraftAutomationInput, createdBy: string): AutomationDraft;
-  /** The drafts waiting, newest first; expired ones are left out. */
-  drafts(): AutomationDraft[];
-  /** Throws NOT_FOUND once it has expired or was imported or dismissed. */
-  getDraft(id: string): AutomationDraft;
-  dismissDraft(id: string): void;
-  /**
-   * Applies a draft that replaces a custom automation: the automation takes the draft's definition in place, keeping
-   * its id, switches and run history. Inputs and slots keep their current values unless given. Deletes
-   * the draft. Throws VALIDATION for a draft that makes a new automation or changes a script not confirmed, NOT_FOUND
-   * when the draft or its automation is gone.
-   */
-  applyDraft(id: string, input: ApplyAutomationDraftInput): ImportedAutomation;
-  /**
    * On a cloud board: what an agent's file makes (docs/features/cortex.md#automations-agents-write). A new automation is
    * saved with no switch set, so it is off, and waits for the owner's yes; a change is kept beside the automation it is
-   * to, over any waiting before it. Throws as `draft` does.
+   * to, over any waiting before it. Throws VALIDATION listing every problem, so the agent can fix them all.
    */
   propose(
     input: DraftAutomationInput,
@@ -257,17 +237,6 @@ export function createCustomAutomationsService(
     }
   };
 
-  const unexpired = (draft: AutomationDraft | null): draft is AutomationDraft =>
-    draft !== null && Date.parse(draft.expiresAt) > core.now().getTime();
-
-  const getDraft = (id: string): AutomationDraft => {
-    const draft = repos.sailDrafts.get(id);
-    if (!unexpired(draft)) {
-      throw new AppError("NOT_FOUND", "This draft is gone: it was imported or dismissed, or it expired");
-    }
-    return draft;
-  };
-
   /** The custom automation a draft's `replaces` names: by id, `custom:<id>` key or name. Refuses a built-in one. */
   const replaced = (ref: string): CustomAutomation => {
     const id = customAutomationId(ref) ?? ref;
@@ -353,7 +322,6 @@ export function createCustomAutomationsService(
         projectIds,
         installSkill: wantSkill,
         confirmScript,
-        draftId,
       } = ImportAutomationInput.parse(input);
       const parsed = parseAutomationBundle(file);
       if (!parsed.ok) throw new AppError("VALIDATION", parsed.error);
@@ -374,43 +342,11 @@ export function createCustomAutomationsService(
       // Check everything before keeping a skill, so a file that can't run leaves nothing behind.
       checked(named(bundle.skill?.name));
       checkProjects(projectIds);
-      return core.write((fx) => {
+      return core.write(() => {
         const id = randomUUID();
         const kept = bundle.skill && wantSkill ? deps.skills.keepFromAutomation(bundle.skill, id) : null;
         const automation = insert(named(kept?.name), id);
-        if (draftId && repos.sailDrafts.delete(draftId)) fx.sail();
         return { automation, skill: kept };
-      });
-    },
-
-    draft(input, createdBy) {
-      const { automation, note, replaces } = DraftAutomationInput.parse(input);
-      const target = replaces ? replaced(replaces) : null;
-      const bundle = draftedBundle(automation);
-      return core.write((fx) => {
-        const now = core.now();
-        const draft: AutomationDraft = {
-          id: randomUUID(),
-          bundle,
-          note,
-          replaces: target?.id ?? null,
-          createdBy,
-          createdAt: now.toISOString(),
-          expiresAt: new Date(now.getTime() + AUTOMATION_DRAFT_TTL_DAYS * 86_400_000).toISOString(),
-        };
-        repos.sailDrafts.insert(draft);
-        // Pruned here rather than on a timer: nothing is added without passing through, and reads skip expired rows.
-        repos.sailDrafts.prune(draft.createdAt, AUTOMATION_DRAFTS_MAX);
-        deps.notifications?.notify({
-          kind: "automation_draft",
-          title: target ? `Change proposed to ${target.name}` : `Automation drafted: ${draft.bundle.name}`,
-          body: target
-            ? `${createdBy} proposed a change for you to review. Nothing changes until you apply it.`
-            : `${createdBy} drafted it for you to review. Nothing runs until you import it.`,
-          dedupeKey: `automation_draft:${draft.id}`,
-        });
-        fx.sail();
-        return draft;
       });
     },
 
@@ -482,57 +418,6 @@ export function createCustomAutomationsService(
         repos.sailCustom.update(next);
         fx.sail();
         return next;
-      });
-    },
-
-    drafts: () => repos.sailDrafts.all().filter(unexpired),
-
-    getDraft,
-
-    dismissDraft(id) {
-      core.write((fx) => {
-        getDraft(id);
-        repos.sailDrafts.delete(id);
-        fx.sail();
-      });
-    },
-
-    applyDraft(id, input) {
-      const { inputs, slots, installSkill: wantSkill, confirmScript } = ApplyAutomationDraftInput.parse(input);
-      const draft = getDraft(id);
-      if (!draft.replaces) {
-        throw new AppError("VALIDATION", "This draft is a new automation, not a change: import it instead");
-      }
-      const current = repos.sailCustom.get(draft.replaces);
-      if (!current) {
-        throw new AppError(
-          "NOT_FOUND",
-          "The automation this draft changes was deleted. Dismiss the draft, or ask for a new one",
-        );
-      }
-      const { bundle } = draft;
-      // Here, not in the route, so nothing can skip it: a changed script is someone else's code, run as the user.
-      const scripts = actionScripts(bundle.action);
-      const scriptsChanged = JSON.stringify(scripts) !== JSON.stringify(actionScripts(current.action));
-      if (scripts.length > 0 && scriptsChanged && !confirmScript) {
-        throw new AppError(
-          "VALIDATION",
-          "This change runs a new script on your machine as you. Read it and confirm (confirmScript) to apply it",
-        );
-      }
-      const define = (skill?: string | null) => changeOf(current, bundle, { inputs, slots }, skill);
-      // A skill the draft carries is kept only with consent: in place of the one this automation brought, else never
-      // over another skill (a taken name is kept apart). Without it the automation keeps naming its own skill when the
-      // draft names the same one, and names none for a skill it would have needed the draft's copy of, as an import does.
-      const keepSkill = current.action.kind === "agent" && bundle.skill?.name === current.action.skill;
-      // Check everything before keeping a skill, so a change that can't be saved leaves nothing behind.
-      checked(define(bundle.skill?.name), current.id);
-      return core.write((fx) => {
-        const kept = bundle.skill && wantSkill ? deps.skills.keepFromAutomation(bundle.skill, current.id) : null;
-        const def = define(kept ? kept.name : keepSkill ? bundle.skill!.name : undefined);
-        const automation = service.update(current.id, def);
-        if (repos.sailDrafts.delete(draft.id)) fx.sail();
-        return { automation, skill: kept };
       });
     },
 

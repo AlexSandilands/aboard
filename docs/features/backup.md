@@ -68,8 +68,6 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
 - **Sail runs** are history, so they stay out; Sail's settings go in ([sail](sail.md)). The same
   goes for deleting them: the run history page deletes runs by hand ([sail](sail.md#run-history)), and a
   backup can't bring them back.
-- **Automation drafts** (`sail_drafts`, [sail](sail.md#drafts)) expire, so they stay out. A custom automation, the
-  form an agent's draft takes once it is saved, is backed up.
 - **Which machine a task runs on** ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)): `task_holds`, the machines still
   to be told to give a task up (`lost_holds`) and Any machine's picks (`machine_picks`), like the `fleet` table itself,
   belong to this board and that machine. The dump lists its tables by name, so none of them is in it. A machine keeps no

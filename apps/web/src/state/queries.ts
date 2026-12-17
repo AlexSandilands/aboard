@@ -108,8 +108,6 @@ export const queryKeys = {
   recurring: ["recurring"] as const,
   recurringRules: (projectId: string) => ["recurring", projectId] as const,
   customAutomations: ["customAutomations"] as const,
-  /** Every draft agents wrote, and each one (`["automationDrafts", id]`). */
-  automationDrafts: ["automationDrafts"] as const,
   suggestions: ["suggestions"] as const,
   fleet: ["fleet"] as const,
   /** Every machine's provider report, by the parts read (`["machineProviders", "providers,models"]`). */
@@ -852,8 +850,6 @@ export function useBoardEvents() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.sail });
         void queryClient.invalidateQueries({ queryKey: queryKeys.recurring });
         void queryClient.invalidateQueries({ queryKey: queryKeys.customAutomations });
-        // An agent drafted an automation, or one was imported or dismissed.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.automationDrafts });
       }
       if (event.type === "notification.created") {
         if (queryClient.getQueryData(queryKeys.notifications)) {
