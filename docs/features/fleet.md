@@ -1413,7 +1413,7 @@ Cortex sends that folder with the project to its machine only (`CopiedProject.fo
 of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth. Cortex
 reads what the runner reports, `checkouts` in `/fleet/status` beside `pushes`, live in memory, and keeps a copy too.
 
-**The board's map** (`project_folders`, migration 097; `services/projectFolders.ts`) holds what Cortex last knew of each
+**The board's map** (`project_folders`, migration 097; `services/projectFolders.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)) holds what Cortex last knew of each
 project's folder on each machine: the path as the machine reports it (with `~`), the repository, `ready` or `missing`,
 and when it was last said (`seen_at`). It is what placement and the web read while a machine isn't heard from, so a
 project set up on a machine that is offline still shows its folder, "as engine last said", and a task still goes
@@ -1561,7 +1561,8 @@ A version-only checklist proves the tools are there, not that a branch builds. T
 holding `RepoVerifyStep` (`packages/contracts/src/repoVerify.ts`): `command`, the program and its arguments, run in
 the repository's root with no shell, and `timeoutMinutes` (20 unless it says, 60 at most). The schema is strict, so a
 misspelt key makes the file invalid rather than quietly the default, and an invalid file is never read as "no verify
-step". Cortex never sends a command line: a machine reads the file from the commit it works on.
+step". Cortex never sends a command line: a machine reads the file from the commit it works on
+([ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md) says why the command is in the repository).
 
 The checklist proposal reports it. When the checkout has the file, the machine sends what it read (`verifyFile`: the
 step, or why it isn't one) and nothing is suggested. When it hasn't, the agent may suggest one from package.json's

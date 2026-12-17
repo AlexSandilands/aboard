@@ -200,7 +200,8 @@ task-less run's.
 Cortex reads no files of its own: its harness homes are an empty folder in its data dir (`cloudHomes` in `config.ts`),
 so the readers above find nothing there, and it reads no T3 thread's turns (`t3ThreadUsage` answers nothing in
 `integrations/cortex.ts`). The sessions and runs of a task that runs on a machine leave their files on that machine,
-whose runner reads them into its own `session_usage`. Two paths bring those rows to Cortex:
+whose runner reads them into its own `session_usage`. Two paths bring those rows to Cortex
+([ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)):
 
 - **Sail runs and reviews** bring their usage back with the job's result: each model's tokens
   (`MachineRunUsage.usage`, `RunnerResult.usage`) beside the reported cost. Cortex stores them as the run's

@@ -99,7 +99,8 @@ of either.
 ### Commits
 
 Cortex has no folders: a project's checkouts are on the machines. So each machine says what was made in its checkout
-of each project, and the series reads only what Cortex stored of that (`machine_commits`, migration 093).
+of each project, and the series reads only what Cortex stored of that (`machine_commits`, migration 093;
+[ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)).
 
 **What counts.** A commit counts when the reflog of a local branch on a machine has a `commit`, `commit (amend)`,
 `commit (initial)` or `cherry-pick` entry for it: it was made there. A pull, a fetch, a merge, a rebase or a reset

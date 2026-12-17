@@ -663,7 +663,8 @@ approves, asks for changes or hands them to the user.
     timeout. The answer is `{ headMove, checks, verify }` (`BaseMergeCheckResult`), and a verify run is recorded on
     the project as the checklist's `lastVerify`, which the checklist section shows. The worktree has nothing
     installed, so a verify command must install what it needs (`pnpm install --frozen-lockfile && …` in a script).
-  - **The verdict is kept only when nothing could have changed what was reviewed** (`judgeBaseMerge`): a base merge
+  - **The verdict is kept only when nothing could have changed what was reviewed** (`judgeBaseMerge`;
+    [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)): a base merge
     with no conflicts, and every gate the project has passing on the merged head. The gates are CI at the new head,
     when the PR has CI, and the verify step, when the repository declares one. The checklist only asks tools their
     versions, so it is no gate on its own, but a check of it that fails at the merged head fails the merge. While

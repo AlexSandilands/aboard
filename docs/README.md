@@ -144,6 +144,7 @@ files under each app.
 - [0043 A whole Cortex moves to another host by one copy, the old one goes off first and stays a week to move back to](decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md)
 - [0044 Cortex decides every run of work without a task, and Any machine picks one for each run](decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)
 - [0045 Cortex brings old boards in by reading their folder, and boards go between servers as files](decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)
+- [0047 Machines say what happened in their checkouts, and Cortex keeps what it hands them](decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)
 
 ### Reference
 

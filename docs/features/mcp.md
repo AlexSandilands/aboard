@@ -519,7 +519,8 @@ either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 ### The board's skills
 
 Cortex holds the skills every machine's agents get, and sends them to the machines; nobody copies a skill by hand
-(`apps/server/src/services/skills.ts`, `integrations/fleet/skillSyncs.ts`). Settings › Agents › Skills lists them.
+(`apps/server/src/services/skills.ts`, `integrations/fleet/skillSyncs.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)). Settings › Agents ›
+Skills lists them.
 
 - **Built in:** the shipped skills (`SHIPPED_SKILLS`) and the planning and review skills (`BUILTIN_PLAN_SKILL_BODY`,
   `BUILTIN_REVIEW_SKILL_BODY` with the descriptions in `boardSkills.ts`), read from contracts at runtime by
