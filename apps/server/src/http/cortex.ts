@@ -7,7 +7,6 @@ import { errorResponse } from "./respond.ts";
  * service that refuses by itself, and what each does, for the cortex role (docs/features/cortex.md).
  */
 const REFUSED: readonly (readonly [methods: string[], path: string, feature: string])[] = [
-  [["GET"], "/api/fs/browse", "Browsing folders"],
   [["GET"], "/api/tasks/:id/review-prompt", "Local review"],
 ];
 

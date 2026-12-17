@@ -350,6 +350,33 @@ export function createProjectsService(
   }
 
   /**
+   * A folder project's folder is its machine's row of the map of folders too (project_folders), from when it is set
+   * until that machine reports it: its only one, as its work runs nowhere else.
+   */
+  const keepKeyFolder = (before: Project | null, after: Project) => {
+    const key = after.onMachine;
+    if (!key) return;
+    const was = before?.onMachine;
+    if (was?.machineId === key.machineId && normalizeWorkspaceKey(was.folder) === normalizeWorkspaceKey(key.folder)) {
+      if ((was.remote ?? null) !== (key.remote ?? null)) {
+        repos.projectFolders.setRemote(after.id, key.machineId, key.remote ?? null);
+      }
+      return;
+    }
+    repos.projectFolders.keepOnly(after.id, key.machineId);
+    // A machine removed since keeps the key, saying which machine it was, and has no place in the map.
+    if (!repos.fleet.get(key.machineId)) return;
+    repos.projectFolders.put({
+      projectId: after.id,
+      machineId: key.machineId,
+      path: key.folder,
+      remote: key.remote ?? null,
+      state: "ready",
+      seenAt: null,
+    });
+  };
+
+  /**
    * In the cloud: a call `machineId` passed on names a repository for a folder that is a project's key there, so that
    * folder has gained a git remote. It is kept on the project, for the owner to key it by
    * (cortex.md#projects-by-machine-and-folder). A project being moved is left alone: nothing changes it meanwhile.
@@ -361,7 +388,9 @@ export function createProjectsService(
     const onMachine = { ...project.onMachine, remote: address };
     try {
       core.write((fx) => {
-        repos.projects.update({ ...project, onMachine, updatedAt: nowIso() });
+        const next = { ...project, onMachine, updatedAt: nowIso() };
+        repos.projects.update(next);
+        keepKeyFolder(project, next);
         fx.project(project.id);
       });
     } catch (error) {
@@ -506,6 +535,7 @@ export function createProjectsService(
           updatedAt: now,
         };
         repos.projects.insert(project);
+        keepKeyFolder(null, project);
         fx.project(project.id);
         return project;
       });
@@ -579,6 +609,7 @@ export function createProjectsService(
         if (input.archived !== undefined)
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;
         repos.projects.update(next);
+        keepKeyFolder(current, next);
         fx.project(id);
         // Where its work without a task runs follows its folder's machine or its repository (workPlaces.placeOf): the
         // Sail page and machines' configs are refreshed now, not at the next Sail change.

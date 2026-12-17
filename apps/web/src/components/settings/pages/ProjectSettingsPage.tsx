@@ -270,6 +270,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
         <Suspense fallback={null}>
           <ProjectIconPickerDialog
             projectId={project.id}
+            onMachine={project.onMachine}
             title={project.title}
             value={project.icon}
             open={iconPickerOpen}

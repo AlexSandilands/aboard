@@ -117,6 +117,10 @@ export const MachineCapability = z.enum([
    * (`ACTIVITY_READ_OPERATION`, docs/features/stats.md#commits).
    */
   "activityReports",
+  /** The `fs.browse` operation: its folders, for the board's folder pickers (`FS_BROWSE_OPERATION`). */
+  "fsBrowse",
+  /** The `project.icons` operation: the images in a project's folder, with their bytes, for the icon picker. */
+  "projectIcons",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

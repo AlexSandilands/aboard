@@ -18,12 +18,16 @@ import {
   SetMachineCliPathInput,
   PARTS_ON_CONNECT,
   type FleetResponse,
+  type FsBrowseResult,
   type MachineProviders,
   type MachineProvidersResponse,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
+import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
+import { ownerAtBrowser } from "../caller.ts";
+import { forbidden } from "../guard.ts";
 import { handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
 /**
@@ -132,6 +136,16 @@ export function registerFleetRoutes(app: Hono, { integrations }: AppContext): vo
     handle((c) => {
       machineProjects.dismissClone(idParam(c), projectParam(c));
       return noContent(c);
+    }),
+  );
+  // The machine's folders, for the folder pickers: the owner's, at a browser, as what they hold is the user's.
+  app.get(
+    "/api/fleet/:id/fs/browse",
+    handle(async (c) => {
+      if (!ownerAtBrowser(c))
+        return forbidden(c, "Only the owner can browse a machine's folders, signed in with a browser");
+      const { path } = parseQuery(c, z.object({ path: z.string().max(4096).optional() }));
+      return c.json((await machineProjects.browse(idParam(c), path)) satisfies FsBrowseResult);
     }),
   );
   // The project's checkout as a project in the machine's own T3 Code: whether it is, and adding it.

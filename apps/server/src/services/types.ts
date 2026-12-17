@@ -64,6 +64,7 @@ import type { RecurringService } from "./recurring.ts";
 import type { LogbookService } from "./logbook.ts";
 import type { StatsService } from "./stats.ts";
 import type { ActivityService } from "./activity.ts";
+import type { ProjectFoldersService } from "./projectFolders.ts";
 import type { Effects } from "./core.ts";
 import type { AttentionService } from "./attention.ts";
 import type { ConnectorAccess } from "./connectorAccess.ts";
@@ -120,6 +121,8 @@ export interface Services {
   stats: StatsService;
   /** What machines said was made in their checkouts and what their agents used (activity reports). */
   activity: ActivityService;
+  /** Where each project is on each machine, as the machines last reported (project_folders). */
+  projectFolders: ProjectFoldersService;
   notifications: NotificationsService;
   social: SocialService;
   suggestions: SuggestionsService;

@@ -76,6 +76,7 @@ import { createSkillsService } from "./skills.ts";
 import { createSocialService } from "./social.ts";
 import { createStatsService } from "./stats.ts";
 import { createActivityService } from "./activity.ts";
+import { createProjectFoldersService } from "./projectFolders.ts";
 import { createUsageService, type ModelPrices, type UsageDirs } from "./usage.ts";
 import { createDisconnectsService } from "./disconnects.ts";
 import { createMachinePicksService } from "./machinePicks.ts";
@@ -562,6 +563,7 @@ export function createServices(deps: ServiceDeps): Services {
     }),
     stats: createStatsService(core, { usage }),
     activity: createActivityService(core),
+    projectFolders: createProjectFoldersService(core),
     usage,
   };
   return all;

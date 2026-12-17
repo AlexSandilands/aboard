@@ -121,6 +121,11 @@ export const MachineProjectView = z.object({
   remote: z.string(),
   state: MachineProjectState,
   path: z.string().nullable(),
+  /**
+   * When the machine last reported the folder, for a view that comes from Cortex's map because the machine can't be
+   * asked now (it's offline, or hasn't answered since Cortex started); null when the view is the machine's own report.
+   */
+  seenAt: z.string().nullable().optional(),
   /** The URLs to offer for a clone, the one to choose first at the top. */
   cloneUrls: z.array(MachineCloneUrl),
   clone: MachineCloneProgress.nullable(),

@@ -129,6 +129,7 @@ import { reviewOnMachine, reviewTaskOperation } from "./fleet/reviewOperation.ts
 import { projectChecklistOperation } from "./fleet/checklistOperation.ts";
 import { settingsAskOperation } from "./fleet/settingsAskOperation.ts";
 import { skillOperations } from "./fleet/skillOperations.ts";
+import { folderOperations } from "./fleet/folderOperations.ts";
 import { createSkillSyncs } from "./fleet/skillSyncs.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
@@ -1105,6 +1106,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           runGit: overrides.sailGit ?? defaultRunGit,
           usage: { report: (input) => deps.services().usage.report(input) },
         }),
+        ...folderOperations(),
       ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),

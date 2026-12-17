@@ -111,6 +111,8 @@ export const CAPABILITIES: MachineCapability[] = [
   "checklistProposals",
   "skills",
   "activityReports",
+  "fsBrowse",
+  "projectIcons",
 ];
 
 /**

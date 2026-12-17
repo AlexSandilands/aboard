@@ -407,6 +407,14 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     }
     entry.status = status;
     if (status) entry.update = null;
+    // Kept on the board too, so its folders still show and count while it can't be reached (project_folders).
+    if (status?.checkouts && !clonesProjects(entry)) {
+      try {
+        deps.services().projectFolders.report(id, status.checkouts);
+      } catch (error) {
+        log.warn(`[fleet] ${machine.name}: couldn't keep its projects' folders: ${messageOf(error)}`);
+      }
+    }
     if (found.state === "connected") {
       try {
         deps.onConnected?.(id);

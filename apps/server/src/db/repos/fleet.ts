@@ -66,6 +66,8 @@ const NAMES_A_MACHINE = [
   ["task_session_requests", "passed_to"],
   ["lost_holds", "machine_id"],
   ["machine_picks", "machine_id"],
+  // Where each project is on it: a new install of it has the same folders. One `to` has already keeps its own.
+  ["project_folders", "machine_id"],
 ] as const;
 
 /**
@@ -186,7 +188,7 @@ export function createFleetRepo(sql: Sql) {
     give(from: string, to: string): void {
       for (const [table, column] of NAMES_A_MACHINE) {
         // A folder `to` already has a project for keeps the one it has: the old machine's stays, saying so.
-        const or = table === "projects" && column === "machine_id" ? "OR IGNORE " : "";
+        const or = (table === "projects" && column === "machine_id") || table === "project_folders" ? "OR IGNORE " : "";
         const stayed =
           table === "projects" && column === "run_on" ? " AND (machine_id IS NULL OR machine_id <> ?)" : "";
         sql.run(

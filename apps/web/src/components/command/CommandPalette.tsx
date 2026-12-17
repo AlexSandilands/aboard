@@ -73,6 +73,7 @@ import {
   movedTaskRow,
   taskSearchTerms,
 } from "./palette.logic";
+import { MachinePicker } from "~/components/machines/MachinePicker";
 import { useAddProject, useFolderBrowse } from "./useFolderBrowse";
 import { useNewGeneralTask } from "./useNewGeneralTask";
 
@@ -271,7 +272,9 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const newGeneralTask = useNewGeneralTask();
   const createTask = useCreateTask();
   const templates = useTemplates().data;
-  const browse = useFolderBrowse(query, view.kind === "browse");
+  // A typed path is a folder on one of the board's machines, which lists it: Cortex has no folders of its own.
+  const [browseMachine, setBrowseMachine] = useState<string | null>(null);
+  const browse = useFolderBrowse(query, browseMachine, view.kind === "browse");
   // The board snapshot leaves archived tasks out; Go to task lists them in their own group.
   const archivedTasks = useArchivedTasks(view.kind === "go-to-task").data;
   const movedTasks = useMovedTasks(view.kind === "go-to-task" || view.kind === "root").data;
@@ -338,9 +341,10 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   // ── Actions ────────────────────────────────────────────────────────────
 
   function submitFolder(): void {
-    if (!browse.resolved.ok || addProject.isPending) return;
+    if (!browse.resolved.ok || !browseMachine || addProject.isPending) return;
     addProject.mutate(
-      { workspaceRoot: browse.resolved.path },
+      // A project of the folder on that machine (docs/features/cortex.md#projects-by-machine-and-folder).
+      { onMachine: { machineId: browseMachine, folder: browse.resolved.path } },
       {
         onSuccess: (project) => {
           // Re-adding an archived project's folder restores that project (with its tasks).
@@ -788,38 +792,42 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
 
   switch (view.kind) {
     case "browse": {
-      placeholder = "Enter path (e.g. ~/projects/my-app)";
+      placeholder = "Enter a folder on the machine (e.g. ~/notes)";
       footerActionLabel = hasHighlightedFolder ? "Select" : undefined;
       const shortcut = hasHighlightedFolder ? `${MOD_LABEL} Enter` : "Enter";
       inputAccessory = (
         <InputAction
           label={addProject.isPending ? "Adding" : "Add"}
           shortcut={shortcut}
-          disabled={!browse.resolved.ok || addProject.isPending}
+          disabled={!browse.resolved.ok || !browseMachine || addProject.isPending}
           onClick={submitFolder}
         />
       );
       inputClassName = hasHighlightedFolder
         ? "*:data-[slot=autocomplete-input]:pe-30!"
         : "*:data-[slot=autocomplete-input]:pe-24!";
-      if (browse.error) {
-        preamble = (
-          <div role="alert" className="px-4 py-3 text-sm text-muted-foreground">
-            {browse.error.message}
+      preamble = (
+        <>
+          <div className="flex items-center gap-2 px-4 pt-3 pb-1 text-xs text-muted-foreground">
+            <span className="shrink-0">Folder on</span>
+            <MachinePicker value={browseMachine} onChange={setBrowseMachine} label="Machine whose folders to list" />
           </div>
-        );
-      } else if (browse.isPending && !browse.listing) {
-        preamble = (
-          <div role="status" className="px-4 py-3 text-sm text-muted-foreground">
-            Loading folders...
-          </div>
-        );
-      }
+          {browse.error ? (
+            <div role="alert" className="px-4 py-3 text-sm text-muted-foreground">
+              {browse.error.message}
+            </div>
+          ) : browse.isPending && !browse.listing && browseMachine ? (
+            <div role="status" className="px-4 py-3 text-sm text-muted-foreground">
+              Loading folders...
+            </div>
+          ) : null}
+        </>
+      );
       emptyStateMessage =
         browse.error || browse.isPending
           ? undefined
           : browse.resolved.ok
-            ? "Press Enter to add this folder."
+            ? "Press Enter to add this folder as a project."
             : browse.resolved.reason;
       break;
     }

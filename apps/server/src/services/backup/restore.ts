@@ -433,6 +433,16 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
     // give up one the backup has is told to stop and push it, as for a task taken back (the next hand-back pass reads
     // lost_holds). One the backup lacks is gone, as if deleted: there is nothing on the board for its work to go to.
     db.exec("DELETE FROM task_holds; DELETE FROM lost_holds; DELETE FROM machine_picks");
+    // The map of folders isn't in a backup (the machines report it again), but it must fit the restored projects: with
+    // foreign keys off nothing cascaded, and a restored folder project's key is its machine's row whatever was there.
+    db.exec(`DELETE FROM project_folders WHERE project_id NOT IN (SELECT id FROM projects);
+      INSERT INTO project_folders (project_id, machine_id, path, remote, state, seen_at)
+      SELECT p.id, p.machine_id, p.machine_folder, p.machine_folder_remote, 'ready', NULL
+      FROM projects p JOIN fleet f ON f.id = p.machine_id
+      WHERE p.machine_folder IS NOT NULL
+      ON CONFLICT (project_id, machine_id) DO UPDATE SET path = excluded.path, remote = excluded.remote,
+        state = CASE WHEN path = excluded.path THEN state ELSE 'ready' END,
+        seen_at = CASE WHEN path = excluded.path THEN seen_at ELSE NULL END`);
     const lose = db.prepare(
       `INSERT OR IGNORE INTO lost_holds (task_id, machine_id, lost_at)
        SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ?) AND EXISTS (SELECT 1 FROM fleet WHERE id = ?)`,

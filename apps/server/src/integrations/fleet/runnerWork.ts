@@ -309,13 +309,17 @@ export function createRunnerWork(deps: {
   /** The folder an operation runs in: home, or this machine's checkout of one of the board's projects. */
   const operationCwd = (target: MachineOperationRequest["target"]): string => {
     if (target.scope === "machine") return (deps.home ?? homedir)();
-    const project = deps.services().workingCopies.projectFor({
-      id: target.projectId,
-      // Found by the board's id alone: the copy of it this machine made when it first had one of its tasks.
-      title: "",
-      remote: null,
-      remoteUrl: null,
-    });
+    const copies = deps.services().workingCopies;
+    const project =
+      target.project?.folder && target.project.remote === null && target.project.id === target.projectId
+        ? copies.folderProject(target.project)
+        : copies.projectFor({
+            id: target.projectId,
+            // Found by the board's id alone: the copy of it this machine made when it first had one of its tasks.
+            title: "",
+            remote: null,
+            remoteUrl: null,
+          });
     if (!project) {
       throw new AppError("CONFLICT", `That project isn't set up on ${machineName()}, so nothing runs for it here`);
     }
