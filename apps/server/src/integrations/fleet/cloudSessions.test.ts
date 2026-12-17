@@ -96,8 +96,8 @@ describe("a CLI session on a cloud board's task", () => {
     const { board, runner, task, ran, start, sync } = await setup();
     for (const harness of LAUNCHABLE_HARNESSES) {
       const result = await start(harness);
-      const tmux = result.detached?.tmux;
-      expect(result).toMatchObject({ launched: true, detached: { machine: "engine" } });
+      const tmux = result.detached.tmux;
+      expect(result).toMatchObject({ detached: { machine: "engine" } });
       expect(result.command).toBe(`tmux attach -t ${tmux}`);
       const last = started(ran).at(-1)!;
       expect(last.file).toBe("systemd-run");
@@ -186,7 +186,7 @@ describe("a CLI session on a cloud board's task", () => {
     const result = await start();
     await sync();
     const linkId = result.linkId!;
-    const tmux = result.detached!.tmux;
+    const tmux = result.detached.tmux;
 
     const open = () => asOwner(() => board.integrations.resumeSession(linkId, { mode: "resume" }));
     await expect(open()).resolves.toMatchObject({

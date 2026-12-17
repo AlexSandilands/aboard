@@ -1,5 +1,4 @@
 import {
-  RUN_MCP_NAME,
   initialEffort,
   initialModel,
   initialWhere,
@@ -90,7 +89,6 @@ describe("sessionLaunchInput", () => {
       mode,
       prompt: "go",
       ...dialog(plan, "epic/1-x"),
-      mcpName: RUN_MCP_NAME,
     });
   });
 

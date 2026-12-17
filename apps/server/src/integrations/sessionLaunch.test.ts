@@ -122,7 +122,7 @@ describe("starting a session", () => {
   it("has the machine holding the task start it in tmux", async () => {
     const app = setup({ held: true });
     const result = await app.launch.start(app.task.id, app.input, "user");
-    expect(result).toMatchObject({ launched: true, detached: { machine: "engine" }, cwd: "/home/me/app" });
+    expect(result).toMatchObject({ detached: { machine: "engine" }, cwd: "/home/me/app" });
     expect(result.command).toMatch(/^tmux attach -t /);
     expect(app.prepared).toHaveLength(1);
   });

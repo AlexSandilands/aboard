@@ -96,7 +96,6 @@ describe("starting a custom hand-off as a T3 Code thread", () => {
     const { status, body } = await app.start("sandbox", app.task.id, { boardUrl: "http://127.0.0.1:5317" });
     expect(status).toBe(201);
     const { input } = app.launches[0]!;
-    expect(input.prompt).toBe(body.prompt);
     expect(input.prompt).toContain(`#1 "Work"\nBoard: http://127.0.0.1:5317/?task=${app.task.id}\n`);
     expect(input.prompt).toContain(`Call get_task("${app.task.id}") on the ${CLOUD_MCP_NAME} MCP server to read it.`);
     expect(input.prompt).toContain("\n\nRun the sandbox.\n\nThis thread is already linked to the task");
@@ -124,7 +123,7 @@ describe("starting a custom hand-off as a T3 Code thread", () => {
     const app = appWith([handoff()]);
     const { body } = await app.start("sandbox");
     expect(app.launches[0]!.input).not.toHaveProperty("modelChoice");
-    expect(body.prompt).toMatch(/Board: http:\/\/127\.0\.0\.1:\d+\/\?task=/);
+    expect(app.launches[0]!.input.prompt).toMatch(/Board: http:\/\/127\.0\.0\.1:\d+\/\?task=/);
     expect(body.note).toBeNull();
   });
 
@@ -177,13 +176,9 @@ function onMachine(app: ReturnType<typeof appWith>, there: Partial<SessionLaunch
       sessions.push(input);
       const branch = input.workspace.mode === "new_worktree" ? `${BRAND.id}/1-abcd1234` : null;
       return Promise.resolve({
-        launched: true,
         command: "tmux attach -t s",
-        error: null,
         cwd: "/home/me/app",
         branch,
-        shortPrompt: null,
-        shortReason: null,
         linkId: null,
         detached: { machine: "engine", tmux: "s" },
       });
@@ -204,7 +199,7 @@ describe("starting a custom hand-off as a CLI session", () => {
       model: "opus",
       note: null,
     });
-    expect(started.session).toMatchObject({ launched: true, detached: { machine: "engine" } });
+    expect(started.session).toMatchObject({ detached: { machine: "engine" } });
     expect(sessions).toEqual([
       expect.objectContaining({
         harness: "claude-code",
@@ -217,14 +212,11 @@ describe("starting a custom hand-off as a CLI session", () => {
     ]);
   });
 
-  it("names the board's server as the machine gives it to a session, whatever this computer's CLI calls it", async () => {
+  it("names the board's server as the machine gives it to a session", async () => {
     const app = appWith([handoff({ target: "claude-code" })]);
     const { launcher, sessions } = onMachine(app);
-    const started = await launcher.start(app.task.id, "sandbox", { mcpName: "my-board" }, "test");
-    expect(started.prompt).toContain(`on the ${RUN_MCP_NAME} MCP server`);
-    expect(started.prompt).not.toContain("my-board");
-    expect(sessions.map((s) => s.prompt)).toEqual([started.prompt]);
-    expect((await app.start("sandbox", app.task.id, { mcpName: "not a name" })).status).toBe(400);
+    await launcher.start(app.task.id, "sandbox", {}, "test");
+    expect(sessions.map((s) => s.prompt)).toEqual([expect.stringContaining(`on the ${RUN_MCP_NAME} MCP server`)]);
   });
 
   it("runs in the checkout when the machine's folder isn't a repository, whatever the hand-off asked", async () => {

@@ -2,7 +2,7 @@ import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { ApprovingVersion } from "./approvals.ts";
 import { AGENT_HARNESSES, startedSessionLine, type AgentHarness } from "./agentSessions.ts";
-import { McpServerName, onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
+import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
 import { taskBoardUrl } from "./handoff.ts";
 import {
   describeChoice,
@@ -196,8 +196,6 @@ export const StartCustomHandoffInput = z.object({
   /** T3 de-duplicates launches by it, so a retry after a lost response returns the same thread. */
   commandId: z.uuid().optional(),
   approving: ApprovingVersion.optional(),
-  /** Ignored: a CLI hand-off starts on a machine, which gives the board's server to it as RUN_MCP_NAME. */
-  mcpName: McpServerName.optional(),
 });
 export type StartCustomHandoffInput = z.infer<typeof StartCustomHandoffInput>;
 
@@ -205,8 +203,6 @@ export type StartCustomHandoffInput = z.infer<typeof StartCustomHandoffInput>;
 export const StartCustomHandoffResult = z.object({
   name: z.string(),
   target: HandoffTarget,
-  /** The first message as sent, which the web app copies when a CLI could only take a short one. */
-  prompt: z.string(),
   /** The new thread's link, for a T3 Code target. */
   link: TaskLink.nullable(),
   /** What starting the CLI did, for a CLI target. */

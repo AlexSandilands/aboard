@@ -110,8 +110,7 @@ describe("a session on a Backlog task set to run on a machine", () => {
     });
     expect(res.status).toBe(201);
     expect((await res.json()) as StartSessionResult).toMatchObject({
-      launched: true,
-      error: null,
+      detached: { machine: machine.name },
     });
 
     expect(board.services.holds.get(backlog.id)).toMatchObject({

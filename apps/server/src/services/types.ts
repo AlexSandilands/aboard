@@ -422,7 +422,7 @@ export type LinkSnapshot = PrSnapshot | T3ThreadSnapshot | IssueSnapshot | Agent
 
 /** What only the board itself can record on a link, never an agent over MCP or REST. */
 export interface AddLinkOptions {
-  /** A session the board started in a named Windows Terminal window (see taskWindowName). */
+  /** A session the board started in a named Windows Terminal window, `<brand>-<task number>` (see isTaskWindowName). */
   window?: string;
   /** A T3 thread the user opened to ask about finished work: the board never messages it (see implementingThread). */
   role?: "followup";
