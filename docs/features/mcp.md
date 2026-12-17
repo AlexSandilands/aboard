@@ -44,9 +44,8 @@ only switched off in the runs the board starts.
   address.
 - **Prompts name the server the agent will use** (`onBoardServer`): a pasted prompt and a T3 Code thread `cortex`
   (`pastedMcpName` in the web's `lib/serverRole.ts`, `CLOUD_MCP_NAME` on the server); a CLI session, which always runs on
-  a machine (the dialog sends `RUN_MCP_NAME` as `mcpName`, `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom
-  hand-off uses it too), a headless run, a tool result and Sail's prompts `RUN_MCP_NAME`. `McpServerName` keeps a sent
-  name shell-safe.
+  a machine (the dialog renders its prompt with `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom hand-off
+  uses it too), a headless run, a tool result and Sail's prompts `RUN_MCP_NAME`.
 - **A run or session the board starts has one board.** It is given the board's own endpoint under `RUN_MCP_NAME`, and
   the user's other entries for a board are switched off (`otherBoardNames` in `integrations/userMcp.ts`): those named
   `LOCAL_MCP_NAME` or `CLOUD_MCP_NAME`, and any at the board's address. Each driver finds them where its CLI reads them

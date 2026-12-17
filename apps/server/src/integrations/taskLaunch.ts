@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import {
   AGENT_HARNESSES,
   CLOUD_MCP_NAME,
-  McpServerName,
   RUN_MCP_NAME,
   initialEffort,
   initialModel,
@@ -132,8 +131,6 @@ export function sessionLaunchInput(
     model: model || null,
     effort: initialEffort(options, harness, plan),
     workspace,
-    // The machine gives a session the board's own server under this name; sent for the short prompt a command takes.
-    ...(McpServerName.safeParse(RUN_MCP_NAME).success ? { mcpName: RUN_MCP_NAME } : {}),
   };
 }
 

@@ -10,7 +10,6 @@ import {
 const result = (patch: Partial<StartCustomHandoffResult> = {}): StartCustomHandoffResult => ({
   name: "Sandbox check",
   target: "t3-code",
-  prompt: "Go",
   link: null,
   session: null,
   workspace: "task_worktree",

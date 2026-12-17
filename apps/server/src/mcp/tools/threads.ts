@@ -48,8 +48,7 @@ function launchSummary(started: TaskLaunched): string {
         : workspace.mode === "existing_worktree"
           ? `the worktree of ${workspace.branch}`
           : "the project folder itself, which isn't a git repository: start such tasks one at a time";
-    const attach = session.detached ? ` Attach to it there with \`${session.command}\`.` : "";
-    return `Model ${started.model ?? "the CLI's default"}, in ${where}.${attach}`;
+    return `Model ${started.model ?? "the CLI's default"}, in ${where}. Attach to it there with \`${session.command}\`.`;
   }
   const { launch } = started;
   const access = T3_RUNTIME_MODES.find((m) => m.value === launch.runtimeMode)?.label ?? launch.runtimeMode;
@@ -172,19 +171,11 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
         }
         const { session, harness } = started;
         const label = AGENT_HARNESSES[harness].label;
-        const machine = session.detached ? ` on ${session.detached.machine}` : "";
-        if (!session.launched) {
-          throw new AppError(
-            "CONFLICT",
-            `The ${label} session for ${taskLabel(task)} didn't start${machine}: ${session.error ?? "no reason given"}. ` +
-              fallback(ref),
-          );
-        }
         const linked = session.linkId
           ? "and linked it"
           : "; it links itself to the task once it runs, as this CLI picks its own session id";
         return textResult(
-          `Started ${taskLabel(task)} in a new ${label} session${machine} (${mode} prompt) ${linked}.\n` +
+          `Started ${taskLabel(task)} in a new ${label} session on ${session.detached.machine} (${mode} prompt) ${linked}.\n` +
             `${launchSummary(started)}\n${follow}; leave it an add_note on the task to tell it something.`,
         );
       }),

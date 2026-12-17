@@ -69,9 +69,8 @@ export function shellArgs(shell: TerminalShell, command: readonly string[]): str
     case "sh":
       return ["-c", `${command.map(shQuote).join(" ")}; exec "\${SHELL:-sh}"`];
     case "cmd":
-      // A resume command is a CLI name, flags and a UUID, which need no quoting for cmd. Free text (a new
-      // session's prompt) has been through textArgument, so it has whitespace and no `"` or `%`: Windows Terminal
-      // and consoleLaunch put it in quotes, where cmd reads nothing into it.
+      // The command is a stored link's resume argv: a CLI name or path, flags and a session id, with no free text,
+      // so nothing in it needs quoting for cmd beyond what Windows Terminal and consoleLaunch already add.
       return ["/k", ...command];
     case "powershell":
     case "pwsh":
@@ -91,44 +90,6 @@ export function copyCommand(shell: TerminalShell, command: readonly string[], cw
     case "pwsh":
       return `Set-Location -LiteralPath ${psQuote(cwd)}; ${command.map(psQuote).join(" ")}`;
   }
-}
-
-// ── Free text on a command line ──────────────────────────────────────────
-
-/** cmd.exe takes command lines of up to 8,191 characters; this leaves room for what wraps the command. */
-const MAX_WINDOWS_COMMAND_LINE = 8000;
-const MAX_POSIX_COMMAND_LINE = 100_000;
-
-/**
- * Free text (a new session's first prompt) as it can go on a command line here as one argument, or why it can't.
- * POSIX shells take anything in single quotes. On Windows the text crosses Windows Terminal, which wraps an argument
- * containing spaces in quotes without escaping quotes inside it, and often cmd.exe (a console window, a custom
- * command, an npm `.cmd` shim), which has no escape inside quotes and expands %NAME% even there. So there line breaks
- * become spaces, `"` becomes `'`, a trailing backslash (which would escape the closing quote) is followed by a space,
- * the text always contains a space (so it is always quoted), and a `%` is refused. Control characters are dropped
- * everywhere.
- */
-export function textArgument(text: string, platform: NodeJS.Platform): { value: string } | { error: string } {
-  // oxlint-disable-next-line no-control-regex -- control characters are what this removes
-  const clean = text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
-  if (platform !== "win32") return { value: clean };
-  if (clean.includes("%")) return { error: "it contains %, which Windows command lines can't pass safely" };
-  let value = clean
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join(" ")
-    .replace(/\t/g, " ")
-    .replaceAll('"', "'");
-  if (value.endsWith("\\")) value += " ";
-  if (!/\s/.test(value)) value += " ";
-  return { value };
-}
-
-/** Whether a launch fits on this platform's command line; a longer one must be shortened. */
-export function fitsCommandLine(spec: LaunchSpec, platform: NodeJS.Platform): boolean {
-  const length = [spec.file, ...spec.args].reduce((sum, arg) => sum + arg.length + 3, 0);
-  return length <= (platform === "win32" ? MAX_WINDOWS_COMMAND_LINE : MAX_POSIX_COMMAND_LINE);
 }
 
 // ── Windows Terminal ─────────────────────────────────────────────────────
@@ -273,7 +234,7 @@ export function readWtSettings(host: Pick<TerminalHost, "env" | "readFile">): Wt
  */
 const wtEscape = (arg: string): string => arg.replace(/;/g, "\\;");
 
-/** Where a Windows Terminal tab opens: the setting's choice, or a window of that name (a task's, see taskWindowName). */
+/** Where a Windows Terminal tab opens: the setting's choice, or a window of that name (a task's, as a link stored it). */
 export type WtTarget = TerminalOpenIn | { name: string };
 
 /** wt's `-w` value for a target. A name is checked again here, as it reaches wt's command line. */
@@ -317,8 +278,8 @@ export function wtFocus(wt: string, name: string, cwd: string): LaunchSpec {
 
 /**
  * A new console window via cmd's `start`, which the window inherits `cwd` from, so no path is on the command line.
- * cmd.exe's own quoting applies, hence verbatim arguments. Every token is a CLI name, flag or UUID, or free text
- * that went through textArgument (no `"` or `%`), so cmdQuote can quote it.
+ * cmd.exe's own quoting applies, hence verbatim arguments. Every token is a CLI name or path, flag or session id
+ * from a stored link's resume argv, with no free text (no `"` or `%`), so cmdQuote can quote it.
  */
 export function consoleLaunch(shell: "cmd" | "powershell", command: readonly string[], cwd: string): LaunchSpec {
   const inner =
@@ -463,7 +424,7 @@ function wtTerminal(profile: WtProfile, openIn: TerminalOpenIn): ResolvedTermina
 
 /**
  * A user-written command line, run by the platform shell: cmd.exe on Windows, sh elsewhere. {cwd} is quoted for that
- * shell; {command} is the command, each token quoted the same way (free text has been through textArgument).
+ * shell; {command} is the command, each token quoted the same way (a stored link's resume argv, with no free text).
  */
 export function customTerminal(template: string, host: Pick<TerminalHost, "platform">): ResolvedTerminal {
   const windows = host.platform === "win32";
