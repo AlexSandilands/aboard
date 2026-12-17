@@ -1,4 +1,10 @@
-import { pickMachine, type MachineCapability, type MachinePick, type PickCandidate } from "@repo/contracts";
+import {
+  pickMachine,
+  type MachineCapability,
+  type MachinePick,
+  type PickCandidate,
+  type ProviderId,
+} from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
@@ -21,6 +27,11 @@ export interface OperationNeed {
   capability?: MachineCapability;
   /** It runs an agent there, so a machine where none is signed in can't take it. */
   agent?: boolean;
+  /**
+   * For a machine-wide one: the provider its agent runs with, which must be signed in there, rather than any of the
+   * board's.
+   */
+  provider?: ProviderId;
 }
 
 /** Why `machineId` can't take the operation now, or null when it can. */
@@ -33,7 +44,7 @@ function operationWait(
 ): { detail: string } | null {
   const wait = need.projectId
     ? machineWorkWait(services, fleet, machineId, need.projectId, need.agent ?? false)
-    : fleet.waitFor(machineId, null);
+    : fleet.waitFor(machineId, null, need.provider ? [need.provider] : undefined);
   if (wait) return wait;
   for (const capability of ["tasklessJobs", need.capability].filter(Boolean) as MachineCapability[]) {
     if (fleet.can(machineId, capability) === false) return { detail: `${name} needs an update first` };

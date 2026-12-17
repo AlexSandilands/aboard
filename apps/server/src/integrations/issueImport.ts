@@ -32,6 +32,11 @@ export const MAX_IMPORT_ATTEMPTS = 3;
 const CONCURRENCY = 3;
 /** How much of a GitHub issue's body becomes the description when no model is available to summarise it. */
 const RAW_BODY_MAX = 4_000;
+/**
+ * After a restart, how long a ticket's import sent to a machine before waits for that machine to come back, as its job
+ * there may still be running: sent elsewhere, a second agent would read it, and the first one's answer would be lost.
+ */
+export const RESENT_WAIT_MS = 10 * 60_000;
 
 const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
@@ -80,8 +85,20 @@ export function createIssueImporter(deps: {
   };
   machines: ImportMachines;
   log?: Logger;
+  now?: () => number;
 }): IssueImporter {
   const log = deps.log ?? console;
+  const now = deps.now ?? Date.now;
+  const startedAt = now();
+  let recheck: NodeJS.Timeout | null = null;
+  /**
+   * The machine a pending import was sent to before the board restarted: it is only ever pending with one recorded
+   * then, as a run in this process ends done or failed. `waitFor` while the restart is recent.
+   */
+  const previousOf = (record: ImportRecord, waits: boolean): ImportMachineNeed["previous"] =>
+    record.machineId
+      ? { machineId: record.machineId, waitFor: waits && now() - startedAt < RESENT_WAIT_MS }
+      : undefined;
   const queue: string[] = [];
   const running = new Set<string>();
   let idleWaiters: Array<() => void> = [];
@@ -201,12 +218,19 @@ export function createIssueImporter(deps: {
     }
     // A provider that keeps the untrusted lockdown only in part (ADR 0022) runs it like any other; the log says so.
     if (resolved.warning) log.warn(`[import] ${record.sourceUrl}: ${resolved.warning}`);
-    const machine = deps.machines.pick({ machineId: null, provider: resolved.provider, servers: [] });
+    // A summary never waits: without a machine the issue is kept as written.
+    const previous = previousOf(record, false);
+    const machine = deps.machines.pick({
+      machineId: null,
+      provider: resolved.provider,
+      servers: [],
+      ...(previous ? { previous } : {}),
+    });
     if (machine.machineId === null) {
       log.warn(`[import] ${record.sourceUrl}: not summarised, using the ${source.kind} as written: ${machine.reason}`);
       return raw();
     }
-    s.imports.sentTo(record.taskId, machine.name);
+    s.imports.sentTo(record.taskId, machine);
     try {
       const result = MachineImport.parse(
         await deps.machines.run(
@@ -298,7 +322,7 @@ export function createIssueImporter(deps: {
         `[import] ${record.sourceUrl}: ${builtIns.join(", ")} ${builtIns.length === 1 ? "is a Claude Code tool" : "are Claude Code tools"}, so ${label} reads the ticket without ${builtIns.length === 1 ? "it" : "them"}.`,
       );
     }
-    s.imports.sentTo(record.taskId, machine.name);
+    s.imports.sentTo(record.taskId, machine);
     let answer: unknown;
     try {
       answer = await deps.machines.run(
@@ -343,11 +367,13 @@ export function createIssueImporter(deps: {
     try {
       // A ticket waits for a machine that can read it before the attempt counts: nothing ran.
       const plan = pending.sourceKind === "ticket" ? ticketPlan(pending) : null;
+      const previous = previousOf(pending, true);
       const machine = plan
         ? deps.machines.pick({
             machineId: plan.system.importMachine ?? null,
             provider: plan.resolved.provider,
             servers: userMcpServers(plan.system.importTools, BRAND.id),
+            ...(previous ? { previous } : {}),
           })
         : null;
       if (machine?.machineId === null) {
@@ -355,6 +381,11 @@ export function createIssueImporter(deps: {
           throw new Error(`${upperFirst(machine.reason)}: pick another in Settings → Integrations → Ticket systems`);
         }
         s.imports.wait(taskId, `No machine can read it now: ${machine.reason}.`);
+        // Once the restart is no longer recent, any machine may take it, though none connects to say so.
+        if (previous?.waitFor && !recheck) {
+          recheck = setTimeout(() => api.retryWaiting(), Math.max(0, startedAt + RESENT_WAIT_MS - now()));
+          recheck.unref?.();
+        }
         return;
       }
       // Claimed only now, so a second start for the same task (or one after it finished) does nothing.
@@ -400,7 +431,7 @@ export function createIssueImporter(deps: {
     pump();
   };
 
-  return {
+  const api: IssueImporter = {
     start: enqueue,
     resume() {
       for (const record of deps.services().imports.pending()) enqueue(record.taskId);
@@ -411,4 +442,5 @@ export function createIssueImporter(deps: {
     idle: () =>
       running.size === 0 && queue.length === 0 ? Promise.resolve() : new Promise((r) => idleWaiters.push(r)),
   };
+  return api;
 }

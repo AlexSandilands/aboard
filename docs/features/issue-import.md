@@ -94,8 +94,8 @@ only for a ticket epic, see [Epics](#epics)).
 ### On a machine
 
 Both runs are task-less jobs ([Jobs without a task](fleet.md#jobs-without-a-task)) behind the machine's `imports`
-capability, sent under the task's job id (`importJobId`), so one sent again after a restart joins the run still going
-there and a retry runs afresh:
+capability, sent under the task's job id (`importJobId`), so one sent again after a restart to the machine it went to
+before joins the run still going there, and a retry runs afresh:
 
 | Operation          | Arguments                                                       | What the machine does                                                                                                         |
 | ------------------ | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -108,20 +108,24 @@ ticket still counts what it spent. The machine side is `integrations/fleet/impor
 `claude mcp list` five minutes, as below.
 
 **Which machine.** `pickImportMachine` (`integrations/fleet/importMachine.ts`), with the rules every task-less
-operation has (`operationCandidates`: connected, works for the board, signed in, has the capability):
+operation has (`operationCandidates`: connected, works for the board, the import's own provider signed in, has the
+capability):
 
 - A ticket whose system names an **Import machine** runs there only: the system's MCP servers are set up on it. While it
   can't take the job, the import waits. Once that machine is removed, the import fails saying to pick another.
 - Otherwise any connected machine that can; one whose CLI for the provider has every server the import tools name, as
   it last reported its MCP servers (the `userMcp` part of [its report](plan-limits.md#each-machines-report)), goes
-  first.
+  first, then one that hasn't said. One that said it lacks them is never tried: with only those, the import waits.
+- An import that was sent to a machine before the board restarted (`task_imports.machine_id`, 099) goes back to it
+  whenever it can take it, so the job still running there is joined rather than a second agent started elsewhere. A
+  ticket waits for it for ten minutes after the restart (`RESENT_WAIT_MS`), then any machine may take it.
 - A GitHub issue or milestone runs on any connected machine. With none, it imports as written.
 
 **Waiting.** A ticket no machine can take stays **pending** with the reason ("No machine can read it now: engine is
 offline."), kept in `task_imports.waiting` (095_import_machine). Nothing ran, so no attempt counts. The job tries the
 waiting imports again whenever a machine is checked and found connected (`retryWaiting`, from the fleet's
 `onConnected`), and Retry starts one at once. Once sent, `task_imports.machine_name` names the machine, which the card
-and the panel show.
+and the panel show, and `machine_id` keeps it, also while it waits, until the import ends.
 
 The result is applied by `ImportsService.complete`: the title is replaced only while it is still the
 placeholder and the description only while it is empty, so anything the user typed in the meantime stands.
@@ -350,6 +354,7 @@ over as that model on Claude Code; an install that never saved one now runs the 
 | `apps/server/src/db/migrations/008_issue_imports.sql` | `task_imports`, and `issue` in `task_links`'s kinds          |
 | `apps/server/src/db/migrations/047_milestone_imports.sql` | `milestone` in `task_imports`' source kinds              |
 | `apps/server/src/db/migrations/095_import_machine.sql` | `machine_name` and `waiting` on `task_imports`              |
+| `apps/server/src/db/migrations/099_import_machine_id.sql` | `machine_id` on `task_imports`                          |
 | `apps/web/src/components/command/palette.logic.ts` | `issueImportRow`                                                |
 | `apps/web/src/components/task/ImportCallout.tsx`   | Pending and failed states in the panel; an epic's progress      |
 | `apps/web/src/components/settings/issueImport.logic.ts` | `parseToolList`, a ticket system's import tools as typed     |

@@ -13,8 +13,13 @@ export interface ImportRecord {
   status: ImportStatus;
   error: string | null;
   attempts: number;
-  /** The machine it was last sent to; null before it is, and once it has finished. */
+  /** The machine it was last sent to; null before it is, once it has finished, and while it waits. */
   machineName: string | null;
+  /**
+   * That machine's id, kept while it waits: set on a pending import, it was sent there before the board restarted, and
+   * may still be running there. Null once it has finished.
+   */
+  machineId: string | null;
   /** Why it waits for a machine, while none can run it; null otherwise. */
   waiting: string | null;
   createdAt: string;
@@ -30,6 +35,7 @@ interface ImportRow {
   error: string | null;
   attempts: number;
   machine_name: string | null;
+  machine_id: string | null;
   waiting: string | null;
   created_at: string;
   updated_at: string;
@@ -44,6 +50,7 @@ const toImport = (r: ImportRow): ImportRecord => ({
   error: r.error,
   attempts: r.attempts,
   machineName: r.machine_name,
+  machineId: r.machine_id,
   waiting: r.waiting,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -83,6 +90,7 @@ export function createImportsRepo(sql: Sql) {
         error: r.error,
         attempts: r.attempts,
         machine_name: r.machineName,
+        machine_id: r.machineId,
         waiting: r.waiting,
         created_at: r.createdAt,
         updated_at: r.updatedAt,
@@ -90,11 +98,12 @@ export function createImportsRepo(sql: Sql) {
     },
     update(r: ImportRecord): void {
       sql.run(
-        "UPDATE task_imports SET status = ?, error = ?, attempts = ?, machine_name = ?, waiting = ?, updated_at = ? WHERE task_id = ?",
+        "UPDATE task_imports SET status = ?, error = ?, attempts = ?, machine_name = ?, machine_id = ?, waiting = ?, updated_at = ? WHERE task_id = ?",
         r.status,
         r.error,
         r.attempts,
         r.machineName,
+        r.machineId,
         r.waiting,
         r.updatedAt,
         r.taskId,

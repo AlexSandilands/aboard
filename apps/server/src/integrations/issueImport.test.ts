@@ -14,7 +14,7 @@ import type { AgentRun } from "./fleet/agentOperation.ts";
 import type { ImportMachineNeed, ImportMachinePick } from "./fleet/importMachine.ts";
 import { importOperations } from "./fleet/importOperations.ts";
 import type { ClaudeMcpListing, ImportOutcome } from "./headlessImport.ts";
-import { createIssueImporter, MAX_IMPORT_ATTEMPTS, type IssueDetails } from "./issueImport.ts";
+import { createIssueImporter, MAX_IMPORT_ATTEMPTS, RESENT_WAIT_MS, type IssueDetails } from "./issueImport.ts";
 import type { RunModelUsage } from "./runUsage.ts";
 
 // The importer on Cortex sends each import's agent to a machine (docs/features/issue-import.md#on-a-machine). Here the
@@ -79,6 +79,7 @@ function setup(
     installed?: Partial<Record<AgentHarness, string[] | null>>;
     /** The machine picked for each import; engine by default. */
     pick?: (need: ImportMachineNeed) => ImportMachinePick;
+    now?: () => number;
   } = {},
 ) {
   const h = createTestHarness();
@@ -142,6 +143,7 @@ function setup(
       },
     },
     log,
+    ...(opts.now ? { now: opts.now } : {}),
   });
   const create = (sourceUrl: string) => s.tasks.create({ projectId: project.id, sourceUrl });
   const run = async (taskId: string) => {
@@ -552,6 +554,47 @@ describe("issue import", () => {
     await importer.idle();
     expect(s.tasks.detail(task.id)).toMatchObject({ title: outcome.title, import: { status: "done" } });
     expect(s.imports.get(task.id)).toMatchObject({ attempts: 1, machineName: null, waiting: null });
+  });
+
+  it("after a restart, waits a while for the machine a ticket was sent to, which may still be reading it", async () => {
+    let at = Date.parse("2026-12-01T10:00:00.000Z");
+    let back = false;
+    const { s, create, importer, needs, sent } = setup({
+      now: () => at,
+      pick: (need) =>
+        need.previous?.waitFor && !back
+          ? { machineId: null, reason: "it was sent to engine before the board restarted", waits: true }
+          : ENGINE,
+    });
+    const task = create("PROJ-7");
+    // As the board left it when it stopped: claimed and sent, still pending.
+    s.imports.claim(task.id);
+    s.imports.sentTo(task.id, ENGINE);
+
+    importer.resume();
+    await importer.idle();
+    expect(needs.at(-1)).toMatchObject({ previous: { machineId: ENGINE.machineId, waitFor: true } });
+    expect(s.imports.get(task.id)).toMatchObject({ status: "pending", machineId: ENGINE.machineId, machineName: null });
+    expect(s.tasks.summary(task.id).import?.waiting).toContain("sent to engine before the board restarted");
+    expect(sent).toEqual([]);
+
+    // It comes back: the import goes to it, under the same job id, so the job still running there is joined.
+    back = true;
+    importer.retryWaiting();
+    await importer.idle();
+    expect(sent).toEqual([{ machineId: ENGINE.machineId, operation: "import.ticket", jobId: `import-${task.id}` }]);
+    expect(s.imports.get(task.id)).toMatchObject({ status: "done", machineId: null });
+
+    // Long after the restart, any machine may take one that waits.
+    back = false;
+    const later = create("PROJ-8");
+    s.imports.claim(later.id);
+    s.imports.sentTo(later.id, ENGINE);
+    at += RESENT_WAIT_MS;
+    importer.resume();
+    await importer.idle();
+    expect(needs.at(-1)).toMatchObject({ previous: { machineId: ENGINE.machineId, waitFor: false } });
+    expect(s.imports.get(later.id)?.status).toBe("done");
   });
 
   it("says which machine reads it while it runs", async () => {
