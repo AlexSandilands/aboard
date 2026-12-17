@@ -271,11 +271,31 @@ describe("a cloud server's routes", () => {
     ["GET", "/api/fs/browse?path=/"],
     ["GET", "/api/skill-sync"],
     ["GET", "/api/integrations/t3/projects"],
-    ["GET", "/api/providers"],
   ])("%s %s answers 409 NEEDS_RUNNER", async (method, path) => {
     const response = await cloud().request(path, { method });
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: { code: "NEEDS_RUNNER" } });
+  });
+
+  it("answers what its agent CLIs are from its machines, with none to ask yet", async () => {
+    const h = cloud();
+    expect(await (await h.request("/api/fleet/providers")).json()).toEqual({ machines: [] });
+    expect(await (await h.request("/api/agent-models")).json()).toEqual({ harnesses: [] });
+    expect(await (await h.request("/api/providers")).json()).toMatchObject({ providers: [] });
+    expect(await (await h.request("/api/providers/claude-code/mcp-servers")).json()).toEqual({ servers: null });
+    expect((await h.request("/api/fleet/providers?parts=nope")).status).toBe(400);
+  });
+
+  it("reads its machines within their caches, whatever ?refresh says: past them is the owner's Rescan", async () => {
+    const h = cloud();
+    const machines = h.integrations.machineProviders;
+    const providers = vi.spyOn(machines, "providers");
+    const models = vi.spyOn(machines, "agentModels");
+    const limits = vi.spyOn(machines, "providerLimits");
+    for (const path of ["/api/providers", "/api/agent-models", "/api/provider-limits"]) {
+      expect((await h.request(`${path}?refresh=1`)).status).toBe(200);
+    }
+    expect([providers.mock.calls, models.mock.calls, limits.mock.calls]).toEqual([[[false]], [[false]], [[false]]]);
   });
 
   it("serves the board, its health and its role", async () => {

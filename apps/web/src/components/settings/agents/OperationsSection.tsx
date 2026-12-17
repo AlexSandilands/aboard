@@ -1,9 +1,17 @@
 // Settings → Agents → Operations: the model each operation runs on, with the picker in the same field look as the
 // rest of the page. While no provider can run anything the rows are dimmed behind one notice instead of a warning on
 // each.
-import { HEADLESS_HARNESSES, OPERATIONS, PROVIDERS, type ModelChoice, type OperationId } from "@repo/contracts";
+import {
+  HEADLESS_HARNESSES,
+  OPERATIONS,
+  overrideValue,
+  PROVIDERS,
+  type ModelChoice,
+  type OperationId,
+  type Project,
+} from "@repo/contracts";
 import { CircleAlertIcon, TerminalIcon } from "lucide-react";
-import { resolvesTo } from "~/components/models/choicePicker.logic";
+import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import {
   boardPickerRows,
@@ -15,8 +23,8 @@ import {
 } from "~/components/models/operations.logic";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { memo, useCallback } from "react";
-import { useUpdateSettings } from "~/state/mutations";
-import { useOperationSettings, useOverridingProjects } from "~/state/queries";
+import { useUpdateProject, useUpdateSettings } from "~/state/mutations";
+import { useOperationSettings, useOverridingProjects, useSettings } from "~/state/queries";
 import { OverriddenInProjects } from "../SettingsScope";
 import { SettingsRow, SettingsSection, SettingsSubsection } from "../settingsLayout";
 import { CONTROL_PICKER } from "./SplitCard";
@@ -141,3 +149,41 @@ const OperationRow = memo(function OperationRow({ op, quiet }: { op: OperationId
     />
   );
 });
+
+/** Projects › overrides: the project's own reviewer model, which its tasks use unless they pick one. */
+export function ProjectReviewerRow({ project }: { project: Project }) {
+  const settings = useSettings().data;
+  const updateProject = useUpdateProject();
+  if (!settings) return null;
+  const ctx = { projectOverride: project.reviewModel };
+  const line = (op: "reviewer" | "boardReviewer") => resolvesTo(op, ctx, settings).text.replace(/^Resolves to /, "");
+  return (
+    <SettingsRow
+      id="project.overrides.reviewer"
+      title="Reviewer model"
+      info={`${OPERATION_DESCRIPTIONS.reviewer} For this project it is also the board reviewer's model, which needs a provider that can return structured output. A task can still pick its own.`}
+      override={
+        project.reviewModel
+          ? { label: "reviewer model", onReset: () => updateProject.mutate({ id: project.id, reviewModel: null }) }
+          : null
+      }
+      status={
+        <>
+          <span className="block">Reviewer subagent: {line("reviewer")}</span>
+          <span className="block">Board reviewer: {line("boardReviewer")}</span>
+        </>
+      }
+      control={
+        <ModelChoicePicker
+          op="reviewer"
+          value={project.reviewModel}
+          inherit={{ label: "Board's setting", detail: inheritDetail("reviewer", {}, settings) }}
+          ariaLabel={`Reviewer model for ${project.title}`}
+          size="sm"
+          className={CONTROL_PICKER}
+          onChange={(next) => updateProject.mutate({ id: project.id, reviewModel: overrideValue(next) })}
+        />
+      }
+    />
+  );
+}

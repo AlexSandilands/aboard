@@ -25,9 +25,12 @@ Models section before a provider is switched on) lands on the part of the page t
 
 ### Asking in plain words
 
-The first row of the results is **Ask: your question**, which used to put a question about the settings to one of your
-agents. It isn't available on Cortex yet: it needs an agent app on a computer of yours, and Cortex runs none itself, so
-asking answers that it needs one. Search by the words above instead.
+The first row of the results is **Ask: your question**, which puts your question about the settings to one of your
+agents and shows its answer with links to the settings it names. Cortex runs no agent itself, so the question goes to
+a connected machine, this computer first when it is one, and the row says which machine and model will answer. With
+more than one connected, **Change machine** in the row picks another, also when the one picked lacks the CLI or
+doesn't answer. With no machine connected, or none with the CLI the Ask runs on, the row says so; search by the words
+above instead.
 
 ## The pages
 
@@ -44,8 +47,7 @@ asking answers that it needs one. Search by the words above instead.
 - Some sections need a computer of yours, which Cortex isn't, and only say so for now: **Tasks → New tasks → Issue
   import** (pasted GitHub issues still import, as written: [importing issues](importing-issues.md)), **Tasks →
   Review** ([local review](local-review.md)) and **Integrations → Terminal** (a session starts on the task's machine:
-  [Terminal sessions](hosting.md#terminal-sessions)). The settings those sections had, and the provider settings
-  below, aren't available on Cortex yet.
+  [Terminal sessions](hosting.md#terminal-sessions)). The settings those sections had aren't available on Cortex yet.
 - **Projects → General → Choose icon → Image** takes an image you upload. Cortex has no project folders, so it finds
   none in the project for you.
 - GitHub and Ticket systems each have a dot by their name: green when working, amber when something needs fixing.
@@ -120,8 +122,9 @@ and **Details** opens the full list of changes. **View on GitHub** opens the rel
 Every place you choose a model uses the same picker: the providers you switched on down the side, a search over their
 models, and the effort beside the list. Its first tab holds **Inherit** (where there is one, with what it comes down
 to), the three tiers and your custom models, each saying what it would run on. A provider that can't do what the job
-needs is greyed out; hover it to see why. Cortex doesn't ask the CLIs on your machines for the models they offer yet,
-so type a model's name in the search to use it.
+needs is greyed out; hover it to see why. The models come from the CLIs on your connected machines: a model only some
+of them offer says **Only on** and names them, and one no machine has reported yet can still be typed in the search.
+**Rescan models** at the top of **Agents › Models** asks every connected machine again (a CLI you just updated, say).
 
 On **Agents › Models** the tiers and your custom models are listed on the left, each with its description or the
 models it runs; pick one to edit it on the right.
@@ -151,11 +154,24 @@ Every provider you switch on runs every job it can, with nothing to accept. Wher
 note under its name says so. Codex's: it can't confine its file reads, so text anyone can write (a pull request, an
 issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.
 
-The board server from before Cortex had more here, which Cortex doesn't have yet: each provider's CLI path, status and
-version, the MCP command and **Board skills** ([connecting agents](connect-agents.md) says what to do instead),
-**Show in hand-off menus**, where T3 Code links open, and **Your own MCP servers**, the provider that runs work needing
-an MCP server you set up yourself. Without that last one, such work (a custom automation whose tools name your own
-server) runs on the only provider switched on, and with several on it refuses and says so.
+Below the switches, **Menus and links** holds what is the same on every machine:
+
+- **Show in hand-off menus**, per provider: whether its "New … session" (or "New T3 Code thread") is offered on tasks
+  and lanes.
+- **Open thread links in** and **Let agents start threads**, for T3 Code: whether "Open in T3 Code" goes to the
+  desktop app or the browser, and whether an agent orchestrating an epic may start its tasks in new T3 threads.
+- **Your own MCP servers**: the provider that runs work needing an MCP server you set up yourself. Without it, such
+  work (a custom automation whose tools name your own server) runs on the only provider switched on, and with several
+  on it refuses and says so.
+
+**On each machine** then has a card per machine, this computer first, saying what that machine last reported and
+when: for each provider you switched on, whether its CLI was found and its version, whether the board's MCP server is
+added to it (with the command to add it when it isn't), how many models it lists and the MCP servers you set up in it.
+**CLI path** is set for that machine only; until you set one there, the machine keeps the path it has, and once you
+have, leaving it empty runs the CLI from the PATH there. A machine that is offline is greyed out, read-only, and shows
+its last report with how old it is; one that didn't answer says why, and one that runs an
+older version offers **Update**. **Rescan** on a card asks that machine again; **Rescan all** asks every connected
+one. Board skills aren't here yet: [connecting agents](connect-agents.md) says what to do instead.
 
 Editing a template, a custom automation or a recurring rule opens it as a page of its own; the top bar shows where
 you are (**Settings / Tasks / Template: Bug**), and **Esc** or **Cancel** goes back to the list.

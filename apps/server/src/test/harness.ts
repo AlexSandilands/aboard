@@ -30,6 +30,9 @@ const NO_PROCESSES: IntegrationOverrides = {
   backupFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
   modelPricesFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
   providerLimitProbes: { resolve: () => null },
+  // A runner's providers report (on connect, with pollers on) finds no CLI.
+  providerProbes: { resolve: () => null },
+  agentModelProbes: { resolve: () => null },
   // Startup doesn't scan (and remove from) the developer's real temp folder.
   acpTempDir: null,
   // A runner asked to start a session by itself finds neither tmux nor a CLI.

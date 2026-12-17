@@ -3052,11 +3052,15 @@ returns structured output, takes the untrusted lockdown and serves run tools. Cl
 
 <a id="provider-settings"></a>**Provider settings.** `AppSettings.providers` (`ProviderSettings` in contracts) lists the added
 providers in the user's order, each with `enabled` and an optional `cliPath`; `mcpProvider` names the provider for
-[the user's own MCP servers](#your-own-mcp-servers). Settings → Agents → Providers (`CloudProvidersSection`) has only a
-switch per offered provider: the CLIs and their logins are each machine's, shown on its card under Integrations ›
-Fleet. The order, a CLI's path and `mcpProvider` are still kept and used (`PATCH /api/settings` sets them, and each
-machine is sent `providers` with the board's other settings, `MACHINE_SETTING_KEYS`), but their editor was removed in
-#401 and isn't on Cortex yet. A follow-up brings Providers back through a runner.
+[the user's own MCP servers](#your-own-mcp-servers). Settings → Agents → Providers (`CloudProvidersSection`) has what
+is board-wide: a switch per offered provider, **Show in hand-off menus**, where T3 Code links open and **Your own MCP
+servers**. Under them, **On each machine** (`MachineProvidersSection`) has a card per machine with what its last report
+said: each switched-on provider's CLI (found, version, path), the board's MCP server in it and the command to add it, its
+models and the user's own MCP servers there ([Plan limits](plan-limits.md#each-machines-report) says how the reports are
+read and kept). A CLI's path is set per machine: `PUT /api/fleet/:id/cli-path` keeps it in `fleet.cli_paths_json`, and
+each machine is sent its own `cliPaths` beside the board's other settings (`MACHINE_SETTING_KEYS`), whose `providers`
+go as `{id, enabled}` only, so one machine's path never lands on another. A CLI the board never set a path for on a
+machine keeps the machine's own.
 
 **Which provider runs it** (`resolveOperationModel`, pure, so the web can show it too). Only offered providers the
 user added and switched on (Settings → Agents → Providers) that can do what the operation needs (`HEADLESS_CAPABILITIES`, and what the run

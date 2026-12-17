@@ -10,6 +10,11 @@ import {
   type MachineProjectView,
   type MachineProjectsView,
   type MachineProjectT3,
+  type MachineProviders,
+  type MachineProvidersResponse,
+  type ProviderReportPart,
+  type RescanMachineProvidersInput,
+  type SetMachineCliPathInput,
   type FleetResponse,
   type ProjectChecklistView,
   type ReplaceMachineInput,
@@ -17,7 +22,15 @@ import {
   type SetProjectChecklistInput,
   type UpdateMachineInput,
 } from "@repo/contracts";
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { mergeMachineEntries } from "~/components/settings/agents/machineProviders.logic";
+import {
+  keepPreviousData,
+  type QueryClient,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { create } from "zustand";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
@@ -378,5 +391,55 @@ export function useRunProjectChecks(projectId: string) {
     projectId,
     () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/run`, { method: "POST" }),
     "Couldn't run the checks",
+  );
+}
+
+// --- Each machine's agent CLIs, their models and plan limits (docs/features/plan-limits.md) ---
+
+/**
+ * Every machine's report of `parts`, as it said just now or last said. Cortex serves a fresh stored report without
+ * asking, so reading it each time Settings or Stats opens is cheap; `machineProviders.changed` and `fleet.changed`
+ * refetch it.
+ */
+export function useMachineProviders(parts: readonly ProviderReportPart[], enabled = true) {
+  const key = parts.join(",");
+  return useQuery({
+    queryKey: [...queryKeys.machineProviders, key],
+    queryFn: ({ signal }) => api<MachineProvidersResponse>(`/api/fleet/providers?parts=${enc(key)}`, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Reads every connected machine again past its caches, or only `machineId`. Resolves once they answered or the wait
+ * for them ran out (the answer says which); the stored reports publish `machineProviders.changed`.
+ */
+export function useRescanMachineProviders() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RescanMachineProvidersInput) =>
+      api<MachineProvidersResponse>("/api/fleet/providers/rescan", { method: "POST", body: input }),
+    // A machine that didn't answer stores nothing, so no event says so: its card learns it from this answer.
+    onSuccess: (answer) => mergeMachineProviders(queryClient, answer.machines),
+    onError: failed("Couldn't rescan"),
+  });
+}
+
+/** Where one provider's CLI is on one machine; null looks it up on PATH there. Answers that machine's new report. */
+export function useSetMachineCliPath() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ machineId, ...input }: SetMachineCliPathInput & { machineId: string }) =>
+      api<MachineProviders>(`/api/fleet/${enc(machineId)}/cli-path`, { method: "PUT", body: input }),
+    onSuccess: (entry) => mergeMachineProviders(queryClient, [entry]),
+    onError: failed("Couldn't save the CLI path"),
+  });
+}
+
+/** Writes fresh answers into every cached read of the reports, each part it carries over the one cached. */
+function mergeMachineProviders(queryClient: QueryClient, fresh: readonly MachineProviders[]) {
+  queryClient.setQueriesData<MachineProvidersResponse>({ queryKey: queryKeys.machineProviders }, (cached) =>
+    cached ? { machines: mergeMachineEntries(cached.machines, fresh) } : cached,
   );
 }

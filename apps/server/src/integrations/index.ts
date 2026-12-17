@@ -98,6 +98,7 @@ import { createMachineProjects } from "./fleet/projects.ts";
 import { createProjectChecks } from "./fleet/projectChecks.ts";
 import { createChecklistGenerator } from "./projectChecklist.ts";
 import { createRemoteWork } from "./fleet/remoteWork.ts";
+import { createMachineProviders, type MachineProvidersIntegration } from "./fleet/machineProviders.ts";
 import { createRunnerInteractive } from "./fleet/runnerInteractive.ts";
 import { runProcess, type RunProcess } from "./fleet/detachedSessions.ts";
 import { withMachineThreads } from "./fleet/remoteT3.ts";
@@ -124,6 +125,7 @@ import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitPro
 import { createProviders, type ProviderProbes } from "./providers.ts";
 import { createReviewFallbacks, machineWorktreeOf } from "./reviewFallbacks.ts";
 import { reviewOnMachine, reviewTaskOperation } from "./fleet/reviewOperation.ts";
+import { settingsAskOperation } from "./fleet/settingsAskOperation.ts";
 import { createCustomHandoffLauncher } from "./customHandoff.ts";
 import { createSessionLaunch } from "./sessionLaunch.ts";
 import { createSessionTranscriptReader } from "./sessionTranscript.ts";
@@ -888,6 +890,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     // ended.
     onConnected: (machineId) => {
       void reattacher.correct(machineId);
+      // What its agents are, for Settings: in the background, and not while tests drive the link by hand.
+      if (deps.config.pollers) machineProviders.connected(machineId);
     },
     onHeard: (machineId) => contact.heard(machineId),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -897,6 +901,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     fleet,
     bringImage,
     runGit: overrides.runGit ?? defaultRunGit,
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
+  const machineProviders: MachineProvidersIntegration = createMachineProviders({
+    services: deps.services,
+    remoteWork,
+    publish: (event) => deps.bus.publish(event),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const projectChecks = createProjectChecks({
@@ -1066,6 +1076,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           cliFor: (provider) => harnessCliSetting(deps.services().settings.get(), provider),
           threadWorkspace: (link) => ownT3.threadWorkspace(link),
         }),
+        settingsAskOperation(settingsAsker),
       ],
       ...(overrides.runnerHost?.home ? { home: overrides.runnerHost.home } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
@@ -1147,6 +1158,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     sailSync,
     runnerHost,
     remoteWork,
+    machineProviders,
     machineProjects,
     projectChecks,
     machineFixes,

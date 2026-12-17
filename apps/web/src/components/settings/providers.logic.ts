@@ -12,9 +12,13 @@ import {
   BRAND,
   userMcpServers,
   HandoffTarget,
+  type MachineProviders,
+  type OperationSettings,
   type ProviderSetting,
   type ProviderStatus,
   relaxedNotes,
+  requestNeeds,
+  resolveOperationModel,
 } from "@repo/contracts";
 import type { IntegrationDot, IntegrationTone } from "./integrations.logic";
 
@@ -31,8 +35,8 @@ export function t3Dot(t3: ProviderStatus["t3"] | undefined): IntegrationDot {
 
 /**
  * A CLI provider: green when its CLI runs and the board's MCP server is registered with it, amber with the reason when
- * either is missing. Whether the harness reports the server as connected is detail, not a condition: it can't always
- * tell.
+ * either is missing. A CLI that doesn't run is only named: the card's Not working line under it says why. Whether the
+ * harness reports the server as connected is detail, not a condition: it can't always tell.
  */
 export function cliDot(
   name: string,
@@ -42,7 +46,7 @@ export function cliDot(
 ): IntegrationDot {
   if (!status?.cli) return failed ? dot("warning", `Couldn't check ${name}`) : dot("muted", "Checking");
   if (!status.cli.found) {
-    return dot("warning", `${name} CLI not working${status.cli.error ? `: ${status.cli.error}` : ""}`);
+    return dot("warning", `${name} CLI not working`);
   }
   const mcp = status.mcp;
   if (!mcp) return dot("success", "Ready");
@@ -188,14 +192,75 @@ export interface AskStatus {
   setUp: { entryId: string; label: string } | null;
 }
 
-/** What the settings Ask runs on: nothing, since it needs a coding agent and the server runs none. */
-export const ASK_STATUS: AskStatus = {
-  unavailable: "Ask needs a coding agent, and this server runs none.",
-  provider: null,
-  runsOn: null,
-  warning: null,
-  setUp: null,
-};
+const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
+const OPEN_FLEET = { entryId: "integrations.fleet", label: "Open Fleet" };
+
+/** The machines the settings Ask can run on: connected and new enough to say what they have, in the order given. */
+export function askMachines(machines: readonly MachineProviders[]): MachineProviders[] {
+  return machines.filter((m) => m.state === "live" || m.state === "unanswered");
+}
+
+/**
+ * The machine the settings Ask runs on, of the machines in the order Providers shows them (this computer first): the
+ * one picked (`chosen`) while it can, else the first that can. Null when none can.
+ */
+export function askMachine(machines: readonly MachineProviders[], chosen?: string | null): MachineProviders | null {
+  const can = askMachines(machines);
+  return can.find((m) => m.machine.id === chosen) ?? can[0] ?? null;
+}
+
+/**
+ * The id of a provider's CLI path row on a machine's card. The first card's is the provider's own
+ * (`agents.providers.codex.cli-path`), which links and search open; every other card's names its machine.
+ */
+export function cliPathRowId(provider: ProviderId, machineId: string, primary: boolean): string {
+  return primary
+    ? `agents.providers.${provider}.cli-path`
+    : `agents.providers.machine-${machineId}.${provider}.cli-path`;
+}
+
+/**
+ * What the settings Ask runs on, or why it can't: the Ask operation's provider and model, on `machine` (askMachine),
+ * since the server runs no agent itself. `machine` undefined while the machines load. `primaryId` is the machine whose
+ * card comes first (orderMachines), so a missing CLI's button opens the card of the machine that lacks it.
+ */
+export function askStatus(
+  settings: OperationSettings | undefined,
+  machine: MachineProviders | null | undefined,
+  primaryId?: string | null,
+): AskStatus {
+  const none = { provider: null, runsOn: null, warning: null, setUp: OPEN_PROVIDERS };
+  // Until both load the row is shown as available: a miss only shows when the question is asked.
+  if (!settings) return { unavailable: null, ...none };
+  const resolved = resolveOperationModel("ask", { needs: requestNeeds("ask") }, settings);
+  if (!resolved.ok) return { unavailable: resolved.reason, ...none };
+  if (machine === null) {
+    return { unavailable: "Ask runs on one of your machines, and none is connected.", ...none, setUp: OPEN_FLEET };
+  }
+  const label = PROVIDERS[resolved.provider].label;
+  const model = resolved.model ? ` · ${resolved.model}${resolved.effort ? ` (${resolved.effort})` : ""}` : "";
+  const runsOn = `${label}${model}${machine ? ` on ${machine.machine.name}` : ""}`;
+  const available = { provider: label, runsOn, warning: resolved.warning };
+  const part = machine?.report.providers;
+  const cli = part?.ok ? part.value.providers.find((p) => p.id === resolved.provider)?.cli : undefined;
+  if (!machine || !cli || cli.found) return { unavailable: null, ...available, setUp: OPEN_PROVIDERS };
+  const path = machine.cliPaths[resolved.provider];
+  const name = machine.machine.name;
+  return {
+    unavailable: path
+      ? `The ${label} CLI wasn't found at ${path} on ${name}.`
+      : `The ${label} CLI (${PROVIDERS[resolved.provider].cli}) wasn't found on ${name}'s PATH.`,
+    ...available,
+    setUp: {
+      entryId: cliPathRowId(
+        resolved.provider,
+        machine.machine.id,
+        (primaryId ?? machine.machine.id) === machine.machine.id,
+      ),
+      label: `Set the ${label} CLI path`,
+    },
+  };
+}
 
 /** What the board-wide choice for the user's own MCP servers offers: each provider switched on, by label. */
 export function mcpProviderItems(settings: Pick<AppSettings, "providers">): { value: AgentHarness; label: string }[] {

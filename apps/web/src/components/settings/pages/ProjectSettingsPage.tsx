@@ -18,6 +18,7 @@ import { toastManager } from "~/components/ui/toast";
 import { useDeleteProject, useUpdateProject } from "~/state/mutations";
 import { useBoards } from "~/state/boards";
 import { useBoard, useSettings } from "~/state/queries";
+import { ProjectReviewerRow } from "../agents/OperationsSection";
 import { ProjectPlanSkillRow } from "../PlanSkillSection";
 import { MoveProjectDialog } from "../MoveProjectDialog";
 import { canMoveProject } from "../moveProject.logic";
@@ -215,7 +216,10 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
       <SettingsSubsection id="project.overrides">
         <SettingsSection id="project.overrides.settings" title="This project's overrides">
           {settings ? (
-            <ProjectPlanSkillRow project={project} settings={settings} />
+            <>
+              <ProjectPlanSkillRow project={project} settings={settings} />
+              <ProjectReviewerRow project={project} />
+            </>
           ) : (
             <SettingsNote>Loading settings...</SettingsNote>
           )}
