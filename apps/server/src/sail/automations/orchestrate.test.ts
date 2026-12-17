@@ -19,12 +19,9 @@ import {
   requestOrchestrateRun,
 } from "./orchestrate.ts";
 import { asOwner } from "../../test/signIn.ts";
-import type { Services } from "../../services/types.ts";
+import { ownersTask, projectOnMachine } from "../../test/tasks.ts";
 
 /** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
-const ownersTask = (s: Services, ...args: Parameters<Services["tasks"]["create"]>) =>
-  asOwner(() => s.tasks.create(...args));
-
 const plan: PlanInput = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const MINUTE = 60_000;
 
@@ -89,14 +86,8 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
   });
   engines.push(engine);
   const s = h.services;
-  /** A project known by its repository, which runs on the test's machine. */
-  const projectOnMachine = (title: string, repository: string) => {
-    const made = s.projects.create({ title, repository });
-    asOwner(() => s.projects.update(made.id, { runOn: machine.id }));
-    return s.projects.get(made.id);
-  };
-  const project = projectOnMachine("Alpha", "github.com/acme/app");
-  const other = projectOnMachine("Beta", "github.com/acme/beta");
+  const project = projectOnMachine(s, machine.id, "Alpha", "github.com/acme/app");
+  const other = projectOnMachine(s, machine.id, "Beta", "github.com/acme/beta");
   const busyTask = (projectId = project.id) => {
     const task = ownersTask(s, { projectId, title: "Busy", plan });
     s.tasks.move(task.id, { status: "in_progress" }, "agent");

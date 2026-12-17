@@ -7,13 +7,9 @@ import { cloudPlacement } from "../placement.ts";
 import { WorktreeHeadError, type RunnerRequest, type RunnerResult } from "../types.ts";
 import { orchestrate } from "./orchestrate.ts";
 import { SAIL_TASK_SESSIONS, sessionWorkspace, taskSessions } from "./taskSessions.ts";
-import { asOwner } from "../../test/signIn.ts";
-import type { Services } from "../../services/types.ts";
+import { ownersTask, projectOnMachine } from "../../test/tasks.ts";
 
 /** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
-const ownersTask = (s: Services, ...args: Parameters<Services["tasks"]["create"]>) =>
-  asOwner(() => s.tasks.create(...args));
-
 const plan: PlanInput = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const MINUTE = 60_000;
 const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -74,14 +70,8 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
     name: "engine",
     routes: [{ kind: "socket", deviceId: "d-1" }],
   });
-  /** A project known by its repository, whose tasks run on the test's machine. */
-  const projectOnMachine = (title: string, repository: string) => {
-    const made = s.projects.create({ title, repository });
-    asOwner(() => s.projects.update(made.id, { runOn: machine.id }));
-    return s.projects.get(made.id);
-  };
-  const project = projectOnMachine("Alpha", "github.com/acme/app");
-  const other = projectOnMachine("Beta", "github.com/acme/beta");
+  const project = projectOnMachine(s, machine.id, "Alpha", "github.com/acme/app");
+  const other = projectOnMachine(s, machine.id, "Beta", "github.com/acme/beta");
   const task = ownersTask(s, { projectId: project.id, title: "Stalled", plan });
   s.tasks.move(task.id, { status: "in_progress" }, "agent");
   const ask = (taskId = task.id, note = "Answer the review threads and push.") =>

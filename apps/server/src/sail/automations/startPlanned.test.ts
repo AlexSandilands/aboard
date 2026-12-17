@@ -8,13 +8,10 @@ import { NO_GIT_HOSTS } from "../../integrations/gitHosts.ts";
 import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts";
 import { SAIL_START_PLANNED, notStartable, START_POLL_MS, startPlanned } from "./startPlanned.ts";
 import { asOwner } from "../../test/signIn.ts";
-import type { Services } from "../../services/types.ts";
 import { machineWorkingAgents } from "../limits.ts";
+import { ownersTask, projectOnMachine } from "../../test/tasks.ts";
 
 /** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
-const ownersTask = (s: Services, ...args: Parameters<Services["tasks"]["create"]>) =>
-  asOwner(() => s.tasks.create(...args));
-
 const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 
 const engines: SailEngine[] = [];
@@ -99,15 +96,9 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
     name: "engine",
     routes: [{ kind: "socket", deviceId: "d-1" }],
   });
-  /** A project known by its repository, whose tasks run on the test's machine. */
-  const projectOnMachine = (title: string, repository: string) => {
-    const made = s.projects.create({ title, repository });
-    asOwner(() => s.projects.update(made.id, { runOn: machine.id }));
-    return s.projects.get(made.id);
-  };
   /** How many tasks the machine starts at once: Cortex starts as many as it has room for. */
   const machineCap = (maxConcurrent: number) => s.sail.setMachineLimits(machine.id, { maxConcurrent });
-  const project = projectOnMachine("Alpha", "github.com/acme/app");
+  const project = projectOnMachine(s, machine.id, "Alpha", "github.com/acme/app");
   const task = (title: string, extra: { sail?: boolean | null; blockedBy?: string[]; noPlan?: boolean } = {}) =>
     ownersTask(s, {
       projectId: project.id,
@@ -140,7 +131,6 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
     engine,
     machine,
     project,
-    projectOnMachine,
     machineCap,
     task,
     pass,
@@ -329,8 +319,8 @@ describe("start planned tasks: preview", () => {
   });
 
   it("gives no room to a task the engine would drop: outside an epic that is on, in a project that is off", async () => {
-    const { projectOnMachine, s, task, pass, requests, project } = setup();
-    const beta = projectOnMachine("Beta", "github.com/acme/beta");
+    const { machine, s, task, pass, requests, project } = setup();
+    const beta = projectOnMachine(s, machine.id, "Beta", "github.com/acme/beta");
     const inEpic = task("In the epic");
     const epic = s.tasks.createEpic({ projectId: project.id, title: "On" }, [inEpic.id], "user");
     // Ahead of everything, in a project that is off: it must not take the only slot.
@@ -346,8 +336,8 @@ describe("start planned tasks: preview", () => {
 
 describe("start planned tasks: priority", () => {
   it("starts priority tasks first, whatever their project or position", async () => {
-    const { machineCap, projectOnMachine, s, task, engine, project, requests, turnOn } = setup();
-    const beta = projectOnMachine("Beta", "github.com/acme/beta");
+    const { machine, machineCap, s, task, engine, project, requests, turnOn } = setup();
+    const beta = projectOnMachine(s, machine.id, "Beta", "github.com/acme/beta");
     const a = task("A");
     const b = task("B");
     const urgent = ownersTask(s, { projectId: beta.id, title: "Urgent", plan, sail: true, priority: true });
