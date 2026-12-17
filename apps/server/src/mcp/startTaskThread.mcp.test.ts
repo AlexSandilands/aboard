@@ -150,7 +150,7 @@ describe("start_task_thread on Cortex", () => {
   });
 
   it("hands a task over to the machine it is set to run on, then starts the thread there", async () => {
-    const { board, machine, project, plan, call, launches } = await setup();
+    const { board, machine, project, plan, call, launches, sessionsThere } = await setup();
     const task = asOwner(() => {
       const made = board.services.tasks.create({ projectId: project.id, title: "Not yet there", plan });
       board.services.tasks.setRunOn(made.id, machine.id, "user");
@@ -163,6 +163,17 @@ describe("start_task_thread on Cortex", () => {
     expect(started.text).toContain("on engine");
     expect(launches()).toHaveLength(1);
     expect(board.services.holds.get(task.id)?.machineId).toBe(machine.id);
+
+    // A CLI session too: the CLIs come from the machine it goes to, not Cortex's own empty list.
+    const other = asOwner(() => {
+      const made = board.services.tasks.create({ projectId: project.id, title: "In a session", plan });
+      board.services.tasks.setRunOn(made.id, machine.id, "user");
+      return made;
+    });
+    const session = await call("start_task_thread", { task: taskLabel(other), via: "session" });
+    expect(session.isError).toBe(false);
+    expect(sessionsThere()).toHaveLength(1);
+    expect(board.services.holds.get(other.id)?.machineId).toBe(machine.id);
   });
 
   it("refuses a task on a machine that can't be reached, with the fallback", async () => {
