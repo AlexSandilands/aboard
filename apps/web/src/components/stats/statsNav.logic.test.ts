@@ -119,3 +119,15 @@ describe("Fleet", () => {
     expect(searchStatsNav(data, "fleet")[0]?.id).toBe("stats.fleet");
   });
 });
+
+describe("Plan limits", () => {
+  const data = response({ tasks_completed: series(1) });
+  const ids = (extras?: { planLimits?: boolean }) => visibleStatsSections(data, extras).map((s) => s.id);
+
+  it("leads the page when a provider is enabled, and is left out otherwise", () => {
+    expect(ids({ planLimits: true })[0]).toBe("stats.limits");
+    expect(ids()).not.toContain("stats.limits");
+    expect(searchStatsNav(data, "limits")).toEqual([]);
+    expect(searchStatsNav(data, "limits", { planLimits: true })[0]?.id).toBe("stats.limits");
+  });
+});
