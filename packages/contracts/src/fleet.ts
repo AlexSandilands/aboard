@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CallerTrust } from "./devices.ts";
 import { ProviderId } from "./providers.ts";
 import { MachineCheckout } from "./machineProjects.ts";
 import { AnyServerRole } from "./schemas.ts";
@@ -634,6 +635,10 @@ export const Machine = z.object({
   shareSessions: z.boolean(),
   /** The boards of the server it may work for, this one among them; null on a server with one board. */
   boards: z.array(MachineBoardState).nullable(),
+  /** How far the owner trusts its agents, from its credential (ADR 0046); `self` for this computer's own runner. */
+  trust: CallerTrust.default("ask"),
+  /** This computer's runner, inside the Cortex on it (ADR 0041). */
+  thisComputer: z.boolean().default(false),
 });
 export type Machine = z.infer<typeof Machine>;
 

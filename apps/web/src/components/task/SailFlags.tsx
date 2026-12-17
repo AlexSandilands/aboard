@@ -42,7 +42,7 @@ export function SailFlags({ task }: { task: TaskDetail }) {
   const settings = useSettings().data;
   const globalReview = settings?.autoReview ?? false;
   const change = (next: AutomationChange, onError?: () => void) =>
-    updateTask({ id: task.id, ...automationUpdate(next, globalReview) }, onError ? { onError } : undefined);
+    updateTask({ id: task.id, ...automationUpdate(next, globalReview, task) }, onError ? { onError } : undefined);
   const may = mayState(task, globalReview);
   if (task.manual) return null;
   return (

@@ -84,6 +84,14 @@ describe("describeEvent", () => {
     expect(text("approved", { how: "start" })).toBe("approved this by starting it");
     expect(text("approved", { how: "spoken" })).toBe("approved this with your spoken yes");
     expect(text("approval_cancelled")).toBe("changed this, so approve it again");
+    expect(text("approved", { how: "sail" })).toBe("approved this by turning Sail on");
+    expect(text("approved", { how: "planned" })).toBe("approved this by moving it to Planned");
+    expect(text("approval_cancelled", { reason: "revoked" })).toBe(
+      "revoked the credential of the machine whose trust approved this, so approve it again",
+    );
+    expect(text("approval_cancelled", { reason: "trust" })).toBe(
+      "trusts the machine that approved this less now, so approve it again",
+    );
   });
 
   it("describes the local review loop", () => {

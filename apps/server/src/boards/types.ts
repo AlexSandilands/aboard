@@ -1,4 +1,11 @@
-import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
+import type {
+  BoardRef,
+  CallerTrust,
+  CreateBoardInput,
+  DeviceMachine,
+  ListedBoard,
+  UpdateBoardInput,
+} from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { PriceListState } from "../integrations/modelPrices.ts";
 import type { BoardBringing } from "../oldBoards/service.ts";
@@ -51,8 +58,13 @@ export interface Boards {
   delete(id: string, typed: string): Promise<void>;
   /** The machine each `runner` credential belongs to, on whichever board it joined. */
   machines: () => Map<string, DeviceMachine & { board: string }>;
-  /** A credential was revoked: whatever is connected with it is cut off, on every board. */
+  /**
+   * A credential was revoked: whatever is connected with it is cut off, and the approvals a machine's trust gave are
+   * cancelled, on every board.
+   */
   credentialRevoked: (deviceId: string) => void;
+  /** A machine's credential is trusted less: the approvals its trust gave beyond `level` are cancelled on every board. */
+  trustLowered: (deviceId: string, level: CallerTrust) => void;
 }
 
 /** One board's own view of its server. */
@@ -91,4 +103,6 @@ export interface BoardScope extends ServerData {
   bringing: () => BoardBringing | null;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;
+  /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
+  ownRunner: () => string | null;
 }

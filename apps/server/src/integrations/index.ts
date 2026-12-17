@@ -885,6 +885,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           },
         }
       : {}),
+    ...(deps.server ? { revoked: (deviceId: string) => deps.server!.boards.credentialRevoked(deviceId) } : {}),
     client: createFleetClient({ connections }),
     open: createRouteOpener(connections),
     releaseUrl: deps.config.releaseUrl ?? null,

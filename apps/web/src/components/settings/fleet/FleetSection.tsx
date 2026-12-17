@@ -1,10 +1,18 @@
-import { BRAND, MACHINE_NOTE_MAX, SERVER_LAUNCHER_NAME, type Machine, type FleetResponse } from "@repo/contracts";
+import {
+  BRAND,
+  MACHINE_NOTE_MAX,
+  MachineTrust,
+  SERVER_LAUNCHER_NAME,
+  type Machine,
+  type FleetResponse,
+} from "@repo/contracts";
 import { ChevronRightIcon, MinusIcon, PlusIcon, ServerIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
+import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import {
@@ -15,6 +23,7 @@ import {
   useMachineFocus,
   useFleet,
   useRequestMachineUpdate,
+  useSetMachineTrust,
   useUpdateMachine,
 } from "~/state/fleet";
 import { useJoinCode } from "~/state/joinCodes";
@@ -31,7 +40,7 @@ import { RemoveMachineCallout } from "./RemoveMachine";
 import { ThisComputerRow } from "./ThisComputerRow";
 import { ReplaceMachineCallout, mayReplace } from "./ReplaceMachine";
 import { ConnectSummary, ReadinessPart } from "./ReadinessPart";
-import { asSentence, machineSummary, t3Line, versionLine } from "./fleet.logic";
+import { TRUST_LEVELS, asSentence, confirmsTrust, machineSummary, t3Line, trustLine, versionLine } from "./fleet.logic";
 
 /** What stands between the board and the machine, with the one thing to do about it. */
 function ConnectionCallout({ machine }: { machine: Machine }) {
@@ -334,6 +343,72 @@ function SessionHistoryPart({ machine }: { machine: Machine }) {
 }
 
 /**
+ * What the board does with the tasks the machine's agents create. The level belongs to the machine's credential, so
+ * joining again or revoking it starts over at Ask (docs/features/cortex.md#machine-trust).
+ */
+function TrustPart({ machine }: { machine: Machine }) {
+  const save = useSetMachineTrust();
+  const [raising, setRaising] = useState(false);
+  const info = (
+    <ul className="flex flex-col gap-1.5">
+      {TRUST_LEVELS.map((level) => (
+        <li key={level.value}>
+          <strong className="font-semibold">{level.label}:</strong> {level.line}
+        </li>
+      ))}
+    </ul>
+  );
+  if (machine.trust === "self") {
+    return (
+      <Part title="Trust">
+        <Hint>{trustLine("self")}</Hint>
+      </Part>
+    );
+  }
+  const set = (trust: MachineTrust) => save.mutate({ id: machine.id, trust }, { onSettled: () => setRaising(false) });
+  return (
+    <Part title="Trust" info={info} infoLabel="What each trust level does">
+      <ToggleGroup
+        aria-label={`How far ${machine.name} is trusted`}
+        disabled={save.isPending}
+        value={[machine.trust]}
+        onValueChange={(next) => {
+          const trust = MachineTrust.safeParse(next[0]);
+          if (!trust.success || trust.data === machine.trust) return;
+          if (confirmsTrust(machine.trust, trust.data)) setRaising(true);
+          else set(trust.data);
+        }}
+      >
+        {TRUST_LEVELS.map((level) => (
+          <Toggle key={level.value} value={level.value}>
+            {level.label}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+      {raising ? (
+        <Callout tone="warning">
+          <p>
+            <strong className="font-semibold">Give {machine.name} full trust?</strong> Its agents&apos; tasks are
+            approved as they make them, and Sail starts a flagged one with no step of yours. Agents flag a task only
+            when someone tells them to.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="xs" disabled={save.isPending} onClick={() => set("full")}>
+              Give full trust
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => setRaising(false)}>
+              Cancel
+            </Button>
+          </div>
+        </Callout>
+      ) : (
+        <Hint>{trustLine(machine.trust)}</Hint>
+      )}
+    </Part>
+  );
+}
+
+/**
  * How many of the board's tasks the machine runs at once, which the board stores and sends it. The Run on menu
  * changes the same limit.
  */
@@ -460,6 +535,7 @@ function MachineRow({
           />
           <ReplacePart machine={machine} machines={machines} />
           <NotePart machine={machine} />
+          <TrustPart machine={machine} />
           {machine.boards ? null : <LimitPart machine={machine} />}
           <MachineBoardsPart machine={machine} />
           <VersionPart machine={machine} />

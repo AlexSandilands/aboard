@@ -7,7 +7,7 @@ import {
   SELF_LINK_WHEN,
   sessionLinkLine,
   t3ThreadLinkLine,
-  boardMcpName,
+  CLOUD_MCP_NAME,
 } from "@repo/contracts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -15,7 +15,6 @@ import type { AppContext } from "../app.ts";
 import { boardMcpUrl } from "../config.ts";
 import type { CallTool } from "../integrations/fleet/sync.ts";
 import { asInternal } from "../http/publicGuard.ts";
-import { machineRequester } from "../services/holds.ts";
 import { PASS_THROUGH_INSTRUCTIONS, guardRunnerTools } from "./runnerTools.ts";
 import { boardsInstructions, guardArchivedBoard, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";
 import { CORTEX_INSTRUCTIONS, guardCortexTools } from "./cortexTools.ts";
@@ -109,8 +108,8 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   const instructions = connector
     ? `${CONNECTOR_INSTRUCTIONS}${boards ? connectorBoardsInstructions(ctx) : ""}`
     : `${instructionsFor(runner ? PROJECT_BY_FOLDER : PROJECT_BY_REPOSITORY)}${extra}${boards ? boardsInstructions(ctx) : ""}`;
-  // What the server calls itself; agent apps show their own name for it, which `boardMcpName` suggests.
-  const server = new McpServer({ name: boardMcpName(cortex), version: "0.1.0" }, { instructions });
+  // What the server calls itself, a runner too: agents register either as `cortex`, and apps show their own name for it.
+  const server = new McpServer({ name: CLOUD_MCP_NAME, version: "0.1.0" }, { instructions });
   const fallbackActor = actorFromUserAgent(request.headers.get("user-agent"));
   // A caller that sends the actor header is pinned to it, whatever `actor` argument its agent passes (apart from
   // `submit_review`, which keeps its own): Sail's runs use it so what a run writes can be told from the rest.
@@ -209,7 +208,9 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       ...(client ? { client } : {}),
     };
     machineCalls.set(request, passedOn);
-    const res = await app.request(asInternal(request, machineRequester(ctx.services.fleet.get(machineId))));
+    // As far trusted as the machine's credential is now (ADR 0046): never by its name.
+    const requester = ctx.services.machineTrust.requester(ctx.services.fleet.get(machineId));
+    const res = await app.request(asInternal(request, requester));
     return toolReply(res);
   };
 }

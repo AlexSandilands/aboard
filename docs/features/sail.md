@@ -462,6 +462,9 @@ for `task.sail === true` on top of its scope being on. The flag does nothing by 
 - Backups carry the column (the dump is `SELECT *` and the restore inserts by column name); a dump from before
   the column restores with every task at Default.
 - Agents can flag tasks but still can't change any Sail setting.
+- On a Cortex the flag isn't an approval ([approval](cortex.md#approval)), except when the owner turns it on in the
+  board: that approves the task as they saw it (`approving`). An agent's flag approves nothing, and nothing turns the
+  flag on for a task a [trusted machine](cortex.md#machine-trust) made.
 - A task that [moves with its project](project-moves.md) to another board keeps its flag, unless the move drops a blocker of
   it that isn't done: then the flag is turned off, so it can't start early.
 - The flag isn't enough: the owner has to [approve](cortex.md#approval) the task too, and the Sail

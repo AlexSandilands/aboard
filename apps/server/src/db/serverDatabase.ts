@@ -206,6 +206,11 @@ const MIGRATIONS: readonly string[] = [
   `
   DROP TABLE IF EXISTS moves;
   `,
+  // How far the owner trusts a machine's agents (ADR 0046), on its credential: revoking it, or joining again with a new
+  // one, starts over at ask.
+  `
+  ALTER TABLE devices ADD COLUMN trust TEXT NOT NULL DEFAULT 'ask';
+  `,
   // Share session history: whether the transcripts of the agent sessions that ran on a machine may be read from
   // elsewhere, for every board. On until the owner switches it off.
   `

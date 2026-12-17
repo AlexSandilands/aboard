@@ -188,6 +188,8 @@ function sampleMachine(id: string, over: Partial<Machine> = {}): Machine {
     replaces: null,
     worksHere: true,
     shareSessions: true,
+    trust: "ask",
+    thisComputer: false,
     boards: null,
     ...over,
   };

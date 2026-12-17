@@ -59,6 +59,7 @@ import type { FailureLimit } from "./failureLimit.ts";
 import { createJoinCodesService } from "./joinCodes.ts";
 import { createWorkPlacesService } from "./workPlaces.ts";
 import { createFleetService, shareMachineChanges } from "./fleet.ts";
+import { createMachineTrustService } from "./machineTrust.ts";
 import type { SharedMachines } from "../boards/machines.ts";
 import { createReplacementsService } from "./replacements.ts";
 import { createNotificationsService, type ResolveMatch } from "./notifications.ts";
@@ -182,6 +183,10 @@ export interface ServiceDeps {
   othersOnMachine?: (at: Date) => OthersOnMachine;
   /** The repository a folder's `origin` names, read on the spot; a runner uses it for projects made there. */
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
+  /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
+  ownRunner?: () => string | null;
+  /** Whether nobody signs in on this computer (`local` sign-in), where an agent here is the owner. */
+  localSignIn?: boolean;
 }
 
 /** Builds the service layer over one database. */
@@ -418,6 +423,13 @@ export function createServices(deps: ServiceDeps): Services {
         }
       : undefined,
   );
+  const machineTrust = createMachineTrustService({
+    devices,
+    fleet,
+    ownRunner: deps.ownRunner ?? (() => null),
+    localSignIn: deps.localSignIn ?? false,
+    approvals: () => approvals,
+  });
   if (sharedMachines)
     shareMachineChanges(core, (machines) =>
       sharedMachines.changedOn({ id: shared.boardId, instanceId: deps.instanceId ?? "" }, machines),
@@ -493,6 +505,7 @@ export function createServices(deps: ServiceDeps): Services {
     connectorAccess: createConnectorAccess(core, devices),
     passkeys: createPasskeysService(core, { rpName: BRAND.name }),
     fleet,
+    machineTrust,
     workPlaces,
     joinCodes,
     holds: createHoldsService(core, {
