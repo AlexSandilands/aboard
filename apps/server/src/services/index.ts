@@ -530,7 +530,7 @@ export function createServices(deps: ServiceDeps): Services {
       sail: () => all!.sail,
     }),
     workingCopies,
-    runnerSail: createRunnerSailService(core, { logRun: (run) => workingCopies.logRun(run) }),
+    runnerSail: createRunnerSailService(core),
     repoPrReviews: createRepoPrReviewsService(core, {
       notifications,
       attention,

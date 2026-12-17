@@ -30,7 +30,7 @@ describe("why a machine can't take a task now", () => {
     const out = { logins: [{ name: "claude" as const, state: "logged-out" as const, detail: null }] };
     expect(reasonOf({ connection: "unreachable", ...out, projectsSetUp: [] })).toBe("offline");
     expect(reasonOf({ connection: "connecting" })).toBe("offline");
-    expect(reasonOf({ connection: "unpaired" })).toBe("offline");
+    expect(reasonOf({ connection: "revoked" })).toBe("offline");
     expect(reasonOf({ connection: "needs-update" })).toBe("update");
     expect(reasonOf({ runsSail: false })).toBe("update");
     expect(reasonOf({ projectsSetUp: [], ...out })).toBe("not-set-up");

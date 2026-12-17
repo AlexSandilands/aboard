@@ -46,7 +46,7 @@ describe("connectionReason", () => {
 
   it("names why each other connection can't be", () => {
     expect(connectionReason(machine("a", { connection: "needs-update" }), NOW)).toBe("Needs an update");
-    expect(connectionReason(machine("a", { connection: "unpaired" }), NOW)).toBe("Not paired");
+    expect(connectionReason(machine("a", { connection: "revoked" }), NOW)).toBe("Credential revoked");
     expect(connectionReason(machine("a", { connection: "connecting" }), NOW)).toBe("Connecting");
     expect(connectionReason(machine("a", { connection: "unreachable" }), NOW)).toBe("Can't be reached");
     expect(
@@ -109,7 +109,7 @@ describe("defaultMachine", () => {
 
   it("is the first connected machine when this computer can't be chosen or isn't one", () => {
     const list = options(
-      [machine("gone", { connection: "unreachable" }), machine("b"), machine("here", { connection: "unpaired" })],
+      [machine("gone", { connection: "unreachable" }), machine("b"), machine("here", { connection: "revoked" })],
       "instance-here",
     );
     expect(defaultMachine(list)).toBe("b");

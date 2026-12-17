@@ -152,9 +152,9 @@ describe("a machine's link", () => {
     await w.link.check();
     expect(w.link.state()).toMatchObject({ connection: "needs-update", activeRoute: 0 });
     expect(w.link.state().error).toContain("updated");
-    w.answerWith({ state: "unpaired", descriptor });
+    w.answerWith({ state: "revoked", descriptor });
     await w.link.check();
-    expect(w.link.state()).toMatchObject({ connection: "unpaired", activeRoute: 0 });
+    expect(w.link.state()).toMatchObject({ connection: "revoked", activeRoute: 0 });
     w.answerWith(connected);
     await w.link.check();
     expect(w.link.state()).toMatchObject({ connection: "connected", error: null });

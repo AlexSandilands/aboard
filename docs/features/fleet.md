@@ -416,7 +416,7 @@ What a machine's `connection` says:
 | `connecting`   | Not tried yet                                                        |
 | `unreachable`  | The machine isn't connected now; it is tried again. `error` says why |
 | `needs-update` | Connected, on another protocol version ([below](#updates))           |
-| `unpaired`     | Connected, but it no longer works for this board                     |
+| `revoked`      | Connected, but its credential was revoked: add it again              |
 
 `routeStates` has the route's own state (`active`, `standby`, `connecting`, `failed` with its error and next try).
 `integrations.fleet.request(id, path)` is how the rest of the server talks to a machine: over its connection, and only
@@ -1951,7 +1951,7 @@ A runner still runs the same engine ([ADR 0008](../decisions/0008-autopilot-engi
 Cortex still sends it the Sail settings (`PUT /fleet/sail`, `MachineSailConfig`, `integrations/fleet/sailSync.ts`): every
 switch and its config by the board's project ids, the engine settings with the machine's limits laid in, the custom
 automations that aren't on a schedule, Pause Sail, where automations paused themselves, and the automation variables,
-with an empty `work` list and no pinned projects (`cloudMachineConfig` in `services/sail.ts`). The machine holds no task
+with an empty `work` list (`cloudMachineConfig` in `services/sail.ts`). The machine holds no task
 and is given no work, so its engine starts nothing; what it uses of the config is its limits, which its heartbeat's free
 slots are counted by ([Any machine](#any-machine)). Each config is named by a `revision` (a hash of it), sent when it
 differs from what the machine has, which every answer to the log read says (`ChangesResponse.sail`).

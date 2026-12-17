@@ -4,7 +4,6 @@ import {
   MachineSailAck,
   type SailMachine,
   type SailWork,
-  type CopiedProject,
   type MachineSailConfig,
 } from "@repo/contracts";
 import { startOfDay } from "../../sail/limits.ts";
@@ -12,7 +11,6 @@ import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
-import { folderFor, repositoryOf } from "./repositoryOf.ts";
 import type { FleetIntegration } from "./index.ts";
 
 // A board's side of Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine):
@@ -67,24 +65,10 @@ export function createSailSync(deps: {
    * The projects a pinned automation runs in, as the machine clones them: by repository, or a folder on that very
    * machine (cortex.md#projects-by-machine-and-folder).
    */
-  const projectsFor = async (projectIds: readonly string[], machineId: string): Promise<CopiedProject[]> => {
-    const out: CopiedProject[] = [];
-    for (const id of projectIds) {
-      const project = services().projects.get(id);
-      const found = await repositoryOf(project, deps.runGit);
-      const { folder } = folderFor(project, machineId);
-      // Only a project with a repository can be cloned there, and a folder is only on its own machine.
-      if (found) out.push({ id, title: project.title, ...found });
-      else if (folder) out.push({ id, title: project.title, remote: null, remoteUrl: null, folder });
-    }
-    return out;
-  };
-
   const configFor = async (machineId: string): Promise<MachineSailConfig> => {
-    const { pinnedProjects, ...rest } = services().sail.machineConfig(machineId, {
+    const body = services().sail.machineConfig(machineId, {
       projectWork: deps.fleet.can(machineId, "projectWork") === true,
     });
-    const body = { ...rest, projects: await projectsFor(pinnedProjects, machineId) };
     // What is sent names itself: the same Sail gives the same revision, so an unchanged one isn't sent again.
     const revision = createHash("sha256").update(JSON.stringify(body)).digest("base64url").slice(0, 16);
     return { revision, ...body };
@@ -108,7 +92,7 @@ export function createSailSync(deps: {
     logInfo(
       log,
       "fleet",
-      `sent ${services().fleet.get(machineId).name} Sail's settings (revision ${config.revision}${config.paused ? ", paused" : ""}, ${config.projects.length} pinned project${config.projects.length === 1 ? "" : "s"})`,
+      `sent ${services().fleet.get(machineId).name} Sail's settings (revision ${config.revision}${config.paused ? ", paused" : ""})`,
     );
     // The settings page shows whether it arrived.
     services().sail.touch();

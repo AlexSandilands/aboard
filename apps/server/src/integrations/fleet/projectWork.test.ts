@@ -270,7 +270,7 @@ describe("a scheduled automation of a cloud server", () => {
     automation("Nightly", HOURLY, SHELL);
     const onTasks = automation("Release", ON_DONE, SHELL);
     const config = board.services.sail.machineConfig(machine.id, { projectWork: true });
-    expect(config).toMatchObject({ work: [], pinnedProjects: [], otherPrs: [], history: [] });
+    expect(config).toMatchObject({ work: [] });
     // A schedule is no machine's to run.
     expect(config.custom.map((c) => c.id)).toEqual([onTasks.id]);
     // A task of the other project may come to it at any moment, and must be run by that project's switches.
@@ -291,7 +291,6 @@ describe("a scheduled automation of a cloud server", () => {
     runner.services.runnerSail.apply({
       ...config,
       revision: "before",
-      projects: [],
       work: [{ automation: key, projectId: project.id }],
       custom: [...config.custom, { ...custom, machineId: null }],
     });

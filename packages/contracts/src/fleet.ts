@@ -29,7 +29,6 @@ export const FLEET_SESSION_PATH = "/fleet/session";
 
 /** What a runner can do, so a board never has to guess from its version. */
 export const MachineCapability = z.enum([
-  "pairing",
   "status",
   "update",
   "tasks",
@@ -41,11 +40,6 @@ export const MachineCapability = z.enum([
   "t3Connect",
   /** `POST /fleet/sessions` takes a `launch` token, and the `link` tool finds a terminal by it. */
   "launchTokens",
-  /**
-   * The `taskSessions.request` held edit: a session Orchestrate asked for on a task the machine holds, which the
-   * machine's own Task sessions starts.
-   */
-  "taskSessions",
   /** `POST /fleet/jobs` takes a task-less job (`MachineOperationRequest`), and `DELETE` cancels one. */
   "tasklessJobs",
   /**
@@ -535,9 +529,9 @@ export type MachineRouteState = z.infer<typeof MachineRouteState>;
 /**
  * `connected`: reachable, paired and on our protocol. `connecting`: no route tried yet. `unreachable`: no route
  * works now; they are retried. `needs-update`: reachable on another protocol version, so nothing is exchanged with
- * it but the update request. `unpaired`: reachable, but it no longer accepts this board's token.
+ * it but the update request. `revoked`: reachable, but it no longer accepts this board's token.
  */
-export const MachineConnection = z.enum(["connected", "connecting", "unreachable", "needs-update", "unpaired"]);
+export const MachineConnection = z.enum(["connected", "connecting", "unreachable", "needs-update", "revoked"]);
 export type MachineConnection = z.infer<typeof MachineConnection>;
 
 /** A machine this board is connected to, with what was last seen of it and how it is reached now. */

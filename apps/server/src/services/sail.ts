@@ -367,10 +367,7 @@ export interface SailService {
       /** The machine goes by the list of work it is given (its `projectWork`). */
       projectWork?: boolean;
     },
-  ): Omit<MachineSailConfig, "revision" | "projects" | "history"> & {
-    history: SailRun[];
-    pinnedProjects: string[];
-  };
+  ): Omit<MachineSailConfig, "revision">;
   /**
    * Records a candidate as a run: queued, or skipped with "Would …" in dry-run. Null when the dedupe key already
    * has one (another pass got there first).
@@ -1177,10 +1174,6 @@ export function createSailService(
       approvals: repos.gated(),
       // An empty list, not none: a machine from before it that is sent none runs a schedule wherever it is on.
       ...(projectWork ? { work: [] } : {}),
-      otherPrs: [],
-      pinnedProjects: [],
-      history: [],
-      retried: [],
     };
   };
 

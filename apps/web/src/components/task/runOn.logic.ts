@@ -270,7 +270,7 @@ export function anyPreviewText(pick: MachinePick | null | undefined): { label: s
 
 /** A machine a task can be set to run on: paired, and on a version that can take it (it may be away for now). */
 export function machineUsable(machine: Pick<Machine, "connection">): boolean {
-  return machine.connection !== "unpaired" && machine.connection !== "needs-update";
+  return machine.connection !== "revoked" && machine.connection !== "needs-update";
 }
 
 /**
@@ -312,7 +312,7 @@ const CONNECTION_DETAIL: Record<Machine["connection"], string> = {
   connecting: "Connecting",
   unreachable: "Can't be reached",
   "needs-update": "Needs updating first",
-  unpaired: "Needs pairing again",
+  revoked: "Credential revoked: add it again",
 };
 
 /** The project's checkout on a machine, from that machine's Projects view; undefined while it isn't known. */

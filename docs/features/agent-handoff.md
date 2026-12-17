@@ -527,7 +527,7 @@ threads included):
 |---|---|
 | Connected, thread exists | Linked in the detected environment |
 | Connected, no such thread | Rejected: "No T3 Code thread with ID …" |
-| Detected but unpaired or unreachable | Linked unchecked; the response carries a `warning` (a toast in the panel, a `Warning:` line from `link`) |
+| Detected but revoked or unreachable  | Linked unchecked; the response carries a `warning` (a toast in the panel, a `Warning:` line from `link`) |
 | Not detected | A bare ID is rejected (when creating a task, the task is still made and the result says it wasn't linked); a browser URL is just a URL |
 
 ## Thread usage

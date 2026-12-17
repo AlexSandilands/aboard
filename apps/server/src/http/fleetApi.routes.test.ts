@@ -62,7 +62,6 @@ describe("machine descriptor", () => {
       protocolVersion: MACHINE_PROTOCOL_VERSION,
       role: "runner",
       capabilities: [
-        "pairing",
         "status",
         "update",
         "tasks",
@@ -72,7 +71,6 @@ describe("machine descriptor", () => {
         "sail",
         "t3Connect",
         "launchTokens",
-        "taskSessions",
         "tasklessJobs",
         "releaseIfIdle",
         "prerequisiteFixes",
