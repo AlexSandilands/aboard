@@ -1549,7 +1549,7 @@ const huge: Scenario = (s) => {
 /**
  * The showcase board with Sail set up, for Settings → Sail: the agent automations in Preview (so the
  * sandbox never starts an agent) with a few "would" runs this week, Auto-archive on, a failed run to retry, an agent's
- * draft to review, a custom automation whose tool slot is empty and one with a check script, an agent's proposed
+ * proposed automation to say yes to, a custom automation whose tool slot is empty and one with a check script, an agent's proposed
  * change to that one, and recurring rules in three projects.
  */
 const sail: Scenario = (s, opts) => {
@@ -1637,18 +1637,18 @@ const sail: Scenario = (s, opts) => {
       });
     }
   }
-  s.customAutomations.draft(
-    {
-      automation: {
-        name: "Changes requested → fix",
-        description: "When a reviewer requests changes on a task's PR, an agent addresses them on the PR's branch.",
-        trigger: { kind: "pr_event", event: "checks_failing" },
-        action: { kind: "agent", prompt: "Fix the failing checks on the pull request of #{{task.number}}." },
-      },
-      note: "Drafted from your request to fix failing checks.",
+  // What an agent's draft_automation writes: a new automation, off until the user says yes to it.
+  const proposed = (input: Parameters<typeof s.automationRequests.propose>[0]) =>
+    asRequester({ kind: "client", id: null, name: AGENT }, () => s.automationRequests.propose(input));
+  proposed({
+    automation: {
+      name: "Changes requested → fix",
+      description: "When a reviewer requests changes on a task's PR, an agent addresses them on the PR's branch.",
+      trigger: { kind: "pr_event", event: "checks_failing" },
+      action: { kind: "agent", prompt: "Fix the failing checks on the pull request of #{{task.number}}." },
     },
-    AGENT,
-  );
+    note: "Drafted from your request to fix failing checks.",
+  });
   // Recurring rules in several projects, one of them paused, for the Recurring tasks detail.
   const bump = s.templates.create({
     name: "Dependency bump",
@@ -1666,26 +1666,23 @@ const sail: Scenario = (s, opts) => {
     s.recurring.create(rulesB.id, { name: "Weekly dependency bump", templateId: bump.id, schedule: weekly(3) });
   if (rulesC) s.recurring.create(rulesC.id, { name: "Security audit", templateId: audit.id, schedule: weekly(2) });
   // A change an agent proposed to the flaky test report (draft_automation's `replaces`), for the before/after review.
-  s.customAutomations.draft(
-    {
-      automation: {
-        name: "Flaky test report",
-        trigger: { kind: "schedule", schedule: { kind: "weekly", days: [1, 4], time: "08:00" } },
-        action: {
-          kind: "agent",
-          prompt:
-            "Open a task with the evidence for {{item.key}}.\nLink the three most recent failing runs and say which commit first failed.",
-          check: {
-            language: "node",
-            body: "// Reads the last week of CI runs; prints nothing in the sandbox.\n// Now also skips tests quarantined in .flaky.json.\n",
-          },
+  proposed({
+    automation: {
+      name: "Flaky test report",
+      trigger: { kind: "schedule", schedule: { kind: "weekly", days: [1, 4], time: "08:00" } },
+      action: {
+        kind: "agent",
+        prompt:
+          "Open a task with the evidence for {{item.key}}.\nLink the three most recent failing runs and say which commit first failed.",
+        check: {
+          language: "node",
+          body: "// Reads the last week of CI runs; prints nothing in the sandbox.\n// Now also skips tests quarantined in .flaky.json.\n",
         },
       },
-      note: "You asked for it twice a week, and for the runs to be linked. It also skips tests you already quarantined.",
-      replaces: flaky.id,
     },
-    AGENT,
-  );
+    note: "You asked for it twice a week, and for the runs to be linked. It also skips tests you already quarantined.",
+    replaces: flaky.id,
+  });
   // Run health: a run deferred because its PR moved on, one deferred for a rate limit, Fix PRs failing three times in a
   // row in one project (so it pauses itself there), giving up on two PRs (a tuning hint), and a run of an automation the
   // board no longer has.

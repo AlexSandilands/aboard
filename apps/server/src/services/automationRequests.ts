@@ -252,7 +252,6 @@ export function createAutomationRequestsService(
 
   return {
     propose(input, { inputs = {}, slots = {}, projectIds, machineId } = {}) {
-      if (!deps.inCloud) throw new AppError("VALIDATION", "A board on a computer keeps drafts instead");
       const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };
       return core.write(() => {
         const custom = customAutomations.propose(

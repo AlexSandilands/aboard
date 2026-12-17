@@ -103,12 +103,6 @@ describe("a file with a script", () => {
     expect(draftToRequest(bundle, confirmed).confirmScript).toBe(true);
     expect(importProblem(bundle, confirmed)).toBeNull();
   });
-
-  it("names the agent's draft it came from, so the import deletes it", () => {
-    const bundle = scripted();
-    expect(draftToRequest(bundle, initialDraft(bundle), "draft-1").draftId).toBe("draft-1");
-    expect(draftToRequest(bundle, initialDraft(bundle))).not.toHaveProperty("draftId");
-  });
 });
 
 describe("bundleFilename", () => {

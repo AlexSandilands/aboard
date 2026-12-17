@@ -876,8 +876,8 @@ export function createSailService(
   };
 
   /**
-   * The Needs you list: failed runs whose flag still stands on their task (one per task, the latest), drafts waiting
-   * for review, then automations that can't run as set up. Only a run on a task is flagged (and can be dismissed), so
+   * The Needs you list: failed runs whose flag still stands on their task (one per task, the latest), automations and
+   * changes agents proposed, waiting for the user's yes, then automations that can't run as set up. Only a run on a task is flagged (and can be dismissed), so
    * a task-less failure (a scheduled agent's) shows on its automation's row instead.
    */
   const needsYou = (described: readonly SailAutomation[]): SailNeed[] => {
@@ -897,18 +897,6 @@ export function createSailService(
         },
       ];
     });
-    const now = core.now().getTime();
-    const drafts = repos.sailDrafts
-      .all()
-      .filter((d) => Date.parse(d.expiresAt) > now)
-      .map((d): SailNeed => ({
-        kind: "draft",
-        draftId: d.id,
-        name: d.bundle.name,
-        replaces: d.replaces ? { id: d.replaces, name: repos.sailCustom.get(d.replaces)?.name ?? d.bundle.name } : null,
-        createdBy: d.createdBy,
-        createdAt: d.createdAt,
-      }));
     const asked = repos.sailCustom.all().flatMap((c): SailNeed[] =>
       c.proposal
         ? [
@@ -952,7 +940,7 @@ export function createSailService(
         reason: r.reasonDetail ?? "ready for your approval",
         since: r.readySince!,
       }));
-    return [...failed, ...approvals, ...asked, ...drafts, ...setup];
+    return [...failed, ...approvals, ...asked, ...setup];
   };
 
   /** Local midnight `days` days before today's. */

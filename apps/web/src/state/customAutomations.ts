@@ -1,8 +1,6 @@
 import {
   customAutomationKey,
-  type ApplyAutomationDraftInput,
   type AutomationBundle,
-  type AutomationDraft,
   type AutomationRequest,
   type CreateCustomAutomationInput,
   type CustomAutomation,
@@ -79,26 +77,6 @@ export const useExportCustomAutomation = () =>
 
 export const useDeleteCustomAutomation = () =>
   useCustomMutation((id: string) => api<void>(`/api/sail/custom/${enc(id)}`, { method: "DELETE" }));
-
-/** One draft; an error once it was imported, dismissed or expired. */
-export function useAutomationDraft(id: string | undefined) {
-  return useQuery({
-    queryKey: [...queryKeys.automationDrafts, id],
-    queryFn: ({ signal }) => api<AutomationDraft>(`/api/sail/drafts/${enc(id ?? "")}`, { signal }),
-    enabled: Boolean(id),
-    staleTime: 0,
-    retry: false,
-  });
-}
-
-/** Applies a draft that replaces a custom automation: it changes in place, keeping its id and history. */
-export const useApplyAutomationDraft = () =>
-  useCustomMutation(({ id, ...input }: ApplyAutomationDraftInput & { id: string }) =>
-    api<ImportedAutomation>(`/api/sail/drafts/${enc(id)}/apply`, { body: input }),
-  );
-
-export const useDismissAutomationDraft = () =>
-  useCustomMutation((id: string) => api<void>(`/api/sail/drafts/${enc(id)}`, { method: "DELETE" }));
 
 /** What waits for the owner's yes on an automation; null when nothing does. */
 export function useAutomationRequest(id: string) {

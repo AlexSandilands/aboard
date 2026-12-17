@@ -1607,7 +1607,7 @@ those projects: each keeps the state it had (its own row, or the board's), the b
 out and their epics' rows go to Inherit. An `epicId` filter becomes that epic's own row at the state the epic had (off
 when its project was off or left out), every other row of the automation goes to Inherit, and Tasks in epics turns off.
 Rows keep their config and last on-mode. Since Tasks in epics replaced the epic filter, it counts as where it runs: an
-agent's change (`replaces`, `applyDraft` and `proposedDefinition`) and a `PATCH` whose filters leave it out keep the
+agent's change (`replaces` and `proposedDefinition`) and a `PATCH` whose filters leave it out keep the
 automation's own. Details for a
 command ("Which command?") or a script ("The script") has a small amber **Runs as you** pill by its heading
 (`RunsAsYouBadge` in `ScriptWarning.tsx`) instead of an alert: its card opens on hover, on click or tap, and on
@@ -2028,9 +2028,7 @@ Agents can't switch a custom automation on, but they can write one for the user 
 and nothing runs until the owner says yes (`services/automationRequests.ts`). The whole of it is in
 [Cortex](cortex.md#automations-agents-write).
 
-The older kind of draft, kept for the user to import from a file-like preview, is still in the code (`sail_drafts`, migrations 037
-and 044; `customAutomations.draft` and `applyDraft`; `/api/sail/drafts`; the import page's `?draft=` and
-`AutomationChangeReview`), but no tool makes one now: only the sandbox's seed data does.
+The older kind of draft, a file kept for the user to import, is gone: migration 101 dropped its table (`sail_drafts`).
 
 ### Runners
 
