@@ -54,7 +54,7 @@ describe("machineCardState", () => {
   it("keeps an offline machine's last report, with Rescan off", () => {
     const state = machineCardState(machine("a", { state: "offline", lastSeenAt: AT }));
     expect(state.label).toBe("Offline");
-    expect(state.line).toMatch(/^Offline since .*\. Last report .*\.$/);
+    expect(state.line).toMatch(/^Since .*\. Last report .*\.$/);
     expect(state.rescanBlocked).toBe("a isn't connected");
     expect(state.empty).toBe(false);
   });

@@ -51,7 +51,8 @@ export function machineCardState(entry: MachineProviders): MachineCardState {
       return {
         tone: "muted",
         label: "Offline",
-        line: `${entry.lastSeenAt ? `Offline since ${ago(entry.lastSeenAt)}.` : "Offline."} ${last}`,
+        // The label already says Offline, so the line goes on from it.
+        line: entry.lastSeenAt ? `Since ${ago(entry.lastSeenAt)}. ${last}` : last,
         rescanBlocked: `${name} isn't connected`,
         empty,
       };
