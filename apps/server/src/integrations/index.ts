@@ -1098,7 +1098,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runScript: overrides.runScript ?? runScript,
       operations: overrides.runnerHost?.operations ?? [
         ...machineOperations({ folders, checks: checkHost }),
-        baseMergeCheckOperation({ checks: checkHost, gate: repoGate }),
+        baseMergeCheckOperation({
+          checks: checkHost,
+          gate: repoGate,
+          ...(overrides.log ? { log: overrides.log } : {}),
+        }),
         ...fixOperations({
           readiness: runnerReadiness,
           logins: runnerLogins,

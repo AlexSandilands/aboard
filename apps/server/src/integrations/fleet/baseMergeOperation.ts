@@ -13,6 +13,7 @@ import {
 import type { RunGit } from "../backup.ts";
 import { classifyHeadMove, fetchForHeadMove } from "../../sail/headMove.ts";
 import { gateFetches, type RepoGate } from "../../sail/repoGate.ts";
+import { messageOf, type Logger } from "../util.ts";
 import { readRepoVerifyFile } from "./checklistOperation.ts";
 import {
   checkInvocation,
@@ -116,6 +117,10 @@ export function baseMergeCheckOperation(deps: {
   tempDir?: () => string;
   /** The machine's per-repository fetch gate, so this fetch can't race a run's worktree fetch in the same checkout. */
   gate?: RepoGate;
+  /** Where a worktree that couldn't be removed is reported; the console by default. */
+  log?: Logger;
+  /** Removes the check's folder; fs.rmSync but in tests. */
+  remove?: typeof rmSync;
 }): MachineOperation<typeof PR_BASE_MERGE_CHECK_OPERATION.args> {
   return defineOperation({
     spec: PR_BASE_MERGE_CHECK_OPERATION,
@@ -153,8 +158,16 @@ export function baseMergeCheckOperation(deps: {
         const verify = await runVerifyStep(deps.checks, tree, { exec, signal });
         return { headMove, verifyChanged: false, checks, verify };
       } finally {
-        // Also once the job was cancelled or timed out, so not through its exec, which is stopped by then.
-        rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        // Also once the job was cancelled or timed out, so not through its exec, which is stopped by then. A folder that
+        // won't go (a daemon the step started still holds files in it, on Windows) is logged: it mustn't turn a
+        // finished check into an error, or skip the prune.
+        try {
+          (deps.remove ?? rmSync)(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        } catch (error) {
+          (deps.log ?? console).warn(
+            `[sail] couldn't remove the merge check's worktree ${scratch}: ${messageOf(error)}`,
+          );
+        }
         const prune = operationExec(cwd, new AbortController().signal, Date.now() + 30_000);
         await prune("git", ["worktree", "prune"]).catch(() => null);
       }

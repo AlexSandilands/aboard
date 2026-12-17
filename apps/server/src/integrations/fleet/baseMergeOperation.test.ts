@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BaseMergeCheckResult, PR_BASE_MERGE_CHECK_OPERATION, verifyFilePath } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -20,10 +20,22 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
     scratch = join(repo.root, "scratch");
     mkdirSync(scratch);
   }, 30_000);
-  afterEach(() => repo.cleanup());
+  afterEach(() => {
+    remove = rmSync;
+    warnings.length = 0;
+    repo.cleanup();
+  });
 
   const host: CheckHost = { loginPath: () => Promise.resolve(process.env.PATH ?? ""), platform: process.platform };
-  const operation = () => baseMergeCheckOperation({ checks: host, tempDir: () => scratch });
+  let remove: typeof rmSync = rmSync;
+  const warnings: string[] = [];
+  const operation = () =>
+    baseMergeCheckOperation({
+      checks: host,
+      tempDir: () => scratch,
+      remove: (...args) => remove(...args),
+      log: { warn: (message: string) => void warnings.push(message) },
+    });
 
   const write = (cwd: string, file: string, text: string) => {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
@@ -191,6 +203,21 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
     await new Promise((r) => setTimeout(r, 1_000));
     cancel.abort();
     await expect(going).rejects.toThrow(/abort/i);
+    leftNothing();
+  });
+
+  it("keeps a finished check's answer when its folder won't go, and still prunes the worktree", async () => {
+    const reviewed = git(repo.checkout, "rev-parse", "feature");
+    commit("main", verifyFilePath(), verifyFile([node, "-e", "console.log('ok')"]));
+    const merged = mergeMain();
+    // As on Windows, when a daemon the step started still holds files: it goes in the end, but rmSync gave up.
+    remove = (path, options) => {
+      rmSync(path, options);
+      throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+    };
+    const result = await check(reviewed, merged);
+    expect(result.verify).toMatchObject({ declared: true, ok: true });
+    expect(warnings.at(-1)).toContain("EBUSY");
     leftNothing();
   });
 
