@@ -99,6 +99,26 @@ describe("asking a machine for its agents", () => {
     expect(asked()).toBe(2);
   });
 
+  it("asks once for a provider switched on that the machine can't take, not at every read", async () => {
+    const { board, asked } = await pair();
+    const read = () => board.integrations.machineProviders.read({ parts: ["limits", "userMcp"] });
+    await read();
+    // The machine can't be sent the new settings, so its answers go on without Codex.
+    vi.spyOn(board.integrations.remoteWork, "syncSettings").mockRejectedValue(new Error("the machine refused them"));
+    board.services.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true },
+        { id: "codex", enabled: true },
+      ],
+    });
+    await read();
+    expect(asked()).toBe(2);
+    const { machines } = await read();
+    expect(asked()).toBe(2);
+    const limits = machines[0]!.report.limits;
+    expect(limits?.ok ? limits.value.providers.map((p) => p.provider) : null).toEqual(["claude-code"]);
+  });
+
   it("doesn't ask a machine that is offline, and shows what it said yesterday", async () => {
     const { board, machine, asked } = await pair();
     const readAt = yesterday();

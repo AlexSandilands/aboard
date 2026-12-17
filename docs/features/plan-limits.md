@@ -88,8 +88,9 @@ caught on its own:
   for less than the machine's own cache of it (`PROVIDER_REPORT_FRESH_MS`) is served as kept; an older one is asked of
   each connected machine in parallel, and a read already under way for the same machine and parts is joined. A part is
   kept stamped with when Cortex got it, not when the machine says it read it, so a machine whose clock is off is neither
-  asked at every read nor served past its window. A `limits` or `userMcp` part that doesn't list a provider switched on
-  since is stale however new it is. Each machine is sent the board's settings before it is asked (nothing goes when it
+  asked at every read nor served past its window. A `limits` or `userMcp` part read before a provider was switched on is
+  stale however new it is; once the machine has been asked with the providers on now, its answer is fresh for its
+  window whatever it lists, so one that can't list a provider isn't asked at every read. Each machine is sent the board's settings before it is asked (nothing goes when it
   has them), so it reads for the providers switched on now; the Ask does the same.
   `POST /api/fleet/providers/rescan` (`machineId`, `parts`) asks again past every cache, the machine's too. Only it
   does, and it is the owner's (`OWNERS_WRITES`): a read past the caches starts each machine's CLIs, so any device that

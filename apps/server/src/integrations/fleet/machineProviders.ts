@@ -87,15 +87,24 @@ export function createMachineProviders(deps: {
    * after a Rescan that went unanswered doesn't show them as fine, and one that is back says so at its next read.
    */
   const missed = new Set<string>();
+  /**
+   * The providers switched on when each machine was last asked for each part (`machine|part`). A part asked for with
+   * the providers on now is fresh for its window whatever it lists: a machine that can't list one (its settings didn't
+   * take, or its limits are a demo's) isn't asked again at every read.
+   */
+  const askedWith = new Map<string, string>();
+  const enabledNow = () => limitProviders(deps.services().settings.get()).join(",");
 
   const ask = (machineId: string, parts: ProviderReportPart[], refresh: boolean): Promise<MachineProviderAnswer> => {
     const key = `${machineId}|${parts.join(",")}|${refresh ? 1 : 0}`;
     const running = inFlight.get(key);
     if (running) return running;
     const asking = (async () => {
+      const enabled = enabledNow();
       await sendSettings(machineId);
       const answer = await deps.remoteWork.providerReport(machineId, { parts, refresh });
       if (answer.kind === "answered") {
+        for (const part of parts) askedWith.set(`${machineId}|${part}`, enabled);
         fleet().storeReport(machineId, receivedNow(answer.report));
         deps.publish({ type: "machineProviders.changed", machineId });
       }
@@ -126,8 +135,12 @@ export function createMachineProviders(deps: {
     ) as MachineProviderReport;
   };
 
-  /** Whether a part read lists every provider switched on now: one switched on since it was read makes it stale. */
-  const covers = (report: MachineProviderReport, part: ProviderReportPart): boolean => {
+  /**
+   * Whether a part was read for the providers switched on now: asked for with them, or (kept from before this server
+   * started) listing each of them. One switched on since it was read makes it stale, once.
+   */
+  const covers = (machineId: string, report: MachineProviderReport, part: ProviderReportPart): boolean => {
+    if (askedWith.get(`${machineId}|${part}`) === enabledNow()) return true;
     const enabled = () => limitProviders(deps.services().settings.get());
     if (part === "limits" && report.limits?.ok) {
       const listed = new Set(report.limits.value.providers.map((p) => p.provider));
@@ -140,9 +153,11 @@ export function createMachineProviders(deps: {
     return true;
   };
 
-  const fresh = (report: MachineProviderReport, part: ProviderReportPart): boolean => {
+  const fresh = (machineId: string, report: MachineProviderReport, part: ProviderReportPart): boolean => {
     const at = report[part]?.readAt;
-    return at !== undefined && now() - Date.parse(at) < PROVIDER_REPORT_FRESH_MS[part] && covers(report, part);
+    return (
+      at !== undefined && now() - Date.parse(at) < PROVIDER_REPORT_FRESH_MS[part] && covers(machineId, report, part)
+    );
   };
 
   const pick = (report: MachineProviderReport, parts: readonly ProviderReportPart[]): MachineProviderReport =>
@@ -169,7 +184,7 @@ export function createMachineProviders(deps: {
   ): Promise<MachineProviders> => {
     if (machine.disconnectedAt !== null) return entryOf(machine, parts, "offline", null);
     const stored = fleet().report(machine.id);
-    const stale = refresh || missed.has(machine.id) ? [...parts] : parts.filter((p) => !fresh(stored, p));
+    const stale = refresh || missed.has(machine.id) ? [...parts] : parts.filter((p) => !fresh(machine.id, stored, p));
     if (stale.length === 0) return entryOf(machine, parts, "live", null);
     let answer: MachineProviderAnswer;
     try {
