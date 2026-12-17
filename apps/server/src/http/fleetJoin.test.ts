@@ -12,19 +12,13 @@ import { describe, expect, it } from "vitest";
 import { JOIN_CODE_TTL_MS } from "../services/joinCodes.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";
-import type { SignInConfig } from "../signInConfig.ts";
+import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 
 // Joining with a short code over http (ADR 0031). What follows once the machine connects is in
 // integrations/fleet/join.test.ts.
 
 const LAN = "192.168.1.30";
 /** A Cortex for this computer (ADR 0041), where the owner on it makes codes for machines on their network. */
-const LOCAL_SIGN_IN: SignInConfig = {
-  provider: { kind: "local" },
-  ownerEmail: "",
-  origin: null,
-  cookieSecret: "a cookie secret that only tests use",
-};
 /** What a page of the server sends with each request: only the owner's browser makes and follows join codes. */
 const PAGE = { origin: "http://127.0.0.1:4317", "sec-fetch-site": "same-origin" };
 const REFUSED = "That code is wrong, already used or expired. Make a new one on the board.";

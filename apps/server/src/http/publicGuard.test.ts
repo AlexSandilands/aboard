@@ -20,6 +20,7 @@ import type { RedirectSignIn } from "../integrations/signIn/types.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
 import { UNUSED_CREDENTIAL_MS } from "../services/devices.ts";
 import type { SignInConfig } from "../signInConfig.ts";
+import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 
 const HOST = "board.example.com";
 const ORIGIN = `https://${HOST}`;
@@ -419,13 +420,6 @@ describe.each(["caddy", "tailscale"] as const)("a cloud server behind %s", (prox
     expect(await status(headers)).toBe(403);
   });
 });
-
-const LOCAL_SIGN_IN: SignInConfig = {
-  provider: { kind: "local" },
-  ownerEmail: "",
-  origin: null,
-  cookieSecret: "a cookie secret that only tests use",
-};
 
 /** A Cortex for this computer (ADR 0041), and requests from a peer of the test's choosing, with no credential. */
 function localCortex(bind: "loopback" | "private" = "loopback") {

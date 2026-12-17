@@ -14,6 +14,14 @@ export const TEST_SIGN_IN: SignInConfig = {
   cookieSecret: "a cookie secret that only tests use",
 };
 
+/** The sign-in of a Cortex on this computer: `local`, where a caller on this computer is the owner. */
+export const LOCAL_SIGN_IN: SignInConfig = {
+  provider: { kind: "local" },
+  ownerEmail: "",
+  origin: null,
+  cookieSecret: "a cookie secret that only tests use",
+};
+
 /**
  * The config of a whole server for a test: a free port, a new temp data dir (the test removes `homeDir`) and nothing of
  * the developer's own.

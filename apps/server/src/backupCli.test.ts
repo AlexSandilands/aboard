@@ -8,17 +8,10 @@ import { fileURLToPath } from "node:url";
 import { BOARDS_PATH, BRAND, brandEnv, type BoardSnapshot, type Health } from "@repo/contracts";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { writeServerFile } from "./serverFile.ts";
-import type { SignInConfig } from "./signInConfig.ts";
 import { boardsServer } from "./test/boards.ts";
+import { LOCAL_SIGN_IN } from "./test/serverConfig.ts";
 
 // `pnpm backup` as a process, beside a cloud server on the same data dir.
-
-const LOCAL_SIGN_IN: SignInConfig = {
-  provider: { kind: "local" },
-  ownerEmail: "",
-  origin: null,
-  cookieSecret: "a cookie secret that only tests use",
-};
 
 const CLI = fileURLToPath(new URL("./backupCli.ts", import.meta.url));
 let home: string;
