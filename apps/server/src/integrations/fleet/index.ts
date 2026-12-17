@@ -707,15 +707,19 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       if (url) await deps.client.unpair(targetOf(machine, url));
       closeLink(entry);
       live.delete(id);
-      // Its tasks come back first, so withdrawing its trust below reaches the ones it held too.
-      forgetHere(machine);
-      // Its credential was for this machine only, and would let it join again by itself.
-      for (const deviceId of socketDevices(machine.routes)) {
-        revokeDevice(deviceId, "The board removed this machine.");
-      }
-      // One it got with a code and hasn't used yet would too.
-      for (const { id: deviceId } of deps.services().devices.ofInstance(machine.instanceId)) {
-        revokeDevice(deviceId, "The board removed this machine.");
+      // Its tasks come back first, so withdrawing its trust below reaches the ones it held too; its credentials are
+      // revoked even if that fails, as the machine is gone from the Fleet by then.
+      try {
+        forgetHere(machine);
+      } finally {
+        // Its credential was for this machine only, and would let it join again by itself.
+        for (const deviceId of socketDevices(machine.routes)) {
+          revokeDevice(deviceId, "The board removed this machine.");
+        }
+        // One it got with a code and hasn't used yet would too.
+        for (const { id: deviceId } of deps.services().devices.ofInstance(machine.instanceId)) {
+          revokeDevice(deviceId, "The board removed this machine.");
+        }
       }
     },
 
