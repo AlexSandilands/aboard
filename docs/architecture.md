@@ -137,6 +137,12 @@ health check, the sign-in pages, the ones an app connects through and `/fleet/jo
   ([ADR 0027](decisions/0027-runners-connect-outward.md), [Fleet](features/fleet.md#a-machine-that-connects-by-itself)).
   A machine without one swaps a short code for it at `/fleet/join`
   ([ADR 0031](decisions/0031-a-machine-joins-with-a-short-code.md), [Fleet](features/fleet.md#joining-with-a-code)).
+- **What only the owner's browser writes:** `OWNERS_WRITES` in `publicGuard.ts` covers settings, Sail, suggestions,
+  skills, templates, the Fleet routes, restoring a whole board, the cloud backup, and every path under
+  `/api/projects/:id` but `recurring`: a project's repository and
+  folder decide what its tasks run. A task's own starts are not in it: `POST /api/tasks/:id/t3-thread`, `/session` and
+  `/handoffs/:id` are open to any credential, and the task's approval decides
+  ([Approval](features/cortex.md#approval)).
 
 A runner's guard is `apps/server/src/http/guard.ts` ([ADR 0003](decisions/0003-localhost-guard.md)), which is how the
 agents on its machine reach it. For everything but its machine API:

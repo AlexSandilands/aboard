@@ -262,6 +262,13 @@ describe("a cloud server's guard", () => {
     expect((await h.request("/api/projects", { method: "POST", json: { title: "Notes" } })).status).not.toBe(403);
     // Past the guard: the service refuses a machine the board doesn't have.
     expect((await browser.request("/api/projects", folder)).status).not.toBe(403);
+
+    // Every path under a project is the owner's, whatever is added there later; a task's starts are the agent's, and
+    // its approval decides past the guard.
+    expect((await h.request("/api/projects/x/anything", { method: "POST", json: {} })).status).toBe(403);
+    for (const start of ["t3-thread", "session", "handoffs/x"]) {
+      expect((await h.request(`/api/tasks/x/${start}`, { method: "POST", json: {} })).status).not.toBe(403);
+    }
   });
 
   it("lets the server call itself for a machine's agent", async () => {
