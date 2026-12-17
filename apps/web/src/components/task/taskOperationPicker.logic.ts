@@ -1,6 +1,6 @@
 import {
   INHERIT,
-  RUNNER_CHOICES,
+  runnerShort,
   type ModelChoice,
   type RunnerChoice,
   type T3ModelCatalog,
@@ -47,6 +47,6 @@ export const t3Choice = (catalog: T3ModelCatalog, selection: T3ModelSelection): 
  * T3 Code"). `runner` is null when no one automation applies (custom automations each have their own).
  */
 export function inheritText(model: string, runner: RunnerChoice | null): string {
-  const where = runner ? RUNNER_CHOICES.find((c) => c.value === runner)?.short : null;
+  const where = runner ? runnerShort(runner) : null;
   return where ? `${model} · ${where}` : model;
 }

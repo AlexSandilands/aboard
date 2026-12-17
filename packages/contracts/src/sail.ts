@@ -379,6 +379,18 @@ export const RUNNER_CHOICES: ReadonlyArray<{ value: RunnerChoice; label: string;
   { value: "headless", label: "Headless only (a CLI in a worktree)", short: "Headless" },
 ];
 
+/** The runner a stored choice runs as: a stored "terminal" runs headless. */
+export const offeredRunner = (runner: RunnerChoice): Exclude<RunnerChoice, "terminal"> =>
+  runner === "terminal" ? "headless" : runner;
+
+/** A stored runner as one-line summaries name it ("Headless" for a stored "terminal"). */
+export const runnerShort = (runner: unknown): string => {
+  const parsed = RunnerChoice.safeParse(runner);
+  if (!parsed.success) return String(runner);
+  const value = offeredRunner(parsed.data);
+  return RUNNER_CHOICES.find((c) => c.value === value)?.short ?? value;
+};
+
 /** Where a run went, after "Started #12": "headless", "in T3 Code" or "in a terminal". */
 export const ranWhere = (runner: string | null | undefined): string =>
   runner === "headless" ? "headless" : runner === "terminal" ? "in a terminal" : "in T3 Code";

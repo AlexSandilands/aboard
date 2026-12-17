@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   RUNNER_CHOICES,
+  offeredRunner,
   T3_RUNTIME_MODES,
   type SailAgentDefaults,
   type SailEngineSettings,
@@ -81,7 +82,7 @@ function EngineSections({ engine }: { engine: SailEngineSettings }) {
             <OptionSelect
               label="Where agents run"
               options={RUNNER_OPTIONS}
-              value={engine.agentDefaults.runner}
+              value={offeredRunner(engine.agentDefaults.runner)}
               onSave={(runner) => save({ agentDefaults: { runner } })}
             />
           }

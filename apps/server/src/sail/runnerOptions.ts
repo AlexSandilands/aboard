@@ -5,6 +5,7 @@ import {
   INHERIT,
   ModelChoice,
   RUNNER_CHOICES,
+  offeredRunner,
   T3_RUNTIME_MODES,
   taskChoiceRunner,
   taskOperationChoice,
@@ -128,7 +129,7 @@ export function readRunnerOptions(
     if (parsed.success) Object.assign(out, { [key]: parsed.data });
   }
   // Old settings and migrated boards may hold "terminal", which is no longer offered: Sail opens no terminal.
-  if (out.runner === "terminal") out.runner = "headless";
+  if (out.runner) out.runner = offeredRunner(out.runner);
   return out;
 }
 
@@ -143,5 +144,5 @@ export const effectiveRunner = (
   operation: OperationId,
 ): Exclude<RunnerChoice, "terminal"> => {
   const picked = taskChoiceRunner(taskOperationChoice(task, operation)) ?? runner;
-  return picked === "terminal" ? "headless" : picked;
+  return offeredRunner(picked);
 };

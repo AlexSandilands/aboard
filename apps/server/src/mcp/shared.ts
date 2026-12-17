@@ -274,7 +274,7 @@ export const operationModelsField = z
   .describe(
     "The model Sail runs this task's work on, per operation: each a tier (light, standard or deep), the id of " +
       "one of the user's custom models, or provider:model. Operations left out stay as they are; null for the whole " +
-      "field clears them all. Setting one replaces a T3 Code or terminal pick made in the task panel with this model on " +
+      "field clears them all. Setting one replaces a T3 Code pick made in the task panel with this model on " +
       "Sail's own runner. Set it only when the user has asked for it; never on your own.",
   );
 

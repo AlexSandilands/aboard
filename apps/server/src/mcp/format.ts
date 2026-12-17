@@ -1080,7 +1080,7 @@ export function renderTaskDetail(
     const how = (choice: TaskOperationChoice) =>
       "t3" in choice
         ? `${choice.t3.label} in T3 Code`
-        : `${modelChoiceText(choice.model)}${choice.runs ? ` (${choice.runs === "terminal" ? "in a terminal" : "headless"})` : ""}`;
+        : `${modelChoiceText(choice.model)}${choice.runs ? " (headless)" : ""}`;
     const which = operationModels.map(([op, choice]) => `${TASK_OPERATION_LABELS[op]} on ${how(choice)}`);
     lines.push(`Sail models: ${which.join(", ")} (set on this task)`);
   }
