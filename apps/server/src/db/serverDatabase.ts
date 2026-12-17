@@ -216,6 +216,11 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE machines ADD COLUMN share_sessions INTEGER NOT NULL DEFAULT 1;
   `,
+  // A machine keeps no boards of its own since the board role went (ADR 0041), so it reports none.
+  `
+  ALTER TABLE machines DROP COLUMN boards_json;
+  ALTER TABLE machines DROP COLUMN boards_at;
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

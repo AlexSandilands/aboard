@@ -1,7 +1,6 @@
 import { TASK_STATUSES, type Project } from "@repo/contracts";
 import { ChevronRightIcon, GitBranchIcon, GroupIcon, PlusIcon } from "lucide-react";
 import { memo } from "react";
-import { canStartProjectT3Thread } from "~/components/handoff/handoff.logic";
 import { SailPill } from "~/components/sail/SailPill";
 import { PlanTasksMenu, SuggestEpicsMenu } from "~/components/handoff/HandoffActions";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
@@ -22,7 +21,6 @@ import {
   type LaneCells,
 } from "./board.logic";
 import { BoardCell } from "./BoardCell";
-import { useBoardContext } from "./BoardContext";
 import type { OverCell } from "./dnd.logic";
 import { EpicBand } from "./EpicBand";
 
@@ -64,7 +62,6 @@ export const BoardLane = memo(function BoardLane({
   const collapsed = project.collapsed;
   const toggleRow = laneHasCollapsibleCell(cells);
   const counts = laneCounts({ project, bands, cells });
-  const { t3, settings } = useBoardContext();
   const overLoose = overCell?.rowId === project.id ? overCell : null;
   return (
     <section
@@ -128,8 +125,8 @@ export const BoardLane = memo(function BoardLane({
             </TooltipTrigger>
             <TooltipPopup>Add epic</TooltipPopup>
           </Tooltip>
-          <SuggestEpicsMenu project={project} canStartT3={canStartProjectT3Thread(project, t3, settings)} />
-          <PlanTasksMenu project={project} canStartT3={canStartProjectT3Thread(project, t3, settings)} />
+          <SuggestEpicsMenu project={project} />
+          <PlanTasksMenu project={project} />
           <SailPill project={project} />
         </EditingControls>
       </header>

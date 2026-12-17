@@ -27,7 +27,7 @@ export interface SecretsService {
   remove(name: string): void;
 }
 
-/** `cookieSecret`: the server's, or null on a board at home, which has none and keeps no secrets here. */
+/** `cookieSecret`: the server's, or null on a runner, which has none and keeps no secrets here. */
 export function createSecretsService(
   core: Pick<Core, "repos" | "now" | "write">,
   cookieSecret: string | null,

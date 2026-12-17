@@ -3,7 +3,7 @@ import { AppError } from "../../errors.ts";
 import { isConnector, run, taskField, textResult, type ToolRegistrar } from "../shared.ts";
 
 /**
- * stop_task: the user asks the app they talk to to stop a task that is running (docs/features/cortex.md#stopping-a-task).
+ * stop_task: the user asks the app they talk to to stop a task that is running (docs/features/fleet.md#stopping-a-running-task).
  * Only for the connector's credential: a coding agent stops its own work by itself, and never another's.
  */
 export const registerStopTools: ToolRegistrar = (server, { services, ctx, actor }) => {

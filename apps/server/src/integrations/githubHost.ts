@@ -1,20 +1,12 @@
-import {
-  GITHUB_HOST,
-  PrMergeState,
-  prReviewHeader,
-  rateLimitMessage,
-  type PrRef,
-  type PrSnapshot,
-} from "@repo/contracts";
+import { GITHUB_HOST, PrMergeState, prReviewHeader, type PrRef, type PrSnapshot } from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../errors.ts";
-import { defaultRunGh, GhError, type RunGh } from "./gh.ts";
+import { defaultRunGh, type RunGh } from "./gh.ts";
 import {
   branchNameProblem,
   isTransientHostError,
   StaleReviewError,
   toAppError,
-  type RateLimitHit,
   type GitHost,
   type HostBranch,
   type MergeTarget,
@@ -408,17 +400,6 @@ export function createGithubHost(
     if (limit && kind) rateLimits.refused(host, kind, limit.resetAt);
   };
 
-  /** Refuses a gh CLI call that spends `kind`'s limit while it's used up, as the API refuses its own requests. */
-  const requireLimitLeft = (host: string, kind: GithubApiKind): void => {
-    seedRateLimit(host);
-    const hit = rateLimits.exhausted(host, kind);
-    if (!hit) return;
-    const h = host.toLowerCase();
-    throw new AppError("CONFLICT", rateLimitMessage(GITHUB_HOST.label, h, hit.resetAt), {
-      rateLimit: { host: h, resetAt: hit.resetAt } satisfies RateLimitHit,
-    });
-  };
-
   /** Runs `fn`, turning anything but an AppError into one with the failure's message (and the rate limit, if one). */
   const asAppError = async <T>(fn: () => Promise<T>, prefix = ""): Promise<T> => {
     try {
@@ -538,7 +519,6 @@ export function createGithubHost(
       reviewThreads: true,
       subIssues: true,
       milestones: true,
-      createRepo: true,
       ci: true,
     },
     ...reads,
@@ -923,31 +903,6 @@ export function createGithubHost(
         if (items.data.length < 100) break;
       }
       return [...new Set(urls)];
-    },
-    async createRepo(name, opts) {
-      // `gh repo create` makes the repo with GraphQL's createRepository mutation, so it spends the GraphQL limit.
-      requireLimitLeft(GITHUB, "graphql");
-      let stdout: string;
-      try {
-        stdout = await runGh(["repo", "create", name, "--private", "--description", opts.description]);
-      } catch (error) {
-        const message = messageOf(error);
-        // The caller words this one, as it knows whose account it is.
-        if (/already exists/i.test(message)) throw new AppError("CONFLICT", message);
-        throw new AppError("INTERNAL", `gh repo create: ${message}`);
-      }
-      // gh prints the new repo's page; owner/name come from it, since gh may have been signed in as someone else.
-      const webUrl = stdout
-        .trim()
-        .split(/\s+/)
-        .find((word) => /^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(word));
-      if (!webUrl) throw new AppError("INTERNAL", `gh repo create printed no repo URL: ${stdout.trim()}`);
-      // Push the way gh tells git to: over SSH when the user chose that, else HTTPS, which gh signs git in for.
-      const protocol = await runGh(["config", "get", "git_protocol", "--host", GITHUB])
-        .then((out) => out.trim())
-        .catch((error: unknown) => (error instanceof GhError ? "" : Promise.reject(error)));
-      const path = webUrl.slice(`https://${GITHUB}/`.length);
-      return { webUrl, pushUrl: protocol === "ssh" ? `git@${GITHUB}:${path}.git` : `${webUrl}.git` };
     },
     agentHints: githubAgentHints,
 

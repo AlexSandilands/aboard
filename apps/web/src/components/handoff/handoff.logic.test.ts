@@ -7,7 +7,6 @@ import {
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  canStartProjectT3Thread,
   canStartT3Thread,
   handoffClis,
   heldHandoffClis,
@@ -184,19 +183,12 @@ describe("visibility", () => {
     expect(canStartT3Thread(task, { t3ProjectId: "t3-p1", workspaceRoot: null }, t3, settings)).toBe(true);
   });
 
-  it("offers Suggest epics in T3 Code for a project on the same conditions, with no task involved", () => {
-    expect(canStartProjectT3Thread(project, t3, settings)).toBe(true);
-    expect(canStartProjectT3Thread(project, { detected: false }, settings)).toBe(false);
-    expect(canStartProjectT3Thread({ t3ProjectId: null, workspaceRoot: null }, t3, settings)).toBe(false);
-  });
-
   it("leaves out a target the user hid from the menus", () => {
     const hidden = {
       ...settings,
       handoffMenus: { "t3-code": false, "claude-code": true, codex: true, "copilot-cli": true, antigravity: true },
     };
     expect(canStartT3Thread(task, project, t3, hidden)).toBe(false);
-    expect(canStartProjectT3Thread(project, t3, hidden)).toBe(false);
     const clis = [
       { harness: "claude-code" as const, available: true, path: null },
       { harness: "codex" as const, available: true, path: null },
@@ -234,7 +226,7 @@ describe("visibility", () => {
     expect(handoffClis(clis, onlyClaude)).toEqual(["claude-code"]);
     expect(canStartT3Thread(task, project, t3, onlyClaude)).toBe(false);
     const off = { ...settings, providers: added.map((p) => ({ ...p, enabled: p.id !== "t3-code" })) };
-    expect(canStartProjectT3Thread(project, t3, off)).toBe(false);
+    expect(canStartT3Thread(task, project, t3, off)).toBe(false);
     // The Copilot CLI isn't offered (ADR 0022): added, on and installed, it still has no menu entry.
     expect(handoffClis(clis, off)).toEqual(["claude-code"]);
   });
@@ -285,10 +277,6 @@ describe("initial picks", () => {
       runtimeMode: clampRuntimeMode(options.defaults.runtimeMode, claude),
       choice: { mode: "new_worktree", ref: null },
     });
-  });
-
-  it("starts planning in the checkout whatever T3's default", () => {
-    expect(initialPicks(worktree, { checkout: true }, true).choice).toEqual({ mode: "current", ref: null });
   });
 
   it("never starts a fix in the checkout, even when T3 has no ref for the branch", () => {

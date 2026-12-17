@@ -500,8 +500,6 @@ export interface GitHostCapabilities {
   subIssues: boolean;
   /** Milestones, which an import turns into an epic of their open issues. */
   milestones: boolean;
-  /** Making a private repository for the backup. */
-  createRepo: boolean;
   /** CI the board can read and rerun (GitHostCi): GitHub Actions on GitHub. */
   ci: boolean;
 }
@@ -628,11 +626,6 @@ export interface GitHost extends GitHostReads, GitHostCi {
   getMilestone(ref: MilestoneRef): Promise<HostMilestone>;
   /** The URLs of a milestone's open issues, oldest first; never its pull requests. */
   listMilestoneIssues(ref: MilestoneRef): Promise<string[]>;
-  /**
-   * Makes a private repository under the signed-in account on the kind's main host, for the backup. `webUrl` is its
-   * page, `pushUrl` what git pushes to, over the protocol the CLI tells git to use.
-   */
-  createRepo(name: string, opts: { description: string }): Promise<{ webUrl: string; pushUrl: string }>;
   /** The CLI commands an agent fixing the PR runs. Pure. */
   agentHints(pr: { host: string; repo: string; number: number }): PrAgentHints;
 

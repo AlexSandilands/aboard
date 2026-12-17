@@ -61,13 +61,13 @@ function ConnectionCallout({ machine }: { machine: Machine }) {
       </Callout>
     );
   }
-  if (machine.connection === "unpaired") {
+  if (machine.connection === "revoked") {
     return (
       <Callout tone="warning">
         <p>
-          <strong className="font-semibold">{machine.name} no longer works for this board.</strong> To connect it again,
-          choose Add machine and run the <code className="font-mono text-xs">{SERVER_LAUNCHER_NAME} connect</code>{" "}
-          command it shows on {machine.name}.
+          <strong className="font-semibold">{machine.name}'s credential was revoked.</strong> To add it again, choose
+          Add machine and run the <code className="font-mono text-xs">{SERVER_LAUNCHER_NAME} connect</code> command it
+          shows on {machine.name}.
         </p>
       </Callout>
     );

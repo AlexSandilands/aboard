@@ -150,8 +150,8 @@ export const useBoardPick = create<BoardPickState>()((set) => ({
   clearPicked: () => set((s) => (s.picked.length ? { picked: [] } : s)),
 }));
 
-/** Where a bulk planning session starts: a T3 Code thread, a CLI in a terminal, or a prompt on the clipboard. */
-export type PlanTarget = { kind: "t3" } | { kind: "session"; harness: AgentHarness } | { kind: "copy" };
+/** Where a bulk planning session starts: a CLI in a terminal, or a prompt on the clipboard. */
+export type PlanTarget = { kind: "session"; harness: AgentHarness } | { kind: "copy" };
 
 /**
  * Persisted look-and-feel choices that live in the browser rather than server settings. The contrast, glass,
@@ -418,16 +418,9 @@ export interface ImagePreview {
 interface DialogsState {
   /**
    * What the open "Start in T3 Code" dialog starts a thread for: a task (with `fixLinkId`, to fix that PR link: "Fix in →";
-   * with `preset`, a custom hand-off whose prompt, model and workspace it opens on), or a project's Suggest epics.
+   * with `preset`, a custom hand-off whose prompt, model and workspace it opens on).
    */
-  t3Launch:
-    | { kind: "task"; taskId: string; fixLinkId?: string; preset?: CustomHandoff }
-    | { kind: "project"; projectId: string }
-    /** A thread that plans several of the project's tasks, linked to each. */
-    | { kind: "plan"; projectId: string; taskIds: string[] }
-    /** A thread that starts from a prompt the board built (Ask an agent on Settings → Sail), linked to nothing. */
-    | { kind: "prompt"; projectId: string; label: string; prompt: string; writesCode: boolean }
-    | null;
+  t3Launch: { kind: "task"; taskId: string; fixLinkId?: string; preset?: CustomHandoff } | null;
   /**
    * The open "New Claude Code / Copilot session" dialog: the task and the CLI it starts, the PR link it fixes, or the
    * custom hand-off it opens on.
@@ -453,9 +446,6 @@ interface DialogsState {
   openViewDialog: (dialog: NonNullable<DialogsState["viewDialog"]>) => void;
   closeViewDialog: () => void;
   openT3Launch: (taskId: string, fixLinkId?: string, preset?: CustomHandoff) => void;
-  openProjectT3Launch: (projectId: string) => void;
-  openPlanT3Launch: (projectId: string, taskIds: string[]) => void;
-  openPromptT3Launch: (projectId: string, label: string, prompt: string, writesCode: boolean) => void;
   openPlanPicker: (projectId: string, target: PlanTarget) => void;
   closePlanPicker: () => void;
   openPlanSession: (projectId: string, taskIds: string[], harness: AgentHarness) => void;
@@ -539,10 +529,6 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeReleaseNotes: () => set({ releaseNotes: null }),
   openT3Launch: (taskId, fixLinkId, preset) =>
     set({ t3Launch: { kind: "task", taskId, ...(fixLinkId ? { fixLinkId } : {}), ...(preset ? { preset } : {}) } }),
-  openProjectT3Launch: (projectId) => set({ t3Launch: { kind: "project", projectId } }),
-  openPlanT3Launch: (projectId, taskIds) => set({ t3Launch: { kind: "plan", projectId, taskIds } }),
-  openPromptT3Launch: (projectId, label, prompt, writesCode) =>
-    set({ t3Launch: { kind: "prompt", projectId, label, prompt, writesCode } }),
   openPlanPicker: (projectId, target) => set({ planPicker: { projectId, target } }),
   closePlanPicker: () => set({ planPicker: null }),
   openPlanSession: (projectId, taskIds, harness) => set({ planSession: { projectId, taskIds, harness } }),

@@ -186,12 +186,11 @@ describe("starting a custom hand-off as a CLI session", () => {
     expect(app.sessionLinks().map((l) => l.label)).toEqual(["Sandbox check on #1"]);
   });
 
-  it("names the board as the CLI here has it registered, else by the name the board suggests", async () => {
+  it("names the board's server as the machine gives it to a session, whatever this computer's CLI calls it", async () => {
     const app = appWith([handoff({ target: "claude-code" })]);
     const named = await app.start("sandbox", app.task.id, { mcpName: "my-board" });
-    expect(named.body.prompt).toContain("on the my-board MCP server");
-    const plain = await app.start("sandbox");
-    expect(plain.body.prompt).toContain(`on the ${CLOUD_MCP_NAME} MCP server`);
+    expect(named.body.prompt).toContain(`on the ${RUN_MCP_NAME} MCP server`);
+    expect(named.body.prompt).not.toContain("my-board");
     expect((await app.start("sandbox", app.task.id, { mcpName: "not a name" })).status).toBe(400);
   });
 
@@ -290,12 +289,8 @@ describe("a custom hand-off that can't start", () => {
     expect(app.launches).toHaveLength(0);
   });
 
-  it("refuses a target whose provider isn't on, or is hidden from the menus", async () => {
-    const app = appWith([handoff(), handoff({ id: "codex", target: "codex" })]);
-    expect(await message(app, "codex")).toMatchObject({
-      status: 400,
-      message: expect.stringContaining("Codex isn't added and switched on"),
-    });
+  it("refuses a target hidden from the menus", async () => {
+    const app = appWith([handoff()]);
     app.services.settings.update({ handoffMenus: { "t3-code": false } });
     expect((await message(app, "sandbox")).message).toContain("T3 Code is hidden from the hand-off menus");
     expect(app.launches).toHaveLength(0);

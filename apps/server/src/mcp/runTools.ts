@@ -503,6 +503,7 @@ function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext)
     services: app.services,
     actor: () => slice.actor,
     client: () => undefined,
+    fromRun: true,
     ...(slice.machineId ? { onlyMachine: slice.machineId } : {}),
   };
   if (slice.onServer) {

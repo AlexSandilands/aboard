@@ -16,7 +16,7 @@ import type { Services } from "../services/types.ts";
 import { improveMachineOf } from "./automations/improveAutomations.ts";
 import type { Automation, Candidate } from "./types.ts";
 
-// Which server's Sail acts on what (docs/features/fleet.md#sail-on-the-machine). The board runs every task's Sail and
+// Which server's Sail acts on what (docs/features/fleet.md#sail-on-the-machine). Cortex runs every task's Sail and
 // sends a run to the task's machine with the task (ADR 0042); a machine runs only the scheduled automations pinned to
 // it and the work without a task a cloud server gives it. Each candidate has exactly one server that acts on it, so
 // nothing runs twice.
@@ -58,17 +58,17 @@ export interface Placement {
    */
   countsOn?(candidate: Candidate, automation: Automation): string | null;
   /**
-   * Whether starting this task here only hands it to the machine it is set to run on, whose own Sail then
-   * starts it (fleet.md#choosing-the-machine). Such a start runs no agent here. A board's only.
+   * Whether starting this task hands it to the machine it is set to run on first, the run then going there with it
+   * (fleet.md#choosing-the-machine). Such a start runs no agent here. Cortex's only.
    */
   handsOver?(taskId: string): boolean;
   /**
    * Hand a machine only as many tasks as it has room to start, so the rest can still be changed on the board and set to
-   * another machine. A cloud server's: a board at home may be off when the machine has room, so it hands over all.
+   * another machine. Cortex's.
    */
   handsOverByRoom?: boolean;
   /**
-   * On Any machine (ADR 0039): the machine the board would pick for the task now, `roomOf` saying how many more tasks
+   * On Any machine (ADR 0039): the machine Cortex would pick for the task now, `roomOf` saying how many more tasks
    * each can still be given this pass; null when none can take it. A cloud server's.
    */
   picksFor?(taskId: string, roomOf: (machineId: string) => number): string | null;
@@ -115,54 +115,11 @@ const customOf = (s: Services, key: string): CustomAutomation | null => {
   }
 };
 
-/**
- * A board's, which a cloud server's builds on: everything, except the tasks held by a machine that runs Sail itself and
- * the scheduled automations pinned to a machine. `runsSail` says whether a machine does: false for a runner from before it (the board then
- * sends that machine its runs, as it did), null while unknown, which counts as yes.
- * A task on its way to a machine (`handingOver`) is left alone too: a start here meanwhile would hand it over twice.
- */
-export function boardPlacement(
-  services: () => Services,
-  runsSail: (machineId: string) => boolean | null,
-  handingOver: (taskId: string) => boolean = () => false,
-): Placement {
-  /**
-   * Pinned to a machine that runs it. One the board no longer has, or that doesn't run Sail (a runner from before it),
-   * leaves it here, rather than nowhere.
-   */
-  const pinnedAway = (custom: CustomAutomation | null): boolean => {
-    const pinned = custom?.machineId;
-    return (
-      !!pinned &&
-      services()
-        .fleet.list()
-        .some((m) => m.id === pinned) &&
-      runsSail(pinned) !== false
-    );
-  };
-  return {
-    runsHere: () => true,
-    owns(candidate, automation) {
-      const s = services();
-      if (candidate.taskId) {
-        if (handingOver(candidate.taskId)) return false;
-        const hold = s.holds.get(candidate.taskId);
-        return !hold || runsSail(hold.machineId) === false;
-      }
-      return !pinnedAway(customOf(s, automation.key));
-    },
-    looksAt(automation) {
-      const custom = customOf(services(), automation.key);
-      return custom?.trigger.kind !== "schedule" || !pinnedAway(custom);
-    },
-  };
-}
-
 /** Where a run goes now, or why none can take it (integrations/fleet/workWait.ts). */
 type WorkMachine = { machine: RunMachine; wait: null } | { machine: null; wait: unknown };
 
 /**
- * A cloud server's (fleet.md#choosing-a-machine-on-cortex): a board's, less what starts an agent on it. Start planned
+ * Cortex's (fleet.md#choosing-a-machine-on-cortex), which starts no agent itself. Start planned
  * and Task sessions only hand tasks over, and only ones whose machine can take them now (`canTake`). One with no
  * machine, or whose machine is away, isn't a candidate yet, so it spends no attempt: the pass after its machine is back
  * starts it.
@@ -172,10 +129,11 @@ type WorkMachine = { machine: RunMachine; wait: null } | { machine: null; wait: 
  * Unrecorded while no machine can take it, so waiting fails nothing.
  */
 export function cloudPlacement(
-  onBoard: Placement,
   canTake: (taskId: string) => boolean,
   deps: {
     services: () => Services;
+    /** Whether a task is on its way to a machine: a start meanwhile would hand it over twice. */
+    handingOver?: (taskId: string) => boolean;
     /** Where a run of an automation's work in a project goes now: named, or picked on Any machine. */
     workMachine: (work: { automation: string; projectId: string }, needsAgent: boolean) => WorkMachine;
     /** Where a run of an automation set off by a task no machine holds goes now. */
@@ -230,7 +188,6 @@ export function cloudPlacement(
     return to;
   };
   return {
-    ...onBoard,
     handsOverByRoom: true,
     // A start of a task on a machine, or set to run on one, goes there with the run (ADR 0042), under that machine's room.
     handsOver: (taskId) => {
@@ -252,8 +209,7 @@ export function cloudPlacement(
     // Every project: the server runs a schedule's slots and its check script itself.
     looksAt: () => true,
     owns(candidate, automation) {
-      // Not the board's pins: a scheduled automation's machine is where its runs go from here, not a machine's own.
-      if (candidate.taskId && !onBoard.owns(candidate, automation)) return false;
+      if (candidate.taskId && deps.handingOver?.(candidate.taskId)) return false;
       if (HANDS_OVER.has(automation.key)) {
         if (candidate.taskId == null) return false;
         // Started from here though on a machine already: the run goes to it, carrying the task (ADR 0042).
@@ -275,16 +231,13 @@ export function cloudPlacement(
 
 /**
  * A runner's: the scheduled automations pinned to it, and the work without a task a cloud server gave it (ADR 0032). It
- * holds no tasks (ADR 0042), so none of their candidates is its own: the board runs every task's Sail and sends the
+ * holds no tasks (ADR 0042), so none of their candidates is its own: Cortex runs every task's Sail and sends the
  * run here with the task.
  */
-export function runnerPlacement(services: () => Services, instanceId: string): Placement {
-  /**
-   * Whether work without a task is this machine's: what a cloud server gave it (ADR 0032), else what a board at home
-   * pinned to it.
-   */
-  const ownsWork = (automation: Automation, custom: CustomAutomation | null, projectId: string): boolean =>
-    services().runnerSail.ownsWork(automation.key, projectId) ?? custom?.machineId === instanceId;
+export function runnerPlacement(services: () => Services): Placement {
+  /** Whether work without a task is this machine's: what Cortex gave it (ADR 0032). */
+  const ownsWork = (automation: Automation, projectId: string): boolean =>
+    services().runnerSail.ownsWork(automation.key, projectId);
   return {
     runsHere(automation) {
       if (RUNNER_AUTOMATIONS.has(automation.key)) return true;
@@ -292,15 +245,13 @@ export function runnerPlacement(services: () => Services, instanceId: string): P
     },
     looksAt(automation, projectId) {
       const custom = customOf(services(), automation.key);
-      return custom?.trigger.kind !== "schedule" || ownsWork(automation, custom, projectId);
+      return custom?.trigger.kind !== "schedule" || ownsWork(automation, projectId);
     },
-    // A board on a computer reviews them itself; a cloud server gives each project's to one machine.
-    reviewsOthersIn: (projectId) => services().runnerSail.ownsWork(SAIL_REVIEW_PRS, projectId) === true,
+    // Cortex gives each project's to one machine.
+    reviewsOthersIn: (projectId) => services().runnerSail.ownsWork(SAIL_REVIEW_PRS, projectId),
     owns(candidate, automation) {
       if (candidate.taskId) return false;
-      return (
-        candidate.projectId != null && ownsWork(automation, customOf(services(), automation.key), candidate.projectId)
-      );
+      return candidate.projectId != null && ownsWork(automation, candidate.projectId);
     },
   };
 }

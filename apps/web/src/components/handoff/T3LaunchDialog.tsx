@@ -7,16 +7,12 @@ import {
   sessionWritesCode,
   customHandoffThreadTitle,
   defaultHandoffMode,
-  planningSessionLabel,
   renderCustomHandoffPrompt,
-  suggestEpicsPrompt,
-  taskNumberList,
   approvingFrom,
   taskHandoffPrompt,
   type CustomHandoff,
   type CustomHandoffWorkspace,
   type PrFixInfo,
-  type Project,
   type StartT3ThreadInput,
   type T3LaunchOptions,
   type T3LaunchSuggestion,
@@ -35,14 +31,12 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
 import { ApiError } from "~/lib/api";
-import { openHref, t3LinkTargets } from "~/lib/t3Links";
 import { cn } from "~/lib/utils";
-import { useStartPlanningThread, useStartProjectT3Thread, useStartT3Thread } from "~/state/mutations";
+import { useStartT3Thread } from "~/state/mutations";
 import {
   useBoard,
   useFollowupEpicBranch,
   usePrFix,
-  useProjectT3LaunchOptions,
   useSettings,
   useT3LaunchOptions,
   useMoveCheck,
@@ -59,11 +53,10 @@ import {
   withTaskRefs,
   type Picks,
 } from "./handoff.logic";
-import { copyHandoffPrompt, copySuggestEpicsPrompt } from "./HandoffActions";
+import { copyHandoffPrompt } from "./HandoffActions";
 import { HandoffBadge, HandoffNote } from "./HandoffPreset";
 import { AddImageControl, LaunchImageThumbs, useLaunchImages } from "./LaunchImages";
 import { LaunchUnavailable, ToolbarSkeleton } from "./LaunchStates";
-import { usePlanPrompt } from "./PlanTasksDialog";
 import { RefPicker } from "./BranchPicker";
 import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
 import { useHeldT3Entry } from "./useHeldT3Entry";
@@ -80,10 +73,7 @@ import {
   type Placement,
 } from "~/components/task/runOn.logic";
 
-/**
- * What the dialog starts a thread for: a task, which the thread is linked to, a project's Suggest epics, or a plan
- * for several of a project's tasks, which the thread is linked to each of.
- */
+/** What the dialog starts a thread for: a task, which the thread is linked to (or its PR, or a custom hand-off). */
 interface LaunchSubject {
   /** Shown under the dialog's title. */
   label: string;
@@ -93,14 +83,10 @@ interface LaunchSubject {
   initialPlan: boolean;
   successDescription: string;
   copyPrompt: () => void;
-  /** Offer to open the new thread: nothing on the board links to a project's thread. */
-  offerOpen: boolean;
   /** An integration epic's branch, which the task's worktree starts from by default. */
   integrationBranch?: string | null;
   /** A PR's branch the thread works on ("Fix in →"): the worktree starts from it, and the dialog says when it doesn't. */
   fixBranch?: string | null;
-  /** Starts in the project's checkout whatever T3's default: planning writes no code. */
-  checkout?: boolean;
   /** A custom hand-off's workspace, which the dialog opens on. */
   workspace?: CustomHandoffWorkspace | null;
   /** The custom hand-off the dialog was opened from: named beside the title and under the composer. */
@@ -131,21 +117,17 @@ type LaunchOptionsQuery = ReturnType<typeof useT3LaunchOptions>;
 /**
  * "Start in T3 Code": a new-thread composer for a task (useDialogs().openT3Launch; with a `fixLinkId`, "Fix in →" on a
  * PR: Fix PRs' prompt for its problems, in a worktree from its branch; with a `preset`, a custom hand-off's prompt,
- * model and workspace) or for a project's Suggest epics (openProjectT3Launch).
+ * model and workspace).
  */
 export function T3LaunchDialog() {
   const target = useDialogs((s) => s.t3Launch);
   const close = useDialogs((s) => s.closeT3Launch);
   const board = useBoard().data;
-  const task = target?.kind === "task" ? board?.tasks.find((t) => t.id === target.taskId) : undefined;
-  const project =
-    target?.kind === "project" || target?.kind === "plan" || target?.kind === "prompt"
-      ? board?.projects.find((p) => p.id === target.projectId)
-      : undefined;
+  const task = target ? board?.tasks.find((t) => t.id === target.taskId) : undefined;
   return (
     <Dialog open={!!target} onOpenChange={(open) => !open && close()}>
       <DialogPopup className="max-w-220">
-        {task && target?.kind === "task" ? (
+        {task && target ? (
           <TaskLaunch
             key={`${task.id}:${target.fixLinkId ?? ""}:${target.preset?.id ?? ""}`}
             task={task}
@@ -153,22 +135,6 @@ export function T3LaunchDialog() {
             preset={target.preset ?? null}
             onDone={close}
           />
-        ) : null}
-        {project && target?.kind === "project" ? (
-          <ProjectLaunch key={project.id} project={project} onDone={close} />
-        ) : null}
-        {project && target?.kind === "prompt" ? (
-          <PromptLaunch
-            key={`${project.id}:${target.label}`}
-            project={project}
-            label={target.label}
-            prompt={target.prompt}
-            writesCode={target.writesCode}
-            onDone={close}
-          />
-        ) : null}
-        {project && target?.kind === "plan" ? (
-          <PlanLaunch key={project.id} project={project} taskIds={target.taskIds} onDone={close} />
         ) : null}
       </DialogPopup>
     </Dialog>
@@ -271,7 +237,6 @@ function TaskLaunchContent({
         initialPlan: false,
         successDescription: `${taskLabel(task)} is linked to the new thread, which works on ${fix.branch}.`,
         copyPrompt: () => copyPrompt(fix.prompt, "fix prompt"),
-        offerOpen: false,
         integrationBranch: fix.branch,
         fixBranch: fix.branch,
       }
@@ -284,7 +249,6 @@ function TaskLaunchContent({
           initialPlan: false,
           successDescription: `${taskLabel(task)} is linked to the new thread.`,
           copyPrompt: () => copyPrompt(renderCustomHandoffPrompt(preset, task, boardUrl(), pastedMcpName()), "prompt"),
-          offerOpen: false,
           integrationBranch: task.integrationBranch,
           workspace: preset.workspace,
           handoffName: preset.name,
@@ -306,7 +270,6 @@ function TaskLaunchContent({
           initialPlan: defaultHandoffMode(task) === "plan",
           successDescription: `${taskLabel(task)} is linked to the new thread.`,
           copyPrompt: () => copyHandoffPrompt(task, defaultHandoffMode(task), modelSettings, epicBranch),
-          offerOpen: false,
           // A follow-up starts where the code is: the epic's branch while it's only there, else the default branch.
           integrationBranch: epic ? null : followup ? epicBranch : task.integrationBranch,
         };
@@ -326,96 +289,6 @@ function TaskLaunchContent({
           ...(preset && !fix ? { title: customHandoffThreadTitle(preset, task) } : {}),
         },
         { onSuccess: (link) => onSuccess(link.kind === "t3_thread" ? link.ref : null), onError },
-      ),
-  };
-  return <LaunchContent subject={subject} options={options} starter={starter} onDone={onDone} />;
-}
-
-function ProjectLaunch({ project, onDone }: { project: Project; onDone: () => void }) {
-  const options = useProjectT3LaunchOptions(project.id);
-  const mutation = useStartProjectT3Thread({ silent: true });
-  const subject: LaunchSubject = {
-    label: `Suggest epics for ${project.title}`,
-    promptFor: () => suggestEpicsPrompt({ project, boardUrl: boardUrl(), mcpName: pastedMcpName() }),
-    planToggle: false,
-    initialPlan: false,
-    successDescription: `The new thread will propose epics for ${project.title}.`,
-    copyPrompt: () => copySuggestEpicsPrompt(project),
-    offerOpen: true,
-  };
-  const starter: Starter = {
-    isPending: mutation.isPending,
-    start: (input, callbacks) => mutation.mutate({ projectId: project.id, ...input }, callbacks),
-  };
-  return <LaunchContent subject={subject} options={options} starter={starter} onDone={onDone} />;
-}
-
-/** Ask an agent on Settings → Sail: the board's prompt in a new thread in the project, which can be edited first. */
-function PromptLaunch({
-  project,
-  label,
-  prompt,
-  writesCode,
-  onDone,
-}: {
-  project: Project;
-  label: string;
-  prompt: string;
-  /** A prompt that may change the repo (fixing a run) starts where T3 would by default; a draft needs no worktree. */
-  writesCode: boolean;
-  onDone: () => void;
-}) {
-  const options = useProjectT3LaunchOptions(project.id);
-  const mutation = useStartProjectT3Thread({ silent: true });
-  const subject: LaunchSubject = {
-    label: `${label} · ${project.title}`,
-    promptFor: () => prompt,
-    planToggle: false,
-    initialPlan: false,
-    successDescription: writesCode
-      ? "The agent will look into it and tell you what it found."
-      : "Anything it drafts waits for your review on the Sail page.",
-    copyPrompt: () => copyPrompt(prompt, "prompt"),
-    offerOpen: true,
-    // A draft is saved on the board and writes no code, so it needs no worktree.
-    checkout: !writesCode,
-  };
-  const starter: Starter = {
-    isPending: mutation.isPending,
-    start: (input, callbacks) => mutation.mutate({ projectId: project.id, ...input }, callbacks),
-  };
-  return <LaunchContent subject={subject} options={options} starter={starter} onDone={onDone} />;
-}
-
-function PlanLaunch({ project, taskIds, onDone }: { project: Project; taskIds: string[]; onDone: () => void }) {
-  const options = useProjectT3LaunchOptions(project.id);
-  const boardTasks = useBoard().data?.tasks;
-  const mutation = useStartPlanningThread({ silent: true });
-  // Read once: the prompt names these tasks, whatever happens to the board while the dialog is open.
-  const [tasks] = useState(() => taskIds.flatMap((id) => boardTasks?.find((t) => t.id === id) ?? []));
-  const promptFor = usePlanPrompt(project, tasks);
-  const subject: LaunchSubject = {
-    label: `${planningSessionLabel(tasks)} · ${project.title}`,
-    promptFor: () => promptFor(true),
-    planToggle: false,
-    initialPlan: true,
-    successDescription: `${taskNumberList(tasks)} ${tasks.length === 1 ? "is" : "are"} linked to the new thread.`,
-    copyPrompt: () => copyPrompt(promptFor(false), "planning prompt"),
-    offerOpen: true,
-    checkout: true,
-  };
-  const starter: Starter = {
-    isPending: mutation.isPending,
-    start: (input, { onSuccess, onError }) =>
-      mutation.mutate(
-        { projectId: project.id, taskIds: tasks.map((t) => t.id), ...input },
-        {
-          onSuccess: (links) => {
-            const link = links[0];
-            onSuccess(link?.kind === "t3_thread" ? link.ref : null);
-          },
-          onError,
-        },
       ),
   };
   return <LaunchContent subject={subject} options={options} starter={starter} onDone={onDone} />;
@@ -553,8 +426,6 @@ function Composer({
   // Kept or reset together: a retry with the same pair returns the same thread, images and all.
   const [launchIds, setLaunchIds] = useState(newLaunchIds);
   const images = useLaunchImages();
-  const t3 = useBoard().data?.integrations.t3;
-  const settings = useSettings().data;
 
   const selection = ready?.selection ?? null;
   const provider = options?.providers.find((p) => p.instanceId === selection?.instanceId);
@@ -626,14 +497,8 @@ function Composer({
         workspace,
       },
       {
-        onSuccess: (thread) => {
-          const open = subject.offerOpen && t3 && thread ? t3LinkTargets(thread, t3, settings).primary : null;
-          toastManager.add({
-            type: "success",
-            title: "Started in T3 Code",
-            description: subject.successDescription,
-            ...(open ? { actionProps: { children: "Open thread", onClick: () => openHref(open.href) } } : {}),
-          });
+        onSuccess: () => {
+          toastManager.add({ type: "success", title: "Started in T3 Code", description: subject.successDescription });
           onDone();
         },
         onError: (error) => {

@@ -3,17 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
-import { boardPlacement, cloudPlacement } from "../placement.ts";
+import { placementTo } from "../../test/sail.ts";
 import { WorktreeHeadError, type RunnerRequest, type RunnerResult } from "../types.ts";
 import { orchestrate } from "./orchestrate.ts";
 import { SAIL_TASK_SESSIONS, sessionWorkspace, taskSessions } from "./taskSessions.ts";
-import { asOwner } from "../../test/signIn.ts";
-import type { Services } from "../../services/types.ts";
+import { ownersTask, projectOnMachine } from "../../test/tasks.ts";
 
 /** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
-const ownersTask = (s: Services, ...args: Parameters<Services["tasks"]["create"]>) =>
-  asOwner(() => s.tasks.create(...args));
-
 const plan: PlanInput = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const MINUTE = 60_000;
 const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -44,7 +40,7 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
   const repos = createRepos(h.db);
   // Placed as Cortex places it: a session hands the task to the machine its project runs on, which the test's machine
   // can always take. The fake runner stands in for the hand-over and the session sent with it.
-  const noMachine = { machine: null, wait: "none" } as const;
+  const noMachine = { machine: null, wait: { reason: "no-machine", detail: "" } } as const;
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
@@ -58,14 +54,7 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
         return opts.agent ? opts.agent(request) : Promise.resolve({ runner: "headless", result: "done" });
       },
     },
-    placement: cloudPlacement(
-      boardPlacement(
-        () => h.services,
-        () => false,
-      ),
-      () => true,
-      { services: () => h.services, workMachine: () => noMachine, taskWorkMachine: () => noMachine },
-    ),
+    placement: placementTo(() => h.services, noMachine),
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
@@ -77,14 +66,8 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
     name: "engine",
     routes: [{ kind: "socket", deviceId: "d-1" }],
   });
-  /** A project known by its repository, whose tasks run on the test's machine. */
-  const projectOnMachine = (title: string, repository: string) => {
-    const made = s.projects.create({ title, repository });
-    asOwner(() => s.projects.update(made.id, { runOn: machine.id }));
-    return s.projects.get(made.id);
-  };
-  const project = projectOnMachine("Alpha", "github.com/acme/app");
-  const other = projectOnMachine("Beta", "github.com/acme/beta");
+  const project = projectOnMachine(s, machine.id, "Alpha", "github.com/acme/app");
+  const other = projectOnMachine(s, machine.id, "Beta", "github.com/acme/beta");
   const task = ownersTask(s, { projectId: project.id, title: "Stalled", plan });
   s.tasks.move(task.id, { status: "in_progress" }, "agent");
   const ask = (taskId = task.id, note = "Answer the review threads and push.") =>
@@ -355,9 +338,8 @@ describe("start_task_session's refusals", () => {
     const held = ownersTask(s, { projectId: project.id, title: "Held", plan });
     s.tasks.move(held.id, { status: "in_progress" }, "agent");
     createRepos(h.db).holds.insert({ taskId: held.id, machineId: machine.id, heldAt: new Date().toISOString() });
-    const passed = ask(held.id);
-    expect(passed).toMatchObject({ passedTo: null });
-    expect(s.taskSessions.open().map((r) => r.id)).toContain(passed.id);
+    const kept = ask(held.id);
+    expect(s.taskSessions.open().map((r) => r.id)).toContain(kept.id);
 
     expect(refused(() => ask())).toBeNull();
     expect(refused(() => ask())).toMatch(/already asked for .* one session per task per hour/);

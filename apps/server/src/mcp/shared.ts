@@ -3,6 +3,10 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   SAIL_START_PLANNED,
+  AGENT_HARNESSES,
+  agentAtWorkOn,
+  type HandoffMode,
+  taskLabel,
   deliveryHintApplies,
   DueDate,
   activeProviderIds,
@@ -60,6 +64,11 @@ export interface ToolContext {
    * finished tasks, local review rounds, a task's usage line, attention requests and session links still show.
    */
   onlyMachine?: string;
+  /**
+   * A Sail run's board slice (runTools.ts): its agent works for an automation the user turned on, so it needs no opt-in
+   * of its own to start or message threads (agentT3Threads).
+   */
+  fromRun?: boolean;
 }
 
 /** A call a runner of a Cortex passed on from one of its agents. */
@@ -573,8 +582,59 @@ export function boardUrl(ctx: AppContext): string {
   return boardUrlOf(ctx.config);
 }
 
-/** Why an agent can't start T3 threads for a board's tasks here: T3 Code runs on a machine, which Cortex isn't. */
-export const T3_UNAVAILABLE = "T3 Code runs on the user's machines, and Cortex has no T3 Code of its own";
+/** The user's opt-in to start_task_thread and message_task_thread (agentT3Threads), which a Sail run doesn't need. */
+export const NOT_LET =
+  "The user hasn't let agents start or message T3 Code threads and sessions (Settings, Agents, Providers: Let agents " +
+  "start threads)";
+
+/** Whether this caller may start or message a task's agent (start_task_thread, message_task_thread). */
+export const agentsMayStart = (tc: Pick<ToolContext, "services" | "fromRun">): boolean =>
+  Boolean(tc.fromRun) || tc.services.settings.get().agentT3Threads;
+
+/**
+ * Why start_task_thread refuses a task in this mode before looking for a machine, or null: it isn't approved, it waits
+ * on blockers, or an agent is at work on it. epic_overview asks the same, so it never offers a start the tool refuses.
+ */
+export function startRefusal(
+  services: Services,
+  task: TaskSummary,
+  mode: HandoffMode,
+): { code: "NEEDS_APPROVAL" | "CONFLICT"; message: string } | null {
+  try {
+    services.approvals.assertApproved(task.id);
+  } catch (error) {
+    if (error instanceof AppError) return { code: "NEEDS_APPROVAL", message: error.message };
+    throw error;
+  }
+  // Like Start planned: a task waiting on unfinished blockers would build on work that isn't there yet.
+  if (task.blocked && mode === "work") {
+    const by = task.blockedBy
+      .filter((b) => b.status !== "done")
+      .map((b) => taskLabel(b))
+      .join(", ");
+    return {
+      code: "CONFLICT",
+      message: `${taskLabel(task)} is blocked by ${by}, which aren't Done yet. Start it once they are.`,
+    };
+  }
+  // A follow-up only asks about finished work, so it may run beside the agent that did it.
+  const busy = mode === "followup" ? null : agentAtWorkOn(task);
+  if (!busy) return null;
+  const state = busy.snapshot
+    ? busy.kind === "t3_thread"
+      ? `${busy.snapshot.title} (${busy.snapshot.status})`
+      : `a ${AGENT_HARNESSES[busy.ref.harness].label} session (${busy.snapshot.status})`
+    : "just started";
+  const ref = `"${taskLabel(task)}"`;
+  return {
+    code: "CONFLICT",
+    message:
+      `${taskLabel(task)} already has an agent at work on it: ${state}. ` +
+      (busy.kind === "t3_thread"
+        ? `Send it a message with message_task_thread(${ref}, ...) instead.`
+        : `Leave it an add_note on the task instead, which it reads on its next get_task.`),
+  };
+}
 
 export function safeProject(services: Services, id: string): Project | undefined {
   try {

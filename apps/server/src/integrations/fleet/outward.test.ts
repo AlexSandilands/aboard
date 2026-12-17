@@ -16,7 +16,6 @@ import {
   FleetConnectInfo,
   MACHINE_PROTOCOL_VERSION,
   MachineFrame,
-  SIGN_IN_PATH,
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
@@ -42,9 +41,9 @@ import { asOwner } from "../../test/signIn.ts";
 import { machineUsageToday } from "../../sail/limits.ts";
 import type { Runner } from "../../sail/types.ts";
 import type { IntegrationOverrides } from "../index.ts";
-import { STAND_IN_PATH } from "../signIn/standIn.ts";
 import { createConnectionFile } from "./connectionFile.ts";
 import { bytesOf, decodeFrame, encodeFrame, keepAlive } from "./socket.ts";
+import { ownerBrowserAt } from "../../test/moves.ts";
 
 // Real servers on real sockets: a machine that connects to its board by itself (ADR 0027).
 
@@ -113,31 +112,7 @@ const browsers = new WeakMap<RunningServer, (path: string, init?: RequestInit) =
 async function ownerBrowser(board: RunningServer) {
   const known = browsers.get(board);
   if (known) return known;
-  const cookies = new Map<string, string>();
-  const request = async (path: string, init: RequestInit = {}) => {
-    const headers = new Headers(init.headers);
-    if (cookies.size > 0) headers.set("cookie", [...cookies].map(([n, v]) => `${n}=${v}`).join("; "));
-    if (init.method && init.method !== "GET") headers.set("origin", board.url);
-    const res = await fetch(new URL(path, board.url), {
-      ...init,
-      headers,
-      redirect: "manual",
-    });
-    for (const line of res.headers.getSetCookie()) {
-      const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
-      cookies.set(name!, value!);
-    }
-    return res;
-  };
-  const started = await request(SIGN_IN_PATH);
-  const standIn = new URL(started.headers.get("location")!, board.url);
-  expect(standIn.pathname).toBe(STAND_IN_PATH);
-  const code = `owner.${standIn.searchParams.get("code_challenge")}`;
-  const query = new URLSearchParams({
-    state: standIn.searchParams.get("state")!,
-    code,
-  });
-  expect((await request(`/auth/callback?${query.toString()}`)).status).toBe(302);
+  const { request } = await ownerBrowserAt(board.url);
   browsers.set(board, request);
   return request;
 }

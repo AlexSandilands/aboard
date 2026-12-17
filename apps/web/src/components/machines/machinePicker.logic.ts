@@ -44,8 +44,8 @@ export function connectionReason(machine: PickerMachine, now: Date): string | nu
       return offlineSince(machine.lastSeenAt, now);
     case "needs-update":
       return "Needs an update";
-    case "unpaired":
-      return "Not paired";
+    case "revoked":
+      return "Credential revoked";
   }
 }
 

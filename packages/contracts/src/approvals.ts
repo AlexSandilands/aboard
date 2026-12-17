@@ -2,8 +2,8 @@ import { z } from "zod";
 import { CallerTrust, MachineTrust } from "./devices.ts";
 import type { TaskKind, TaskStatus } from "./schemas.ts";
 
-// The approval gate of a board in the cloud (docs/features/cortex.md#approval, ADR 0030): which credential a task came
-// from, and the owner's recorded yes that it may be started. A board at home has neither.
+// Cortex's approval gate (docs/features/cortex.md#approval, ADR 0030): which credential a task came from, and the
+// owner's recorded yes that it may be started.
 
 /** What can't be told from a credential, and is said by whoever creates the task. It never helps a task: it only asks for care. */
 export const CameFrom = z.enum(["email"]);

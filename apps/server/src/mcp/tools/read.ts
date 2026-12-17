@@ -44,7 +44,9 @@ import {
   projectRefText,
   run,
   safeProject,
-  T3_UNAVAILABLE,
+  NOT_LET,
+  agentsMayStart,
+  startRefusal,
   epicDeliveryHint,
   taskField,
   textResult,
@@ -93,6 +95,54 @@ function withOpenRoundPointer(detail: string, task: TaskDetail): string {
  */
 export const registerReadTools: ToolRegistrar = (server, tc) => {
   const { services, ctx } = tc;
+
+  /**
+   * What start_task_thread would do now for each of the epic's tasks left to start, from the check the tool itself
+   * makes (integrations.launchWhere): where a T3 Code thread would start, where only a CLI session would, and why the
+   * rest can't start now.
+   */
+  const startLine = (epic: TaskDetail): string => {
+    const otherwise = "Start the rest as subagents or with prompts for the user.";
+    if (!agentsMayStart(tc)) return `Starting tasks: start_task_thread isn't available. ${NOT_LET}. ${otherwise}`;
+    const open = epic.children.filter((t) => t.status !== "done" && !t.manual && !t.archivedAt);
+    if (open.length === 0) return "Starting tasks: none left to start.";
+    const t3 = new Map<string, string[]>();
+    const session = new Map<string, string[]>();
+    const refused: string[] = [];
+    const where = (taskId: string, via: "t3" | "session") => {
+      try {
+        return { machine: ctx.integrations.launchWhere(taskId, via) };
+      } catch (error) {
+        return { why: error instanceof Error ? error.message.replace(/[.\s]+$/, "") : String(error) };
+      }
+    };
+    const add = (into: Map<string, string[]>, name: string, label: string) =>
+      into.set(name, [...(into.get(name) ?? []), label]);
+    for (const task of open) {
+      const label = taskLabel(task);
+      const before = startRefusal(services, task, defaultHandoffMode(task));
+      if (before) {
+        refused.push(`${label}: ${before.message.replace(/[.\s]+$/, "")}`);
+        continue;
+      }
+      const thread = where(task.id, "t3");
+      if ("machine" in thread) {
+        add(t3, thread.machine?.name ?? "this machine", label);
+        continue;
+      }
+      const cli = where(task.id, "session");
+      if ("machine" in cli) add(session, `${cli.machine?.name ?? "this machine"} (${thread.why})`, label);
+      else refused.push(`${label}: ${thread.why}`);
+    }
+    const on = (groups: Map<string, string[]>) =>
+      [...groups].map(([name, labels]) => `${labels.join(", ")} on ${name}`).join("; ");
+    const parts = [
+      t3.size ? `T3 Code is available for ${on(t3)}.` : "",
+      session.size ? `Only a CLI session (via: "session") for ${on(session)}.` : "",
+      refused.length ? `Can't start now: ${refused.join("; ")}. ${otherwise}` : "",
+    ];
+    return `Starting tasks (start_task_thread): ${parts.filter(Boolean).join(" ")}`;
+  };
   server.registerTool(
     "board_overview",
     {
@@ -377,8 +427,8 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         "How every task in an epic is getting on, in one call: each task's status, progress and current step, " +
         "anything needing attention (blocked steps, failing PRs, open review findings), its review round, its live " +
         "T3 thread, its latest note and its newest activity. Use it to monitor an epic's tasks, however they were " +
-        "started (T3 threads, subagents or sessions the user opened), and whether T3 Code can start them " +
-        "(start_task_thread). get_task on the epic shows the same list.",
+        "started (T3 threads, subagents or sessions the user opened), and which of them start_task_thread can start " +
+        "now, on which machine, as a T3 Code thread or only a CLI session. get_task on the epic shows the same list.",
       inputSchema: { task: taskField.describe('The epic: "#12", "12" or its uuid.') },
       annotations: { readOnlyHint: true },
     },
@@ -399,8 +449,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         }
         const project = safeProject(services, epic.projectId);
         const header = `Epic ${taskLabel(epic)} ${epic.title} [${statusLabel(epic.status)}]  ·  ${projectLabel(project)}`;
-        const blocker = project ? T3_UNAVAILABLE : "its project is missing";
-        const t3 = `T3 Code: not available (${blocker}). Start tasks as subagents or with prompts for the user.`;
+        const t3 = project ? startLine(epic) : "Starting tasks: its project is missing.";
         const delivery = deliveryLine(epic) ?? "Delivery: pull requests to the default branch, which the user merges.";
         const hint = epicDeliveryHint(ctx, epic.id);
         const ask = hint ? `\n\nEpic delivery not chosen:\n- ${hint}` : "";

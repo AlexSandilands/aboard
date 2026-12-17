@@ -367,7 +367,7 @@ describe("choosing the machine", () => {
     expect(canChooseRunOn(task({ manual: true }), project, machines)).toBe(false);
     expect(canChooseRunOn(task({ status: "review" }), project, machines)).toBe(false);
     // A machine that is away can be chosen too: the task waits for it.
-    expect(canChooseRunOn(task(), project, [machine("old", "needs-update"), machine("gone", "unpaired")])).toBe(true);
+    expect(canChooseRunOn(task(), project, [machine("old", "needs-update"), machine("gone", "revoked")])).toBe(true);
     expect(canChooseRunOn(task(), project, [studio])).toBe(true);
   });
 

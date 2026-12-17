@@ -345,7 +345,6 @@ export function AutomationsSplit({
               </div>
               <AskAgentMenu
                 label="Ask an agent to write an automation"
-                threadLabel="Write an automation"
                 prompt={() => createAutomationPrompt({ boardUrl: boardUrl(), mcpName: pastedMcpName() })}
               />
             </div>

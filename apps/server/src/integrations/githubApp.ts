@@ -574,8 +574,7 @@ export function githubAppLogin(app: GithubApp): GithubLogin {
           ? "The server's GitHub App can't be read since the cookie secret changed: connect GitHub again in Settings"
           : "GitHub isn't connected to this server: connect it in Settings, under GitHub",
     canMerge: (repo) => app.canMerge(repo),
-    // The app's own comments are the token's. The owner's, by hand or by their machines' Sail, are under their login,
-    // as they are on a board at home.
+    // The app's own comments are the token's. The owner's, by hand or by their machines' Sail, are under their login.
     ownLogins: () => new Set(app.ownerLogin() ? [app.ownerLogin()!.toLowerCase()] : []),
   };
 }

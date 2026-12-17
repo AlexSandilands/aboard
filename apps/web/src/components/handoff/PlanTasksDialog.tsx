@@ -60,11 +60,7 @@ export function usePlanPrompt(project: Project, tasks: readonly TaskSummary[]) {
 }
 
 const targetLabel = (target: PlanTarget): string =>
-  target.kind === "t3"
-    ? "Continue in T3 Code"
-    : target.kind === "session"
-      ? `Continue in ${harnessLabel(target.harness)}`
-      : "Copy prompt";
+  target.kind === "session" ? `Continue in ${harnessLabel(target.harness)}` : "Copy prompt";
 
 /**
  * "Plan tasks…" from a lane header (useDialogs().openPlanPicker): the project's tasks a planning session can take,
@@ -98,8 +94,7 @@ function Picker({ project, target, onDone }: { project: Project; target: PlanTar
     if (chosen.length === 0 || tooMany) return;
     const ids = chosen.map((t) => t.id);
     const dialogs = useDialogs.getState();
-    if (target.kind === "t3") dialogs.openPlanT3Launch(project.id, ids);
-    else if (target.kind === "session") dialogs.openPlanSession(project.id, ids, target.harness);
+    if (target.kind === "session") dialogs.openPlanSession(project.id, ids, target.harness);
     else copyPrompt(promptFor(false), "planning prompt");
     useBoardPick.getState().clearPicked();
     onDone();

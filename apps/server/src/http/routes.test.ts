@@ -315,17 +315,4 @@ describe("REST", () => {
     expect(((await options.json()) as ApiErrorBody).error.message).toMatch(/^Starting a T3 Code thread needs a runner/);
     expect((await h.request("/api/tasks/missing/t3-launch-options")).status).toBe(404);
   });
-
-  it("validates project-level T3 launches the same way", async () => {
-    const h = await setup();
-    const id = h.task.projectId;
-    const thread = (project: string, prompt: string) =>
-      h.owner.request(`/api/projects/${project}/t3-thread`, { method: "POST", json: { prompt } });
-    expect((await thread(id, "")).status).toBe(400);
-    const options = await h.request(`/api/projects/${id}/t3-launch-options`);
-    expect(options.status).toBe(409);
-    expect(((await options.json()) as ApiErrorBody).error.message).toMatch(/^Starting a T3 Code thread needs a runner/);
-    expect((await h.request("/api/projects/missing/t3-launch-options")).status).toBe(404);
-    expect((await thread("missing", "x")).status).toBe(404);
-  });
 });

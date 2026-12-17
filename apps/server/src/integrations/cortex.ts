@@ -93,13 +93,12 @@ export const CLOUD_STANDS = {
   moveCheck: PARTLY,
   machinePickNow: HERE,
   chooseRunOn: HERE,
-  t3ProjectLaunchOptions: { rejects: THREAD },
   t3ModelCatalog: { rejects: T3 },
   resolveLinkInput: PARTLY,
   startT3Thread: PARTLY,
-  startT3ProjectThread: { rejects: THREAD },
-  startT3PlanningThread: { rejects: THREAD },
   launchT3TaskThread: { rejects: THREAD },
+  launchTask: PARTLY,
+  launchWhere: PARTLY,
   messageT3Thread: PARTLY,
   testT3: { rejects: T3 },
   connectT3: { rejects: T3 },
@@ -136,10 +135,6 @@ export const CLOUD_STANDS = {
   restoreBackupBoard: HERE,
   backupMachineTasks: HERE,
   importBackupTasks: HERE,
-  backupSetupInfo: HERE,
-  // These lean on the computer's own sign-in to GitHub. The server has a deploy key instead.
-  createBackupRepo: PARTLY,
-  checkBackupRemote: PARTLY,
   cloudBackups: HERE,
   backupDeployKey: HERE,
   checkBackupDeployKey: HERE,
@@ -155,14 +150,6 @@ const rejecting = (feature: string) => () => Promise.reject(needsRunner(feature)
 const throwing = (feature: string) => (): never => {
   throw needsRunner(feature);
 };
-
-const usesDeployKey = () =>
-  Promise.reject(
-    new AppError(
-      "VALIDATION",
-      "A board in the cloud backs up with a deploy key: connect a repository under Settings → Board → Data",
-    ),
-  );
 
 const CHOOSE_MACHINE = "Choose a connected machine under Run on first, and it starts there.";
 const PASTE_IT = "Copy its command and run it on the machine the session ran on.";
@@ -180,6 +167,8 @@ export interface CloudLookups {
   /** Whether the thread only asks about finished work, which never moves the task. */
   isFollowUp: (taskId: string, followUp: boolean | undefined) => boolean;
   handoffTarget: (handoffId: string) => CustomHandoff["target"];
+  /** Refuses a start on a task its owner hasn't approved, whoever asks (services/approvals.ts assertApproved). */
+  assertApproved: (taskId: string) => void;
   /**
    * Refuses a thread or session to anyone but the owner, whose start approves the task as they saw it
    * (services/approvals.ts).
@@ -232,13 +221,26 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
       look.approveStart(taskId, approving);
       return all.startT3Thread(taskId, input, actor);
     },
+    // An agent's start (start_task_thread): on the machine the card's button would start it on. It never approves the
+    // task, as the owner's start does: the task must be approved already.
+    // On a machine that can take the task now, as epic_overview says (launchOn.startsOn): one with no machine is refused.
+    launchWhere(taskId, via) {
+      const machine = all.launchWhere(taskId, via);
+      if (!machine) throw noMachine(taskId, via === "t3" ? THREAD : SESSION);
+      return machine;
+    },
+    async launchTask(taskId, input, actor) {
+      partly.launchWhere(taskId, input.via);
+      look.assertApproved(taskId);
+      return all.launchTask(taskId, input, actor);
+    },
     async startCustomHandoff(taskId, handoffId, { approving, ...input }, actor) {
       if (look.handoffTarget(handoffId) === "t3-code") assertThreadOnMachine(taskId);
       else assertSessionOnMachine(taskId);
       look.approveStart(taskId, approving);
       return all.startCustomHandoff(taskId, handoffId, input, actor);
     },
-    // In a machine's T3 Code. An agent asks for it only in a run of Sail's: `/mcp` refuses the tool (cortexTools.ts).
+    // In a machine's T3 Code, which the connection reaches like any Fleet call (message_task_thread).
     async messageT3Thread(link, text) {
       if (!link.ref.machine) throw needsRunner("Messaging a T3 Code thread that is on no connected machine");
       return all.messageT3Thread(link, text);
@@ -286,8 +288,6 @@ export function inTheCloud(all: Integrations, look: CloudLookups): Integrations 
     providerLimits: () => all.machineProviders.providerLimits(false),
     userMcpServers: (provider) => all.machineProviders.userMcpServers(provider),
     askSettings: (input) => all.machineProviders.askSettings(input),
-    createBackupRepo: usesDeployKey,
-    checkBackupRemote: usesDeployKey,
     // Read in the background for every task with a thread: nothing to read is an answer, not an error.
     t3ThreadUsage: () => Promise.resolve(null),
     // A session's transcript is read on the machine it ran on, which must be connected and share its session history.

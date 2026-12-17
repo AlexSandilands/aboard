@@ -1099,7 +1099,8 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
       };
       if (options.runner === "headless") return startHeadless(request, task, options, update);
       if (options.runner === "terminal") {
-        // No terminal here (a machine's runner, which the board sends its runs headless anyway).
+        // Only Cortex's runner opens one, through the task's machine (sessionLaunch.start); a machine's own runner has
+        // none, and Cortex sends it terminal runs headless.
         if (deps.startSession) return startTerminal(request, task, options, update, deps.startSession);
         return startHeadless(request, task, options, update);
       }

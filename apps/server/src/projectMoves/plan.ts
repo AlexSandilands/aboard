@@ -49,7 +49,7 @@ const numbered = (row: Row) => ({ number: Number(row.number), numberPrefix: Stri
 export const named = (row: Row): string => `${taskLabel(numbered(row))} ${String(row.title)}`;
 
 /**
- * A project on the other board that is this one: the same id, the same folder, or the same repository, as a board has
+ * A project on the other board that is this one: the same id, or the same repository, as a board has
  * one project for each repository. A project keyed by a folder on a machine whose folder has gained a git remote since
  * (cortex.md#projects-by-machine-and-folder) is of that repository here.
  */
@@ -59,13 +59,6 @@ function sameProject(target: Db, project: Row): MovePlan["existing"] {
     row ? { id: String(row.id), title: String(row.title), why, required } : null;
   return (
     found(get(target, "SELECT id, title FROM projects WHERE id = ?", project.id as string), "id", true) ??
-    (project.workspace_key
-      ? found(
-          get(target, "SELECT id, title FROM projects WHERE workspace_key = ?", project.workspace_key),
-          "folder",
-          true,
-        )
-      : null) ??
     (repository
       ? found(
           get(
@@ -284,7 +277,6 @@ export function planRefusals(plan: MovePlan, toName: string): ProjectMoveRefusal
   } else if (existing?.required && into === null) {
     const why = {
       id: "is this project",
-      folder: "has the same folder",
       repository: "has the same repository, and a board has one project for each",
     }[existing.why];
     refusals.push({

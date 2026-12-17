@@ -736,7 +736,9 @@ describe("importing an epic", () => {
     expect(epic.events.map((e) => e.type)).toContain("became_epic");
     expect(sorted(epic.children.map((c) => c.title))).toEqual(["Do PROJ-8", "Do PROJ-9"]);
     expect(epic.children.every((c) => c.import?.status === "done" && c.parent?.id === epic.id)).toBe(true);
-    expect(jobs.map(keyOf)).toEqual(["PROJ-7", "PROJ-8", "PROJ-9"]);
+    // The epic first; its children import side by side, so in either order.
+    expect(keyOf(jobs[0]!)).toBe("PROJ-7");
+    expect(sorted(jobs.slice(1).map(keyOf))).toEqual(["PROJ-8", "PROJ-9"]);
     // A GitHub URL in a Jira epic's list came from the model, not Jira, so it is dropped like a bad key.
     expect(notes(epic)).toEqual(["Skipped 2 child issues that weren't a ticket of its system."]);
     expect(s.tasks.summaries({ projectId: epic.projectId })).toHaveLength(3);

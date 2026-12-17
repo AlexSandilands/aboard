@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Services } from "../services/types.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
-import type { SignInConfig } from "../signInConfig.ts";
 import { READ_TOOLS } from "./boardRouting.ts";
+import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 
 // Which board a tool call is for (docs/features/mcp.md#several-boards).
 
@@ -16,14 +16,7 @@ const TIMEOUT = { timeout: 60_000 };
  * A Cortex on this computer (ADR 0041): a caller here without a credential is the owner, as an agent on this computer
  * calls it. The others are a cloud server's, where each device has a credential.
  */
-const LOCAL: { signIn: SignInConfig } = {
-  signIn: {
-    provider: { kind: "local" },
-    ownerEmail: "",
-    origin: null,
-    cookieSecret: "a cookie secret that only tests use",
-  },
-};
+const LOCAL = { signIn: LOCAL_SIGN_IN };
 
 interface Listed {
   name: string;

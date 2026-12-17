@@ -57,7 +57,7 @@ export const ProjectMoveInput = z.object({
 export type ProjectMoveInput = z.infer<typeof ProjectMoveInput>;
 
 /** Why a project there may be the same one. */
-export const SameProjectWhy = z.enum(["id", "folder", "repository"]);
+export const SameProjectWhy = z.enum(["id", "repository"]);
 export type SameProjectWhy = z.infer<typeof SameProjectWhy>;
 
 /** A link between a task that moves and one that stays, which the move drops. */

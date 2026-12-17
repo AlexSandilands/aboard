@@ -61,71 +61,64 @@ export const machinesOf = (integrations: Pick<Integrations, "fleet">): Map<strin
   );
 
 /**
- * The credentials this server has handed out. No tool gives one. On a cloud server only its signed-in owner manages
- * them; on a board, whoever is at this computer does, and there they are only for machines that connect to it
- * (docs/features/fleet.md#a-machine-that-connects-by-itself): nothing else about a board is open to another computer.
+ * The credentials Cortex has handed out. No tool gives one, and only its signed-in owner manages them. Registered only
+ * on Cortex: a runner hands out none.
  */
 export function registerDeviceRoutes(
   app: Hono,
   { config, devices, machines, credentialRevoked, trustOf, redirectOf, passkeys, refusal }: DeviceRoutes,
 ): void {
-  const cloud = config.role === "cortex";
   // Reading them is fine; a change would be lost, or a revoked credential would stay good where the server runs.
   const unchanged: MiddlewareHandler = async (c, next) => {
     const why = c.req.method === "GET" || c.req.method === "HEAD" ? null : (refusal?.() ?? null);
     return why ? errorResponse(c, new AppError("CONFLICT", why)) : next();
   };
 
-  if (cloud) {
+  app.get(
+    SESSION_PATH,
+    handle((c) => {
+      const device = deviceOf(c)!;
+      // This answer is an agent's first use, if it had none: the guard ends its limit right after.
+      const agent = device.kind === "client" || device.kind === "connector";
+      return c.json({
+        device: agent ? { ...device, expiresAt: null } : device,
+        owner: device.kind === "browser",
+        local: isLocalOwner(device),
+        signIn: config.signIn?.provider.kind ?? null,
+      } satisfies SessionInfo);
+    }),
+  );
+  // Covers the path itself too, and whatever is added under it.
+  app.use(`${DEVICES_PATH}/*`, ownerOnly);
+  app.use(`${DEVICES_PATH}/*`, unchanged);
+  app.post(
+    SIGN_OUT_OTHERS_PATH,
+    handle((c) => {
+      // Never null behind `ownerOnly`: it let a browser through.
+      const signedOut = devices.signOutOthers(deviceOf(c)!.id);
+      return c.json({ signedOut: signedOut.length } satisfies SignOutOthersResult);
+    }),
+  );
+  // Added on the passkey page, which the ceremony needs; listed, renamed and revoked here.
+  if (config.signIn?.provider.kind === "passkey") {
+    app.use(`${PASSKEYS_PATH}/*`, ownerOnly);
+    app.use(`${PASSKEYS_PATH}/*`, unchanged);
     app.get(
-      SESSION_PATH,
+      PASSKEYS_PATH,
+      handle((c) => c.json({ passkeys: passkeys.list() } satisfies PasskeyList)),
+    );
+    app.patch(
+      `${PASSKEYS_PATH}/:id`,
+      handle(async (c) => c.json(passkeys.rename(idParam(c), (await parseBody(c, RenamePasskeyInput)).name))),
+    );
+    app.delete(
+      `${PASSKEYS_PATH}/:id`,
       handle((c) => {
-        const device = deviceOf(c)!;
-        // This answer is an agent's first use, if it had none: the guard ends its limit right after.
-        const agent = device.kind === "client" || device.kind === "connector";
-        return c.json({
-          device: agent ? { ...device, expiresAt: null } : device,
-          owner: device.kind === "browser",
-          local: isLocalOwner(device),
-          signIn: config.signIn?.provider.kind ?? null,
-        } satisfies SessionInfo);
+        passkeys.revoke(idParam(c));
+        return noContent(c);
       }),
     );
-    // Covers the path itself too, and whatever is added under it.
-    app.use(`${DEVICES_PATH}/*`, ownerOnly);
-    app.use(`${DEVICES_PATH}/*`, unchanged);
-    app.post(
-      SIGN_OUT_OTHERS_PATH,
-      handle((c) => {
-        // Never null behind `ownerOnly`: it let a browser through.
-        const signedOut = devices.signOutOthers(deviceOf(c)!.id);
-        return c.json({ signedOut: signedOut.length } satisfies SignOutOthersResult);
-      }),
-    );
-    // Added on the passkey page, which the ceremony needs; listed, renamed and revoked here.
-    if (config.signIn?.provider.kind === "passkey") {
-      app.use(`${PASSKEYS_PATH}/*`, ownerOnly);
-      app.use(`${PASSKEYS_PATH}/*`, unchanged);
-      app.get(
-        PASSKEYS_PATH,
-        handle((c) => c.json({ passkeys: passkeys.list() } satisfies PasskeyList)),
-      );
-      app.patch(
-        `${PASSKEYS_PATH}/:id`,
-        handle(async (c) => c.json(passkeys.rename(idParam(c), (await parseBody(c, RenamePasskeyInput)).name))),
-      );
-      app.delete(
-        `${PASSKEYS_PATH}/:id`,
-        handle((c) => {
-          passkeys.revoke(idParam(c));
-          return noContent(c);
-        }),
-      );
-    }
   }
-
-  // A board's own, which the cloud server's above already covers.
-  if (!cloud) app.use(`${DEVICES_PATH}/*`, unchanged);
   app.get(
     DEVICES_PATH,
     handle((c) => {
@@ -146,9 +139,6 @@ export function registerDeviceRoutes(
     DEVICES_PATH,
     handle(async (c) => {
       const input = await parseBody(c, AddDeviceInput);
-      if (!cloud && input.kind !== "runner") {
-        throw new AppError("VALIDATION", "A board on your own computer hands out credentials to machines only.");
-      }
       const added = devices.add(input);
       // The one response that carries the token; nothing may keep it.
       c.header("cache-control", "no-store");

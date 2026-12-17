@@ -123,7 +123,7 @@ describe("the preview", () => {
     const existing = {
       id: "p9",
       title: "shop",
-      why: "folder" as const,
+      why: "id" as const,
       required: true,
     };
     const p = preview({ refusals: [into], existing });

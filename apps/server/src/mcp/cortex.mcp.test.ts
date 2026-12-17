@@ -377,6 +377,14 @@ describe("MCP on a cloud server", () => {
   it.each([
     ["start_task_thread", { task: "#1" }],
     ["message_task_thread", { task: "#1", text: "hi" }],
+  ])("%s waits for the user to let agents start threads", async (name, args) => {
+    await call("add_to_backlog", { repository, title: "First" });
+    const result = await call(name, args);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("hasn't let agents start or message T3 Code threads");
+  });
+
+  it.each([
     ["start_review", { task: "#1" }],
     ["link", { task: "#1", agentSession: { harness: "claude-code", sessionId: crypto.randomUUID(), cwd: "/x" } }],
   ])("%s answers NEEDS_RUNNER", async (name, args) => {

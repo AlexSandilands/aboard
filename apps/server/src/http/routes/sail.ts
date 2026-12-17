@@ -89,7 +89,7 @@ export function registerSailRoutes(app: Hono, { services, integrations, config }
     ),
   );
 
-  /** Where a cloud server would send Orchestrate's look now, and why it can't; null on a board at home. */
+  /** Where Cortex would send Orchestrate's look now, and why it can't; null when it has no answer. */
   const lookAt = (projectId: string) => integrations.sailPlace({ automation: SAIL_ORCHESTRATE, projectId }) ?? null;
 
   // Orchestrate in one project, and Run now. The request publishes sail.changed, which starts a pass a second

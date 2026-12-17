@@ -16,7 +16,7 @@ import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { createSailEngine } from "../../sail/engine.ts";
-import { boardPlacement, cloudPlacement } from "../../sail/placement.ts";
+import { cloudPlacement } from "../../sail/placement.ts";
 import { machineRoom } from "../../sail/automations/startPlanned.ts";
 import { pickFor, type PickFleet } from "./picking.ts";
 import { canTakeNow, handOverAtStart, handOverFirst } from "./startOn.ts";
@@ -82,7 +82,7 @@ async function setup() {
     const run = s.sail.start(recorded.id);
     // Ended as Start planned ends it, whatever the hand-over did.
     // Cortex runs every machine's tasks itself (ADR 0042): no machine's own Sail starts it.
-    return handOverAtStart(s, board.integrations.fleetSync, { run }, () => false, pickWith).finally(() =>
+    return handOverAtStart(s, board.integrations.fleetSync, { run }, pickWith).finally(() =>
       s.sail.finish(run.id, { status: "skipped" }),
     );
   };
@@ -118,22 +118,15 @@ function sailPass(board: Awaited<ReturnType<typeof setup>>["board"]) {
     services: () => s,
     bus: board.bus,
     runner: handOverFirst(
-      { services: () => s, sync: fleetSync, runsSail: () => false, pick },
+      { services: () => s, sync: fleetSync, pick },
       { start: () => Promise.reject(new Error("nothing starts here")) },
     ),
-    placement: cloudPlacement(
-      boardPlacement(
-        () => s,
-        () => false,
-      ),
-      (taskId) => canTakeNow(s, fleet, taskId),
-      {
-        services: () => s,
-        pick,
-        workMachine: () => ({ machine: null, wait: null }),
-        taskWorkMachine: () => ({ machine: null, wait: null }),
-      },
-    ),
+    placement: cloudPlacement((taskId) => canTakeNow(s, fleet, taskId), {
+      services: () => s,
+      pick,
+      workMachine: () => ({ machine: null, wait: null }),
+      taskWorkMachine: () => ({ machine: null, wait: null }),
+    }),
     log: { warn: () => {} },
   });
   const pass = async () => {
@@ -146,7 +139,7 @@ function sailPass(board: Awaited<ReturnType<typeof setup>>["board"]) {
 describe("Any machine on a cloud board", () => {
   it("picks the machine as Start planned starts the task, which is its go-ahead", async () => {
     const { board, runner, machine, task, start } = await setup();
-    expect(await start()).toMatchObject({ machineId: machine.id, sail: false });
+    expect(await start()).toMatchObject({ machineId: machine.id });
     expect(board.services.holds.get(task.id)).toMatchObject({
       machineId: machine.id,
     });
@@ -202,7 +195,7 @@ describe("Any machine on a cloud board", () => {
       dryRun: false,
     })!;
     const run = s.sail.start(recorded.id);
-    await handOverAtStart(s, board.integrations.fleetSync, { run }, () => false, pick);
+    await handOverAtStart(s, board.integrations.fleetSync, { run }, pick);
     expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });
     expect(machineRoom(s, machine.id, now)).toBe(1);
     // The agent moves it along while the run goes on: it still takes its slot.

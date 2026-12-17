@@ -25,7 +25,6 @@ export function AskToChange({
   return (
     <AskAgentMenu
       label={`Ask an agent to change ${automation.title}`}
-      threadLabel={`Change ${automation.title}`}
       prompt={() =>
         changeAutomationPrompt({ boardUrl: boardUrl(), automation, custom, sentence, mcpName: pastedMcpName() })
       }
@@ -56,7 +55,6 @@ export function AskToFix({
   return (
     <AskAgentMenu
       label={`Ask an agent to fix the failed ${automationTitle} run`}
-      threadLabel={`Fix the failed ${automationTitle} run`}
       prompt={() =>
         fixRunPrompt({
           boardUrl: boardUrl(),
@@ -67,8 +65,6 @@ export function AskToFix({
           mcpName: pastedMcpName(),
         })
       }
-      projectId={run.projectId}
-      writesCode
       variant={variant}
       triggerLabel={triggerLabel}
       caret={caret}

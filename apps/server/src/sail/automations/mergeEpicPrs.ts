@@ -251,7 +251,7 @@ const schema = z.object({ intoMain: z.boolean() });
 type MergeReadyConfig = z.infer<typeof schema>;
 
 /**
- * Merge ready PRs (docs/features/sail.md#merge-ready-prs; the key is still merge_epic_prs from when it only merged
+ * Merge ready PRs (docs/guide/sail.md#merge-ready-prs; the key is still merge_epic_prs from when it only merged
  * into epic branches). Two targets:
  * - Into epic branches, always on with it: for each epic delivered through an integration branch, merges a task's PR
  *   into the branch once `notMergeable` finds nothing in the way, with a merge commit if the repository allows one,

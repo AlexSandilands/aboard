@@ -27,8 +27,8 @@ settings index.
    - tasks machines hold, which are taken back first;
    - what the other board is given (label colours, templates, custom automations in Preview), what is switched off there,
      and the models it doesn't have.
-3. **A project there that may be this one** (the same id, the same folder, or the same repository) is asked as a switch:
-   **Put its tasks into "…"**. When the tasks can only go into it (the same id or folder, or the same repository on
+3. **A project there that may be this one** (the same id or the same repository) is asked as a switch:
+   **Put its tasks into "…"**. When the tasks can only go into it (the same id, or the same repository on
    Cortex, where a folder project's [noticed remote](cortex.md#projects-by-machine-and-folder) counts as its
    repository), the switch is on and can't be turned off, and the preview is asked again with it.
 4. **Move project** runs `POST /api/project-moves`. The dialog then says how many tasks moved and how many were

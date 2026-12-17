@@ -159,7 +159,6 @@ function wire(
     fetchThreadUsage: (threadId) => integrations.t3ThreadUsage(threadId),
     modelPrices: () => integrations.modelPrices.current(),
     role: config.role,
-    machineCan: (machineId, capability) => integrations.fleet.can(machineId, capability),
     machineCheckout: (machineId, projectId) => integrations.machineProjects.state(machineId, projectId),
     heldWork: {
       shell: (request) => integrations.remoteWork.shell(request),

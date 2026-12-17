@@ -38,14 +38,26 @@ export async function computer(overrides: IntegrationOverrides = {}): Promise<Bo
 }
 
 /** The owner's browser on Cortex: it keeps its cookie and follows nothing by itself. */
-export async function ownerBrowser(server: BoardsServer) {
+export function ownerBrowser(server: BoardsServer) {
+  return ownerBrowserAt(server.server.url);
+}
+
+/** The owner's browser on the Cortex at `url`, signed in with the stand-in. `json` sends a body and reads the answer. */
+export async function ownerBrowserAt(url: string) {
   const cookies = new Map<string, string>();
-  const request = async (path: string, init: RequestInit = {}) => {
-    const headers = new Headers(init.headers);
+  const request = async (path: string, init: RequestInit & { json?: unknown } = {}) => {
+    const { json, ...rest } = init;
+    const headers = new Headers(rest.headers);
     if (cookies.size > 0) headers.set("cookie", [...cookies].map(([n, v]) => `${n}=${v}`).join("; "));
-    if (init.method && init.method !== "GET") headers.set("origin", server.server.url);
-    headers.set("accept", "text/html");
-    const res = await fetch(new URL(path, server.server.url), { ...init, headers, redirect: "manual" });
+    if (rest.method && rest.method !== "GET") headers.set("origin", url);
+    headers.set("accept", json === undefined ? "text/html" : "application/json");
+    if (json !== undefined) headers.set("content-type", "application/json");
+    const res = await fetch(new URL(path, url), {
+      ...rest,
+      headers,
+      redirect: "manual",
+      ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+    });
     for (const line of res.headers.getSetCookie()) {
       const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
       cookies.set(name!, value!);
@@ -53,14 +65,19 @@ export async function ownerBrowser(server: BoardsServer) {
     return res;
   };
   const started = await request(SIGN_IN_PATH);
-  const standIn = new URL(started.headers.get("location")!, server.server.url);
+  const standIn = new URL(started.headers.get("location")!, url);
   expect(standIn.pathname).toBe(STAND_IN_PATH);
   const code = `owner.${standIn.searchParams.get("code_challenge")}`;
   const signedIn = await request(
     `/auth/callback?${new URLSearchParams({ state: standIn.searchParams.get("state")!, code }).toString()}`,
   );
   expect(signedIn.status).toBe(302);
-  return { request };
+  const json = async <T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> => {
+    const res = await request(path, init);
+    if (!res.ok) throw new Error(`${path} answered ${res.status}: ${await res.text()}`);
+    return (await res.json()) as T;
+  };
+  return { request, json };
 }
 
 export type MovingContext = NonNullable<ReturnType<BoardsServer["host"]["moving"]["contextOf"]>>;

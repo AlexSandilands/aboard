@@ -10,7 +10,6 @@ import {
   customAutomationKey,
   effectiveVariables,
   epicArmKey,
-  type MachineCapability,
   type SailLimits,
   type MachineProjectState,
   type NotifyInput,
@@ -148,8 +147,6 @@ export interface ServiceDeps {
    * review, ticket imports or project folders (cortex.md); a board otherwise.
    */
   role: ServerRole;
-  /** Whether a connected machine said it can do `capability` (null until it has said). */
-  machineCan?: (machineId: string, capability: MachineCapability) => boolean | null;
   /**
    * A project's checkout on a connected machine as it last reported it (ADR 0019), `unknown` when the machine can't
    * say. A choice of Run on is refused only for a machine known not to have it.
@@ -518,7 +515,6 @@ export function createServices(deps: ServiceDeps): Services {
       notify: (input) => void notifications.notify(input),
       resolve: (match) => void notifications.resolve(match),
       endMachineRuns: (machineId, error, taskId) => void all!.sail.endMachineRuns(machineId, error, taskId),
-      takeBackRequests: (taskId, machineId, opts) => all!.taskSessions.takeBack(taskId, machineId, opts),
     }),
     approvals,
     disconnects: createDisconnectsService(core, {
@@ -534,7 +530,7 @@ export function createServices(deps: ServiceDeps): Services {
       sail: () => all!.sail,
     }),
     workingCopies,
-    runnerSail: createRunnerSailService(core, { logRun: (run) => workingCopies.logRun(run) }),
+    runnerSail: createRunnerSailService(core),
     repoPrReviews: createRepoPrReviewsService(core, {
       notifications,
       attention,
@@ -545,11 +541,7 @@ export function createServices(deps: ServiceDeps): Services {
       tasks: () => all!.tasks,
       projects,
       runsForTask: (taskId) => all!.sail.runsForTask(taskId, 20),
-      self: () => all!.taskSessions,
       ...(inCloud ? { machineOf: (taskId: string) => taskRunsOn(all!, taskId).machineId } : {}),
-      // No machine's own Sail looks after a task: it keeps no copy, and this server's Sail runs it there (ADR 0042).
-      holder: () => null,
-      ...(deps.machineCan ? { machineCan: deps.machineCan } : {}),
     }),
     sail,
     recurring,

@@ -376,19 +376,6 @@ export function createSailRunsRepo(sql: Sql) {
         )
         .map(toRun);
     },
-    /** Task-less runs of these automations that were retried since `since` (by when the run last changed). */
-    retriedTaskless(automations: readonly string[], since: string): SailRun[] {
-      if (automations.length === 0) return [];
-      return sql
-        .all<RunRow>(
-          `SELECT * FROM sail_runs WHERE task_id IS NULL AND dedupe_key LIKE ? AND updated_at >= ?
-           AND automation IN (SELECT value FROM json_each(?))`,
-          `${RETRIED_PREFIX}%`,
-          since,
-          jsonList(automations),
-        )
-        .map(toRun);
-    },
     /** The run holding an automation's dedupe key, real or dry. */
     byKey(automation: string, dedupeKey: string, dryRun: boolean): SailRun | null {
       const row = sql.get<RunRow>(

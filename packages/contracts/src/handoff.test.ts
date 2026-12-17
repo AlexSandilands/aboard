@@ -205,7 +205,7 @@ describe("orchestrate prompt", () => {
   });
 
   it("offers T3 threads first, then subagents, then prompts to paste, without assuming one harness", () => {
-    const t3 = prompt.indexOf("if epic_overview says T3 Code is available: start_task_thread(task)");
+    const t3 = prompt.indexOf("for the tasks epic_overview says start_task_thread can start: start_task_thread(task)");
     const subagents = prompt.indexOf("get_handoff_prompt(task, subagent: true)");
     const manual = prompt.indexOf("give me get_handoff_prompt(task)");
     expect(t3).toBeGreaterThan(0);

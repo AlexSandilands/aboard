@@ -61,7 +61,6 @@ function fakeHost(
       reviewThreads: true,
       subIssues: true,
       milestones: true,
-      createRepo: true,
       ci: opts.ci ?? true,
     },
     async getPr() {

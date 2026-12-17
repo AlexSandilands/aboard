@@ -65,7 +65,7 @@ Backlog or without a plan, and off otherwise. The copy button offers "Copy promp
 
 #### Suggest epics (projects)
 
-A project has two hand-offs in its lane header. The first is **Suggest epics**, as a new T3 Code thread or a copied prompt. An
+A project has two hand-offs in its lane header. The first is **Suggest epics**, as a copied prompt. An
 agent proposes epics for the project's open tasks and creates the ones the user agrees to. The launch dialog is
 the same, without **Plan with me** or a task to link
 ([epics.md](epics.md#suggesting-epics)).
@@ -77,7 +77,7 @@ picks cards on the board (`useBoardPick` in `state/ui.ts`, not persisted; a plai
 pick, and a Ctrl/⌘-press never starts a drag), and the button shows how many of the lane's cards are picked. Any card
 can be picked (a task card, not an epic), since the pick also drives the card menu's bulk actions (see
 [board-layout.md](board-layout.md#the-card-menu)); only the plannable ones count here. Its menu
-offers a new T3 Code thread, a session for each installed CLI, or the prompt to copy; each opens a picker
+offers a session for each installed CLI, or the prompt to copy; each opens a picker
 (`PlanTasksDialog`) listing the tasks a planning session can take, with the picked ones ticked. Those are the open
 tasks still in Backlog or without a plan, never an epic (`planTaskProblem` in contracts, which the server checks too);
 one session takes up to 50 (`isPlannable` in `boardSelection.logic.ts` filters the pick down to them, for the button's count
@@ -93,9 +93,6 @@ set and complex ones one at a time, then save each (`set_plan` with a tier, labe
 about the Sail flag. It ends each turn by restating what was saved, since T3 Code folds every message of a
 finished turn but the last.
 
-- **T3 Code**: the launch dialog, without **Plan with me** and starting in the project's checkout (planning writes no
-  code). `POST /api/projects/:id/plan-thread` checks the tasks before anything starts, starts the thread titled
-  "Planning #3, #4: <project>" and links it to every task.
 - **Claude Code, Codex, Copilot CLI or Antigravity**: `POST /api/projects/:id/plan-session` opens the CLI in the project's checkout and
   links the one session to every task, labelled "Planning #3, #4"
   ([agent-sessions.md](agent-sessions.md#starting-a-session)).
@@ -214,7 +211,7 @@ an epic, when the provider is added and on in Settings → Agents → Providers 
 Each of these entries can be left out of the menus by the `handoffMenus` setting (T3 Code, Claude Code, Copilot; each
 switch merges in, like notification kinds). Its **Show in hand-off menus** switches were on the Providers page, removed
 in #401 and not on Cortex yet ([provider settings](sail.md#provider-settings)), so `PATCH /api/settings` sets it. Turning
-one off takes it out of the hand-off, Plan tasks, Suggest epics and Fix PR menus (`canStartProjectT3Thread`,
+one off takes it out of the hand-off, Plan tasks and Fix PR menus (`canStartT3Thread`,
 `handoffClis`), for someone who has the tool but doesn't want it offered. Sessions and threads already linked still open.
 
 After those entries comes **Custom hand-offs**, listing the user's saved prompts shown on the task's project whose
@@ -340,7 +337,7 @@ own web client uses:
      passes the images on to the harness itself (Claude and Codex get the image; others a path line).
 4. On success, give the images to the task (they are then backed up, deleted with it and listed by `get_task`) and add
    a `t3_thread` link to it. The card shows the thread straight away, and the 20-second live status poll takes over
-   from there. A Suggest epics or Plan tasks thread has no one task, so its images stay unclaimed.
+   from there.
 
 #### On a machine
 
@@ -410,7 +407,7 @@ too, and each branch also stays in its usual place in the full list.
   aren't offered: they are a record only their own machine writes to ([Fleet](fleet.md#handover-branches)). The work
   prompt says the same in words (`workingBranchLine`).
 - **Left out.** The default branch and the epic's integration branch: they are bases, not the task's work. A task with
-  no known branch has no group, and the picker looks as before. So do Plan tasks, Suggest epics and a PR's **Fix in →**.
+  no known branch has no group, and the picker looks as before. So does a PR's **Fix in →**.
 - **Picking one with its own worktree runs the session there**, whatever workspace was chosen: in T3 the dialog switches
   to Current checkout on that branch ("Task worktree"), which T3 runs as `existing_worktree`; the board adds the
   worktree to T3's refs (`withTaskRefs`) when T3 didn't list it or its folder. The CLI dialog sends the new
@@ -530,7 +527,7 @@ threads included):
 |---|---|
 | Connected, thread exists | Linked in the detected environment |
 | Connected, no such thread | Rejected: "No T3 Code thread with ID …" |
-| Detected but unpaired or unreachable | Linked unchecked; the response carries a `warning` (a toast in the panel, a `Warning:` line from `link`) |
+| Detected but revoked or unreachable  | Linked unchecked; the response carries a `warning` (a toast in the panel, a `Warning:` line from `link`) |
 | Not detected | A bare ID is rejected (when creating a task, the task is still made and the result says it wasn't linked); a browser URL is just a URL |
 
 ## Thread usage
@@ -581,8 +578,8 @@ For starting T3 threads:
 The chosen option means the board writes to T3 Code, which it originally never did. It still never touches
 T3's database or files; it only acts through T3's own API, with a token you issue. [Local review](local-review.md) uses the same channel for one more write: when nobody runs a review
 round, it posts a message into the task's linked thread (`orchestration.dispatchCommand`, `message.dispatch`).
-Epics add the only write an agent can trigger, `message_task_thread`; `start_task_thread` is refused on Cortex
-([epics.md](epics.md#t3-code-threads)).
+Epics add the writes an agent can trigger, `start_task_thread` and `message_task_thread`, both behind the
+**Let agents start threads** setting ([epics.md](epics.md#t3-code-threads)).
 
 ## Code map
 

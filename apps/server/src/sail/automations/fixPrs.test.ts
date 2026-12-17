@@ -47,12 +47,9 @@ import {
   resolveDedupeKey,
 } from "./fixPrs.ts";
 import { reviewPrs } from "./reviewPrs.ts";
-import type { Services } from "../../services/types.ts";
+import { ownersTask } from "../../test/tasks.ts";
 
 /** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
-const ownersTask = (s: Services, ...args: Parameters<Services["tasks"]["create"]>) =>
-  asOwner(() => s.tasks.create(...args));
-
 const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const SHA_B = "b2c3d4e5f60718293a4b5c6d7e8f9012345678a1";

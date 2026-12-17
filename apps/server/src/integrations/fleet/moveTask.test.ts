@@ -130,7 +130,6 @@ function unit(opts: { heldBy?: "engine"; connected?: boolean; busyLink?: "engine
       stdout: "",
       stderr: "not a git repository",
     }),
-    inCloud: true,
   });
   const launch = (kind: "session" | "t3" = "session", moveTo = held ? "here" : devbox.id) =>
     launchOn.around(
