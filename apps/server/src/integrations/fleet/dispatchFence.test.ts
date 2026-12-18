@@ -72,7 +72,7 @@ const overridesFor = (
   } satisfies Runner,
 });
 
-async function setup(opts: { start?: Runner["start"] } = {}) {
+async function setup(opts: { start?: Runner["start"]; dbPath?: string } = {}) {
   const agents: RunnerRequest[] = [];
   const commands: ShellRequest[] = [];
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -80,6 +80,7 @@ async function setup(opts: { start?: Runner["start"] } = {}) {
   const pair = await createBoardAndRunner({
     boardRole: "cortex",
     runner: overridesFor(agents, commands, opts.start ?? null),
+    ...(opts.dbPath ? { boardDbPath: opts.dbPath } : {}),
   });
   stops.push(pair.stop);
   const { board, machine, clock, setUpFor } = pair;
@@ -738,17 +739,54 @@ describe("a count a machine says it refuses below", () => {
     expect(() => board.services.holds.stopped(other.id)).not.toThrow();
   });
 
-  it("brings a count taken before such counts were passed over back to where Stop counts on from it", async () => {
+  it("brings a count no board could count on from back to where Stop counts on from it", async () => {
     const { board, task } = await setup();
     const made = task("Build it");
     board.db
       .prepare("INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, ?, ?)")
-      .run(made.id, 2 ** 40, 2 ** 40);
+      .run(made.id, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
     expect(createRepos(board.db).holds.capFences()).toBe(1);
     // Into the range a board counts on from, strictly: each stop after it is a count of its own.
     const first = board.services.holds.stopped(made.id);
     expect(first).toBeGreaterThan(FENCE_LIMIT);
     expect(board.services.holds.stopped(made.id)).toBe(first + 1);
+  });
+
+  describe("a board opened again after counting past what it takes from machines", () => {
+    /** A board on a file, its task's counts caught up with a machine that refuses below `FENCE_LIMIT`, then stopped. */
+    const stoppedPastLimit = async () => {
+      const folder = mkdtempSync(join(tmpdir(), "fences-"));
+      const dbPath = join(folder, "board.sqlite");
+      const made = await setup({ dbPath });
+      // Last, after the pair has stopped: the file is closed before its folder goes.
+      stops.push(() => {
+        made.board.db.close();
+        rmSync(folder, { recursive: true, force: true });
+      });
+      const sailed = await made.sailTask();
+      made.runner.services.holds.revoke(sailed.id, FENCE_LIMIT);
+      expect(made.board.services.holds.catchUp(sailed.id, FENCE_LIMIT)).toBe(FENCE_LIMIT);
+      const stopped = made.board.services.holds.stopped(sailed.id);
+      await made.board.integrations.fleetSync.stopHeld(sailed.id, stopped);
+      expect(stopped).toBe(FENCE_LIMIT + 1);
+      /** As a restart does: the board's services are made again on the same file. */
+      const reopen = () => createTestHarness({ dbPath }).db.close();
+      return { ...made, made: sailed, stopped, reopen };
+    };
+
+    it("keeps its own counts, so a stop after it is a count of its own", async () => {
+      const { board, made, stopped, reopen } = await stoppedPastLimit();
+      reopen();
+      expect(board.services.holds.fence(made.id)).toBe(stopped);
+      expect(board.services.holds.stopped(made.id)).toBe(stopped + 1);
+    });
+
+    it("starts the task's next run on the machine that was told of the stop", async () => {
+      const { board, agents, reopen } = await stoppedPastLimit();
+      reopen();
+      await board.integrations.sailSettled();
+      expect(agents).toHaveLength(1);
+    });
   });
 
   it("still ends a start on its way after two stops, when its machine refuses below the highest count taken", async () => {

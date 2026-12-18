@@ -176,8 +176,8 @@ export function createHoldsService(
 ): HoldsService {
   const { repos } = core;
   const holds = repos.holds;
-  // A count above what a board takes from a machine, from before it passed them over, would stop Stop and placement
-  // counting on: brought back to the limit as the board opens.
+  // A count past the last one a board counts to exactly, from a build before the limits, would stop Stop and placement
+  // counting on: brought back as the board opens. Any count below that, the board's own included, is kept.
   holds.capFences();
 
   const machineOf = (id: string): MachineRecord => {

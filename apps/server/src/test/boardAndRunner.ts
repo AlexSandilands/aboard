@@ -28,6 +28,8 @@ export interface PairOptions {
   boardRole?: "cortex";
   /** Where the runner makes its worktrees, for tests that check what it removes. */
   runnerWorktreesDir?: string;
+  /** The board's database file, for a test that opens it again; close `board.db` before its folder goes. */
+  boardDbPath?: string;
 }
 
 /** The project of a task a request carries (a session, a thread, a run's job), if it carries one. */
@@ -140,6 +142,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   const remotes = options.remotes ?? {};
   const board = createTestHarness({
     ...(options.boardRole ? { role: options.boardRole } : {}),
+    ...(options.boardDbPath ? { dbPath: options.boardDbPath } : {}),
     integrations: {
       now: () => clock.now,
       runGit: (args, cwd) =>

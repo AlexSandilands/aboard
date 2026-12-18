@@ -79,10 +79,10 @@ export function createHoldsRepo(sql: Sql) {
    */
   const generations = new Map<string, number>();
   const bump = (taskId: string) => generations.set(taskId, (generations.get(taskId) ?? 0) + 1);
-  /** Moves the task's fence count on, and returns it; a stop marks it as the last stop's too. */
   /**
-   * Moves the task's count on by one, strictly: never a tie with a count given before. Past `FENCE_COUNT_MAX` that can't
-   * be done exactly, so it throws instead (fail closed): nothing is placed, lost or stopped under a count that ties.
+   * Moves the task's fence count on by one and returns it; a stop marks it as the last stop's too. Strictly: never a
+   * tie with a count given before. Past `FENCE_COUNT_MAX` that can't be done exactly, so it throws instead (fail
+   * closed): nothing is placed, lost or stopped under a count that ties.
    */
   const bumpFence = (taskId: string, stop = false): number => {
     const now = sql.get<{ seq: number }>("SELECT seq FROM task_fences WHERE task_id = ?", taskId)?.seq ?? 0;
@@ -252,22 +252,23 @@ export function createHoldsRepo(sql: Sql) {
         .map((r) => ({ taskId: r.task_id, below: r.below }));
     },
     /**
-     * On Cortex: raises the task's counts to at least `floor`, a count a machine refuses below. Both: what was sent
-     * under a lower count is as good as stopped there.
-     */
-    /**
-     * Brings any count above `FENCE_LIMIT` (one a board took from a machine before it passed such counts over) back to
-     * it, where the board's own counting has all the room it needs: the next stop or placement moves it on strictly.
-     * Answers how many tasks it changed.
+     * Brings any count past `FENCE_COUNT_MAX` (one no board could count on from exactly, from a build before the limits)
+     * back to `FENCE_LIMIT`, where the board's own counting has all the room it needs. Every count up to
+     * `FENCE_COUNT_MAX` is left as it is: the board's own counts go above `FENCE_LIMIT`, and never go back. Answers how
+     * many tasks it changed.
      */
     capFences(): number {
       return Number(
         sql.run(
           `UPDATE task_fences SET seq = min(seq, ${FENCE_LIMIT}), stopped_seq = min(stopped_seq, ${FENCE_LIMIT})
-           WHERE seq > ${FENCE_LIMIT} OR stopped_seq > ${FENCE_LIMIT}`,
+           WHERE seq > ${FENCE_COUNT_MAX} OR stopped_seq > ${FENCE_COUNT_MAX}`,
         ).changes,
       );
     },
+    /**
+     * On Cortex: raises the task's counts to at least `floor`, a count a machine refuses below. Both: what was sent
+     * under a lower count is as good as stopped there.
+     */
     raiseFence(taskId: string, floor: number): void {
       sql.run(
         `INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, ?, ?)

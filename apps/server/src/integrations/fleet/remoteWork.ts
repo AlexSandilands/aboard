@@ -967,8 +967,8 @@ export function createRemoteWork(deps: {
   /**
    * Raises the task's fence counts to what the machine refuses below (fleet.md#the-dispatch-fence), before a start of
    * it goes there. A board whose counts went back (a new file) would otherwise send counts the machine refuses. Only
-   * this task's, and only a count the board could have sent (`FENCE_LIMIT`): one above is passed over and said, and
-   * changes nothing here. Answers the count it raised them to, or null.
+   * this task's, and only up to the catch-up limit (`FENCE_LIMIT`), as a machine's count is taken on trust: one above
+   * is passed over and said, and changes nothing here. Answers the count it raised them to, or null.
    */
   const catchUpWith = async (
     machine: { id: string; name: string },
@@ -978,7 +978,9 @@ export function createRemoteWork(deps: {
     const floor = (await floorsOf(machine)).find((f) => f.taskId === taskId);
     if (!floor) return null;
     if (floor.below > FENCE_LIMIT) {
-      log.warn(`[fleet] ${machine.name} says it refuses a task's work below ${floor.below}, more than any board sends`);
+      log.warn(
+        `[fleet] ${machine.name} says it refuses a task's work below ${floor.below}, above the limit a board catches up to (${FENCE_LIMIT}); not caught up`,
+      );
       return null;
     }
     const raised = services().holds.catchUp(taskId, floor.below, from);
