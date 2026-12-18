@@ -756,14 +756,16 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
 });
 
 describe("a machine's trust lowered on a server with several boards (M40)", { timeout: 30_000 }, () => {
-  it("is withdrawn on every board, an archived one once it is restored, and setting it again sweeps again", async () => {
+  /** Two boards, Main and Side, each with an unstarted task a machine at Full approved by making it. */
+  async function twoBoards() {
     const server = await start({});
     const home = server.boards!.defaultId();
     const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
     const runner = await start({ role: "runner" });
+    const added = await credential(server);
     createConnectionFile((runner.ctx.config as Config).homeDir).write({
       url: server.url,
-      token: (await credential(server)).token,
+      token: added.token,
       board: { instanceId: server.ctx.instanceId, name: "board" },
     });
     const main = boardCtx(server, home);
@@ -799,11 +801,38 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
         return false;
       }
     };
+    return { server, home, side, other, put, a, b, approved, deviceId: added.device.id };
+  }
 
+  it("is withdrawn on every board, an archived one once it is restored, and setting it again sweeps again", async () => {
+    const { server, home, other, put, a, b, approved } = await twoBoards();
     await server.boards!.archive(home);
     expect((await put("ask")).status).toBe(200);
     expect(approved(other, b.id)).toBe(false);
     expect((await put("ask")).status).toBe(200);
+    await server.boards!.restore(home);
+    expect(approved(boardCtx(server, home), a.id)).toBe(false);
+  });
+
+  it("stays withdrawn on an archived board when the owner raises the level again before restoring it", async () => {
+    const { server, home, put, a } = await twoBoards();
+    await server.boards!.archive(home);
+    expect((await put("ask")).status).toBe(200);
+    expect((await put("full")).status).toBe(200);
+    await server.boards!.restore(home);
+    // ADR 0046: a lower level cancels the approval; raising it again approves nothing after the fact.
+    expect(() => boardCtx(server, home).services.approvals.assertApproved(a.id)).toThrow(/approv/i);
+  });
+
+  it("is withdrawn on every board when its credential is revoked with an archived board first", async () => {
+    const { server, home, other, b, a, approved, deviceId } = await twoBoards();
+    await server.boards!.archive(home);
+    const res = await fetch(`${server.url}${DEVICES_PATH}/${deviceId}`, {
+      method: "DELETE",
+      headers: { origin: server.url },
+    });
+    expect(res.status).toBe(204);
+    expect(approved(other, b.id)).toBe(false);
     await server.boards!.restore(home);
     expect(approved(boardCtx(server, home), a.id)).toBe(false);
   });

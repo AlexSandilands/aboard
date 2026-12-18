@@ -184,6 +184,8 @@ export function createApprovalsService(
     detail: (taskId: string) => TaskDetail;
     /** A machine credential's trust as it is now; null once it is gone (devices.trustOf). */
     trustNow?: (deviceId: string) => CallerTrust | null;
+    /** The lowest level a machine's credential was lowered to at `at` or later; null when it wasn't lowered since. */
+    lowestSince?: (deviceId: string, at: string) => CallerTrust | null;
   },
 ): ApprovalsService {
   const { repos } = core;
@@ -297,14 +299,14 @@ export function createApprovalsService(
    * leaves one be.
    */
   const withdraw = (
-    levelNow: (trust: ApprovalTrust) => CallerTrust | null,
+    levelNow: (trust: ApprovalTrust, at: string) => CallerTrust | null,
     why: (trust: ApprovalTrust) => "lowered" | "revoked",
   ): void => {
     if (!inCloud) return;
     const gone = repos.tasks.list({ includeArchived: true }).flatMap((task) => {
       const trust = task.approval?.how === "trusted" ? task.approval.trust : null;
       if (!trust || !notStartedYet(task.status) || repos.holds.get(task.id)) return [];
-      const now = levelNow(trust);
+      const now = levelNow(trust, task.approval!.at);
       return now !== null && trustRank(trust.level) > trustRank(now) ? [{ task, trust }] : [];
     });
     if (gone.length === 0) return;
@@ -438,8 +440,14 @@ export function createApprovalsService(
     recheckTrust() {
       const { trustNow } = deps;
       if (!trustNow) return;
+      // The lowest it has been since the approval: a level raised again approves nothing after the fact (ADR 0046).
+      const lowest = (deviceId: string, at: string): CallerTrust => {
+        const now = trustNow(deviceId) ?? "ask";
+        const since = deps.lowestSince?.(deviceId, at) ?? null;
+        return since !== null && trustRank(since) < trustRank(now) ? since : now;
+      };
       withdraw(
-        (trust) => (trust.deviceId === null ? null : (trustNow(trust.deviceId) ?? "ask")),
+        (trust, at) => (trust.deviceId === null ? null : lowest(trust.deviceId, at)),
         (trust) => (trust.deviceId !== null && trustNow(trust.deviceId) === null ? "revoked" : "lowered"),
       );
     },

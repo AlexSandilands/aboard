@@ -1,4 +1,4 @@
-import type { Device, DeviceKind, MachineTrust } from "@repo/contracts";
+import { trustRank, type Device, type DeviceKind, type MachineTrust } from "@repo/contracts";
 import { AppError, notFound } from "../errors.ts";
 import type { DeviceRecord } from "../db/repos/devices.ts";
 import type { Core } from "./core.ts";
@@ -44,6 +44,8 @@ export interface DevicesService {
   trustOf(id: string): MachineTrust | null;
   /** Throws NOT_FOUND for a credential that is gone, VALIDATION for one that isn't a machine's. */
   setTrust(id: string, trust: MachineTrust): void;
+  /** The lowest level a machine's trust was lowered to at `at` or later, or null when it wasn't lowered since. */
+  lowestSince(id: string, at: string): MachineTrust | null;
   /** Its credential stops working at once. Throws NOT_FOUND for an id there is none of. */
   revoke(id: string): void;
   /** Revokes every browser's credential but that of `keeping`. Returns the ids that went. */
@@ -166,7 +168,15 @@ export function createDevicesService(
       const record = repo.get(id);
       if (!current(record)) throw notFound("Device", id);
       if (record.kind !== "runner") throw new AppError("VALIDATION", "Only a machine's credential is trusted");
-      write(() => repo.setTrust(id, trust));
+      write(() => {
+        repo.setTrust(id, trust);
+        if (trustRank(trust) < trustRank(record.trust)) repo.addLowering(id, trust, core.now().toISOString());
+      });
+    },
+
+    lowestSince(id, at) {
+      const levels = repo.loweredSince(id, at);
+      return levels.length === 0 ? null : levels.reduce((low, l) => (trustRank(l) < trustRank(low) ? l : low));
     },
 
     revoke(id) {

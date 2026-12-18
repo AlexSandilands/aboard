@@ -259,6 +259,7 @@ export function createServices(deps: ServiceDeps): Services {
     role,
     detail: (id) => all!.tasks.detail(id),
     trustNow: (deviceId) => all!.devices.trustOf(deviceId),
+    lowestSince: (deviceId, at) => all!.devices.lowestSince(deviceId, at),
   });
   const workingCopies = createWorkingCopiesService(core, {
     projects,

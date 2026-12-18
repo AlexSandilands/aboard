@@ -885,9 +885,12 @@ started (`approvals.trustWithdrawn`, an `approval_cancelled` entry with the reas
 whichever way the credential goes: revoked under Devices, the machine removed from the Fleet, joined again or replaced
 (the Fleet integration's `revoked`).
 Raising it approves nothing already waiting. The sweep after a change of level (`approvals.recheckTrust`) compares each
-trust approval with its credential's level now, so it doesn't depend on the level before: each board is swept on its
-own, an archived board as it is restored (every board is swept as it opens), and setting the same level again finishes
-a sweep that failed. A call let in before the change is held to the level at its write.
+trust approval with the lowest its credential has been since the approval: the level now, or a lowering the server's
+database keeps (`trust_lowerings`), so it doesn't depend on the level before, and raising the level again before a
+board is swept withdraws what the lowering did. Each board is swept on its own, an archived board as it is restored
+(every board is swept as it opens), and setting the same level again finishes a sweep that failed. Revoking a credential
+sweeps the same way: an archived board doesn't stop the others. A call let in before the change is held to the level
+at its write.
 
 ### Sail
 

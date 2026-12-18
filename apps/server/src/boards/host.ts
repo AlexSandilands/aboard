@@ -553,6 +553,24 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       }),
   };
 
+  /**
+   * Withdraws approvals on every board on its own: one that can't be written (archived) is swept as it opens again
+   * (services/index.ts), and one that fails doesn't stop the rest. Throws the first failure after.
+   */
+  const sweepTrust = (what: string, sweep: (ctx: AppContext) => void): void => {
+    let failed: unknown = null;
+    for (const { id, ctx } of runtimes.values()) {
+      if (!ctx || store.boards.get(id)?.archivedAt != null) continue;
+      try {
+        sweep(ctx);
+      } catch (error) {
+        log.warn(`[boards] couldn't ${what} on board ${id}: ${messageOf(error)}`);
+        failed ??= error;
+      }
+    }
+    if (failed !== null) throw failed;
+  };
+
   const host: BoardHost = {
     moving,
     serverMoves: null,
@@ -766,25 +784,14 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         ),
       ),
     credentialRevoked: (deviceId) => {
-      for (const { ctx } of runtimes.values()) {
-        ctx?.integrations.fleet.credentialRevoked(deviceId);
-        ctx?.services.approvals.trustWithdrawn(deviceId, "ask", "revoked");
-      }
+      // Its connections end on every board; its approvals are withdrawn as a lowered level's are.
+      for (const { ctx } of runtimes.values()) ctx?.integrations.fleet.credentialRevoked(deviceId);
+      sweepTrust("withdraw a revoked machine's approvals", (ctx) =>
+        ctx.services.approvals.trustWithdrawn(deviceId, "ask", "revoked"),
+      );
     },
-    trustLowered: () => {
-      // Every board on its own: one that can't be written (archived) is swept as it opens again (services/index.ts).
-      let failed: unknown = null;
-      for (const { id, ctx } of runtimes.values()) {
-        if (!ctx || store.boards.get(id)?.archivedAt != null) continue;
-        try {
-          ctx.services.approvals.recheckTrust();
-        } catch (error) {
-          log.warn(`[boards] couldn't withdraw a machine's lowered trust on board ${id}: ${messageOf(error)}`);
-          failed ??= error;
-        }
-      }
-      if (failed !== null) throw failed;
-    },
+    trustLowered: () =>
+      sweepTrust("withdraw a machine's lowered trust", (ctx) => ctx.services.approvals.recheckTrust()),
 
     start() {
       started = true;

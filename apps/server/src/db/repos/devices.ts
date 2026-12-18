@@ -86,8 +86,20 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
     moveOfBoard(from: string, to: string): void {
       sql.run("UPDATE devices SET board_id = ? WHERE board_id = ?", to, from);
     },
+    /** The owner lowered a machine's trust to `level` at `at`. Kept in the server's database only. */
+    addLowering(id: string, level: MachineTrust, at: string): void {
+      if (inServer) sql.insert("trust_lowerings", { device_id: id, level, at });
+    },
+    /** The levels a machine's trust was lowered to at `at` or later. */
+    loweredSince(id: string, at: string): MachineTrust[] {
+      if (!inServer) return [];
+      return sql
+        .all<{ level: string }>("SELECT level FROM trust_lowerings WHERE device_id = ? AND at >= ?", id, at)
+        .map((r) => MachineTrust.safeParse(r.level).data ?? "ask");
+    },
     /** How many rows went. */
     delete(id: string): number {
+      if (inServer) sql.run("DELETE FROM trust_lowerings WHERE device_id = ?", id);
       return Number(sql.run("DELETE FROM devices WHERE id = ?", id).changes);
     },
     deleteExpired(now: string): void {
