@@ -43,3 +43,17 @@ export function nextPhase(phase: ConnectionPhase, event: ConnectionEvent): Conne
 
 /** What an edit made while offline answers: it was never sent. */
 export const OFFLINE_MESSAGE = "This board is offline, so nothing was saved. Try again once it has reconnected.";
+
+/**
+ * What `EditingControls` does with what it wraps: `hidden` only for a pure edit action (`hideWhenArchived`) on an
+ * archived board, which never takes an edit again; otherwise it stays on screen, `disabled` while the board takes no
+ * edits, so what only reads (a title, a status, a settings page) is still there.
+ */
+export function editingControlsState(
+  board: { archived: boolean; offline: boolean },
+  { ofServer = false, hideWhenArchived = false }: { ofServer?: boolean; hideWhenArchived?: boolean } = {},
+): "enabled" | "disabled" | "hidden" {
+  if (ofServer) return board.offline ? "disabled" : "enabled";
+  if (board.archived && hideWhenArchived) return "hidden";
+  return board.archived || board.offline ? "disabled" : "enabled";
+}

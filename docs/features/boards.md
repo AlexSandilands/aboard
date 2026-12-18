@@ -76,8 +76,9 @@ one, as after archiving the first, it moves itself to `/b/<id>/`.
   boards aren't in it, apart from the one that is open. It has no unread count: notifications, pop-ups and badges are
   delivered by a board's own open page.
 - **An archived board** shows a banner with **Restore** and is read-only, like an offline one
-  ([Live sync](live-sync.md#offline)), but its edit controls go rather than show disabled (`EditingControls` renders
-  nothing), and the page doesn't fill in its time zone. What is the server's still works (`EditingControls ofServer`).
+  ([Live sync](live-sync.md#offline)): what it holds still reads, with its controls disabled, and the board's own
+  add and lane actions (`EditingControls hideWhenArchived`) go rather than show disabled. The page doesn't fill in its
+  time zone. What is the server's still works (`EditingControls ofServer`).
 - **A board deleted under an open page:** the stream's error makes the page read the boards list again, which shows it
   closed.
 - **A board that was deleted or couldn't be opened** shows `ClosedBoard` in place of the app, with the other boards. It

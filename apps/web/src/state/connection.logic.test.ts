@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { nextPhase, reconnectDelay, type ConnectionEvent, type ConnectionPhase } from "./connection.logic";
+import {
+  editingControlsState,
+  nextPhase,
+  reconnectDelay,
+  type ConnectionEvent,
+  type ConnectionPhase,
+} from "./connection.logic";
 
 const after = (...events: ConnectionEvent[]) => events.reduce<ConnectionPhase>(nextPhase, "opening");
 
@@ -32,5 +38,24 @@ describe("nextPhase", () => {
 describe("reconnectDelay", () => {
   it("doubles up to five seconds", () => {
     expect([0, 1, 2, 3, 4, 20].map(reconnectDelay)).toEqual([500, 1000, 2000, 4000, 5000, 5000]);
+  });
+});
+
+describe("editingControlsState", () => {
+  const archived = { archived: true, offline: false };
+  // Review R1 of #316: hiding every wrapped control on an archived board blanked task titles and whole Settings pages.
+  it("keeps what it wraps on an archived board, disabled, unless it is only an edit action", () => {
+    expect(editingControlsState(archived)).toBe("disabled");
+    expect(editingControlsState(archived, { hideWhenArchived: true })).toBe("hidden");
+  });
+
+  it("only disables while offline, even an edit action", () => {
+    expect(editingControlsState({ archived: false, offline: true }, { hideWhenArchived: true })).toBe("disabled");
+    expect(editingControlsState({ archived: false, offline: false }, { hideWhenArchived: true })).toBe("enabled");
+  });
+
+  it("leaves the server's own controls alone on an archived board", () => {
+    expect(editingControlsState(archived, { ofServer: true })).toBe("enabled");
+    expect(editingControlsState({ archived: true, offline: true }, { ofServer: true })).toBe("disabled");
   });
 });

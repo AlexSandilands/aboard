@@ -68,7 +68,7 @@ export function SidebarSearchHeader({ projects }: { projects: ReadonlyArray<Proj
         {projects.length > 0 ? (
           <>
             <SidebarProjectFilter projects={projects} selectedIds={projectFilter} anchorRef={searchFieldRef} />
-            <EditingControls>
+            <EditingControls hideWhenArchived>
               <SidebarHeaderIconButton
                 label="Add project"
                 onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
@@ -78,7 +78,7 @@ export function SidebarSearchHeader({ projects }: { projects: ReadonlyArray<Proj
             </EditingControls>
           </>
         ) : null}
-        <EditingControls>
+        <EditingControls hideWhenArchived>
           <SidebarHeaderIconButton
             label="New task"
             tooltip={newTaskShortcut ? `New task (${newTaskShortcut})` : "New task"}
