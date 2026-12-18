@@ -38,10 +38,8 @@ describe("combining two projects of one repository", () => {
       expect(dump.projects.map((p) => p.id)).toEqual(["z"]);
       expect(dump.sail_settings).toEqual([expect.objectContaining({ scope_id: "z", mode: "off" })]);
     }
-    // One the kept project hasn't set comes from the other.
-    expect(fit([startPlanned("a", "on")]).dump.sail_settings).toEqual([
-      expect.objectContaining({ scope_id: "z", mode: "on" }),
-    ]);
+    // Nor one the kept project hasn't set: it goes on as the board has it, which may be off.
+    expect(fit([startPlanned("a", "on")]).dump.sail_settings).toEqual([]);
   });
 
   it("keeps the automatic pauses of the project kept", () => {

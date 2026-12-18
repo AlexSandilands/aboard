@@ -213,10 +213,12 @@ export function fitMigration(
       typeof id === "string" ? (into.get(id)?.id ?? id) : (id ?? null);
     const ids = [...into.keys()];
     // The kept project's own rows first, before the renaming below makes them look alike: `firstOfEachKey` then keeps
-    // its switches over those of the projects it takes in, whatever order the rows came in.
+    // its automatic pauses over those of the projects it takes in, whatever order the rows came in.
     const keptFirst = <R extends BackupRow>(rows: R[], idOf: (row: R) => unknown): R[] =>
       rows.toSorted((a, b) => Number(into.has(String(idOf(a)))) - Number(into.has(String(idOf(b)))));
-    next.sail_settings = keptFirst(next.sail_settings, (r) => r.scope_id);
+    // The switches of a project taken in go: the kept project's own decide, or the board's as it inherits them. One
+    // switched on there would turn on Sail here for the kept project's tasks too.
+    next.sail_settings = next.sail_settings.filter((r) => r.scope_kind !== "project" || !into.has(String(r.scope_id)));
     if (more.tables.sail_auto_pauses) {
       more.tables.sail_auto_pauses = keptFirst(more.tables.sail_auto_pauses, (r) => r.project_id);
     }
@@ -235,7 +237,7 @@ export function fitMigration(
     next = {
       ...next,
       projects: next.projects.filter((p) => !into.has(String(p.id))),
-      // A project's own switches win over those of the projects it takes in: its rows came first, and were all renamed to it above.
+      // Only the kept project's switches are left above; once renamed, a key is still one row.
       sail_settings: firstOfEachKey(
         next.sail_settings,
         (r) => `${String(r.scope_kind)}:${String(r.scope_id)}:${String(r.automation)}`,
