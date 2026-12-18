@@ -31,6 +31,7 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import type { BoardHost } from "../boards/host.ts";
+import { BRINGING_KEY } from "../boards/onDisk.ts";
 import type { Config } from "../config.ts";
 import { AppError } from "../errors.ts";
 import { joinAddressOf } from "../http/addresses.ts";
@@ -54,11 +55,11 @@ const IMPORTED_KEY = "boardFilesImported";
 /** Folders that wait for a runner of their computer (`WaitingFolder`). */
 const WAITING_KEY = "broughtFolders";
 /**
- * The boards a bring or import under way has made so far, each written as its folder is, before it is built or listed:
- * written before the first, and gone once it ends either way. One a stop cut short leaves it behind: the next start opens
- * those boards held, and takes them off again (`undoBroken`); a bring before then does that first.
+ * What `BRINGING_KEY` keeps: the boards a bring or import under way has made so far, each written as its folder is,
+ * before it is built or listed: written before the first, and gone once it ends either way. One a stop cut short leaves
+ * it behind: the next start opens those boards held, and takes them off again (`undoBroken`); a bring before then does
+ * that first.
  */
-const BRINGING_KEY = "boardsBringing";
 const Bringing = z.object({ at: z.string(), boards: z.array(z.object({ id: z.string(), name: z.string() })) });
 
 /** The boards of a bring under way, or that a stop cut short: the host opens these held. */

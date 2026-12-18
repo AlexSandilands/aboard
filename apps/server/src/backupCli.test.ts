@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { BOARDS_PATH, BRAND, brandEnv, type BoardSnapshot, type Health } from "@repo/contracts";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -88,6 +89,34 @@ it("is about this computer's Cortex, never the board server's data from before i
   expect(none.out).toContain(`There is no board in ${empty}`);
   expect(existsSync(join(empty, "data.sqlite"))).toBe(false);
 });
+
+it(
+  "writes nothing into a board a bring that was cut short left, which the next start takes off",
+  { timeout: 120_000 },
+  async () => {
+    const s = await boardsServer({ homeDir: home, dbPath: join(home, "data.sqlite"), signIn: LOCAL_SIGN_IN });
+    const personal = await s.add("Personal");
+    await s.stop();
+    // As a stop part way through a bring leaves it.
+    const server = new DatabaseSync(join(home, "server.sqlite"));
+    server
+      .prepare("INSERT INTO settings (key, value_json) VALUES ('boardsBringing', ?)")
+      .run(JSON.stringify({ at: "2026-12-01T00:00:00.000Z", boards: [{ id: personal.id, name: "Personal" }] }));
+    server.close();
+    const dump = join(home, "dump.json");
+    expect((await backup("export", "--file", dump)).code).toBe(0);
+    for (const command of [
+      ["import", dump, "--board", "Personal", "--force"],
+      ["restore-task", dump, "1", "--board", "Personal", "--force"],
+      ["export", "--file", join(home, "held.json"), "--board", "Personal"],
+    ]) {
+      const refused = await backup(...command);
+      expect(refused.code).toBe(1);
+      expect(refused.out).toContain("cut short");
+    }
+    expect(readdirSync(personal.folder)).not.toContain(expect.stringContaining("before-restore"));
+  },
+);
 
 it("restores a task of a cloud server only while it is stopped, and says so", { timeout: 120_000 }, async () => {
   openDatabase(join(home, "data.sqlite")).close();

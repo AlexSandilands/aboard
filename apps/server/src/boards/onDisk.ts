@@ -21,8 +21,19 @@ export interface BoardPlace {
 export const boardDatabase = (dataDir: string, { id, first }: BoardPlace): string =>
   first ? join(dataDir, BOARD_DB_FILE) : join(dataDir, BOARDS_FOLDER, id, BOARD_DB_FILE);
 
-/** The boards a server's database lists, archived ones included, or null when there is no such file. */
-export function boardsOnDisk(dataDir: string): Array<BoardPlace & { name: string; archived: boolean }> | null {
+/**
+ * The setting with the boards of a bring or import under way, or that a stop cut short (`boardsBringing` in
+ * oldBoards/service.ts): those are held, and the next start takes them off.
+ */
+export const BRINGING_KEY = "boardsBringing";
+
+/**
+ * The boards a server's database lists, archived ones included, or null when there is no such file. `held`: a bring's,
+ * not finished, which the next start takes off again.
+ */
+export function boardsOnDisk(
+  dataDir: string,
+): Array<BoardPlace & { name: string; archived: boolean; held: boolean }> | null {
   const path = join(dataDir, SERVER_DB_FILE);
   if (!existsSync(path)) return null;
   const db = new DatabaseSync(path);
@@ -30,11 +41,22 @@ export function boardsOnDisk(dataDir: string): Array<BoardPlace & { name: string
     const rows = db
       .prepare("SELECT id, name, is_first, archived_at FROM boards ORDER BY is_first DESC, created_at, rowid")
       .all();
+    const held = new Set<string>();
+    try {
+      const row = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(BRINGING_KEY) as
+        | { value_json: string }
+        | undefined;
+      const value = row ? (JSON.parse(row.value_json) as { boards?: Array<{ id?: unknown }> }) : null;
+      for (const board of value?.boards ?? []) if (typeof board.id === "string") held.add(board.id);
+    } catch {
+      // No settings yet, or none that reads: no bring.
+    }
     return (rows as Array<{ id: string; name: string; is_first: number; archived_at: string | null }>).map((row) => ({
       id: row.id,
       name: row.name,
       first: row.is_first === 1,
       archived: row.archived_at !== null,
+      held: held.has(row.id),
     }));
   } finally {
     db.close();

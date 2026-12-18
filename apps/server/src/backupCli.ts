@@ -93,6 +93,12 @@ function targetOf(config: Config, ref: string | undefined): Target {
     const why = wanted ? `There is no board "${ref!.trim()}" here` : "The first board was deleted, so pass --board";
     throw new AppError("NOT_FOUND", `${why}. The boards: ${boards.map((b) => `"${b.name}"`).join(", ")}`);
   }
+  if (board.held) {
+    throw new AppError(
+      "CONFLICT",
+      `The board "${board.name}" is one a bring that was cut short left, which the server takes off again when it starts. Start it, then bring the boards in again.`,
+    );
+  }
   return {
     config: boardConfig(config, board),
     name: board.name,
