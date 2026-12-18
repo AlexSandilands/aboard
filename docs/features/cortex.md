@@ -88,7 +88,7 @@ must forward those two paths and nothing else.
 
 Every caller on this computer is the owner, agents included: whatever an agent starts counts as
 [approved](#approval) by the owner. What only the owner does at a browser (`ownerOnly`, `OWNERS_WRITES`, boards, the
-desktop app's sign-in and a server move's allow page) takes a page of this server: a request with Origin or Sec-Fetch-Site (`ownerAtBrowser`, `fromPage` in `http/caller.ts`). An agent sends neither, so
+desktop app's sign-in and a server move's allow page) takes a page of this server: a request with Origin, or Sec-Fetch-Site `same-origin` or `none` (`ownerAtBrowser`, `fromPage` in `http/caller.ts`); `cross-site` and `same-site` (another port of this computer) are another site's. The GitHub App's two returns, a navigation back from GitHub, are the exception: the callback needs the one-time state a page set out with. An agent sends neither, so
 it can't make a device or join code, which would let another computer in with `BIND=private`. Loopback trust also can't see a reverse proxy on this computer that adds none of the forwarding headers
 (nginx's plain `proxy_pass` adds none), and behind one every caller would be the owner. So `local` is only ever chosen,
 never what an unset `SIGN_IN` means (that is `workos`, which won't start without its variables): choosing this

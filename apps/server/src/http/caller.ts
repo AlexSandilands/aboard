@@ -25,8 +25,11 @@ export const LOCAL_OWNER: Device = {
 
 export const isLocalOwner = (device: Device | null): boolean => device?.id === LOCAL_OWNER.id;
 
-/** What Sec-Fetch-Site says of a request a page of this server made, or the owner typed: not another site's (m8). */
-const OUR_SITE = new Set(["same-origin", "same-site", "none"]);
+/**
+ * What Sec-Fetch-Site says of a request a page of this server made, or the owner typed: not another site's (m8), nor
+ * `same-site`, a page of another port on this computer (another server's).
+ */
+const OUR_SITE = new Set(["same-origin", "none"]);
 
 /**
  * Whether a page in a browser sent the request: it sends Origin with every write, and Sec-Fetch-Site with every request.
