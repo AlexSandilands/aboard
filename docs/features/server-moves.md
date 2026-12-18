@@ -37,8 +37,10 @@ once a second one has joined. A single board doesn't move between servers any mo
    there, the owner not signed in there yet), then **Finish the move** or **Roll back**.
 5. Finished, the old Cortex says where the server went and until when it keeps its copy. On the new host the section
    says **Moved here from …**, with **Move back…** until then; after the week, for a copy left on a joined machine,
-   **Delete the old copy**. The machine refuses that once a board of the copy was turned on again (a restore takes
-   its moved mark off): what was done in it since is only there (`deleteOld` in `serverMoves/hosting.ts`).
+   **Delete the old copy**. The machine refuses that once a board of the copy was turned on again: one runs, or one
+   the move archived lost its moved mark (a restore takes it off) or names somewhere else. What was done in it since is
+   only there. A board archived before the move, which the move didn't archive, doesn't count. Once the server moved
+   again from the copy, only the later move deletes it (`deleteOld` in `serverMoves/hosting.ts`).
 
 ### Refusals
 
