@@ -49,7 +49,7 @@ describe("deviceGroups", () => {
     const groups = deviceGroups({ devices, current: "b2" });
     expect(groups.browsers.map((d) => d.id)).toEqual(["b2", "b1"]);
     expect(groups.agents.map((d) => d.id)).toEqual(["a1", "c1"]);
-    // A machine that joined is in the Fleet alone (U5).
+    // A machine that joined is in the Fleet alone.
     expect(groups.machines.map((d) => d.id)).toEqual(["r1"]);
   });
 

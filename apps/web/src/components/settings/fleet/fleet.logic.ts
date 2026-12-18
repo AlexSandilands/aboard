@@ -285,7 +285,7 @@ export interface ReadinessVerdict {
 
 /**
  * The machine's readiness in a line, from what the board would start there: nothing is ready while no provider is on,
- * or while no project has a folder on it, whatever its checks say (U11).
+ * or while no project has a folder on it, whatever its checks say.
  */
 export function readinessVerdict({
   view,

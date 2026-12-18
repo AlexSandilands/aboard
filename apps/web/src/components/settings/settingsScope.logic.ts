@@ -26,7 +26,7 @@ export function scopeProject<P extends { id: string; archivedAt?: string | null 
   return projects.find((p) => p.id === requested && !p.archivedAt) ?? null;
 }
 
-/** The project the Projects page shows: the one asked for, else the first, so it never opens empty (U19). */
+/** The project the Projects page shows: the one asked for, else the first, so it never opens empty. */
 export function pageProject<P extends { id: string; archivedAt?: string | null }>(
   projects: ReadonlyArray<P>,
   requested: string | null | undefined,

@@ -49,7 +49,8 @@ import { followupEpicBranch } from "~/components/handoff/handoff.logic";
 import { deliverNotification } from "~/components/notifications/delivery";
 import { withCreated } from "~/components/notifications/notifications.logic";
 import { overridingProjects, type ProjectOverrideField } from "~/components/settings/settingsScope.logic";
-import { ApiError, api, eventsUrl } from "~/lib/api";
+import { ApiError, api, boardReady, eventsUrl } from "~/lib/api";
+import { boardKnown } from "~/lib/boardAddress";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards } from "./boardReducer";
@@ -756,6 +757,7 @@ export function useBoardEvents() {
     let source: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    let stopped = false;
     let connectedOnce = false;
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -925,7 +927,8 @@ export function useBoardEvents() {
     // Back on a network: don't wait out the browser's own delay. The stream may even have survived, and then a new one
     // costs nothing.
     const onOnline = () => reopen();
-    const connect = () => {
+    const open = () => {
+      if (stopped) return;
       source?.close();
       source = new EventSource(eventsUrl());
       source.addEventListener("ping", heard);
@@ -933,11 +936,24 @@ export function useBoardEvents() {
       source.addEventListener("message", onMessage);
       source.addEventListener("error", onError);
     };
+    // The stream names the page's board, as every request does (`boardReady`): opened on the server's default, it
+    // would reconnect to another board once this one is archived. Until the server says, try again as a lost stream does.
+    const connect = () => {
+      if (boardKnown()) return open();
+      void boardReady().then(open, () => {
+        if (stopped) return;
+        lost();
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(connect, reconnectDelay(failures));
+        failures += 1;
+      });
+    };
 
     connect();
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
     return () => {
+      stopped = true;
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       clearTimeout(retryTimer);

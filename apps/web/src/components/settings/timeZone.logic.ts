@@ -65,7 +65,7 @@ export function filterZones(options: readonly ZoneOption[], query: string): Zone
 
 /**
  * Whether the page gives the board this browser's time zone now: while it has none, once per page, and only once the
- * server has said the page's board is open. An archived board refuses the write (code-web-astra F19).
+ * server has said the page's board is open. An archived board refuses the write.
  */
 export const fillsTimeZone = ({
   unset,

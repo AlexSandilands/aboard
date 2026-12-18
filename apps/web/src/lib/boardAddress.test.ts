@@ -22,7 +22,7 @@ describe("the board of a page", () => {
   });
 
   it("is named in requests from an address without one once the server has said which it is", async () => {
-    // code-web-astra F1: archiving the board moved the server's default, and the page's next write went to another.
+    // archiving the board moved the server's default, and the page's next write went to another.
     const page = await at("/settings/integrations");
     expect(page.boardKnown()).toBe(false);
     expect(page.toBoard("/api/settings")).toBe("/api/settings");

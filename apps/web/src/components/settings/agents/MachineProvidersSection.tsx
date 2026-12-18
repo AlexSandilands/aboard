@@ -220,7 +220,7 @@ function ProviderOnMachine({
       {row.label}
     </span>
   );
-  // One verdict; what the machine found (path, version, MCP, models) is behind Details (U11).
+  // One verdict; what the machine found (path, version, MCP, models) is behind Details.
   const status = (
     <span className="flex items-start gap-1.5">
       <StatusDot tone={row.dot.tone} label={row.dot.label} className="mt-1" />

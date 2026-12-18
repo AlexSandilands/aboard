@@ -54,6 +54,25 @@ export function attachmentSrc(id: string): string {
   return toBoard(token ? `${attachmentUrl(id)}?token=${encodeURIComponent(token)}` : attachmentUrl(id));
 }
 
+let pinning: Promise<void> | null = null;
+
+/**
+ * Settles once requests know their board. At an address without one the server answers for its default board, which
+ * archiving this one changes, so nothing is sent until it has said which board the page opened on: reads, writes,
+ * uploads and the event stream alike. One question at a time; a failed one is asked again by the next request.
+ */
+export function boardReady(): Promise<void> {
+  if (boardKnown()) return Promise.resolve();
+  pinning ??= send<BoardList>(BOARDS_PATH, "GET").then(
+    (list) => void pinBoard(list.current),
+    (error: unknown) => {
+      pinning = null;
+      throw error;
+    },
+  );
+  return pinning;
+}
+
 /** Refuses an edit while the board is offline, rather than leave it to a request that can't arrive. */
 function assertOnline(): void {
   if (isOffline()) throw new ApiError("CONFLICT", OFFLINE_MESSAGE, 0);
@@ -67,6 +86,7 @@ function signInIfNeeded(status: number): void {
 /** Uploads an image (the body is the file itself). `taskId` is null in the new-task box, whose task isn't created yet. */
 export async function uploadAttachment(file: Blob, filename: string, taskId: string | null): Promise<TaskAttachment> {
   assertOnline();
+  await boardReady();
   const token = authToken();
   const query = new URLSearchParams({ filename, ...(taskId ? { taskId } : {}) });
   const res = await fetch(toBoard(`/api/attachments?${query}`), {
@@ -94,11 +114,13 @@ export async function api<T>(
   init?: { method?: string; body?: unknown; signal?: AbortSignal },
 ): Promise<T> {
   const method = init?.method ?? (init?.body === undefined ? "GET" : "POST");
-  if (method !== "GET") {
-    assertOnline();
-    // A write names its board, so it can't land on another one the server's default moved to.
-    if (!boardKnown()) await api<BoardList>(BOARDS_PATH).then((list) => pinBoard(list.current));
-  }
+  if (method !== "GET") assertOnline();
+  // The board list answers without a board: it is how the page learns its own.
+  if (path !== BOARDS_PATH) await boardReady();
+  return send<T>(path, method, init);
+}
+
+async function send<T>(path: string, method: string, init?: { body?: unknown; signal?: AbortSignal }): Promise<T> {
   const token = authToken();
   const headers: Record<string, string> = {};
   if (init?.body !== undefined) headers["content-type"] = "application/json";
@@ -131,6 +153,7 @@ export async function apiBytes<T>(
   init?: { method?: string; signal?: AbortSignal },
 ): Promise<T> {
   assertOnline();
+  await boardReady();
   const token = authToken();
   const res = await fetch(toBoard(path), {
     method: init?.method ?? "PUT",

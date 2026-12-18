@@ -14,7 +14,7 @@ const request = (isPending: boolean, isError: boolean) => {
 };
 
 describe("clearSettledError", () => {
-  // code-web-astra F7, F11, F12: an edit during "Starting…" reset the request and let a second one go.
+  // an edit during "Starting…" reset the request and let a second one go.
   it("leaves a request that is still running alone", () => {
     const pending = request(true, false);
     clearSettledError(pending);
@@ -35,7 +35,7 @@ describe("clearSettledError", () => {
 });
 
 describe("readState", () => {
-  // code-web-astra F8: a 503 on the current move showed the start offer as if no move were running.
+  // a 503 on the current move showed the start offer as if no move were running.
   it("tells a failed read apart from an empty answer", () => {
     expect(readState({ data: undefined, error: new Error("503") })).toBe("failed");
     expect(readState({ data: {}, error: null })).toBe("known");
@@ -48,7 +48,7 @@ describe("readState", () => {
 });
 
 describe("currentAnswer", () => {
-  // code-web-astra F9: a project move stayed enabled from a cached preview after the new one failed.
+  // a project move stayed enabled from a cached preview after the new one failed.
   it("refuses a cached answer once reading it again failed", () => {
     expect(currentAnswer({ data: { ok: true }, error: new Error("409"), isFetching: false })).toBe(false);
   });
@@ -63,7 +63,7 @@ describe("currentAnswer", () => {
 });
 
 describe("cancelIfClosed", () => {
-  // code-web-astra F13: Cancel before the code arrived left it valid.
+  // Cancel before the code arrived left it valid.
   it("cancels a code whose window was closed before it arrived", async () => {
     const cancelled: string[] = [];
     let open = true;

@@ -82,7 +82,7 @@ describe("the board's skills in Settings", () => {
       label: "Couldn't sync",
     });
     expect(syncLine(sync({ state: "unsupported" }), true).tone).toBe("muted");
-    // A connected machine isn't told it syncs "once it connects" (U17).
+    // A connected machine isn't told it syncs "once it connects".
     expect(syncLine(sync({ state: "never" }), true).label).toBe("Not synced yet");
     expect(syncLine(sync({ state: "never" }), false).label).toBe("Syncs when it connects");
     expect(differing(sync({ harnesses: changed(["a", "b"]) }))).toEqual([

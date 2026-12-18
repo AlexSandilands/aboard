@@ -26,7 +26,7 @@ type Kind = Extract<AddDeviceInput["kind"], "client" | "runner">;
 const COPY = {
   client: {
     title: "Add an agent",
-    // It opens every board on the server: a credential is the server's, not a board's (M44).
+    // It opens every board on the server: a credential is the server's, not a board's.
     description: "Its own credential, which opens every board on this server.",
     placeholder: "Claude Code on my laptop",
     waiting: "Waiting for the agent to connect…",

@@ -28,7 +28,7 @@ export function TimeZoneSection({ settings }: { settings: AppSettings }) {
     <SettingsSection id="board.time-zone.settings" title="Time zone">
       <SettingsRow
         id="board.time-zone.zone"
-        // The server's, which every board's schedules go by (code-web-astra F18).
+        // The server's, which every board's schedules go by.
         title="Time zone, for every board"
         description="The clock for schedules, recurring tasks, daily limits and Stats."
         info="It sets the clock of every board on this server: automations' schedules, Orchestrate's checks, recurring tasks, muted pop-ups, daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock. After a change, schedules carry on from that moment, and nothing runs a second time."
