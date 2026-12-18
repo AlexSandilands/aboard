@@ -80,3 +80,13 @@ export function replacedTasks<T extends Pick<TaskSummary, "hold" | "status">>(
   const started = held.filter((task) => task.status === "in_progress" || task.status === "review");
   return { started, planned: held.filter((task) => !started.includes(task)) };
 }
+
+/** The command to run on the machine: only with a code, at an address it can reach (`canJoinAt`). */
+export function joinCommand(
+  url: string | null,
+  address: JoinAddress,
+  code: { code: string } | null,
+  base: string,
+): string | null {
+  return code && canJoinAt(url, address) ? connectCommand(`${url}${base}`, code.code) : null;
+}

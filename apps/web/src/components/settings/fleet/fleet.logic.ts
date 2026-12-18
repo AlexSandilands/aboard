@@ -1,6 +1,7 @@
 // Pure helpers for Settings › Server › Fleet: what a machine's closed row says, and the sentences in it.
 import {
   BRAND,
+  SERVER_LAUNCHER_NAME,
   machineReadiness,
   type CallerTrust,
   type Machine,
@@ -118,7 +119,7 @@ export function trustLine(trust: CallerTrust): string {
   return TRUST_LEVELS.find((level) => level.value === trust)!.line;
 }
 
-/** The badge for a level, on the machine's closed row and its credential on the Devices page. Ask, the default, needs none. */
+/** The badge for a level, in the machine's open row. Ask, the default, needs none. */
 export function trustBadge(trust: CallerTrust | null): { tone: "info"; label: string } | null {
   if (trust === "trusted") return { tone: "info", label: "Trusted" };
   if (trust === "full") return { tone: "info", label: "Full trust" };
@@ -271,7 +272,7 @@ export function t3Line(machine: Machine): T3Line {
     connected: `Threads of the tasks ${name} holds start in its own T3 Code.`,
     "read-only": `${detail ?? "This connection can only read threads."} Pair a link that allows “Operate tasks”.`,
     "not-connected": `${name} has no connection to its T3 Code yet. Create a pairing link ${where}, and paste it here.`,
-    "not-running": `T3 Code isn't running on ${name}.`,
+    "not-running": `Start it on ${name} to connect it.`,
     // T3 Code's own sentence already says to pair again.
     error: `${detail ?? "T3 Code refused the connection."} Make one ${where}.`,
   };
@@ -297,12 +298,18 @@ export function readinessVerdict({
   /** How many checks need the user. */
   needs: number;
   providersOn: number;
-  projects: readonly Pick<MachineProjectView, "state">[];
+  /** Null when they couldn't be read: that is not "none". */
+  projects: readonly Pick<MachineProjectView, "state">[] | null;
 }): ReadinessVerdict {
   if (providersOn === 0) return { tone: "warning", text: "No provider is on, so nothing runs here." };
   if (needs > 0) return { tone: "warning", text: `${plural(needs, "thing")} to fix.` };
-  const placed = projects.filter((p) => p.state !== "missing" && p.state !== "not-set-up").length;
-  if (projects.length > 0 && placed === 0) return { tone: "warning", text: "No project has a folder here yet." };
+  if (projects === null) return { tone: "muted", text: "Its projects couldn't be read." };
+  // Only a folder known to be there counts: an unknown one may have no path at all.
+  if (projects.length > 0 && !projects.some((p) => p.state === "ready")) {
+    return projects.some((p) => p.state === "unknown")
+      ? { tone: "muted", text: "Its projects' folders aren't known yet." }
+      : { tone: "warning", text: "No project has a folder here yet." };
+  }
   if (view.groups.some((g) => g.state === "unknown")) return { tone: "muted", text: "Some checks can't be made yet." };
   const ready = view.groups.filter((g) => g.state === "ready").map((g) => g.title);
   return ready.length > 0
@@ -405,3 +412,13 @@ export const CHECKOUT_T3_ACTIONS: Record<CheckoutT3Action, string> = {
   "add-again": "Add again",
   connect: "Connect…",
 };
+
+/**
+ * What removing a machine leaves behind. This computer's runner is part of the server's own install: its service runs
+ * the server too, so uninstalling it would stop every board, and the runner joins again when the server next starts.
+ */
+export function removeMachineText(machine: Pick<Machine, "trust" | "updatesWithApp">): string {
+  if (machine.trust === "self" || machine.updatesWithApp)
+    return "It is this computer's own runner: it joins again when the server next starts.";
+  return `The runner stays installed there; ${SERVER_LAUNCHER_NAME} service uninstall removes it.`;
+}

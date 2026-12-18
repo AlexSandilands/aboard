@@ -1,6 +1,7 @@
 import { machineReadiness, pushName, type Machine, type MachineProjectT3 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  removeMachineText,
   TRUST_LEVELS,
   asSentence,
   confirmsTrust,
@@ -173,7 +174,7 @@ describe("the machine's T3 Code", () => {
     expect(line("not-connected").text).toContain("T3 Code's environment for engine, under Settings → Connections");
     expect(line("not-running")).toMatchObject({ badge: { label: "Not running" }, connect: true });
     // How to start it is in the pairing help beside it.
-    expect(line("not-running").text).toMatch(/^T3 Code isn't running on /);
+    expect(line("not-running").text).toBe("Start it on engine to connect it.");
     expect(line("error", "Token expired or revoked. Paste a new pairing link")).toMatchObject({
       badge: { label: "Connection refused", tone: "error" },
       text: "Token expired or revoked. Paste a new pairing link. Make one in T3 Code's environment for engine, under Settings → Connections.",
@@ -430,7 +431,7 @@ describe("readinessVerdict", () => {
   const verdict = (over: Partial<Parameters<typeof readinessVerdict>[0]>) =>
     readinessVerdict({ view: ready, needs: 0, providersOn: 1, projects: [], ...over }).text;
 
-  // U11: "Ready" while every provider was off, and "Everything is in place" while every project needed a folder.
+  // "Ready" while every provider was off, and "Everything is in place" while every project needed a folder.
   it("isn't ready while no provider is on", () => {
     expect(verdict({ providersOn: 0 })).toBe("No provider is on, so nothing runs here.");
   });
@@ -442,7 +443,26 @@ describe("readinessVerdict", () => {
     expect(verdict({ projects: [{ state: "not-set-up" }, { state: "ready" }] })).toBe("Ready for Headless runs.");
   });
 
+  it("isn't ready while its projects can't be read, or none of their folders is known yet", () => {
+    expect(verdict({ projects: null })).toBe("Its projects couldn't be read.");
+    expect(verdict({ projects: [{ state: "unknown" }] })).toBe("Its projects' folders aren't known yet.");
+    expect(verdict({ projects: [{ state: "unknown" }, { state: "ready" }] })).toBe("Ready for Headless runs.");
+  });
+
   it("counts what needs the user first", () => {
     expect(verdict({ needs: 2 })).toBe("2 things to fix.");
+  });
+});
+
+describe("removeMachineText", () => {
+  it("tells how to uninstall a runner of its own, which stays installed", () => {
+    expect(removeMachineText(machine({ trust: "ask" }))).toMatch(/service uninstall/);
+  });
+
+  it("never offers to uninstall this computer's runner: that service runs the server, and the runner joins again", () => {
+    const text = removeMachineText(machine({ trust: "self" }));
+    expect(text).not.toMatch(/uninstall/);
+    expect(text).toMatch(/joins again/);
+    expect(removeMachineText(machine({ updatesWithApp: true }))).not.toMatch(/uninstall/);
   });
 });

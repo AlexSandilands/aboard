@@ -111,7 +111,7 @@ function VersionPart({ machine }: { machine: Machine }) {
       {line.action ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            size="xs"
+            size="sm"
             variant="outline"
             disabled={update.isPending}
             onClick={() => update.mutate({ id: machine.id, now: line.action?.now ?? false })}
@@ -207,7 +207,7 @@ function T3Part({ machine }: { machine: Machine }) {
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
           />
-          <Button size="xs" disabled={!value.trim() || connect.isPending} onClick={submit}>
+          <Button size="sm" variant="outline" disabled={!value.trim() || connect.isPending} onClick={submit}>
             {connect.isPending ? "Connecting…" : machine.t3?.state === "connected" ? "Connect again" : "Connect"}
           </Button>
         </div>
@@ -293,7 +293,7 @@ function ReplacePart({ machine, machines }: { machine: Machine; machines: readon
           </p>
           {old.refusal ? null : (
             <div>
-              <Button size="xs" variant="outline" onClick={() => setConfirming(true)}>
+              <Button size="sm" variant="outline" onClick={() => setConfirming(true)}>
                 Replace the old {old.name}…
               </Button>
             </div>
@@ -345,8 +345,8 @@ function SessionHistoryPart({ machine }: { machine: Machine }) {
       </div>
       {machine.machineSharesSessions === false ? (
         <Hint>
-          Off on {machine.name} itself. Turn it on there:{" "}
-          <code className="font-mono text-xs">{shareSessionsCommand(true)}</code>
+          Off on the machine itself. Turn it on there:{" "}
+          <code className="font-mono text-xs break-all">{shareSessionsCommand(true)}</code>
         </Hint>
       ) : null}
     </Part>
@@ -404,10 +404,10 @@ function TrustPart({ machine }: { machine: Machine }) {
             when someone tells them to.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button size="xs" disabled={save.isPending} onClick={() => set("full")}>
+            <Button size="sm" disabled={save.isPending} onClick={() => set("full")}>
               Give full trust
             </Button>
-            <Button size="xs" variant="ghost" onClick={() => setRaising(false)}>
+            <Button size="sm" variant="ghost" onClick={() => setRaising(false)}>
               Cancel
             </Button>
           </div>
@@ -462,7 +462,7 @@ type MachineTab = "providers" | "boards" | "trust" | "machine";
 
 const MACHINE_TABS: ReadonlyArray<{ value: MachineTab; label: string }> = [
   { value: "providers", label: "Providers" },
-  { value: "boards", label: "Boards and limits" },
+  { value: "boards", label: "Limits" },
   { value: "trust", label: "Trust" },
   { value: "machine", label: "Machine" },
 ];
@@ -498,12 +498,18 @@ function MachineRow({
   // Sent here to connect this machine's T3 Code: bring that part into view, once. Settings scrolls to a whole card.
   useEffect(() => {
     if (!focused || !open) return;
-    // T3 Code is on the first tab, which a row opens on.
-    if (useMachineFocus.getState().part === "t3")
+    if (useMachineFocus.getState().part === "t3") {
+      // T3 Code is on the Providers tab: a row left on another one shows it first, then this runs again.
+      if (tab !== "providers") {
+        // oxlint-disable-next-line react/set-state-in-effect -- answers a request from another page, once
+        setTab("providers");
+        return;
+      }
       t3Ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
     onShown();
     useMachineFocus.getState().focus(null);
-  }, [focused, open, onShown]);
+  }, [focused, open, onShown, tab]);
   const trust = trustBadge(machine.trust);
   const facts = [summary.text, ...(machine.version ? [machine.version] : []), ...(trust ? [trust.label] : [])];
   return (
@@ -536,7 +542,7 @@ function MachineRow({
           {connected || machine.connection === "connecting" ? null : <ConnectionCallout machine={machine} />}
           <ToggleGroup
             aria-label={`About ${machine.name}`}
-            className="flex-wrap"
+            className="max-w-full overflow-x-auto"
             value={[tab]}
             onValueChange={(next) => {
               const picked = MACHINE_TABS.find((t) => t.value === next[0]);

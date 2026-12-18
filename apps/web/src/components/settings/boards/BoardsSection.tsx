@@ -362,7 +362,7 @@ export function BoardsSection() {
         title="Boards"
         headerAction={
           boards.data?.canManage ? (
-            <Button id="server.boards.new" size="sm" variant="outline" onClick={() => setMaking(true)}>
+            <Button id="server.boards.new" size="xs" variant="outline" onClick={() => setMaking(true)}>
               <PlusIcon /> New board…
             </Button>
           ) : null

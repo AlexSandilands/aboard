@@ -108,7 +108,7 @@ export function CheckoutRow({
         <div className="flex shrink-0 items-center gap-1.5">
           {clone?.state === "running" ? (
             <Button
-              size="xs"
+              size="sm"
               variant="ghost"
               disabled={dismiss.isPending}
               onClick={() => dismiss.mutate({ machineId: machine.id, projectId: view.projectId })}
@@ -117,8 +117,8 @@ export function CheckoutRow({
             </Button>
           ) : line.action ? (
             <Button
-              size="xs"
-              variant={view.state === "ready" ? "ghost" : view.state === "missing" ? "outline" : "default"}
+              size="sm"
+              variant={view.state === "ready" ? "ghost" : "outline"}
               disabled={!reachable(machine)}
               onClick={onSetUp}
             >
@@ -134,11 +134,11 @@ export function CheckoutRow({
         <Callout tone="error">
           <p className="break-words">{asSentence(clone.error ?? "The clone failed")}</p>
           <div className="flex flex-wrap gap-2">
-            <Button size="xs" variant="outline" disabled={!reachable(machine)} onClick={onSetUp}>
+            <Button size="sm" variant="outline" disabled={!reachable(machine)} onClick={onSetUp}>
               Try again…
             </Button>
             <Button
-              size="xs"
+              size="sm"
               variant="ghost"
               disabled={dismiss.isPending}
               onClick={() => dismiss.mutate({ machineId: machine.id, projectId: view.projectId })}

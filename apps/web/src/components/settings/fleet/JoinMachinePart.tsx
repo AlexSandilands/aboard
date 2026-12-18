@@ -7,22 +7,22 @@ import { useNow } from "~/hooks/useNow";
 import { boardBase } from "~/lib/boardAddress";
 import type { JoinCode } from "~/state/joinCodes";
 import { CommandSnippet, CopyButton, InfoHover, StatusDot } from "../settingsLayout";
-import { canJoinAt, connectCommand, countdown, joinStep, joinUrlFrom, type JoinStep } from "./joinMachine.logic";
+import { canJoinAt, countdown, joinCommand, joinStep, joinUrlFrom, type JoinStep } from "./joinMachine.logic";
 import { Hint } from "./parts";
 import { RemoveMachineCallout } from "./RemoveMachine";
 import { ReplaceMachineCallout, mayReplace } from "./ReplaceMachine";
 
 const Code = ({ children }: { children: ReactNode }) => <code className="font-mono text-xs">{children}</code>;
 
-/** Why no other computer can connect to this board yet, in a line, and the two ways to change it behind it. */
+/** Why no other computer can connect to this server yet, in a line, and the two ways to change it behind it. */
 function NotListening() {
   return (
     <div className="flex flex-wrap items-center gap-1 text-xs text-warning-foreground">
-      Other computers can&apos;t reach this board yet.
+      Other computers can&apos;t reach this server yet.
       <InfoHover label="How to let them">
         <ul className="flex list-disc flex-col gap-1 ps-4">
           <li>
-            <strong className="font-semibold">Over Tailscale:</strong> start the board with{" "}
+            <strong className="font-semibold">Over Tailscale:</strong> start the server with{" "}
             <Code>{brandEnv("BIND")}=private</Code>, or <Code>{brandEnv("CORTEX_BIND")}=private</Code> if the background
             service runs it.
           </li>
@@ -78,9 +78,9 @@ function Outcome({ step, onClose }: { step: JoinStep; onClose: () => void }) {
           {replaced
             ? "The new install has its name, prefix, settings and tasks. Set up its projects and sign its agents in on its card in the Fleet."
             : step.again
-              ? "The board knows this install: it kept its name, prefix and tasks."
+              ? "The server knows this install: it kept its name, prefix and tasks."
               : replaces
-                ? `This board already has ${/^[aeiou]/i.test(replaces.name) ? "an" : "a"} “${replaces.name}”, and this isn't the same install, so it got a name of its own.`
+                ? `This server already has ${/^[aeiou]/i.test(replaces.name) ? "an" : "a"} “${replaces.name}”, and this isn't the same install, so it got a name of its own.`
                 : "Set up its projects and sign its agents in on its card in the Fleet."}
         </p>
       </div>
@@ -129,6 +129,7 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
   const addressId = useId();
   const url = joinUrlFrom(data.joinAddress.fixed ? (data.joinAddress.url ?? "") : typed);
   const ready = canJoinAt(url, data.joinAddress);
+  const command = joinCommand(url, data.joinAddress, code, boardBase);
 
   const newCode = (label: string, variant: "default" | "outline") => (
     <Button size="sm" variant={variant} disabled={!ready || join.making} onClick={join.make}>
@@ -170,37 +171,39 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
       )}
       {open ? <Outcome step={step} onClose={onClose} /> : null}
       {failure}
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <span>Run this on the machine:</span>
-        {code && url ? (
-          <CommandSnippet wrap command={connectCommand(`${url}${boardBase}`, code.code)} />
-        ) : (
-          <Hint>Enter this board&apos;s address below for the command.</Hint>
-        )}
-      </div>
+      {/* One test for the command and the warning: never a command for an address the machine can't reach. */}
+      {command ? (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span>Run this on the machine:</span>
+          <CommandSnippet wrap command={command} />
+        </div>
+      ) : ready ? null : url === null && data.joinAddress.listens ? (
+        <Hint>Enter this server&apos;s address below.</Hint>
+      ) : (
+        <NotListening />
+      )}
       {data.joinAddress.fixed ? null : (
         <div className="flex min-w-0 flex-col gap-1">
           <label htmlFor={addressId} className="text-xs font-medium text-foreground/80">
-            This board&apos;s address, as the machine reaches it
+            This server&apos;s address, as the machine reaches it
           </label>
           <Input
             id={addressId}
             size="sm"
             value={typed}
-            placeholder="https://board.example.com"
+            placeholder="https://cortex.example.com"
             spellCheck={false}
             onChange={(e) => setTyped(e.target.value)}
           />
         </div>
       )}
-      {data.joinAddress.listens ? null : <NotListening />}
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground">Not installed there yet?</summary>
         <div className="mt-2 flex min-w-0 flex-col gap-1.5">
           {data.releaseAvailable ? (
             <CommandSnippet command={data.installCommand} />
           ) : (
-            <Hint>This board runs from source: install a runner of this version yourself.</Hint>
+            <Hint>This server runs from source: install a runner of this version yourself.</Hint>
           )}
         </div>
       </details>

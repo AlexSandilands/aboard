@@ -13,7 +13,7 @@ import type { JoinCode } from "~/state/joinCodes";
 import { JoinMachinePart } from "./JoinMachinePart";
 
 /**
- * Add a machine: it joins with a code and opens its connection to the board itself
+ * Add a machine: it joins with a code and opens its connection to the server itself
  * (docs/features/fleet.md#joining-with-a-code). `join` comes from the caller, which makes the code as it opens the window.
  */
 export function AddMachineDialog({
@@ -24,7 +24,7 @@ export function AddMachineDialog({
 }: {
   data: FleetResponse;
   join: JoinCode;
-  /** Makes a credential for a script instead of the code. Only the Devices page offers it. */
+  /** Makes a credential for a script instead of the code. */
   onByHand?: () => void;
   onClose: () => void;
 }) {

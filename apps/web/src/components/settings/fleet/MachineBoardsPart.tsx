@@ -131,7 +131,7 @@ function BoardRow({
   };
   return (
     <tr className={cn(rowClass, !board.on && "text-muted-foreground")}>
-      <td className="px-2 py-1.5 max-sm:col-span-2">
+      <td className="px-2 py-1.5 max-sm:col-span-2" colSpan={cells ? undefined : SAIL_LIMIT_KEYS.length + 1}>
         <span className="flex items-center gap-2.5">
           <Switch
             size="sm"

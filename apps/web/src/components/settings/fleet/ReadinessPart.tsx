@@ -124,7 +124,8 @@ export function ReadinessPart({
   const fixesShown = canFix ? (fixes ?? NO_FIXES) : undefined;
   const active = useSettingsSelect(activeIds) ?? NO_PROVIDERS;
   // Each project's checks there that fail join the machine's own (#228): one list of what to fix on it.
-  const projects = useMachineProjects(machine.id).data?.projects ?? NO_PROJECTS;
+  const projectsRead = useMachineProjects(machine.id);
+  const projects = projectsRead.data?.projects ?? NO_PROJECTS;
   if (machine.connection === "needs-update" || !machine.logins) {
     return (
       <p className="text-xs text-muted-foreground">
@@ -144,7 +145,13 @@ export function ReadinessPart({
       return [row.id, project?.path ? `in ${project.path} on ${machine.name}` : undefined] as const;
     }),
   );
-  const verdict = readinessVerdict({ view, needs: missing.length, providersOn: active.length, projects });
+  const verdict = readinessVerdict({
+    view,
+    needs: missing.length,
+    providersOn: active.length,
+    // A failed read isn't an empty list; one still on its way isn't either.
+    projects: projectsRead.data ? projects : projectsRead.error ? null : [{ state: "unknown" }],
+  });
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">

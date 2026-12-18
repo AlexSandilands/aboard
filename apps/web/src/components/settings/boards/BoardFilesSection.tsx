@@ -362,15 +362,15 @@ function ExportRow() {
       control={
         <>
           <Select items={items} value={value} onValueChange={(next) => next && setChosen(next)}>
-            <SelectTrigger size="sm" aria-label="Boards to export" className="min-w-36">
+            <SelectTrigger size="sm" aria-label="Boards to export" className="max-w-56 min-w-36">
               <SelectValue />
             </SelectTrigger>
-            <SelectPopup>
+            <SelectPopup className="max-w-[min(20rem,calc(100vw-2rem))]">
               {items.map((item) => (
                 <SelectItem key={item.value} value={item.value}>
-                  <span className="flex items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-2" title={item.label}>
                     {item.color === null ? null : <BoardDot color={item.color} />}
-                    {item.label}
+                    <span className="truncate">{item.label}</span>
                   </span>
                 </SelectItem>
               ))}
