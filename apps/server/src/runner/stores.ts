@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { BOARD_ID_PATTERN, FoundTaskReply, boardBasePath, splitBoardPath } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import { COPIED_SETTINGS, MACHINES_SETTINGS, copySettings } from "../boards/copySettings.ts";
+import { markRunnerFolder } from "../boards/legacyFolder.ts";
 import { BOARD_DB_FILE, BOARDS_FOLDER } from "../boards/onDisk.ts";
 import { startWork } from "../boards/runtime.ts";
 import { configWith, type Config } from "../config.ts";
@@ -157,6 +158,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   });
 
   const first = createContext(config, overrides, undefined, scopeOf(null));
+  // The folder is a runner's from now on, joined or not: nothing takes it for an old board's (`folderKind`).
+  if (!inMemory) markRunnerFolder(config.homeDir);
   followMachineSettings(first, () => [...stores.values()].map((store) => store.ctx));
   const firstStore: Store = { boardId: null, ctx: first, fetch: () => notFound("Not ready"), stop: null };
 

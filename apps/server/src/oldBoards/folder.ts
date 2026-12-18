@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  brandEnv,
   BRAND,
   rejoinCommand,
   repositoryAddressOf,
@@ -27,6 +28,7 @@ import {
   type OldWorktree,
 } from "@repo/contracts";
 import { THIS_COMPUTERS } from "../boards/copySettings.ts";
+import { runnerEvidence } from "../boards/legacyFolder.ts";
 import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { oldBoardHomeOf } from "../config.ts";
 import { openDatabase, unknownMigrations, type Db } from "../db/database.ts";
@@ -436,6 +438,15 @@ async function origins(dump: BoardDump, runGit: RunGit): Promise<Map<string, str
 
 /** Why the old folder can't be read now, or null. Reads `server.json` and the schemas only. */
 export function oldFolderRefusal(dir: string, alive: (pid: number) => boolean = isAlive): string | null {
+  // Only an old board server's folder is read, brought and removed: a runner's (the service's, say, named by the same
+  // `HOME`) or one that can't be told is left as it is (`folderKind`).
+  const kind = runnerEvidence(dir);
+  if (kind === "runner") {
+    return `${dir} is a runner's folder, not the old board server's, so it is left as it is. If the old boards are in another folder, set ${brandEnv("BOARD_HOME")} to it.`;
+  }
+  if (kind === "unclear") {
+    return `${dir} holds tasks of a board and of a runner from before Cortex, so it is left as it is. If the old boards are in another folder, set ${brandEnv("BOARD_HOME")} to it.`;
+  }
   const live = liveServer(dir, alive);
   if (live) {
     return `The old board server is running on it (process ${live.pid}${live.url ? `, ${live.url}` : ""}). Stop it first: quit the app or the older service that runs it. If nothing runs it, its last run didn't end cleanly: remove ${join(dir, "server.json")} yourself.`;

@@ -478,6 +478,9 @@ export function createBoardBringing(
       // Something it would lose that the owner wasn't shown: they look again first.
       const unseen = (await removeWarnings(dir, brought)).filter((w) => !warned.includes(w));
       if (unseen.length > 0) throw new AppError("CONFLICT", `Look at this before removing it: ${unseen.join(" ")}`);
+      // Once more just before: a runner may have started on it while the warnings were looked for.
+      const still = oldFolderRefusal(dir);
+      if (still) throw new AppError("CONFLICT", still);
       rmSync(dir, { recursive: true, force: true });
       store.write(() => store.settings.set(BROUGHT_KEY, { ...brought, removed: true }));
       logInfo(log, "boards", `removed the old board server's folder ${dir}`);

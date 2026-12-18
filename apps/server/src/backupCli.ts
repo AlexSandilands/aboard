@@ -23,8 +23,8 @@ import {
 } from "@repo/contracts";
 import { boardConfig } from "./boards/folders.ts";
 import { boardsOnDisk } from "./boards/onDisk.ts";
-import { holdsOldBoard, holdsRunnerThings } from "./boards/legacyFolder.ts";
-import { loadConfig, type Config } from "./config.ts";
+import { folderKind, holdsRunnerThings } from "./boards/legacyFolder.ts";
+import { defaultHomeDir, loadConfig, type Config } from "./config.ts";
 import { createContext } from "./context.ts";
 import { openDatabase } from "./db/database.ts";
 import { AppError } from "./errors.ts";
@@ -58,12 +58,22 @@ function offline(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const cortexHome = env[brandEnv("CORTEX_HOME")]?.trim() || undefined;
   let dataHome = cortexHome ?? home;
   if (!cortexHome && home) {
-    // A board database alone is a cloud host's first board as much as a runner's store: only a runner's own files say.
-    const old = holdsOldBoard(home);
-    if (old || holdsRunnerThings(home)) {
+    // A cloud host's data dir is Cortex's (`cortex`), or empty before its first start; a runner's, or one that can't be
+    // told, is no board this command writes to or exports.
+    const kind = folderKind(home);
+    const choose = (what: string) =>
+      new AppError("CONFLICT", `${home} ${what}. Set ${brandEnv("CORTEX_HOME")} to the Cortex data dir you mean.`);
+    if (kind === "unclear") throw choose("holds tasks of a board and of a runner from before Cortex");
+    // A board database alone, with no runner's mark: a cloud host's first board, or a runner's store from before the
+    // mark. With a Cortex at its default place too, which one is meant isn't for this command to guess.
+    if (kind === "runner" && !holdsRunnerThings(home)) {
+      if (folderKind(defaultHomeDir("cortex")) === "cortex") {
+        throw choose(`may be a runner's folder, and this computer's Cortex is in ${defaultHomeDir("cortex")}`);
+      }
+    } else if (kind === "old-board" || kind === "runner") {
       dataHome = undefined;
       console.log(
-        old
+        kind === "old-board"
           ? `${home} holds the board server's data from before Cortex, which this leaves as it is: using Cortex's.`
           : `${home} is a runner's folder: using Cortex's.`,
       );

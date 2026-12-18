@@ -9,9 +9,11 @@ import { fileURLToPath } from "node:url";
 import { BOARDS_PATH, BRAND, brandEnv, SERVICE_SWITCHES_FILE, type BoardSnapshot, type Health } from "@repo/contracts";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { openDatabase } from "./db/database.ts";
+import { startServer } from "./server.ts";
 import { writeServerFile } from "./serverFile.ts";
+import { withoutProcesses } from "./test/harness.ts";
+import { LOCAL_SIGN_IN, serverConfig } from "./test/serverConfig.ts";
 import { boardsServer } from "./test/boards.ts";
-import { LOCAL_SIGN_IN } from "./test/serverConfig.ts";
 
 // `pnpm backup` as a process, beside a cloud server on the same data dir.
 
@@ -132,6 +134,51 @@ it(
       expect(refused.out).toContain("cut short");
     }
     expect(readdirSync(personal.folder)).not.toContain(expect.stringContaining("before-restore"));
+  },
+);
+
+it(
+  "exports this computer's Cortex, not a runner's folder HOME names, with nothing but what the runner left there",
+  { timeout: 120_000 },
+  async () => {
+    // A runner of this version, started and stopped, never joined: its database and what it wrote itself.
+    const runnerHome = join(home, "runner");
+    mkdirSync(runnerHome);
+    const runner = await startServer(
+      serverConfig({ role: "runner", homeDir: runnerHome }),
+      withoutProcesses({ log: { warn: () => {}, info: () => {} } }),
+    );
+    const runnerCtx = runner.contexts()[0]!;
+    runnerCtx.services.tasks.create({ title: "The runner's own", projectId: runnerCtx.services.projects.general().id });
+    await runner.close();
+    expect(readdirSync(runnerHome)).not.toContain(SERVICE_SWITCHES_FILE);
+    // This computer's Cortex at its default place, with a task.
+    const cortexHome = join(home, `.${BRAND.id}-cortex`);
+    mkdirSync(cortexHome);
+    const s = await boardsServer({
+      homeDir: cortexHome,
+      dbPath: join(cortexHome, "data.sqlite"),
+      signIn: LOCAL_SIGN_IN,
+    });
+    const { generalProjectId } = await s.json<BoardSnapshot>("/api/board");
+    await s.json("/api/tasks", { method: "POST", json: { title: "On Cortex", projectId: generalProjectId } });
+    await s.stop();
+
+    const dump = join(home, "dump.json");
+    const done = await backupWith({ [brandEnv("HOME")]: runnerHome }, "export", "--file", dump);
+    expect(done.out).toContain("is a runner's folder");
+    expect(done.out).toContain("Exported 1 task(s)");
+    const exported = readFileSync(dump, "utf8");
+    expect(exported).toContain("On Cortex");
+    expect(exported).not.toContain("The runner's own");
+
+    // A board database alone, with no mark, beside that Cortex: which one is meant is asked, not guessed.
+    const lone = join(home, "lone");
+    boardIn(lone, "Lone work");
+    const asked = await backupWith({ [brandEnv("HOME")]: lone }, "export", "--file", join(home, "lone.json"));
+    expect(asked.code).toBe(1);
+    expect(asked.out).toContain(brandEnv("CORTEX_HOME"));
+    expect(existsSync(join(home, "lone.json"))).toBe(false);
   },
 );
 

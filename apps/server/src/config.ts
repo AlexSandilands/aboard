@@ -11,7 +11,7 @@ import {
   brandEnv,
   localCortexEnv,
 } from "@repo/contracts";
-import { folderKind, holdsOldBoard } from "./boards/legacyFolder.ts";
+import { folderKind, runnerRefusal } from "./boards/legacyFolder.ts";
 import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
 import { signInFileEnv } from "./serverMoves/signInFile.ts";
@@ -184,12 +184,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
   const homeDir = env[brandEnv("HOME")]?.trim() || defaultHomeDir(role);
   // A runner's store is a board database it upgrades: on the old board server's folder it would upgrade that board in
   // place, which Cortex only ever reads to bring its boards in.
-  if (role === "runner" && holdsOldBoard(homeDir)) {
-    throw new Error(
-      `${homeDir} holds the board server's data from before Cortex, so a runner won't run there. Unset ` +
-        `${brandEnv("HOME")} to run it in its own folder, and bring those boards into Cortex.`,
-    );
-  }
+  const refused =
+    role === "runner" ? runnerRefusal(homeDir, brandEnv("HOME"), Boolean(env[brandEnv("HOME")]?.trim())) : null;
+  if (refused) throw new Error(refused);
   const cloud = role === "cortex" ? loadCloud(env, bindEnv, homeDir) : {};
   const localRunner = role === "cortex" ? loadLocalRunner(env, cloud.signIn!) : undefined;
   mkdirSync(homeDir, { recursive: true });
@@ -261,14 +258,11 @@ function loadLocalRunner(env: NodeJS.ProcessEnv, signIn: SignInConfig): LocalRun
   const value = env[name]?.trim() || null;
   if (value !== null && value !== "on" && value !== "off") throw new Error(`${name} must be on or off, not "${value}"`);
   if ((value ?? (signIn.provider.kind === "local" ? "on" : "off")) === "off") return null;
-  const homeDir = env[brandEnv("RUNNER_HOME")]?.trim() || defaultHomeDir("runner");
+  const given = env[brandEnv("RUNNER_HOME")]?.trim();
+  const homeDir = given || defaultHomeDir("runner");
   // Its runner's store is upgraded as the runner's own is (loadConfig).
-  if (holdsOldBoard(homeDir)) {
-    throw new Error(
-      `${homeDir} holds the board server's data from before Cortex, so a runner won't run there. Unset ` +
-        `${brandEnv("RUNNER_HOME")} to run it in its own folder, and bring those boards into Cortex.`,
-    );
-  }
+  const refused = runnerRefusal(homeDir, brandEnv("RUNNER_HOME"), Boolean(given));
+  if (refused) throw new Error(refused);
   return {
     homeDir,
     port: portOf(env, "RUNNER_PORT", DEFAULT_RUNNER_PORT),

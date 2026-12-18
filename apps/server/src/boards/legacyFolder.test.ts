@@ -1,11 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, SERVICE_SWITCHES_FILE } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../db/database.ts";
 import { openServerStore } from "./store.ts";
-import { folderKind } from "./legacyFolder.ts";
+import { addBoardTask, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
+import { folderKind, markRunnerFolder } from "./legacyFolder.ts";
 
 // Which data a folder holds, as the service, a runner and the backup CLI choose theirs by it: a runner never opens an old
 // board as its store, and keeps the folder it has.
@@ -101,6 +102,34 @@ describe("what a folder holds", () => {
     const joined = temp();
     writeFileSync(join(joined, "connection.json"), "{}");
     expect(folderKind(joined)).toBe("runner");
+  });
+
+  it("is a released runner's by what a runner kept, and the mark any runner writes now", () => {
+    // Only the General project every server made, and its setting.
+    const unpaired = join(temp(), "runner");
+    releasedRunner(unpaired, { paired: false });
+    expect(folderKind(unpaired)).toBe("runner");
+    // Paired, holding a task: each of its tasks has its working copy.
+    const paired = join(temp(), "runner");
+    releasedRunner(paired, { paired: true });
+    expect(folderKind(paired)).toBe("runner");
+    // Beside a board server's with projects and no task yet, which stays a board.
+    const board = join(temp(), "board");
+    projectOnlyBoard(board);
+    expect(folderKind(board)).toBe("old-board");
+    // A task of each: nothing takes it for either.
+    const mixed = join(temp(), "runner");
+    releasedRunner(mixed, { paired: true });
+    addBoardTask(mixed);
+    expect(folderKind(mixed)).toBe("unclear");
+    // A runner of this version marks its folder: a board's tasks don't make it a board.
+    const marked = temp();
+    database(marked, { migrateTo: BEFORE_CORTEX, tasks: 2 });
+    expect(folderKind(marked)).toBe("old-board");
+    markRunnerFolder(marked);
+    expect(folderKind(marked)).toBe("runner");
+    // Read from copies: nothing is written beside the database looked at.
+    expect(readdirSync(board).sort()).toEqual(["data.sqlite"]);
   });
 
   it("is Cortex's when its list of boards goes with boards of this version", () => {

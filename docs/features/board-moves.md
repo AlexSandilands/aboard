@@ -44,6 +44,9 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
 The folder is `BOARD_HOME`, else `~/.<id>`. This computer's Cortex (`<id>-server --cortex`, the desktop app's and the
 background service's, `localCortexEnv`) passes the old board's `HOME` as `BOARD_HOME`; the sandbox passes a folder of
 its own, so a sandbox never reads the real one. A Cortex reads no folder of its own (`BOARD_HOME` is its `HOME`).
+Nor a runner's: the same `HOME` names the service's runner's folder when the service started there, so a folder with a
+runner's mark or what a released runner kept, or one that can't be told, is refused before it is read, brought or
+removed (`runnerEvidence`, in `oldFolderRefusal`), and removal checks again just before it deletes.
 
 ### Reading the folder
 
