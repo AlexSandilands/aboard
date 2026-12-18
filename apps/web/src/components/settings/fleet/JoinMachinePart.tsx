@@ -169,7 +169,7 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
       ) : (
         <div>{newCode("Get a code", "default")}</div>
       )}
-      {open ? <Outcome step={step} onClose={onClose} /> : null}
+      {open && ready ? <Outcome step={step} onClose={onClose} /> : null}
       {failure}
       {/* One test for the command and the warning: never a command for an address the machine can't reach. */}
       {command ? (

@@ -275,7 +275,7 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           <BoardDetails board={board} />
           {can.open ? (
-            <Button size="sm" variant="ghost" render={<a href={board.path} aria-label={`Open ${board.name}`} />}>
+            <Button size="sm" variant="outline" render={<a href={board.path} aria-label={`Open ${board.name}`} />}>
               Open
             </Button>
           ) : null}
