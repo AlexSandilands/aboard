@@ -61,6 +61,42 @@ describe("a machine's settings after its CLI path changes", () => {
     expect(rejected.state).toBe("unanswered");
   });
 
+  it("never shows what the old CLI said as the new one's while the machine refuses the new path", async () => {
+    const pair = await createBoardAndRunner({
+      runner: {
+        log: quiet,
+        providerProbes: {
+          resolve: (cmd: string) => (cmd.endsWith("claude") ? cmd : null),
+          version: async () => "1.0.0",
+          readFile: () => null,
+          claudeMcp: async () => "",
+        },
+      },
+    });
+    stops.push(pair.stop);
+    const { board, machine } = pair;
+    const providers = board.integrations.machineProviders;
+    board.services.settings.update({ providers: enabled });
+    await providers.setCliPath(machine.id, "claude-code", "/new/claude");
+    const request = board.integrations.fleet.request.bind(board.integrations.fleet);
+    let refusing = true;
+    board.integrations.fleet.request = async (id, path, ...rest) =>
+      refusing && path.endsWith("/settings") ? new Response("error", { status: 500 }) : request(id, path, ...rest);
+    expect((await providers.setCliPath(machine.id, "claude-code", "/third/claude")).state).toBe("unanswered");
+    const scanned = (entry: Awaited<ReturnType<typeof providers.read>>["machines"][number]) =>
+      entry.report.providers?.ok
+        ? entry.report.providers.value.providers.find((p) => p.id === "claude-code")?.cli?.path
+        : undefined;
+    // Asked again: the machine still runs the old path, which isn't shown as the new one's.
+    const [refused] = (await providers.read({ machineId: machine.id, parts: ["providers"], refresh: true })).machines;
+    expect(refused!.state === "live" && scanned(refused!) === "/new/claude").toBe(false);
+    // Once it takes the settings, what is shown is the new CLI's.
+    refusing = false;
+    const [repaired] = (await providers.read({ machineId: machine.id, parts: ["providers"] })).machines;
+    expect(repaired!.state).toBe("live");
+    expect(scanned(repaired!)).toBe("/third/claude");
+  });
+
   it("read models, limits, MCP servers and a ticket's tools from the new CLI at once", async () => {
     const lists: string[] = [];
     let userCalls = 0;
