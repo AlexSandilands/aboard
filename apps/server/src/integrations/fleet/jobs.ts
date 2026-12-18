@@ -59,6 +59,8 @@ export interface MachineJobs {
   inFlight(counts?: (kind: string) => boolean): number;
   /** Whether a job for the task is still going here. */
   runningFor(taskId: string): boolean;
+  /** Whether a job by this id is in memory here, going or finished. */
+  has(id: string): boolean;
 }
 
 interface Job {
@@ -230,5 +232,7 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
       [...jobs.values()].filter((job) => job.state === "running" && counts(job.kind)).length,
 
     runningFor: (taskId) => [...jobs.values()].some((job) => job.state === "running" && job.taskId === taskId),
+
+    has: (id) => jobs.has(id),
   };
 }

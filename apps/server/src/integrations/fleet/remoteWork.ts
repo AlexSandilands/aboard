@@ -941,24 +941,27 @@ export function createRemoteWork(deps: {
     kind: "shell" | "script",
     to: SentWork,
     request: Omit<ShellRequest | ScriptRequest, "cwd" | "taskId" | "sentTo" | "signal">,
+    taskId: string | null | undefined,
   ): Promise<T> => {
     const machine = { id: to.machineId, name: services().fleet.get(to.machineId).name };
     const projectKind = kind === "shell" ? "project-shell" : "project-script";
     const job = await projectJob(machine, to.projectId, { id: jobId(projectKind), kind: projectKind, request });
+    // Named by its task there, so a stop of the task cancels it (jobs.stopFor).
+    if (taskId) job.taskId = taskId;
     return (await runJob(machine, job, COMMAND_GRACE_MS)) as T;
   };
 
   const command = <T>(kind: "shell" | "script", request: ShellRequest | ScriptRequest): Promise<T> | null => {
     if (request.sentTo) {
-      const { cwd: _folder, taskId: _task, sentTo, signal: _signal, ...rest } = request;
-      return sentCommand<T>(kind, sentTo, rest);
+      const { cwd: _folder, taskId, sentTo, signal: _signal, ...rest } = request;
+      return sentCommand<T>(kind, sentTo, rest, taskId);
     }
     const machine = holderOf(request.taskId);
     if (!machine || !request.taskId) return null;
     // A machine keeps no copy of the task: it runs in its folder for the task's project (ADR 0042).
     const { cwd: _folder, taskId, sentTo: _sentTo, signal: _signal, ...rest } = request;
     const projectId = services().tasks.summary(taskId).projectId;
-    return sentCommand<T>(kind, { machineId: machine.id, projectId }, rest);
+    return sentCommand<T>(kind, { machineId: machine.id, projectId }, rest, taskId);
   };
 
   return {

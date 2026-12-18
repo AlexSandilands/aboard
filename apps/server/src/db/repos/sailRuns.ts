@@ -355,6 +355,16 @@ export function createSailRunsRepo(sql: Sql) {
     setRanOn(id: string, machineId: string): void {
       sql.run("UPDATE sail_runs SET ran_on_id = ? WHERE id = ?", machineId, id);
     },
+    /** A machine's runs adopted for a task it has no row of, by the end of their key (`ADOPTED_TASK_MARK` and the id). */
+    adoptedForTask(keyEnd: string): SailRun[] {
+      return sql
+        .all<RunRow>(
+          "SELECT * FROM sail_runs WHERE dedupe_key LIKE 'machine:%' AND substr(dedupe_key, -length(?)) = ?",
+          keyEnd,
+          keyEnd,
+        )
+        .map(toRun);
+    },
     /** The machine `setRanOn` recorded, or null. */
     ranOn(id: string): string | null {
       return (

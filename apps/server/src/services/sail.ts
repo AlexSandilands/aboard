@@ -85,6 +85,7 @@ import { AppError } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import {
   ADOPTED_PREFIX,
+  ADOPTED_TASK_MARK,
   SAIL_ENGINE_KEY,
   SAIL_IMPROVE_KEY,
   SAIL_MACHINE_TOTALS_KEY,
@@ -424,7 +425,9 @@ export interface SailService {
    * nothing here logs it on the task, flags it or notifies anyone, since the board does when it ends. Kept so the
    * runner counts it as in flight, finds its session, and cleans up its worktree later.
    */
-  adopt(run: SailRun, projectId: string | null): SailRun;
+  adopt(run: SailRun, projectId: string | null, forTask?: string): SailRun;
+  /** On a runner: the runs its board sent here for a task it has no row of (`adopt`'s `forTask`). */
+  adoptedForTask(taskId: string): SailRun[];
   /** On a runner: a run its board sent here (see `adopt`), by the board's id; null when it never came. */
   adopted(runId: string): SailRun | null;
   /** Ends an adopted run, as quietly as it was kept. */
@@ -1726,7 +1729,12 @@ export function createSailService(
     endMachineRuns(machineId, error, taskId) {
       const stranded = repos.sailRuns
         .withStatus(SAIL_ACTIVE_STATUSES)
-        .filter((r) => r.machine?.id === machineId && (taskId === undefined || r.taskId === taskId));
+        // Its own runs, replayed here, and those this board sent it as jobs (`sentTo`): neither goes on once it is gone.
+        .filter(
+          (r) =>
+            (r.machine?.id === machineId || r.sentTo?.id === machineId) &&
+            (taskId === undefined || r.taskId === taskId),
+        );
       if (stranded.length === 0) return 0;
       core.write((fx) => {
         const at = nowIso();
@@ -1811,7 +1819,7 @@ export function createSailService(
       });
       if (kept?.newlyFailed) autoPauseAfter(kept.next);
     },
-    adopt(run, projectId) {
+    adopt(run, projectId, forTask) {
       const at = nowIso();
       const adopted: SailRun = {
         ...run,
@@ -1819,7 +1827,7 @@ export function createSailService(
         // Its own here, as the machine's other runs are.
         sentTo: null,
         // The board's key is the board's: a run it retries arrives under a new id with the same key.
-        dedupeKey: `${ADOPTED_PREFIX}${run.id}`,
+        dedupeKey: `${ADOPTED_PREFIX}${run.id}${forTask ? `${ADOPTED_TASK_MARK}${forTask}` : ""}`,
         status: "running",
         dryRun: false,
         error: null,
@@ -1829,13 +1837,18 @@ export function createSailService(
         startedAt: run.startedAt ?? at,
         updatedAt: at,
       };
-      core.write((fx) => {
-        if (repos.sailRuns.get(run.id)) repos.sailRuns.update(adopted);
+      return core.write((fx) => {
+        const known = repos.sailRuns.get(run.id);
+        // Ended here already: a repeat of the board's request never makes it run again.
+        if (known && !SAIL_ACTIVE_STATUSES.includes(known.status)) return known;
+        if (known) repos.sailRuns.update(adopted);
         else repos.sailRuns.insert(adopted);
         fx.sail();
+        return adopted;
       });
-      return adopted;
     },
+    adoptedForTask: (taskId) => repos.sailRuns.adoptedForTask(`${ADOPTED_TASK_MARK}${taskId}`),
+
     adopted(runId) {
       const run = repos.sailRuns.get(runId);
       return run?.dedupeKey.startsWith(ADOPTED_PREFIX) ? run : null;

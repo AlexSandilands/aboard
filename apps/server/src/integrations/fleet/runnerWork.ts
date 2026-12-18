@@ -386,7 +386,11 @@ export function createRunnerWork(deps: {
     };
     // A finished job of the same id is dropped first, so this send starts afresh rather than answering its outcome.
     if (spec.joinsRunningOnly) deps.jobs.forget(request.id);
-    return deps.jobs.start(request, logged(`operation ${spec.id} (job ${request.id})`, handler), {
+    // One that carries a task (a task's review) is that task's work here: a stop or give-up of the task cancels it, and
+    // its worktree isn't cleaned up under it.
+    const carried = (args.data as { carried?: { task?: { id?: unknown } } }).carried?.task?.id;
+    const job = typeof carried === "string" ? { ...request, taskId: carried } : request;
+    return deps.jobs.start(job, logged(`operation ${spec.id} (job ${request.id})`, handler), {
       timeoutMs,
       cancellable: true,
     });
@@ -461,7 +465,10 @@ export function createRunnerWork(deps: {
         };
         const checkoutPath = project.workspaceRoot;
         // The server's run, kept here so this machine counts it, can tell how it ended and cleans up its worktree.
-        const adopted = s.sail.adopt({ ...sent.run, taskId: null, checkoutPath }, project.id);
+        // No copy of the task here, so no task on the row: it names the task by id instead (`adoptedForTask`), for the
+        // give-up, the code state and the cleanup to find its worktree.
+        const adopted = s.sail.adopt({ ...sent.run, taskId: null, checkoutPath }, project.id, task?.id);
+        if (adopted.status !== "running") throw new RunAbandonedError("it ran on this machine already");
         const record = (patch: RunPatch) => {
           try {
             s.sail.update(adopted.id, patch);
@@ -533,6 +540,11 @@ export function createRunnerWork(deps: {
 
   const startInProject = (raw: unknown): MachineJobState => {
     const request = MachineProjectJobRequest.parse(raw);
+    // A run this machine already took, whose job it forgot (a restart, or one read and deleted) while the board's
+    // answer was lost: told as its record says. Starting it again would be a second agent on the same work.
+    if (request.kind === "project-run" && !deps.jobs.has(request.id) && deps.services().sail.adopted(request.id)) {
+      return fromRecord(request.id, 0);
+    }
     const project = sentProject(request.project);
     const handler: JobHandler<MachineProjectJobRequest> = (job, update, signal) =>
       projectHandlers(project)[request.kind](job, update, signal);

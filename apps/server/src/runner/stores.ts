@@ -113,7 +113,9 @@ const findTaskOn = (cortex: CortexLink | null): Pick<RoutedStore, "findTask"> =>
   cortex ? { findTask: async (ref) => FoundTaskReply.parse(await cortex.ask("findTask", { ref })) } : {};
 
 export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
-  const { config, overrides } = deps;
+  const { config } = deps;
+  // One machine, one lock on each plain folder: every board's Sail runner here takes it from the same set.
+  const overrides: IntegrationOverrides = { plainFolders: new Set<string>(), ...deps.overrides };
   const log = deps.log ?? overrides?.log ?? console;
   const inMemory = config.dbPath === ":memory:";
   const stores = new Map<string, Store>();

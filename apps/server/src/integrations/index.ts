@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { listUserMcpServers } from "./userMcp.ts";
 import {
   AgentHarness,
+  SAIL_ACTIVE_STATUSES,
+  type StoppedWork,
   TaskLinksReply,
   harnessCliSetting,
   providerActive,
@@ -210,6 +212,8 @@ export interface IntegrationDeps {
 
 /** Test seams: replace process spawning and network access. */
 export interface IntegrationOverrides {
+  /** The plain folders Sail's runs work in, shared by every board's store on one runner (runner/stores.ts). */
+  plainFolders?: Set<string>;
   runGh?: RunGh;
   /** What a runner starts a session for a cloud board with: `sh`, tmux and `systemd-run`, and the platform it says. */
   detachedSessions?: { platform?: NodeJS.Platform; run?: RunProcess };
@@ -639,6 +643,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     overrides.sailRunner ??
     createSailRunner({
       services: deps.services,
+      ...(overrides.plainFolders ? { plainFolders: overrides.plainFolders } : {}),
       t3,
       worktreesDir: deps.config.worktreesDir,
       gate: repoGate,
@@ -983,7 +988,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     bus: deps.bus,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  const workInFlight = () => deps.services().sail.status().active.length + jobs.inFlight((kind) => kind !== "run");
+  // A run's job is counted once, by its run here (adopted), not again as a job.
+  const workInFlight = () =>
+    deps.services().sail.status().active.length + jobs.inFlight((kind) => kind !== "run" && kind !== "project-run");
   const folders: FolderRules = {
     // The user's home as configured (a sandbox's runner has its own), which `~` means in what they type.
     home: overrides.runnerHost?.home?.() ?? deps.config.userHome,
@@ -1178,11 +1185,34 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     fleet,
     fleetSync,
     stopTask: async (taskId, reason) => {
-      // Both at once: what is on its way to a machine stops here, what has started stops on the machine that holds it.
-      const [here, held] = await Promise.all([stopper.stop(taskId, reason), fleetSync.stopHeld(taskId)]);
-      if (!held) return here;
-      const union = (a: readonly string[], b: readonly string[]) => [...new Set([...a, ...b])];
-      return { stopped: union(held.stopped, here.stopped), left: union(held.left, here.left) };
+      // All at once: what is on its way to a machine stops here, what has started stops on the machine that holds the
+      // task, and on each machine an agent was sent to for it while no machine held it.
+      const s = deps.services();
+      const holder = s.holds.get(taskId)?.machineId ?? null;
+      const sentTo = isRunner
+        ? []
+        : s.sail
+            .runsForTask(taskId, 50)
+            .filter((run) => !run.dryRun && SAIL_ACTIVE_STATUSES.includes(run.status))
+            .flatMap((run) => {
+              const machineId = s.sail.ranOnOf(run);
+              return machineId && machineId !== holder ? [machineId] : [];
+            });
+      const [here, held, ...others] = await Promise.all([
+        stopper.stop(taskId, reason),
+        fleetSync.stopHeld(taskId),
+        ...[...new Set(sentTo)].map((machineId) =>
+          fleetSync.stopOn(taskId, machineId).catch((error: unknown): StoppedWork => ({
+            stopped: [],
+            left: [`what runs on ${s.fleet.get(machineId).name} (${messageOf(error)})`],
+          })),
+        ),
+      ]);
+      const all = [here, ...(held ? [held] : []), ...others];
+      return {
+        stopped: [...new Set(all.flatMap((w) => w.stopped))],
+        left: [...new Set(all.flatMap((w) => w.left))],
+      };
     },
     heldFreshness,
     sailSync,

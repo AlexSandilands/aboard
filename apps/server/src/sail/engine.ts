@@ -185,8 +185,10 @@ export function createSailEngine(deps: {
           // Turned off, paused or put in Preview meanwhile: an agent still on its way doesn't start
           // (fleet.md#the-dispatch-fence), whatever the automation asks itself.
           runner: {
-            start: (request) =>
-              runner.start({ ...request, stillWanted: () => stillOn() && (request.stillWanted?.() ?? true) }, update),
+            start: (request) => {
+              const stillWanted = () => stillOn() && (request.stillWanted?.() ?? true);
+              return runner.start({ ...request, stillWanted }, update);
+            },
           },
           gitHosts,
           baseMergeCheck: deps.baseMergeCheck ?? NO_BASE_MERGE_CHECK,

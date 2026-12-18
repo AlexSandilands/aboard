@@ -244,9 +244,10 @@ not a coding agent, and `/mcp` answers its `connector` credential differently (`
   `ASK_FIRST` descriptions end by telling the app to ask the user first.
 - **No `actor` argument**: its actor is its device's name ([Who did it](#who-did-it)).
 - **A change names its board** when the server has several ([Several boards](#several-boards)).
-- **`stop_task(task)`** sets the task's Sail flag off, then calls `integrations.stopTask` (the machine holding it), and
-  answers what was stopped, what was left, Sail's state and where the work is. A machine that can't be reached is an error
-  that says nothing was stopped; a task no machine holds is a plain answer.
+- **`stop_task(task)`** sets the task's Sail flag off, then calls `integrations.stopTask` (the machine holding it, and
+  any machine Sail sent an agent to for it while none held it), and answers what was stopped, what was left, Sail's state
+  and where the work is. A holder that can't be reached is an error that says nothing was stopped; a task nothing works
+  on is a plain answer.
 
 ### Projects
 

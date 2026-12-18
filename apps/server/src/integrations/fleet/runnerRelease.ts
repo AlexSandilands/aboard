@@ -91,7 +91,8 @@ export function createRunnerRelease(deps: {
   ): string[] => {
     const root = canonicalPath(deps.worktreesDir);
     const paths = new Set<string>(more);
-    for (const run of s.sail.runsForTask(task.id, RUNS_LOOKED_AT)) {
+    // Its own runs, and those Cortex sent for it, which name the task only in their key (`adopt`).
+    for (const run of [...s.sail.runsForTask(task.id, RUNS_LOOKED_AT), ...s.sail.adoptedForTask(task.id)]) {
       if (run.worktreePath) paths.add(run.worktreePath);
     }
     for (const link of task.links) {

@@ -1395,7 +1395,9 @@ that machine meanwhile.
 `integrations/stopTask.ts` ends what works on a task on this computer and answers what it stopped and what it couldn't
 (`StoppedWork`). A give-up uses it, and `POST /fleet/tasks/:id/stop` alone, which leaves the task held
 (`fleetSync.stopHeld` on Cortex). On Cortex a stop also ends a start still on its way to a machine
-([the dispatch fence](#the-dispatch-fence)). The connected app's `stop_task` calls it, once it has turned Sail off for the task
+([the dispatch fence](#the-dispatch-fence)), and each machine Sail sent an agent to for the task while no machine held it
+(`fleetSync.stopOn`, by the run's `sentTo` or `ranOn`) is asked too. The machine cancels the task's commands and scripts,
+which carry its id, and a review of it. The connected app's `stop_task` calls it, once it has turned Sail off for the task
 ([cortex.md](cortex.md#what-the-app-is-offered)); no button does yet.
 
 | What                                              | How it is stopped                                                           |

@@ -340,7 +340,7 @@ The app is the owner's assistant, not a coding agent, so `/mcp` answers it diffe
 - **The board, named.** On a server with several boards, a change has to name its board or a task's id (`chooseBoard(…, {strict})`),
   as each board has its own #12. A read may still name none.
 - **`stop_task`**, for the app alone (`mcp/tools/stop.ts`): turns Sail off for the task, then stops what works on it on the
-  machine that holds it ([Stopping a running task](fleet.md#stopping-a-running-task)), and says what it stopped, what it
+  machine that holds it, or that Sail sent an agent to for it ([Stopping a running task](fleet.md#stopping-a-running-task)), and says what it stopped, what it
   left and where the work is. A machine that can't be reached stops nothing, and the answer says so.
 - **`list_machines`** also says what each machine has running and which tasks it holds.
 

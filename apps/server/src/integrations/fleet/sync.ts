@@ -162,6 +162,11 @@ export interface FleetSync {
    */
   stopHeld(taskId: string): Promise<StoppedWork | null>;
   /**
+   * Stops what works on a task on one machine, which needn't hold it: an agent Cortex sent there for a task no machine
+   * holds (`sentTo`). Throws as `stopHeld`.
+   */
+  stopOn(taskId: string, machineId: string): Promise<StoppedWork>;
+  /**
    * One round with a machine: reads its log (holding the read open up to `wait` ms), applies it and answers what it
    * asked. Throws when the machine can't be reached.
    */
@@ -780,8 +785,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
   async function stopHeld(taskId: string): Promise<StoppedWork | null> {
     const hold = services().holds.get(taskId);
-    if (!hold) return null;
-    const machine = services().fleet.get(hold.machineId);
+    return hold ? stopOn(taskId, hold.machineId) : null;
+  }
+
+  async function stopOn(taskId: string, machineId: string): Promise<StoppedWork> {
+    const machine = services().fleet.get(machineId);
     let res: Response;
     try {
       // The machine has no copy of the task: it goes with the stop (ADR 0042).
@@ -797,6 +805,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   return {
     reassign,
     stopHeld,
+    stopOn,
     handingOver: (taskId) => handing.has(taskId),
 
     async handOver(taskId, machineId, actor, opts = {}) {
