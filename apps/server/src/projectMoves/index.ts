@@ -56,14 +56,21 @@ export interface ProjectMoves {
 
 const IN = "IN (SELECT value FROM json_each(?))";
 const ACTOR = "user";
-const UNTOLD =
-  "Machines that lost some of its tasks haven't been told yet, and can't be reached now. Move it once they're connected.";
+/** How long a move waits for machines to answer that they stopped work on tasks they lost, each time it asks. */
+const SETTLE_WITHIN_MS = 20_000;
+const UNTOLD_AWAY =
+  "Machines that lost some of its tasks haven't been told to stop them yet, and can't be reached now. Move it once they're connected, or remove a machine that is gone for good under Settings → Fleet, which forgets what it was still to be told.";
+const UNTOLD_SLOW =
+  "Machines that lost some of its tasks are still being told to stop them, and haven't answered yet. Try again shortly.";
+const UNTOLD_AFTER =
+  "Its tasks were taken back from their machines, which are still being told to stop them and haven't answered yet. Move it again once they have.";
 
 export function createProjectMoves(
   host: BoardHost,
-  deps: { log?: Logger; crash?: (point: MovePoint) => void } = {},
+  deps: { log?: Logger; crash?: (point: MovePoint) => void; settleWithinMs?: number } = {},
 ): ProjectMoves {
   const log = deps.log ?? console;
+  const settleWithin = deps.settleWithinMs ?? SETTLE_WITHIN_MS;
   let queue: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
     const result = queue.then(work, work);
@@ -152,6 +159,32 @@ export function createProjectMoves(
     return { all, away, byMachine };
   };
 
+  /**
+   * The losses still untold, one line each, named from the rows read (a task in the trash too) and the machine as the
+   * board has it.
+   */
+  const untoldItems = (
+    ctx: BoardContext,
+    rows: ProjectRows,
+    pairs: ReadonlyArray<{ taskId: string; machineId: string }>,
+  ): string[] => {
+    const byId = new Map(rows.rows.tasks.map((t) => [String(t.id), t]));
+    return pairs.map(({ taskId, machineId }) => {
+      const task = byId.get(taskId);
+      let machine: string;
+      try {
+        machine = ctx.services.fleet.get(machineId).name;
+      } catch {
+        machine = "a machine that was removed";
+      }
+      return `${task ? named(task) : taskId}: ${machine}`;
+    });
+  };
+  const untold = (message: string, items: string[]) =>
+    new AppError("CONFLICT", refusalText([{ kind: "held", message, items }]), {
+      refusals: [{ kind: "held", message, items }],
+    });
+
   /** Why the project can't leave its board now, whatever board it goes to. */
   const ownRefusals = (ctx: BoardContext, rows: ProjectRows): ProjectMoveRefusal[] => {
     const refusals: ProjectMoveRefusal[] = [];
@@ -176,9 +209,22 @@ export function createProjectMoves(
       refusals.push({
         kind: "held",
         message:
-          "Machines that can't be reached now hold some of its tasks. Take each back in its panel, by force if the machine is gone for good, then move it.",
+          "Machines that can't be reached now hold some of its tasks. Move it once they're connected, or remove a machine that is gone for good under Settings → Fleet, which takes its tasks back.",
         items: away,
       });
+    }
+    // A machine still to be told it lost one of them is told from here before the move: one away can't be.
+    const connected = new Set(
+      ctx.integrations.fleet
+        .list()
+        .machines.filter((m) => m.connection === "connected")
+        .map((m) => m.id),
+    );
+    const awayLosses = rows.rows.lost_holds
+      .filter((h) => !connected.has(String(h.machine_id)))
+      .map((h) => ({ taskId: String(h.task_id), machineId: String(h.machine_id) }));
+    if (awayLosses.length > 0) {
+      refusals.push({ kind: "held", message: UNTOLD_AWAY, items: untoldItems(ctx, rows, awayLosses) });
     }
     const why = ctx.services.projects.lockedForMove(projectId);
     if (why) refusals.push({ kind: "moving", message: why, items: [] });
@@ -385,18 +431,18 @@ export function createProjectMoves(
     };
 
     try {
-      // A machine's copy is the task until it is given back: take each back, then nothing goes out again meanwhile.
-      for (const [, ids] of held(from.ctx, rows0).byMachine) {
-        for (const id of ids) await from.ctx.integrations.fleetSync.release(id, {}, actor);
-      }
       // A machine still to be told it lost one of its tasks is told from here, through this board's store there, which
-      // has the work, the sessions and the fence: the other board's store never had them (ADR 0038).
-      const untold = await from.ctx.integrations.fleetSync.settleLosses([...rows0.taskIds]);
-      if (untold.length > 0) {
-        throw new AppError("CONFLICT", refusalText([{ kind: "held", message: UNTOLD, items: untold }]), {
-          refusals: [{ kind: "held", message: UNTOLD, items: untold }],
-        });
+      // has the work, the sessions and the fence: the other board's store never had them (ADR 0038). First what is owed
+      // already, so a move that can't happen takes nothing from a machine that holds a task now.
+      const ids = [...rows0.taskIds];
+      const owed = await from.ctx.integrations.fleetSync.settleLosses(ids, settleWithin);
+      if (owed.length > 0) throw untold(UNTOLD_SLOW, untoldItems(from.ctx, rows0, owed));
+      // A machine's copy is the task until it is given back: take each back, then nothing goes out again meanwhile.
+      for (const [, taken] of held(from.ctx, rows0).byMachine) {
+        for (const id of taken) await from.ctx.integrations.fleetSync.release(id, {}, actor);
       }
+      const left = await from.ctx.integrations.fleetSync.settleLosses(ids, settleWithin);
+      if (left.length > 0) throw untold(UNTOLD_AFTER, untoldItems(from.ctx, rows0, left));
       from.ctx.services.projects.lockForMove(
         projectId,
         `"${String(rows0.project.title)}" is being moved to "${to.name}", so it can't be changed until the move ends.`,
@@ -425,9 +471,13 @@ export function createProjectMoves(
       const holding = held(from.ctx, rows).all;
       if (holding.length > 0)
         now.push({ kind: "held", message: "Machines took some of its tasks meanwhile.", items: holding });
-      const taskRows = new Map(rows.rows.tasks.map((t) => [String(t.id), t]));
-      const untoldNow = rows.rows.lost_holds.map((h) => named(taskRows.get(String(h.task_id))!));
-      if (untoldNow.length > 0) now.push({ kind: "held", message: UNTOLD, items: untoldNow });
+      const untoldNow = rows.rows.lost_holds.map((h) => ({
+        taskId: String(h.task_id),
+        machineId: String(h.machine_id),
+      }));
+      if (untoldNow.length > 0) {
+        now.push({ kind: "held", message: UNTOLD_AFTER, items: untoldItems(from.ctx, rows, untoldNow) });
+      }
       if (now.length > 0) throw new AppError("CONFLICT", refusalText(now), { refusals: now });
       plan = planMove(from.ctx.db, to.ctx.db, rows, { into: input.into, fromBoard: from.name, at });
       const refusals = planRefusals(plan, to.name);
@@ -707,7 +757,17 @@ export function createProjectMoves(
     preview,
     movedAway,
     repositoryElsewhere,
-    move: (fromBoard, input, opts = {}) => inTurn(() => finishMove(fromBoard, input, opts.actor ?? ACTOR)),
+    move: async (fromBoard, input, opts = {}) => {
+      // What is owed already, told before the move takes its turn: a machine slow to answer holds up no other move.
+      try {
+        const from = openBoard(fromBoard, "from");
+        const rows = collectProject(from.ctx.db, input.projectId);
+        await from.ctx.integrations.fleetSync.settleLosses([...rows.taskIds], settleWithin);
+      } catch {
+        // The move itself says why it can't go.
+      }
+      return inTurn(() => finishMove(fromBoard, input, opts.actor ?? ACTOR));
+    },
     recover,
     whereIs,
   };

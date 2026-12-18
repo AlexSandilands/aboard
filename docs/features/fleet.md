@@ -1827,8 +1827,14 @@ Anything that changes meanwhile ends the start, on both sides:
   changed meanwhile ends it at the next check.
 - **Stop always runs.** A stop whose count can't be moved on still stops what it can, here and on the machines.
 
-A reassigned task goes on from what the old machine pushed: with the fence, the old machine can't start what was on its
-way to it, and the give-up stops what had started there.
+A reassigned task goes on from what the old machine pushed: with the fence, the old machine refuses what was on its way
+to it once it has been told, and the give-up stops what had started there.
+
+**Not covered yet: a machine that isn't told.** A count refuses only what the machine heard of. A job that reached a
+machine just before its link went (held up readying its branch, say) can still start there after Cortex moved the task
+on, until the give-up reaches it; so can one the machine was still readying when it was removed. Closing that takes a
+lease scoped to each connection and placement, with the move waiting for the old machine's answer or for its last grant
+to run out, and a check right before the agent's process or thread starts. That is its own piece of work, not this one.
 
 **Commands and scripts.** A custom automation's shell or script action is a job: it runs in the machine's folder for
 the project, as the user the runner runs as, with the values in its environment. The run's summary ends in

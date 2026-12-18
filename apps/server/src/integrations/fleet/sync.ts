@@ -162,11 +162,12 @@ export interface FleetSync {
    */
   reassign(taskId: string, machineId: string, actor: string): Promise<TaskDetail>;
   /**
-   * Tells each machine that lost one of these tasks and hasn't been told, waiting for its answer: before a task leaves
-   * the board, whose store on the machine is the one with its work, sessions and fence (fleet.md#the-old-machine-gives-up).
-   * Answers a line for each loss still untold, as "#n Title: machine".
+   * Tells each machine that lost one of these tasks and hasn't been told, waiting up to `withinMs` for the answers: before
+   * a task leaves the board, whose store on the machine is the one with its work, sessions and fence
+   * (fleet.md#the-old-machine-gives-up). A give-up still going then goes on in the background. Answers each loss still
+   * untold.
    */
-  settleLosses(taskIds: readonly string[]): Promise<string[]>;
+  settleLosses(taskIds: readonly string[], withinMs: number): Promise<Array<{ taskId: string; machineId: string }>>;
   /**
    * Stops what works on a task on the machine holding it (fleet.md#stopping-a-running-task); null for a task the board
    * holds. The task stays there. Throws CONFLICT for a machine that can't be reached, or is too old for it. `fence`: the
@@ -808,17 +809,26 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     return services().tasks.detail(task.id);
   }
 
-  async function settleLosses(taskIds: readonly string[]): Promise<string[]> {
-    const left: string[] = [];
-    for (const taskId of taskIds) {
-      for (const machineId of services().holds.stillToTell(taskId)) {
-        const told = await giveUpThere(machineId, taskId);
-        if (told && !services().holds.loss(taskId, machineId)) continue;
-        const task = services().tasks.summary(taskId);
-        left.push(`${taskLabel(task)} ${task.title}: ${services().fleet.get(machineId).name}`);
-      }
-    }
-    return left;
+  async function settleLosses(
+    taskIds: readonly string[],
+    withinMs: number,
+  ): Promise<Array<{ taskId: string; machineId: string }>> {
+    const pairs = taskIds.flatMap((taskId) =>
+      services()
+        .holds.stillToTell(taskId)
+        .map((machineId) => ({ taskId, machineId })),
+    );
+    if (pairs.length === 0) return [];
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.allSettled(pairs.map(({ taskId, machineId }) => giveUpThere(machineId, taskId))),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, withinMs);
+        timer.unref();
+      }),
+    ]);
+    clearTimeout(timer);
+    return pairs.filter(({ taskId, machineId }) => services().holds.loss(taskId, machineId) !== null);
   }
 
   async function reassign(taskId: string, machineId: string, actor: string): Promise<TaskDetail> {
