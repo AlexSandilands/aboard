@@ -15,5 +15,5 @@
     },
     "packages/contracts": {}
   },
-  "ignoreBinaries": ["vercmp"]
+  "ignoreBinaries": ["vercmp", "icacls"]
 }
