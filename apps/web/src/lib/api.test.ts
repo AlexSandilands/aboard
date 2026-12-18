@@ -65,10 +65,21 @@ describe("requests from an address without a board", () => {
     expect(fetched).toHaveBeenCalledTimes(3);
   });
 
-  it("include the board list itself, which needs no board to answer", async () => {
+  it("share one question with the board list the page reads, which needs no board to answer", async () => {
     const { api } = await load();
-    fetched.mockResolvedValueOnce(json(list("main")));
-    await api(BOARDS_PATH);
-    expect(urls()).toEqual([BOARDS_PATH]);
+    fetched.mockImplementation((url) => Promise.resolve(json(url === BOARDS_PATH ? list("main") : { ok: true })));
+    // As a page opens: the board list and the board's own reads, side by side.
+    await Promise.all([api(BOARDS_PATH), api("/api/settings"), api(BOARDS_PATH)]);
+    expect(urls()).toEqual([BOARDS_PATH, "/b/main/api/settings"]);
+  });
+
+  it("make a new board only once the page knows its own, since the new one copies its settings", async () => {
+    const { api } = await load();
+    fetched.mockImplementation((url) => Promise.resolve(json(url === BOARDS_PATH ? list("main") : { ok: true })));
+    await api(BOARDS_PATH, { body: { name: "Side", color: 3 } });
+    expect(fetched.mock.calls.map(([url, init]) => `${init?.method} ${url as string}`)).toEqual([
+      `GET ${BOARDS_PATH}`,
+      "POST /b/main/api/boards",
+    ]);
   });
 });

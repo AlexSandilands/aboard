@@ -55,6 +55,26 @@ export function attachmentSrc(id: string): string {
 }
 
 let pinning: Promise<void> | null = null;
+let listing: Promise<BoardList> | null = null;
+
+/**
+ * The board list from an address without a board, once at a time: the page's own read of it and `boardReady` share it,
+ * and its answer names the page's board.
+ */
+function listBoards(): Promise<BoardList> {
+  listing ??= send<BoardList>(BOARDS_PATH, "GET").then(
+    (list) => {
+      listing = null;
+      pinBoard(list.current);
+      return list;
+    },
+    (error: unknown) => {
+      listing = null;
+      throw error;
+    },
+  );
+  return listing;
+}
 
 /**
  * Settles once requests know their board. At an address without one the server answers for its default board, which
@@ -63,8 +83,8 @@ let pinning: Promise<void> | null = null;
  */
 export function boardReady(): Promise<void> {
   if (boardKnown()) return Promise.resolve();
-  pinning ??= send<BoardList>(BOARDS_PATH, "GET").then(
-    (list) => void pinBoard(list.current),
+  pinning ??= listBoards().then(
+    () => undefined,
     (error: unknown) => {
       pinning = null;
       throw error;
@@ -115,8 +135,9 @@ export async function api<T>(
 ): Promise<T> {
   const method = init?.method ?? (init?.body === undefined ? "GET" : "POST");
   if (method !== "GET") assertOnline();
-  // The board list answers without a board: it is how the page learns its own.
-  if (path !== BOARDS_PATH) await boardReady();
+  // Reading the board list needs no board: it is how the page learns its own. Anything else waits for that.
+  if (path === BOARDS_PATH && method === "GET" && !boardKnown()) return listBoards() as Promise<T>;
+  await boardReady();
   return send<T>(path, method, init);
 }
 
