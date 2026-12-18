@@ -152,3 +152,12 @@ export function nameProblem(
 
 export const newBoardColor = ({ boards }: { boards: readonly Pick<ListedBoard, "color">[] }): number =>
   nextBoardColor(boards.map(({ color }) => color));
+
+/**
+ * What a board's row shows after the user asks for `want` (null to close): one confirmation at a time, toggled by its
+ * button. While its request runs it stays, so it can't be closed and opened again to send a second one.
+ */
+export function nextRowAction<T extends string>(doing: T | null, want: T | null, busy: boolean): T | null {
+  if (busy) return doing;
+  return want === doing ? null : want;
+}

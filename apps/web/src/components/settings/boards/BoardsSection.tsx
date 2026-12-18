@@ -11,6 +11,7 @@ import {
   deleteText,
   movedRestoreWarning,
   nameProblem,
+  nextRowAction,
 } from "~/components/boards/boards.logic";
 import { HueSwatches } from "~/components/labels/HueSwatches";
 import { Button } from "~/components/ui/button";
@@ -85,8 +86,14 @@ function ColorButton({ board }: { board: ListedBoard }) {
   );
 }
 
-function ArchiveCallout({ board, onDone }: { board: ListedBoard; onDone: () => void }) {
-  const archive = useArchiveBoard();
+type Archive = ReturnType<typeof useArchiveBoard>;
+type Remove = ReturnType<typeof useDeleteBoard>;
+type Restore = ReturnType<typeof useRestoreBoard>;
+
+// The row owns each request, not its confirmation: closed while it runs, the confirmation would lose its answer and
+// could be opened again to send a second one (`nextRowAction`).
+
+function ArchiveCallout({ board, archive, onDone }: { board: ListedBoard; archive: Archive; onDone: () => void }) {
   return (
     <Callout tone="warning">
       <p>
@@ -97,7 +104,7 @@ function ArchiveCallout({ board, onDone }: { board: ListedBoard; onDone: () => v
         <Button size="sm" disabled={archive.isPending} onClick={() => archive.mutate(board.id, { onSuccess: onDone })}>
           Archive
         </Button>
-        <Button size="sm" variant="ghost" onClick={onDone}>
+        <Button size="sm" variant="ghost" disabled={archive.isPending} onClick={onDone}>
           Cancel
         </Button>
       </div>
@@ -105,8 +112,7 @@ function ArchiveCallout({ board, onDone }: { board: ListedBoard; onDone: () => v
   );
 }
 
-function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => void }) {
-  const remove = useDeleteBoard();
+function DeleteCallout({ board, remove, onDone }: { board: ListedBoard; remove: Remove; onDone: () => void }) {
   const bucket = useCloudBackups().data?.bucket != null;
   const [typed, setTyped] = useState("");
   const fieldId = useId();
@@ -148,7 +154,7 @@ function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => vo
         <Button size="sm" variant="destructive" disabled={!matches || remove.isPending} onClick={submit}>
           Delete for good
         </Button>
-        <Button size="sm" variant="ghost" onClick={onDone}>
+        <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={onDone}>
           Cancel
         </Button>
       </div>
@@ -157,8 +163,17 @@ function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => vo
 }
 
 /** A board a move archived goes its own way once it is turned back on, so that is asked first. */
-function TurnBackOnCallout({ board, moved, onDone }: { board: ListedBoard; moved: BoardMove; onDone: () => void }) {
-  const restore = useRestoreBoard();
+function TurnBackOnCallout({
+  board,
+  moved,
+  restore,
+  onDone,
+}: {
+  board: ListedBoard;
+  moved: BoardMove;
+  restore: Restore;
+  onDone: () => void;
+}) {
   return (
     <Callout tone="warning">
       <p>
@@ -169,7 +184,7 @@ function TurnBackOnCallout({ board, moved, onDone }: { board: ListedBoard; moved
         <Button size="sm" disabled={restore.isPending} onClick={() => restore.mutate(board.id, { onSuccess: onDone })}>
           Turn it back on
         </Button>
-        <Button size="sm" variant="ghost" onClick={onDone}>
+        <Button size="sm" variant="ghost" disabled={restore.isPending} onClick={onDone}>
           Cancel
         </Button>
       </div>
@@ -212,9 +227,12 @@ function BoardDetails({ board }: { board: ListedBoard }) {
 function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
   const [doing, setDoing] = useState<"rename" | "archive" | "delete" | "turn-on" | null>(null);
   const restore = useRestoreBoard();
+  const archive = useArchiveBoard();
+  const remove = useDeleteBoard();
+  const busy = restore.isPending || archive.isPending || remove.isPending;
   const can = boardActions(board, list);
-  const done = () => setDoing(null);
-  const toggle = (what: "archive" | "delete" | "turn-on") => setDoing(doing === what ? null : what);
+  const done = () => setDoing(nextRowAction(doing, null, busy));
+  const toggle = (what: "archive" | "delete" | "turn-on") => setDoing(nextRowAction(doing, what, busy));
   const archived = board.state === "archived";
   return (
     <li className="flex flex-col gap-2 px-3 py-2.5 sm:px-4">
@@ -302,10 +320,10 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
         </Callout>
       ) : null}
       {doing === "turn-on" && can.restore && board.moved ? (
-        <TurnBackOnCallout board={board} moved={board.moved} onDone={done} />
+        <TurnBackOnCallout board={board} moved={board.moved} restore={restore} onDone={done} />
       ) : null}
-      {doing === "archive" && can.archive ? <ArchiveCallout board={board} onDone={done} /> : null}
-      {doing === "delete" && can.delete ? <DeleteCallout board={board} onDone={done} /> : null}
+      {doing === "archive" && can.archive ? <ArchiveCallout board={board} archive={archive} onDone={done} /> : null}
+      {doing === "delete" && can.delete ? <DeleteCallout board={board} remove={remove} onDone={done} /> : null}
     </li>
   );
 }

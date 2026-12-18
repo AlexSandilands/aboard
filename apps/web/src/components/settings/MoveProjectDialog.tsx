@@ -197,6 +197,8 @@ export function MoveProjectDialog({
                 preview={preview.data}
                 loading={preview.isFetching && !preview.data}
                 error={preview.error?.message ?? null}
+                onRetry={() => void preview.refetch()}
+                locked={move.isPending}
                 into={into}
                 forced={forced !== null}
                 onInto={(next) => {
@@ -244,6 +246,8 @@ function PreviewBody({
   preview,
   loading,
   error,
+  onRetry,
+  locked,
   into,
   forced,
   onInto,
@@ -251,6 +255,9 @@ function PreviewBody({
   preview: ProjectMovePreview | undefined;
   loading: boolean;
   error: string | null;
+  onRetry: () => void;
+  /** While the move is sent: a switch isn't a form control, so the fieldset doesn't lock it. */
+  locked: boolean;
   into: string | null;
   forced: boolean;
   onInto: (into: string | null) => void;
@@ -258,7 +265,12 @@ function PreviewBody({
   if (error) {
     return (
       <Alert variant="error">
-        <AlertDescription>{error}</AlertDescription>
+        <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+          <span className="min-w-0">{error}</span>
+          <Button size="sm" variant="outline" disabled={loading} onClick={onRetry}>
+            Try again
+          </Button>
+        </AlertDescription>
       </Alert>
     );
   }
@@ -294,7 +306,7 @@ function PreviewBody({
           <Switch
             aria-label={`Put its tasks into ${preview.existing.title}`}
             checked={into === preview.existing.id}
-            disabled={preview.existing.required}
+            disabled={preview.existing.required || locked}
             onCheckedChange={(checked) => onInto(checked ? preview.existing!.id : null)}
           />
         </div>

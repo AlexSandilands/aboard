@@ -49,6 +49,7 @@ import {
   platformName,
   runnerLine,
   serverCounts,
+  startBlock,
   SIGN_IN_LABELS,
   signInOf,
   stageLine,
@@ -300,6 +301,7 @@ function MoveServerDialog({
   onStarted: (allowUrl: string | null) => void;
 }) {
   const preview = useServerMovePreview();
+  const current = useCurrentServerMove();
   const start = useStartServerMove();
   const machines = preview.data ? machineChoices(preview.data) : [];
   const [where, setWhere] = useState<Where>("machine");
@@ -312,8 +314,8 @@ function MoveServerDialog({
   const picked = machines.find((m) => m.id === pickedId) ?? machines.find((m) => m.why === null) ?? null;
   const signIn = picked ? (form ?? defaultSignIn(picked.host)) : null;
   const checked = where === "machine" ? (signIn ? signInOf(signIn) : null) : httpsAddress(typedUrl);
-  const blocked = !preview.data || preview.data.refusals.length > 0;
-  const ready = !blocked && checked !== null && !("problem" in checked) && !start.isPending;
+  const block = startBlock(preview, current);
+  const ready = block === null && checked !== null && !("problem" in checked) && !start.isPending;
   const submit = () => {
     if (!ready) return;
     const target =
@@ -358,13 +360,32 @@ function MoveServerDialog({
               <Toggle value="machine">A joined machine</Toggle>
               <Toggle value="address">A Cortex you installed</Toggle>
             </ToggleGroup>
-            {preview.data ? (
+            {preview.error || current.error ? (
+              // A failure comes first: the counts read before it may no longer stand.
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 text-destructive-foreground"
+              >
+                <span className="min-w-0">
+                  Couldn&apos;t read the server. {(preview.error ?? current.error)?.message}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={preview.isFetching || current.isFetching}
+                  onClick={() => {
+                    if (preview.error) void preview.refetch();
+                    if (current.error) void current.refetch();
+                  }}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : block === "moving" ? (
+              <p role="alert">A move is already under way.</p>
+            ) : preview.data && !preview.isFetching ? (
               <p>
                 <span className="font-medium">Moves:</span> {serverCounts(preview.data)}.
-              </p>
-            ) : preview.error ? (
-              <p role="alert" className="text-destructive-foreground">
-                Couldn&apos;t read the server. {preview.error.message}
               </p>
             ) : (
               <p className="flex items-center gap-2 text-muted-foreground">
@@ -422,7 +443,7 @@ function MoveServerDialog({
                 {problem}
               </p>
             ) : null}
-            {preview.data ? <Refusals refusals={preview.data.refusals} /> : null}
+            {preview.data && block !== "preview" ? <Refusals refusals={preview.data.refusals} /> : null}
             {start.error ? (
               <p role="alert" className="font-medium text-destructive-foreground">
                 {start.error.message}
@@ -795,12 +816,8 @@ export function MoveServerSection() {
       {showOffer ? (
         <SettingsRow
           id="server.moves.move"
-          title={alwaysOn ? "Put your server on an always-on machine" : "Move this server"}
-          description={
-            alwaysOn
-              ? "Your boards stop when this computer sleeps."
-              : "Every board, device and machine, to another machine or Cortex."
-          }
+          title={alwaysOn ? "Put your server on an always-on machine" : "To another machine or Cortex"}
+          description={alwaysOn ? "Your boards stop when this computer sleeps." : undefined}
           control={
             <Button size="sm" variant={alwaysOn ? "default" : "outline"} onClick={() => setOpen(true)}>
               <ServerIcon /> Move…

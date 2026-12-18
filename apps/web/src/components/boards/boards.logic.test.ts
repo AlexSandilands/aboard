@@ -2,6 +2,7 @@ import type { BoardList, ListedBoard } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SUGGESTED_HUES } from "../labels/labels.logic";
 import {
+  nextRowAction,
   boardActions,
   boardDates,
   boardFacts,
@@ -200,5 +201,20 @@ describe("the Boards page", () => {
     }
     expect(boards.map(({ color }) => color).toSorted((a, b) => a - b)).toEqual(SUGGESTED_HUES);
     expect(SUGGESTED_HUES).toContain(newBoardColor({ boards }));
+  });
+});
+
+describe("nextRowAction", () => {
+  it("opens one confirmation at a time, and closes it when asked again", () => {
+    expect(nextRowAction(null, "delete", false)).toBe("delete");
+    expect(nextRowAction("delete", "archive", false)).toBe("archive");
+    expect(nextRowAction("delete", "delete", false)).toBeNull();
+    expect(nextRowAction("delete", null, false)).toBeNull();
+  });
+
+  it("keeps the confirmation whose request is running, so it can't be sent again or lose its answer", () => {
+    expect(nextRowAction("delete", null, true)).toBe("delete");
+    expect(nextRowAction("delete", "delete", true)).toBe("delete");
+    expect(nextRowAction("delete", "archive", true)).toBe("delete");
   });
 });

@@ -10,6 +10,7 @@ import {
   offersAlwaysOn,
   platformName,
   serverCounts,
+  startBlock,
   signInOf,
   stageLine,
   runnerLine,
@@ -182,5 +183,36 @@ describe("runnerLine", () => {
     );
     expect(runnerLine({ state: "moved", why: null, connected: true })).toBe("connected there");
     expect(runnerLine({ state: "moved", why: null, connected: false })).toBe("took the new address, not connected yet");
+  });
+});
+
+describe("startBlock", () => {
+  const preview = { refusals: [] as string[] };
+  const fresh = { error: null, isFetching: false };
+  const idle = { move: null, movedTo: null };
+  it("lets a move start only on a fresh preview with nothing in the way and no move under way", () => {
+    expect(startBlock({ ...fresh, data: preview }, { ...fresh, data: idle })).toBeNull();
+    expect(startBlock({ ...fresh, data: { refusals: ["An agent is working"] } }, { ...fresh, data: idle })).toBe(
+      "refused",
+    );
+  });
+
+  it("refuses a cached preview or idle answer once reading it again failed, or while it is read again", () => {
+    expect(startBlock({ data: preview, error: new Error("503"), isFetching: false }, { ...fresh, data: idle })).toBe(
+      "preview",
+    );
+    expect(startBlock({ data: preview, error: null, isFetching: true }, { ...fresh, data: idle })).toBe("preview");
+    expect(startBlock({ ...fresh, data: preview }, { data: idle, error: new Error("503"), isFetching: false })).toBe(
+      "current",
+    );
+    expect(startBlock({ ...fresh, data: preview }, { data: idle, error: null, isFetching: true })).toBe("current");
+  });
+
+  it("refuses while a move is under way or after one, as a second start would cancel it", () => {
+    const move = { stage: "copying" } as unknown as ServerMoveView;
+    expect(startBlock({ ...fresh, data: preview }, { ...fresh, data: { move, movedTo: null } })).toBe("moving");
+    expect(startBlock({ ...fresh, data: preview }, { ...fresh, data: { move: null, movedTo: { url: "x" } } })).toBe(
+      "moving",
+    );
   });
 });

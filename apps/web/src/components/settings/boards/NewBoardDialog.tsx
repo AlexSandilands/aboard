@@ -72,7 +72,7 @@ export function NewBoardDialog({ list, onClose }: { list: BoardList; onClose: ()
           </div>
           <div className="flex min-w-0 flex-col gap-1.5">
             <span className="text-xs font-medium text-foreground/80">Colour</span>
-            <HueSwatches hue={color} onPick={setColor} />
+            <HueSwatches hue={color} onPick={setColor} disabled={busy} />
           </div>
           <Hint>Starts with {from ?? "this board"}&apos;s settings, with Sail and backup off.</Hint>
         </DialogPanel>

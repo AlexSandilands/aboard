@@ -10,6 +10,7 @@ import {
   type ServerMoveRunnerView,
   type ServerMoveView,
 } from "@repo/contracts";
+import { currentAnswer } from "~/lib/request.logic";
 
 // The server move's words and choices (docs/features/server-moves.md#from-the-owners-side). Pure, so they're tested.
 
@@ -250,4 +251,24 @@ export function verifyProblems(move: Pick<ServerMoveView, "runners" | "ownerSign
 /** "Wed 23 Dec", in the browser's own way of writing a date. */
 export function dayOf(iso: string, locale?: string): string {
   return new Date(iso).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" });
+}
+
+interface Read<T> {
+  data: T | undefined;
+  error: unknown;
+  isFetching: boolean;
+}
+
+/**
+ * Why a move can't start now, or null when it can: the preview and where a move stands must both be fresh answers, as
+ * a cached one outlives a failed read, and a second start cancels a move that is under way.
+ */
+export function startBlock(
+  preview: Read<{ refusals: readonly unknown[] }>,
+  current: Read<{ move: unknown; movedTo: unknown }>,
+): "preview" | "current" | "moving" | "refused" | null {
+  if (!currentAnswer(preview) || !preview.data) return "preview";
+  if (!currentAnswer(current) || !current.data) return "current";
+  if (current.data.move || current.data.movedTo) return "moving";
+  return preview.data.refusals.length > 0 ? "refused" : null;
 }
