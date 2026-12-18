@@ -238,6 +238,41 @@ describe("a start on its way to a machine", () => {
   });
 });
 
+describe("a run sent before its task was reassigned", () => {
+  it("is read again after a restart on the machine it was sent to", async () => {
+    const { board, runner, machine, agents, automation, later, task, net, addRunner, setUpOn, sync } = await setup();
+    const other = await addRunner("laptop", { integrations: overridesFor([]) });
+    await setUpOn(other);
+    automation("Tell", ON_PLANNED);
+    later(1);
+    const made = task("Build it");
+    await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
+    await sync();
+    const held = gate();
+    let waiting = false;
+    net.answering = async (path) => {
+      if (path === "/fleet/jobs") {
+        waiting = true;
+        await held.promise;
+      }
+    };
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(agents).toHaveLength(1));
+      expect(waiting).toBe(true);
+      await asOwner(() => board.integrations.fleetSync.reassign(made.id, other.machine.id, "user"));
+      const { run } = agents[0]!;
+      expect(runner.services.sail.adopted(run.id)?.status).toBe("succeeded");
+      const recovery = board.services.sail.recover();
+      const again = recovery.reattach.find((r) => r.run.id === run.id);
+      expect(again?.machineId).toBe(machine.id);
+    } finally {
+      held.open();
+      await going;
+    }
+  });
+});
+
 describe("a start without a hold", () => {
   it("isn't sent once its custom automation was switched off", async () => {
     const { board, agents, automation, later, task, holdSettings } = await setup();

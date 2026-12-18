@@ -494,6 +494,7 @@ export function createServices(deps: ServiceDeps): Services {
       notifications: () => notifications,
       byRepository: inCloud,
       approvals,
+      holds: () => all!.holds,
     }),
     templates,
     notifications,

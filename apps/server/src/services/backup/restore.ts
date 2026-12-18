@@ -400,6 +400,11 @@ export function restoreBoard(dbPath: string, dump: BoardDump, options: RestoreOp
 
 export interface LiveRestoreResult {
   counts: Record<string, number>;
+  /**
+   * Tasks a machine held or was still to give up that the backup lacks: gone from the board, their machines are still
+   * told to stop (holds.markGone).
+   */
+  gone: Array<{ taskId: string; machineId: string }>;
   /** The board as it was before, beside the database file; null for an in-memory database. */
   safetyCopy: string | null;
 }
@@ -421,6 +426,7 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
   const kept = (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[]).filter(
     (r) => !EXPORTED_SETTINGS.has(String(r.key)) && !RETIRED_EXPORTED_SETTINGS.has(String(r.key)),
   );
+  const gone: LiveRestoreResult["gone"] = [];
   // What machines had of the board being replaced, read before loadDump wipes the tables it fills.
   const had = db
     .prepare("SELECT task_id, machine_id FROM task_holds UNION SELECT task_id, machine_id FROM lost_holds")
@@ -454,10 +460,17 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
     );
     const at = now.toISOString();
     for (const { task_id, machine_id } of had) lose.run(task_id, machine_id, at, task_id, machine_id);
+    const exists = db.prepare(
+      "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?) AS task, EXISTS (SELECT 1 FROM fleet WHERE id = ?) AS machine",
+    );
+    for (const { task_id, machine_id } of had) {
+      const found = exists.get(task_id, machine_id) as { task: number; machine: number };
+      if (!found.task && found.machine) gone.push({ taskId: task_id, machineId: machine_id });
+    }
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
   }
-  return { counts: current.manifest.counts, safetyCopy };
+  return { counts: current.manifest.counts, safetyCopy, gone };
 }
 
 /**

@@ -91,12 +91,29 @@ export interface HoldsService {
    * Takes a task back from its machine: nothing comes back from it, as it kept no copy. `why` goes in the Logbook.
    * Nothing for a task no machine holds.
    */
-  unplace(taskId: string, actor: string, why?: Record<string, unknown>): void;
+  unplace(
+    taskId: string,
+    actor: string,
+    why?: Record<string, unknown>,
+    /**
+     * The hold's `generation` when the caller decided: a hold placed or ended since (a reply that came late) is left as
+     * it is, and false is answered.
+     */
+    expected?: number,
+  ): boolean;
   /**
    * The tasks the machine no longer has and hasn't been told to stop and push yet (`lost` until its report comes): a
    * take-back or a move while it was away, or that it didn't answer (ADR 0042).
    */
   toGiveUp(machineId: string): string[];
+  /**
+   * A whole-board restore took these held tasks off the board: their machines are still told to stop them, by id, as
+   * there is no task left to carry (`toGiveUp` lists them until `gaveUp`). Kept in memory: a restart before then
+   * forgets them.
+   */
+  markGone(pairs: ReadonlyArray<{ taskId: string; machineId: string }>): void;
+  /** Whether the task is one `markGone` named for the machine, still to be told. */
+  isGone(taskId: string, machineId: string): boolean;
   /** When the machine lost the task, while it is still to be told (`toGiveUp`). */
   lostAt(taskId: string, machineId: string): string | null;
   /**
@@ -113,7 +130,7 @@ export interface HoldsService {
    * Writes down what the machine did when it was told it lost the task, or as it stopped for a move: the report is all
    * a loss waits for. Nothing to say, nothing written.
    */
-  gaveUp(taskId: string, machineId: string, report: GaveUp): void;
+  gaveUp(taskId: string, machineId: string, report: GaveUp, lostAt?: string | null): void;
   position(machineId: string): MachinePosition;
   /** Applies a machine's log entries in order, each once, in one write. */
   apply(machineId: string, response: Pick<ChangesResponse, "epoch" | "head" | "entries">): ApplyResult;
@@ -269,6 +286,8 @@ export function createHoldsService(
     if (!opts.from) deps.approvals.assertApproved(task.id);
   };
 
+  /** By machine, the tasks a restore took off the board while it held them (`markGone`). */
+  const gone = new Map<string, Set<string>>();
   return {
     get: (taskId) => holds.get(taskId),
     generation: (taskId) => holds.generation(taskId),
@@ -302,19 +321,25 @@ export function createHoldsService(
       return deps.detail(taskId);
     },
 
-    unplace(taskId, actor, why = {}) {
-      core.write((fx) => {
+    unplace(taskId, actor, why = {}, expected) {
+      return core.write((fx) => {
         const hold = holds.get(taskId);
-        if (!hold) return;
+        if (!hold) return false;
+        if (expected !== undefined && holds.generation(taskId) !== expected) return false;
         const machine = machineOf(hold.machineId);
         // A finished task's hand-back has cleaned up there already; a take-back still has the machine stop and push.
         if (!why.handedBack)
           loseHold(taskOf(taskId), machine, `${taskLabel(taskOf(taskId))} was taken back from ${machine.name}`);
         dropHold(taskId, machine, actor, why, fx);
+        return true;
       });
     },
 
-    toGiveUp: (machineId) => holds.lostBy(machineId),
+    toGiveUp: (machineId) => [...holds.lostBy(machineId), ...(gone.get(machineId) ?? [])],
+    markGone(pairs) {
+      for (const { taskId, machineId } of pairs) gone.set(machineId, new Set(gone.get(machineId)).add(taskId));
+    },
+    isGone: (taskId, machineId) => gone.get(machineId)?.has(taskId) ?? false,
     lostAt: (taskId, machineId) => holds.lost(taskId, machineId)?.lostAt ?? null,
 
     comeBackReplaced(machineId, actor) {
@@ -350,11 +375,14 @@ export function createHoldsService(
 
     stillToTell: (taskId) => holds.lostOf(taskId),
 
-    gaveUp(taskId, machineId, report) {
+    gaveUp(taskId, machineId, report, lostAt) {
+      if (gone.get(machineId)?.delete(taskId)) return;
       core.write((fx) => {
-        const stays = !holds.lost(taskId, machineId) && holds.get(taskId)?.machineId === machineId;
+        const lost = holds.lost(taskId, machineId);
+        const stays = !lost && holds.get(taskId)?.machineId === machineId;
         // The task left at once, and this is the one report of its move (ADR 0042): there is nothing to wait for after.
-        holds.deleteLost(taskId, machineId);
+        // Only the loss it answers: one since (taken back again after it came back) still waits for its own report.
+        if (lost && (!lostAt || lost.lostAt === lostAt)) holds.deleteLost(taskId, machineId);
         const { stopped, left, pushed, kept } = report;
         if (stopped.length + left.length + pushed.length + kept.length === 0) return;
         fx.log(taskId, BOARD_ACTOR, "machine_gave_up", {

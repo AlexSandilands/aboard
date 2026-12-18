@@ -1096,7 +1096,9 @@ export function createRemoteWork(deps: {
         // The worktrees of the task's runs there, which the machine records for no task when it keeps no copy.
         const worktrees = services()
           .sail.runsForTask(taskId, 200)
-          .flatMap((run) => (run.sentTo?.id === machine.id && run.worktreePath ? [run.worktreePath] : []));
+          .flatMap((run) =>
+            services().sail.ranOnOf(run) === machine.id && run.worktreePath ? [run.worktreePath] : [],
+          );
         const request: CodeStateRequest = { carried: await carriedOf(machine, taskId), worktrees };
         const res = await deps.fleet.request(machine.id, fleetTaskCodePath(taskId), json("POST", request), {
           timeoutMs: CODE_STATE_TIMEOUT_MS,

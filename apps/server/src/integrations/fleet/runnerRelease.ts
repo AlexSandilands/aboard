@@ -50,7 +50,7 @@ export interface RunnerRelease {
    * The board has taken the task away (fleet.md#the-old-machine-gives-up): stops what works on it here, then pushes
    * what wasn't, each to the branch it was on. Asked again while that goes on, it answers the same.
    */
-  giveUp(taskId: string, carried: CarriedTask, lostAt?: string): Promise<GaveUp>;
+  giveUp(taskId: string, carried: CarriedTask | undefined, lostAt?: string): Promise<GaveUp>;
   /**
    * Whether Cortex took the task from this machine after `heldAt`, the hold a run was sent under: such a run is
    * refused, however late its request came (fleet.md#the-dispatch-fence).
@@ -154,6 +154,12 @@ export function createRunnerRelease(deps: {
     }
   };
 
+  /** A task no longer on the board: what works on it here stops, and nothing is pushed, with no task to say where. */
+  const stopGone = async (taskId: string): Promise<GaveUp> => {
+    const stopped = await deps.stopper.stop(taskId, "it is no longer on the board", []);
+    return { id: `gone:${taskId}`, ...stopped, pushed: [], kept: [], branches: [] };
+  };
+
   const giveUpNow = async (task: TaskSummary, noFolder: boolean): Promise<GaveUp> => {
     const s = deps.services();
     const machine = s.settings.get().machineName;
@@ -198,9 +204,10 @@ export function createRunnerRelease(deps: {
 
   return {
     giveUp(taskId, carried, at) {
+      const here = carried ? carriedHere(deps.services(), carried) : null;
       if (at && (lostAt.get(taskId) ?? "") < at) lostAt.set(taskId, at);
-      const here = carriedHere(deps.services(), carried);
-      const going = givingUp.get(taskId) ?? giveUpNow(here ?? carried.task, here === null);
+      const going =
+        givingUp.get(taskId) ?? (carried ? giveUpNow(here ?? carried.task, here === null) : stopGone(taskId));
       givingUp.set(taskId, going);
       return going.finally(() => givingUp.delete(taskId));
     },

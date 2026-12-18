@@ -338,6 +338,8 @@ export interface SailService {
   workedOn(run: Pick<SailRun, "machine" | "sentTo" | "taskId">): string | null;
   /** On a cloud server: the run's agent went to this machine with its task, so it counts toward the machine's caps. */
   ranOn(runId: string, machineId: string): void;
+  /** On a cloud server: the machine a run's agent went to (`sentTo`, or what `ranOn` recorded), or null. */
+  ranOnOf(run: Pick<SailRun, "id" | "sentTo">): string | null;
   /**
    * On a board: keeps a run a machine's own Sail made, as the machine's log says it stands, under its id and
    * tagged with the machine. A run that newly failed counts toward pausing its automation in the project, as one
@@ -1479,6 +1481,8 @@ export function createSailService(
     finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),
     usage,
     workedOn,
+    ranOnOf: (run) => run.sentTo?.id ?? repos.sailRuns.ranOn(run.id),
+
     ranOn(runId, machineId) {
       core.write(() => repos.sailRuns.setRanOn(runId, machineId));
     },
@@ -1867,7 +1871,16 @@ export function createSailService(
             repos.sailRuns.update({ ...run, status: "failed", error, finishedAt: at, updatedAt: at });
             continue;
           }
-          const onMachine = run.sentTo ? { machineId: run.sentTo.id } : run.taskId ? repos.holds.get(run.taskId) : null;
+          // The machine its job went to, which may no longer hold the task (reassigned since): it has the job, and its
+          // outcome. Its holder for a run recorded before that machine was noted.
+          const ranOn = run.taskId ? repos.sailRuns.ranOn(run.id) : null;
+          const onMachine = run.sentTo
+            ? { machineId: run.sentTo.id }
+            : ranOn
+              ? { machineId: ranOn }
+              : run.taskId
+                ? repos.holds.get(run.taskId)
+                : null;
           // Sent to the machine as a job under the run's id, which goes on there: the board reads it again rather than
           // fail it. A queued run was never sent, a T3 one (a nudge) went to this machine's T3 Code, and a command or
           // script goes as a job of its own id, which the machine can't be asked about by the run's.

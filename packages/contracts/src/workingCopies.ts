@@ -361,9 +361,10 @@ export const CarriedTaskBody = z.object({ carried: CarriedTask });
 
 /**
  * A give-up (`fleetTaskGiveUpPath`): the carried task, and when Cortex took it from the machine, which then refuses a run
- * sent under a hold placed before that (fleet.md#the-dispatch-fence).
+ * sent under a hold placed before that (fleet.md#the-dispatch-fence). With no task, one no longer on the board (deleted,
+ * or gone with a restore): the machine stops what works on it by its id, and pushes nothing.
  */
-export const GiveUpBody = CarriedTaskBody.extend({ lostAt: z.string().optional() });
+export const GiveUpBody = z.object({ carried: CarriedTask.optional(), lostAt: z.string().optional() });
 export type GiveUpBody = z.infer<typeof GiveUpBody>;
 export type CarriedTaskBody = z.infer<typeof CarriedTaskBody>;
 

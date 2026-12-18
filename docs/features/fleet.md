@@ -1254,14 +1254,17 @@ A finished task a machine holds is let go by itself, so it doesn't sit held for 
 - **When.** After each read of the machine's log that left nothing more to read, the read loop runs a pass for that
   machine: not awaited, and one at a time per machine (a call during one does nothing). It runs only for a machine that
   is connected. First it tells the machine of tasks it lost while it was away ([the old machine gives
-  up](#the-old-machine-gives-up)), then reads its sessions' and threads' status ([tasks on a machine](#tasks-on-a-machine-of-cortex)): when that
-  fails, nothing is judged that pass.
+  up](#the-old-machine-gives-up)), then reads its sessions' and threads' status ([tasks on a machine](#tasks-on-a-machine-of-cortex)), 500 to
+  a request until every one was asked about: when that fails, nothing is judged that pass. An answer for a task taken
+  back or moved while it was asked brings nothing back.
 - **Which tasks.** Each task the machine holds that is archived, Done (`handBack: "done"`) or Done as won't do
   (`"wont_do"`), and that nothing still works on: no busy agent link (`agentAtWorkOn`), no Cortex run queued or going,
   and no run [given up on while the machine was away](#a-machine-that-couldnt-be-reached) still to be corrected.
 - **How.** Cortex sends `POST /fleet/tasks/:id/clean` (`CleanTaskRequest`: the carried task, the head commits of its
-  merged PRs as `mergedHeads`, and the worktrees of its runs), then drops the hold (`holds.unplace`, logged `released`
-  with `handedBack` and what was kept). The machine (`runnerRelease.clean`) refuses (CONFLICT) while a job for the task
+  merged PRs as `mergedHeads`, and the worktrees of the runs that went to that machine, `sentTo` or `ranOn`: another
+  machine's run may name the same path), then drops the hold (`holds.unplace`, logged `released` with `handedBack` and
+  what was kept). A reply that comes late releases nothing: a task reopened while the machine cleaned up keeps its hold,
+  and one taken back or moved meanwhile isn't released again (`holds.unplace` compares `holds.generation`). The machine (`runnerRelease.clean`) refuses (CONFLICT) while a job for the task
   runs there; a refusal is no failure, and the task is asked for again after `HAND_BACK_RETRY_MS` (2 minutes).
 - **Cleaning up on the machine.** It removes each worktree of the task under its worktrees folder, never a project's
   checkout, through `removeWorktree` with the Sail and session branch prefixes: one with uncommitted changes is kept
@@ -1366,7 +1369,11 @@ machine pushed ([above](#reassigning-a-task)), and the Logbook's `branch_forked`
 A machine that loses a task (taken back, pulled back, reassigned, or deleted meanwhile) is told with
 `POST /fleet/tasks/:id/give-up`, carrying the task: at once when it is connected, else in the hand-back pass after
 Cortex next reads its log (`holds.toGiveUp`). Asked twice it answers the same (`GaveUp`, by its id), so a lost answer
-costs nothing. A machine that refuses is asked again after `HAND_BACK_RETRY_MS`.
+costs nothing. A machine that refuses is asked again after `HAND_BACK_RETRY_MS`. Each give-up answers one loss
+(`lostAt`): a late reply to an earlier one leaves a later loss of the same task waiting for its own. A task no longer on
+the board (deleted, or gone with a whole-board restore, `holds.markGone`, kept in memory) is given up by its id alone:
+what works on it there stops, and nothing is pushed. A task restored on its own replaces the one its machine held, which
+is told the same way as a take-back.
 
 1. **What is going is [stopped](#stopping-a-running-task)** there.
 2. **What wasn't pushed is** (`integrations/fleet/leftovers.ts`): in each worktree made for the task, uncommitted work is

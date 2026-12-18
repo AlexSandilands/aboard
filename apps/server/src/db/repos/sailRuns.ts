@@ -355,6 +355,12 @@ export function createSailRunsRepo(sql: Sql) {
     setRanOn(id: string, machineId: string): void {
       sql.run("UPDATE sail_runs SET ran_on_id = ? WHERE id = ?", machineId, id);
     },
+    /** The machine `setRanOn` recorded, or null. */
+    ranOn(id: string): string | null {
+      return (
+        sql.get<{ ran_on_id: string | null }>("SELECT ran_on_id FROM sail_runs WHERE id = ?", id)?.ran_on_id ?? null
+      );
+    },
     /** Marks a run as given up on because `machineId` couldn't be reached (migration 060). */
     markUnreachable(id: string, machineId: string): void {
       sql.run("UPDATE sail_runs SET unreachable_machine_id = ? WHERE id = ?", machineId, id);

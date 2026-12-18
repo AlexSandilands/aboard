@@ -65,8 +65,19 @@ export const HAND_BACK_RETRY_MS = 2 * 60_000;
 const HAND_BACK_ACTOR = "board";
 
 /** A machine that won't give a finished task back yet: something still works on it there. */
+/** How many sessions, and threads, one link status request asks about: the most the machine takes. */
+const LINK_STATUS_PAGE = 500;
+
 class HandBackRefused extends Error {
   override name = "HandBackRefused";
+}
+
+/** The task changed while its machine answered a hand-back: nothing is released, and nothing failed. */
+class HandBackSuperseded extends AppError {
+  constructor(message: string) {
+    super("CONFLICT", message);
+    this.name = "HandBackSuperseded";
+  }
 }
 
 /** Why a finished task comes back by itself, or null for one that isn't finished. */
@@ -429,10 +440,12 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     opts: { onlyMerged?: boolean } = {},
   ): Promise<KeptWorktree[]> {
     const machine = services().fleet.get(machineId);
-    // Cortex has no worktrees of its own: a run's is the machine's. The machine keeps only those under its own folder.
+    // Cortex has no worktrees of its own: a run's is the machine's, and only the runs that went to this machine name one
+    // there. Another machine's may name the same path, which here is something else. The machine keeps only those under
+    // its own folder.
     const worktrees = services()
       .sail.runsForTask(task.id, 50)
-      .flatMap((run) => (run.worktreePath ? [run.worktreePath] : []));
+      .flatMap((run) => (run.worktreePath && services().sail.ranOnOf(run) === machineId ? [run.worktreePath] : []));
     const body: CleanTaskRequest = {
       carried: await carriedTo(task.id, machineId),
       mergedHeads: mergedHeadsOf(task.links),
@@ -452,47 +465,47 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * can, and its report goes in the Logbook. Then its worktrees for the task that hold nothing to lose are removed.
    * True once it has answered; a machine away or busy is asked again with its next read (handBackFinished).
    */
-  const lostAtOf = (taskId: string, machineId: string): { lostAt?: string } => {
-    const at = services().holds.lostAt(taskId, machineId);
-    return at ? { lostAt: at } : {};
-  };
-
   function giveUpThere(machineId: string, taskId: string): Promise<boolean> {
-    const key = `${machineId}:${taskId}`;
+    // By the loss it answers: a reply to an earlier one, late, leaves the next loss of the task to its own give-up.
+    const lostAt = services().holds.lostAt(taskId, machineId);
+    const key = `${machineId}:${taskId}:${lostAt ?? ""}`;
     const going = givingUp.get(key);
     if (going) return going;
     const next = (async () => {
       const { name } = services().fleet.get(machineId);
       try {
         if (!connectedTo(machineId)) return false;
-        if (!onBoard(taskId)) {
-          // Deleted since: there is nothing to carry, and nothing on the board for its work to go to.
-          services().holds.gaveUp(taskId, machineId, {
-            id: `gone:${taskId}`,
-            stopped: [],
-            left: [],
-            pushed: [],
-            branches: [],
-            kept: [],
-          });
-          return true;
-        }
+        const here = onBoard(taskId);
+        // Deleted since, or gone with a restore: nothing to carry and nothing on the board for its work to go to, but
+        // what works on it there is still stopped, by the task's id.
         const res = await deps.fleet.request(
           machineId,
           fleetTaskGiveUpPath(taskId),
           json({
-            carried: await carriedTo(taskId, machineId),
+            ...(here ? { carried: await carriedTo(taskId, machineId) } : {}),
             // A run sent there under the hold it lost, its request late or retried, is refused there.
-            ...lostAtOf(taskId, machineId),
+            ...(lostAt ? { lostAt } : {}),
           } satisfies GiveUpBody),
           { timeoutMs: GIVE_UP_TIMEOUT_MS },
         );
         if (!res.ok) {
           // It answered, and would likely answer the same: asked again after a while, not on every read.
-          giveUpRefusedAt.set(key, now().getTime());
+          giveUpRefusedAt.set(`${machineId}:${taskId}`, now().getTime());
           throw new Error(await refusal(res, name));
         }
-        services().holds.gaveUp(taskId, machineId, GaveUp.parse(await res.json()));
+        const report = GaveUp.parse(await res.json());
+        if (!here) {
+          const stopped = report.stopped.length ? report.stopped.join(", ") : "nothing";
+          logInfo(log, "fleet", `${name} stopped a task no longer on the board (${taskId}): ${stopped}`);
+          services().holds.gaveUp(
+            taskId,
+            machineId,
+            { ...report, stopped: [], left: [], pushed: [], kept: [] },
+            lostAt,
+          );
+          return true;
+        }
+        services().holds.gaveUp(taskId, machineId, report, lostAt);
         // What it pushed is safe: what is left there of the task is only in the way. Not again if this fails.
         const task = services().tasks.summary(taskId);
         if (services().holds.get(taskId)?.machineId !== machineId) {
@@ -506,7 +519,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
             logInfo(log, "fleet", `${name} kept ${taskLabel(task)}'s worktrees: ${messageOf(error)}`);
           }
         }
-        giveUpRefusedAt.delete(key);
+        giveUpRefusedAt.delete(`${machineId}:${taskId}`);
         return true;
       } catch (error) {
         log.warn(`[fleet] ${name} couldn't stop and push a task it no longer has: ${messageOf(error)}`);
@@ -530,9 +543,14 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   async function readLinksThere(machineId: string): Promise<boolean> {
     const s = services();
     const { instanceId, name } = s.fleet.get(machineId);
+    // Each task's hold as it was asked about: an answer for one taken back or moved meanwhile is late, and brings
+    // nothing back (its sessions became unknown as it was released).
+    const asked = new Map<string, number>();
     const links = s.holds.forMachine(machineId).flatMap((hold) => {
       try {
-        return s.tasks.summary(hold.taskId).links.filter((link) => linkMachineOf(link) === instanceId);
+        const found = s.tasks.summary(hold.taskId).links.filter((link) => linkMachineOf(link) === instanceId);
+        asked.set(hold.taskId, s.holds.generation(hold.taskId));
+        return found;
       } catch {
         return [];
       }
@@ -540,23 +558,33 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const sessions = links.flatMap((l) => (l.kind === "agent_session" ? [l] : []));
     const threads = links.flatMap((l) => (l.kind === "t3_thread" ? [l] : []));
     if (!sessions.length && !threads.length) return true;
+    const stillAsked = (taskId: string) =>
+      asked.get(taskId) === services().holds.generation(taskId) &&
+      services().holds.get(taskId)?.machineId === machineId;
+    const threadIds = [...new Set(threads.map((l) => l.ref.threadId))];
     try {
-      const body: LinkStatusRequest = {
-        sessions: sessions.slice(0, 500).map((l) => l.ref),
-        threads: [...new Set(threads.map((l) => l.ref.threadId))].slice(0, 500),
-      };
-      const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
-      if (!res.ok) throw new Error(await refusal(res, name));
-      const reply = LinkStatusReply.parse(await res.json());
-      const sessionStatus = new Map(reply.sessions.map((r) => [r.sessionId.toLowerCase(), r.snapshot]));
-      const threadStatus = new Map(reply.threads.map((r) => [r.threadId, r.snapshot]));
-      for (const link of sessions) {
-        const snapshot = sessionStatus.get(link.ref.sessionId.toLowerCase());
-        if (snapshot) s.links.setSnapshot(link.id, snapshot);
-      }
-      for (const link of threads) {
-        const snapshot = threadStatus.get(link.ref.threadId);
-        if (snapshot) s.links.setSnapshot(link.id, snapshot);
+      // In pages of what one request takes, every one asked: a session not asked about can't be judged idle.
+      for (let at = 0; at < Math.max(sessions.length, threadIds.length); at += LINK_STATUS_PAGE) {
+        const page = {
+          sessions: sessions.slice(at, at + LINK_STATUS_PAGE),
+          threads: threadIds.slice(at, at + LINK_STATUS_PAGE),
+        };
+        const body: LinkStatusRequest = { sessions: page.sessions.map((l) => l.ref), threads: page.threads };
+        const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
+        if (!res.ok) throw new Error(await refusal(res, name));
+        const reply = LinkStatusReply.parse(await res.json());
+        const sessionStatus = new Map(reply.sessions.map((r) => [r.sessionId.toLowerCase(), r.snapshot]));
+        const threadStatus = new Map(reply.threads.map((r) => [r.threadId, r.snapshot]));
+        for (const link of page.sessions) {
+          const snapshot = sessionStatus.get(link.ref.sessionId.toLowerCase());
+          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot);
+        }
+        const inPage = new Set(page.threads);
+        for (const link of threads) {
+          if (!inPage.has(link.ref.threadId)) continue;
+          const snapshot = threadStatus.get(link.ref.threadId);
+          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot);
+        }
       }
       return true;
     } catch (error) {
@@ -589,12 +617,20 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const task = services().tasks.summary(taskId);
     if (!hold) throw new AppError("VALIDATION", `${taskLabel(task)} isn't held by a machine`);
     const machine = services().fleet.get(hold.machineId);
+    const generation = services().holds.generation(taskId);
     const kept = opts.handBack ? await cleanThere(task, machine.id) : null;
-    services().holds.unplace(
+    // While the machine cleaned up, the task may have been reopened, taken back or moved: its answer releases nothing
+    // then. Checked with nothing awaited before the release, and the hold again inside its write.
+    if (opts.handBack && (!onBoard(taskId) || !handBackReason(services().tasks.summary(taskId)))) {
+      throw new HandBackSuperseded(`${taskLabel(task)} was reopened while its machine cleaned up`);
+    }
+    const released = services().holds.unplace(
       taskId,
       actor,
       opts.handBack ? { handedBack: opts.handBack, kept } : opts.force ? { forced: true } : {},
+      generation,
     );
+    if (!released) throw new HandBackSuperseded(`${taskLabel(task)} changed hands while its machine answered`);
     logInfo(log, "fleet", `${taskLabel(task)} no longer runs on ${machine.name}`);
     if (!opts.handBack) void giveUpThere(machine.id, taskId);
     return onBoard(taskId) ? services().tasks.detail(taskId) : null;
@@ -647,6 +683,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       await release(task.id, { handBack: reason }, HAND_BACK_ACTOR);
       refusedAt.delete(task.id);
     } catch (error) {
+      if (error instanceof HandBackSuperseded) {
+        logInfo(log, "fleet", `didn't take ${taskLabel(task)} back: ${error.message}`);
+        return;
+      }
       refusedAt.set(task.id, now().getTime());
       // Busy there, or not reached: a later pass tries again. Only a real failure is worth a line in the log.
       if (!(error instanceof HandBackRefused)) {
