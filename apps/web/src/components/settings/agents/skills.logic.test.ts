@@ -72,16 +72,19 @@ describe("the board's skills in Settings", () => {
   });
 
   it("says how a machine stands, and which copies were changed there and where", () => {
-    expect(syncLine(sync())).toEqual({ tone: "success", label: "Up to date" });
-    expect(syncLine(sync({ harnesses: changed(["a", "b"]) }))).toMatchObject({
+    expect(syncLine(sync(), true)).toEqual({ tone: "success", label: "Up to date" });
+    expect(syncLine(sync({ harnesses: changed(["a", "b"]) }), true)).toMatchObject({
       tone: "warning",
       label: expect.stringMatching(/^2 differ/),
     });
-    expect(syncLine(sync({ state: "failed", error: "Couldn't sync" }))).toEqual({
+    expect(syncLine(sync({ state: "failed", error: "Couldn't sync" }), true)).toEqual({
       tone: "danger",
       label: "Couldn't sync",
     });
-    expect(syncLine(sync({ state: "unsupported" })).tone).toBe("muted");
+    expect(syncLine(sync({ state: "unsupported" }), true).tone).toBe("muted");
+    // A connected machine isn't told it syncs "once it connects" (U17).
+    expect(syncLine(sync({ state: "never" }), true).label).toBe("Not synced yet");
+    expect(syncLine(sync({ state: "never" }), false).label).toBe("Syncs when it connects");
     expect(differing(sync({ harnesses: changed(["a", "b"]) }))).toEqual([
       { name: "a", where: ["~/.claude/skills", "~/.codex/skills"] },
       { name: "b", where: ["~/.claude/skills"] },
