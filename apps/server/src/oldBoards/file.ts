@@ -76,6 +76,21 @@ export interface FileMeta {
 
 /** The longest list the header keeps of machines, worktrees or a board's held tasks. */
 const LIST_MAX = 1000;
+const HELD_LINE_MAX = 500;
+
+/**
+ * The lines on what the owner must do again, as many as the header takes: a cut one says it was cut, and past the
+ * limit the last line says how many more there were, so none is lost without a word.
+ */
+function heldLines(lines: readonly string[]): string[] {
+  const cut = (line: string) => (line.length > HELD_LINE_MAX ? `${line.slice(0, HELD_LINE_MAX - 1)}…` : line);
+  if (lines.length <= LIST_MAX) return lines.map(cut);
+  const more = lines.length - (LIST_MAX - 1);
+  return [
+    ...lines.slice(0, LIST_MAX - 1).map(cut),
+    `And ${more} more like these, which the file has no room for: read them on the old board before it is deleted.`,
+  ];
+}
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 const newId = (): string => Array.from({ length: 16 }, () => ID_LETTERS[randomInt(ID_LETTERS.length)]).join("");
 
@@ -138,7 +153,7 @@ function prepared(
       dump: { bytes: dumps[i]!.bytes, sha256: dumps[i]!.sha256 },
       images: [...images[i]!],
       folders: [...b.folders],
-      held: b.held.slice(0, LIST_MAX).map((line) => line.slice(0, 500)),
+      held: heldLines(b.held),
     })),
   };
   // Whatever else its import would refuse, named rather than found as "damaged" after the upload.
@@ -230,14 +245,18 @@ export async function writeBoardFile(
   path: string,
   boards: readonly FileBoard[],
   meta: FileMeta,
+  options: { tempDir?: string } = {},
 ): Promise<BoardFileHeader> {
-  const { header, stream } = boardFileStream(boards, meta);
+  // Its place first: the dumps are spooled only for a file that can be written.
   mkdirSync(dirname(path), { recursive: true });
+  const { header, stream } = boardFileStream(boards, meta, options);
   const partial = `${path}.partial`;
   try {
     await pipeline(stream, createWriteStream(partial));
     renameSync(partial, path);
   } catch (error) {
+    // Whatever failed, the spool goes with the stream (`boardFileStream`).
+    stream.destroy();
     rmSync(partial, { force: true });
     throw error;
   }

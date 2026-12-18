@@ -241,8 +241,9 @@ function heldTasks(db: Db): string[] {
 /** What an owner's request on a held task was, as the line naming it says it, with where to for a move. */
 const requested = (
   action: string,
-  args: { projectId?: string; withTasks?: boolean },
+  args: { projectId?: string; epicId?: string; withTasks?: boolean },
   projects: Map<string, string>,
+  epics: Map<string, string>,
 ) => {
   switch (action) {
     case "archive":
@@ -251,7 +252,10 @@ const requested = (
       return args.withTasks ? "delete it with its tasks" : "delete it";
     case "move_project": {
       const to = args.projectId ? projects.get(args.projectId) : undefined;
-      return to ? `move it to the project ${to}` : "move it to another project";
+      const project = to ? `move it to the project ${to}` : "move it to another project";
+      if (!args.epicId) return project;
+      const epic = epics.get(args.epicId);
+      return epic ? `${project}, into its epic ${epic}` : `${project}, into one of its epics`;
     }
     case "archive_project":
       return "archive its project";
@@ -278,6 +282,16 @@ function heldRequests(path: string): string[] {
         p.title,
       ]),
     );
+    const epics = new Map(
+      (
+        db.prepare("SELECT id, number, number_prefix, title FROM tasks WHERE kind = 'epic'").all() as Array<{
+          id: string;
+          number: number;
+          number_prefix: string | null;
+          title: string;
+        }>
+      ).map((e) => [e.id, `${taskLabel({ number: e.number, numberPrefix: e.number_prefix ?? "" })} ${e.title}`]),
+    );
     const rows = db
       .prepare(
         `SELECT t.number, t.number_prefix, t.title, i.action, i.args_json
@@ -294,13 +308,13 @@ function heldRequests(path: string): string[] {
     }>;
     return rows.map((row) => {
       const label = taskLabel({ number: row.number, numberPrefix: row.number_prefix ?? "" });
-      let args: { projectId?: string; withTasks?: boolean } = {};
+      let args: { projectId?: string; epicId?: string; withTasks?: boolean } = {};
       try {
         args = JSON.parse(row.args_json) as typeof args;
       } catch {
         // A request whose details can't be read is still named.
       }
-      const asked = requested(row.action, args, projects);
+      const asked = requested(row.action, args, projects, epics);
       return `${label} ${row.title}: you asked to ${asked} while a machine held it, which waited for it to come back. It comes as it was: ${asked} again here.`;
     });
   } finally {

@@ -649,11 +649,24 @@ describe("reading an old board server's folder", () => {
       // A move names where to; one request of two held tasks is one line for each task it is done to.
       intent.run("j", "h", "u", "u", "move_project", JSON.stringify({ projectId: "q" }), at);
       intent.run("k", "h", "t", "u", "move_project", JSON.stringify({ projectId: "q" }), at);
+      // Into an epic of that project: two moves to two epics say which.
+      const task = db.prepare(
+        `INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at, status_changed_at, kind)
+         VALUES (?, ?, ?, ?, 'backlog', ?, 'user', ?, ?, ?, ?)`,
+      );
+      task.run("e1", 20, "q", "Launch", "c", at, at, at, "epic");
+      task.run("e2", 21, "q", "Polish", "d", at, at, at, "epic");
+      task.run("v", 14, "p", "Copy", "e", at, at, at, "task");
+      task.run("w", 15, "p", "Logo", "f", at, at, at, "task");
+      intent.run("l", "m", "v", "v", "move_project", JSON.stringify({ projectId: "q", epicId: "e1" }), at);
+      intent.run("n", "o", "w", "w", "move_project", JSON.stringify({ projectId: "q", epicId: "e2" }), at);
       db.close();
       const read = await readOldFolder(dir, { runGit: defaultRunGit, cortexUrl: null, ownRunners: [] });
       expect(read.boards[0]!.preview.held).toEqual([
         expect.stringMatching(/#12 Old work: .*delete it.*again here/),
         expect.stringMatching(/#13 Other work: .*move it to the project Site.*again here/),
+        expect.stringMatching(/#14 Copy: .*move it to the project Site, into its epic #20 Launch.*again here/),
+        expect.stringMatching(/#15 Logo: .*move it to the project Site, into its epic #21 Polish.*again here/),
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -1204,6 +1217,24 @@ describe("board files", () => {
       expect(readdirSync(spools)).toHaveLength(1);
       stream.destroy();
       await vi.waitFor(() => expect(readdirSync(spools)).toEqual([]));
+      // Nor does one whose place can't be made.
+      const notAFolder = join(work, "not-a-folder");
+      writeFileSync(notAFolder, "");
+      await expect(
+        writeBoardFile(join(notAFolder, "x.boards"), [fileBoard], meta, { tempDir: spools }),
+      ).rejects.toThrow(/EEXIST|ENOTDIR/);
+      expect(readdirSync(spools)).toEqual([]);
+      // What the owner must do again, past what a file takes: a cut line and the ones left out say so.
+      const asked = Array.from({ length: 1001 }, (_, i) => `#${i} ${"x".repeat(i === 0 ? 600 : 10)}`);
+      const { header: told, stream: unread } = boardFileStream([{ ...fileBoard, held: asked }], meta, {
+        tempDir: spools,
+      });
+      unread.destroy();
+      const held = told.boards[0]!.held;
+      expect(held).toHaveLength(1000);
+      expect(held[0]).toHaveLength(500);
+      expect(held[0]!.endsWith("…")).toBe(true);
+      expect(held.at(-1)).toMatch(/^And 2 more like these/);
       const bytes = readFileSync(good);
       const copy = (name: string, content: Buffer) => {
         const path = join(work, name);
