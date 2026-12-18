@@ -221,12 +221,11 @@ export function useSkills(projectId: string | null, enabled = true) {
 
 /**
  * Whether the server let this browser in for being on its own computer (`local` sign-in, ADR 0041): there is then no
- * sign-in to leave. Undefined until it has answered.
+ * sign-in to leave. Undefined until it has answered, or when it couldn't be read.
  */
 export function useLetInLocally(): boolean | undefined {
-  const session = useSessionInfo();
-  if (session.isPending) return undefined;
-  return session.data?.local === true;
+  // Unknown while it hasn't answered, and when reading it failed: a failure is not "signed in elsewhere".
+  return useSessionInfo().data?.local;
 }
 
 /** What the server says of this browser's credential and how its owner signs in. */
