@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readPrivateJson, restrictOnWindows, windowsTool, writePrivateJson } from "./privateFile.ts";
+import { PROCESS_TEST_TIMEOUT } from "./test/timeouts.ts";
 
 // Files that hold a credential (a runner's connection.json): readable by the user alone, on every platform (U-C1c).
 
@@ -180,22 +181,26 @@ describe("a private file", () => {
             { encoding: "utf8", env: { ...process.env, PRIVATE_FILE_PATH: file } },
           ),
         ) as { protected: boolean; sids: string[] | string };
-      const sidsOf = (file: string) => [aclOf(file).sids].flat();
-      expect(sidsOf(path)).toEqual(expect.arrayContaining(["S-1-1-0", "S-1-5-32-545"]));
+      // One look per file and moment: each starts PowerShell, which is slow on a busy runner.
+      const look = (file: string) => {
+        const acl = aclOf(file);
+        return { protected: acl.protected, sids: [acl.sids].flat() };
+      };
+      expect(look(path).sids).toEqual(expect.arrayContaining(["S-1-1-0", "S-1-5-32-545"]));
 
       expect(readPrivateJson(path)).toEqual({ token: "old" });
-      expect(sidsOf(path)).toEqual([me]);
-      expect(aclOf(path).protected).toBe(true);
+      expect(look(path)).toEqual({ protected: true, sids: [me] });
       // Still ours to read and write.
       writePrivateJson(path, { token: "new" });
       expect(readPrivateJson(path)).toEqual({ token: "new" });
-      expect(sidsOf(path)).toEqual([me]);
+      expect(look(path)).toEqual({ protected: true, sids: [me] });
       const fresh = join(dir, "machine-tokens.json");
       writePrivateJson(fresh, { token: "t" });
-      expect(sidsOf(fresh)).toEqual([me]);
+      expect(look(fresh)).toEqual({ protected: true, sids: [me] });
       expect(readdirSync(dir).sort()).toEqual(["connection.json", "machine-tokens.json"]);
       // So CI's log shows it ran: the only check of the script against Windows itself.
       process.stdout.write(`[privateFile win32] SID-only ACL verified for ${me}\n`);
     },
+    PROCESS_TEST_TIMEOUT,
   );
 });
