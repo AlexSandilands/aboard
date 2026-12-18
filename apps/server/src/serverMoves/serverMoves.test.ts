@@ -1,18 +1,22 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   BRAND,
   brandEnv,
   DEVICES_PATH,
   LOCAL_SERVER_MOVES_PATH,
+  PASSKEY_NEW_OPTIONS_PATH,
+  PASSKEY_NEW_PATH,
   SERVER_MOVES_PATH,
   type CurrentServerMove,
   type ServerMovePreview,
   type ServerMoveView,
   type StartedServerMove,
 } from "@repo/contracts";
+import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardHost } from "../boards/host.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
@@ -22,6 +26,8 @@ import { loadSignIn } from "../signInConfig.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { ownerBrowser } from "../test/moves.ts";
+import { softAuthenticator } from "../test/softAuthenticator.ts";
+import { createPasskeysService } from "../services/passkeys.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
 import { RETURN_KEY_SECRET, keyHashOf } from "./receiver.ts";
 import { signInFileEnv } from "./signInFile.ts";
@@ -529,15 +535,28 @@ describe("moving the whole server to another Cortex", () => {
         lastUsedAt: null,
       }),
     );
+    // A setup link made where the server ran, which came with the copy too.
+    const linkFromA = createPasskeysService(
+      { server: a.now().host.store, now: () => new Date() },
+      { rpName: BRAND.name },
+    ).issueSetupCode();
     const atA = await ownerBrowser(a.now());
     const read = async (url: string, token: string, board = "") =>
       (await fetch(`${url}${board}/api/projects`, { headers: { authorization: `Bearer ${token}` } })).status;
     const machines = [a.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" }).device.id];
 
+    const outOf = (id: string) => join(a.now().config.homeDir, "server-moves", id, "out");
     const rollBackFrom = async (to: Awaited<ReturnType<typeof cortex>>) => {
       const started = await startMove(atA, await ownerBrowser(to.now()), to.now().server.url);
       await until(atA, "verifying");
       await to.restarted();
+      // The copy sent has no move's key in it, though the move here still has one.
+      expect((a.now().host.store.serverMoves.get(started.id)!.data as { key?: string }).key).toBeTruthy();
+      const sent = new DatabaseSync(join(outOf(started.id), "server.sqlite"), { readOnly: true });
+      const keys = sent.prepare("SELECT json_extract(data_json, '$.key') AS key FROM server_moves").all();
+      sent.close();
+      expect(keys.length).toBeGreaterThan(0);
+      expect(keys.every((row) => row.key === null)).toBe(true);
       // What came with the copy opens it until the roll back; the owner signs in there too, a device of its own.
       const url = to.now().server.url;
       expect(await read(url, app.token)).toBe(200);
@@ -549,10 +568,22 @@ describe("moving the whole server to another Cortex", () => {
       });
       expect(asked.status).toBe(200);
       await until(atA, "rolled-back");
-      return there;
+      // Nothing of the copy stays here, and the new host's answer to it again says no more than that it rolled back.
+      expect(existsSync(outOf(started.id))).toBe(false);
+      const receiving = to.now().host.store.serverMoves.all("to")[0]!;
+      expect(to.now().host.serverMoves!.receiver.status(receiving)).toMatchObject({
+        state: "rolled-back",
+        runners: [],
+        ownerSignedIn: false,
+      });
+      return { there, id: started.id };
     };
-    const atB = await rollBackFrom(b);
-    const atC = await rollBackFrom(c);
+    const { there: atB, id: toB } = await rollBackFrom(b);
+    const { there: atC } = await rollBackFrom(c);
+    // A copy a stop left behind goes as the server starts again.
+    mkdirSync(outOf(toB), { recursive: true });
+    a.now().host.serverMoves!.sender.resume();
+    expect(existsSync(outOf(toB))).toBe(false);
 
     const board = `/b/${a.now().host.defaultId()}`;
     for (const host of [b, c]) {
@@ -564,6 +595,9 @@ describe("moving the whole server to another Cortex", () => {
       expect(left.devices.list().filter((d) => d.kind !== "runner" && d.id === app.device.id)).toEqual([]);
       expect(machines.every((id) => left.devices.get(id) !== null)).toBe(true);
       expect(left.passkeys.count()).toBe(0);
+      expect(
+        createPasskeysService({ server: left, now: () => new Date() }, { rpName: BRAND.name }).setupCodeLive(linkFromA),
+      ).toBe(false);
     }
     // Who signed in there before the roll back still reads it, and the owner signs in there again.
     expect((await atB.request("/api/projects")).status).not.toBe(401);
@@ -575,6 +609,118 @@ describe("moving the whole server to another Cortex", () => {
     expect((await atA.request(`${DEVICES_PATH}/${app.device.id}`, { method: "DELETE", json: {} })).status).toBe(204);
     expect(await read(a.now().server.url, app.token)).toBe(401);
   }, 90_000);
+
+  it("changes nothing on the new host when it refuses a roll back, and finishes one a stop cut short", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    const { task } = await seed(old.now());
+    const app = old.now().server.ctx.services.devices.add({ kind: "client", name: "phone" });
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    let there = fresh.now();
+    const url = there.server.url;
+    const read = async () =>
+      (await fetch(`${url}/api/projects`, { headers: { authorization: `Bearer ${app.token}` } })).status;
+    expect(await read()).toBe(200);
+    const passkeySetup = there.host.store.passkeys.setupCodeWaiting(new Date().toISOString());
+
+    // An agent at work on the new host: its receiver refuses, before it changes anything.
+    const ctx = there.host.moving.contextOf(there.host.defaultId())!;
+    const session = ctx.services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: "6f1c2a52-8a43-4d0e-9a35-0d4b5e2f7c11", cwd: "/work" } },
+      "claude-code",
+    );
+    const post = (what: string) =>
+      atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/${what}`, { method: "POST", json: {} });
+    expect((await post("rollback")).status).toBe(200);
+    const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(move).toMatchObject({ stage: "verifying" });
+    expect(move?.error).toMatch(/can't roll back now/);
+    expect(await read()).toBe(200);
+    expect(there.host.list().every((b) => b.state === "open")).toBe(true);
+    expect(["arrived", "on"]).toContain(there.host.store.serverMoves.all("to")[0]!.state);
+    expect(there.host.store.passkeys.setupCodeWaiting(new Date().toISOString())).toBe(passkeySetup);
+
+    // The work ends, and the roll back is taken there; a stop cuts it short before the rest.
+    ctx.services.links.remove(session.id, "claude-code");
+    const receiving = there.host.store.serverMoves.all("to")[0]!;
+    await there.host.moving.leaveAll(
+      there.host.list().map((b) => b.id),
+      { to: old.now().server.url },
+      () => there.host.store.serverMoves.put({ ...receiving, state: "rolling-back" }),
+    );
+    there = await there.restart();
+    // Started again, it finishes by itself: the copy is shut, and the old Cortex's roll back is answered as done.
+    await vi.waitFor(() => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]));
+    expect(await read()).toBe(401);
+    expect((await post("rollback")).status).toBe(200);
+    await until(atOld, "rolled-back");
+  }, 60_000);
+
+  it("lets the owner back into a rolled-back copy with a setup link made there, and with nothing else", async () => {
+    const port = await freePort();
+    const origin = `http://127.0.0.1:${port}`;
+    const there = await boardsServer({
+      role: "cortex",
+      port,
+      signIn: { provider: { kind: "passkey" }, ownerEmail: "", origin, cookieSecret: "a cookie secret for tests" },
+    });
+    // A move that rolled back an hour ago, which shut every passkey that came with the copy out: nobody is enrolled.
+    const at = new Date().toISOString();
+    there.host.store.write(() =>
+      there.host.store.serverMoves.put({
+        id: "moveback0000000a",
+        side: "to",
+        state: "rolled-back",
+        keyHash: "key-hash",
+        returnKeyHash: null,
+        data: { from: "https://old.example", by: null, copyUntil: at, finishBy: at, rolledBackAt: at },
+        createdAt: at,
+        updatedAt: at,
+      }),
+    );
+    expect(there.host.store.passkeys.count()).toBe(0);
+    const cookies = new Map<string, string>();
+    const request = async (path: string, init: RequestInit) => {
+      const headers = new Headers(init.headers);
+      headers.set("origin", origin);
+      if (cookies.size > 0) headers.set("cookie", [...cookies].map(([n, v]) => `${n}=${v}`).join("; "));
+      const res = await fetch(`${origin}${path}`, { ...init, headers, redirect: "manual" });
+      for (const line of res.headers.getSetCookie()) {
+        const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
+        cookies.set(name!, value!);
+      }
+      return res;
+    };
+    const options = (code: string) =>
+      request(PASSKEY_NEW_OPTIONS_PATH, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+    const passkeys = createPasskeysService({ server: there.host.store, now: () => new Date() }, { rpName: BRAND.name });
+
+    // No link, or one that isn't live: refused as before.
+    expect((await options("")).status).toBe(409);
+    expect((await options("not-a-code")).status).toBe(403);
+    // A link the sign-in command made there: checked when asked, and used up when the passkey is added.
+    const code = passkeys.issueSetupCode();
+    const asked = await options(code);
+    expect(asked.status).toBe(200);
+    const made = softAuthenticator().create((await asked.json()) as PublicKeyCredentialCreationOptionsJSON, origin);
+    const added = await request(PASSKEY_NEW_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ response: JSON.stringify(made), name: "Laptop", code }).toString(),
+    });
+    expect(added.status).toBe(302);
+    expect(there.host.store.passkeys.count()).toBe(1);
+    expect((await options(code)).status).toBe(409);
+    cookies.clear();
+    expect((await options(code)).status).toBe(403);
+  }, 30_000);
 
   it("changes nothing on the new host with the key of a move that was cancelled", async () => {
     const [old, fresh] = await Promise.all([cortex(), cortex()]);

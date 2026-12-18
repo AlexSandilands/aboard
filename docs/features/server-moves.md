@@ -113,8 +113,13 @@ again on the old copy (`backFrom`).
 
 - **The section is the server's, beside Boards.** Every board is archived while the server moves, and the section's
   Finish and Roll back have to work there.
-- **Machines are told before a rolled-back host archives its boards.** Archiving the last board closes the connections
-  they would be told over.
+- **A new host refuses a roll back only before it changes anything.** It checks every board at once and either archives
+  them all, recording `rolling-back` in the same transaction, or changes nothing and answers CONFLICT (work under way
+  there, say), and the move goes back to verifying with the server as it was (`leaveAll` in `boards/host.ts`). Work that
+  starts after the check finds its board archived. From `rolling-back` on it never refuses: it sends the machines back
+  (over connections it keeps open while rolling back, `sendingBack`), shuts what came with the copy out (`shutOut`) and
+  saves `rolled-back`, and a failure is answered as one (500), so the old host asks again rather than offer Finish; a
+  restart or the sweep finishes it too (`finishRollback`).
 - **A rolled-back host keeps taking machines for a week, to send them back.** A machine that followed the server there
   but was off, or still reconnecting, when the owner rolled back would otherwise stay on an archived host. Its
   connections stay open as while it moves (`sendingBack` in `receiver.ts`); it tries every 2 seconds for a minute after
@@ -157,8 +162,10 @@ again on the old copy (`backFrom`).
   makes the copy its own it notes the people's credentials that came in it (`copied`: every device but the machines',
   and the passkeys; `prepareStaged`), and its roll back revokes them all, with every passkey setup code, straight from
   the tables (`shutOut` in `receiver.ts`, after the move's state is checked, so a cancelled or stale key changes
-  nothing). Only what was made on the new host still opens it there; the owner signs in there again to read the copy
-  (with passkey sign-in, a setup link from its sign-in command). So a credential revoked where the server runs again
+  nothing). Only what was made on the new host still opens it there; the owner signs in there again to read the copy.
+  With passkey sign-in that is a setup link from its sign-in command there: a rolled-back host refuses changes to its
+  devices and passkeys, but a passkey added with a setup link made since (`devicesRefusal("setup")`), checked when the
+  page asks and used up when the passkey is added; the links that came with the copy went at the roll back. So a credential revoked where the server runs again
   opens no copy a roll back left, after one roll back or several, and the move's key goes when the move ends, as
   nothing has to be sent after it. The machines' own credentials stay, as they open no board, and a machine that turns
   up in the week is sent back with them.
@@ -168,7 +175,10 @@ again on the old copy (`backFrom`).
   when the server had gone to a Cortex at an address.
 - **A move's secrets stay out of the server's database.** A provider's secret for a machine's Cortex is kept in memory
   until that Cortex has started (a server that starts again before then asks for the move again), and a move that is
-  over drops its key and the browser's secrets from its row. The database is backed up to the bucket.
+  over drops its key and the browser's secrets from its row. The database is backed up to the bucket. The copy sent
+  has every move's key and secrets taken out (`withoutMoveSecrets` in `snapshot.ts`), and is deleted once the move ends:
+  at Finish, at a roll back, and as the server starts again after a stop that left one. A new host answers a roll back
+  asked again with no more than its state.
 - **The runner's relay passes the move API only**: the hello and a move's own calls, each with its key. It goes past
   the Cortex's guard, so anything else would open that Cortex to whoever reaches the runner's machine API.
 - **The wizard checks the sign-in form**, but the new host decides: the address has to be https, and every way but

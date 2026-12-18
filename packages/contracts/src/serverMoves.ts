@@ -156,6 +156,7 @@ export type ServerMoveBack = z.infer<typeof ServerMoveBack>;
  * - `switching`: it is starting again on the copy.
  * - `arrived`: it runs on the copy, read-only, until the old Cortex confirms.
  * - `on`: confirmed: its boards run.
+ * - `rolling-back`: its boards are archived for a roll back, which it finishes, after a restart too.
  * - `rolled-back`: the owner went back to the old Cortex; this one is read-only again.
  * - `cancelled`: ended before the switch; the copy is gone.
  */
@@ -165,6 +166,7 @@ export const ServerMoveReceiverState = z.enum([
   "switching",
   "arrived",
   "on",
+  "rolling-back",
   "rolled-back",
   "cancelled",
 ]);

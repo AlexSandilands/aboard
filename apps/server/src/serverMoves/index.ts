@@ -19,8 +19,10 @@ export interface ServerMoveHooks {
   stopsAfterMove: boolean;
 }
 
-/** A change to the devices: a revoke, or anything else. */
-export type DevicesChange = "revoke" | "other";
+/**
+ * A change to the devices: a revoke, a passkey added with a setup link made on this host (`setup`), or anything else.
+ */
+export type DevicesChange = "revoke" | "setup" | "other";
 
 export interface ServerMoves {
   sender: ServerMoveSender;
@@ -105,6 +107,9 @@ export function createServerMoves(
       }
       if (going) return `The server moved to ${going.address}: change its devices and passkeys there`;
       const back = receiver.sendingBack();
+      // A roll back shut out every credential that came with the copy left here: the owner gets back in to read it with
+      // a setup link made here since (`shutOut` dropped the older ones), which reaches no other host.
+      if (back && change === "setup") return null;
       if (back)
         return `The server moved back to ${(back.data as { from: string }).from}: change its devices and passkeys there`;
       return null;

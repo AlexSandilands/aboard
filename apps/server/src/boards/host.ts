@@ -146,6 +146,11 @@ export interface MovingBoards {
    * naming what is in the way, while anything is at work for it or a machine holds one of its tasks.
    */
   leave(id: string, move: { to: string }): Promise<void>;
+  /**
+   * `leave` for several boards at once: each is checked, and either all are archived, with `commit` written in the same
+   * transaction, or none is and it throws CONFLICT naming what is in the way. Archived boards are left as they are.
+   */
+  leaveAll(ids: string[], move: { to: string }, commit: () => void): Promise<void>;
   /** The move is done: the board stays archived, marked as moved to `to`. */
   left(id: string, to: string): void;
   /** The move was cancelled: the board runs again as it was. */
@@ -579,6 +584,34 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         });
         reopen(id);
         logInfo(log, "boards", `archived ${record.name} to move it to ${to}`);
+        changed();
+      }),
+    leaveAll: (ids, { to }, commit) =>
+      inTurn(() => {
+        const going = ids.flatMap((id) => {
+          const record = store.boards.get(id);
+          return record && record.archivedAt === null ? [record] : [];
+        });
+        // Every board's answer before any is changed, with nothing awaited between: work that starts after the check
+        // finds its board archived.
+        const refusals = going.flatMap((record) => {
+          const ctx = runtimes.get(record.id)?.ctx;
+          if (!ctx) throw new AppError("CONFLICT", `"${record.name}" can't be opened, so it can't be moved`);
+          return moveRefusals(ctx);
+        });
+        if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
+        const at = new Date().toISOString();
+        store.write(() => {
+          for (const record of going) {
+            store.boards.setArchived(record.id, at);
+            store.boards.setMoved(record.id, { state: "moving", to, at });
+          }
+          commit();
+        });
+        for (const record of going) {
+          reopen(record.id);
+          logInfo(log, "boards", `archived ${record.name} to move it to ${to}`);
+        }
         changed();
       }),
     left(id, to) {

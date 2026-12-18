@@ -234,6 +234,48 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     );
   }
 
+  /**
+   * The rest of a roll back once its boards are archived (`rolling-back`): the machines sent back, the credentials that
+   * came with the copy shut out of it (`shutOut`), and `rolled-back` saved. Never refused from here: a failure is
+   * answered as one, so the old Cortex asks again, and a restart or the sweep finishes it too.
+   */
+  let finishing: Promise<ServerMoveRecord> | null = null;
+  function finishRollback(move: ServerMoveRecord): Promise<ServerMoveRecord> {
+    finishing ??= (async () => {
+      try {
+        const data = dataOf(move);
+        const moved = await repointMachines(host, data.from);
+        for (const machine of moved.filter((m) => m.state !== "moved")) {
+          log.warn(`[server-moves] ${machine.name} wasn't sent back to ${data.from}: ${machine.why}`);
+        }
+        for (const board of manifestOf(move).boards) host.moving.left(board.id, data.from);
+        // The copy stays here, archived, for the week: nothing that came with it opens it any more, so a credential the
+        // owner revokes where the server runs again needn't be revoked here too.
+        shutOut(data.copied);
+        serverSecrets()?.remove(RETURN_KEY_SECRET);
+        const back = save(fresh(move), {
+          state: "rolled-back",
+          data: { ...dataOf(fresh(move)), why: "Rolled back", rolledBackAt: now().toISOString() },
+        });
+        logInfo(log, "server-moves", `rolled back: the server is at ${data.from} again`);
+        // A machine that was still connecting here is sent back once it does; the sweep keeps at it for the week.
+        if (moved.some((m) => m.state === "unreached")) sendBackSoon(now().getTime() + SEND_BACK_FOR_MS);
+        return back;
+      } catch (error) {
+        throw new AppError("INTERNAL", `The roll back is under way here and finishes by itself: ${messageOf(error)}`);
+      } finally {
+        finishing = null;
+      }
+    })();
+    return finishing;
+  }
+  const finishRollbacks = () => {
+    for (const move of store.serverMoves.all("to")) {
+      if (move.state !== "rolling-back") continue;
+      finishRollback(move).catch((error: unknown) => log.warn(`[server-moves] ${messageOf(error)}`));
+    }
+  };
+
   const fresh = (move: ServerMoveRecord): ServerMoveRecord => store.serverMoves.get(move.id) ?? move;
   const save = (move: ServerMoveRecord, change: Partial<ServerMoveRecord> & { data?: ReceiverData }) => {
     const next = { ...move, ...change, updatedAt: now().toISOString() };
@@ -439,7 +481,8 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
 
     status(move) {
       const data = dataOf(move);
-      const switched = ["arrived", "on", "rolled-back"].includes(move.state);
+      // Machines and sign-ins only while the move is verified: a roll back answered again needs no more than its state.
+      const switched = ["arrived", "on"].includes(move.state);
       const arrivedAt = data.arrivedAt ? Date.parse(data.arrivedAt) : Infinity;
       const connected = new Set<string>();
       if (switched) {
@@ -609,32 +652,27 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
 
     async rollback(move) {
       if (move.state === "rolled-back") return receiver.status(move);
-      requireState(move, "arrived", "on");
-      const data = dataOf(move);
-      const manifest = manifestOf(move);
-      // The copy stays here, archived, for the week: nothing that came with it opens it any more, so a credential the
-      // owner revokes where the server runs again needn't be revoked here too.
-      shutOut(data.copied);
-      // The machines first: they are told over their connections, which end once no board here runs.
-      const moved = await repointMachines(host, data.from);
-      for (const machine of moved.filter((m) => m.state !== "moved")) {
-        log.warn(`[server-moves] ${machine.name} wasn't sent back to ${data.from}: ${machine.why}`);
+      requireState(move, "arrived", "on", "rolling-back");
+      if (move.state !== "rolling-back") {
+        const data = dataOf(move);
+        // The one point it can still refuse: every board is checked, and either all are archived with the roll back
+        // recorded, or nothing changes (work under way, say), and the server goes on here as it was.
+        await host.moving.leaveAll(
+          manifestOf(move).boards.map((b) => b.id),
+          { to: data.from },
+          () => {
+            const current = fresh(move);
+            store.serverMoves.put({
+              ...current,
+              state: "rolling-back",
+              updatedAt: now().toISOString(),
+              data: { ...dataOf(current), why: "Rolling back" } satisfies ReceiverData,
+            });
+          },
+        );
+        logInfo(log, "server-moves", `rolling back to ${data.from}: the boards here are archived`);
       }
-      for (const board of manifest.boards) {
-        const record = store.boards.get(board.id);
-        if (!record) continue;
-        if (record.archivedAt === null) await host.moving.leave(board.id, { to: data.from });
-        host.moving.left(board.id, data.from);
-      }
-      serverSecrets()?.remove(RETURN_KEY_SECRET);
-      const back = save(fresh(move), {
-        state: "rolled-back",
-        data: { ...dataOf(fresh(move)), why: "Rolled back", rolledBackAt: now().toISOString() },
-      });
-      logInfo(log, "server-moves", `rolled back: the server is at ${data.from} again`);
-      // A machine that was still connecting here is sent back once it does; the sweep keeps at it for the week.
-      if (moved.some((m) => m.state === "unreached")) sendBackSoon(now().getTime() + SEND_BACK_FOR_MS);
-      return receiver.status(back);
+      return receiver.status(await finishRollback(fresh(move)));
     },
 
     cancel(move, why) {
@@ -654,9 +692,12 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
         rmSync(join(dir(move), "before"), { recursive: true, force: true });
         logInfo(log, "server-moves", `running on the copy from ${dataOf(move).from}, read-only until it is confirmed`);
       }
+      // A roll back a stop cut short: its boards are archived already, and it finishes.
+      finishRollbacks();
     },
 
     sweep() {
+      finishRollbacks();
       const at = now().getTime();
       for (const move of store.serverMoves.all("to")) {
         const data = dataOf(move);
@@ -687,6 +728,8 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       const at = now().getTime();
       return (
         store.serverMoves.all("to").find((m) => {
+          // Rolling back too: its machines are told over connections its archived boards keep open.
+          if (m.state === "rolling-back") return true;
           const since = dataOf(m).rolledBackAt;
           return m.state === "rolled-back" && since !== undefined && Date.parse(since) + SERVER_MOVE_KEEP_MS > at;
         }) ?? null

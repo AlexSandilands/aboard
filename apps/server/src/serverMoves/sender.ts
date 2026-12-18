@@ -817,6 +817,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     await turnBackOn(id);
     store.write(() => store.serverMoves.put({ ...recordOf(id), returnKeyHash: null }));
     save(id, { stage: "rolled-back", error: null, runners: [] });
+    // The copy it sent is of no more use: the server runs here, on its own data.
+    rmSync(join(serverMoveDir(config.homeDir, id), "out"), { recursive: true, force: true });
     logInfo(log, "server-moves", "rolled back: the server runs here again");
   }
 
@@ -1245,6 +1247,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     resume() {
       for (const move of store.serverMoves.all("from")) {
         const stage = dataOf(move).stage;
+        // A move that ended keeps no copy to send: one a stop left behind goes now.
+        if (isServerMoveOver(stage))
+          rmSync(join(serverMoveDir(config.homeDir, move.id), "out"), { recursive: true, force: true });
         if (isServerMoveOver(stage) || stage === "allowing" || stage === "verifying") continue;
         void drive(move.id);
       }
