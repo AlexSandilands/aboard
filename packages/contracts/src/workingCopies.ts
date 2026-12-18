@@ -390,6 +390,13 @@ export type GiveUpBody = z.infer<typeof GiveUpBody>;
  */
 export const FENCE_LIMIT = 2 ** 31;
 
+/**
+ * The highest count a board counts to by itself: past it a stop or a loss can't be a count of its own (its arithmetic
+ * stops being exact), so the board refuses to move it on, and sends nothing under it. From `FENCE_LIMIT` there are
+ * some 9e15 steps of room, which no task uses.
+ */
+export const FENCE_COUNT_MAX = Number.MAX_SAFE_INTEGER - 1;
+
 /** `FLEET_FENCES_PATH`'s answer. */
 export const FenceFloors = z.object({
   fences: z.array(z.object({ taskId: z.string(), below: z.number().int().nonnegative() })),

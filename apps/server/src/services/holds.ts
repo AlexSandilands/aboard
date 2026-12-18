@@ -98,9 +98,11 @@ export interface HoldsService {
   /**
    * On Cortex: raises the task's counts to at least what a machine refuses below, so a board whose counts went back (a
    * new file) never sends a count the machine already refuses. Answers the count it raised them to, or null when they
-   * were that high already. Only the task being sent there is raised: a machine moves no other task's count.
+   * were that high already. Only the task being sent there is raised: a machine moves no other task's count. With
+   * `from`, the count a start set out with, it answers null too when the task's count had already moved on from it (a
+   * stop or a placement meanwhile): the raise still happens, but that start may not take it as its own.
    */
-  catchUp(taskId: string, below: number): number | null;
+  catchUp(taskId: string, below: number, from?: number | null): number | null;
   forMachine(machineId: string): HoldRecord[];
   /**
    * Hands a task to a machine (ADR 0042): records that the task runs there from now on, with nothing sent. With `from`,
@@ -311,11 +313,14 @@ export function createHoldsService(
     revoke: (taskId, fence) => core.write(() => holds.revoke(taskId, fence)),
     revoked: (taskId, fence) => fence < holds.revokedBelow(taskId),
     floors: () => holds.revokedAll(),
-    catchUp: (taskId, below) =>
+    catchUp: (taskId, below, from) =>
       core.write(() => {
-        if (holds.fence(taskId) >= below) return null;
+        const seq = holds.fence(taskId);
+        if (seq >= below) return null;
+        // Read in the same transaction as the raise: a stop made while the machine was asked is seen here, not erased.
+        const overtaken = from != null && (seq !== from || holds.stoppedFence(taskId) > from);
         holds.raiseFence(taskId, below);
-        return holds.fence(taskId);
+        return overtaken ? null : holds.fence(taskId);
       }),
     forMachine: (machineId) => holds.forMachine(machineId),
 

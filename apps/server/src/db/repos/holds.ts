@@ -1,4 +1,5 @@
-import { FENCE_LIMIT, type TaskLink } from "@repo/contracts";
+import { FENCE_COUNT_MAX, FENCE_LIMIT, type TaskLink } from "@repo/contracts";
+import { AppError } from "../../errors.ts";
 import { parseJson } from "../database.ts";
 import { jsonList, type Sql } from "./sql.ts";
 
@@ -79,16 +80,25 @@ export function createHoldsRepo(sql: Sql) {
   const generations = new Map<string, number>();
   const bump = (taskId: string) => generations.set(taskId, (generations.get(taskId) ?? 0) + 1);
   /** Moves the task's fence count on, and returns it; a stop marks it as the last stop's too. */
-  const bumpFence = (taskId: string, stop = false): number =>
-    sql.get<{ seq: number }>(
+  /**
+   * Moves the task's count on by one, strictly: never a tie with a count given before. Past `FENCE_COUNT_MAX` that can't
+   * be done exactly, so it throws instead (fail closed): nothing is placed, lost or stopped under a count that ties.
+   */
+  const bumpFence = (taskId: string, stop = false): number => {
+    const now = sql.get<{ seq: number }>("SELECT seq FROM task_fences WHERE task_id = ?", taskId)?.seq ?? 0;
+    if (now >= FENCE_COUNT_MAX) {
+      throw new AppError("CONFLICT", "This task's fence count can't be moved on any further; restore it from a backup");
+    }
+    return sql.get<{ seq: number }>(
       `INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, 1, ?)
-       ON CONFLICT (task_id) DO UPDATE SET seq = min(seq + 1, ${FENCE_LIMIT}),
-         stopped_seq = CASE WHEN ? THEN min(seq + 1, ${FENCE_LIMIT}) ELSE stopped_seq END
+       ON CONFLICT (task_id) DO UPDATE SET seq = seq + 1,
+         stopped_seq = CASE WHEN ? THEN seq + 1 ELSE stopped_seq END
        RETURNING seq`,
       taskId,
       stop ? 1 : 0,
       stop ? 1 : 0,
     )!.seq;
+  };
   return {
     generation: (taskId: string): number => generations.get(taskId) ?? 0,
     /** The task's fence count now (task_fences): 0 for one nothing was done to yet. */
@@ -246,8 +256,9 @@ export function createHoldsRepo(sql: Sql) {
      * under a lower count is as good as stopped there.
      */
     /**
-     * Brings any count above `FENCE_LIMIT` (one a board took before it passed such counts over) back to it, so the task
-     * can be counted on again: Stop and placement move it on. Answers how many tasks it changed.
+     * Brings any count above `FENCE_LIMIT` (one a board took from a machine before it passed such counts over) back to
+     * it, where the board's own counting has all the room it needs: the next stop or placement moves it on strictly.
+     * Answers how many tasks it changed.
      */
     capFences(): number {
       return Number(

@@ -1,6 +1,7 @@
 import {
   CustomAction,
   customAutomationKey,
+  FENCE_COUNT_MAX,
   FENCE_LIMIT,
   SAIL_START_PLANNED,
   type CustomTrigger,
@@ -744,7 +745,46 @@ describe("a count a machine says it refuses below", () => {
       .prepare("INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, ?, ?)")
       .run(made.id, 2 ** 40, 2 ** 40);
     expect(createRepos(board.db).holds.capFences()).toBe(1);
-    expect(board.services.holds.stopped(made.id)).toBe(FENCE_LIMIT);
+    // Into the range a board counts on from, strictly: each stop after it is a count of its own.
+    const first = board.services.holds.stopped(made.id);
+    expect(first).toBeGreaterThan(FENCE_LIMIT);
+    expect(board.services.holds.stopped(made.id)).toBe(first + 1);
+  });
+
+  it("still ends a start on its way after two stops, when its machine refuses below the highest count taken", async () => {
+    const { board, runner, net, agents, sailTask } = await setup();
+    const made = await sailTask();
+    runner.services.holds.revoke(made.id, FENCE_LIMIT);
+    let open!: () => void;
+    const held = new Promise<void>((resolve) => (open = resolve));
+    const arrived = { at: false };
+    net.arriving = async (path) => {
+      if (path === "/fleet/jobs" && !arrived.at) {
+        arrived.at = true;
+        await held;
+      }
+    };
+    const going = board.integrations.sailSettled();
+    await vi.waitFor(() => expect(arrived.at).toBe(true));
+    // As Stop does from another process: counted, and told to the machine, with no signal here to end the start.
+    const counted = [board.services.holds.stopped(made.id), board.services.holds.stopped(made.id)];
+    expect(counted[1]).toBe(counted[0]! + 1);
+    for (const fence of counted) await board.integrations.fleetSync.stopHeld(made.id, fence);
+    open();
+    await going;
+    expect(agents).toHaveLength(0);
+  });
+
+  it("sends nothing for a task at the last count a board takes, and counts no stop past it", async () => {
+    const { board, agents, sailTask } = await setup();
+    const made = await sailTask();
+    board.db
+      .prepare("UPDATE task_fences SET seq = ?, stopped_seq = ? WHERE task_id = ?")
+      .run(FENCE_COUNT_MAX, FENCE_COUNT_MAX, made.id);
+    expect(() => board.services.holds.stopped(made.id)).toThrow(/can't be moved on/);
+    expect(board.services.holds.fence(made.id)).toBe(FENCE_COUNT_MAX);
+    await board.integrations.sailSettled();
+    expect(agents).toHaveLength(0);
   });
 
   it("doesn't keep Stop from stopping the task when its count can't be moved on", async () => {
@@ -765,6 +805,46 @@ describe("a count a machine says it refuses below", () => {
     await board.integrations.sailSettled();
     expect(board.services.holds.fence(made.id)).toBeLessThan(1000);
     expect(() => board.services.holds.stopped(made.id)).not.toThrow();
+  });
+});
+
+describe("a start whose first read of what its machine refuses fails", () => {
+  it("sends the count it caught up with on the next try, and runs once", async () => {
+    const { board, runner, net, agents, automation, later, task } = await setup();
+    automation("Tell", ON_PLANNED);
+    later(1);
+    const made = task("Build it");
+    runner.services.holds.revoke(made.id, 10);
+    let failed = false;
+    net.rewrite = (path, res) => {
+      if (path === "/fleet/fences" && !failed) {
+        failed = true;
+        return Response.json({ error: { code: "INTERNAL", message: "busy" } }, { status: 503 });
+      }
+      return res;
+    };
+    await board.integrations.sailSettled();
+    for (let i = 0; i < 3 && agents.length === 0; i++) await board.integrations.sailSettled();
+    expect(failed).toBe(true);
+    expect(agents).toHaveLength(1);
+    expect(board.services.holds.fence(made.id)).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe("a stop made while the board reads what the machine refuses", () => {
+  it("isn't undone by the count the board catches up to", async () => {
+    const { board, runner, agents, sailTask, holdNext } = await setup();
+    const made = await sailTask();
+    runner.services.holds.revoke(made.id, 10);
+    const fences = holdNext("/fleet/fences");
+    const going = board.integrations.sailSettled();
+    await vi.waitFor(() => expect(fences.state.waiting).toBe(true));
+    // From another process: counted, and told to the machine, with no signal here to end the start.
+    const n = board.services.holds.stopped(made.id);
+    await board.integrations.fleetSync.stopHeld(made.id, n);
+    fences.open();
+    await going;
+    expect(agents).toHaveLength(0);
   });
 });
 
