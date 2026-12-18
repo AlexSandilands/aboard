@@ -276,7 +276,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
         if (holds.forMachine(freshId).length > 0) {
           throw new AppError("CONFLICT", `${fresh.name} has tasks of the board ${where}. Take them back to it first.`);
         }
-        if (sail.status().active.some((r) => r.machine?.id === freshId)) {
+        if (sail.hasRunsOn(freshId)) {
           throw new AppError(
             "CONFLICT",
             `${fresh.name} has a Sail run going for the board ${where}. Wait until it has finished.`,

@@ -353,6 +353,11 @@ export interface SailService {
    * user's own doing, so they ask for nothing. Returns how many.
    */
   endMachineRuns(machineId: string, error: string, taskId?: string): number;
+  /**
+   * Whether a run is going on the machine: one replayed from it, sent to it, or, on Cortex, of a task whose agent went
+   * there (`ranOn`). What a removed or replaced machine can't be left with.
+   */
+  hasRunsOn(machineId: string): boolean;
   /** Says Sail changed without changing anything here: what a connected machine has of it did. */
   touch(): void;
   /** A connected machine's Sail limits: its own once set, else the board's (`own: false`). */
@@ -842,6 +847,9 @@ export function createSailService(
       .filter((p) => withEpicOn.has(p.id) || resolveSail(chainFor(settings, automation.key, p.id, null)).enabled);
     return automation.needs(on);
   };
+
+  const runsOn = (run: SailRun, machineId: string): boolean =>
+    run.machine?.id === machineId || run.sentTo?.id === machineId || repos.sailRuns.ranOn(run.id) === machineId;
 
   const workedOn = (run: Pick<SailRun, "machine" | "sentTo" | "taskId">): string | null =>
     run.machine?.id ??
@@ -1725,15 +1733,18 @@ export function createSailService(
       return runOf(runId);
     },
     machineLimits: (machineId) => machineLimitsOf(machineId),
+    hasRunsOn: (machineId) => repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).some((r) => runsOn(r, machineId)),
     touch: () => core.write((fx) => fx.sail()),
     endMachineRuns(machineId, error, taskId) {
       const stranded = repos.sailRuns
         .withStatus(SAIL_ACTIVE_STATUSES)
         // Its own runs, replayed here, and those this board sent it as jobs (`sentTo`): neither goes on once it is gone.
-        .filter(
-          (r) =>
-            (r.machine?.id === machineId || r.sentTo?.id === machineId) &&
-            (taskId === undefined || r.taskId === taskId),
+        // The machine gone as a whole, a held task's run that went there (`ranOn`) too. Not when it only lost the task:
+        // that run is still the machine's to stop with its give-up, and read again there after a restart (`recover`).
+        .filter((r) =>
+          taskId === undefined
+            ? runsOn(r, machineId)
+            : (r.machine?.id === machineId || r.sentTo?.id === machineId) && r.taskId === taskId,
         );
       if (stranded.length === 0) return 0;
       core.write((fx) => {

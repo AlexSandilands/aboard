@@ -593,11 +593,11 @@ The window offers it once the machine has joined, and the machine's card later o
 hint, as two computers can share one, so the confirmation asks whether the old install is gone.
 
 **Refused**, with what to do, while the old machine isn't [disconnected](#disconnected-machines), and while the new one
-holds tasks or has a run going. `replaces.refusal` on the new machine in `GET /api/fleet` has the reason.
+holds tasks or has a run going: its own, one Cortex sent it, or a held task's whose agent went there (`sail.hasRunsOn`). `replaces.refusal` on the new machine in `GET /api/fleet` has the reason.
 
 **The old record stays** and takes over the new install's id and connection, in one write. So everything that names it
 stands: name, prefix, note, limits, the projects and tasks set to run there, approvals. The old install's credentials are
-revoked, and its runs end as Cortex last knew them. Asked twice, the second does nothing.
+revoked, and its runs end as Cortex last knew them, those of tasks whose agents went there included. Asked twice, the second does nothing.
 
 **Its tasks stay with it** (`holds.comeBackReplaced`): no copy was lost, as there was none. A task that had started gets
 Sail off and an attention request saying that work never pushed is gone and that it goes on from what was last pushed,

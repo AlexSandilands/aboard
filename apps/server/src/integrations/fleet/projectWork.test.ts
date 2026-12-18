@@ -980,4 +980,37 @@ describe("one agent and one stop per task on a machine", () => {
       expect(s.sail.usage([SAIL_ORCHESTRATE], "", machine.id).active).toBe(0);
     })();
   });
+
+  it("counts and ends a run of a task Cortex sent a machine, by where it went, once the machine is replaced", async () => {
+    const { board, machine, project } = await setup();
+    const s = board.services;
+    const made = asOwner(() => s.tasks.create({ projectId: project.id, title: "Build it", plan: PLAN }));
+    const run = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: made.id, summary: "Build it", taskId: made.id, projectId: project.id },
+      dryRun: false,
+    })!;
+    s.sail.start(run.id);
+    // A held task's run names no machine of its own: where it went is what `ranOn` recorded.
+    s.sail.ranOn(run.id, machine.id);
+    const old = { ...machine, id: "old-install", name: "old", disconnectedAt: "2026-01-01T00:00:00.000Z" };
+    expect(s.replacements.refusal(old as never, s.fleet.get(machine.id))).toContain("has a Sail run going");
+    expect(s.sail.endMachineRuns(machine.id, "machine replaced")).toBe(1);
+    expect(s.sail.history({ automation: SAIL_START_PLANNED, limit: 5 }).runs[0]?.status).toBe("failed");
+    expect(s.replacements.refusal(old as never, s.fleet.get(machine.id))).toBeNull();
+  });
+
+  it("refuses to replace an install with one that has a run Cortex sent it going", async () => {
+    const { board, machine, project } = await setup();
+    const s = board.services;
+    const run = s.sail.record({
+      automation: SAIL_ORCHESTRATE,
+      candidate: { dedupeKey: "test", summary: "Look", projectId: project.id },
+      dryRun: false,
+      sentTo: { id: machine.id, name: machine.name },
+    })!;
+    s.sail.start(run.id);
+    const old = { ...machine, id: "old-install", name: "old", disconnectedAt: "2026-01-01T00:00:00.000Z" };
+    expect(s.replacements.refusal(old as never, s.fleet.get(machine.id))).toContain("has a Sail run going");
+  });
 });
