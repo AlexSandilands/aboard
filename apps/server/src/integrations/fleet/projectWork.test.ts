@@ -20,7 +20,7 @@ import type { ScriptRequest } from "../scriptRunner.ts";
 import type { ShellRequest } from "../shellCommand.ts";
 import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import { sailPlace } from "./workWait.ts";
-import { defaultRunGit } from "../backup.ts";
+import { defaultRunGit, type RunGit } from "../backup.ts";
 
 // Work without a task on a cloud server (ADRs 0032, 0044): the server decides every run and sends it to a machine, which
 // one, and that what no machine can do now waits rather than fails.
@@ -945,6 +945,70 @@ describe("one agent and one stop per task on a machine", () => {
     const accounted = [...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w));
     expect(accounted).not.toContain(worktree);
     expect(git(worktree, "status", "--porcelain")).toContain("new.txt");
+  });
+
+  it("leaves a second run sent since a loss alone when it is kept while the late give-up reads the first's branch", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "adopted-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+    const trees = join(folder, "worktrees");
+    const root = join(folder, "repo");
+    mkdirSync(root);
+    git(root, "init", "-q", "-b", "main");
+    git(root, "config", "user.name", "T");
+    git(root, "config", "user.email", "t@example.invalid");
+    git(root, "commit", "--allow-empty", "-qm", "init");
+    const first = join(trees, "first");
+    const second = join(trees, "second");
+    let reading!: () => void;
+    const read = new Promise<void>((resolve) => (reading = resolve));
+    let resume!: () => void;
+    const resumed = new Promise<void>((resolve) => (resume = resolve));
+    const sailGit: RunGit = async (args, cwd, env) => {
+      if (args.join(" ") === "rev-parse --abbrev-ref HEAD" && cwd.endsWith("first")) {
+        reading();
+        await resumed;
+      }
+      return defaultRunGit(args, cwd, env);
+    };
+    const pair = await createBoardAndRunner({
+      runnerWorktreesDir: trees,
+      runner: { log: { info() {}, warn() {} }, sailGit },
+    });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const s = board.services;
+    const project = asOwner(() =>
+      s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: root } }),
+    );
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    const here = runner.services.workingCopies.folderProject(carried.project);
+    const sent = (fence: number, worktree: string) => {
+      git(root, "worktree", "add", "-q", "-b", worktree.endsWith("first") ? "first" : "second", worktree);
+      writeFileSync(join(worktree, "new.txt"), "new work");
+      const recorded = s.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: { dedupeKey: `${task.id}:${fence}`, summary: "Edit", taskId: task.id, projectId: project.id },
+        dryRun: false,
+      });
+      const run = s.sail.start(recorded!.id);
+      runner.services.sail.adopt({ ...run, taskId: null }, here.id, task.id, fence);
+      runner.services.sail.settle(run.id, "succeeded", { worktreePath: worktree });
+    };
+    // Both sent after the loss at 2, whose give-up is late: the second finishes while the first's branch is read.
+    sent(4, first);
+    const giving = runner.integrations.runnerHost.release.giveUp(task.id, carried, 2);
+    await read;
+    sent(5, second);
+    resume();
+    const gave = await giving;
+    const accounted = [...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w));
+    expect(accounted).not.toContain(second);
+    expect(git(second, "status", "--porcelain")).toContain("new.txt");
+    expect(git(root, "branch", "--list", "second", "--format=%(refname:short)").trim()).toBe("second");
+    expect(git(root, "log", "-1", "--format=%s", "second")).toBe("init\n");
   });
 
   it("counts a run's job once in what is in flight", async () => {

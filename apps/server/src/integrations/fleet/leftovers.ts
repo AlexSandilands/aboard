@@ -63,6 +63,11 @@ export async function pushLeftovers(input: {
   /** What the task's merged PRs ended at: work that is in one isn't left over. */
   mergedHeads: readonly string[];
   commitMessage: string;
+  /**
+   * Whether a worktree is another run's now (one sent since, kept while this went on): asked right before its work is
+   * committed and again before the commit, with nothing awaited in between, so it is left as it is, and so is its branch.
+   */
+  taken?: (path: string) => boolean;
   sleep?: (ms: number) => Promise<void>;
 }): Promise<Leftovers> {
   const { runGit } = input;
@@ -78,15 +83,21 @@ export async function pushLeftovers(input: {
   /** Branches already seen to, so a branch in a worktree isn't pushed again from the checkout. */
   const done = new Set<string>();
 
-  /** Commits what is uncommitted in a worktree; says what had to stay. */
-  const commit = async (path: string, branch: string): Promise<void> => {
+  /** Commits what is uncommitted in a worktree; says what had to stay. False when it was another run's by then. */
+  const commit = async (path: string, branch: string): Promise<boolean> => {
     const keep = (detail: string) => out.kept.push({ path, branch, why: "uncommitted", detail });
     const status = await git(["status", "--porcelain"], path);
-    if (status.code !== 0) return void keep(said(status));
-    if (!status.stdout.trim()) return;
+    if (status.code !== 0) {
+      keep(said(status));
+      return true;
+    }
+    if (!status.stdout.trim()) return true;
     const conflicted = await git(["ls-files", "--unmerged"], path);
     const merging = await git(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], path);
-    if (conflicted.stdout.trim() || merging.code === 0) return void keep("it was in the middle of a merge");
+    if (conflicted.stdout.trim() || merging.code === 0) {
+      keep("it was in the middle of a merge");
+      return true;
+    }
     const listed = await git(["ls-files", "--others", "--exclude-standard", "-z"], path);
     const fresh = listed.stdout.split("\0").filter(Boolean);
     const stays = fresh.filter((file) => mustStay(path, file));
@@ -103,6 +114,11 @@ export async function pushLeftovers(input: {
     stays.push(...unwanted);
     const failed = [staged, ...ran].find((result) => result.code !== 0);
     const nothing = !failed && (await git(["diff", "--cached", "--quiet"], path)).code === 0;
+    if (input.taken?.(path)) {
+      // Another run's since it was staged: put back as it was found, and left to that run.
+      if (before.code === 0) await git(["read-tree", before.stdout.trim()], path);
+      return false;
+    }
     // Past the project's hooks: they check finished work, and nobody is there to fix what they refuse.
     const made =
       failed || nothing
@@ -114,12 +130,14 @@ export async function pushLeftovers(input: {
     if (failed || (made && made.code !== 0)) {
       // As it was found: what was staged before stays staged.
       if (before.code === 0) await git(["read-tree", before.stdout.trim()], path);
-      return void keep(`it couldn't be committed: ${said(failed ?? made!)}`);
+      keep(`it couldn't be committed: ${said(failed ?? made!)}`);
+      return true;
     }
     if (stays.length > 0) {
       const named = stays.slice(0, 5).join(", ") + (stays.length > 5 ? ` and ${stays.length - 5} more` : "");
       keep(`may hold a secret, or too large: ${named}`);
     }
+    return true;
   };
 
   /** Pushes what `ref` has past its branch on origin. */
@@ -218,7 +236,7 @@ export async function pushLeftovers(input: {
       continue;
     }
     done.add(branch);
-    await commit(path, branch);
+    if (input.taken?.(path) || !(await commit(path, branch))) continue;
     await push(path, "HEAD", branch);
   }
   for (const branch of input.branches) {

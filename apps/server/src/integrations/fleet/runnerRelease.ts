@@ -184,48 +184,59 @@ export function createRunnerRelease(deps: {
     const root = noFolder ? null : s.projects.get(task.projectId).workspaceRoot;
     const nothing: GaveUp = { id: randomUUID(), ...stopped, pushed: [], kept: [], branches: [] };
     if (!root) return nothing;
+    // The worktrees of runs sent since the loss aren't pushed under it: by their jobs while known, and by the count each
+    // run was kept with once its job is forgotten. Asked again before each step that would take a worktree, as a run
+    // sent since can be kept while git is read.
+    const newerNow = (): Set<string> => {
+      if (fence === undefined) return new Set();
+      const ids = [
+        ...deps.jobs.sentSince(task.id, fence),
+        ...s.sail
+          .adoptedForTask(task.id)
+          .filter((run) => (s.sail.adoptedFence(run.id) ?? -1) >= fence)
+          .map((run) => run.id),
+      ];
+      return new Set(
+        ids.flatMap((id) => {
+          const path = s.sail.adopted(id)?.worktreePath;
+          return path ? [canonicalPath(path)] : [];
+        }),
+      );
+    };
+    const taken = (path: string) => newerNow().has(canonicalPath(path));
+    // One snapshot, before git is asked anything: the worktrees to take and those that aren't the loss's. None is added
+    // after an await, when a run sent since may have been kept in one.
+    const newer = newerNow();
+    const worktrees = new Set(worktreesOf(s, task, true).filter((path) => !newer.has(canonicalPath(path))));
     const defaultBranch = await defaultBranchOf(deps.runGit, root).catch(() => null);
     const found = await taskBranches({ task, root, defaultBranch, runGit: deps.runGit });
-    // Nor are the worktrees of runs sent since pushed under them: by their jobs while known, and by the count each run
-    // was kept with once its job is forgotten.
-    const sinceIds =
-      fence === undefined
-        ? []
-        : [
-            ...deps.jobs.sentSince(task.id, fence),
-            ...s.sail
-              .adoptedForTask(task.id)
-              .filter((run) => (s.sail.adoptedFence(run.id) ?? -1) >= fence)
-              .map((run) => run.id),
-          ];
-    const newerRuns = sinceIds.flatMap((id) => {
-      const run = s.sail.adopted(id);
-      return run ? [run] : [];
-    });
-    const newer = new Set(newerRuns.flatMap((run) => (run.worktreePath ? [canonicalPath(run.worktreePath)] : [])));
-    // And their branches, which another worktree of the task's must not be pushed to either.
+    // Nor their branches, which another worktree of the task's must not be pushed to either.
     const newerBranches = new Set<string>();
-    for (const path of newer) {
+    const branchOf = async (path: string) => {
       const head = await deps.runGit(["rev-parse", "--abbrev-ref", "HEAD"], path).catch(() => null);
       if (head?.code === 0 && head.stdout.trim() !== "HEAD") newerBranches.add(head.stdout.trim());
-    }
-    const worktrees = new Set(worktreesOf(s, task, true).filter((path) => !newer.has(canonicalPath(path))));
+    };
+    for (const path of newer) await branchOf(path);
     for (const link of task.links) {
       if (link.kind !== "t3_thread") continue;
       const path = await deps.threadWorktree(link).catch(() => null);
-      // A thread in the project's own checkout works in the user's folder, which is theirs to commit.
-      if (path && canonicalPath(path) !== canonicalPath(root)) worktrees.add(path);
+      // A thread in the project's own checkout works in the user's folder, which is theirs to commit. Nor is one a run
+      // sent since works in.
+      if (path && canonicalPath(path) !== canonicalPath(root) && !taken(path)) worktrees.add(path);
     }
+    // Runs kept meanwhile: their branches too are left alone.
+    for (const path of newerNow()) if (!newer.has(path)) await branchOf(path);
     const own = new Set([...worktrees].map(canonicalPath));
     const pushed = await pushLeftovers({
       runGit: deps.runGit,
-      worktrees: [...worktrees],
+      worktrees: [...worktrees].filter((path) => !taken(path)),
       root,
       branches: found.filter((b) => !b.inactive && !newerBranches.has(b.name)).map((b) => b.name),
       never: [defaultBranch, task.integrationBranch].filter((name): name is string => !!name),
       mergedHeads: mergedHeadsOf(task.links),
       // No task number: GitHub would link it to an issue of its own.
       commitMessage: `wip: what ${machine} had left`,
+      taken,
     });
     // A worktree of the task's branch that nobody made for an agent: whatever is uncommitted there is said, not taken.
     for (const branch of found) {
