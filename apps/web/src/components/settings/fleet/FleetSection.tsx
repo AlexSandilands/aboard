@@ -7,7 +7,7 @@ import {
   type Machine,
   type FleetResponse,
 } from "@repo/contracts";
-import { ChevronRightIcon, MinusIcon, PlusIcon, ServerIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon, ServerIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -27,8 +27,6 @@ import {
   useUpdateMachine,
 } from "~/state/fleet";
 import { useJoinCode } from "~/state/joinCodes";
-import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
-import { MACHINE_LIMIT_MAX, stepLimit } from "~/components/task/runOn.logic";
 import { BlurInput } from "../BlurInput";
 import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
 import { AlwaysOnOffer } from "../serverMove/MoveServerSection";
@@ -419,45 +417,6 @@ function TrustPart({ machine }: { machine: Machine }) {
   );
 }
 
-/**
- * How many of the board's tasks the machine runs at once, which the board stores and sends it. The Run on menu
- * changes the same limit.
- */
-function LimitPart({ machine }: { machine: Machine }) {
-  const limits = useSailMachines().data?.find((m) => m.id === machine.id)?.limits;
-  const save = useUpdateMachineLimits(machine.id);
-  if (!limits) return null;
-  const value = limits.maxConcurrent;
-  const step = (by: 1 | -1) => save.mutate({ maxConcurrent: stepLimit(value, by) });
-  return (
-    <Part title="Tasks at once">
-      <div className="flex items-center gap-1.5">
-        <Button
-          size="icon-xs"
-          variant="outline"
-          aria-label={`Fewer tasks at once on ${machine.name}`}
-          disabled={save.isPending || value <= 1}
-          onClick={() => step(-1)}
-        >
-          <MinusIcon />
-        </Button>
-        <span className="w-6 text-center text-sm font-medium tabular-nums" aria-live="polite">
-          {value}
-        </span>
-        <Button
-          size="icon-xs"
-          variant="outline"
-          aria-label={`More tasks at once on ${machine.name}`}
-          disabled={save.isPending || value >= MACHINE_LIMIT_MAX}
-          onClick={() => step(1)}
-        >
-          <PlusIcon />
-        </Button>
-      </div>
-    </Part>
-  );
-}
-
 type MachineTab = "providers" | "boards" | "trust" | "machine";
 
 const MACHINE_TABS: ReadonlyArray<{ value: MachineTab; label: string }> = [
@@ -567,11 +526,7 @@ function MachineRow({
                 </div>
               </>
             ) : tab === "boards" ? (
-              machine.boards ? (
-                <MachineBoardsPart machine={machine} />
-              ) : (
-                <LimitPart machine={machine} />
-              )
+              <MachineBoardsPart machine={machine} />
             ) : tab === "trust" ? (
               <>
                 <TrustPart machine={machine} />

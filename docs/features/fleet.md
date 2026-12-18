@@ -1981,9 +1981,9 @@ slots are counted by ([Any machine](#any-machine)). Each config is named by a `r
 differs from what the machine has, which every answer to the log read says (`ChangesResponse.sail`).
 
 **Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's
-(`SailLimits`, `machines.sail_limits_json`; none set means the board's own), by the machine's clock. Settings → Sail →
-Limits & safety edits them behind **Limits for**, which lists the machines, says whose limits apply and whether they
-have reached the machine (`GET /api/sail/fleet`). Cortex holds its runs to them (`machineAgentHold`,
+(`SailLimits`, `machines.sail_limits_json`; none set means the board's own), by the machine's clock. The machine's
+**Limits** tab in Settings › Server › Fleet is the one place they are edited, with **Use the board's limits** once it
+has its own (`GET /api/sail/fleet`); Settings → Sail → Limits & safety keeps the board's and links there. Cortex holds its runs to them (`machineAgentHold`,
 [tasks on a machine](#tasks-on-a-machine-of-cortex)). Dry run, the agent defaults and worktree retention are shared.
 
 **Pause Sail** is part of the config. `pauseDelivered` is false while a machine hasn't taken Cortex's current pause

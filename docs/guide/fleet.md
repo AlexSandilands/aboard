@@ -257,9 +257,9 @@ its panel says where it is: **On devbox**.
   in your T3 app like any other, once T3 Code there is connected and has the project, and a CLI there has an MCP server
   pointing at the runner, on port 4318 ([which address to use](connect-agents.md)), so the agent can read its task.
   Until then the run goes headless, and its detail says why.
-- **Each machine has its own limits.** In **Settings → Sail → Limits & safety**, pick the machine under **Limits for**
-  to set how many runs it may have at once, its daily caps and its quiet hours. Until you do, it goes by the board's.
-  **Tasks at once** is also in the Run on menu and on the machine's card.
+- **Each machine has its own limits.** On the machine's card in **Settings → Server → Fleet**, the **Limits** tab sets
+  how many runs it may have at once, its daily caps and its quiet hours. Until you do, it goes by the board's, which
+  are in **Settings → Sail → Limits & safety**. **Tasks at once** is also in the Run on menu.
 - **Reviews happen there too.** The board's reviewer runs on the machine, by your review settings; the findings show
   in the task's panel as usual.
 - **A custom automation's command or script** runs on the machine, in the project's folder there, as the user the runner

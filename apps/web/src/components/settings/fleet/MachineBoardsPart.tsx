@@ -1,5 +1,5 @@
 import { SAIL_LIMIT_KEYS, type Machine, type SailLimits, type SailLimitsOverride } from "@repo/contracts";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   LIMIT_LABELS,
   boardCell,
@@ -84,7 +84,7 @@ function MachineRow({ machine, totals }: { machine: Machine; totals: SailLimits 
   return (
     <tr className={rowClass}>
       <td className="px-2 py-1.5 max-sm:col-span-2">
-        <span className="text-sm font-medium">Every board</span>
+        <span className="text-sm font-medium">{machine.boards ? "Every board" : machine.name}</span>
       </td>
       {SAIL_LIMIT_KEYS.map((key) => (
         <td key={key} data-label={LIMIT_LABELS[key]} className={cellClass}>
@@ -174,13 +174,26 @@ function BoardRow({
 }
 
 /**
- * Which boards of the server the machine works for, and its limits: the machine's for every board, and what each board
- * asks of them for itself one click deeper. Only with several boards.
+ * The machine's limits, the one place they are edited (Sail's page keeps the board's), and with several boards which
+ * ones it works for and what each asks of it for itself, one click deeper.
  */
 export function MachineBoardsPart({ machine }: { machine: Machine }) {
-  const totals = useSailMachines().data?.find((m) => m.id === machine.id)?.limits ?? null;
+  const sail = useSailMachines().data?.find((m) => m.id === machine.id);
+  const totals = sail?.limits ?? null;
+  const reset = useUpdateMachineLimits(machine.id);
   const [perBoard, setPerBoard] = useState(false);
-  if (!machine.boards) return null;
+  const own = sail?.ownLimits ? (
+    <Button size="sm" variant="ghost" disabled={reset.isPending} onClick={() => reset.mutate({ reset: true })}>
+      Use the board&apos;s limits
+    </Button>
+  ) : null;
+  if (!machine.boards) {
+    return totals ? (
+      <Part title="Limits" action={own}>
+        <LimitsTable machine={machine} totals={totals} />
+      </Part>
+    ) : null;
+  }
   const on = machine.boards.filter((board) => board.on).length;
   return (
     <Part
@@ -194,31 +207,52 @@ export function MachineBoardsPart({ machine }: { machine: Machine }) {
         </>
       }
       action={
-        <Button size="sm" variant="ghost" aria-expanded={perBoard} onClick={() => setPerBoard(!perBoard)}>
-          {perBoard ? "Hide limits per board" : "Limits per board"}
-        </Button>
+        <span className="flex items-center gap-1">
+          {own}
+          <Button size="sm" variant="ghost" aria-expanded={perBoard} onClick={() => setPerBoard(!perBoard)}>
+            {perBoard ? "Hide limits per board" : "Limits per board"}
+          </Button>
+        </span>
       }
     >
-      <div className="-mx-2 overflow-x-auto">
-        <table className="w-full border-collapse text-start text-sm">
-          <thead className="max-sm:hidden">
-            <tr>
-              <th className="px-2 py-1 text-start text-xs font-medium text-muted-foreground">Board</th>
-              {SAIL_LIMIT_KEYS.map((key) => (
-                <th key={key} className="px-2 py-1 text-start text-xs font-medium text-muted-foreground">
-                  {LIMIT_LABELS[key]}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {totals ? <MachineRow machine={machine} totals={totals} /> : null}
-            {machine.boards.map((board) => (
-              <BoardRow key={board.id} machine={machine} board={board} totals={totals} cells={perBoard} />
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <LimitsTable machine={machine} totals={totals}>
+        {machine.boards.map((board) => (
+          <BoardRow key={board.id} machine={machine} board={board} totals={totals} cells={perBoard} />
+        ))}
+      </LimitsTable>
     </Part>
+  );
+}
+
+function LimitsTable({
+  machine,
+  totals,
+  children,
+}: {
+  machine: Machine;
+  totals: SailLimits | null;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="-mx-2 overflow-x-auto">
+      <table className="w-full border-collapse text-start text-sm">
+        <thead className="max-sm:hidden">
+          <tr>
+            <th className="px-2 py-1 text-start text-xs font-medium text-muted-foreground">
+              {machine.boards ? "Board" : "Machine"}
+            </th>
+            {SAIL_LIMIT_KEYS.map((key) => (
+              <th key={key} className="px-2 py-1 text-start text-xs font-medium text-muted-foreground">
+                {LIMIT_LABELS[key]}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {totals ? <MachineRow machine={machine} totals={totals} /> : null}
+          {children}
+        </tbody>
+      </table>
+    </div>
   );
 }

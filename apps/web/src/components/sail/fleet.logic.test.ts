@@ -1,13 +1,6 @@
 import type { SailMachine } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  limitMachines,
-  machineLimitsNote,
-  pauseDeliveryText,
-  targetMachine,
-  targetOf,
-  targetValue,
-} from "./fleet.logic";
+import { pauseDeliveryText } from "./fleet.logic";
 
 const machine = (over: Partial<SailMachine> = {}): SailMachine => ({
   id: "m1",
@@ -26,43 +19,6 @@ const machine = (over: Partial<SailMachine> = {}): SailMachine => ({
   activeRuns: 0,
   runsToday: 2,
   ...over,
-});
-
-describe("limits target", () => {
-  it("round-trips through the select's value and finds its machine", () => {
-    expect(targetOf(targetValue("board"))).toBe("board");
-    expect(targetOf(targetValue({ machineId: "m1" }))).toEqual({
-      machineId: "m1",
-    });
-    expect(targetMachine({ machineId: "m1" }, [machine()])?.name).toBe("engine");
-    expect(targetMachine({ machineId: "gone" }, [machine()])).toBeNull();
-  });
-
-  it("leaves out machines from before Sail ran there", () => {
-    expect(
-      limitMachines([machine(), machine({ id: "old", runsSail: false }), machine({ id: "new", runsSail: null })]).map(
-        (m) => m.id,
-      ),
-    ).toEqual(["m1", "new"]);
-  });
-});
-
-describe("machineLimitsNote", () => {
-  it("says whose limits they are and what ran today", () => {
-    expect(machineLimitsNote(machine())).toEqual({
-      tone: "info",
-      text: "engine goes by this board's limits until you change one here. Its Sail counts only its own runs: 2 agent runs today.",
-    });
-    expect(machineLimitsNote(machine({ ownLimits: true, activeRuns: 1, runsToday: 1 })).text).toBe(
-      "engine has its own limits. Its Sail counts only its own runs: 1 agent run today, 1 going.",
-    );
-  });
-
-  it("warns that a change waits for a machine that can't be reached", () => {
-    expect(machineLimitsNote(machine({ connection: "unreachable" }))).toMatchObject({ tone: "warning" });
-    expect(machineLimitsNote(machine({ connection: "unreachable" })).text).toContain("can't be reached now");
-    expect(machineLimitsNote(machine({ synced: false })).text).toContain("Sending the latest to engine");
-  });
 });
 
 describe("pauseDeliveryText", () => {
