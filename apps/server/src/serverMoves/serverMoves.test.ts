@@ -922,11 +922,11 @@ describe("moving the whole server to a joined machine", () => {
     const at = () => new Date().toISOString();
 
     // A recovery code made on this machine (`sign-in setup`) takes the link's place: the move's status doesn't undo it,
-    // nor make another that would (R9).
+    // nor make another that would (R9), and the wizard stops offering a link that no longer works (R8).
     movedStore.write(() =>
       movedStore.passkeys.replaceSetupCode(sha256("recovery"), new Date(Date.now() + 60_000).toISOString()),
     );
-    expect(await current()).toBe(renewed);
+    expect(await current()).toBeNull();
     expect(movedStore.passkeys.setupCodeLive(sha256("recovery"), at())).toBe(true);
 
     // The owner used the link and has a passkey here; signing out leaves no browser signed in, and the link is spent. The
@@ -946,7 +946,7 @@ describe("moving the whole server to a joined machine", () => {
         lastUsedAt: null,
       });
     });
-    expect(await current()).toBe(renewed);
+    expect(await current()).toBeNull();
     expect(movedStore.passkeys.setupCodeWaiting(at())).toBe(false);
 
     await moved.close();

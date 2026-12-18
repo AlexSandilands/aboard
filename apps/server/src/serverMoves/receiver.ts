@@ -216,14 +216,16 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
    * The passkey setup link the old Cortex shows its owner. One that lapsed (30 minutes) unused before the owner had a
    * passkey here is replaced, so a slow owner isn't left with no way in but a command on this machine (U-C1b). Not one
    * that was used, nor one a recovery code took the place of, nor once the owner has a passkey here, signed in or not:
-   * the move key's holder gets no new way to add one (R9).
+   * the move key's holder gets no new way to add one (R9). Null for a link that no longer works, so the wizard doesn't
+   * offer it (R8), and once the owner is signed in here, who needs none.
    */
   const setupLinkNow = (move: ServerMoveRecord, data: ReceiverData, ownerSignedIn: boolean): string | null => {
     const link = data.setupLink ?? null;
-    if (link === null || ownerSignedIn) return link;
+    if (link === null || ownerSignedIn) return null;
     const passkeys = createPasskeysService({ server: store, now }, { rpName: BRAND.name });
     const code = link.slice(link.indexOf("#code=") + "#code=".length);
-    if (passkeys.count() > 0 || !passkeys.setupCodeLapsed(code)) return link;
+    if (passkeys.setupCodeLive(code)) return link;
+    if (passkeys.count() > 0 || !passkeys.setupCodeLapsed(code)) return null;
     const freshLink = setupLinkOf(address(), passkeys.issueSetupCode());
     const current = fresh(move);
     save(current, { data: { ...dataOf(current), setupLink: freshLink } });
