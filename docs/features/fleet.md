@@ -1770,18 +1770,23 @@ Between deciding a run and the agent starting there is time: Cortex sends the se
 tries again for up to 15 minutes while the machine can't be reached, and the machine readies the task's branch first.
 Anything that changes meanwhile ends the start, on both sides:
 
-- **Cortex** (`dispatchFence` in `remoteWork.ts`) checks the start right before each try of the POST, the first and
-  every retry, and again after sending the settings. It ends as stopped (`RunAbandonedError`, a skipped run) once:
+- **Cortex** (`dispatchFence` in `remoteWork.ts`) checks the start on each try of the POST, the first and every
+  retry: before it, after sending the settings, and last as the request is written (`beforeWrite`, through
+  `fleet.request` down to the connection), after the machine's own check, which reads its descriptor again every 30
+  seconds and can take a while. A stop also ends the wait between tries at once. It ends as stopped
+  (`RunAbandonedError`, a skipped run) once:
   - the task was [stopped](#stopping-a-running-task): Cortex's own stopper wraps the sending, so Stop finds a start
     still on its way and ends it there, beside asking the holder;
   - the run isn't wanted any more: what the automation asks (`stillWanted`, Start planned's task still startable), and
     for every Sail run that the automation is still on where it was recorded, not paused or put in Preview;
   - its task was approved when it set out and needs approval now;
+  - its task's title, description, plan or project changed since it set out (`approvals.contentNow`), approved again
+    or not: what it carries is the task as it was, which nobody approved;
   - for a run sent to the task's holder, the task isn't held there under the same hold any more: taken back, pulled
     back, reassigned or handed over again (`holds.generation`, which every hold placed or ended moves on).
 - **Settings first.** A machine that answers `PUT /fleet/settings` with a refusal (anything but a 404, from a version
   that takes none) gets no run: the run fails saying so, rather than starting on the settings it had. A machine not
-  reached is asked again with the POST.
+  reached with them is a failed try, asked again like the POST: no start goes before its settings have.
 - **The runner** refuses a `project-run` sent under a hold it was told it lost since: the job carries when Cortex placed
   that hold (`heldAt`), and the give-up when Cortex took the task (`lostAt`). It registers the job's preparation with
   its stopper (`guard`), so a stop or give-up while it fetches the integration branch ends it, and compares the task's
@@ -1792,7 +1797,8 @@ way to it, and the give-up stops what had started there.
 
 **Commands and scripts.** A custom automation's shell or script action is a job: it runs in the machine's folder for
 the project, as the user the runner runs as, with the values in its environment. The run's summary ends in
-`on <machine>`.
+`on <machine>`. One of a task is registered with Cortex's stopper too, and fenced as a run is: a stop of its task sends
+no further try of it.
 
 #### Jobs without a task
 

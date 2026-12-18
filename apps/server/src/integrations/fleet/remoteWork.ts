@@ -76,6 +76,18 @@ import { createSilence } from "./silence.ts";
 // command or a script for a task a machine holds is sent there as a job and read until it ends. Also what the
 // machine needs from the board first: its settings, and the task's pasted images.
 
+/**
+ * What each try of the POST that starts a job is asked (fleet.md#the-dispatch-fence). `before` is awaited first: a
+ * `RunAbandonedError` or `SettingsRefusedError` ends the start, anything else counts the try as failed and it is tried
+ * again. `check` is asked after the machine is checked, as the request is written, and throws a `RunAbandonedError` to
+ * send nothing. `signal` ends the wait between tries.
+ */
+interface SendGate {
+  before: () => Promise<void>;
+  check: () => void;
+  signal?: AbortSignal;
+}
+
 /** A machine answered the board's settings with a refusal: nothing is started there on the settings it had before. */
 export class SettingsRefusedError extends Error {
   constructor(message: string) {
@@ -267,6 +279,17 @@ export function createRemoteWork(deps: {
       new Promise<void>((resolve) => {
         setTimeout(resolve, ms).unref();
       }));
+  /** A wait between tries that a stop ends at once: the try after it is fenced, and goes no further. */
+  const pause = (ms: number, signal?: AbortSignal): Promise<void> => {
+    if (!signal) return sleep(ms);
+    if (signal.aborted) return Promise.resolve();
+    let done!: () => void;
+    const aborted = new Promise<void>((resolve) => {
+      done = resolve;
+      signal.addEventListener("abort", done, { once: true });
+    });
+    return Promise.race([sleep(ms), aborted]).finally(() => signal.removeEventListener("abort", done));
+  };
   const services = () => deps.services();
   /** Per machine, the settings last sent, so they go only when they change. */
   const sentSettings = new Map<string, string>();
@@ -351,16 +374,17 @@ export function createRemoteWork(deps: {
       path: string,
       init: RequestInit | undefined,
       timeoutMs: number,
-      /** Asked right before each try, the first and every retry: throws when the request is no longer to be sent. */
-      beforeEach?: () => Promise<void>,
+      gate?: SendGate,
     ): Promise<MachineJobState> => {
       for (;;) {
         let res: Response;
         const startedAt = now();
-        await beforeEach?.();
         try {
-          res = await deps.fleet.request(machine.id, path, init, { timeoutMs });
+          await gate?.before();
+          res = await deps.fleet.request(machine.id, path, init, { timeoutMs, beforeWrite: gate?.check });
         } catch (error) {
+          // The start's own end, never the machine's silence: nothing is tried again.
+          if (error instanceof RunAbandonedError || error instanceof SettingsRefusedError) throw error;
           const comingUp = deps.fleet.comingUp?.(machine.id) ?? false;
           failures++;
           if (silence.failed({ startedAt, capMs: timeoutMs, waitMs: delay, comingUp })) {
@@ -385,7 +409,7 @@ export function createRemoteWork(deps: {
             checked = true;
             await deps.fleet.check?.(machine.id).catch(() => {});
           }
-          await sleep(delay);
+          await pause(delay, gate?.signal);
           delay = Math.min(delay * 2, RETRY_MAX_MS);
           continue;
         }
@@ -499,8 +523,8 @@ export function createRemoteWork(deps: {
     job: MachineJob,
     graceMs: number,
     onUpdate: (patch: Record<string, unknown>) => void = () => {},
-    /** Asked before each try of the POST that starts the job (the dispatch fence, for a run). */
-    beforeSend?: () => Promise<void>,
+    /** Asked on each try of the POST that starts the job (the dispatch fence). */
+    gate?: SendGate,
   ): Promise<unknown> {
     // Said before anything is sent: a runner from before work on a machine would only answer 404.
     if (deps.fleet.can(machine.id, "runs") === false) {
@@ -511,7 +535,7 @@ export function createRemoteWork(deps: {
     const startedAt = now();
     let state: MachineJobState;
     try {
-      const first = await ask(FLEET_JOBS_PATH, json("POST", job), JOB_MARGIN_MS, beforeSend);
+      const first = await ask(FLEET_JOBS_PATH, json("POST", job), JOB_MARGIN_MS, gate);
       logInfo(log, "fleet", `${label} started on ${machine.name}`);
       state = await follow(job.id, first, ask, onUpdate);
     } catch (error) {
@@ -850,16 +874,24 @@ export function createRemoteWork(deps: {
    * longer wanted, its task was approved when it set out and needs approval now, or, for a start sent to the task's
    * holder, the task is no longer held there under the same hold.
    */
-  const dispatchFence = (machine: { id: string; name: string }, request: RunnerRequest, held: boolean) => {
+  const dispatchFence = (
+    machine: { id: string; name: string },
+    request: Pick<RunnerRequest, "signal" | "stillWanted">,
+    taskId: string | null,
+    held: boolean,
+  ) => {
     const s = services();
-    const taskId = request.run.taskId;
     const task = taskId ? s.tasks.summary(taskId) : null;
     const approved = task !== null && !isUnapproved(task);
+    // What the start carries: a change since, approved again or not, is a start the owner never approved.
+    const content = taskId ? s.approvals.contentNow(taskId) : null;
     const generation = taskId && held ? s.holds.generation(taskId) : null;
     return () => {
       if (request.signal?.aborted) {
         const reason: unknown = request.signal.reason;
-        throw reason instanceof Error ? reason : new RunAbandonedError("it was stopped");
+        throw reason instanceof RunAbandonedError
+          ? reason
+          : new RunAbandonedError(`it was stopped: ${messageOf(reason)}`);
       }
       if (request.stillWanted && !request.stillWanted()) throw new RunAbandonedError("it is no longer wanted");
       if (!taskId) return;
@@ -870,6 +902,9 @@ export function createRemoteWork(deps: {
         throw new RunAbandonedError("its task was deleted");
       }
       if (approved && isUnapproved(current)) throw new RunAbandonedError(`${taskLabel(current)} needs approval again`);
+      if (services().approvals.contentNow(taskId) !== content) {
+        throw new RunAbandonedError(`${taskLabel(current)} changed since this start set out`);
+      }
       if (generation === null) return;
       const hold = services().holds.get(taskId);
       if (hold?.machineId !== machine.id || services().holds.generation(taskId) !== generation) {
@@ -890,7 +925,7 @@ export function createRemoteWork(deps: {
   ) => {
     const s = services();
     const { run } = request;
-    const fence = dispatchFence(machine, request, held);
+    const fence = dispatchFence(machine, request, run.taskId, held);
     fence();
     const { stillWanted: _stillWanted, signal: _signal, onSession: _onSession, ...sent } = request;
     if (!run.projectId) throw new Error("A run sent to a machine needs a project");
@@ -917,18 +952,17 @@ export function createRemoteWork(deps: {
     const hold = held && task ? s.holds.get(task.id) : null;
     if (hold) job.heldAt = hold.heldAt;
     /**
-     * Before each try of the POST: the fence, the board's settings (a refusal ends the start; a machine not reached is
-     * asked again with the POST), and the fence again, as sending them can take a while.
+     * Each try of the POST: the fence, the board's settings, which must have reached the machine (a refusal ends the
+     * start; one not reached is a failed try, asked again), and the fence again as the request is written, after
+     * whatever the settings and the machine's check took.
      */
-    const beforeSend = async () => {
-      fence();
-      try {
+    const gate: SendGate = {
+      async before() {
+        fence();
         await syncSettings(machine.id);
-      } catch (error) {
-        if (error instanceof SettingsRefusedError) throw error;
-        // Not reached: the POST that follows finds that too, and is asked again.
-      }
-      fence();
+      },
+      check: fence,
+      ...(request.signal ? { signal: request.signal } : {}),
     };
     try {
       let model: RunPatch["model"] = null;
@@ -941,7 +975,7 @@ export function createRemoteWork(deps: {
         job,
         RUN_GRACE_MS,
         linkingSession(run.id, recording),
-        beforeSend,
+        gate,
       )) as RunnerResult;
       return await keepUsage(run.id, result, model);
     } catch (error) {
@@ -959,32 +993,44 @@ export function createRemoteWork(deps: {
     }
   };
 
-  /** A command or a script for no held task, on the machine `to` names. */
+  /**
+   * A command or a script on the machine `to` names: the task's holder (`held`), or the one it was sent to. Fenced as a
+   * run is (`dispatchFence`): a stop of its task, or its task moved off the holder, sends no try of it.
+   */
   const sentCommand = async <T>(
     kind: "shell" | "script",
     to: SentWork,
     request: Omit<ShellRequest | ScriptRequest, "cwd" | "taskId" | "sentTo" | "signal">,
     taskId: string | null | undefined,
+    signal: AbortSignal | undefined,
+    held: boolean,
   ): Promise<T> => {
     const machine = { id: to.machineId, name: services().fleet.get(to.machineId).name };
+    const fence = dispatchFence(machine, signal ? { signal } : {}, taskId ?? null, held);
+    fence();
     const projectKind = kind === "shell" ? "project-shell" : "project-script";
     const job = await projectJob(machine, to.projectId, { id: jobId(projectKind), kind: projectKind, request });
     // Named by its task there, so a stop of the task cancels it (jobs.stopFor).
     if (taskId) job.taskId = taskId;
-    return (await runJob(machine, job, COMMAND_GRACE_MS)) as T;
+    const gate: SendGate = {
+      before: () => Promise.resolve(fence()),
+      check: fence,
+      ...(signal ? { signal } : {}),
+    };
+    return (await runJob(machine, job, COMMAND_GRACE_MS, undefined, gate)) as T;
   };
 
   const command = <T>(kind: "shell" | "script", request: ShellRequest | ScriptRequest): Promise<T> | null => {
     if (request.sentTo) {
-      const { cwd: _folder, taskId, sentTo, signal: _signal, ...rest } = request;
-      return sentCommand<T>(kind, sentTo, rest, taskId);
+      const { cwd: _folder, taskId, sentTo, signal, ...rest } = request;
+      return sentCommand<T>(kind, sentTo, rest, taskId, signal, false);
     }
     const machine = holderOf(request.taskId);
     if (!machine || !request.taskId) return null;
     // A machine keeps no copy of the task: it runs in its folder for the task's project (ADR 0042).
-    const { cwd: _folder, taskId, sentTo: _sentTo, signal: _signal, ...rest } = request;
+    const { cwd: _folder, taskId, sentTo: _sentTo, signal, ...rest } = request;
     const projectId = services().tasks.summary(taskId).projectId;
-    return sentCommand<T>(kind, { machineId: machine.id, projectId }, rest, taskId);
+    return sentCommand<T>(kind, { machineId: machine.id, projectId }, rest, taskId, signal, true);
   };
 
   return {

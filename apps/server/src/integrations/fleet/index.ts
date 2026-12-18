@@ -138,7 +138,13 @@ export interface FleetIntegration {
    * A request to a connected machine's API, over the route in use. Throws CONFLICT unless the machine is connected:
    * nothing is exchanged with one that is unreachable, revoked or on another protocol version.
    */
-  request(id: string, path: string, init?: RequestInit, options?: { timeoutMs?: number }): Promise<Response>;
+  request(
+    id: string,
+    path: string,
+    init?: RequestInit,
+    /** `beforeWrite`: see MachineRequestOptions; what it throws is thrown as it was, never as the machine unreachable. */
+    options?: { timeoutMs?: number; beforeWrite?: () => void },
+  ): Promise<Response>;
   /**
    * Whether the machine said it can do `capability`, when it last answered. Null while that isn't known (not reached
    * since the board started), so a caller can leave the machine itself to refuse.

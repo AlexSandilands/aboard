@@ -8,6 +8,7 @@ import { createTestHarness } from "../../test/harness.ts";
 import { asRequester } from "../../services/requester.ts";
 import { asOwner } from "../../test/signIn.ts";
 import type { Runner, RunnerRequest } from "../../sail/types.ts";
+import type { ShellRequest } from "../shellCommand.ts";
 import { pickFor } from "./picking.ts";
 import { handOverAtStart } from "./startOn.ts";
 
@@ -39,7 +40,11 @@ const gate = () => {
   return { promise, open };
 };
 
-const overridesFor = (agents: RunnerRequest[]) => ({
+const overridesFor = (agents: RunnerRequest[], commands: ShellRequest[] = []) => ({
+  runShell: (request: ShellRequest) => {
+    commands.push(request);
+    return Promise.resolve({ exitCode: 0, output: "ran", timedOut: false });
+  },
   runnerHost: {
     logins: {
       find: (command: string) => `/usr/bin/${command}`,
@@ -56,9 +61,10 @@ const overridesFor = (agents: RunnerRequest[]) => ({
 
 async function setup() {
   const agents: RunnerRequest[] = [];
+  const commands: ShellRequest[] = [];
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-01-05T10:05:00.000Z"));
-  const pair = await createBoardAndRunner({ boardRole: "cortex", runner: overridesFor(agents) });
+  const pair = await createBoardAndRunner({ boardRole: "cortex", runner: overridesFor(agents, commands) });
   stops.push(pair.stop);
   const { board, machine, clock, setUpFor } = pair;
   clock.now = new Date();
@@ -67,13 +73,13 @@ async function setup() {
   await board.integrations.fleet.check(machine.id);
   board.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
   asOwner(() => board.services.projects.update(project.id, { runOn: machine.id }));
-  const automation = (name: string, trigger: CustomTrigger) => {
+  const automation = (name: string, trigger: CustomTrigger, action: CustomAction = AGENT) => {
     const made = asOwner(() =>
       board.services.customAutomations.create({
         name,
         trigger,
         filters: { labels: [], excludeLabels: [] },
-        action: AGENT,
+        action,
       } as never),
     );
     const key = customAutomationKey(made.id);
@@ -121,7 +127,19 @@ async function setup() {
     other.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
     await board.integrations.fleet.check(other.machine.id);
   };
-  return { ...pair, agents, project, automation, later, task, sailTask, holdSettings, setUpOn };
+  /** Holds the machine's next answer to `path` (its descriptor: the check that it is still the machine) until `open`. */
+  const holdNext = (path: string) => {
+    const held = gate();
+    const state = { waiting: false };
+    pair.net.answering = async (asked) => {
+      if (asked === path && !state.waiting) {
+        state.waiting = true;
+        await held.promise;
+      }
+    };
+    return { state, open: held.open };
+  };
+  return { ...pair, agents, commands, project, automation, later, task, sailTask, holdSettings, holdNext, setUpOn };
 }
 
 describe("a start on its way to a machine", () => {
@@ -235,6 +253,169 @@ describe("a start on its way to a machine", () => {
       await going;
     }
     expect(agents).toHaveLength(0);
+  });
+});
+
+describe("a start whose machine is checked again right before it is sent", () => {
+  // Past VERIFIED_FOR_MS, the POST first reads the machine's descriptor again: the fence is asked after that, right
+  // before the request goes out, not only before the check.
+  it("isn't sent when its task needs approval again meanwhile", async () => {
+    const { board, agents, sailTask, later, holdNext } = await setup();
+    const made = await sailTask();
+    later(1);
+    const check = holdNext("/machine/descriptor");
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(check.state.waiting).toBe(true));
+      asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
+        board.services.tasks.update(made.id, { description: "Changed before start" }, "agent"),
+      );
+      expect(board.services.tasks.summary(made.id).gate?.needed).toBe(true);
+    } finally {
+      check.open();
+      await going;
+    }
+    expect(agents).toHaveLength(0);
+  });
+
+  it("isn't sent once the task was stopped meanwhile", async () => {
+    const { board, agents, sailTask, later, holdNext } = await setup();
+    const made = await sailTask();
+    later(1);
+    const check = holdNext("/machine/descriptor");
+    const going = board.integrations.sailSettled();
+    let stopping: Promise<unknown> = Promise.resolve();
+    try {
+      await vi.waitFor(() => expect(check.state.waiting).toBe(true));
+      stopping = board.integrations.stopTask(made.id, "requested");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      check.open();
+      await going;
+      await stopping;
+    }
+    expect(agents).toHaveLength(0);
+  });
+
+  it("isn't sent to the old machine once its task was reassigned meanwhile", async () => {
+    const { board, machine, agents, automation, later, task, holdNext, addRunner, setUpOn, sync } = await setup();
+    const elsewhere: RunnerRequest[] = [];
+    const other = await addRunner("laptop", { integrations: overridesFor(elsewhere) });
+    await setUpOn(other);
+    automation("Tell", ON_PLANNED);
+    later(1);
+    const made = task("Build it");
+    await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
+    await sync();
+    later(1);
+    const check = holdNext("/machine/descriptor");
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(check.state.waiting).toBe(true));
+      await asOwner(() => board.integrations.fleetSync.reassign(made.id, other.machine.id, "user"));
+      expect(board.services.holds.get(made.id)?.machineId).toBe(other.machine.id);
+    } finally {
+      check.open();
+      await going;
+    }
+    expect(agents).toHaveLength(0);
+  });
+});
+
+describe("a start whose task was changed and approved again on its way", () => {
+  it("isn't sent with the task as it was before", async () => {
+    const { board, agents, sailTask, holdSettings } = await setup();
+    const made = await sailTask();
+    const settings = holdSettings();
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
+        board.services.tasks.update(made.id, { title: "Do something else" }, "agent"),
+      );
+      const version = board.services.tasks.summary(made.id).gate?.version ?? "";
+      asOwner(() => board.services.approvals.approve(made.id, version));
+      expect(board.services.tasks.summary(made.id).gate?.needed).toBe(false);
+    } finally {
+      settings.open();
+      await going;
+    }
+    // What was approved is the new title: a start that set out with the old one is left, and the next pass sends it.
+    expect(agents.map((a) => a.carriedTask?.title ?? a.run.summary)).not.toContain("Build it");
+  });
+});
+
+describe("a start whose settings didn't reach the machine", () => {
+  it("isn't sent until the machine has the board's settings", async () => {
+    const { board, agents, automation, later } = await setup();
+    automation("Weekly", HOURLY);
+    const fleet = board.integrations.fleet;
+    const request = fleet.request.bind(fleet);
+    const order: string[] = [];
+    let failed = 0;
+    vi.spyOn(fleet, "request").mockImplementation(async (id, path, ...rest) => {
+      if (path === "/fleet/settings" && failed++ === 0) throw new Error("The machine didn't answer within 10 seconds");
+      const res = await request(id, path, ...rest);
+      if (res.ok) order.push(path);
+      return res;
+    });
+    later(61);
+    await board.integrations.sailSettled();
+    expect(failed).toBeGreaterThan(1);
+    expect(agents).toHaveLength(1);
+    expect(order.indexOf("/fleet/settings")).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf("/fleet/settings")).toBeLessThan(order.indexOf("/fleet/jobs"));
+  });
+});
+
+describe("Stop while a start waits to try its machine again", () => {
+  it("ends it at once, not after the wait", async () => {
+    const { board, agents, sailTask } = await setup();
+    const made = await sailTask();
+    const fleet = board.integrations.fleet;
+    const request = fleet.request.bind(fleet);
+    let tries = 0;
+    vi.spyOn(fleet, "request").mockImplementation((id, path, ...rest) => {
+      if (path === "/fleet/jobs") {
+        tries++;
+        return Promise.reject(new Error("The connection is closed"));
+      }
+      return request(id, path, ...rest);
+    });
+    const going = board.integrations.sailSettled();
+    await vi.waitFor(() => expect(tries).toBe(1));
+    const at = performance.now();
+    const stopped = await board.integrations.stopTask(made.id, "requested");
+    // A retry waits two seconds and more; the stop doesn't wait for it.
+    expect(performance.now() - at).toBeLessThan(1500);
+    expect(stopped.left).toEqual([]);
+    expect(stopped.stopped).toHaveLength(1);
+    await going;
+    expect(tries).toBe(1);
+    expect(agents).toHaveLength(0);
+  });
+});
+
+describe("a task's command on its way to a machine", () => {
+  it("isn't sent again after Stop", async () => {
+    const { board, commands, automation, later, task, sync, machine } = await setup();
+    automation("Release", ON_PLANNED, CustomAction.parse({ kind: "shell", command: "make release" }));
+    later(1);
+    const made = task("Build it");
+    await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
+    await sync();
+    const fleet = board.integrations.fleet;
+    const request = fleet.request.bind(fleet);
+    let tries = 0;
+    vi.spyOn(fleet, "request").mockImplementation((id, path, ...rest) => {
+      if (path === "/fleet/jobs" && tries++ === 0) return Promise.reject(new Error("The connection is closed"));
+      return request(id, path, ...rest);
+    });
+    const going = board.integrations.sailSettled();
+    await vi.waitFor(() => expect(tries).toBe(1));
+    await board.integrations.stopTask(made.id, "requested");
+    await going;
+    expect(commands).toHaveLength(0);
   });
 });
 
