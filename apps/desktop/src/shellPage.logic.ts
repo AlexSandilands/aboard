@@ -1,4 +1,4 @@
-import { BOARDS_SETTINGS_PLACE, type DesktopSignInStatus } from "@repo/contracts";
+import { BOARDS_SETTINGS_PLACE, STANDALONE_PAGE_TOKENS_CSS, type DesktopSignInStatus } from "@repo/contracts";
 
 // The app's own pages, shown in the window in place of a board it can't show (docs/features/desktop.md#the-apps-own-pages).
 // They run no script: each button is a link to `SHELL_ACTION_ORIGIN`, which the window never loads. main.ts catches the
@@ -9,6 +9,7 @@ export const SHELL_ACTION_ORIGIN = "https://app.invalid";
 
 export const SHELL_ACTIONS = [
   "choose-this-computer",
+  "bring-old-boards",
   "choose-cloud",
   "choose-elsewhere",
   "choose-again",
@@ -195,41 +196,34 @@ export function shellPageContent(page: ShellPage): PageContent {
 }
 
 function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageContent {
-  // Windows has no background service: Cortex there lives as long as the app (docs/guide/install.md).
-  const whileOpen =
-    page.platform === "win32"
-      ? " It runs while the app is open, so for work overnight, put Cortex on a machine that is always on."
-      : "";
+  // Windows has no background service: the server there lives as long as the app (docs/guide/install.md).
+  const whileOpen = page.platform === "win32" ? " Runs while the app is open." : "";
   return {
     title: "Where should the server run?",
-    text: "Cortex is the server that keeps your boards and hands tasks to your machines. Choose where it lives. You can change it later from the tray.",
+    text: "You can change it later from the tray.",
     detail: null,
-    notice:
-      [
-        page.refused ? `${page.refused} Nothing was changed.` : null,
-        page.oldBoard
-          ? `This computer has boards from before Cortex, in ${page.oldBoard}. Nothing in that folder changes. Choose This computer, and Cortex's ${BOARDS_SETTINGS_PLACE} brings them in with all their history. For a Cortex in the cloud or elsewhere, export them to a file below and import it there, in the same place.`
-          : null,
-      ]
-        .filter(Boolean)
-        .join(" ") || null,
+    notice: page.refused ? `${page.refused} Nothing was changed.` : null,
     choices: [
+      // The boards from before: This computer, opened where they are brought in, read from their folder and never
+      // changed (#409).
+      ...(page.oldBoard
+        ? [
+            {
+              action: "bring-old-boards",
+              title: "Bring in my old boards",
+              text: `Runs here and opens the boards in ${page.oldBoard}.${whileOpen}`,
+              recommended: true,
+            } as const,
+          ]
+        : []),
       {
         action: "choose-this-computer",
-        title: "This computer",
-        text: `Start Cortex here, with nothing to set up or sign in to. Tasks run on this computer.${whileOpen}`,
-        recommended: true,
+        title: page.oldBoard ? "This computer, starting empty" : "This computer",
+        text: `Nothing to set up.${whileOpen}`,
+        recommended: !page.oldBoard,
       },
-      {
-        action: "choose-cloud",
-        title: "In the cloud",
-        text: "Host Cortex yourself and reach it from anywhere. The guide walks you through it, then this computer connects.",
-      },
-      {
-        action: "choose-elsewhere",
-        title: "Somewhere else",
-        text: "A Cortex already running on another machine. Sign in to it, and this computer runs tasks for it.",
-      },
+      { action: "choose-cloud", title: "In the cloud", text: "Host it yourself and reach it from anywhere." },
+      { action: "choose-elsewhere", title: "Somewhere else", text: "Sign in to a server on another machine." },
     ],
     buttons: [
       ...(page.oldBoard ? [{ action: "export-old-boards", label: "Export the old boards to a file…" } as Button] : []),
@@ -273,7 +267,7 @@ function signInContent(page: Extract<ShellPage, { kind: "sign-in" }>, choose: Bu
     case "waiting":
       return {
         title: "Continue in your browser",
-        text: `Your browser is open at ${host}. Sign in there if it asks, then let the app sign in. This page moves on by itself.`,
+        text: `Finish in your browser, at ${host}. This page moves on by itself.`,
         detail: null,
         busy: true,
         buttons: [
@@ -284,14 +278,14 @@ function signInContent(page: Extract<ShellPage, { kind: "sign-in" }>, choose: Bu
     case "cancelled":
       return {
         title: "Sign-in cancelled",
-        text: "The app isn't signed in to Cortex. Sign in again whenever you like.",
+        text: "The app isn't signed in.",
         detail: null,
         buttons: [signIn("Sign in again"), ...choose],
       };
     case "expired":
       return {
         title: "The sign-in took too long",
-        text: "The browser didn't answer in time. Start again, and finish in the browser within ten minutes.",
+        text: "Finish in the browser within ten minutes.",
         detail: null,
         buttons: [signIn("Sign in again"), ...choose],
       };
@@ -305,14 +299,14 @@ function signInContent(page: Extract<ShellPage, { kind: "sign-in" }>, choose: Bu
     case "signed-out":
       return {
         title: "Signed out of Cortex",
-        text: "The app's session on Cortex ended or was revoked. Sign in again to open its boards.",
+        text: "The app's session ended or was revoked.",
         detail: null,
         buttons: [signIn("Sign in"), ...choose],
       };
     case "idle":
       return {
         title: "Sign in to Cortex",
-        text: `The app signs in to ${host} through your browser, where your passkey works. It asks you there to let the app in.`,
+        text: `Through your browser, at ${host}.`,
         detail: null,
         buttons: [signIn("Sign in with your browser"), ...choose],
       };
@@ -347,33 +341,33 @@ export function shellPageUrl(page: ShellPage, productName: string): string {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action ${SHELL_ACTION_ORIGIN}">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(`${title} · ${productName}`)}</title>
 <style>
-:root{color-scheme:light dark}
-body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:light-dark(#f6f6f7,#161618);color:light-dark(#1c1c1f,#ececee)}
+${STANDALONE_PAGE_TOKENS_CSS}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:var(--canvas);color:var(--text)}
 header{position:fixed;inset:0 0 auto 0;height:40px;-webkit-app-region:drag}
-main{box-sizing:border-box;width:min(${wide ? "34rem" : "26rem"},calc(100vw - 2rem));margin:3.5rem 0 1.5rem;padding:1.75rem;border-radius:.75rem;background:light-dark(#fff,#202023);border:1px solid light-dark(#e2e2e5,#323236)}
+main{box-sizing:border-box;width:min(${wide ? "34rem" : "26rem"},calc(100vw - 2rem));margin:3.5rem 0 1.5rem;padding:1.75rem;border-radius:.75rem;background:var(--surface);border:1px solid var(--border)}
 h1{margin:0 0 .5rem;font-size:1.15rem;display:flex;align-items:center;gap:.6rem}
-p{margin:0 0 1.25rem;color:light-dark(#5c5c63,#a5a5ad)}
-pre{margin:0 0 1.25rem;padding:.6rem .75rem;border-radius:.5rem;background:light-dark(#f1f1f3,#18181b);font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word;max-height:10rem;overflow:auto}
+p{margin:0 0 1.25rem;color:var(--text-muted)}
+pre{margin:0 0 1.25rem;padding:.6rem .75rem;border-radius:.5rem;background:var(--muted);font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word;max-height:10rem;overflow:auto}
 .notice{margin:0 0 1.25rem;padding:.7rem .85rem;border-radius:.5rem;background:light-dark(#fff8e6,#2b2414);border:1px solid light-dark(#f1dca4,#4a3d1c);color:inherit;font-size:.9rem}
-a.button,button.button{display:block;box-sizing:border-box;width:100%;margin:0 0 .5rem;padding:.55rem 1rem;border-radius:.5rem;border:1px solid light-dark(#d4d4d8,#3d3d42);background:none;color:inherit;font:inherit;text-align:center;text-decoration:none;cursor:pointer}
-a.button:hover,button.button:hover{background:light-dark(#f4f4f5,#27272a)}
-a.primary,a.primary:hover,button.primary,button.primary:hover{background:light-dark(#1c1c1f,#ececee);color:light-dark(#fff,#161618);border-color:transparent}
+a.button,button.button{display:block;box-sizing:border-box;width:100%;margin:0 0 .5rem;padding:.55rem 1rem;border-radius:.5rem;border:1px solid var(--input);background:none;color:inherit;font:inherit;text-align:center;text-decoration:none;cursor:pointer}
+a.button:hover,button.button:hover{background:var(--muted)}
+a.primary,a.primary:hover,button.primary,button.primary:hover{background:var(--accent);color:var(--accent-foreground);border-color:transparent}
 button:disabled{opacity:.6;cursor:default}
-a.choice{display:block;margin:0 0 .6rem;padding:.8rem 1rem;border-radius:.6rem;border:1px solid light-dark(#d4d4d8,#3d3d42);color:inherit;text-decoration:none}
-a.choice:hover{background:light-dark(#f4f4f5,#27272a)}
-a.choice.recommended{border:2px solid light-dark(#1c1c1f,#ececee);padding:calc(.8rem - 1px) calc(1rem - 1px)}
+a.choice{display:block;margin:0 0 .6rem;padding:.8rem 1rem;border-radius:.6rem;border:1px solid var(--input);color:inherit;text-decoration:none}
+a.choice:hover{background:var(--muted)}
+a.choice.recommended{border:2px solid var(--accent);padding:calc(.8rem - 1px) calc(1rem - 1px)}
 a.choice strong{display:flex;align-items:center;gap:.5rem;margin-bottom:.15rem}
-a.choice span{display:block;font-size:.9rem;color:light-dark(#5c5c63,#a5a5ad)}
-a.choice .tag{display:inline;font-size:.72rem;font-weight:600;padding:.05rem .45rem;border-radius:999px;background:light-dark(#1c1c1f,#ececee);color:light-dark(#fff,#161618)}
+a.choice span{display:block;font-size:.9rem;color:var(--text-muted)}
+a.choice .tag{display:inline;font-size:.72rem;font-weight:600;padding:.05rem .45rem;border-radius:999px;background:var(--accent);color:var(--accent-foreground)}
 .choices{margin:0 0 1rem}
 main>:last-child,.choices>:last-child{margin-bottom:0}
 form{margin:0 0 .75rem}
 label{display:block;margin:0 0 .3rem;font-size:.85rem;font-weight:600}
 input[aria-invalid]{border-color:light-dark(#c62f2f,#f07171)}
 .field-error{margin:-.4rem 0 .75rem;font-size:.85rem;color:light-dark(#b42323,#f39a9a)}
-input{box-sizing:border-box;width:100%;margin:0 0 .75rem;padding:.55rem .7rem;border-radius:.5rem;border:1px solid light-dark(#c4c4ca,#46464c);background:light-dark(#fff,#18181b);color:inherit;font:inherit}
-:focus-visible{outline:2px solid #4c8dff;outline-offset:2px}
-.spinner{width:1rem;height:1rem;border-radius:50%;border:2px solid light-dark(#d4d4d8,#3d3d42);border-top-color:light-dark(#1c1c1f,#ececee);animation:spin 1s linear infinite}
+input{box-sizing:border-box;width:100%;margin:0 0 .75rem;padding:.55rem .7rem;border-radius:.5rem;border:1px solid var(--input);background:var(--surface);color:inherit;font:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.spinner{width:1rem;height:1rem;border-radius:50%;border:2px solid var(--input);border-top-color:var(--text);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){.spinner{animation:none}}
 </style></head><body><header></header><main>

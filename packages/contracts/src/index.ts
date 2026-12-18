@@ -13,6 +13,7 @@ export * from "./boardSkill.ts";
 export * from "./boards.ts";
 export * from "./moves.ts";
 export * from "./oldBoards.ts";
+export * from "./standalonePage.ts";
 export * from "./serverMoves.ts";
 export * from "./projectMoves.ts";
 export * from "./skillSync.ts";

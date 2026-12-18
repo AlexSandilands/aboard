@@ -7,6 +7,7 @@ import {
   BRAND_REPOSITORY,
   HOSTING_GUIDE_URL,
   boardFileName,
+  OLD_BOARDS_SETTINGS_PATH,
   JOIN_CODES_PATH,
   NewJoinCode,
   brandEnv,
@@ -596,7 +597,9 @@ async function loadShown(): Promise<void> {
     return;
   }
   shellPage = null;
-  void win.loadURL(boardPageUrl(pages, shown.board));
+  const page = boardPageUrl(pages, shown.board);
+  void win.loadURL(openOldBoards ? `${page}${OLD_BOARDS_SETTINGS_PATH}` : page);
+  openOldBoards = false;
   void refreshBoards();
 }
 
@@ -636,6 +639,9 @@ const firstRunPage = (): Extract<ShellPage, { kind: "first-run" }> => ({
   back: chosenSetup() !== null,
 });
 
+/** Set by the first run's Bring in my old boards, until the board it chose has opened. */
+let openOldBoards = false;
+
 /** A choice under way: a second click while it runs would start the server twice and lose the app's hold on one. */
 let choosing = false;
 
@@ -652,6 +658,11 @@ async function oneChoice(choose: () => Promise<void>): Promise<void> {
 async function runShellAction(action: ShellAction, url: string): Promise<void> {
   switch (action) {
     case "choose-this-computer":
+      return oneChoice(chooseThisComputer);
+    case "bring-old-boards":
+      // This computer, opened at the row that brings the old boards in: the owner's click there brings them, as only
+      // the owner at a page may (#409, #410).
+      openOldBoards = true;
       return oneChoice(chooseThisComputer);
     case "choose-cloud":
     case "choose-elsewhere":

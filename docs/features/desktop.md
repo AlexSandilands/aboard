@@ -37,14 +37,16 @@ versions before Cortex was the only server, reads as no choice, so the first run
   one board. Use this computer on that Cortex's page goes through the same code, so its dialog says to stop by removing
   the machine on Cortex.
 - **Boards from before Cortex.** When this computer's old board server left its data (`data.sqlite` in
-  `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), the first run says where, and that nothing in that folder changes.
-  **This computer** starts this computer's Cortex with that folder as its `BOARD_HOME` (`localCortexEnv`), and Cortex's
-  Settings › Integrations › Boards brings the boards in ([Migrating into Cortex](board-moves.md#migrating-into-cortex)).
+  `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), the first run leads with **Bring in my old boards** (recommended), and
+  **This computer** reads **This computer, starting empty**. Both start this computer's Cortex with that folder as its
+  `BOARD_HOME` (`localCortexEnv`); Bring in my old boards then opens it at Settings › Integrations › Boards' Bring them
+  in row (`OLD_BOARDS_SETTINGS_PATH` in contracts), where the owner's click brings them in
+  ([Migrating into Cortex](board-moves.md#migrating-into-cortex)). Bringing boards in is for the owner at a page
+  (`ownerOnlyTo`), so the app doesn't ask for it itself.
   **Export the old boards to a file…** is for a Cortex in the cloud or elsewhere: it asks where to save, runs
   `old-boards export` from the bundle (`runBundleCommand`), which reads the folder and changes nothing, and shows the
   file on a page of its own with **Show the file**. The app never runs the old board server.
-- **Windows** has no background service, so the first run says this computer's Cortex runs while the app is open, and to
-  put Cortex on an always-on machine for work overnight.
+- **Windows** has no background service, so the first run says this computer's server runs while the app is open.
 - **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
   two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
   `service cortex on`, and Somewhere else, when the service runs this computer's Cortex, `service cortex off` and
@@ -238,13 +240,15 @@ and shows the app's sign-in page instead.
 ### The app's own pages
 
 Pages the app shows instead of a board (`shellPage.logic.ts`): the first run's Where should the server run? (three
-choices, This computer marked Recommended, and **Export the old boards to a file…** when there are old boards) and its
+choices of one short line each, This computer marked Recommended; with old boards, Bring in my old boards first and
+recommended, and **Export the old boards to a file…**) and its
 address page, Starting the server, The server on this computer isn't running (**Start it again**, **Choose where the
 server runs**, **Open log folder**), Can't reach Cortex (**Try again**, **Choose where the server runs**, and the
 error), the old boards' export, and the sign-in pages above. **Choose where the server runs** is left out in dev
 (`canChoose`). They are `data:` URLs without script: each button is a link to
 `https://app.invalid/<action>`, which the window catches while one of these pages is on screen (`shellActionOf`) and
-nowhere else. A Cortex page that fails to load shows Can't reach Cortex too.
+nowhere else. A Cortex page that fails to load shows Can't reach Cortex too. They take the default theme's colours from
+`STANDALONE_PAGE_TOKENS_CSS` in contracts, as the server's sign-in pages do.
 
 ### Use this computer
 

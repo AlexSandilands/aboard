@@ -69,20 +69,33 @@ describe("the first run", () => {
     expect(html(firstRun())).toContain(`href="${SHELL_ACTION_ORIGIN}/choose-this-computer"`);
   });
 
-  it("says on Windows that Cortex here runs only while the app is open", () => {
-    const text = (platform: string) => shellPageContent(firstRun({ platform })).choices![0]!.text;
-    expect(text("win32")).toContain("runs while the app is open");
-    expect(text("win32")).toContain("always on");
-    expect(text("linux")).not.toContain("always on");
+  // U13: one short line per option, and no jargon.
+  it("says each place in one short line, without naming Cortex", () => {
+    for (const choice of shellPageContent(firstRun({ oldBoard: "/home/u/.board", platform: "win32" })).choices!) {
+      expect(choice.text).not.toMatch(/Cortex|runner/);
+      expect(choice.text.split(". ").length).toBeLessThanOrEqual(2);
+    }
   });
 
-  it("says where the boards from before go on each path, and offers them in a file", () => {
+  it("says on Windows that the server here runs only while the app is open", () => {
+    const text = (platform: string) => shellPageContent(firstRun({ platform })).choices![0]!.text;
+    expect(text("win32")).toContain("Runs while the app is open");
+    expect(text("linux")).not.toContain("while the app is open");
+  });
+
+  // U22 (#409): the boards from before come in from the first run, not from a notice that says where to go.
+  it("offers to bring the boards from before first, and them in a file for a server elsewhere", () => {
     const content = shellPageContent(firstRun({ oldBoard: "/home/u/.board" }));
-    expect(content.notice).toContain("/home/u/.board");
-    expect(content.notice).toContain("Nothing in that folder changes");
-    expect(content.notice).toContain("Choose This computer, and Cortex's Settings");
-    expect(content.notice).toContain("export them to a file");
+    expect(content.notice).toBeNull();
+    expect(content.choices?.map((c) => [c.action, c.recommended ?? false])).toEqual([
+      ["bring-old-boards", true],
+      ["choose-this-computer", false],
+      ["choose-cloud", false],
+      ["choose-elsewhere", false],
+    ]);
+    expect(content.choices![0]!.text).toContain("/home/u/.board");
     expect(content.buttons.map((b) => b.action)).toEqual(["export-old-boards"]);
+    expect(html(firstRun({ oldBoard: "/home/u/.board" }))).toContain(`href="${SHELL_ACTION_ORIGIN}/bring-old-boards"`);
   });
 
   it("follows an export of the old boards to a file", () => {
@@ -100,7 +113,7 @@ describe("the first run", () => {
     const notice = shellPageContent(
       firstRun({ refused: "The runner didn't stop.", oldBoard: "/home/u/.board" }),
     ).notice;
-    expect(notice).toMatch(/^The runner didn't stop\. Nothing was changed\. This computer has boards/);
+    expect(notice).toBe("The runner didn't stop. Nothing was changed.");
   });
 
   it("goes back unchanged when shown again from the tray after a choice", () => {

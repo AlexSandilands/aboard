@@ -10,6 +10,7 @@ import {
   SIGN_IN_PATH,
   SIGN_OUT_PATH,
   PASSKEY_PATH,
+  STANDALONE_PAGE_TOKENS_CSS,
   appDeviceName,
   type AppSignInSession,
   type Device,
@@ -95,20 +96,20 @@ export function page(
     `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(`${title} · ${BRAND.name}`)}</title>${script ? `<script src="${escapeHtml(script)}" defer></script>` : ""}
 <style>
-:root{color-scheme:light dark}
-body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:light-dark(#f6f6f7,#161618);color:light-dark(#1c1c1f,#ececee)}
-main{box-sizing:border-box;width:min(24rem,calc(100vw - 2rem));padding:1.75rem;border-radius:.75rem;background:light-dark(#fff,#202023);border:1px solid light-dark(#e2e2e5,#323236)}
-h1{margin:0 0 .5rem;font-size:1.15rem}p{margin:0 0 1.25rem;color:light-dark(#5c5c63,#a5a5ad)}
+${STANDALONE_PAGE_TOKENS_CSS}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:var(--canvas);color:var(--text)}
+main{box-sizing:border-box;width:min(24rem,calc(100vw - 2rem));padding:1.75rem;border-radius:.75rem;background:var(--surface);border:1px solid var(--border)}
+h1{margin:0 0 .5rem;font-size:1.15rem}p{margin:0 0 1.25rem;color:var(--text-muted)}
 form,a.button{display:block;margin:0 0 .5rem}
-button,a.button{box-sizing:border-box;width:100%;padding:.55rem 1rem;border-radius:.5rem;border:1px solid light-dark(#d4d4d8,#3d3d42);background:transparent;color:inherit;font:inherit;text-align:center;text-decoration:none;cursor:pointer}
-.primary{background:light-dark(#1c1c1f,#ececee)!important;color:light-dark(#fff,#161618)!important}
-:focus-visible{outline:2px solid #4c8dff;outline-offset:2px}
-ul{margin:0 0 1.25rem;padding-left:1.1rem;color:light-dark(#5c5c63,#a5a5ad)}li{margin:0 0 .35rem}
-strong{color:light-dark(#1c1c1f,#ececee);font-weight:600}.note{font-size:13px}.where{overflow-wrap:anywhere}
-label{display:block;margin:0 0 .25rem;font-size:13px;color:light-dark(#5c5c63,#a5a5ad)}
-input{box-sizing:border-box;width:100%;margin:0 0 .75rem;padding:.5rem .6rem;border-radius:.5rem;border:1px solid light-dark(#d4d4d8,#3d3d42);background:transparent;color:inherit;font:inherit}
+button,a.button{box-sizing:border-box;width:100%;padding:.55rem 1rem;border-radius:.5rem;border:1px solid var(--input);background:transparent;color:inherit;font:inherit;text-align:center;text-decoration:none;cursor:pointer}
+.primary{background:var(--accent)!important;color:var(--accent-foreground)!important;border-color:transparent}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+ul{margin:0 0 1.25rem;padding-left:1.1rem;color:var(--text-muted)}li{margin:0 0 .35rem}
+strong{color:var(--text);font-weight:600}.note{font-size:13px}.where{overflow-wrap:anywhere}
+label{display:block;margin:0 0 .25rem;font-size:13px;color:var(--text-muted)}
+input{box-sizing:border-box;width:100%;margin:0 0 .75rem;padding:.5rem .6rem;border-radius:.5rem;border:1px solid var(--input);background:transparent;color:inherit;font:inherit}
 button:disabled{opacity:.5;cursor:default}.status{margin:.75rem 0 0}.status:empty{display:none}
-.tag{display:inline-block;margin-left:.35rem;padding:0 .4rem;border-radius:.3rem;font-size:12px;background:light-dark(#efeff1,#2b2b2f);color:light-dark(#5c5c63,#a5a5ad)}
+.tag{display:inline-block;margin-left:.35rem;padding:0 .4rem;border-radius:.3rem;font-size:12px;background:var(--muted);color:var(--text-muted)}
 main>:last-child{margin-bottom:0}
 </style></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>${actions}</main></body></html>`,
     status,
