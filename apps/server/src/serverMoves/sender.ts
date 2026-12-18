@@ -646,9 +646,14 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       move = recordOf(id);
       store.write(() => store.serverMoves.put({ ...move, returnKeyHash: keyHashOf(returnKey) }));
       const own = deps.ownMachine();
+      // A refusal is tried again like silence: the new host may have saved that it runs before it refused, and a
+      // confirm again is answered as one. Until it answers, the owner can take the server back (`takeBack`).
       await json(recordOf(id), "POST", remotePath(move, "/confirm"), {
         json: { returnKey, fromMachine: own, fromStops: deps.stopsAfterMove },
         direct: true,
+      }).catch((error: unknown) => {
+        if (error instanceof Unreachable) throw error;
+        throw new Unreachable(`The new Cortex refused the confirm: ${messageOf(error)}`);
       });
       for (const boardId of dataOf(recordOf(id)).archived ?? []) host.moving.left(boardId, data.address!);
       save(id, { confirmed: true });

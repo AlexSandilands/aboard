@@ -563,6 +563,31 @@ describe("moving the whole server to another Cortex", () => {
     ).toBe(true);
   }, 45_000);
 
+  it("confirms when the first board is archived, telling a board that runs", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    const { second } = await seed(old.now());
+    const first = old.now().host.defaultId();
+    await old.now().host.archive(first);
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    const there = fresh.now().host;
+    expect(
+      there
+        .list()
+        .map((b) => [b.id, b.state])
+        .toSorted(byId),
+    ).toEqual(
+      [
+        [first, "archived"],
+        [second.id, "open"],
+      ].toSorted(byId),
+    );
+    const notes = there.moving.contextOf(second.id)!.services.notifications.list({}).items;
+    expect(notes.map((n) => n.title)).toContain("The server moved here");
+  }, 45_000);
+
   it("goes on past an hour while the parts keep coming, as a big server on a slow line does", async () => {
     let clock = Date.now();
     let parts = 0;

@@ -119,7 +119,9 @@ again on the old copy (`backFrom`).
   connects to the archived boards when it comes back, and the minute's sweep sends it to the new address
   (`sendingOn` in `sender.ts`), matched by its id.
 - **Once the confirm is sent, the old host never turns its boards back on by itself.** The new one may be running them
-  already, with the answer lost on the way. It waits for it, and a confirm sent again keeps the newest return key.
+  already, with the answer lost on the way. It waits for it, and a confirm sent again keeps the newest return key. A
+  refused confirm is tried again the same way. The new host never refuses once it has saved that it runs: its notice
+  goes to a board that runs, as the first may be archived, and one that can't be written is only logged.
 - **The owner can take the server back from a new host that went quiet.** Otherwise a host that never comes back after
   the switch leaves every board archived, with nothing to roll back to. **Cancel move** does it (`takeBack` in
   `sender.ts`), only five minutes after the switch, and only while the new host doesn't answer as the moved server; if it

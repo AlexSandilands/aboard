@@ -211,6 +211,8 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
   };
   const dir = (move: ServerMoveRecord) => serverMoveDir(config.homeDir, move.id);
   const address = () => (config.signIn ? publicOrigin(config.signIn, config.port) : `http://127.0.0.1:${config.port}`);
+  /** The server's own secrets (`server.sqlite`), which any board's services reach, an archived one's too. */
+  const serverSecrets = () => host.contexts()[0]?.services.serverSecrets ?? null;
   const stateOf = (move: ServerMoveRecord) => move.state as ServerMoveReceiverState;
   const requireState = (move: ServerMoveRecord, ...states: ServerMoveReceiverState[]) => {
     if (states.includes(stateOf(move))) return;
@@ -541,27 +543,35 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     async confirm(move, { returnKey, fromMachine, fromStops }) {
       if (move.state === "on") {
         // A confirm again: the old Cortex lost the answer and made another return key, which is the one it keeps.
-        host.contexts()[0]?.services.serverSecrets.set(RETURN_KEY_SECRET, returnKey);
+        serverSecrets()?.set(RETURN_KEY_SECRET, returnKey);
         return receiver.status(move);
       }
       requireState(move, "arrived");
       const manifest = manifestOf(move);
       for (const board of manifest.boards.filter((b) => b.active)) await host.moving.stay(board.id);
-      const [ctx] = host.contexts();
-      ctx?.services.serverSecrets.set(RETURN_KEY_SECRET, returnKey);
+      serverSecrets()?.set(RETURN_KEY_SECRET, returnKey);
       const data = dataOf(fresh(move));
       const on = save(fresh(move), {
         state: "on",
         data: { ...data, confirmedAt: now().toISOString(), fromMachine, fromStops },
       });
-      ctx?.services.notifications.notify({
-        kind: "backup_notice",
-        title: "The server moved here",
-        body:
-          `Every board, device and machine came from ${data.from}, which keeps an archived copy for a week. Apps you ` +
-          `connected by signing in connect again at ${address()}/mcp.`,
-        dedupeKey: `server-move:${move.id}`,
-      });
+      // Told on a board that runs: the first may be archived, and nothing is written there. The boards run here from
+      // now on, so a notice that can't be written is only logged: the answer must say so, or the old host waits.
+      try {
+        host
+          .readable()
+          .find((b) => !b.archived)
+          ?.ctx.services.notifications.notify({
+            kind: "backup_notice",
+            title: "The server moved here",
+            body:
+              `Every board, device and machine came from ${data.from}, which keeps an archived copy for a week. Apps ` +
+              `you connected by signing in connect again at ${address()}/mcp.`,
+            dedupeKey: `server-move:${move.id}`,
+          });
+      } catch (error) {
+        log.warn(`[server-moves] the notice of the move couldn't be written: ${messageOf(error)}`);
+      }
       logInfo(log, "server-moves", `the move from ${data.from} is confirmed: the boards here run`);
       return receiver.status(on);
     },
@@ -582,7 +592,7 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
         if (record.archivedAt === null) await host.moving.leave(board.id, { to: data.from });
         host.moving.left(board.id, data.from);
       }
-      host.contexts()[0]?.services.serverSecrets.remove(RETURN_KEY_SECRET);
+      serverSecrets()?.remove(RETURN_KEY_SECRET);
       const back = save(fresh(move), {
         state: "rolled-back",
         data: { ...dataOf(fresh(move)), why: "Rolled back", rolledBackAt: now().toISOString() },
