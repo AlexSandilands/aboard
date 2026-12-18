@@ -76,7 +76,11 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   tasks, or was still to be told to give one up, gets a lost hold for it, so the next hand-back pass tells it to stop
   and push, as when a task is taken back. A task the backup lacks is gone, as if deleted: its machine is still told to
   stop it, by its id (`gone_holds`), and nothing is pushed. Either way the task's links as they were before the restore
-  go with it, so a session the backup's copy doesn't name is stopped too. The fence counts (`task_fences`,
+  go with it, so a session the backup's copy doesn't name is stopped too. A second restore before the machine was
+  told keeps what the first saved for it, merged with the task's links then (each session or thread once), and writes
+  the board and those records in one transaction. A task that is gone and comes back (restored again, by task or with
+  the board) is lost there instead of gone; handed to that machine again, or the machine replaced by a new install,
+  it is told nothing. The fence counts (`task_fences`,
   [Fleet](fleet.md#the-dispatch-fence)) aren't in the dump and stay, so what was sent before is still refused. An
   import from the command line (`restoreBoard`), which builds a new file, copies them from the file it replaces, every
   task's, in the dump or not. The counters are in the dump, so the highest number each machine's prefix reached

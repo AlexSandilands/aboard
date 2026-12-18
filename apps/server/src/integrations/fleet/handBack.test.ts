@@ -776,6 +776,52 @@ describe("a held task put back from a backup", () => {
     expect(stopped).toHaveBeenCalledWith(later.id, expect.any(String), []);
   });
 
+  it("forgets a task's gone record once the task is back and handed to that machine again", async () => {
+    const pair = await setup();
+    const { board, machine, project } = pair;
+    const s = board.services;
+    const without = s.backup.dump();
+    const later = asOwner(() =>
+      s.tasks.create({
+        projectId: project.id,
+        title: "Newer",
+        plan: { phases: [{ title: "B", steps: [{ title: "S" }] }] },
+      }),
+    );
+    await asOwner(() => board.integrations.fleetSync.handOver(later.id, machine.id, "user"));
+    const withIt = s.backup.dump();
+    await pair.link(false);
+    asOwner(() => s.backup.restoreBoard(without, { attachmentsFrom: null }));
+    expect(board.db.prepare("SELECT task_id FROM gone_holds").all()).toEqual([{ task_id: later.id }]);
+    // Back from a backup that has it: no longer gone, but still lost there, and told so.
+    asOwner(() => s.backup.restoreTask(withIt, later.number, { actor: "user" }));
+    expect(board.db.prepare("SELECT task_id FROM gone_holds").all()).toEqual([]);
+    expect(s.holds.toGiveUp(machine.id)).toContain(later.id);
+    // Handed to it again before it was reached: it goes on with it there, told of nothing.
+    await pair.link(true);
+    await asOwner(() => board.integrations.fleetSync.handOver(later.id, machine.id, "user"));
+    expect(s.holds.toGiveUp(machine.id)).not.toContain(later.id);
+  });
+
+  it("forgets what a replaced install was still to be told was gone", async () => {
+    const pair = await setup();
+    const { board, machine, project } = pair;
+    const s = board.services;
+    const without = s.backup.dump();
+    const later = asOwner(() =>
+      s.tasks.create({
+        projectId: project.id,
+        title: "Newer",
+        plan: { phases: [{ title: "B", steps: [{ title: "S" }] }] },
+      }),
+    );
+    await asOwner(() => board.integrations.fleetSync.handOver(later.id, machine.id, "user"));
+    asOwner(() => s.backup.restoreBoard(without, { attachmentsFrom: null }));
+    expect(s.holds.toGiveUp(machine.id)).toContain(later.id);
+    s.holds.comeBackReplaced(machine.id, "user");
+    expect(s.holds.toGiveUp(machine.id)).not.toContain(later.id);
+  });
+
   it("stops a session the restored board never had, on a task it lacks, even after a restart", async () => {
     const pair = await setup();
     const { board, machine, handBack, project, runner } = pair;
@@ -809,6 +855,94 @@ describe("a held task put back from a backup", () => {
     await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(later.id));
     const links = stopped.mock.calls.find(([id]) => id === later.id)?.[2] ?? [];
     expect(links.map((l) => (l.kind === "agent_session" ? l.ref.sessionId : l.id))).toContain(SESSION);
+  });
+
+  /**
+   * A board and machine where a Claude Code session runs in a worktree made for the task on the machine (its pid alive
+   * there): ending it asks the machine's process probe to end that pid, which `ended` records.
+   */
+  type Restore = (
+    s: Awaited<ReturnType<typeof setup>>["board"]["services"],
+    dump: ReturnType<Awaited<ReturnType<typeof setup>>["board"]["services"]["backup"]["dump"]>,
+    number: number,
+  ) => void;
+  const restoredTwice = async (restore: Restore) => {
+    const root = mkdtempSync(join(tmpdir(), "restored-session-"));
+    dirs.push(root);
+    const claudeDir = join(root, ".claude");
+    mkdirSync(join(claudeDir, "sessions"), { recursive: true });
+    const trees = join(root, "worktrees");
+    const cwd = join(trees, "app-ship");
+    mkdirSync(cwd, { recursive: true });
+    const alive = [4242];
+    const ended: number[] = [];
+    const pair = await setup({
+      boardRole: "cortex",
+      runnerWorktreesDir: trees,
+      runnerSessionDirs: {
+        claudeDir,
+        copilotDir: join(root, ".copilot"),
+        antigravityDir: join(root, ".agy"),
+        antigravityAppDir: join(root, ".agy-app"),
+        codexHome: join(root, ".codex"),
+      },
+      runner: {
+        processProbe: {
+          isAlive: (pid) => alive.includes(pid),
+          startTimes: () => Promise.resolve(null),
+          lockHolders: () => null,
+          descendsFrom: () => false,
+          cwd: () => null,
+          end: (pid) => {
+            ended.push(pid);
+            alive.splice(alive.indexOf(pid), 1);
+          },
+        },
+      },
+    });
+    const { board, machine, task, runner, handBack } = pair;
+    const s = board.services;
+    writeFileSync(
+      join(claudeDir, "sessions", "4242.json"),
+      JSON.stringify({ pid: 4242, sessionId: SESSION, cwd, status: "busy", entrypoint: "cli" }),
+    );
+    // Taken before the session was linked: the backup's copy of the task lacks it.
+    const dump = s.backup.dump();
+    s.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: SESSION,
+          cwd,
+          machine: { id: runner.instanceId, name: "engine" },
+        },
+      },
+      "claude",
+    );
+    // Twice before the machine is reached: the second must still know of the session the first took away.
+    await pair.link(false);
+    restore(s, dump, task.number);
+    restore(s, dump, task.number);
+    expect(ended).toEqual([]);
+    await pair.link(true);
+    await handBack();
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).toEqual([]));
+    return ended;
+  };
+
+  it("ends a session the backup lacks after the task is restored twice before its machine is reached", async () => {
+    const ended = await restoredTwice((s, dump, number) =>
+      asOwner(() => s.backup.restoreTask(dump, number, { force: true, actor: "user" })),
+    );
+    expect(ended).toEqual([4242]);
+  });
+
+  it("ends a session the backup lacks after the board is restored twice before its machine is reached", async () => {
+    const ended = await restoredTwice((s, dump) =>
+      asOwner(() => s.backup.restoreBoard(dump, { attachmentsFrom: null })),
+    );
+    expect(ended).toEqual([4242]);
   });
 
   it("stops a session the backup's copy of a task lacks when it is restored with force", async () => {

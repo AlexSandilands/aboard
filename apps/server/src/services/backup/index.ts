@@ -11,6 +11,7 @@ import {
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { toLink } from "../../db/repos/links.ts";
+import { mergeStopLinks } from "../../db/repos/holds.ts";
 import { pointerOf, pointersById } from "../../projectMoves/pointers.ts";
 import type { ApprovalsService } from "../approvals.ts";
 import type { Core } from "../core.ts";
@@ -178,9 +179,15 @@ export function createBackupService(
         // The machines that held it or were still to give it up: deleting it ends that, and they must still be told to
         // stop and push, as for a task taken back (docs/features/fleet.md#the-old-machine-gives-up).
         const holder = repos.holds.get(taskId)?.machineId;
-        const toTell = [...new Set([...(holder ? [holder] : []), ...repos.holds.lostOf(taskId)])];
+        const toTell = [
+          ...new Set([...(holder ? [holder] : []), ...repos.holds.lostOf(taskId), ...repos.holds.goneOf(taskId)]),
+        ];
         // Its links as they are now, which they are told to stop: the backup's copy may lack a session going there.
-        const linksBefore = toTell.length > 0 ? repos.links.forTasks([taskId]).map(toLink) : [];
+        // With what an earlier restore saved for each machine still to be told: deleting the task drops that record.
+        const linksNow = toTell.length > 0 ? repos.links.forTasks([taskId]).map(toLink) : [];
+        const linksBefore = new Map(
+          toTell.map((m) => [m, mergeStopLinks(linksNow, repos.holds.loss(taskId, m)?.links ?? [])]),
+        );
         if (repos.tasks.get(taskId)) {
           if (!force) throw new AppError("CONFLICT", `Task #${number} is still on the board. Use force to replace it.`);
           closedAgainst = repos.tasks.resolvedBy([taskId]).map((t) => t.id);
@@ -257,7 +264,11 @@ export function createBackupService(
         }
         const lostAt = core.now().toISOString();
         for (const machineId of toTell) {
-          if (repos.fleet.get(machineId)) repos.holds.setLost({ taskId, machineId, lostAt }, linksBefore);
+          // One loss to tell it of now: the task is back, so it is no longer gone there.
+          repos.holds.deleteGone(taskId, machineId);
+          if (repos.fleet.get(machineId)) {
+            repos.holds.setLost({ taskId, machineId, lostAt }, linksBefore.get(machineId) ?? []);
+          }
         }
         fx.log(taskId, actor, "restored", { backupNumber: number });
         // A restored epic, or the epic a task came back into, takes its status from its tasks as they are now.

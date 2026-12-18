@@ -28,6 +28,29 @@ export interface LossRecord {
   gone: boolean;
 }
 
+/** One session or thread, whichever list it came from: a link's own id differs between a board and its backup. */
+const stopKey = (link: TaskLink): string =>
+  link.kind === "t3_thread"
+    ? `thread:${link.ref.threadId}`
+    : link.kind === "agent_session"
+      ? `session:${link.ref.sessionId}`
+      : `link:${link.id}`;
+
+/**
+ * What a machine is to stop of a task, from each list in turn, each once: the links a restore saved for an earlier
+ * loss are still to be stopped when another restore replaces the task again.
+ */
+export function mergeStopLinks(...lists: ReadonlyArray<readonly TaskLink[]>): TaskLink[] {
+  const seen = new Set<string>();
+  const out: TaskLink[] = [];
+  for (const link of lists.flat()) {
+    if (seen.has(stopKey(link))) continue;
+    seen.add(stopKey(link));
+    out.push(link);
+  }
+  return out;
+}
+
 /** How far Cortex has applied a machine's change log. */
 export interface FleetSyncRecord {
   machineId: string;
@@ -184,6 +207,12 @@ export function createHoldsRepo(sql: Sql) {
       );
       if (!gone) return null;
       return { taskId, machineId, seq: gone.seq, links: parseJson<TaskLink[]>(gone.links_json) ?? [], gone: true };
+    },
+    /** The machines a restore took the task away from, still to be told it is gone. */
+    goneOf(taskId: string): string[] {
+      return sql
+        .all<{ machine_id: string }>("SELECT machine_id FROM gone_holds WHERE task_id = ?", taskId)
+        .map((r) => r.machine_id);
     },
     goneBy(machineId: string): string[] {
       return sql

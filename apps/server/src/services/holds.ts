@@ -324,8 +324,9 @@ export function createHoldsService(
         const task = taskOf(taskId);
         const machine = machineOf(machineId);
         refuseHandOver(task, opts);
-        // Back on a machine still to be told it lost the task: it goes on with it there instead.
+        // Back on a machine still to be told it lost the task, or that it was gone: it goes on with it there instead.
         holds.deleteLost(taskId, machineId);
+        holds.deleteGone(taskId, machineId);
         const from = opts.from ? machineOf(opts.from) : null;
         if (from) {
           // Told to stop and push now when it is connected, else once it is (sync.ts, giveUpThere).
@@ -387,6 +388,7 @@ export function createHoldsService(
           holds.deleteLost(taskId, machineId);
           fx.task(taskId);
         }
+        for (const taskId of holds.goneBy(machineId)) holds.deleteGone(taskId, machineId);
       });
     },
 
