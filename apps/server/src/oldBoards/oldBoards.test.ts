@@ -43,7 +43,7 @@ import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { computer, freePort, ownerBrowser, PNG, type MovingContext } from "../test/moves.ts";
 import { startServer } from "../server.ts";
 import { serverConfig } from "../test/serverConfig.ts";
-import { addBoardTask, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
+import { addBoardTask, addUnsentChange, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
 import { exportOldFolder } from "./cli.ts";
 import { boardFileStream, readBoardFile, writeBoardFile } from "./file.ts";
 import { readOldFolder } from "./folder.ts";
@@ -595,33 +595,66 @@ describe("a runner's folder that a launcher names as the old board's", () => {
     }
   });
 
-  it("brings an old board with a runner's folder inside it, and won't remove the folder while it is there", async () => {
+  it("brings an old board with runners' folders deep inside it, and won't remove the folder while they are there", async () => {
     const old = await oldFolder();
-    // A runner of this version started and stopped where the old board kept the one it hosted: its mark, its store.
-    const inside = join(old.dir, "runner");
-    mkdirSync(inside, { recursive: true });
+    // A runner of this version started and stopped three folders down, with its mark and store, and a released runner,
+    // paired and holding a task, with no mark, where no board server kept one.
+    const deep = join(old.dir, "machines", "me", "work");
+    mkdirSync(deep, { recursive: true });
     const runner = await startServer(
-      serverConfig({ role: "runner", homeDir: inside }),
+      serverConfig({ role: "runner", homeDir: deep }),
       withoutProcesses({ log: { warn: () => {}, info: () => {} } }),
     );
     await runner.close();
-    const kept = snapshot(inside);
+    const released = join(old.dir, "other");
+    releasedRunner(released, { paired: true });
+    const kept = [snapshot(deep), snapshot(released)];
     const cloud = await cortexOn(old.dir);
     const browser = await ownerBrowser(cloud);
     const bring = await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" });
     expect(bring.status).toBe(200);
     const shown = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
     if (!shown.found) throw new Error("no old folder");
-    expect(shown.report.refusal).toContain(`${inside} inside ${old.dir} is a runner's folder`);
+    expect(shown.report.refusal).toContain(deep);
+    expect(shown.report.refusal).toContain(released);
     const removed = await browser.request(`${OLD_BOARDS_PATH}/remove`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ typed: old.dir, warned: shown.warnings }),
     });
     expect(removed.status).toBe(409);
-    expect(await removed.text()).toMatch(/is a runner's folder, which removing it would delete/);
-    expect(snapshot(inside)).toEqual(kept);
+    expect(await removed.text()).toMatch(/are runners' folders, which removing it would delete/);
+    expect([snapshot(deep), snapshot(released)]).toEqual(kept);
     expect(existsSync(join(old.dir, "data.sqlite"))).toBe(true);
+  });
+
+  it("warns of what the old board's own runner hasn't sent before removing the folder, and removes a clean one", async () => {
+    const old = await oldFolder();
+    // The runner the old board hosted, of its version, with a note on a task it held for a board, never sent.
+    const hosted = join(old.dir, "runner");
+    releasedRunner(hosted, { paired: true });
+    addUnsentChange(hosted);
+    const cloud = await cortexOn(old.dir);
+    const browser = await ownerBrowser(cloud);
+    expect((await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(200);
+    const shown = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+    if (!shown.found) throw new Error("no old folder");
+    expect(shown.report.refusal).toBeNull();
+    const warning = `${hosted}, the runner the old board hosted, has a change to tasks it held that the board they are for hasn't had, and a task it holds for a board: removing the old folder deletes them. Let that board take them back first, or copy the folder.`;
+    expect(shown.warnings).toContain(warning);
+    const remove = (warned: string[]) =>
+      browser.request(`${OLD_BOARDS_PATH}/remove`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ typed: old.dir, warned }),
+      });
+    const unseen = await remove([]);
+    expect(unseen.status).toBe(409);
+    expect(await unseen.text()).toContain(warning);
+    expect(existsSync(join(hosted, "data.sqlite"))).toBe(true);
+    // Shown, it goes with the folder, as a clean one does with no word.
+    expect((await remove(shown.warnings)).status).toBe(204);
+    expect(existsSync(old.dir)).toBe(false);
   });
 });
 

@@ -28,7 +28,7 @@ import {
   type OldWorktree,
 } from "@repo/contracts";
 import { THIS_COMPUTERS } from "../boards/copySettings.ts";
-import { runnerEvidence, runnersInside } from "../boards/legacyFolder.ts";
+import { hostedRunnerOf, hostedRunnerWork, runnerEvidence, runnersInside } from "../boards/legacyFolder.ts";
 import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { oldBoardHomeOf } from "../config.ts";
 import { openDatabase, unknownMigrations, type Db } from "../db/database.ts";
@@ -455,13 +455,32 @@ export function oldFolderRefusal(dir: string, alive: (pid: number) => boolean = 
 }
 
 /**
+ * What the old board's own runner still has that removing the old folder would delete without a word otherwise: its
+ * changes the boards they are for haven't had, and the tasks it holds (`hostedRunnerWork`). Null for none.
+ */
+export function hostedRunnerWarning(dir: string): string | null {
+  const work = hostedRunnerWork(dir);
+  if (!work) return null;
+  const what = [
+    work.unsent > 0
+      ? `${work.unsent === 1 ? "a change" : `${work.unsent} changes`} to tasks it held that the board they are for hasn't had`
+      : null,
+    work.held > 0 ? `${work.held === 1 ? "a task" : `${work.held} tasks`} it holds for a board` : null,
+  ].filter(Boolean);
+  return `${hostedRunnerOf(dir)}, the runner the old board hosted, has ${what.join(", and ")}: removing the old folder deletes them. Let that board take them back first, or copy the folder.`;
+}
+
+/**
  * Why the old folder can't be removed now, or null: as it can't be read (`oldFolderRefusal`), or a runner's folder is
  * inside it, which a bring leaves alone and removing it would delete (`runnersInside`).
  */
 export function oldRemovalRefusal(dir: string, alive: (pid: number) => boolean = isAlive): string | null {
   const refused = oldFolderRefusal(dir, alive);
   if (refused) return refused;
-  const runners = runnersInside(dir);
+  const { runners, unread } = runnersInside(dir);
+  if (unread) {
+    return `Not everything in ${dir} could be looked through (${unread}), so nothing says a runner's folder isn't in it: it isn't removed from here. Look through it, and remove it yourself.`;
+  }
   if (runners.length === 0) return null;
   return `${runners.join(", ")} inside ${dir} ${runners.length === 1 ? "is a runner's folder" : "are runners' folders"}, which removing it would delete. Move ${runners.length === 1 ? "it" : "them"} out of ${dir} first, or remove the rest yourself.`;
 }

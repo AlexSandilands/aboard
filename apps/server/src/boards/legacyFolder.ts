@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BRAND, SERVICE_SWITCHES_FILE } from "@repo/contracts";
 import { CONNECTION_FILE } from "../integrations/fleet/connectionFile.ts";
@@ -34,6 +34,9 @@ interface BoardFacts {
   copies: number;
   /** Projects besides the General one every server made and those a runner mapped to a board's (`copied_projects`). */
   ownProjects: number;
+  /** A runner's changes to tasks it held that the board hasn't had yet (`change_log`), and the tasks it holds. */
+  unsent: number;
+  held: number;
 }
 
 /**
@@ -102,7 +105,18 @@ function factsOf(path: string): BoardFacts | null {
         ).n
       : 0;
     const copies = rows("working_copies") + rows("copied_projects");
-    return { count: (t) => counts.get(t) ?? 0, last: name, untracked, copies, ownProjects };
+    const held = tables.has("working_copies")
+      ? (db.prepare("SELECT count(*) AS n FROM working_copies WHERE role = 'held'").get() as { n: number }).n
+      : 0;
+    return {
+      count: (t) => counts.get(t) ?? 0,
+      last: name,
+      untracked,
+      copies,
+      ownProjects,
+      unsent: rows("change_log"),
+      held,
+    };
   } catch {
     return null;
   } finally {
@@ -197,34 +211,72 @@ export function runnerEvidence(dir: string): "runner" | "unclear" | null {
   return evidence && (kind === "runner" || kind === "unclear") ? kind : null;
 }
 
+/** Where a board server of the versions before Cortex kept the runner it hosted, in its own data dir. */
+export const hostedRunnerOf = (dir: string): string => join(dir, "runner");
+
+/** The most folders `runnersInside` looks through before it gives up. */
+const MOST_FOLDERS = 100_000;
+
 /**
- * The runners' folders inside `dir`, which removing it would take with them: any folder a runner of this version marked
- * (`holdsRunnerThings`), two levels down, and where a board server of the versions before Cortex kept the runner it
- * hosted (`runner`) once a runner of this version has a store there. That board's own runner, of its version, is part
- * of the old folder: what only it has is among what removing it warns of.
+ * The runners' folders anywhere inside `dir`, which removing it would take with them, looked for in every folder it
+ * holds (a link to a folder isn't followed, as removing doesn't follow it either): one a runner marked
+ * (`holdsRunnerThings`), or with a runner's store: a database of this version (but a board's in `boards`), or of a
+ * version before Cortex that a runner kept (`working_copies` or `copied_projects` rows, or a board's token). The old
+ * board's own runner (`hostedRunnerOf`), of its version, is part of the old folder: what only it has is among what
+ * removing it warns of (`hostedRunnerWork`). `unread` names a folder that couldn't be looked through, or says there were
+ * too many: then nothing says what removing it would take.
  */
-export function runnersInside(dir: string): string[] {
-  const found = new Set<string>();
-  const hosted = join(dir, "runner");
-  const store = boardOf(join(hosted, BOARD_DB_FILE));
-  if (holdsRunnerThings(hosted) || (store && !beforeCortex(store.last))) found.add(hosted);
-  const look = (folder: string, depth: number) => {
-    let names: string[];
+export function runnersInside(dir: string): { runners: string[]; unread: string | null } {
+  const runners: string[] = [];
+  const hosted = hostedRunnerOf(dir);
+  const boards = join(dir, BOARDS_FOLDER);
+  const stack = [dir];
+  let looked = 0;
+  while (stack.length > 0) {
+    const folder = stack.pop()!;
+    if (++looked > MOST_FOLDERS) return { runners, unread: `more than ${MOST_FOLDERS} folders in ${dir}` };
+    let entries;
     try {
-      names = readdirSync(folder, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name);
+      entries = readdirSync(folder, { withFileTypes: true });
     } catch {
-      return;
+      return { runners, unread: folder };
     }
-    for (const name of names) {
-      const child = join(folder, name);
-      if (holdsRunnerThings(child)) found.add(child);
-      if (depth > 1) look(child, depth - 1);
+    if (
+      folder !== dir &&
+      runnerStoreIn(folder, entries, { hosted: folder === hosted, board: dirname(folder) === boards })
+    ) {
+      runners.push(folder);
+      continue;
     }
-  };
-  look(dir, 2);
-  return [...found];
+    for (const entry of entries) if (entry.isDirectory()) stack.push(join(folder, entry.name));
+  }
+  return { runners, unread: null };
+}
+
+function runnerStoreIn(
+  folder: string,
+  entries: Array<{ name: string; isFile(): boolean }>,
+  { hosted, board }: { hosted: boolean; board: boolean },
+): boolean {
+  const files = new Set(entries.filter((e) => e.isFile()).map((e) => e.name));
+  if ([RUNNER_ROLE_FILE, SERVICE_SWITCHES_FILE, CONNECTION_FILE].some((file) => files.has(file))) return true;
+  if (!files.has(BOARD_DB_FILE) || board) return false;
+  const store = boardOf(join(folder, BOARD_DB_FILE));
+  if (!store) return false;
+  if (!beforeCortex(store.last)) return true;
+  if (hosted) return false;
+  return store.copies > 0 || store.count("machine_tokens") + store.count("fleet_tokens") > 0;
+}
+
+/**
+ * What the old board's own runner (`hostedRunnerOf`), of a version before Cortex, still has that nothing else does: its
+ * changes to tasks the board they are for hasn't had (`change_log`), and the tasks it holds. Read from a copy, with its
+ * write-ahead log. Null when it has neither, or there is none.
+ */
+export function hostedRunnerWork(dir: string): { unsent: number; held: number } | null {
+  const store = boardOf(join(hostedRunnerOf(dir), BOARD_DB_FILE));
+  if (!store || !beforeCortex(store.last) || (store.unsent === 0 && store.held === 0)) return null;
+  return { unsent: store.unsent, held: store.held };
 }
 
 /**

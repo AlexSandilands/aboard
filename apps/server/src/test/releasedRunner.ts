@@ -59,6 +59,16 @@ export function releasedRunner(
   return { heldTitle };
 }
 
+/** Adds to a released runner's database a change to its held task that the board hasn't had yet. */
+export function addUnsentChange(dir: string): void {
+  const db = openDatabase(join(dir, "data.sqlite"), { migrateTo: RELEASED });
+  db.prepare("INSERT INTO change_log (version, kind, task_id, at, payload_json) VALUES (1, 'note', 'held', ?, ?)").run(
+    AT,
+    JSON.stringify({ text: "Only here" }),
+  );
+  db.close();
+}
+
 /** A released board server's data dir whose one board has projects and no task yet. */
 export function projectOnlyBoard(dir: string): void {
   mkdirSync(dir, { recursive: true });

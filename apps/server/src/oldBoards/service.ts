@@ -46,6 +46,7 @@ import {
   oldFolderRefusal,
   oldGitDirs,
   oldRemovalRefusal,
+  hostedRunnerWarning,
   readOldFolder,
   workOnlyHere,
 } from "./folder.ts";
@@ -273,6 +274,8 @@ export function createBoardBringing(
         `The old board changed after its boards were brought on ${brought.at.slice(0, 10)}: what changed since isn't here.`,
       );
     }
+    const hosted = hostedRunnerWarning(dir);
+    if (hosted) warnings.push(hosted);
     // Looked at now, not as it was at the bring: work in them may have changed since.
     for (const tree of await workOnlyHere(oldGitDirs(dir), deps.runGit)) {
       if (tree.changes > 0) {
@@ -491,6 +494,8 @@ export function createBoardBringing(
       // Once more just before: a runner may have started on it while the warnings were looked for.
       const still = oldRemovalRefusal(dir);
       if (still) throw new AppError("CONFLICT", still);
+      const late = hostedRunnerWarning(dir);
+      if (late && !warned.includes(late)) throw new AppError("CONFLICT", `Look at this before removing it: ${late}`);
       rmSync(dir, { recursive: true, force: true });
       store.write(() => store.settings.set(BROUGHT_KEY, { ...brought, removed: true }));
       logInfo(log, "boards", `removed the old board server's folder ${dir}`);

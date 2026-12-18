@@ -1,12 +1,12 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, SERVICE_SWITCHES_FILE } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/database.ts";
 import { openServerStore } from "./store.ts";
-import { addBoardTask, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
-import { folderKind, markRunnerFolder, runnerEvidence, runnersInside } from "./legacyFolder.ts";
+import { addBoardTask, addUnsentChange, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
+import { folderKind, hostedRunnerWork, markRunnerFolder, runnerEvidence, runnersInside } from "./legacyFolder.ts";
 
 // Which data a folder holds, as the service, a runner and the backup CLI choose theirs by it: a runner never opens an old
 // board as its store, and keeps the folder it has.
@@ -182,20 +182,59 @@ describe("what a folder holds", () => {
     }
   });
 
-  it("finds the runners' folders inside a folder: one of this version where a board hosted its own, and any marked", () => {
+  it("finds every runner's folder inside a folder, at any depth, but the old board's own and links", () => {
     const old = temp();
     database(old, { migrateTo: BEFORE_CORTEX, tasks: 1 });
-    // The released board's own runner, of its version: part of the old folder.
+    // The released board's own runner, of its version, and its boards: part of the old folder.
     releasedRunner(join(old, "runner"), { paired: true });
-    expect(runnersInside(old)).toEqual([]);
-    // A runner of this version's store there, from before the mark.
+    mkdirSync(join(old, "boards", "b1"), { recursive: true });
+    database(join(old, "boards", "b1"), { tasks: 1 });
+    expect(runnersInside(old)).toEqual({ runners: [], unread: null });
+    // A link to a runner's folder elsewhere: removing the old folder removes the link, not what it points at.
+    const outside = temp();
+    markRunnerFolder(outside);
+    symlinkSync(outside, join(old, "linked"), "junction");
+    expect(runnersInside(old).runners).toEqual([]);
+    // A runner of this version marked three folders down, a released paired runner with no mark, and a store of this
+    // version where the old board kept its own.
+    const deep = join(old, "machines", "me", "work");
+    mkdirSync(deep, { recursive: true });
+    markRunnerFolder(deep);
+    releasedRunner(join(old, "other"), { paired: true });
     rmSync(join(old, "runner"), { recursive: true });
     mkdirSync(join(old, "runner"));
     database(join(old, "runner"));
-    const deeper = join(old, "elsewhere", "machine");
-    mkdirSync(deeper, { recursive: true });
-    markRunnerFolder(deeper);
-    expect(runnersInside(old).sort()).toEqual([join(old, "elsewhere", "machine"), join(old, "runner")].sort());
+    expect(runnersInside(old).runners.sort()).toEqual([deep, join(old, "other"), join(old, "runner")].sort());
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "says when a folder inside couldn't be looked through",
+    () => {
+      const old = temp();
+      const shut = join(old, "shut");
+      mkdirSync(shut);
+      chmodSync(shut, 0o000);
+      try {
+        expect(runnersInside(old)).toEqual({ runners: [], unread: shut });
+      } finally {
+        chmodSync(shut, 0o700);
+      }
+    },
+  );
+
+  it("tells what the old board's own runner hasn't sent, read from a copy", () => {
+    const old = temp();
+    database(old, { migrateTo: BEFORE_CORTEX, tasks: 1 });
+    expect(hostedRunnerWork(old)).toBeNull();
+    const hosted = join(old, "runner");
+    releasedRunner(hosted, { paired: false });
+    expect(hostedRunnerWork(old)).toBeNull();
+    rmSync(hosted, { recursive: true });
+    releasedRunner(hosted, { paired: true });
+    addUnsentChange(hosted);
+    const files = readdirSync(hosted).sort();
+    expect(hostedRunnerWork(old)).toEqual({ unsent: 1, held: 1 });
+    expect(readdirSync(hosted).sort()).toEqual(files);
   });
 
   it("is Cortex's when its list of boards goes with boards of this version", () => {
