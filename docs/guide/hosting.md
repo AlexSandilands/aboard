@@ -77,12 +77,15 @@ ABOARD_PUBLIC_URL=https://<machine>.<tailnet>.ts.net
 
 `tailscale serve` reaches the server on a socket in the server's data folder, `serve/tailscale.sock`, which only the
 server's user (and Tailscale, which runs as root) can open: any program on the machine could claim to be you over a
-port. Point serve at it instead of a port:
+port. A program that runs as the server's user can still open it, and sign in as you: it could read the server's
+data anyway. So don't run agents or other people's programs as that user; where they do, sign in with a passkey. Point
+serve at it instead of a port:
 
-- installed with the app: `tailscale serve --bg unix:$HOME/.aboard-cortex/serve/tailscale.sock`
+- installed with the app: `tailscale serve --bg "unix:$HOME/.aboard-cortex/serve/tailscale.sock"`
 - with Docker: give the socket's folder a place on the host. In `compose.yaml`, add `./serve:/data/serve` to `volumes`
-  and drop `ports`, then from that folder run `sudo tailscale serve --bg unix:$PWD/serve/tailscale.sock`. The folder is
-  the container's user's (uid 1000), so on a host where that is a person's account, they can open it too.
+  and drop `ports`, then from that folder run `sudo tailscale serve --bg "unix:$PWD/serve/tailscale.sock"`. The folder is
+  the container's user's (uid 1000), so on a host where that is a person's account, they and their programs can open
+  it too, and sign in as you.
 
 Funnel and tagged devices carry no login, so they can't sign in. To shut a device out, remove it from your tailnet.
 

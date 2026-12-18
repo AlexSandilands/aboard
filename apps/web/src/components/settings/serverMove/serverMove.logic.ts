@@ -70,8 +70,22 @@ export function httpsAddress(typed: string): { url: string } | { problem: string
 
 const EMAIL = /^[^\s@]+@[^\s@]+$/;
 
-/** The sign-in to send, or the first thing missing from the form. */
-export function signInOf(form: SignInForm): { signIn: ServerMoveSignIn } | { problem: string } {
+const NO_TAILSCALE_ON_WINDOWS =
+  "Tailscale sign-in needs tailscale serve to reach the server on a socket, which it can't on Windows. Pick another sign-in.";
+
+/** Whether the machine can't have Tailscale sign-in: tailscale serve has no socket to point at on Windows. */
+export const noTailscaleOn = (host: Pick<ServerMoveHostInfo, "platform"> | null): boolean => host?.platform === "win32";
+
+/** One argument to a POSIX shell, quoted only when it has to be: a folder may have a space or a quote in it. */
+const shellArg = (text: string): string =>
+  /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
+
+/** The sign-in to send, or the first thing missing from the form, or why `host` can't have it. */
+export function signInOf(
+  form: SignInForm,
+  host: Pick<ServerMoveHostInfo, "platform"> | null = null,
+): { signIn: ServerMoveSignIn } | { problem: string } {
+  if (form.kind === "tailscale" && noTailscaleOn(host)) return { problem: NO_TAILSCALE_ON_WINDOWS };
   const address = httpsAddress(form.publicUrl);
   if ("problem" in address) return address;
   const email = form.ownerEmail.trim();
@@ -102,22 +116,18 @@ export function signInOf(form: SignInForm): { signIn: ServerMoveSignIn } | { pro
  */
 export function beforeTheMove(
   kind: NewSignInKind,
-  host: Pick<ServerMoveHostInfo, "port" | "serveSocket"> | null,
+  host: Pick<ServerMoveHostInfo, "port" | "serveSocket" | "platform"> | null,
   address: string,
 ): { before: string; command: string | null; after: string } {
   const port = host?.port ?? DEFAULT_CORTEX_PORT;
   if (kind === "tailscale") {
-    if (host && !host.serveSocket) {
-      return {
-        before:
-          "Tailscale sign-in needs tailscale serve to reach the server on a socket, which it can't on Windows. Pick another sign-in.",
-        command: null,
-        after: "",
-      };
-    }
+    if (noTailscaleOn(host)) return { before: NO_TAILSCALE_ON_WINDOWS, command: null, after: "" };
+    // A runner from before it said where its socket is gets the path to fill in. The machine sends the path, so it goes
+    // in as one quoted argument: nothing in it runs when the owner pastes the command.
+    const socket = host?.serveSocket;
     return {
       before: "On that machine, run ",
-      command: `tailscale serve --bg unix:${host?.serveSocket ?? "<its Cortex data folder>/serve/tailscale.sock"}`,
+      command: `tailscale serve --bg ${socket ? shellArg(`unix:${socket}`) : "unix:<its Cortex data folder>/serve/tailscale.sock"}`,
       after: " so your tailnet reaches it, and Tailscale says who you are.",
     };
   }

@@ -146,7 +146,9 @@ serve names the login in `Tailscale-User-Login`, and removes any copy the client
 this computer could send that header too. So serve reaches the server on a socket of its own: with Tailscale sign-in
 the server also listens on `<data dir>/serve/tailscale.sock`, in a folder only the server's user opens (0700, the socket
 0600), and the owner runs `tailscale serve --bg unix:<that path>`. tailscaled runs as root, so it can connect; another
-user's program can't. The login header is believed only on a request that came in on that socket
+user's program can't. A program running as the server's own user can, and the socket can't tell it from serve: it is
+the owner then, as it already is by reading `server.sqlite` or the sign-in secret beside it. So the guide and the
+wizard say not to run agents as that user, and point to a passkey where they do. The login header is believed only on a request that came in on that socket
 (`http/serveSocket.ts`, `integrations/signIn/tailscale.ts`); over loopback or the network it names nobody. To a
 socket serve sends `Host: localhost` and the address the browser asked for in `X-Forwarded-Host`, so on the socket the
 guard checks that one, which has to be there. Machines connect through the socket too: it upgrades `/fleet/connect`
