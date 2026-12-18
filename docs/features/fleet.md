@@ -1130,10 +1130,11 @@ Cortex has no computer of its own, so every task of its board needs a machine: i
 project's. No machine owns a task before it starts; the pick only says where it will run
 ([ADR 0029](../decisions/0029-a-cloud-boards-pick-only-says-where.md)).
 
-- **No machine and no default** (`needsMachine`): the panel's chip and the card say "Choose a machine", and Start planned
-  leaves the task in Planned. With Sail on for the task (its effective flag), the task [approved](cortex.md#approval)
-  and a repository on the project, it is also in Needs attention (`choose_machine`, computed in
-  `services/summaries.ts`). With Sail off it isn't: nothing is waiting. Nothing ever picks a machine for the user.
+- **No machine and no default** (`needsMachine`): the card says "Choose a machine" and the panel's Run on chip is
+  unset; Start planned leaves the task in Planned. With Sail on for the task (its effective flag), the task
+  [approved](cortex.md#approval), a repository on the project and a real choice to make (no machine, or more than one),
+  it is also in Needs attention (`choose_machine`, computed in `services/summaries.ts`). With Sail off, or with one
+  machine on the board, it isn't: the card says it once. Nothing ever picks a machine for the user.
 - **A chosen machine is the only one that may run it.** There is no fallback to another. To let Cortex pick, the user
   chooses [Any machine](#any-machine) instead, for the task, its epic or its project.
 - **Which automations run.** Start planned, Review PRs, Fix PRs, Merge ready PRs and Task sessions act on tasks a
@@ -1166,7 +1167,7 @@ task goes, instead of the user naming one
 
 - **Where it is set.** On a task, on an epic and on a project, in the same Run on menus (`runOnOptions`). The task's
   own choice wins, then its epic's, then its project's (`resolveRunOn(task, project, known, epic)` in contracts). An
-  epic's panel header has an **Its tasks run on** chip (`EpicRunOnChip` in `RunOn.tsx`), which takes a machine, Any
+  epic's panel header has a **Run on** chip (`EpicRunOnChip` in `RunOn.tsx`), which takes a machine, Any
   machine or none and never hands anything over. Changing it updates the cards of its tasks that haven't started, and is
   part of what the owner approves ([approval](cortex.md#approval)). An agent passes on `"any"` with `machine` only when
   the user says so ([Machines](mcp.md#machines)). A project keyed by a folder on a machine refuses it.

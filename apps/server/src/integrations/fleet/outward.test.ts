@@ -991,6 +991,15 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     await until(() => expect(holder(nobody)).toBe("engine"));
   });
 
+  // U1: with one machine, "Choose a machine" was said in Needs attention as well as on the card.
+  it("leaves a task with no machine out of Needs attention when the board has one machine", async () => {
+    const { services, planned, passes, holder } = await cloudWith(["engine"], [], [], true);
+    const nobody = planned("For nobody yet", null);
+    await passes();
+    expect(holder(nobody)).toBeNull();
+    expect(services.tasks.summary(nobody).attention).toEqual([]);
+  });
+
   it("starts no more on a machine than its daily run cap, Cortex's own starts there counting toward it", async () => {
     const { services, machines, planned, passes, holder, has, integrations } = await cloudWith(
       ["engine"],

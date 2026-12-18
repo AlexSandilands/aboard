@@ -5,7 +5,6 @@ import {
   taskLabel,
   type Machine,
   type Project,
-  type SailMachine,
   type TaskSummary,
 } from "@repo/contracts";
 import {
@@ -16,8 +15,7 @@ import {
   HistoryIcon,
   LaptopIcon,
   LockIcon,
-  MinusIcon,
-  PlusIcon,
+  CircleSlashIcon,
   ServerIcon,
   ServerCogIcon,
   SparklesIcon,
@@ -33,7 +31,6 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
-import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
 import { useReadOnly } from "~/state/connection";
 import { useBoard, useMachinePickPreview, useTaskActiveRun } from "~/state/queries";
@@ -50,7 +47,6 @@ import {
   machineNeed,
   machineUsable,
   stuckPrHandOver,
-  MACHINE_LIMIT_MAX,
   placementOf,
   ranLabel,
   reassignOptions,
@@ -58,10 +54,8 @@ import {
   placementTitle,
   runOnChipText,
   runOnGroups,
-  runOnMenuLabel,
   runOnOptions,
   sinceText,
-  stepLimit,
   stripShowsMachine,
   machineNumberParts,
   withFolder,
@@ -112,7 +106,7 @@ export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "works
 }
 
 const MACHINE_ICON = {
-  here: LaptopIcon,
+  here: CircleSlashIcon,
   machine: ServerIcon,
   any: ServerCogIcon,
   project: SparklesIcon,
@@ -171,9 +165,9 @@ export function RunOnItems({
                         "size-1.5 rounded-full",
                         option.disabled || option.group === "offline"
                           ? "bg-muted-foreground/50"
-                          : option.group === "waiting"
-                            ? "bg-warning"
-                            : "bg-success",
+                          : option.group === "ready"
+                            ? "bg-success"
+                            : "bg-warning",
                       )}
                     />
                   ) : null}
@@ -227,63 +221,12 @@ export function useMachineNeed(task: RunOnTask) {
   );
 }
 
-/**
- * Under the machines of the menu: how many of its tasks each runs at once, changed in place. The same
- * limit as the machine's card in Settings, Fleet. The menu stays open, so − and + can be pressed again.
- */
-function MachineLimitItems() {
-  const machines = useSailMachines().data;
-  if (!machines?.length) return null;
-  return (
-    <MenuGroup>
-      <MenuSeparator />
-      <MenuGroupLabel>Tasks at once</MenuGroupLabel>
-      {machines.map((machine) => (
-        <MachineLimitItem key={machine.id} machine={machine} />
-      ))}
-    </MenuGroup>
-  );
-}
-
-function MachineLimitItem({ machine }: { machine: SailMachine }) {
-  const save = useUpdateMachineLimits(machine.id);
-  const value = machine.limits.maxConcurrent;
-  const step = (by: 1 | -1) => save.mutate({ maxConcurrent: stepLimit(value, by) });
-  const button = "size-8 min-h-0 shrink-0 justify-center p-0 sm:size-6 sm:min-h-0";
-  return (
-    <div className="flex items-center gap-1 py-0.5 ps-2 pe-1 text-sm">
-      <span className="min-w-0 flex-1 truncate">{machine.name}</span>
-      <MenuItem
-        closeOnClick={false}
-        disabled={save.isPending || value <= 1}
-        aria-label={`Fewer tasks at once on ${machine.name}`}
-        className={button}
-        onClick={() => step(-1)}
-      >
-        <MinusIcon className="size-3.5" />
-      </MenuItem>
-      <span className="w-5 text-center tabular-nums" aria-label={`${machine.name} runs ${value} at once`}>
-        {value}
-      </span>
-      <MenuItem
-        closeOnClick={false}
-        disabled={save.isPending || value >= MACHINE_LIMIT_MAX}
-        aria-label={`More tasks at once on ${machine.name}`}
-        className={button}
-        onClick={() => step(1)}
-      >
-        <PlusIcon className="size-3.5" />
-      </MenuItem>
-    </div>
-  );
-}
-
 /** In the panel of a Planned task: it needs a machine chosen, or waits for the one it runs on. */
 export function MachineNeedCallout({ task }: { task: RunOnTask & Pick<TaskSummary, "attention"> }) {
   const need = useMachineNeed(task);
-  // With Sail on for the task, its Needs attention flag says it already.
-  if (!need || (need.kind === "choose" && task.attention.some((a) => a.kind === "choose_machine"))) return null;
-  const Icon = need.kind === "choose" ? ServerIcon : ClockIcon;
+  // A task with no machine says so on its card and the Run on chip; nothing more to say here.
+  if (!need || need.kind === "choose") return null;
+  const Icon = ClockIcon;
   return (
     <div className="shrink-0 px-3 pt-2">
       <div
@@ -375,7 +318,10 @@ function useTaskRunOnMenu(
     choosable && warm,
   );
   const waitOf = useMachineWaits(task.projectId);
-  const options = runOnOptions(project, machines, checkoutOf, loading, waitOf, { epicRunOn: task.epicRunOn });
+  const options = runOnOptions(project, machines, checkoutOf, loading, waitOf, {
+    epicRunOn: task.epicRunOn,
+    task: true,
+  });
   const value = task.runOn ?? null;
   const current = options.find((o) => o.value === value)?.label ?? "Project default";
   const setUp = useRunOnSetUp({
@@ -436,13 +382,9 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
           render={
             <button
               type="button"
-              aria-label="Where it runs"
+              aria-label="Run on"
               disabled={menu.pending}
-              title={withFolder(
-                placementTitle(placement) ?? "Runs nowhere yet. Choose the machine it should run on.",
-                placement,
-                folder,
-              )}
+              title={withFolder(placementTitle(placement) ?? "Choose a machine", placement, folder)}
               className="inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
             />
           }
@@ -456,7 +398,6 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
           <RunOnItems options={menu.options} value={menu.value} onPick={menu.onPick} />
-          <MachineLimitItems />
         </MenuPopup>
       </Menu>
       {menu.dialog}
@@ -511,7 +452,7 @@ function HeldChip({
         render={
           <button
             type="button"
-            aria-label={`Where it runs: ${heldLabel(placement)}`}
+            aria-label={`Run on: ${heldLabel(placement)}`}
             title={withFolder(placementTitle(placement) ?? "", placement, folder) || undefined}
             className={cn(
               "inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0",
@@ -705,7 +646,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
           render={
             <ComposerControl
               size="xs"
-              aria-label="Where it runs"
+              aria-label="Run on"
               className={chip}
               title={
                 (placement.state === "any" ? anyPreviewText(preview).title : null) ??
@@ -720,12 +661,11 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
             ? placement.machine.name
             : placement.state === "any"
               ? anyPreviewText(preview).label
-              : "Choose a machine"}
+              : "Run on"}
           <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
-          <RunOnItems label={runOnMenuLabel(task)} options={menu.options} value={menu.value} onPick={menu.onPick} />
-          <MachineLimitItems />
+          <RunOnItems options={menu.options} value={menu.value} onPick={menu.onPick} />
         </MenuPopup>
       </Menu>
       {menu.dialog}
@@ -752,7 +692,7 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
         render={
           <button
             type="button"
-            aria-label="Where its tasks run"
+            aria-label="Run on"
             disabled={setRunOn.isPending}
             title={chip.title}
             className="inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
@@ -767,12 +707,7 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
         <ChevronDownIcon aria-hidden className="opacity-60" />
       </MenuTrigger>
       <MenuPopup align="start" className="max-w-80 min-w-64">
-        <RunOnItems
-          label="Its tasks run on"
-          options={options}
-          value={value}
-          onPick={(option) => setRunOn.mutate(option.value)}
-        />
+        <RunOnItems options={options} value={value} onPick={(option) => setRunOn.mutate(option.value)} />
       </MenuPopup>
     </Menu>
   );
@@ -916,7 +851,7 @@ export function MoveStripControl({
       <MenuTrigger
         onPointerEnter={warmUp}
         onFocus={warmUp}
-        render={<ComposerControl size="xs" aria-label="Where this session runs" className={chip} />}
+        render={<ComposerControl size="xs" aria-label="Run on" className={chip} />}
       >
         {checking ? <Spinner size="xs" /> : <Icon />}
         {move.toName ? (
@@ -932,7 +867,6 @@ export function MoveStripControl({
       </MenuTrigger>
       <MenuPopup align="start" className="max-w-80 min-w-64">
         <RunOnItems
-          label="This session runs on"
           options={options}
           value={move.pick}
           onPick={(option) => option.value && move.setPick(option.value)}

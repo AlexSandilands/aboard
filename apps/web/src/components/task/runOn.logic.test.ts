@@ -30,7 +30,6 @@ import {
   reassignText,
   runOnChipText,
   runOnGroups,
-  runOnMenuLabel,
   runOnOptions,
   runsOnMachines,
   OTHER_MACHINES_FOLDER,
@@ -216,6 +215,13 @@ describe("Any machine (ADR 0039)", () => {
     expect(forEpic.map((o) => o.value).slice(0, 2)).toEqual([null, "any"]);
   });
 
+  // U9: a task's menu said "No machine" twice, once as the default's detail and once as its own choice.
+  it("tells the project default and no machine apart in a task's menu", () => {
+    const [byDefault, none] = runOnOptions(project, machines, undefined, undefined, undefined, { task: true });
+    expect(byDefault).toMatchObject({ label: "Project default", detail: "None set" });
+    expect(none).toMatchObject({ value: "here", label: "No machine", detail: "Even if the project has a default" });
+  });
+
   it("offers only the machine a project's folder is on, on a cloud board", () => {
     const notes = {
       workspaceRoot: null,
@@ -325,7 +331,7 @@ describe("the chip's words", () => {
     const will = placementOf(task({ runOn: "engine" }), project, machines);
     expect(runOnChipText(will)).toEqual({ full: "Run on engine", short: "engine" });
     const here = placementOf(task(), project, machines);
-    expect(runOnChipText(here)).toEqual({ full: "Choose a machine", short: "Machine" });
+    expect(runOnChipText(here)).toEqual({ full: "Run on", short: "Run on" });
   });
 
   it("says in the hover that the work goes to the machine and every change is made here", () => {
@@ -526,25 +532,6 @@ describe("machineNumberParts", () => {
       letter: "S",
       rest: "#E7",
     });
-  });
-});
-
-describe("runOnMenuLabel", () => {
-  const backlog = {
-    kind: "task",
-    manual: false,
-    archivedAt: null,
-    status: "backlog",
-    runOn: null,
-    hold: null,
-  } as const;
-
-  it("says the pick is where the session runs for a task that hasn't started, whichever machine is picked", () => {
-    expect(runOnMenuLabel(backlog)).toBe("This session runs on");
-    expect(runOnMenuLabel({ ...backlog, runOn: "engine" })).toBe("This session runs on");
-    expect(runOnMenuLabel({ ...backlog, runOn: "here" })).toBe("This session runs on");
-    expect(runOnMenuLabel({ ...backlog, status: "planned" })).toBe("This session runs on");
-    expect(runOnMenuLabel({ ...backlog, status: "in_progress" })).toBe("Run on");
   });
 });
 
@@ -909,7 +896,7 @@ describe("the machine a cloud board's task needs", () => {
     const set = placementOf(task({ runOn: "engine" }), cloudProject, fleet);
     expect(runOnChipText(set, true).full).toBe("Waiting for engine");
     expect(runOnChipText(set).full).toBe("Run on engine");
-    expect(runOnChipText(placementOf(task(), cloudProject, fleet)).full).toBe("Choose a machine");
+    expect(runOnChipText(placementOf(task(), cloudProject, fleet)).full).toBe("Run on");
     expect(placementTitle(set)).toContain("you can choose another machine");
   });
 
@@ -963,7 +950,7 @@ describe("for a project known by its repository", () => {
     const options = runOnOptions(cloudProject, machines, undefined, undefined);
     expect(options.map((o) => `${o.label} ${o.detail}`).join()).not.toContain("his machine");
     expect(options.map((o) => o.label)).toContain("No machine");
-    expect(runOnChipText({ state: "here" }).full).toBe("Choose a machine");
+    expect(runOnChipText({ state: "here" }).full).toBe("Run on");
   });
 
   it("moves a session between machines only", () => {

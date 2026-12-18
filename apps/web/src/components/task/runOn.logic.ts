@@ -354,7 +354,7 @@ export function runOnOptions(
    * `epicRunOn`: the task is in an epic with a choice of its own, which its default follows. `epic`: the menu is an
    * epic's, for its tasks, which has no "no machine".
    */
-  scope: { epicRunOn?: string | null | undefined; epic?: boolean } = {},
+  scope: { epicRunOn?: string | null | undefined; epic?: boolean; task?: boolean } = {},
 ): RunOnOption[] {
   const fromEpic = !scope.epic && !!scope.epicRunOn && scope.epicRunOn !== RUN_HERE;
   const fallback = choiceName(fromEpic ? scope.epicRunOn : project?.runOn, machines);
@@ -372,7 +372,7 @@ export function runOnOptions(
     {
       value: null,
       label: fromEpic ? "Epic's choice" : "Project default",
-      detail: fallback ?? "No machine",
+      detail: fallback ?? "None set",
       disabled: false,
       needsSetUp: false,
     },
@@ -382,7 +382,8 @@ export function runOnOptions(
           {
             value: RUN_HERE,
             label: "No machine",
-            detail: "Stays on the board until you choose one",
+            // A task's "no machine" holds even once the project has a default; Project default would follow it.
+            detail: scope.task ? "Even if the project has a default" : "Stays on the board until you choose one",
             disabled: false,
             needsSetUp: false,
           },
@@ -390,7 +391,7 @@ export function runOnOptions(
     {
       value: ANY_MACHINE,
       label: "Any machine",
-      detail: "The board picks a ready one with room when it starts",
+      detail: "Picked when it starts",
       disabled: false,
       needsSetUp: false,
     },
@@ -489,14 +490,6 @@ export function machineNumberParts(
   return task.numberPrefix === letter ? { letter: "", rest: own } : { letter, rest: own };
 }
 
-/**
- * The machine menu's header, whichever machine is picked. For a task that hasn't started the pick is where the session
- * runs: a launch hands the task over to it (ADR 0020), since a session can't start anywhere else.
- */
-export function runOnMenuLabel(task: RunOnTask): string {
-  return handsOverAtLaunch(task) ? "This session runs on" : "Run on";
-}
-
 /** The chip before the task starts, with a short text for a phone, where the header has no room for the sentence. */
 export function runOnChipText(
   placement: Placement,
@@ -513,7 +506,7 @@ export function runOnChipText(
   }
   return placement.state === "will"
     ? { full: `Run on ${placement.machine.name}`, short: placement.machine.name }
-    : { full: "Choose a machine", short: "Machine" };
+    : { full: "Run on", short: "Run on" };
 }
 
 /**
