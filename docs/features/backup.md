@@ -118,9 +118,9 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
 [Bringing boards into Cortex](board-moves.md) builds a board through `restoreBoard` too, into a database of its own that
 is put on the list only once it is checked, and never into a board that is there.
 
-The CLI's data dir is `HOME`'s, as a cloud host sets it; on this computer, as the launcher reads it, `CORTEX_HOME`'s
-or the default, never an old install's `HOME` that holds the board server's data from before Cortex: opening that would
-upgrade it, and only a [bring](board-moves.md) reads it (`offline` in `backupCli.ts`). Export and restore refuse a data
+The CLI's data dir is `CORTEX_HOME`'s when it is set, as the launcher reads it, else `HOME`'s, as a cloud host sets it,
+else Cortex's default. It is never a `HOME` that holds the board server's data from before Cortex (opening that would
+upgrade it, and only a [bring](board-moves.md) reads it) or a runner's things (`offline` in `backupCli.ts`). Export and restore refuse a data
 dir with no board rather than make an empty one, and write nothing there besides what they are asked to. Nor do they touch a board a bring that was cut short left
 (`held` in `boardsOnDisk`): the next start takes it off, with whatever was written to it.
 

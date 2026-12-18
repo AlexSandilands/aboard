@@ -15,8 +15,7 @@ import {
   type ServerRole,
   type ServiceSwitches,
 } from "@repo/contracts";
-import { holdsOldBoard } from "../boards/legacyFolder.ts";
-import { defaultHomeDir } from "../config.ts";
+import { defaultHomeDir, serviceRunnerHome } from "../config.ts";
 import { runningServer } from "../serverFile.ts";
 import { LAUNCHD_LABEL, launchdPlist, systemdUnit, type ServiceFile, type ServiceSpec } from "./definitions.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
@@ -446,9 +445,8 @@ function currentServerCommand(env: NodeJS.ProcessEnv): string[] | null {
 function defaultDeps(): ServiceDeps {
   const env = process.env;
   // Not loadConfig, which makes the folder: `status` or a dry run shouldn't leave one behind.
-  // As serviceConfigs: a `HOME` that holds the old board server's data is Cortex's to read, not the runner's.
-  const home = env[brandEnv("HOME")]?.trim();
-  const dataDir = home && !holdsOldBoard(home) ? home : defaultHomeDir("runner");
+  // As serviceConfigs: a `HOME` that isn't the runner's is Cortex's to read the old boards from.
+  const dataDir = serviceRunnerHome(env);
   const cortexDir = env[brandEnv("CORTEX_HOME")] ?? defaultHomeDir("cortex");
   const answering = async (dir: string, role: ServerRole) => {
     const running = await runningServer(dir);

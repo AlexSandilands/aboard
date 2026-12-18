@@ -11,7 +11,7 @@ import {
   brandEnv,
   localCortexEnv,
 } from "@repo/contracts";
-import { holdsOldBoard } from "./boards/legacyFolder.ts";
+import { folderKind, holdsOldBoard } from "./boards/legacyFolder.ts";
 import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
 import { signInFileEnv } from "./serverMoves/signInFile.ts";
@@ -261,8 +261,16 @@ function loadLocalRunner(env: NodeJS.ProcessEnv, signIn: SignInConfig): LocalRun
   const value = env[name]?.trim() || null;
   if (value !== null && value !== "on" && value !== "off") throw new Error(`${name} must be on or off, not "${value}"`);
   if ((value ?? (signIn.provider.kind === "local" ? "on" : "off")) === "off") return null;
+  const homeDir = env[brandEnv("RUNNER_HOME")]?.trim() || defaultHomeDir("runner");
+  // Its runner's store is upgraded as the runner's own is (loadConfig).
+  if (holdsOldBoard(homeDir)) {
+    throw new Error(
+      `${homeDir} holds the board server's data from before Cortex, so a runner won't run there. Unset ` +
+        `${brandEnv("RUNNER_HOME")} to run it in its own folder, and bring those boards into Cortex.`,
+    );
+  }
   return {
-    homeDir: env[brandEnv("RUNNER_HOME")]?.trim() || defaultHomeDir("runner"),
+    homeDir,
     port: portOf(env, "RUNNER_PORT", DEFAULT_RUNNER_PORT),
     ...localHomes(env),
   };
@@ -320,17 +328,38 @@ function cloudHomes(homeDir: string): LocalHomes {
  * this computer is what chooses `local`; and this computer's runner inside it, on the runner's own data dir and port, the
  * ones the service's runner would have.
  */
+/**
+ * The data dir of the background service's runner. `HOME` set by an install before Cortex named the board server's
+ * folder, so it is the runner's only while a runner's things are there, or for a runner yet to start there; a folder of
+ * its own otherwise, and from then on, as it keeps its connection and switches there: once the old folder is removed, it
+ * stays where it went (`folderKind`).
+ */
+export function serviceRunnerHome(env: NodeJS.ProcessEnv = process.env): string {
+  const home = env[brandEnv("HOME")]?.trim();
+  const own = defaultHomeDir("runner");
+  if (!home) return own;
+  const kind = folderKind(home);
+  if (kind === "runner") return home;
+  if (kind === "empty" && folderKind(own) !== "runner") return home;
+  return own;
+}
+
 export function serviceConfigs(env: NodeJS.ProcessEnv = process.env): {
   runner: Config;
   cortex: () => Config;
 } {
   const { [brandEnv("ROLE")]: _role, ...given } = env;
-  // `HOME` naming the old board server's folder (it was that server's) is where Cortex reads the old boards from, and
-  // the runner gets a folder of its own.
+  // `HOME` that isn't the runner's (an old install's named the old board server's folder) is where Cortex reads the old
+  // boards from, and the runner has a folder of its own.
   const home = given[brandEnv("HOME")]?.trim();
+  const runnerHome = serviceRunnerHome(given);
   const shared =
-    home && holdsOldBoard(home)
-      ? { ...given, [brandEnv("HOME")]: undefined, [brandEnv("BOARD_HOME")]: given[brandEnv("BOARD_HOME")] || home }
+    home && runnerHome !== home
+      ? {
+          ...given,
+          [brandEnv("HOME")]: runnerHome,
+          [brandEnv("BOARD_HOME")]: given[brandEnv("BOARD_HOME")] || home,
+        }
       : given;
   const runner = loadConfig(shared, ["--runner"]);
   return {

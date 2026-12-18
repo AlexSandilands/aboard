@@ -25,6 +25,7 @@ import {
   brandEnv,
   OLD_BOARDS_PATH,
   PROJECT_MOVES_PATH,
+  SERVICE_SWITCHES_FILE,
   isUnapproved,
   normalizeWorkspaceKey,
   type BoardUpload,
@@ -398,6 +399,56 @@ describe("the old folder Cortex offers", () => {
       expect(readFileSync(join(custom, "data.sqlite")).equals(before)).toBe(true);
       // A runner started on it by hand refuses.
       expect(() => loadConfig(env, ["--runner"])).toThrow(/holds the board server's data from before Cortex/);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the service's runner where it is: in HOME only when a runner's things are there", () => {
+    const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-homes-`));
+    vi.stubEnv("HOME", base);
+    vi.stubEnv("USERPROFILE", base);
+    try {
+      const own = join(base, `.${BRAND.id}-runner`);
+      const env = (home: string) => ({
+        [brandEnv("HOME")]: home,
+        [brandEnv("CORTEX_HOME")]: join(base, "cortex"),
+        [brandEnv("WEB_DIST")]: join(base, "web"),
+      });
+      // An old board with projects and no task yet is a board all the same.
+      const projectsOnly = join(base, "projects-only");
+      mkdirSync(projectsOnly);
+      const db = openDatabase(join(projectsOnly, "data.sqlite"), { migrateTo: "069_sail_fleet_logbook_values" });
+      const at = new Date().toISOString();
+      db.prepare(
+        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'App', 'a', ?, ?)",
+      ).run(at, at);
+      db.close();
+      const before = readFileSync(join(projectsOnly, "data.sqlite"));
+      expect(serviceConfigs(env(projectsOnly)).runner.homeDir).toBe(own);
+      expect(() => loadConfig(env(projectsOnly), ["--runner"])).toThrow(/from before Cortex/);
+      expect(() =>
+        loadConfig({
+          [brandEnv("HOME")]: join(base, "cortex"),
+          [brandEnv("SIGN_IN")]: "local",
+          [brandEnv("RUNNER_HOME")]: projectsOnly,
+        }),
+      ).toThrow(new RegExp(brandEnv("RUNNER_HOME")));
+      expect(readFileSync(join(projectsOnly, "data.sqlite")).equals(before)).toBe(true);
+
+      // The service's runner keeps its switches there. Once the old folder is removed, it stays where it was.
+      mkdirSync(own, { recursive: true });
+      writeFileSync(join(own, SERVICE_SWITCHES_FILE), JSON.stringify({ runner: true, cortex: true }));
+      rmSync(projectsOnly, { recursive: true });
+      expect(serviceConfigs(env(projectsOnly)).runner.homeDir).toBe(own);
+      expect(existsSync(projectsOnly)).toBe(false);
+
+      // A runner's own folder named by HOME stays its folder.
+      const runnerHome = join(base, "my-runner");
+      mkdirSync(runnerHome);
+      writeFileSync(join(runnerHome, SERVICE_SWITCHES_FILE), JSON.stringify({ runner: true, cortex: true }));
+      expect(serviceConfigs(env(runnerHome)).runner.homeDir).toBe(runnerHome);
     } finally {
       vi.unstubAllEnvs();
       rmSync(base, { recursive: true, force: true });

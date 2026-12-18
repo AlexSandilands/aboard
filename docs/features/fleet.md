@@ -132,6 +132,12 @@ the user's, with no root needed.
 | `runner` | The runner, for a Cortex elsewhere                | `brandEnv("HOME")`, `brandEnv("PORT")`, `brandEnv("BIND")`                                                                        | on              |
 | `cortex` | This computer's Cortex, with the runner inside it | `brandEnv("CORTEX_HOME")`, `brandEnv("CORTEX_PORT")`, `brandEnv("CORTEX_BIND")`; by default `~/.<id>-cortex` and 4319 on loopback | off             |
 
+- **The runner's folder** is `HOME` only when it is a runner's (`folderKind` in `boards/legacyFolder.ts`: its
+  `service.json` or connection, or a runner's store), or empty while the default folder isn't a runner's; otherwise it
+  is `~/.<id>-runner` (`serviceRunnerHome` in `config.ts`). So an old install's `HOME`, the board server's folder from
+  before Cortex, is never opened as the runner's store, even a board with projects and no task yet, and the runner
+  stays in its folder once the old one is removed. A runner refuses to run on an old board's folder, `RUNNER_HOME`
+  included.
 - **Switching.** `<id>-server service runner|cortex on|off` writes `service.json` in the runner's data dir
   (`service/switches.ts`), which the service looks at every 2 seconds, so nothing restarts and the other part carries
   on. One switched off stops once its runs have ended; `--now` ends them. A file from before that names a `server` part

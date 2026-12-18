@@ -1,12 +1,12 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { BOARDS_PATH, BRAND, brandEnv, type BoardSnapshot, type Health } from "@repo/contracts";
+import { BOARDS_PATH, BRAND, brandEnv, SERVICE_SWITCHES_FILE, type BoardSnapshot, type Health } from "@repo/contracts";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { openDatabase } from "./db/database.ts";
 import { writeServerFile } from "./serverFile.ts";
@@ -81,6 +81,23 @@ it("is about this computer's Cortex, never the board server's data from before i
   // Read-only: no cookie secret is made for a server that isn't started.
   expect(existsSync(join(live, "cookie-secret.json"))).toBe(false);
   expect(existsSync(join(old, "cookie-secret.json"))).toBe(false);
+
+  // A background service's HOME may name its runner's folder: that is never the board, with CORTEX_HOME or without.
+  const runner = join(home, "runner");
+  boardIn(runner, "Runner work");
+  writeFileSync(join(runner, SERVICE_SWITCHES_FILE), JSON.stringify({ runner: true, cortex: true }));
+  rmSync(dump);
+  const service = await backupWith(
+    { [brandEnv("HOME")]: runner, [brandEnv("CORTEX_HOME")]: live },
+    "export",
+    "--file",
+    dump,
+  );
+  expect(service.out).toContain("Exported 1 task(s)");
+  expect(readFileSync(dump, "utf8")).toContain("Live work");
+  const alone = await backupWith({ [brandEnv("HOME")]: runner }, "export", "--file", dump);
+  expect(alone.out).toContain("is a runner's folder");
+  expect(alone.out).not.toContain("Exported");
 
   // Where there is no board, none is made to export.
   const empty = join(home, "empty");

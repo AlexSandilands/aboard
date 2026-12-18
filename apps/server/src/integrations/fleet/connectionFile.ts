@@ -29,8 +29,11 @@ export interface ConnectionFile {
   remove(): void;
 }
 
+/** The file in a runner's data dir with the board it connects to. */
+export const CONNECTION_FILE = "connection.json";
+
 export function createConnectionFile(homeDir: string): ConnectionFile {
-  const path = join(homeDir, "connection.json");
+  const path = join(homeDir, CONNECTION_FILE);
   return {
     read() {
       const json = readPrivateJson(path);

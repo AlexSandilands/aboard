@@ -23,7 +23,7 @@ import {
 } from "@repo/contracts";
 import { boardConfig } from "./boards/folders.ts";
 import { boardsOnDisk } from "./boards/onDisk.ts";
-import { holdsBoardBeforeCortex } from "./boards/legacyFolder.ts";
+import { holdsOldBoard, holdsRunnerThings } from "./boards/legacyFolder.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { createContext } from "./context.ts";
 import { openDatabase } from "./db/database.ts";
@@ -47,20 +47,27 @@ A backup repo with several machines needs --machine: the machine's folder or nam
  * host's sign-in needs variables only the server has (and its address, or a proxy, would refuse a sign-in that lets
  * anyone in), so the command stands in for it, on this computer only, with a secret of its own that nothing keeps.
  *
- * The data is `HOME`'s, as a cloud host sets it. On this computer, as the launcher reads it (`localCortexEnv`): an old
- * install's `HOME` holds the board server's data from before Cortex, which this command never opens (opening upgrades
- * it), and Cortex's is `CORTEX_HOME`'s, or the default.
+ * The data is `CORTEX_HOME`'s when it is set, as the launcher reads it (`localCortexEnv`). Otherwise it is `HOME`'s, as a
+ * cloud host sets it, unless `HOME` holds something else: an old install's names the board server's folder from before
+ * Cortex, which this command never opens (opening upgrades it), and a background service's may name its runner's. Then
+ * it is Cortex's default.
  */
 function offline(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const { [brandEnv("BIND")]: _bind, [brandEnv("PROXY")]: _proxy, [brandEnv("TOKEN")]: _token, ...rest } = env;
   const home = env[brandEnv("HOME")]?.trim() || undefined;
   const cortexHome = env[brandEnv("CORTEX_HOME")]?.trim() || undefined;
-  let dataHome = home ?? cortexHome;
-  if (home && holdsBoardBeforeCortex(home)) {
-    dataHome = cortexHome;
-    console.log(
-      `${home} holds the board server's data from before Cortex, which this leaves as it is: using Cortex's.`,
-    );
+  let dataHome = cortexHome ?? home;
+  if (!cortexHome && home) {
+    // A board database alone is a cloud host's first board as much as a runner's store: only a runner's own files say.
+    const old = holdsOldBoard(home);
+    if (old || holdsRunnerThings(home)) {
+      dataHome = undefined;
+      console.log(
+        old
+          ? `${home} holds the board server's data from before Cortex, which this leaves as it is: using Cortex's.`
+          : `${home} is a runner's folder: using Cortex's.`,
+      );
+    }
   }
   return {
     ...rest,

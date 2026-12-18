@@ -2,11 +2,19 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, DEFAULT_CORTEX_PORT, DEFAULT_RUNNER_PORT, brandEnv } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boardUrlOf, defaultHomeDir, loadConfig, oldBoardHomeOf, serviceConfigs } from "./config.ts";
 
 const dirs: string[] = [];
+// The default data dirs are under the user's home: a test reads a throwaway one, never the real folders.
+beforeEach(() => {
+  const user = mkdtempSync(join(tmpdir(), `${BRAND.id}-user-`));
+  dirs.push(user);
+  vi.stubEnv("HOME", user);
+  vi.stubEnv("USERPROFILE", user);
+});
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
