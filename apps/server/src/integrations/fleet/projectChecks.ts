@@ -129,9 +129,11 @@ export function createProjectChecks(deps: {
     if (checks.length === 0) return Promise.resolve();
     entry.triedAt = now();
     const sent = checks.map((c) => ({ id: c.id, program: c.program, args: c.args }));
-    const machineName = deps.services().fleet.get(machineId).name;
     entry.running = (async () => {
+      // Read inside: a machine removed while a run waited to go again is no reason to throw where nobody catches.
+      let machineName = machineId;
       try {
+        machineName = deps.services().fleet.get(machineId).name;
         const raw = await deps.work.taskless(
           machineId,
           { scope: "project", projectId: project.id, ...folderTarget(project, machineId) },

@@ -21,7 +21,10 @@ const check = (id: string, accepted = true): ProjectCheck => ({
   accepted,
 });
 
+/** Set to have the board forget the machine, as removing it does. */
+const removed = { yes: false };
 function setup() {
+  removed.yes = false;
   const clock = { now: 0 };
   const project = {
     id: "p",
@@ -33,7 +36,12 @@ function setup() {
   const checkout: MachineCheckout = { projectId: "p", title: "App", path: "~/app", state: "ready" };
   const services = {
     projects: { list: () => [project], get: () => project },
-    fleet: { get: () => machine },
+    fleet: {
+      get: () => {
+        if (removed.yes) throw new Error("Machine not found");
+        return machine;
+      },
+    },
   } as unknown as Services;
   const fleet = {
     list: () => ({ machines: [machine] }),
@@ -173,5 +181,28 @@ describe("the board running a project's checks", () => {
     checks.checkoutSet("m", "p");
     await checks.idle();
     expect(generator.start).toHaveBeenCalledWith("p", "m");
+  });
+});
+
+describe("a machine removed while its checks run", () => {
+  it("leaves the run waiting behind them to end quietly, rejecting nobody's promise", async () => {
+    const { checks, hold, gate } = setup();
+    hold();
+    const seen: string[] = [];
+    const on = (e: unknown) => seen.push(String(e));
+    const before = process.listeners("unhandledRejection");
+    process.removeAllListeners("unhandledRejection");
+    process.on("unhandledRejection", on);
+    try {
+      checks.runNow("p");
+      checks.runNow("p");
+      removed.yes = true;
+      gate.release();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally {
+      process.off("unhandledRejection", on);
+      for (const listener of before) process.on("unhandledRejection", listener);
+    }
+    expect(seen).toEqual([]);
   });
 });

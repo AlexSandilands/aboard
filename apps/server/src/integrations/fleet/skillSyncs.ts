@@ -146,10 +146,12 @@ export function createSkillSyncs(deps: {
       return entry.running;
     }
     entry.triedAt = now();
-    const machineName = deps.services().fleet.get(machineId).name;
     entry.running = (async () => {
+      // Read inside: a machine removed while a sync waited to run again is no reason to throw where nobody catches.
+      let machineName = machineId;
       const overwrite = [...entry.overwrite];
       try {
+        machineName = deps.services().fleet.get(machineId).name;
         const { list, hash } = listFor(machineId);
         const raw = await deps.work.taskless(machineId, { scope: "machine" }, SKILLS_SYNC_OPERATION, {
           ...list,
