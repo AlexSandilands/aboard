@@ -19,6 +19,9 @@ export interface ServerMoveHooks {
   stopsAfterMove: boolean;
 }
 
+/** A change to the devices: a revoke, or anything else. */
+export type DevicesChange = "revoke" | "other";
+
 export interface ServerMoves {
   sender: ServerMoveSender;
   receiver: ServerMoveReceiver;
@@ -32,9 +35,10 @@ export interface ServerMoves {
   /**
    * Why the server's devices and passkeys can't be changed here, or null when they can. Moving away, its data was copied
    * as it was, or is about to be: a change here wouldn't reach the server, and a credential revoked here would still
-   * work there. The same holds through the week after, and after a rollback here.
+   * work there. The same holds through the week after, and after a rollback here. A revoke is let through while the
+   * owner rolls the move back.
    */
-  devicesRefusal(): string | null;
+  devicesRefusal(change?: DevicesChange): string | null;
   start(): void;
   close(): void;
 }
@@ -89,8 +93,11 @@ export function createServerMoves(
     receiver,
     setHooks: (next) => void Object.assign(hooks, next),
     leaving: () => sender.leaving() || sender.sendingOn() || receiver.sendingBack() !== null,
-    devicesRefusal() {
+    devicesRefusal(change = "other") {
       const going = sender.goingTo();
+      // The owner asked for the server back here, and may be ending the roll back while the new host is gone: a revoke
+      // here is the one that counts, as for a lost laptop.
+      if (going?.rollingBack && change === "revoke") return null;
       if (going && !going.done) {
         return `The server is moving to ${going.address}, with its devices and passkeys as they were: change them there once it runs, or here if you roll back`;
       }

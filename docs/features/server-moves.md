@@ -126,6 +126,9 @@ again on the old copy (`backFrom`).
   does, the move goes on instead. It first waits for an attempt already under way, which may be confirming the new host,
   and no attempt starts while it decides. If the new host comes up on its copy later, the owner stops it there: the failed move
   says so.
+- **A roll back the new host never answers can be ended here.** It retries while the new host doesn't answer, and
+  **Stop and run here** (the same `cancel`, `takeBack` in `sender.ts`) turns the boards on here and ends the move as
+  failed, saying to stop the new host. Only while the new host doesn't answer: if it does, the roll back goes on.
 - **A Cortex with a bucket switches by stopping.** Litestream runs above the server and watches the files the copy
   replaces, so the new host exits with the restart code instead of starting again in-process. The host starts the
   container again, and the image's entrypoint puts the copy in before Litestream opens anything. Litestream's state of
@@ -137,7 +140,8 @@ again on the old copy (`backFrom`).
   a change there wouldn't reach the new host, and a credential revoked there would still work where the server runs. So
   while `leaving()` holds (the move, its week after Finish, a rollback's week) the device and passkey routes answer a
   CONFLICT saying where to make the change (`devicesRefusal` in `serverMoves/index.ts`); reading them still works. Join
-  codes need an open board, which the archived boards aren't.
+  codes need an open board, which the archived boards aren't. While the owner rolls back, a revoke goes through: the
+  server is coming back here, and a lost laptop has to be shut out of it.
 - **Moving back to a machine's own Cortex, its runner stays until Finish.** That Cortex answers at no https address of
   its own, so verify and Roll back reach it only through its runner, which the move re-points only at Finish
   (`viaRunner` in `sender.ts`). The machine finds the copy it keeps by the return key, not the move's id, which differs

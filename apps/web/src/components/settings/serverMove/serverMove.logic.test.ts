@@ -149,6 +149,7 @@ describe("a move under way", () => {
     expect(moveActions({ stage: "switching" })).toMatchObject({ cancel: false, finish: false, rollback: false });
     expect(moveActions({ stage: "verifying" })).toMatchObject({ cancel: false, finish: true, rollback: true });
     expect(moveActions({ stage: "waiting" })).toMatchObject({ retry: true, cancel: true });
+    expect(moveActions({ stage: "rolling-back" })).toMatchObject({ retry: true, cancel: true, rollback: false });
   });
 
   it("keeps a done move on screen, for its week, and lets the rest be dismissed", () => {

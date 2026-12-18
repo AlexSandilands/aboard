@@ -387,6 +387,70 @@ describe("moving the whole server to another Cortex", () => {
     ).toBe(true);
   }, 45_000);
 
+  it("ends a roll back the owner asked for once the new host died, and lets a lost device be revoked meanwhile", async () => {
+    let dead = false;
+    const moveFetch: typeof fetch = async (input, init) => {
+      if (dead) throw new TypeError("connect ECONNREFUSED");
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const lost = old.now().server.ctx.services.devices.add({ kind: "runner", name: "lost laptop" });
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    const post = (what: string) =>
+      atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/${what}`, { method: "POST", json: {} });
+
+    dead = true;
+    expect((await post("rollback")).status).toBe(200);
+    await until(atOld, "rolling-back");
+    // The server is coming back here, so a revoke here is the one that counts.
+    expect((await atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} })).status).toBe(204);
+
+    // The new host doesn't answer: the owner ends it here.
+    const ended = await post("cancel");
+    expect(ended.status).toBe(200);
+    const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(move).toMatchObject({ stage: "failed" });
+    expect(move?.error).toContain("stop it there");
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state === "open"),
+    ).toBe(true);
+    // And the server can be moved again.
+    expect(old.now().host.serverMoves?.leaving()).toBe(false);
+    dead = false;
+  }, 45_000);
+
+  it("doesn't end a roll back while the new host answers", async () => {
+    let refuse = false;
+    // The new host answers, but refuses the roll back for now.
+    const moveFetch: typeof fetch = async (input, init) => {
+      if (refuse && String(input instanceof Request ? input.url : input).endsWith("/rollback")) {
+        throw new TypeError("connect ECONNREFUSED");
+      }
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    refuse = true;
+    await atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST", json: {} });
+    await until(atOld, "rolling-back");
+    const cancel = await atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/cancel`, { method: "POST", json: {} });
+    expect(cancel.status).toBe(409);
+    expect(await cancel.text()).toContain("answers");
+    refuse = false;
+    await until(atOld, "rolled-back");
+  }, 45_000);
+
   it("doesn't take the server back while an attempt is confirming the new host", async () => {
     let clock = Date.now();
     let mode: "pass" | "quiet" | "hold" = "pass";

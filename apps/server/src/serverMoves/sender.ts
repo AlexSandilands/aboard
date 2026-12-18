@@ -135,7 +135,8 @@ export interface ServerMoveSender {
   /** A move away is under way, before the owner finishes or rolls it back. */
   leaving(): boolean;
   /** Where the server is moving to, or moved to within the week while every board here is archived; null otherwise. */
-  goingTo(): { address: string; done: boolean } | null;
+  /** Where the server is moving or moved; `rollingBack` while the owner has asked for it back here. */
+  goingTo(): { address: string; done: boolean; rollingBack: boolean } | null;
   retry(id: string): ServerMoveView;
   cancel(id: string): Promise<ServerMoveView>;
   /** The owner checked the new host: the move is done, and the old copy stays for a week. */
@@ -711,8 +712,12 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       const move = recordOf(id);
       const data = dataOf(move);
       if (isServerMoveOver(data.stage)) return viewOf(move);
-      if (data.confirmed) throw new AppError("CONFLICT", "The server runs at the new address now: roll back instead");
-      if (Date.parse(data.switchedAt!) + SERVER_MOVE_ARRIVE_MS > now().getTime()) {
+      // A roll back the owner asked for retries while the new Cortex doesn't answer: it ends here once the owner says so.
+      const rollingBack = data.stage === "rolling-back";
+      if (data.confirmed && !rollingBack) {
+        throw new AppError("CONFLICT", "The server runs at the new address now: roll back instead");
+      }
+      if (!rollingBack && Date.parse(data.switchedAt!) + SERVER_MOVE_ARRIVE_MS > now().getTime()) {
         throw new AppError(
           "CONFLICT",
           "The new Cortex is switching to the copy: give it five minutes, then roll back once it has, or cancel if it hasn't",
@@ -725,6 +730,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         if (!(error instanceof Unreachable)) throw error;
         status = null;
       }
+      if (rollingBack && status) {
+        throw new AppError("CONFLICT", "The new Cortex answers again: the roll back carries on");
+      }
       if (status?.state === "arrived" || status?.state === "on") {
         throw new AppError(
           "CONFLICT",
@@ -732,13 +740,17 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         );
       }
       await turnBackOn(id);
+      if (rollingBack) store.write(() => store.serverMoves.put({ ...recordOf(id), returnKeyHash: null }));
       fail(
         id,
-        status
-          ? "You cancelled the move: the server runs here again"
-          : data.confirmSent
-            ? `You took the server back here while the new Cortex at ${data.address} didn't answer. It may have been told to run the boards there already: stop it there, as this one is the server now`
-            : `You took the server back here while the new Cortex at ${data.address} didn't answer. If it comes up on its copy, stop it there: this one is the server now`,
+        rollingBack
+          ? `You ended the roll back while the new Cortex at ${data.address} didn't answer. It ran the boards there: ` +
+              "stop it there, as this one is the server now"
+          : status
+            ? "You cancelled the move: the server runs here again"
+            : data.confirmSent
+              ? `You took the server back here while the new Cortex at ${data.address} didn't answer. It may have been told to run the boards there already: stop it there, as this one is the server now`
+              : `You took the server back here while the new Cortex at ${data.address} didn't answer. If it comes up on its copy, stop it there: this one is the server now`,
       );
       return viewOf(recordOf(id));
     } finally {
@@ -1091,10 +1103,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     goingTo() {
       const move = underway();
       if (move && dataOf(move).stage !== "allowing") {
-        return { address: dataOf(move).address ?? dataOf(move).to, done: false };
+        const data = dataOf(move);
+        return { address: data.address ?? data.to, done: false, rollingBack: data.stage === "rolling-back" };
       }
       const done = movedAway();
-      return done ? { address: dataOf(done).address!, done: true } : null;
+      return done ? { address: dataOf(done).address!, done: true, rollingBack: false } : null;
     },
 
     retry(id) {

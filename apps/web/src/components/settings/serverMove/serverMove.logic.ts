@@ -213,7 +213,8 @@ const BEFORE_THE_SWITCH: ReadonlySet<ServerMoveStage> = new Set([
 export function moveActions(move: Pick<ServerMoveView, "stage">): ServerMoveActions {
   return {
     retry: move.stage === "waiting" || move.stage === "rolling-back",
-    cancel: BEFORE_THE_SWITCH.has(move.stage) || move.stage === "waiting",
+    // Rolling back, it ends here once the new host has stopped answering; the server refuses while it answers.
+    cancel: BEFORE_THE_SWITCH.has(move.stage) || move.stage === "waiting" || move.stage === "rolling-back",
     finish: move.stage === "verifying",
     rollback: move.stage === "verifying",
     dismiss: isServerMoveOver(move.stage) && move.stage !== "done",

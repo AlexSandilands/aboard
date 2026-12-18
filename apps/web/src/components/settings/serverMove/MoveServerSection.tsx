@@ -534,7 +534,7 @@ function MoveProgress({ move, allowUrl }: { move: ServerMoveView; allowUrl: stri
           ) : null}
           {can.cancel ? (
             <Button size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(move.id)}>
-              {cancel.isPending ? "Cancelling…" : "Cancel move"}
+              {cancel.isPending ? "Cancelling…" : move.stage === "rolling-back" ? "Stop and run here" : "Cancel move"}
             </Button>
           ) : null}
           {can.dismiss ? (
