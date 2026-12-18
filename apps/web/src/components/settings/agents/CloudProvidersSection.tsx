@@ -11,7 +11,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { Switch } from "~/components/ui/switch";
 import { useUpdateProviders, useUpdateSettings } from "~/state/mutations";
 import { useUserMcpServers } from "~/state/queries";
-import { mcpProviderItems, mcpProviderState, patchProvider, providerNotes, withProvider } from "../providers.logic";
+import { mcpProviderItems, mcpProviderState, patchProvider, providerRow, withProvider } from "../providers.logic";
 import {
   SETTINGS_PICKER_WIDTH,
   SettingsNote,
@@ -55,8 +55,7 @@ export function CloudProvidersSection({ settings }: { settings: ProvidersSetting
       <SettingsSection title="Providers">
         {none ? <SettingsNote>Switch one on: until then Sail starts no task.</SettingsNote> : null}
         {OFFERED_PROVIDERS.map((id) => {
-          // What it can't be held to matters once it is in use.
-          const notes = on(id) ? providerNotes(id) : [];
+          const row = providerRow(id, on(id));
           return (
             <SettingsRow
               key={id}
@@ -67,8 +66,8 @@ export function CloudProvidersSection({ settings }: { settings: ProvidersSetting
                   {PROVIDERS[id].label}
                 </span>
               }
-              description={PROVIDERS[id].blurb}
-              {...(notes.length > 0 ? { status: notes.join(" ") } : {})}
+              info={row.info}
+              {...(row.status ? { status: row.status } : {})}
               control={
                 <Switch
                   aria-label={`${PROVIDERS[id].label} on`}
@@ -112,8 +111,7 @@ function MenusAndLinks({ settings, on }: { settings: ProvidersSettings; on: (id:
           <SettingsRow
             id="agents.providers.t3-code.open-links-in"
             title="Open thread links in"
-            description="Where “Open in T3 Code” goes."
-            info="The other target stays in the link's menu."
+            info="Where “Open in T3 Code” goes. The other target stays in the link's menu."
             control={
               <Select
                 items={LINK_TARGETS}
@@ -138,8 +136,7 @@ function MenusAndLinks({ settings, on }: { settings: ProvidersSettings; on: (id:
           <SettingsRow
             id="agents.providers.t3-code.agent-threads"
             title="Let agents start threads"
-            description="Let an agent orchestrating an epic start its tasks in new T3 threads."
-            info="Each thread gets a new worktree, the task's suggested model or T3's default, and no more access than T3's default. The agent may also message them in your name. Off: it uses subagents or gives you prompts to paste."
+            info="An agent orchestrating an epic may start its tasks in new T3 threads. Each thread gets a new worktree, the task's suggested model or T3's default, and no more access than T3's default. The agent may also message them in your name. Off: it uses subagents or gives you prompts to paste."
             control={
               <Switch
                 aria-label="Let agents start threads"
@@ -164,8 +161,7 @@ function HandoffMenuRow({ target, settings }: { target: HandoffTarget; settings:
     <SettingsRow
       id={`agents.providers.${target}.handoff-menus`}
       title={`Show ${label} in hand-off menus`}
-      description={`Offer “${what}…” on tasks and lanes when it can start.`}
-      info="Off hides it from the hand-off, Plan tasks, Suggest epics and Fix PR menus. Linked sessions and threads still open."
+      info={`Offers “${what}…” on tasks and lanes when it can start. Off hides it from the hand-off, Plan tasks, Suggest epics and Fix PR menus. Linked sessions and threads still open.`}
       control={
         <Switch
           aria-label={`Show ${what} in hand-off menus`}
@@ -195,8 +191,8 @@ function OwnMcpServers({ settings }: { settings: ProvidersSettings }) {
     <SettingsRow
       id="agents.providers.own-mcp"
       title="Your own MCP servers"
-      description="Ticket imports, and automations whose tools name an MCP server, run on this provider with the servers you set up in its CLI. A ticket system or an automation can choose another."
-      info={`${BRAND.name} never installs, copies or writes an MCP server: set it up yourself, in the one CLI you want it in on each machine, so it doesn't add to the others' context. Not chosen follows the only provider switched on.`}
+      description="For ticket imports and automations that use one."
+      info={`They run on this provider, with the servers you set up in its CLI; a ticket system or an automation can choose another. ${BRAND.name} never installs, copies or writes an MCP server: set it up yourself, in the one CLI you want it in on each machine, so it doesn't add to the others' context. Not chosen follows the only provider switched on.`}
       status={
         <span className="flex items-start gap-1.5">
           <StatusDot

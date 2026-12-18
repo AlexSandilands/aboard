@@ -154,7 +154,7 @@ function ProjectSections({ project, onMove }: { project: Project; onMove: ((boar
           <SettingsRow
             id="project.general.icon"
             title="Icon"
-            description={project.icon ? "A custom icon." : "Automatic, from the project name."}
+            description={project.icon ? undefined : "Automatic, from the project name."}
             control={
               <>
                 <span className="inline-flex size-7 items-center justify-center">

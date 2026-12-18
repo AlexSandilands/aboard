@@ -111,7 +111,7 @@ is later moved or deleted, the row says **Folder missing**; set it up again.
 
 ### Ready for
 
-A machine's **Providers** tab starts with **Ready for**: one line that says whether the machine can run the board's
+A machine's **Providers** tab starts with one line that says whether the machine can run the board's
 work, then a list of just what needs you, each with the command that fixes it and a
 button to copy it. **Show all checks** lists everything that was checked.
 

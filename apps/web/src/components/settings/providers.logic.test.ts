@@ -15,6 +15,7 @@ import {
   patchProvider,
   providerDot,
   providerNotes,
+  providerRow,
   providerSubtitle,
   selectedProvider,
   shownProviders,
@@ -168,6 +169,22 @@ describe("a provider's notes", () => {
     ]);
     expect(providerNotes("claude-code")).toEqual([]);
     expect(providerNotes("t3-code")).toEqual([]);
+  });
+});
+
+describe("a provider's row", () => {
+  it("says in a few words that a provider in use isn't held to everything, with the notes behind its info", () => {
+    const row = providerRow("codex", true);
+    expect(row.status).toBe("Not held to every limit.");
+    expect(row.status?.length ?? 0).toBeLessThan(40);
+    for (const note of providerNotes("codex")) expect(row.info).toContain(note);
+  });
+
+  it("says nothing on the surface for one that is off or keeps every limit", () => {
+    expect(providerRow("codex", false).status).toBeNull();
+    expect(providerRow("claude-code", true).status).toBeNull();
+    // What it is for is behind the info, not a line under its name.
+    expect(providerRow("claude-code", true).info).toContain("headless Sail runs");
   });
 });
 

@@ -17,7 +17,7 @@ export function SignInPart({ kind }: { kind: SignInKind }) {
   return (
     <SettingsRow
       id="server.devices.sign-in"
-      title={`Sign-in: ${view.title}`}
+      title={view.title}
       description={view.text}
       infoLabel="How to change it"
       info={

@@ -239,6 +239,7 @@ function SignInSection({ session }: { session: ReturnType<typeof useSessionInfo>
   if (signIn === null) return null;
   return (
     <section className="space-y-2.5">
+      <SettingsSectionHeader title="Sign-in" />
       <SettingsGroup>
         {signIn ? (
           <SignInPart kind={signIn} />

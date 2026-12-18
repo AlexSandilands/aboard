@@ -378,11 +378,12 @@ polls.
   anything wrong (logins missing, a project it can't push, no CLI sessions, an update waiting, running or failed), a
   callout for a machine that isn't connected, then four tabs: **Providers** ([Ready for](#ready-for), Projects, each
   project's folder there with Set up: [projects on a machine](#projects-on-a-machine), and T3 Code on the machine),
-  **Boards and limits** (Tasks at once, or with several boards the boards table, its per-board limits behind **Limits
-  per board**), **Trust** ([machine trust](cortex.md#machine-trust): Ask, Trusted or Full trust, with a line saying
+  **Limits** (every limit of the machine, the one place they are edited, with **Use the board's limits** once it has its
+  own; with several boards also the boards it works for and, behind **Limits per board**, each board's own), **Trust** ([machine trust](cortex.md#machine-trust): Ask, Trusted or Full trust, with a line saying
   what the chosen one does; raising it to Full trust asks first; this computer's runner shows that it is always
   trusted; then **Share session history with every board**: [transcripts](#sessions-usage-and-transcripts)) and
-  **Machine** (the machine it may replace, Note, Version, Name and prefix, and **Remove from every board…**).
+  **Machine** (the machine it may replace, Note, Version, Identity with name and prefix, and **Remove from every
+  board…**, which doesn't offer to uninstall this computer's own runner: its service runs the server).
   Settings › Projects › General has the same row per machine, **Folder on <machine>**.
 - **A row opens by itself** when the machine needs the user: unreachable, needs updating, a login missing or an update
   that failed. Once the user opens or closes a row, that choice holds until the page is left.

@@ -47,8 +47,8 @@ follows the machine. When the machine is full, the boards take turns.
 
 ## The Boards page
 
-**Settings → Server → Boards** lists every board with its tasks, when it was made and last used, and the folder it
-is stored in. Click a board's dot to change its colour, or the pencil to rename it.
+**Settings → Server → Boards** lists every board with how many tasks it has; its info button says when it was made and
+last used, and the folder it is stored in. Click a board's dot to change its colour, or the pencil to rename it.
 
 **Archive…** puts away a board you are done with. It stays in the list, grayed out, and you can still open and read it,
 but nothing runs on it and nothing can be changed. Its machines disconnect. **Restore** brings it back as it was. You

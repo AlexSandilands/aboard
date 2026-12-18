@@ -54,7 +54,7 @@ function CloudBackupRows({ settings, backups }: { settings: AppSettings; backups
         <SettingsRow
           id="board.data.backup-none"
           title={<span className="text-warning-foreground">This board has no backup</span>}
-          description="It is only on the server's disk. Connect a GitHub repository, or set a bucket where the server is hosted."
+          description="It is only on the server's disk."
         />
       )}
       <SettingsRow
@@ -66,7 +66,7 @@ function CloudBackupRows({ settings, backups }: { settings: AppSettings; backups
               Copied to <span className="font-mono">{bucket.name}</span> as it changes.
             </>
           ) : (
-            "Not set up. It is set where the server is hosted."
+            "Set where the server is hosted."
           )
         }
         status={

@@ -694,8 +694,9 @@ Targets and URLs from when it was called Autopilot (`autopilot.…`, `/settings/
 
 `integrations` keeps GitHub, Ticket systems and Model prices. `server` holds what every board of the server shares:
 [Fleet](fleet.md), [Devices](cortex.md#the-devices-page), [Boards](boards.md#the-boards-page) (with board files) and
-Move server (`pages/SettingsGroupPage.tsx`). They are the server's, so they work on an archived board, and a setting
-there that acts on every board says so in its label. Terminal was a note that a session starts on the task's machine;
+Move server (`pages/SettingsGroupPage.tsx`). Devices, Boards and Move server are the server's, so they work on an
+archived board; Fleet doesn't, so no join code is made from one. A setting there that acts on every board says so in its
+label. Terminal was a note that a session starts on the task's machine;
 it is gone, and its target goes to Integrations (`MOVED_TARGETS`). The old `integrations.fleet…`,
 `integrations.devices…`, `integrations.boards…` and `integrations.server…` targets go to `server.…`
 (`MOVED_TO_SERVER`).

@@ -25,20 +25,20 @@ You need three things:
 
 Choose how you sign in with `ABOARD_SIGN_IN`. Whichever you choose, only you get in.
 
-| `ABOARD_SIGN_IN` | You sign in with | Needs |
-| ---------------- | ---------------- | ----- |
-| `passkey` | A passkey the server keeps, on your phone, laptop or security key | Nothing else: no account anywhere |
-| `tailscale` | Your tailnet login, on a device in your tailnet | The server on a machine of yours, behind `tailscale serve` |
-| `oidc` | An OpenID Connect provider you already use: Google, Authentik, Pocket ID, Keycloak… | An app registered with it |
-| `workos` (unset) | [WorkOS](https://workos.com): a passkey, or a code by email | A WorkOS account |
+| `ABOARD_SIGN_IN` | You sign in with                                                                    | Needs                                                      |
+| ---------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `passkey`        | A passkey the server keeps, on your phone, laptop or security key                   | Nothing else: no account anywhere                          |
+| `tailscale`      | Your tailnet login, on a device in your tailnet                                     | The server on a machine of yours, behind `tailscale serve` |
+| `oidc`           | An OpenID Connect provider you already use: Google, Authentik, Pocket ID, Keycloak… | An app registered with it                                  |
+| `workos` (unset) | [WorkOS](https://workos.com): a passkey, or a code by email                         | A WorkOS account                                           |
 
 Every way needs these too, and the server names whatever is missing when it doesn't start:
 
-| Variable | Value |
-| -------- | ----- |
-| `ABOARD_PUBLIC_URL` | `https://<address>`, the address you open it at. The server answers at that one only. Not needed on Railway |
-| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. The button and `.railway/railway.ts` make one for you |
-| `ABOARD_PROXY` | What serves the https: `tailscale`, or `caddy`, which also fits [other proxies](#another-proxy). Not needed on Railway |
+| Variable               | Value                                                                                                                  |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `ABOARD_PUBLIC_URL`    | `https://<address>`, the address you open it at. The server answers at that one only. Not needed on Railway            |
+| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. The button and `.railway/railway.ts` make one for you        |
+| `ABOARD_PROXY`         | What serves the https: `tailscale`, or `caddy`, which also fits [other proxies](#another-proxy). Not needed on Railway |
 
 **Settings → Server → Devices** says which way the server uses. To change it, change the variables and start the
 server again.
@@ -89,13 +89,13 @@ Register an app with your provider (a "web application" or "confidential client"
 
 Then:
 
-| Variable | Value |
-| -------- | ----- |
-| `ABOARD_SIGN_IN` | `oidc` |
-| `ABOARD_OIDC_ISSUER` | The provider's issuer URL: `https://accounts.google.com`, or your Authentik application's, such as `https://auth.example.com/application/o/aboard/` |
-| `ABOARD_OIDC_CLIENT_ID` | The app's client ID |
-| `ABOARD_OIDC_CLIENT_SECRET` | The app's client secret |
-| `ABOARD_OWNER_EMAIL` | Your email address there. It has to be verified with the provider; nobody else is let in |
+| Variable                    | Value                                                                                                                                               |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ABOARD_SIGN_IN`            | `oidc`                                                                                                                                              |
+| `ABOARD_OIDC_ISSUER`        | The provider's issuer URL: `https://accounts.google.com`, or your Authentik application's, such as `https://auth.example.com/application/o/aboard/` |
+| `ABOARD_OIDC_CLIENT_ID`     | The app's client ID                                                                                                                                 |
+| `ABOARD_OIDC_CLIENT_SECRET` | The app's client secret                                                                                                                             |
+| `ABOARD_OWNER_EMAIL`        | Your email address there. It has to be verified with the provider; nobody else is let in                                                            |
 
 The server reads the provider's settings from `<issuer>/.well-known/openid-configuration`, so the issuer has to be
 exactly what the provider calls itself. It asks you to sign in again each time, where the provider allows it.
@@ -111,11 +111,11 @@ In the [WorkOS dashboard](https://dashboard.workos.com), with your server's addr
    `https://<address>/auth/sign-in` as the initiate login URI.
 4. Copy the **API key** (`sk_…`) and the **client ID** (`client_…`).
 
-| Variable | Value |
-| -------- | ----- |
-| `ABOARD_WORKOS_API_KEY` | The API key |
-| `ABOARD_WORKOS_CLIENT_ID` | The client ID |
-| `ABOARD_OWNER_EMAIL` | Your email address in WorkOS. Nobody else is let in |
+| Variable                  | Value                                               |
+| ------------------------- | --------------------------------------------------- |
+| `ABOARD_WORKOS_API_KEY`   | The API key                                         |
+| `ABOARD_WORKOS_CLIENT_ID` | The client ID                                       |
+| `ABOARD_OWNER_EMAIL`      | Your email address in WorkOS. Nobody else is let in |
 
 A server set up before `ABOARD_PUBLIC_URL` existed has `ABOARD_WORKOS_REDIRECT_URL` (`https://<address>/auth/callback`)
 instead, which still works.
@@ -305,7 +305,7 @@ On a computer that runs the server's tasks, agents need no credential: they use 
 their calls on ([connecting agents](connect-agents.md)). An agent anywhere else gets a credential of its own, which you
 can take back.
 
-1. In **Settings → Server → Devices**, click **Add → Agent…** and give it a name, such as "Claude Code on my laptop".
+1. In **Settings → Server → Devices**, click **Add agent** and give it a name, such as "Claude Code on my laptop".
 2. Pick the agent app and copy what the window shows: a command to run, or lines for Codex's config file. It is shown this once.
 3. Start the agent right away. The window says **Connected** once it has reached the server. A credential nobody uses within
    10 minutes stops working; after its first use it lasts until you revoke it.
@@ -317,12 +317,11 @@ An assistant you talk to, such as Claude or ChatGPT, connects by signing in inst
 
 ## Your devices
 
-**Settings → Server → Devices** lists every browser, agent and machine that can use the server, and when each was last
-there.
+**Settings → Server → Devices** lists every browser and agent that can use the server, and when each was last there.
+Machines are in the [Fleet](fleet.md): **Remove from every board** there takes a machine's access away.
 
-- **Revoke** takes one's access away at once. Agents at work on a machine you revoke carry on, and the machine and its tasks
-  stay in the Fleet; to take it off the board, **Remove** it there.
-- **Sign out all other browsers** is for a lost phone or a borrowed computer. Your agents and machines stay connected.
+- **Revoke** takes one's access away at once.
+- **Sign out others** is for a lost phone or a borrowed computer. Your agents and machines stay connected.
 - Look through the list after [going back to an earlier backup](#going-back-to-an-earlier-time): what you revoked since then is let in again.
 
 With [passkey sign-in](#passkeys), the page also lists your **Passkeys**. **Add a passkey** adds one on the device you are
@@ -479,14 +478,14 @@ from it. A **GitHub repository** has a board as files with a history, every hour
 With a bucket set, the server copies every change to it within seconds, using [Litestream](https://litestream.io), which is
 in the image, and the images pasted into tasks beside it. Railway's template does this already. Elsewhere add the bucket to `cortex.env`:
 
-| Variable | Value |
-| -------- | ----- |
-| `ABOARD_BUCKET` | The bucket's name |
-| `ABOARD_BUCKET_ACCESS_KEY_ID`, `ABOARD_BUCKET_SECRET_ACCESS_KEY` | A key that may read, write and delete in it |
-| `ABOARD_BUCKET_ENDPOINT` | The storage's address, such as `https://<account>.r2.cloudflarestorage.com`. Leave it out on AWS |
-| `ABOARD_BUCKET_REGION` | Its region, where it has one |
-| `ABOARD_BUCKET_PATH` | The folder in the bucket: `cortex` unless set. The images, the other boards and their list go in folders beside it, such as `cortex-images` |
-| `ABOARD_BUCKET_PATH_STYLE` | `true` or `false`: whether the bucket's name goes in the address's path. Set it only if the storage's own guide says so |
+| Variable                                                         | Value                                                                                                                                       |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ABOARD_BUCKET`                                                  | The bucket's name                                                                                                                           |
+| `ABOARD_BUCKET_ACCESS_KEY_ID`, `ABOARD_BUCKET_SECRET_ACCESS_KEY` | A key that may read, write and delete in it                                                                                                 |
+| `ABOARD_BUCKET_ENDPOINT`                                         | The storage's address, such as `https://<account>.r2.cloudflarestorage.com`. Leave it out on AWS                                            |
+| `ABOARD_BUCKET_REGION`                                           | Its region, where it has one                                                                                                                |
+| `ABOARD_BUCKET_PATH`                                             | The folder in the bucket: `cortex` unless set. The images, the other boards and their list go in folders beside it, such as `cortex-images` |
+| `ABOARD_BUCKET_PATH_STYLE`                                       | `true` or `false`: whether the bucket's name goes in the address's path. Set it only if the storage's own guide says so                     |
 
 With none set the server runs without a bucket and says so in its log each time it starts.
 

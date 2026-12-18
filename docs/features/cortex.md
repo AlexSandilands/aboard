@@ -130,7 +130,7 @@ the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
 - **More passkeys** are added signed in, from **Add a passkey** on [the Devices page](#the-devices-page), which goes
   to the same page with no code. Each passkey is listed there with when it was added and last used; it is renamed and
   revoked there (`/api/passkeys`, owner only). The last one can't be revoked: nobody could sign in without a setup link.
-  Revoking a passkey signs no browser out; **Sign out all other browsers** does.
+  Revoking a passkey signs no browser out; **Sign out others** on the Devices page does.
 
 A passkey has to be made at the address it is used at, which is why there is no "register from this computer" way: behind
 a proxy the browser never reaches the server from loopback, and a passkey made at `127.0.0.1` would be no use at the
@@ -237,7 +237,7 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 
 ##### The Devices page
 
-**Settings → Server → Devices**, right below Fleet. It starts with one **Sign-in** row, which says how the owner signs in
+**Settings → Server → Devices**, right below Fleet. It starts with **Sign-in**, one row, which says how the owner signs in
 (`signIn` in `/api/session`), with the `SIGN_IN` variable that changes it behind its info; with `passkey`, then
 **Passkeys** ([above](#passkeys)). Then the groups:
 
