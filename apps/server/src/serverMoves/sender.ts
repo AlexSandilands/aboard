@@ -127,8 +127,11 @@ const challengeOf = (secret: string) => createHash("sha256").update(secret).dige
 
 export interface ServerMoveSender {
   preview(): Promise<ServerMovePreview>;
-  /** Starts a move. To an installed Cortex, also the address the owner opens there to allow it. */
-  start(target: ServerMoveTarget, ownAddress: string): Promise<StartedServerMove>;
+  /**
+   * Starts a move. To an installed Cortex, also the address the owner opens there to allow it. `replace` names a move
+   * waiting for its owner that this one replaces; without it, a waiting move refuses the start.
+   */
+  start(target: ServerMoveTarget, ownAddress: string, replace: string | null): Promise<StartedServerMove>;
   /** The new Cortex's answer, as the owner's browser brings it back. Starts the move on a yes. */
   allowed(answer: { state?: string; code?: string; error?: string }): Promise<ServerMoveView | null>;
   current(): CurrentServerMove;
@@ -865,10 +868,18 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }, VERIFY_EVERY_MS).unref();
   }
 
-  async function begin(target: ServerMoveTarget, own: string): Promise<StartedServerMove> {
+  async function begin(target: ServerMoveTarget, own: string, replace: string | null): Promise<StartedServerMove> {
     const going = underway();
     if (going && dataOf(going).stage !== "allowing") {
       throw new AppError("CONFLICT", "The server is being moved already. Wait for that move to end.");
+    }
+    // Checked here, in the same turn that cancels it below: of two windows that both read "no move", one wins.
+    const waiting = store.serverMoves.all("from").filter((m) => dataOf(m).stage === "allowing");
+    if (waiting.some((m) => m.id !== replace)) {
+      throw new AppError(
+        "CONFLICT",
+        "A move is already waiting for its owner to allow it. Cancel it before starting another.",
+      );
     }
     const found = refusals();
     if (found.length > 0) {
@@ -1028,7 +1039,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       };
     },
 
-    start: (target, own) => begin(target, own),
+    start: (target, own, replace) => begin(target, own, replace),
 
     async allowed({ state, code, error }) {
       const move = store.serverMoves

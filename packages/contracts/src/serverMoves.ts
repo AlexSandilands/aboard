@@ -290,7 +290,14 @@ export const ServerMoveTarget = z.discriminatedUnion("kind", [
 export type ServerMoveTarget = z.infer<typeof ServerMoveTarget>;
 
 /** `POST LOCAL_SERVER_MOVES_PATH`. */
-export const StartServerMoveInput = z.object({ target: ServerMoveTarget });
+export const StartServerMoveInput = z.object({
+  target: ServerMoveTarget,
+  /**
+   * The id of a move waiting for its owner to allow it, which this start replaces. Without it a waiting move refuses
+   * the start: a window that hadn't seen it would otherwise cancel it.
+   */
+  replace: z.string().max(64).optional(),
+});
 export type StartServerMoveInput = z.infer<typeof StartServerMoveInput>;
 
 /** A joined machine as the wizard offers it. */

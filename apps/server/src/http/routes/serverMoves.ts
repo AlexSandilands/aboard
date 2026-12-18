@@ -89,8 +89,8 @@ function registerOwnersSide(app: Hono, server: BoardScope, moves: () => ServerMo
   app.post(
     LOCAL_SERVER_MOVES_PATH,
     handle(async (c) => {
-      const { target } = await parseBody(c, StartServerMoveInput);
-      return c.json(await sender().start(target, origin()), 201);
+      const { target, replace } = await parseBody(c, StartServerMoveInput);
+      return c.json(await sender().start(target, origin(), replace ?? null), 201);
     }),
   );
   app.get(SERVER_MOVE_ALLOWED_PATH, async (c) => {

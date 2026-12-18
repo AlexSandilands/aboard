@@ -28,6 +28,11 @@ once a second one has joined. A single board doesn't move between servers any mo
      port.
    - **A Cortex you installed**: its address. **Continue on the new Cortex** opens its question, where its signed-in
      owner says yes; the browser comes back and the copy starts. It has to be empty.
+
+   Both buttons ask again where a move stands first, and stop on a failed answer or a move under way. The server
+   refuses a start too while a move waits for its owner's yes (`allowing`), unless the start names it in `replace`:
+   another window can't cancel a move it never saw.
+
 3. The section follows the move: each step, the parts copied, **Try again now** while the new host can't be reached,
    and **Cancel move** until the new host is asked to switch. After that, **Cancel move** while it **waits** takes the
    server back here, once the new host hasn't answered for five minutes after the switch and hasn't come up on the copy.
@@ -52,21 +57,21 @@ schemas; a machine is refused outside the background service or with a Cortex al
 The old Cortex drives the move (`serverMoves/sender.ts`), one step at a time, saved in `server_moves` so a restart
 carries on:
 
-| Stage          | What happens                                                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `allowing`     | An installed Cortex: waiting for its owner's yes, ten minutes                                                                  |
-| `starting`     | A machine: its runner starts a Cortex on the service's Cortex data dir with the chosen sign-in, holding the move key's hash    |
-| `checking`     | Both sides say hello; the refusals again                                                                                       |
-| `archiving`    | Every board here is archived as moving, the checks running again as each goes                                                  |
-| `copying`      | The copy (`snapshot.ts`): each database by `VACUUM INTO`, `instance-id` files and images, each with its SHA-256, in 4 MB parts |
-| `building`     | The new host puts the files together apart, checks every hash, opens and counts every database, seals the secrets again        |
-| `switching`    | The new host leaves a switch marker and starts again; at start it moves its own data aside and the copy in                     |
-| `confirming`   | The old one waits (five minutes at most) for the new one to answer as the moved server, then confirms with a return key        |
-| `verifying`    | Machines re-pointed; the owner checks and finishes or rolls back                                                               |
-| `done`         | The old copy stays archived until `keptUntil`, a week on                                                                       |
-| `rolled-back`  | The new host sent the machines back and went read-only; the old one turned its boards on again                                 |
-| `failed`       | Before the switch: the old boards are turned on again and nothing was re-pointed                                               |
-| `waiting`      | The new host can't be reached: asked again, less often each time                                                               |
+| Stage         | What happens                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `allowing`    | An installed Cortex: waiting for its owner's yes, ten minutes                                                                  |
+| `starting`    | A machine: its runner starts a Cortex on the service's Cortex data dir with the chosen sign-in, holding the move key's hash    |
+| `checking`    | Both sides say hello; the refusals again                                                                                       |
+| `archiving`   | Every board here is archived as moving, the checks running again as each goes                                                  |
+| `copying`     | The copy (`snapshot.ts`): each database by `VACUUM INTO`, `instance-id` files and images, each with its SHA-256, in 4 MB parts |
+| `building`    | The new host puts the files together apart, checks every hash, opens and counts every database, seals the secrets again        |
+| `switching`   | The new host leaves a switch marker and starts again; at start it moves its own data aside and the copy in                     |
+| `confirming`  | The old one waits (five minutes at most) for the new one to answer as the moved server, then confirms with a return key        |
+| `verifying`   | Machines re-pointed; the owner checks and finishes or rolls back                                                               |
+| `done`        | The old copy stays archived until `keptUntil`, a week on                                                                       |
+| `rolled-back` | The new host sent the machines back and went read-only; the old one turned its boards on again                                 |
+| `failed`      | Before the switch: the old boards are turned on again and nothing was re-pointed                                               |
+| `waiting`     | The new host can't be reached: asked again, less often each time                                                               |
 
 The new host (`serverMoves/receiver.ts`) keeps its own row: `allowed`, `built`, `switching`, `arrived` (running on the
 copy, read-only until confirmed), `on`, `rolled-back`, `cancelled`. A move copies while the old Cortex keeps sending: the
@@ -159,16 +164,16 @@ See [ADR 0043](../decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-st
 
 ## Code map
 
-| File                                                                                                                                       | What it does                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| [packages/contracts/src/serverMoves.ts](../../packages/contracts/src/serverMoves.ts)                                                       | Paths, limits, the manifest, the sign-in, the move as the section shows it       |
-| [apps/server/src/serverMoves/sender.ts](../../apps/server/src/serverMoves/sender.ts)                                                       | The old Cortex: preview, start, each step, retry, cancel, finish, roll back      |
-| [apps/server/src/serverMoves/receiver.ts](../../apps/server/src/serverMoves/receiver.ts)                                                   | The new Cortex: the key, the files, build, switch, confirm, roll back            |
-| [apps/server/src/serverMoves/snapshot.ts](../../apps/server/src/serverMoves/snapshot.ts)                                                   | The copy: files, hashes, parts                                                   |
-| [apps/server/src/serverMoves/hosting.ts](../../apps/server/src/serverMoves/hosting.ts)                                                     | A joined machine's runner: hosting the new Cortex, the relay, following the move |
-| [apps/server/src/serverMoves/signInFile.ts](../../apps/server/src/serverMoves/signInFile.ts)                                               | The sign-in a moved Cortex starts with on a machine                              |
-| [apps/server/src/http/routes/serverMoves.ts](../../apps/server/src/http/routes/serverMoves.ts)                                             | `/api/server-moves`, `/auth/server-move` and the keyed `/server-moves` API       |
-| [apps/server/src/http/routes/serverMoveHosting.ts](../../apps/server/src/http/routes/serverMoveHosting.ts)                                 | The runner's `/fleet/server-move*` and `/fleet/server-moved`                     |
-| [apps/server/src/db/repos/serverMoves.ts](../../apps/server/src/db/repos/serverMoves.ts)                                                   | The `server_moves` table in `server.sqlite`                                      |
+| File                                                                                                                                         | What it does                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [packages/contracts/src/serverMoves.ts](../../packages/contracts/src/serverMoves.ts)                                                         | Paths, limits, the manifest, the sign-in, the move as the section shows it       |
+| [apps/server/src/serverMoves/sender.ts](../../apps/server/src/serverMoves/sender.ts)                                                         | The old Cortex: preview, start, each step, retry, cancel, finish, roll back      |
+| [apps/server/src/serverMoves/receiver.ts](../../apps/server/src/serverMoves/receiver.ts)                                                     | The new Cortex: the key, the files, build, switch, confirm, roll back            |
+| [apps/server/src/serverMoves/snapshot.ts](../../apps/server/src/serverMoves/snapshot.ts)                                                     | The copy: files, hashes, parts                                                   |
+| [apps/server/src/serverMoves/hosting.ts](../../apps/server/src/serverMoves/hosting.ts)                                                       | A joined machine's runner: hosting the new Cortex, the relay, following the move |
+| [apps/server/src/serverMoves/signInFile.ts](../../apps/server/src/serverMoves/signInFile.ts)                                                 | The sign-in a moved Cortex starts with on a machine                              |
+| [apps/server/src/http/routes/serverMoves.ts](../../apps/server/src/http/routes/serverMoves.ts)                                               | `/api/server-moves`, `/auth/server-move` and the keyed `/server-moves` API       |
+| [apps/server/src/http/routes/serverMoveHosting.ts](../../apps/server/src/http/routes/serverMoveHosting.ts)                                   | The runner's `/fleet/server-move*` and `/fleet/server-moved`                     |
+| [apps/server/src/db/repos/serverMoves.ts](../../apps/server/src/db/repos/serverMoves.ts)                                                     | The `server_moves` table in `server.sqlite`                                      |
 | [apps/web/src/components/settings/serverMove/MoveServerSection.tsx](../../apps/web/src/components/settings/serverMove/MoveServerSection.tsx) | The section, the dialog, the progress, Move back, the offer under Fleet          |
-| [apps/server/src/serverMoves/serverMoves.test.ts](../../apps/server/src/serverMoves/serverMoves.test.ts)                                   | Real Cortexes and a runner on free ports: both targets, rollback, Move back      |
+| [apps/server/src/serverMoves/serverMoves.test.ts](../../apps/server/src/serverMoves/serverMoves.test.ts)                                     | Real Cortexes and a runner on free ports: both targets, rollback, Move back      |

@@ -552,6 +552,37 @@ describe("moving the whole server to another Cortex", () => {
     });
     expect(res.status).toBe(409);
   }, 30_000);
+
+  it("leaves a move waiting for its owner alone unless a new start says it replaces it", async () => {
+    const [old, fresh, other] = await Promise.all([cortex(), cortex(), cortex()]);
+    await seed(old.now());
+    const atOld = await ownerBrowser(old.now());
+    const start = (url: string, replace?: string) =>
+      atOld.request(LOCAL_SERVER_MOVES_PATH, {
+        method: "POST",
+        json: { target: { kind: "address", url }, ...(replace ? { replace } : {}) },
+      });
+    expect((await start(fresh.now().server.url)).status).toBe(201);
+    const waiting = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
+    expect(waiting.stage).toBe("allowing");
+
+    // Another window, which read "no move" before this one started: it doesn't cancel the move it never saw.
+    const second = await start(other.now().server.url);
+    expect(second.status).toBe(409);
+    expect(await second.text()).toContain("waiting");
+    expect((await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move).toMatchObject({
+      id: waiting.id,
+      stage: "allowing",
+    });
+    // Nor does one naming a move that isn't the one waiting.
+    expect((await start(other.now().server.url, "not-that-move")).status).toBe(409);
+
+    // The owner who means to start again names it.
+    expect((await start(other.now().server.url, waiting.id)).status).toBe(201);
+    const now = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
+    expect(now.id).not.toBe(waiting.id);
+    expect(now.stage).toBe("allowing");
+  }, 45_000);
 });
 
 describe("moving back", () => {

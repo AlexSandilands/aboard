@@ -1,5 +1,5 @@
 import type { ServerMoveMachine, ServerMoveView } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   beforeTheMove,
   defaultSignIn,
@@ -11,6 +11,7 @@ import {
   platformName,
   serverCounts,
   startBlock,
+  startChecked,
   signInOf,
   stageLine,
   runnerLine,
@@ -214,5 +215,32 @@ describe("startBlock", () => {
     expect(startBlock({ ...fresh, data: preview }, { ...fresh, data: { move: null, movedTo: { url: "x" } } })).toBe(
       "moving",
     );
+  });
+});
+
+describe("startChecked", () => {
+  const idle = { data: { move: null, movedTo: null }, error: null };
+  it("starts only once a fresh read of where a move stands finds none", async () => {
+    const start = vi.fn<() => void>();
+    await expect(startChecked(() => Promise.resolve(idle), start)).resolves.toBe("started");
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("stops when another window started a move since the dialog opened, or after a preview retry", async () => {
+    const start = vi.fn<() => void>();
+    const moving = { data: { move: { stage: "allowing" }, movedTo: null }, error: null };
+    await expect(startChecked(() => Promise.resolve(moving), start)).resolves.toBe("moving");
+    await expect(
+      startChecked(() => Promise.resolve({ data: { move: null, movedTo: { url: "x" } }, error: null }), start),
+    ).resolves.toBe("moving");
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("stops when the read fails, though an earlier answer said none", async () => {
+    const start = vi.fn<() => void>();
+    await expect(startChecked(() => Promise.resolve({ ...idle, error: new Error("503") }), start)).resolves.toBe(
+      "failed",
+    );
+    expect(start).not.toHaveBeenCalled();
   });
 });

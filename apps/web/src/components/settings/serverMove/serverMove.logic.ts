@@ -272,3 +272,18 @@ export function startBlock(
   if (current.data.move || current.data.movedTo) return "moving";
   return preview.data.refusals.length > 0 ? "refused" : null;
 }
+
+/**
+ * Starts a move only once `check`, a fresh read of where a move stands, finds none. Idle isn't polled, so another
+ * window's move may have started since the dialog read it; a failed read isn't "none" either.
+ */
+export async function startChecked(
+  check: () => Promise<{ data: { move: unknown; movedTo: unknown } | undefined; error: unknown }>,
+  start: () => void,
+): Promise<"started" | "moving" | "failed"> {
+  const fresh = await check();
+  if (fresh.error || !fresh.data) return "failed";
+  if (fresh.data.move || fresh.data.movedTo) return "moving";
+  start();
+  return "started";
+}

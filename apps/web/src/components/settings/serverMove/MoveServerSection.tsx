@@ -50,6 +50,7 @@ import {
   runnerLine,
   serverCounts,
   startBlock,
+  startChecked,
   SIGN_IN_LABELS,
   signInOf,
   stageLine,
@@ -315,7 +316,9 @@ function MoveServerDialog({
   const signIn = picked ? (form ?? defaultSignIn(picked.host)) : null;
   const checked = where === "machine" ? (signIn ? signInOf(signIn) : null) : httpsAddress(typedUrl);
   const block = startBlock(preview, current);
-  const ready = block === null && checked !== null && !("problem" in checked) && !start.isPending;
+  // Asking again where a move stands, just before starting: both buttons wait for it.
+  const [checking, setChecking] = useState(false);
+  const ready = block === null && !checking && checked !== null && !("problem" in checked) && !start.isPending;
   const submit = () => {
     if (!ready) return;
     const target =
@@ -325,15 +328,20 @@ function MoveServerDialog({
           ? { kind: "address" as const, url: checked.url }
           : null;
     if (!target) return;
-    start.mutate(
-      { target },
-      {
-        onSuccess: ({ allowUrl }) => {
-          if (allowUrl) openHref(allowUrl);
-          onStarted(allowUrl);
-        },
-      },
-    );
+    setChecking(true);
+    void startChecked(
+      () => current.refetch(),
+      () =>
+        start.mutate(
+          { target },
+          {
+            onSuccess: ({ allowUrl }) => {
+              if (allowUrl) openHref(allowUrl);
+              onStarted(allowUrl);
+            },
+          },
+        ),
+    ).finally(() => setChecking(false));
   };
   const problem = checked && "problem" in checked && (where === "address" ? typedUrl : typed) ? checked.problem : null;
   return (
@@ -374,8 +382,9 @@ function MoveServerDialog({
                   variant="outline"
                   disabled={preview.isFetching || current.isFetching}
                   onClick={() => {
-                    if (preview.error) void preview.refetch();
-                    if (current.error) void current.refetch();
+                    // Both: a move may have started in another window since the dialog read it.
+                    void preview.refetch();
+                    void current.refetch();
                   }}
                 >
                   Try again
@@ -456,7 +465,7 @@ function MoveServerDialog({
             Cancel
           </Button>
           <Button size="sm" disabled={!ready} onClick={submit}>
-            {start.isPending
+            {start.isPending || checking
               ? "Starting…"
               : where === "machine"
                 ? `Move to ${picked?.name ?? "the machine"}`
