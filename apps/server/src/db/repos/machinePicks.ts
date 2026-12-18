@@ -3,14 +3,11 @@ import { jsonList, type Sql } from "./sql.ts";
 /** The machine picked for a task on Any machine (ADR 0039). */
 export interface MachinePickRecord {
   taskId: string;
-  /** Null once the machine lost it before the go-ahead, or the hand-over failed. */
+  /** Null once the task left the machine, or the hand-over failed. */
   machineId: string | null;
   machineName: string;
   reason: string;
   pickedAt: string;
-  goAheadAt: string | null;
-  /** Machines that lost it before the go-ahead. */
-  dropped: string[];
 }
 
 interface Row {
@@ -19,8 +16,6 @@ interface Row {
   machine_name: string;
   reason: string;
   picked_at: string;
-  go_ahead_at: string | null;
-  dropped_json: string;
 }
 
 const recordOf = (r: Row): MachinePickRecord => ({
@@ -29,8 +24,6 @@ const recordOf = (r: Row): MachinePickRecord => ({
   machineName: r.machine_name,
   reason: r.reason,
   pickedAt: r.picked_at,
-  goAheadAt: r.go_ahead_at,
-  dropped: JSON.parse(r.dropped_json) as string[],
 });
 
 export function createMachinePicksRepo(sql: Sql) {
@@ -57,18 +50,15 @@ export function createMachinePicksRepo(sql: Sql) {
     },
     put(pick: MachinePickRecord): void {
       sql.run(
-        `INSERT INTO machine_picks (task_id, machine_id, machine_name, reason, picked_at, go_ahead_at, dropped_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO machine_picks (task_id, machine_id, machine_name, reason, picked_at)
+         VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (task_id) DO UPDATE SET machine_id = excluded.machine_id, machine_name = excluded.machine_name,
-           reason = excluded.reason, picked_at = excluded.picked_at, go_ahead_at = excluded.go_ahead_at,
-           dropped_json = excluded.dropped_json`,
+           reason = excluded.reason, picked_at = excluded.picked_at`,
         pick.taskId,
         pick.machineId,
         pick.machineName,
         pick.reason,
         pick.pickedAt,
-        pick.goAheadAt,
-        JSON.stringify(pick.dropped),
       );
     },
     delete(taskId: string): void {

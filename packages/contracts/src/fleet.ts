@@ -94,8 +94,6 @@ export const MachineCapability = z.enum([
    * (ADR 0038). Without it a machine works for the board it was paired with only.
    */
   "boards",
-  /** Sends its load and free slots with its heartbeat (ADR 0039). Without it a machine is never picked. */
-  "goAhead",
   /**
    * `POST /fleet/providers`: what its agent CLIs are, the models they list and their plan limits
    * (`MachineProviderReport`), and `cliPaths` in `PUT /fleet/settings`.

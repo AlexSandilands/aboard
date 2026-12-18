@@ -137,7 +137,7 @@ function sailPass(board: Awaited<ReturnType<typeof setup>>["board"]) {
 }
 
 describe("Any machine on a cloud board", () => {
-  it("picks the machine as Start planned starts the task, which is its go-ahead", async () => {
+  it("picks the machine as Start planned starts the task, and sends the start with it", async () => {
     const { board, runner, machine, task, start } = await setup();
     expect(await start()).toMatchObject({ machineId: machine.id });
     expect(board.services.holds.get(task.id)).toMatchObject({
@@ -146,7 +146,7 @@ describe("Any machine on a cloud board", () => {
     // The pick isn't the task's machine: the next time it is picked again.
     expect(board.services.tasks.summary(task.id).runOn).toBe(ANY_MACHINE);
     // Cortex sends the start itself (ADR 0042): the machine, which keeps no copy, has nothing to ask first.
-    expect(board.services.machinePicks.standing(task.id)?.goAheadAt).not.toBeNull();
+    expect(board.services.machinePicks.standing(task.id)?.machineId).toBe(machine.id);
     expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
   });
 
@@ -353,7 +353,7 @@ describe("what a machine says of its free slots", () => {
 });
 
 describe("Any machine when the user starts a session", () => {
-  it("picks the machine as the session starts, and the user's own start is its go-ahead", async () => {
+  it("picks the machine as the session starts, which sends it there with the start", async () => {
     const { board, runner, machine, task, startSession, processes } = await setup();
     // The launch window shows the machine the session would go to; nothing is picked until it starts.
     const options = await asOwner(() => board.integrations.sessionLaunchOptions(task.id));
@@ -367,7 +367,7 @@ describe("Any machine when the user starts a session", () => {
     expect(result).toMatchObject({ detached: { machine: machine.name } });
     expect(processes.started.length).toBe(1);
     expect(board.services.holds.get(task.id)).toMatchObject({ machineId: machine.id });
-    expect(board.services.machinePicks.standing(task.id)?.goAheadAt).not.toBeNull();
+    expect(board.services.machinePicks.standing(task.id)?.machineId).toBe(machine.id);
     // The board sent the session with the task: the machine keeps no copy of it to ask about (ADR 0042).
     expect(() => runner.services.tasks.summary(task.id)).toThrow("Task not found");
   });
@@ -395,7 +395,6 @@ describe("Any machine when the user starts a session", () => {
     await start();
     await startSession();
     expect(processes.started.length).toBe(1);
-    expect(s.machinePicks.mustAsk(task.id, machine.id)).toBe(false);
     // Its agent may be at work there: it stays, flagged, with Sail off (ADR 0028), and isn't picked again.
     s.disconnects.disconnected(machine.id);
     expect(s.holds.get(task.id)).toMatchObject({ machineId: machine.id });

@@ -105,7 +105,6 @@ export const CAPABILITIES: MachineCapability[] = [
   "projectWork",
   "detachedSessions",
   "boards",
-  "goAhead",
   "providerReports",
   "checklistProposals",
   "skills",

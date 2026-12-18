@@ -1206,12 +1206,12 @@ task goes, instead of the user naming one
   offline when it was online for less than 22 of 24 hours on two of the last three days Cortex watched for at least
   12 hours. Until then it is always on.
 - **The pick is not a choice.** It is kept in `machine_picks` (`services/machinePicks.ts`): the machine, its name, the
-  reason, when, when it got the go-ahead, and the machines that dropped it. The task's setting still says Any machine,
-  and `taskRunsOn` answers the picked machine while the pick stands. Each pick is logged (`machine_picked`, with
-  `again` when it replaces a lost one), and the [Logbook](mcp.md) says it in words.
-- **The go-ahead comes with the pick.** Cortex starts the run on the machine itself, so a pick made by Start planned or
-  by a session the user starts is recorded with its go-ahead at once (`machinePicks.picked(…, {goAhead: true})`): the
-  machine never asks, and the pick never moves again. Only one start records a pick (`HandOverOptions.owned`, called
+  reason and when. The task's setting still says Any machine, and `taskRunsOn` answers the picked machine while the pick
+  stands. Each pick is logged (`machine_picked`), and the [Logbook](mcp.md) says it in words.
+- **The pick comes with the start.** Cortex starts the run on the machine itself, so a pick made by Start planned or by a
+  session the user starts goes with the start: the machine never asks whether it may begin, and the pick never moves
+  again. (ADR 0039 also planned a go-ahead the machine would ask for, and a re-pick of a task whose machine dropped out
+  before it, which Cortex sending the start itself made unreachable; they were removed.) Only one start records a pick (`HandOverOptions.owned`, called
   once `handOver`'s guard is passed), so when Sail and the user start the task at once, the one that loses leaves the
   winner's pick as it is. A hand-over or launch that fails clears the pick (`machinePicks.failed`), so the next start
   picks again. A restart before the machine took the task drops each pick whose machine doesn't hold it
@@ -1333,9 +1333,8 @@ a check of its link. It looks every 15 seconds.
   disconnect lasts), Sail turned off for it, and a `machine_disconnected` Logbook entry. The panel's callout adds what
   the user can do, and that Sail is off while it is.
 - **The task stays the machine's.** Nothing starts on it elsewhere, and nothing takes it over. The user waits,
-  [reassigns it](#reassigning-a-task) or [takes it back](#taking-a-task-back). (A task picked on Any machine without
-  its go-ahead would be taken back and picked again, `machinePicks.mustAsk`; Cortex gives the go-ahead with every pick,
-  so none is.)
+  [reassigns it](#reassigning-a-task) or [takes it back](#taking-a-task-back), also one picked for it on Any machine,
+  which was sent its start with the pick.
 - **When it is heard from again** the flags go and `machine_reconnected` is logged. Sail stays off until the user
   turns it on.
 - **No notification.** Contact is lost whenever a laptop sleeps, so there is the card's flag and no more.
@@ -2527,7 +2526,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/fleet/workWait.ts`                                            | Where each run of work without a task goes                                                                                                         |
 | `packages/contracts/src/machinePick.ts`                                                     | Any machine: the pick's rule and reason, the readings, always on (ADR 0039)                                                                        |
 | `apps/server/src/integrations/fleet/picking.ts`                                             | The board's machines as candidates for a pick, and the pick for a task                                                                             |
-| `apps/server/src/services/machinePicks.ts`, `db/repos/machinePicks.ts`                      | The picks made, their go-ahead, a lost pick                                                                                                        |
+| `apps/server/src/services/machinePicks.ts`, `db/repos/machinePicks.ts`                      | The picks made, and one that no longer stands                                                                                                      |
 | `apps/server/src/runner/load.ts`                                                            | A runner's processor and memory reading, sent with its heartbeat                                                                                   |
 | `apps/server/src/db/repos/machineUptime.ts`                                                 | How long each machine was online each day, for always on                                                                                           |
 | `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts`                                  | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks                                         |

@@ -69,8 +69,6 @@ export type Placement =
       picked?: true;
       /** Why the board picked it, in a sentence with no full stop. */
       reason?: string;
-      /** The machines that lost the task before they started it, so the board picked again, oldest first. */
-      lost?: readonly string[];
       /** Whose choice the machine is: the task's own, or its epic's or project's. Unset once the board picked it. */
       source?: RunOnSource;
       /** The project is a folder on this machine (cortex.md#projects-by-machine-and-folder), so it runs nowhere else. */
@@ -80,7 +78,7 @@ export type Placement =
    * A task on Any machine that hasn't gone yet: the board picks the machine when Sail or a session starts
    * it (ADR 0039). `source` says whose choice it follows.
    */
-  | { state: "any"; source: RunOnSource; atLaunch: boolean; lost?: readonly string[] }
+  | { state: "any"; source: RunOnSource; atLaunch: boolean }
   /** A machine holds it. `machine` is undefined when the board no longer lists it. */
   | {
       state: "held";
@@ -92,8 +90,6 @@ export type Placement =
       disconnected?: boolean;
       /** On Any machine: why the board picked this machine (ADR 0039). */
       pickedWhy?: string;
-      /** Picked, and not told yet that it may start: a disconnect gives the task back to be picked again. */
-      beforeGoAhead?: boolean;
     }
   /** Back on this board after a machine held it: the card keeps the machine's letter as history. */
   | { state: "ran"; machineName: string; prefix: string };
@@ -112,9 +108,7 @@ export function placementOf(
       machine,
       offline: machine ? machineOffline(machine) : false,
       ...(task.hold.disconnectedAt ? { disconnected: true } : {}),
-      ...(task.machinePick?.machineId === task.hold.machineId
-        ? { pickedWhy: task.machinePick.reason, ...(task.machinePick.goAheadAt ? {} : { beforeGoAhead: true }) }
-        : {}),
+      ...(task.machinePick?.machineId === task.hold.machineId ? { pickedWhy: task.machinePick.reason } : {}),
     };
   }
   // Where it last ran, unless it is about to start somewhere: the machine's current name, if the board still has it.
@@ -134,10 +128,9 @@ export function placementOf(
     // Picked as it went, and on its way there: the machine it goes to, until the hold comes.
     const pick = task.machinePick;
     const picked = pick?.machineId ? machines.find((m) => m.id === pick.machineId) : undefined;
-    const lost = pick?.lost.length ? { lost: pick.lost } : {};
     return picked
-      ? { state: "will", machine: picked, atLaunch, picked: true, reason: pick!.reason, ...lost }
-      : { state: "any", source: resolved.source, atLaunch, ...lost };
+      ? { state: "will", machine: picked, atLaunch, picked: true, reason: pick!.reason }
+      : { state: "any", source: resolved.source, atLaunch };
   }
   const machine = resolved.machineId ? machines.find((m) => m.id === resolved.machineId) : undefined;
   if (!machine) return ran;
@@ -575,13 +568,13 @@ export function placementTitle(placement: Placement, now = Date.now()): string |
     case "any":
       return (
         `Runs on any machine${whoseChoice(placement.source)}: when Sail or a session starts it, the board picks a ` +
-        `ready machine with room, and the task goes there. Until then it stays on this board.${lostText(placement.lost)}`
+        `ready machine with room, and the task goes there. Until then it stays on this board.`
       );
     case "will": {
       const name = placement.machine.name;
       if (placement.picked) {
         const why = placement.reason ? ` (${placement.reason})` : "";
-        return `Going to ${name}: the board picked it to run this task${why}, and hands it over now.${lostText(placement.lost)}`;
+        return `Going to ${name}: the board picked it to run this task${why}, and hands it over now.`;
       }
       if (placement.folder) {
         return `Runs on ${name}, where its project's folder is: it goes there when Sail or a session starts it, and to no other machine. Until then it stays on this board.`;
@@ -932,8 +925,6 @@ const whoseChoice = (source: RunOnSource | undefined): string =>
   source === "epic" ? ", as its epic says" : source === "project" ? ", as its project says" : "";
 
 /** The machines that dropped out before starting the task, so the board picked again. */
-const lostText = (lost: readonly string[] | undefined): string =>
-  lost?.length ? ` ${listText([...lost])} dropped out before starting it, so the board picked again.` : "";
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 

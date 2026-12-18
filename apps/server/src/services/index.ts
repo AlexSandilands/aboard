@@ -520,8 +520,6 @@ export function createServices(deps: ServiceDeps): Services {
     approvals,
     disconnects: createDisconnectsService(core, {
       tasks: () => all!.tasks,
-      holds: () => all!.holds,
-      machinePicks: () => all!.machinePicks,
     }),
     machinePicks: createMachinePicksService(core),
     replacements: createReplacementsService(core, {

@@ -619,12 +619,11 @@ one, and has no other way to add one. The
 [Docker image](#the-image) needs nothing for it: the connection arrives at the address everything else does.
 
 A task, an epic or a project can also be set to **Any machine**, and then the server picks a ready machine with room
-as each task starts, preferring ones that are always on and less loaded; the machine asks it for the go-ahead before it
-first starts the task ([Any machine](fleet.md#any-machine)).
+as each task starts, preferring ones that are always on and less loaded, and sends the start with the pick
+([Any machine](fleet.md#any-machine)).
 
 A machine that goes quiet for five minutes is [disconnected](fleet.md#disconnected-machines), and its tasks wait for the
-owner, except a task it was picked for and hasn't started, which is picked
-again. A deploy isn't that: the server starts counting again when it starts.
+owner, those it was picked for too. A deploy isn't that: the server starts counting again when it starts.
 
 With several boards, one machine works for all of them over its one connection, with a store for each, shared limits and
 a switch per board ([a machine for several boards](fleet.md#a-machine-for-several-boards)).

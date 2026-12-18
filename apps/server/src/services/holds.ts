@@ -207,15 +207,11 @@ export function createHoldsService(
     }
   };
 
-  /**
-   * The task left the machine picked for it (ADR 0039): the next start picks again. One that lost it before the go-ahead
-   * can't have started anything on it.
-   */
+  /** The task left the machine picked for it (ADR 0039): the next start picks again. */
   const pickEnded = (taskId: string, machineId: string): void => {
     const pick = repos.machinePicks.get(taskId);
     if (!pick || pick.machineId !== machineId) return;
-    const dropped = pick.goAheadAt ? pick.dropped : [...new Set([...pick.dropped, machineId])];
-    repos.machinePicks.put({ ...pick, machineId: null, dropped });
+    repos.machinePicks.put({ ...pick, machineId: null });
   };
 
   /** Ends a hold inside a write. False when there was none. */
@@ -307,11 +303,6 @@ export function createHoldsService(
           endHold(taskId, from);
         }
         holds.insert({ taskId, machineId, heldAt: core.now().toISOString() });
-        // Held there now (pinned or moved there, not picked), it is no longer one that lost it before the go-ahead.
-        const pick = repos.machinePicks.get(taskId);
-        if (pick?.dropped.includes(machineId)) {
-          repos.machinePicks.put({ ...pick, dropped: pick.dropped.filter((id) => id !== machineId) });
-        }
         // Kept once the task is back, so the card still says where it ran. A task that was moved also runs there from
         // now on, whatever was chosen before.
         repos.tasks.update({ ...task, ranOn: ranOnOf(machine), ...(from ? { runOn: machine.id } : {}) });

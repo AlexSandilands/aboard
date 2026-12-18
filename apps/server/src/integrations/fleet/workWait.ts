@@ -84,8 +84,6 @@ export function workPickCandidates(
       id,
       name,
       wait: machineWorkWait(services, fleet, id, projectId, needsAgent) ?? (hold ? { detail: HELD[hold](name) } : null),
-      // The server sends the job in the same step as it picks, so there is no go-ahead to ask for (ADR 0044).
-      asksGoAhead: true,
       freeSlots: needsAgent ? Math.max(0, Math.min(room, said ?? Number.POSITIVE_INFINITY)) : 1,
       load,
       alwaysOn: services.fleet.alwaysOn(id, now),

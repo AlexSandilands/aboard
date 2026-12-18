@@ -368,7 +368,7 @@ describe("Any machine (ADR 0039)", () => {
       services.machinePicks.picked(task.id, machine(second), "the only machine that can take it now");
     });
     expect(gate(task.id).needed).toBe(false);
-    expect(services.tasks.summary(task.id).machinePick).toMatchObject({ machineId: second, lost: [] });
+    expect(services.tasks.summary(task.id).machinePick).toMatchObject({ machineId: second });
   });
 
   it("covers a task in an epic the owner puts on Any machine, and one the owner pins inside it", async () => {

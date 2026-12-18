@@ -1,8 +1,5 @@
-import { notStartedYet } from "@repo/contracts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import type { Core } from "./core.ts";
-import type { HoldsService } from "./holds.ts";
-import type { MachinePicksService } from "./machinePicks.ts";
 import type { TasksService } from "./types.ts";
 
 // What the board does about a machine it hears nothing from (docs/features/fleet.md#disconnected-machines). Who decides
@@ -14,10 +11,9 @@ const BOARD_ACTOR = "board";
 export interface DisconnectsService {
   /**
    * The machine has been quiet for too long: each unfinished task it holds needs the user, and has Sail turned off so
-   * that nothing starts on it when the machine returns. The tasks stay the machine's. A task it was picked for on Any
-   * machine and hasn't had the go-ahead to start is taken back instead, with its Sail flag as it was, for the next start
-   * to pick another (ADR 0039). Does nothing for a machine already counted as disconnected, or removed. True when it just
-   * became so.
+   * that nothing starts on it when the machine returns. The tasks stay the machine's: one picked for it on Any machine
+   * was sent with its start, so it may have begun there (ADR 0039). Does nothing for a machine already counted as
+   * disconnected, or removed. True when it just became so.
    */
   disconnected(machineId: string): boolean;
   /** The machine is heard from again: the flags go. Sail stays off until the user turns it on. True when it was gone. */
@@ -28,8 +24,6 @@ export function createDisconnectsService(
   core: Core,
   deps: {
     tasks: () => Pick<TasksService, "update">;
-    holds: () => Pick<HoldsService, "unplace">;
-    machinePicks: () => Pick<MachinePicksService, "mustAsk">;
   },
 ): DisconnectsService {
   const { repos } = core;
@@ -46,17 +40,6 @@ export function createDisconnectsService(
         if (!machine || machine.disconnectedAt) return false;
         repos.fleet.update({ ...machine, disconnectedAt: core.now().toISOString() });
         for (const task of unfinished(machineId)) {
-          // Picked and never told it may start: nothing can have started on it there, so it goes back to be picked
-          // again. Asked in this write, so the machine's question for the go-ahead comes before or after, never between.
-          if (notStartedYet(task.status) && deps.machinePicks().mustAsk(task.id, machineId)) {
-            deps.holds().unplace(task.id, BOARD_ACTOR, { forced: true });
-            fx.log(task.id, BOARD_ACTOR, "machine_pick_lost", {
-              machine: machine.name,
-              lastSeenAt: machine.lastSeenAt,
-            });
-            fx.task(task.id);
-            continue;
-          }
           const sailOff = task.sail === true;
           fx.log(task.id, BOARD_ACTOR, "machine_disconnected", {
             machine: machine.name,

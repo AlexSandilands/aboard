@@ -181,8 +181,6 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
               machineName: pick.machineId ? nameOf(pick.machineId) : pick.machineName,
               reason: pick.reason,
               at: pick.pickedAt,
-              goAheadAt: pick.goAheadAt,
-              lost: pick.dropped.map(nameOf),
             },
           }
         : {}),

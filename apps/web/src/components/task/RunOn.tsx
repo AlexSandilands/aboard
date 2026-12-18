@@ -837,9 +837,7 @@ export function MachineOfflineCallout({ placement, sail }: { placement: Placemen
         <span className="font-medium text-foreground">
           {machineName} {sinceText(machine.lastSeenAt)}.
         </span>{" "}
-        {placement.beforeGoAhead
-          ? `It hasn't started the task: if it stays away five minutes, the board takes the task back and picks another machine. `
-          : "Its agent carries on there. "}
+        Its agent carries on there.{" "}
         {placement.disconnected
           ? `${sail ? "" : " Sail is off for this task."} To go on without waiting, reassign it or take it back from the chip above.`
           : null}

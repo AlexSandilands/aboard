@@ -708,8 +708,8 @@ export const WorkingBranch = z.object({
 export type WorkingBranch = z.infer<typeof WorkingBranch>;
 
 /**
- * The machine a cloud board picked for a task on Any machine (ADR 0039). `machineId` is null once that machine lost it
- * before it started (`lost`), or its hand-over failed: the next start picks again.
+ * The machine a cloud board picked for a task on Any machine (ADR 0039). `machineId` is null once its hand-over failed
+ * or the task left it: the next start picks again.
  */
 export const TaskMachinePick = z.object({
   machineId: z.string().nullable(),
@@ -717,10 +717,6 @@ export const TaskMachinePick = z.object({
   /** Why that machine, in a sentence with no full stop. */
   reason: z.string(),
   at: IsoDate,
-  /** When the machine was told it may start the task; null until then. */
-  goAheadAt: IsoDate.nullable(),
-  /** The machines that lost it before they started it, by name, oldest first. */
-  lost: z.array(z.string()),
 });
 export type TaskMachinePick = z.infer<typeof TaskMachinePick>;
 

@@ -189,7 +189,8 @@ machine the user named, and never picks one.
   started has no machine and no default: ask the user, with the connected machines named, and whether the board should
   pick. Otherwise they say which machine it runs on, or "Waiting for <machine>" with the reason. On Any machine they say
   so, why no machine can take it now if none can, and once it is picked, which machine and why. The Logbook says each
-  pick, go-ahead and lost pick (`machine_picked`, `machine_go_ahead`, `machine_pick_lost` in `eventText`). A project with no repository gets no hint, as no
+  pick (`machine_picked` in `eventText`; `machine_go_ahead` and `machine_pick_lost` are still read, from boards whose
+  machines once asked for a go-ahead). A project with no repository gets no hint, as no
   machine could work on it.
 
 ### Approval

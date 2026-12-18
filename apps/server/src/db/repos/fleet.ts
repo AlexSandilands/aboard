@@ -199,15 +199,6 @@ export function createFleetRepo(sql: Sql) {
       }
       sql.run("DELETE FROM fleet_sync WHERE machine_id = ?", to);
       sql.run("UPDATE fleet_sync SET machine_id = ? WHERE machine_id = ?", to, from);
-      // A list of machines, not a column naming one.
-      sql.run(
-        `UPDATE machine_picks SET dropped_json = (
-           SELECT json_group_array(CASE WHEN value = ? THEN ? ELSE value END) FROM json_each(dropped_json))
-         WHERE EXISTS (SELECT 1 FROM json_each(dropped_json) WHERE value = ?)`,
-        from,
-        to,
-        from,
-      );
     },
     /** How many rows went. */
     delete(id: string): number {

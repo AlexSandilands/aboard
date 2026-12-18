@@ -716,7 +716,13 @@ describe("a connection the user stopped while it was being made", { timeout: 30_
     cleanups.push(() => link.close());
     link.start();
     const ws = await opened;
-    expect(await runConnectCommand(["stop"], { config, out: () => {} })).toBe(0);
+    expect(
+      await runConnectCommand(["stop"], {
+        config,
+        out: () => {},
+        readSecret: () => Promise.reject(new Error("stop asks for no code")),
+      }),
+    ).toBe(0);
     ws.send(encodeFrame({ type: "welcome", board, protocolVersion: MACHINE_PROTOCOL_VERSION, asks: true }));
     await new Promise((resolve) => ws.once("close", resolve));
     expect(file.read()).toBeNull();
