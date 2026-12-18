@@ -147,7 +147,10 @@ this computer could send that header too. So serve reaches the server on a socke
 the server also listens on `<data dir>/serve/tailscale.sock`, in a folder only the server's user opens (0700, the socket
 0600), and the owner runs `tailscale serve --bg unix:<that path>`. tailscaled runs as root, so it can connect; another
 user's program can't. The login header is believed only on a request that came in on that socket
-(`http/serveSocket.ts`, `integrations/signIn/tailscale.ts`); over loopback or the network it names nobody. The request
+(`http/serveSocket.ts`, `integrations/signIn/tailscale.ts`); over loopback or the network it names nobody. To a
+socket serve sends `Host: localhost` and the address the browser asked for in `X-Forwarded-Host`, so on the socket the
+guard checks that one, which has to be there. Machines connect through the socket too: it upgrades `/fleet/connect`
+as the port does. The request
 still needs serve's forwarding headers, and any `Tailscale-User-*` header on a server with another proxy or none is
 refused, like another proxy's headers. serve's HTTP proxy offers Unix sockets on Linux, macOS and BSD only, which is why
 Windows is refused. Funnel and tagged devices have no login, and are told so. On a machine that runs agents, a passkey

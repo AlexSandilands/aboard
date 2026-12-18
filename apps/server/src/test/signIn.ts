@@ -34,7 +34,8 @@ export function testBrowser({ app }: Harness, via?: Via) {
   ): Promise<Response> => {
     const headers = new Headers(init.headers);
     for (const [name, value] of Object.entries(via?.headers ?? {})) headers.set(name, value);
-    headers.set("host", new URL(serverOrigin).host);
+    // serve sends `Host: localhost` to a Unix socket, and the address asked for in X-Forwarded-Host.
+    headers.set("host", via?.throughServe ? "localhost" : new URL(serverOrigin).host);
     if (cookies.size > 0) headers.set("cookie", [...cookies].map(([name, value]) => `${name}=${value}`).join("; "));
     const write = init.method !== undefined && init.method !== "GET";
     const from = origin === undefined ? (write ? serverOrigin : null) : origin;

@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { dirname, join } from "node:path";
 import { createAdaptorServer } from "@hono/node-server";
 import type { Context } from "hono";
+import type { WebSocketServer } from "ws";
 
 // With Tailscale sign-in, `tailscale serve` reaches Cortex on a Unix socket of its own
 // (docs/features/cortex.md#tailscale). serve sets `Tailscale-User-Login` and removes any copy the client sent, but over
@@ -25,8 +26,15 @@ export function cameThroughServe(c: Context): boolean {
 
 type Fetch = (request: Request, env: { incoming: object }) => Response | Promise<Response>;
 
-/** Listens on serve's socket, readable and writable by the server's user alone, until the server closes. */
-export async function listenForServe(homeDir: string, fetch: Fetch): Promise<Server> {
+/**
+ * Listens on serve's socket, readable and writable by the server's user alone, until the server closes. `websocket`
+ * is as the server's port has it: a machine's connection comes through serve too.
+ */
+export async function listenForServe(
+  homeDir: string,
+  fetch: Fetch,
+  websocket: { server: WebSocketServer },
+): Promise<Server> {
   const path = serveSocketPath(homeDir);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   // An existing folder keeps its mode; this one is ours to restrict.
@@ -34,6 +42,7 @@ export async function listenForServe(homeDir: string, fetch: Fetch): Promise<Ser
   // A socket left by a server that stopped without closing it.
   rmSync(path, { force: true });
   const server = createAdaptorServer({
+    websocket,
     fetch: (request, env) => {
       markThroughServe(env.incoming);
       return fetch(request, env);

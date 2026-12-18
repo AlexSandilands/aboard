@@ -117,7 +117,10 @@ export async function startServer(
   const listen = (hostname: string) =>
     new Promise<Server>((resolve, reject) => {
       // Compression off, as `ws` has it: it costs memory for every machine connected, and most messages are small.
-      const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FLEET_FRAME_BYTES });
+      const sockets = new WebSocketServer({
+        noServer: true,
+        maxPayload: MAX_FLEET_FRAME_BYTES,
+      });
       const s = serve(
         {
           fetch: served.fetch,
@@ -154,7 +157,12 @@ export async function startServer(
   // With Tailscale sign-in, where `tailscale serve` reaches it: the login it names is believed there alone.
   const forServe =
     runtime.signIn?.provider.kind === "tailscale"
-      ? await listenForServe(runtime.homeDir, served.fetch).catch((error: unknown) => {
+      ? await listenForServe(runtime.homeDir, served.fetch, {
+          server: new WebSocketServer({
+            noServer: true,
+            maxPayload: MAX_FLEET_FRAME_BYTES,
+          }),
+        }).catch((error: unknown) => {
           server.close();
           served.close();
           throw error;
@@ -202,15 +210,18 @@ export async function startServer(
           }
           served.endConnections?.();
           removeServerFile(runtime.homeDir);
-          // It removes its socket file as it closes.
-          forServe?.close();
-          forServe?.closeAllConnections();
-          server.close(() => {
+          // Both listeners closed before the databases are: serve's removes its socket file as it closes.
+          const closed = (listener: Server) =>
+            new Promise<void>((done) => {
+              listener.close(() => done());
+              // SSE streams never end on their own; without this close() waits for every open board tab.
+              listener.closeAllConnections();
+            });
+          void (async () => {
+            await Promise.all([closed(server), ...(forServe ? [closed(forServe)] : [])]);
             served.close();
             resolve();
-          });
-          // SSE streams never end on their own; without this close() waits for every open board tab.
-          server.closeAllConnections();
+          })();
         });
       // Its runner first: it reads the boards' settings as it stops.
       const runners = async () => {

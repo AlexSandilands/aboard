@@ -1,8 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BRAND, SIGN_IN_PAGE_PATH } from "@repo/contracts";
+import { BRAND, FLEET_CONNECT_PATH, SIGN_IN_PAGE_PATH } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Config } from "./config.ts";
 import { serveSocketPath } from "./http/serveSocket.ts";
@@ -89,14 +90,16 @@ describe("startServer", { timeout: 20_000 }, () => {
         const socketPath = serveSocketPath(config.homeDir);
         expect(statSync(socketPath).mode & 0o777).toBe(0o600);
         expect(statSync(dirname(socketPath)).mode & 0o777).toBe(0o700);
-        const headers = {
-          host: "engine.tail1234.ts.net",
+        // As `tailscale serve` sends it to a Unix socket: Host is `localhost`, and the address the browser asked for is
+        // in X-Forwarded-Host (ipn/ipnlocal/serve.go, reverseProxy's Rewrite and addProxyForwardedHeaders).
+        const serve = {
+          host: "localhost",
           "x-forwarded-for": "100.101.102.103",
           "x-forwarded-proto": "https",
           "x-forwarded-host": "engine.tail1234.ts.net",
           "tailscale-user-login": "alex@github",
         };
-        const page = (over: { socketPath: string } | { port: number }) =>
+        const page = (over: { socketPath: string } | { port: number }, headers: Record<string, string> = serve) =>
           new Promise<{ status: number; body: string }>((resolve, reject) => {
             const req = httpRequest({ ...over, host: "127.0.0.1", path: SIGN_IN_PAGE_PATH, headers }, (res) => {
               let body = "";
@@ -109,8 +112,40 @@ describe("startServer", { timeout: 20_000 }, () => {
         const served = await page({ socketPath });
         expect(served.status).toBe(200);
         expect(served.body).toContain("Sign in as alex@github");
-        // The same headers from a program on this computer, over loopback: nobody.
+        // serve always names the address asked for: without it, or with another, it isn't serve's request for this one.
+        const { "x-forwarded-host": _named, ...unnamed } = serve;
+        expect((await page({ socketPath }, unnamed)).status).toBe(403);
+        expect((await page({ socketPath }, { ...serve, "x-forwarded-host": "other.tail1234.ts.net" })).status).toBe(
+          403,
+        );
+        // The same headers from a program on this computer, over loopback: nobody, with serve's Host or the public one.
         expect((await page({ port: server.port })).status).toBe(403);
+        expect((await page({ port: server.port }, { ...serve, host: "engine.tail1234.ts.net" })).status).toBe(403);
+
+        // A machine connects through serve too: its connection opens on the socket.
+        const { token } = server.ctx.services.devices.add({ kind: "runner", name: "engine" });
+        const opened = await new Promise<number>((resolve, reject) => {
+          const req = httpRequest({
+            socketPath,
+            path: FLEET_CONNECT_PATH,
+            headers: {
+              ...serve,
+              authorization: `Bearer ${token}`,
+              connection: "Upgrade",
+              upgrade: "websocket",
+              "sec-websocket-version": "13",
+              "sec-websocket-key": randomBytes(16).toString("base64"),
+            },
+          });
+          req.on("upgrade", (res, socket) => {
+            socket.destroy();
+            resolve(res.statusCode ?? 0);
+          });
+          req.on("response", (res) => resolve(res.statusCode ?? 0));
+          req.on("error", reject);
+          req.end();
+        });
+        expect(opened).toBe(101);
       } finally {
         await server.close();
       }
