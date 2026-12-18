@@ -15,7 +15,7 @@ once a second one has joined. A single board doesn't move between servers any mo
 
 ### From the owner's side
 
-1. **Settings › Integrations › Move server**, on the Cortex that moves, signed in as its owner. When the Cortex runs on
+1. **Settings › Server › Move server**, on the Cortex that moves, signed in as its owner. When the Cortex runs on
    the owner's computer (`local` sign-in, or a runner inside it) and a joined machine could take it, the row reads
    **Put your server on an always-on machine**, and the Fleet section above shows the same offer, which leads here.
 2. **Move…** opens the dialog. It says what moves (boards, tasks, devices, machines, images) and anything in the way

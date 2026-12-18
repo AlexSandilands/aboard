@@ -153,7 +153,7 @@ export function typedPathMatches(typed: string, dir: string): boolean {
 }
 
 /** Where Cortex brings boards in, exports and imports board files: what the terminal, the desktop app and errors name. */
-export const BOARDS_SETTINGS_PLACE = "Settings › Integrations › Boards";
+export const BOARDS_SETTINGS_PLACE = "Settings › Server › Boards";
 
 /** The command a machine joins a Cortex with. */
 export const rejoinCommand = (cortexUrl: string | null): string =>

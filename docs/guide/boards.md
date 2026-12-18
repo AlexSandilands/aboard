@@ -9,7 +9,7 @@ Nothing on one shows on another.
 
 ## Make a board
 
-1. Open **Settings → Integrations → Boards** and click **New board…**.
+1. Open **Settings → Server → Boards** and click **New board…**.
 2. Give it a name and a colour, and click **Make and open**.
 
 It starts with the settings of the board you are on. Sail is off and it has no backup to GitHub until you set those up
@@ -47,7 +47,7 @@ follows the machine. When the machine is full, the boards take turns.
 
 ## The Boards page
 
-**Settings → Integrations → Boards** lists every board with its tasks, when it was made and last used, and the folder it
+**Settings → Server → Boards** lists every board with its tasks, when it was made and last used, and the folder it
 is stored in. Click a board's dot to change its colour, or the pencil to rename it.
 
 **Archive…** puts away a board you are done with. It stays in the list, grayed out, and you can still open and read it,
@@ -95,7 +95,7 @@ A single board doesn't move between servers. Instead:
 
 - To bring in the boards your computer had before Cortex, see
   [Bringing your old boards into Cortex](install.md#bringing-your-old-boards-into-cortex).
-- To copy a board to another Cortex, open **Settings → Integrations → Boards → Board files**, pick the board under
+- To copy a board to another Cortex, open **Settings → Server → Boards → Board files**, pick the board under
   **Export** and click **Download**. On the other server, click **Import…** under **Import a board file** and choose the
   file. The board here keeps running: archive or delete it once you use the copy. Each project's folder is chosen again
   there.

@@ -139,7 +139,7 @@ export function PlanLimitsSection({ providers }: { providers: ReadonlyArray<Agen
         <LimitsCard>
           <p className="px-2 py-2.5 text-xs text-muted-foreground">
             Plan limits are read from the CLIs on your machines, and none has joined this board yet. Add one under
-            Settings › Integrations › Fleet.
+            Settings › Server › Fleet.
           </p>
         </LimitsCard>
       ) : (

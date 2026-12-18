@@ -142,7 +142,7 @@ describe("noMachineText", () => {
   });
 
   it("sends the user to Fleet when no machine has joined", () => {
-    expect(noMachineText([])).toBe("No machine has joined this board yet. Add one in Settings › Integrations › Fleet.");
+    expect(noMachineText([])).toBe("No machine has joined this board yet. Add one in Settings › Server › Fleet.");
   });
 
   it("names each machine and why it can't be chosen", () => {

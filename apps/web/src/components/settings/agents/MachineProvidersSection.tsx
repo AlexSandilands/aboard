@@ -82,7 +82,7 @@ export function MachineProvidersSection({ providers }: { providers: AppSettings[
       ) : machines.length === 0 ? (
         <SettingsGroup>
           <SettingsNote>
-            No machine works for this board yet. Add one under Integrations › Fleet: each says here which agents it has.
+            No machine works for this board yet. Add one under Server › Fleet: each says here which agents it has.
           </SettingsNote>
         </SettingsGroup>
       ) : (

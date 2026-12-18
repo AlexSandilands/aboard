@@ -2,7 +2,7 @@
 
 The board runs its tasks on your computers: this one, a server, a second desktop. Together they are your **Fleet**. On
 each machine in it runs a small background program called the **runner**, which runs a task's agents there. You manage
-them in **Settings → Integrations → Fleet**.
+them in **Settings → Server → Fleet**.
 
 This computer's runner is part of the board you run here, so it is in your Fleet from the start. Another machine needs
 Linux (x64 or arm64) or macOS (Apple silicon), with `curl` and `tar`. Nothing else has to be installed first: the runner
@@ -111,8 +111,8 @@ is later moved or deleted, the row says **Folder missing**; set it up again.
 
 ### Ready for
 
-A machine's card has a **Ready for** part: a tile for each kind of work the board starts there, ticked when it can run
-and saying what's missing when it can't, then a list of just what needs you, each with the command that fixes it and a
+A machine's **Providers** tab starts with **Ready for**: one line that says whether the machine can run the board's
+work, then a list of just what needs you, each with the command that fixes it and a
 button to copy it. **Show all checks** lists everything that was checked.
 
 - **Headless runs** (Sail and automations) need the machine's own logins, not this one's: `claude` and `codex`,
@@ -125,8 +125,7 @@ button to copy it. **Show all checks** lists everything that was checked.
   Google's own installer, `curl -fsSL https://antigravity.google/cli/install.sh | bash`).
 
 Only the providers something would run there are checked: one you added but don't use there (hidden from the hand-off
-menu and not used by any automation) is left out, and the card says so. When a machine is first connected, its card
-opens with what it can do so far.
+menu and not used by any automation) is left out, and the card says so.
 
 Where the board can help, a check has a **Fix** button, and its arrow lists every way to fix it, each saying what it
 does or why it can't:
@@ -267,7 +266,7 @@ its panel says where it is: **On devbox**.
   runs as. The run says "on devbox".
 - **Sessions and tokens** of work on the machine show on the task: a session's status, its tokens (marked "on devbox"
   in Usage) and, for agents, its transcript. Agents on your other machines can read that transcript too, to audit how
-  a task went. To keep a machine's sessions to itself, switch off **Share session history** on its card. Whoever
+  a task went. To keep a machine's sessions to itself, switch off **Share session history with every board** on its card's **Trust** tab. Whoever
   owns the machine can also keep them there whatever the board says: `aboard-server share-sessions off` on the machine
   (`on` shares them again, and with no argument it says how both switches are). Nothing on the board can turn that
   one back on, and its card then says it is off on the machine. Either switch stops its transcripts being read from

@@ -37,16 +37,18 @@ import { Callout, Hint } from "../fleet/parts";
 import { CommandSnippet, SettingsRow, SettingsSection } from "../settingsLayout";
 import { fileProblem, sizeLine } from "./boardFiles.logic";
 
-// Settings › Integrations › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
+// Settings › Server › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
 // board server this computer ran before Cortex, brought in from its folder, and board files, exported from one Cortex or
 // that folder and imported into another.
 
 function BoardPlan({ board }: { board: OldBoard }) {
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-border p-3">
-      <p className="flex items-center gap-2 break-words">
+      <p className="flex min-w-0 items-center gap-2">
         <BoardDot color={board.color} />
-        <span>{broughtBoardLine(board)}</span>
+        <span className="truncate" title={broughtBoardLine(board)}>
+          {broughtBoardLine(board)}
+        </span>
       </p>
       <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground">
         {board.projects.map((project) => (
@@ -88,13 +90,12 @@ function Leftovers({ machines, worktrees }: Pick<OldFolderReport, "machines" | "
       {machines.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <p className="font-medium">Machines</p>
-          <p className="text-xs text-muted-foreground">
-            They were connected to the old board server. Connect each to Cortex: run this on it, with a code from Add
-            machine in Machines above.
-          </p>
+          <p className="text-xs text-muted-foreground">Run this on each, with a code from Fleet › Add machine.</p>
           {machines.map((machine) => (
             <div key={machine.name} className="flex flex-col gap-1">
-              <span className="text-xs break-words">{machine.name}</span>
+              <span className="truncate text-xs" title={machine.name}>
+                {machine.name}
+              </span>
               <CommandSnippet command={machine.command} />
             </div>
           ))}
@@ -126,10 +127,12 @@ function Brought({ brought }: { brought: BroughtBoards }) {
       <ul className="flex flex-col gap-2">
         {brought.boards.map((board) => (
           <li key={board.id} className="flex flex-col gap-1 rounded-lg border border-border p-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <span className="font-medium break-words">{broughtBoardLine(board)}</span>
-              <a className="text-xs underline" href={board.path}>
-                Open {board.name}
+            <div className="flex min-w-0 items-baseline justify-between gap-x-3">
+              <span className="truncate font-medium" title={broughtBoardLine(board)}>
+                {broughtBoardLine(board)}
+              </span>
+              <a className="shrink-0 text-xs underline" href={board.path} aria-label={`Open ${board.name}`}>
+                Open
               </a>
             </div>
             {board.projects.some((p) => p.fate === "combined") ? (
@@ -355,7 +358,7 @@ function ExportRow() {
     <SettingsRow
       id="server.boards.export"
       title="Export"
-      description={`A ${BOARD_FILE_EXTENSION} file with the boards and all their history and images, to import into another Cortex. Anyone with the file can read every task on them: keep it private.`}
+      description={`A ${BOARD_FILE_EXTENSION} file for another Cortex. Anyone with it can read every task: keep it private.`}
       control={
         <>
           <Select items={items} value={value} onValueChange={(next) => next && setChosen(next)}>
@@ -417,7 +420,7 @@ function ImportRow() {
     <SettingsRow
       id="server.boards.import"
       title="Import a board file"
-      description={`Builds the boards of a ${BOARD_FILE_EXTENSION} file here, exported from another Cortex or from the board server you ran before. Sail is paused on each until you turn it on.`}
+      description={`A ${BOARD_FILE_EXTENSION} file from another Cortex or the board server you ran before. Sail starts paused.`}
       control={
         <>
           <input

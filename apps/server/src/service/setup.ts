@@ -122,7 +122,7 @@ async function elsewhere(choice: SetupChoice, given: string | undefined, code: s
     deps.out(
       `Host Cortex first, as the guide says${HOSTING_GUIDE_URL ? `: ${HOSTING_GUIDE_URL}` : " (docs/guide/hosting.md)"}.`,
     );
-    deps.out("Then make a code for this machine on it, under Settings › Integrations › Fleet › Add machine.");
+    deps.out("Then make a code for this machine on it, under Settings › Server › Fleet › Add machine.");
   }
   const url = given ?? (await deps.ask!("Cortex's address: ")).trim();
   if (!url) throw new SetupError("No address given. Nothing was changed.");

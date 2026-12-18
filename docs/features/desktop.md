@@ -39,7 +39,7 @@ versions before Cortex was the only server, reads as no choice, so the first run
 - **Boards from before Cortex.** When this computer's old board server left its data (`data.sqlite` in
   `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), the first run says where, and that nothing in that folder changes.
   **This computer** starts this computer's Cortex with that folder as its `BOARD_HOME` (`localCortexEnv`), and Cortex's
-  Settings › Integrations › Boards brings the boards in ([Migrating into Cortex](board-moves.md#migrating-into-cortex)).
+  Settings › Server › Boards brings the boards in ([Migrating into Cortex](board-moves.md#migrating-into-cortex)).
   **Export the old boards to a file…** is for a Cortex in the cloud or elsewhere: it asks where to save, runs
   `old-boards export` from the bundle (`runBundleCommand`), which reads the folder and changes nothing, and shows the
   file on a page of its own with **Show the file**. The app never runs the old board server.

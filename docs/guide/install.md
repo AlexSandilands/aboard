@@ -55,7 +55,7 @@ aboard-server setup
    starts again after a reboot. If this machine already runs tasks for a Cortex elsewhere, `setup` says so and changes
    nothing: end that first with `aboard-server connect stop`, and remove the machine there.
 2. **In the cloud**: prints the address of the hosting guide, then goes on as 3.
-3. **Somewhere else**: asks for Cortex's address and a code from **Add machine** in its **Settings → Integrations →
+3. **Somewhere else**: asks for Cortex's address and a code from **Add machine** in its **Settings → Server →
    Fleet**, connects this machine to it, and installs the background service to keep it connected.
 
 Or give the answer on the command line:
@@ -78,7 +78,7 @@ epics, images, templates, saved views, automations, Sail's run history, notifica
 folder comes, archived ones too, archived. The old folder is only read: nothing in it changes.
 
 **Cortex on this computer.** If an older version still runs the old board server, stop it first: quit that app, or
-the older background service that runs it. Then, in Cortex, open **Settings › Integrations › Boards › Boards from before
+the older background service that runs it. Then, in Cortex, open **Settings › Server › Boards › Boards from before
 Cortex**. It shows each board and what each project becomes:
 
 - a project with a repository is found by it, and its folder becomes this computer's checkout;
@@ -99,7 +99,7 @@ Sail is paused on each board: turn it on in Automations once you have looked the
   aboard-server old-boards export       # writes a .boards file in your home folder
   ```
 
-On Cortex, open **Settings › Integrations › Boards › Board files**, click **Import…** and choose the file. Delete the
+On Cortex, open **Settings › Server › Boards › Board files**, click **Import…** and choose the file. Delete the
 file once it is imported: it holds every task and this computer's T3 Code token. Folders are set on this computer once
 it has joined that Cortex as a machine.
 
@@ -108,7 +108,7 @@ Either way:
 - Your other machines aren't told: the section lists each with the command to run on it, with a code from Cortex's
   **Add machine**.
 - A new Cortex has an empty first board of its own: a board of the same name arrives as `Main 2`, so rename yours and
-  archive the empty one in Settings › Integrations › Boards.
+  archive the empty one in Settings › Server › Boards.
 - A task a machine held comes as the board last knew it; the result says which, and what stays on the machine.
 - Work not committed or not pushed in Sail's worktrees and clones stays where it is, and is listed.
 - Once you have looked the boards over, **Remove the old folder…** deletes it for good. It first lists what only the
@@ -120,7 +120,7 @@ The same section exports any board of a Cortex to a file, to import on another C
 
 - `local` sign-in, what **This computer** uses, lets in only callers on this computer. Cortex refuses to start with it
   behind a proxy or on a public address: for a Cortex others reach, use the [hosting guide](hosting.md)'s sign-in.
-- To put the server on a machine that stays on, join that machine first, then **Settings › Integrations › Move
+- To put the server on a machine that stays on, join that machine first, then **Settings › Server › Move
   server**: everything moves, your machines follow, and you can move back within a week
   ([Moving your server](hosting.md#moving-your-server)).
 - [Configuration](configuration.md) covers the data folder and ports. `ABOARD_CORTEX_HOME`, `ABOARD_CORTEX_PORT`,

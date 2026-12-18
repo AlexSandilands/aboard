@@ -1,4 +1,4 @@
-// Pure helpers for Settings › Integrations › Fleet: what a machine's closed row says, and the sentences in it.
+// Pure helpers for Settings › Server › Fleet: what a machine's closed row says, and the sentences in it.
 import {
   BRAND,
   machineReadiness,

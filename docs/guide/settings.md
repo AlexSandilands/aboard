@@ -34,20 +34,21 @@ above instead.
 
 ## The pages
 
-| Page             | Sections                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| Page             | Sections                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the task's side nav, the Sail countdown on lanes, panel animations, fonts), Notifications, [Time zone](hosting.md#its-time-zone), [Desktop app](#updating-the-desktop-app) (desktop app only), Data ([backup](configuration.md#backup-and-restore) to GitHub and a bucket, archived projects, recently deleted tasks and how long they are kept) |
-| **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box |
-| **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes) |
-| **Agents**       | [Providers](#providers) (which agents your machines use), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), [Skills](#skills) (the skills every machine's agents get), Operations (the model each kind of run uses) |
-| **Sail**    | [Automations](sail.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](sail.md#run-history), [Limits & safety](sail.md#limits) (caps, quiet hours, Preview everything, variables) |
-| **Integrations** | [GitHub](hosting.md#github), Ticket systems, Terminal, [Fleet](fleet.md), [Devices](hosting.md#your-devices), [Boards](boards.md), [Move server](hosting.md#moving-your-server), Model prices |
-| **Projects**     | General (name, icon, repository, its folder on a machine, the machine it runs on), This project's overrides, Danger zone, for the project chosen at the top |
+| **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box                                                                                                                                                                                                                                                                                                                                                                            |
+| **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes)                                                                                                                                                                                                                                                             |
+| **Agents**       | [Providers](#providers) (which agents your machines use), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), [Skills](#skills) (the skills every machine's agents get), Operations (the model each kind of run uses)                                                                                          |
+| **Sail**         | [Automations](sail.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](sail.md#run-history), [Limits & safety](sail.md#limits) (caps, quiet hours, Preview everything, variables)                                                                                                                                                                                                                           |
+| **Integrations** | [GitHub](hosting.md#github), Ticket systems, Model prices                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Server**       | What every board on this server shares: [Fleet](fleet.md), [Devices](hosting.md#your-devices), [Boards](boards.md), [Move server](hosting.md#moving-your-server)                                                                                                                                                                                                                                                                                                                     |
+| **Projects**     | General (name, icon, repository, its folder on a machine, the machine it runs on), This project's overrides, Danger zone, for the project chosen at the top                                                                                                                                                                                                                                                                                                                          |
 
 - Some sections need a computer of yours, which Cortex isn't, and only say so for now: **Tasks → New tasks → Issue
-  import** (pasted GitHub issues still import, as written: [importing issues](importing-issues.md)), **Tasks →
-  Review** ([local review](local-review.md)) and **Integrations → Terminal** (a session starts on the task's machine:
-  [Terminal sessions](hosting.md#terminal-sessions)). The settings those sections had aren't available on Cortex yet.
+  import** (pasted GitHub issues still import, as written: [importing issues](importing-issues.md)) and **Tasks →
+  Review** ([local review](local-review.md)). The settings those sections had aren't available on Cortex yet. A
+  terminal session starts on the task's machine ([Terminal sessions](hosting.md#terminal-sessions)).
 - **Projects → General → Choose icon → Image** takes an image you upload. Cortex has no project folders, so it finds
   none in the project for you.
 - GitHub and Ticket systems each have a dot by their name: green when working, amber when something needs fixing.
@@ -65,8 +66,8 @@ above instead.
 
 ## Settings for one project
 
-The **Projects** page starts with **Settings for [All projects ▾]**: pick a project there to see and change it. With
-All projects chosen it asks you to pick one. A project's gear or right-click in the sidebar opens it with that project
+The **Projects** page starts with **Settings for [project ▾]**, on the first project: pick another there to see and
+change it. A project's gear or right-click in the sidebar opens it with that project
 already chosen. With more than six projects the menu has a search
 box. For the project it shows:
 
@@ -147,7 +148,7 @@ models it runs; pick one to edit it on the right.
 
 **Agents → Providers** has a switch for each agent your machines may use for the board's tasks: Claude Code, Codex,
 Antigravity and T3 Code. Until one is on, Sail starts no task, and Models and Operations stay hidden. Each CLI is
-installed and signed in on the machine itself: the machine's card under **Settings → Integrations → Fleet** says
+installed and signed in on the machine itself: the machine's card under **Settings → Server → Fleet** says
 which are ready there, and connects the machine's T3 Code ([T3 Code](t3-code.md)).
 
 Every provider you switch on runs every job it can, with nothing to accept. Where one keeps a safeguard only in part, a

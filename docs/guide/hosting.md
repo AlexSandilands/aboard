@@ -40,7 +40,7 @@ Every way needs these too, and the server names whatever is missing when it does
 | `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. The button and `.railway/railway.ts` make one for you |
 | `ABOARD_PROXY` | What serves the https: `tailscale`, or `caddy`, which also fits [other proxies](#another-proxy). Not needed on Railway |
 
-**Settings → Integrations → Devices** says which way the server uses. To change it, change the variables and start the
+**Settings → Server → Devices** says which way the server uses. To change it, change the variables and start the
 server again.
 
 ### Passkeys
@@ -55,7 +55,7 @@ The first one is added with a link only the server's machine can make. Once the 
 
 It prints a link. Open it on the device that is to keep the passkey, within 30 minutes; it works once. Your device asks
 you to unlock it, and you are signed in. Add more passkeys (your phone, a second laptop, a security key) in
-**Settings → Integrations → Devices**, under **Passkeys**, so that losing one device doesn't lock you out.
+**Settings → Server → Devices**, under **Passkeys**, so that losing one device doesn't lock you out.
 
 If you lose every passkey, run the same command again: whoever can run commands on the server's machine is its owner.
 
@@ -285,7 +285,7 @@ Once the server is up, point the desktop app at it. The app shows one Cortex, an
 3. The app opens the server's default board, and this computer joins the server as one of its machines by itself. Pick
    another board from the tray menu.
 
-- The app is a device of its own under **Settings → Integrations → Devices**, named after your computer. Signing out in the
+- The app is a device of its own under **Settings → Server → Devices**, named after your computer. Signing out in the
   app, or revoking it there, signs it out.
 - When the server can't be reached, the app says so, with **Try again** and **Choose where the server runs**.
 
@@ -305,7 +305,7 @@ On a computer that runs the server's tasks, agents need no credential: they use 
 their calls on ([connecting agents](connect-agents.md)). An agent anywhere else gets a credential of its own, which you
 can take back.
 
-1. In **Settings → Integrations → Devices**, click **Add → Agent…** and give it a name, such as "Claude Code on my laptop".
+1. In **Settings → Server → Devices**, click **Add → Agent…** and give it a name, such as "Claude Code on my laptop".
 2. Pick the agent app and copy what the window shows: a command to run, or lines for Codex's config file. It is shown this once.
 3. Start the agent right away. The window says **Connected** once it has reached the server. A credential nobody uses within
    10 minutes stops working; after its first use it lasts until you revoke it.
@@ -317,7 +317,7 @@ An assistant you talk to, such as Claude or ChatGPT, connects by signing in inst
 
 ## Your devices
 
-**Settings → Integrations → Devices** lists every browser, agent and machine that can use the server, and when each was last
+**Settings → Server → Devices** lists every browser, agent and machine that can use the server, and when each was last
 there.
 
 - **Revoke** takes one's access away at once. Agents at work on a machine you revoke carry on, and the machine and its tasks
@@ -336,13 +336,13 @@ A computer of yours can connect to the server and hold tasks for it. The server 
 The computer that runs the desktop app joins by itself once the app signs in to the server
 ([In the desktop app](#in-the-desktop-app)). On any other:
 
-1. Open the server's address, sign in, and click **Add machine** in **Settings → Integrations → Fleet**.
+1. Open the server's address, sign in, and click **Add machine** in **Settings → Server → Fleet**.
 2. On the machine, run the two commands it shows. The first installs the runner, the second connects it with a code that
    works once, for ten minutes. [More about it](fleet.md#a-machine-that-connects-by-itself), and what to do with
    [a machine you wiped](fleet.md#a-machine-you-wiped-or-reinstalled).
 3. In **Settings → Agents → Providers**, switch on the agents your machines should use, such as Claude Code. Until one is
    on, Sail starts nothing.
-4. In **Settings → Integrations → Fleet**, set up your projects on the machine and sign its agents in
+4. In **Settings → Server → Fleet**, set up your projects on the machine and sign its agents in
    ([how](fleet.md#projects)).
 
 With several boards on the server, a machine you connect once works for all of them
@@ -372,7 +372,7 @@ slots, then the least busy one. It skips a machine whose processor or memory is 
 
 Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and it starts on its machine by itself, once
 you have [approved it](#approving-tasks).
-**Tasks at once**, in the Run on menu and on the machine's card in **Settings → Integrations → Fleet**, is how many Sail runs there
+**Tasks at once**, in the Run on menu and on the machine's card in **Settings → Server → Fleet**, is how many Sail runs there
 together: ten on a big desktop, say, and two on a small server. Tasks past that stay on the server until there is room.
 
 ## GitHub
@@ -454,7 +454,7 @@ Tasks that were on the server before it had approvals count as approved.
 
 ### Trusting a machine
 
-Each machine's row in **Settings → Integrations → Fleet** has a **Trust** setting for the tasks its agents add:
+Each machine's row in **Settings → Server → Fleet** has a **Trust** setting for the tasks its agents add:
 
 - **Ask**, the default: they wait for your approval, as above.
 - **Trusted**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned** and it is
@@ -553,11 +553,11 @@ On Railway, go back to a day instead: pick a backup in the service's **Backups**
 change. There are only backups to pick from if the **Daily** schedule was on.
 
 With a backup on Railway, or an earlier `server.sqlite`, the devices are those of that time too: one you revoked since then is
-let in again. Look through the list under **Settings → Integrations → Devices** and revoke it once more.
+let in again. Look through the list under **Settings → Server → Devices** and revoke it once more.
 
 ## Moving your server
 
-To put your server somewhere else, with every board, device and machine, open **Settings › Integrations › Move server**
+To put your server somewhere else, with every board, device and machine, open **Settings › Server › Move server**
 on it and choose **Move…**. It goes to either:
 
 - **A machine that has joined it**, running the background service. Nothing to install: its runner starts the server

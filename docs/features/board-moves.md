@@ -17,7 +17,7 @@ other side, no key and no old copy to turn off.
 
 ### From the owner's side
 
-- **Cortex on the same computer.** Cortex's **Settings › Integrations › Boards › Boards from before Cortex** shows what
+- **Cortex on the same computer.** Cortex's **Settings › Server › Boards › Boards from before Cortex** shows what
   the folder has (`GET /api/old-boards`): each board, what each of its projects becomes, held tasks, the machines and
   Sail's worktrees with work not committed. **Bring them in** builds them all (`POST /api/old-boards/bring`). The result
   links each board, with its counts, and says what became of its folders. **Remove the old folder…** deletes the folder
@@ -89,7 +89,7 @@ checkout of the repository, say) is named in the result, to choose again on Cort
 
 ## Board files
 
-Board task: #410. **Settings › Integrations › Boards › Board files**, on Cortex, owner only:
+Board task: #410. **Settings › Server › Boards › Board files**, on Cortex, owner only:
 
 - **Export** downloads every board, or one, as a `.boards` file (`GET /api/board-files/export?board=`), with all its
   history and images. A board that can't be read is left out of a file of every board.

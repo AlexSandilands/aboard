@@ -15,7 +15,7 @@ import { ApiError, api } from "~/lib/api";
 import { queryKeys } from "./queries";
 
 /*
- * Who may use the server (Settings › Integrations › Devices). No event says that a device was added, used or
+ * Who may use the server (Settings › Server › Devices). No event says that a device was added, used or
  * revoked, so the list is read again when the page opens, after each change, and while a new credential waits for its
  * first use. It is under the Fleet's key, as a machine going on or offline changes it too.
  */

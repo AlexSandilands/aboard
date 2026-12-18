@@ -53,12 +53,7 @@ export function CloudProvidersSection({ settings }: { settings: ProvidersSetting
   return (
     <SettingsSubsection id="agents.providers">
       <SettingsSection title="Providers">
-        <SettingsNote>
-          {none
-            ? "Switch on the agents your machines should use. Until then Sail starts no task. "
-            : "The agents your machines use for this board's tasks. "}
-          Each is installed and signed in on the machine: its card below says what it has.
-        </SettingsNote>
+        {none ? <SettingsNote>Switch one on: until then Sail starts no task.</SettingsNote> : null}
         {OFFERED_PROVIDERS.map((id) => {
           // What it can't be held to matters once it is in use.
           const notes = on(id) ? providerNotes(id) : [];

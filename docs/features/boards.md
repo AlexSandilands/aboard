@@ -82,7 +82,7 @@ one, as after archiving the first, it moves itself to `/b/<id>/`.
 
 ### The Boards page
 
-**Settings → Integrations → Boards** (`components/settings/boards/`), below Devices. Each row says where the
+**Settings → Server → Boards** (`components/settings/boards/`), below Devices. Each row says where the
 board is stored, how many tasks it has, and when it was made, last used and archived. `boardActions` decides which
 buttons a row has and the server checks again, so a refusal (agents at work, the last active board) shows in the
 row that asked. A delete is typed, and the question says what goes and which copies stay.
