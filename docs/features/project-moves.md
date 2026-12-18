@@ -67,7 +67,9 @@ A pointer per task in `moved_tasks`: the task's id, number and title, and the bo
 records its side of each move in `project_moves` (`in` or `out`). Both are in the board's backup
 ([Backup](backup.md#moving-a-project-to-another-board)).
 
-The pointers lead to the task wherever it is now, following them when it moved on again (`whereIs`):
+The pointers lead to the task wherever it is now, following them when it moved on again (`whereIs`). Where the walk
+breaks (a board on the way was restored from before the task came or went on, or is gone), every other board is looked
+in for the task, and a board that can't be read counts as one that may have it (`unreadable`):
 
 | Where                                            | What happens                                                                                                  |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |

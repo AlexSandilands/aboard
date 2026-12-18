@@ -644,32 +644,49 @@ export function createProjectMoves(
     if (!pointer) return null;
     const first = pointer;
     const seen = new Set<string>([board]);
+    const taskOn = (boardId: string, db: Db, taskId: string): MovedAwayNow["now"] => {
+      const task = db.prepare("SELECT id, number, number_prefix FROM tasks WHERE id = ?").get(taskId) as
+        | Row
+        | undefined;
+      return task
+        ? {
+            boardId,
+            boardName: recordOf(boardId)?.name ?? first.board.name,
+            taskId: String(task.id),
+            number: Number(task.number),
+            numberPrefix: String(task.number_prefix),
+            path: `${host.scope(boardId).pagePath()}/?task=${String(task.id)}`,
+          }
+        : null;
+    };
+    /**
+     * Where the walk broke (a board restored from before the task came, or went on, or one not there): the task may be on
+     * any other board it went on to, so only a look at every board says it is on none. One that can't be read may have it.
+     */
+    const lookEverywhere = (taskId: string): MovedAwayNow => {
+      let unreadable = false;
+      for (const record of host.store.boards.all()) {
+        if (record.id === board) continue;
+        const other = host.moving.contextOf(record.id);
+        if (!other) {
+          unreadable = true;
+          continue;
+        }
+        const now = taskOn(record.id, other.db, taskId);
+        if (now) return { pointer: first, now };
+      }
+      return { pointer: first, now: null, ...(unreadable ? { unreadable: true } : {}) };
+    };
     // Each board it moved on from kept a pointer too; the board that has it ends the walk.
     for (;;) {
       const next = pointer.board.id;
       ctx = host.moving.contextOf(next);
-      if (!ctx || seen.has(next)) {
-        return { pointer: first, now: null, ...(!ctx && recordOf(next) ? { unreadable: true } : {}) };
-      }
+      if (!ctx || seen.has(next)) return lookEverywhere(pointer.taskId);
       seen.add(next);
-      const task = ctx.db.prepare("SELECT id, number, number_prefix FROM tasks WHERE id = ?").get(pointer.taskId) as
-        | Row
-        | undefined;
-      if (task) {
-        return {
-          pointer: first,
-          now: {
-            boardId: next,
-            boardName: recordOf(next)?.name ?? pointer.board.name,
-            taskId: String(task.id),
-            number: Number(task.number),
-            numberPrefix: String(task.number_prefix),
-            path: `${host.scope(next).pagePath()}/?task=${String(task.id)}`,
-          },
-        };
-      }
+      const now = taskOn(next, ctx.db, pointer.taskId);
+      if (now) return { pointer: first, now };
       const further = pointerOf(ctx.db, pointer.taskId);
-      if (!further) return { pointer: first, now: null };
+      if (!further) return lookEverywhere(pointer.taskId);
       pointer = further;
     }
   };

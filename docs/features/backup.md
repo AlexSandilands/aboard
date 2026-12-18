@@ -132,7 +132,7 @@ file left by a crashed server doesn't block a restore.
 
 `backup.restoreTask` puts one task from a dump back on the live board with its plan, links, labels, reviews
 and history, and logs a `restored` event. It refuses a task that is still on the board unless forced (which
-replaces it), needs the task's project to be on the board, takes a new number if another task holds the old
+replaces it), brings its project back from the dump when it is on the board no longer (below), takes a new number if another task holds the old
 one, drops a "closed by" pointer to a task that no longer exists, and keeps other tasks' "closed by" pointers to
 a task it replaces. Epics work the same way: a task goes back into its epic only if that is still an epic in its
 project (else it comes back loose), a replaced epic keeps its tasks, and the epics involved re-derive their
@@ -306,8 +306,9 @@ A backup from before the move still holds the project's tasks:
   and its checkbox is off. Restoring it by itself, also from the CLI's `restore-task`, is refused with the same reason.
   A pointer counts only while the task is still where it leads (`whereIs(...).now`): once that board was restored from
   before the move, or the task was purged there, the task is on no board, so it can be restored here, and the stale
-  pointer goes in the same write. Its project, on no board either then, comes back from the backup with it, unless a
-  project here has its repository. A board on the list that can't be read may still have the task, so a pointer to it
+  pointer goes in the same write. A walk that breaks on the way looks in every other board before it says so. Its
+  project, on no board either then, comes back from the backup with it (an event tells open tabs; on Cortex without its
+  folder or its key), unless a project here has its repository. A board on the list that can't be read may still have the task, so a pointer to it
   counts (`unreadable`). The CLI reads one board alone, with no other to follow a pointer to: it takes every pointer to
   count, so a task behind a stale one comes back from Settings, while the server runs.
 - **Restore → Whole board** warns how many tasks would come back as a second copy, per board they live on now. Restoring
