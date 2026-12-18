@@ -29,6 +29,7 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import type { BoardHost } from "../boards/host.ts";
+import type { Config } from "../config.ts";
 import { AppError } from "../errors.ts";
 import { joinAddressOf } from "../http/addresses.ts";
 import type { RunGit } from "../integrations/backup.ts";
@@ -87,6 +88,19 @@ export interface BoardBringing {
   sweep(): Promise<void>;
 }
 
+/**
+ * The old folder, unless there is none, or it is this Cortex's own data dir or its runner's, or holds or is inside
+ * either: those are in use, and Remove the old folder would delete them. A data dir set with `HOME` on an old install is
+ * the service's runner's too.
+ */
+export function oldBoardDirOf(config: Pick<Config, "oldBoardHome" | "homeDir" | "localRunner">): string | null {
+  const dir = config.oldBoardHome ? resolve(config.oldBoardHome) : null;
+  if (!dir) return null;
+  const inUse = [config.homeDir, config.localRunner?.homeDir].flatMap((home) => (home ? [resolve(home)] : []));
+  const overlaps = (own: string) => dir === own || own.startsWith(dir + sep) || dir.startsWith(own + sep);
+  return inUse.some(overlaps) ? null : dir;
+}
+
 export function createBoardBringing(
   host: BoardHost,
   deps: { log: Logger; now: () => Date; runGit: RunGit; ownRunner: () => string | null },
@@ -101,13 +115,7 @@ export function createBoardBringing(
     return turn;
   };
 
-  /** The old folder, unless there is none or it is this Cortex's own. */
-  const oldDir = (): string | null => {
-    const dir = config.oldBoardHome ? resolve(config.oldBoardHome) : null;
-    const own = resolve(config.homeDir);
-    if (!dir || dir === own || own.startsWith(dir + sep)) return null;
-    return dir;
-  };
+  const oldDir = () => oldBoardDirOf(config);
   /** Where another machine reaches this Cortex, for the commands machines rejoin with. */
   const machineUrl = (): string | null => {
     const address = joinAddressOf(config);

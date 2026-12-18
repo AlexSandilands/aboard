@@ -83,6 +83,7 @@ import { ServerStartError, connectServer, runBundleCommand, type BoardServer, ty
 import {
   localCortexUrl,
   managedServer,
+  oldBoardPlace,
   runnerPlace,
   sandboxPlaceProblem,
   serviceHandover,
@@ -232,7 +233,7 @@ const canChoose = devUrl === null;
  */
 function findOldBoard(): string | null {
   if (devUrl !== null) return null;
-  const dir = process.env[brandEnv("HOME")] || join(homedir(), `.${BRAND.id}`);
+  const dir = oldBoardPlace(process.env, homedir());
   return existsSync(join(dir, "data.sqlite")) ? dir : null;
 }
 const oldBoard = findOldBoard();

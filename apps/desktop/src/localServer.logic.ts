@@ -48,6 +48,13 @@ export function runnerPlace(env: Env, home: string): { home: string; port: numbe
   };
 }
 
+/**
+ * The data dir of this computer's board server from before Cortex: the one the Cortex the app starts reads its boards
+ * from (`localCortexEnv`'s `BOARD_HOME`), so the first run offers the same folder.
+ */
+export const oldBoardPlace = (env: Env, home: string): string =>
+  env[brandEnv("BOARD_HOME")] || env[brandEnv("HOME")] || join(home, `.${BRAND.id}`);
+
 /** The address of this computer's Cortex, which the app keeps as its Cortex address when This computer is chosen. */
 export const localCortexUrl = (env: Env): string =>
   `http://127.0.0.1:${portOf(env[brandEnv("CORTEX_PORT")], DEFAULT_CORTEX_PORT)}`;

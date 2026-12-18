@@ -20,6 +20,7 @@ import {
   BOARD_FILE_MAX_BYTES,
   BRAND,
   MOVE_PART_BYTES,
+  brandEnv,
   OLD_BOARDS_PATH,
   isUnapproved,
   normalizeWorkspaceKey,
@@ -28,6 +29,7 @@ import {
   type OldBoardsView,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { serviceConfigs } from "../config.ts";
 import { openDatabase, migrationNames } from "../db/database.ts";
 import { defaultRunGit } from "../integrations/backup.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
@@ -36,6 +38,7 @@ import { computer, freePort, ownerBrowser, PNG, type MovingContext } from "../te
 import { exportOldFolder } from "./cli.ts";
 import { readBoardFile, writeBoardFile } from "./file.ts";
 import { readOldFolder } from "./folder.ts";
+import { oldBoardDirOf } from "./service.ts";
 
 // Bringing an old board server's boards into Cortex by reading its data folder, and board files (#410): the folder is
 // written by a real board server, then read with that server stopped.
@@ -312,6 +315,31 @@ function arrived(cloud: BoardsServer): Map<string, { id: string; ctx: MovingCont
   const boards = cloud.host.list().filter((b) => b.id !== cloud.host.defaultId());
   return new Map(boards.map((b) => [b.name, { id: b.id, ctx: cloud.host.moving.contextOf(b.id)! }]));
 }
+
+describe("the old folder Cortex offers", () => {
+  it("is never its own data dir or its runner's, which an old install's HOME names", () => {
+    const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-homes-`));
+    try {
+      const custom = join(base, "custom");
+      const { runner, cortex } = serviceConfigs({
+        [brandEnv("HOME")]: custom,
+        [brandEnv("CORTEX_HOME")]: join(base, "cortex"),
+        [brandEnv("WEB_DIST")]: join(base, "web"),
+      });
+      const config = cortex();
+      // The service's runner is in the folder the old board server had, which the Cortex is told to read.
+      expect([runner.homeDir, config.localRunner?.homeDir, config.oldBoardHome]).toEqual([custom, custom, custom]);
+      expect(oldBoardDirOf(config)).toBeNull();
+      const elsewhere = { homeDir: join(base, "cortex"), localRunner: null };
+      expect(oldBoardDirOf({ ...elsewhere, oldBoardHome: join(base, "old") })).toBe(join(base, "old"));
+      // Nor a folder that holds either, or is inside one.
+      expect(oldBoardDirOf({ ...elsewhere, oldBoardHome: base })).toBeNull();
+      expect(oldBoardDirOf({ ...config, oldBoardHome: join(custom, "boards") })).toBeNull();
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("reading an old board server's folder", () => {
   it("lists every board with what it brings, the machines to rejoin and worktrees left in place", async () => {

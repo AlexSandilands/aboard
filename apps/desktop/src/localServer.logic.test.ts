@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   localCortexUrl,
   managedServer,
+  oldBoardPlace,
   runnerPlace,
   sandboxPlaceProblem,
   serviceHandover,
@@ -57,6 +58,16 @@ describe("the server the app looks after", () => {
     expect(localCortexUrl(env)).toBe("http://127.0.0.1:5000");
     expect(localCortexUrl({})).toBe("http://127.0.0.1:4319");
     expect(runnerPlace(env, HOME)).toEqual({ home: "/data/runner", port: 5001 });
+  });
+
+  it("offers the old board folder the Cortex it starts reads", () => {
+    const [own, set] = [join(HOME, `.${BRAND.id}`), "/data/board"];
+    expect(oldBoardPlace({}, HOME)).toBe(own);
+    expect(oldBoardPlace({ [brandEnv("HOME")]: set }, HOME)).toBe(set);
+    expect(oldBoardPlace({ [brandEnv("HOME")]: "/data/other", [brandEnv("BOARD_HOME")]: set }, HOME)).toBe(set);
+    for (const env of [{}, { [brandEnv("HOME")]: set }, { [brandEnv("BOARD_HOME")]: set }]) {
+      expect(plan("this-computer", env).env[brandEnv("BOARD_HOME")] ?? own).toBe(oldBoardPlace(env, HOME));
+    }
   });
 
   it("runs the runner alone for a Cortex elsewhere", () => {
