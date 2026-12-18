@@ -103,6 +103,10 @@ const isFleetPath = (path: string): boolean => path.startsWith("/fleet/") || pat
 const notFound = (message: string): Response =>
   Response.json({ error: { code: "NOT_FOUND", message } }, { status: 404 });
 
+const BEING_REMOVED = "This machine's store of that board is being removed: the board was deleted";
+const beingRemoved = (): Response =>
+  Response.json({ error: { code: "CONFLICT", message: BEING_REMOVED } }, { status: 409 });
+
 /** The request with the store's part of the address taken off, as the store's app knows its paths. */
 function withPath(request: Request, path: string): Request {
   const url = new URL(request.url);
@@ -170,9 +174,9 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
 
   /** The store of `boardId`, opened now if it isn't yet; made when `make`, else null for one that isn't there. */
   const open = (boardId: string, make: boolean): Store | null => {
+    if (closed || dropping.has(boardId)) return null;
     const known = stores.get(boardId);
     if (known) return known;
-    if (closed || dropping.has(boardId)) return null;
     const folder = folderOf(boardId);
     const dbPath = inMemory ? ":memory:" : join(folder, BOARD_DB_FILE);
     const made = inMemory || !existsSync(dbPath);
@@ -218,8 +222,25 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
    * with changes that aren't committed, which are nowhere else (ADR 0038). Clean worktrees go by git first, so their
    * repositories don't list folders that are gone; their branches stay.
    */
-  /** Boards whose store is being removed: none is opened again meanwhile. */
+  /** Boards whose store is being removed: none is opened again, nor given a call, meanwhile. */
   const dropping = new Set<string>();
+  /** The calls each board's store is answering: one let in before its removal began is waited for. */
+  const answering = new Map<string, number>();
+
+  /** A call given to a board's store, counted while it is answered. */
+  async function answerBy(store: Store, request: Request, env: unknown): Promise<Response> {
+    const id = store.boardId;
+    if (id === null) return store.fetch(request, env);
+    if (dropping.has(id)) return beingRemoved();
+    answering.set(id, (answering.get(id) ?? 0) + 1);
+    try {
+      return await store.fetch(request, env);
+    } finally {
+      const left = (answering.get(id) ?? 1) - 1;
+      if (left > 0) answering.set(id, left);
+      else answering.delete(id);
+    }
+  }
 
   async function drop(boardId: string): Promise<string | null> {
     if (!BOARD_ID_PATTERN.test(boardId)) return `"${boardId}" isn't a board id, so nothing was removed`;
@@ -234,7 +255,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
 
   async function dropNow(boardId: string): Promise<string | null> {
     const busy = () =>
-      (stores.get(boardId)?.ctx.integrations.runnerHost.workInFlight() ?? 0) > 0
+      (stores.get(boardId)?.ctx.integrations.runnerHost.workInFlight() ?? 0) > 0 || (answering.get(boardId) ?? 0) > 0
         ? "Work for that board is still going on here"
         : null;
     if (busy()) return busy();
@@ -260,6 +281,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     }
     if (!inMemory) kept.push(...worktreesUnder(worktreesDir).filter((path) => !kept.includes(path)));
     if (kept.length > 0) return unsavedLine(kept);
+    // A run started, or a call let in before, while git removed them: the store stays until it is done.
+    if (busy()) return busy();
     const store = stores.get(boardId);
     if (store) {
       store.stop?.();
@@ -329,7 +352,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
           { status: 409 },
         );
       }
-      return route.boardId ? (stores.get(route.boardId)?.fetch(request, env) ?? null) : null;
+      return route.boardId ? routedTo(route.boardId, request, env) : null;
     }
     const call = await toolCallOf(request);
     if (!call) return null;
@@ -349,7 +372,21 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         result: { content: [{ type: "text", text: route.message }], isError: true },
       });
     }
-    return route.boardId ? (stores.get(route.boardId)?.fetch(request, env) ?? null) : null;
+    if (route.boardId && dropping.has(route.boardId)) {
+      return Response.json({
+        jsonrpc: "2.0",
+        id: call.id ?? null,
+        result: { content: [{ type: "text", text: `${BEING_REMOVED}.` }], isError: true },
+      });
+    }
+    return route.boardId ? routedTo(route.boardId, request, env) : null;
+  }
+
+  /** The answer of the store a call was routed to, which may have begun to be removed since it was looked in. */
+  async function routedTo(boardId: string, request: Request, env: unknown): Promise<Response | null> {
+    if (dropping.has(boardId)) return beingRemoved();
+    const store = stores.get(boardId);
+    return store ? answerBy(store, request, env) : null;
   }
 
   // The first store's guard, run before the front door picks a store by what a call names: the refusal of an unclear call
@@ -386,6 +423,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         // Only the server this runner works for opens a store, and the guard of the store takes the server's word.
         const caller = pairing;
         if (!caller) return Response.json({ error: { code: "VALIDATION", message: "Unauthorized" } }, { status: 401 });
+        if (dropping.has(board)) return beingRemoved();
         const store = open(board, true);
         if (!store) {
           return Response.json(
@@ -398,15 +436,16 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
             { status: 409 },
           );
         }
-        return store.fetch(asConnected(withPath(request, path), caller), env);
+        return answerBy(store, asConnected(withPath(request, path), caller), env);
       }
       // An agent at work for a board, at the address its run was given. Whether this machine has a store of a board is
       // for those its guard lets in.
       const refused = await refusedAtDoor(request, env);
       if (refused) return refused;
+      if (dropping.has(board)) return beingRemoved();
       const store = open(board, false);
       if (!store) return notFound("This machine has no store of that board");
-      return store.fetch(withPath(request, path), env);
+      return answerBy(store, withPath(request, path), env);
     },
 
     start() {

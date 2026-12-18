@@ -187,6 +187,52 @@ describe("a runner's stores", () => {
     expect((await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER)).status).toBe(200);
   });
 
+  it("takes no call for a board's store while it is being removed", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "runner-closing-"));
+    cleanups.push(() => rmSync(parent, { recursive: true, force: true }));
+    mkdirSync(join(parent, "home"));
+    const worktrees = join(parent, "home", "boards", "work1234", "worktrees");
+    const tree = join(worktrees, "sessions", "checkout", "tree");
+    let looking!: () => void;
+    const looked = new Promise<void>((resolve) => (looking = resolve));
+    let go!: () => void;
+    const gone = new Promise<void>((resolve) => (go = resolve));
+    // Git is slow to answer the first look, while the board's calls come in.
+    const runGit: RunGit = async (args, cwd, env) => {
+      if (args[0] === "status" && cwd === tree) {
+        looking();
+        await gone;
+      }
+      return defaultRunGit(args, cwd, env);
+    };
+    const server = await runner({ homeDir: join(parent, "home") }, { runGit });
+    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER);
+    const store = server.contexts()[1]!;
+    const task = store.services.tasks.create({ title: "Theirs", projectId: store.services.projects.general().id });
+    const repo = join(parent, "checkout");
+    mkdirSync(repo);
+    git(repo, "init", "-q");
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "init");
+    git(repo, "worktree", "add", "-q", "-b", "tree", tree);
+
+    const removing = call(server, `${FLEET_STORES_PATH}/work1234`, FROM_SERVER, { method: "DELETE" });
+    await looked;
+    try {
+      const agent = await call(server, `/b/work1234/api/tasks/${task.id}`);
+      expect(agent.status).toBe(409);
+      expect(((await agent.json()) as { error: { message: string } }).error.message).toMatch(/being removed/);
+      const fromServer = await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER);
+      expect(fromServer.status).toBe(409);
+      // At the machine's one address too, by the task it names.
+      const routed = await call(server, `/api/tasks/${task.id}`);
+      expect(routed.status).toBe(409);
+    } finally {
+      go();
+    }
+    expect((await removing).status).toBe(204);
+    expect(existsSync(join(parent, "home", "boards", "work1234"))).toBe(false);
+  });
+
   it("opens the stores it has at its next start, and the others when one can't be opened", async () => {
     const first = await runner();
     const token = FROM_SERVER;

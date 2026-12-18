@@ -2246,7 +2246,9 @@ only; every other board says it needs an update. Before a board is deleted, each
 (`DELETE /fleet/stores/:boardId`, `dropStores` in `boards/machines.ts`); a machine offline then keeps it. A machine
 refuses while work for the board goes on there, or while a worktree in the store has changes that aren't committed
 (`uncommittedWork`), and its refusal keeps the board, with the machine's reason. Git removes the clean worktrees first,
-so their branches stay.
+so their branches stay. While the store is being removed it takes no call, the server's or an agent's (409, `answerBy` in
+`runner/stores.ts`); one it took before is waited for, and it looks again for work after git is done, before the store
+closes.
 
 **Which boards it works for.** Every board, a new one too, until the user switches one off on the machine's card
 (`PUT /api/fleet/:id/boards/:boardId {on}`, `machine_boards.off_at`). Off, it takes nothing new from that board (the
