@@ -11,6 +11,7 @@ import type { Db } from "../db/database.ts";
 import { Hono } from "hono";
 import { getPath } from "hono/utils/url";
 import { asConnected, guard } from "../http/guard.ts";
+import { defaultRunGit } from "../integrations/backup.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
@@ -20,6 +21,7 @@ import { createSessionSharingFile } from "../integrations/fleet/sessionSharing.t
 import type { RunnerScope } from "./types.ts";
 import { routeAmongStores, type RoutedStore } from "./route.ts";
 import { callNames, fromBrowser, toolCallOf } from "../http/toolCall.ts";
+import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktrees.ts";
 
 // A runner's stores (ADR 0038): one per board of the server it works for. The first is the store it always had, in its data
 // dir, for the board it knows the server by; every other board's is in `boards/<board id>/`, and its calls come in under
@@ -211,12 +213,31 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     }
   };
 
-  /** Closes and removes a deleted board's store, once nothing of the board is in it. */
-  function drop(boardId: string): string | null {
+  /**
+   * Closes and removes a deleted board's store, once nothing of the board is in it: no work going on, and no worktree
+   * with changes that aren't committed, which are nowhere else (ADR 0038). Clean worktrees go by git first, so their
+   * repositories don't list folders that are gone; their branches stay.
+   */
+  async function drop(boardId: string): Promise<string | null> {
     if (!BOARD_ID_PATTERN.test(boardId)) return `"${boardId}" isn't a board id, so nothing was removed`;
+    const busy = () =>
+      (stores.get(boardId)?.ctx.integrations.runnerHost.workInFlight() ?? 0) > 0
+        ? "Work for that board is still going on here"
+        : null;
+    if (busy()) return busy();
+    const runGit = overrides?.runGit ?? defaultRunGit;
+    const worktrees = inMemory ? [] : worktreesUnder(join(folderOf(boardId), "worktrees"));
+    const unsaved = await uncommittedWork(runGit, worktrees);
+    if (unsaved.length > 0) {
+      return (
+        `${unsaved.length === 1 ? "A worktree of that board here has" : `${unsaved.length} worktrees of that board here have`} ` +
+        `changes that aren't committed, or can't be read: ${unsaved.join(", ")}. Commit them or remove the folder first`
+      );
+    }
+    // A run may have started while git was asked.
+    if (busy()) return busy();
     const store = stores.get(boardId);
     if (store) {
-      if (store.ctx.integrations.runnerHost.workInFlight() > 0) return "Work for that board is still going on here";
       store.stop?.();
       store.stop = null;
       stores.delete(boardId);
@@ -224,6 +245,11 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     }
     failures.delete(boardId);
     if (inMemory) return null;
+    for (const path of worktrees) {
+      await removeWorktree(runGit, path, { branchPrefixes: [] }).catch((error: unknown) =>
+        log.warn(`[runner] git still lists the worktree ${path}: ${messageOf(error)}`),
+      );
+    }
     try {
       rmSync(folderOf(boardId), { recursive: true, force: true });
       logInfo(log, "runner", `removed the store of the deleted board ${boardId}`);

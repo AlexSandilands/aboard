@@ -19,6 +19,7 @@ import { CONNECTION_PAIRING_ID } from "../integrations/fleet/outward.ts";
 import { agentHold } from "../sail/limits.ts";
 import type { Services } from "../services/types.ts";
 import { SAIL_MACHINE_TOTALS_KEY } from "../services/sailKeys.ts";
+import { git } from "../test/gitRepo.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import type { StoreContext } from "./stores.ts";
 import { serverConfig } from "../test/serverConfig.ts";
@@ -119,6 +120,40 @@ describe("a runner's stores", () => {
     expect(existsSync(join(parent, "home", "boards", "work1234"))).toBe(true);
     expect((await remove("work1234")).status).toBe(204);
     expect(existsSync(join(parent, "home", "boards", "work1234"))).toBe(false);
+  });
+
+  it("keeps a deleted board's store while a worktree in it has uncommitted changes, and removes clean ones by git", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "runner-dirty-"));
+    cleanups.push(() => rmSync(parent, { recursive: true, force: true }));
+    mkdirSync(join(parent, "home"));
+    const server = await runner({ homeDir: join(parent, "home") });
+    const token = FROM_SERVER;
+    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
+    const worktrees = join(parent, "home", "boards", "work1234", "worktrees");
+    const repo = join(parent, "checkout");
+    mkdirSync(repo);
+    git(repo, "init", "-q");
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "init");
+    const clean = join(worktrees, "sessions", "checkout", "clean");
+    const dirty = join(worktrees, "sessions", "checkout", "dirty");
+    git(repo, "worktree", "add", "-q", "-b", "clean", clean);
+    git(repo, "worktree", "add", "-q", "-b", "dirty", dirty);
+    const unsaved = join(dirty, "wip.txt");
+    writeFileSync(unsaved, "uncommitted");
+    const remove = () => call(server, `${FLEET_STORES_PATH}/work1234`, token, { method: "DELETE" });
+
+    const refused = await remove();
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toMatch(/aren't committed/);
+    expect(existsSync(unsaved)).toBe(true);
+    expect(server.contexts()).toHaveLength(2);
+
+    rmSync(unsaved);
+    expect((await remove()).status).toBe(204);
+    expect(existsSync(join(parent, "home", "boards", "work1234"))).toBe(false);
+    // Git was told, so the checkout lists no worktree that is gone; their branches stay.
+    expect(git(repo, "worktree", "list", "--porcelain")).not.toMatch(/prunable/);
+    expect(git(repo, "branch", "--list")).toMatch(/dirty/);
   });
 
   it("opens the stores it has at its next start, and the others when one can't be opened", async () => {

@@ -19,9 +19,10 @@ export interface RunnerScope {
   stores(): StoreAtWork[];
   /**
    * Removes the store of a board the server deleted, with its folder; nothing for one there is none of, or the first.
-   * The reason it can't while it still holds a task of that board or works for it.
+   * The reason it can't while it still works for that board, or a worktree of the board's has changes that aren't
+   * committed.
    */
-  dropStore(boardId: string): string | null;
+  dropStore(boardId: string): Promise<string | null>;
   /**
    * How this store asks the Cortex it works for, whose tasks it keeps no copies of (ADR 0042); null when the runner
    * connects to no Cortex (a board on a computer pairs with it, or it connects to one), which keeps copies as before.

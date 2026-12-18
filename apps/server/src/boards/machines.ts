@@ -79,7 +79,13 @@ export interface SharedMachines {
   setTotals(machineId: string, limits: SailLimits | null): void;
   /** Sets what a board asks of the machine's limits for itself; null goes back to the machine's. */
   setOverride(machineId: string, boardId: string, limits: SailLimitsOverride | null): void;
-  /** The board was deleted: every machine is told to remove its store of it, now if it can be reached. */
+  /**
+   * Before a board is deleted: every machine that can be reached removes its store of it. Throws CONFLICT, with the
+   * machine's reason, when one refuses (work going on, a worktree with changes that aren't committed), and the board
+   * stays. One that can't be reached keeps its store, which no board uses any more.
+   */
+  dropStores(boardId: string): Promise<void>;
+  /** The board was deleted: what the machines' list kept of it goes. */
   boardDeleted(boardId: string): void;
   /** Share session history: whether the machine's sessions may be read from elsewhere, for every board. */
   sharesSessions(machineId: string): boolean;
@@ -361,16 +367,20 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       limitsChanged(machineId);
     },
 
-    boardDeleted(boardId) {
-      store.write(() => repo.forgetBoard(boardId));
+    async dropStores(boardId) {
       const by = deps.running()[0];
       if (!by) return;
+      // One at a time, stopping at the first that refuses. Those before it have dropped a store that held nothing of
+      // the board's that isn't on it, and make it again at the board's next call.
       for (const machine of repo.all()) {
-        // One that can't be reached now keeps the store, which no board uses any more.
-        by.ctx.integrations.fleet
-          .dropStore(machine.id, boardId)
-          .catch((error: unknown) => log.warn(`[fleet] ${machine.name}: ${messageOf(error)}`));
+        const outcome = await by.ctx.integrations.fleet.dropStore(machine.id, boardId);
+        if (outcome === "unreachable")
+          log.warn(`[fleet] ${machine.name} keeps its store of ${boardId}: it can't be reached`);
       }
+    },
+
+    boardDeleted(boardId) {
+      store.write(() => repo.forgetBoard(boardId));
     },
 
     sharesSessions: (machineId) => repo.sharesSessions(machineId),

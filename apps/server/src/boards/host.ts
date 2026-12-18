@@ -732,6 +732,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
               `changes that aren't committed, or can't be read: ${unsaved.join(", ")}. Commit the changes or remove the folder first.`,
           );
         }
+        // The machines' worktrees of it are checked as these were, and their refusal keeps the board too.
+        await machines.dropStores(id);
         shut(runtimes.get(id));
         runtimes.delete(id);
         for (const close of closing) close();

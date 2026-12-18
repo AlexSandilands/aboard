@@ -2235,8 +2235,11 @@ with (`known_as`): that board calls it as before, and every other board under `/
 front door gives to that board's store, `<runner data dir>/boards/<board id>/`, made by its first call. So a project's
 folder mapping and its worktrees are one board's alone. What is the machine's is done once: logins, T3 Code, its name,
 updates (which wait for every store's runs). A runner from before this (without `boards`) works for the board it joined
-only; every other board says it needs an update. A board that is deleted has each machine drop its store
-(`DELETE /fleet/stores/:boardId`); a machine offline then keeps it.
+only; every other board says it needs an update. Before a board is deleted, each machine drops its store
+(`DELETE /fleet/stores/:boardId`, `dropStores` in `boards/machines.ts`); a machine offline then keeps it. A machine
+refuses while work for the board goes on there, or while a worktree in the store has changes that aren't committed
+(`uncommittedWork`), and its refusal keeps the board, with the machine's reason. Git removes the clean worktrees first,
+so their branches stay.
 
 **Which boards it works for.** Every board, a new one too, until the user switches one off on the machine's card
 (`PUT /api/fleet/:id/boards/:boardId {on}`, `machine_boards.off_at`). Off, it takes nothing new from that board (the
