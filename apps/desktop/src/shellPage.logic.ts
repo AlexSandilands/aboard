@@ -144,15 +144,15 @@ export function shellPageContent(page: ShellPage): PageContent {
       return firstRunContent(page);
     case "cortex-address":
       return {
-        title: page.cloud ? "Connect to your Cortex in the cloud" : "Connect to your Cortex",
+        title: page.cloud ? "Connect to your server in the cloud" : "Connect to your server",
         text: page.cloud
-          ? "Host Cortex first, as the guide says. Then type its address here: you sign in to it in your browser, and this computer joins it to run tasks."
-          : "Type the address of the Cortex on your other machine. You sign in to it in your browser, and this computer joins it to run tasks.",
+          ? "Host it first, as the guide says, then type its address."
+          : "Type the address of the server on your other machine.",
         detail: null,
         form: {
           error: page.error,
           value: page.address,
-          placeholder: "cortex.example.com",
+          placeholder: "board.example.com",
           submit: page.checking ? "Checking…" : "Connect",
           disabled: page.checking,
         },
@@ -167,7 +167,7 @@ export function shellPageContent(page: ShellPage): PageContent {
     case "cortex-starting":
       return {
         title: "Starting the server",
-        text: "Cortex is starting on this computer. Your board opens in a moment.",
+        text: "Your board opens in a moment.",
         detail: null,
         busy: true,
         buttons: [],
@@ -175,7 +175,7 @@ export function shellPageContent(page: ShellPage): PageContent {
     case "cortex-stopped":
       return {
         title: "The server on this computer isn't running",
-        text: "Cortex didn't start, or it stopped. Nothing is lost: its data is kept. The log folder has what it wrote.",
+        text: "Nothing is lost. The log folder says why.",
         detail: page.error,
         buttons: [
           ...(page.canRestart ? [{ action: "restart-server", label: "Start it again", primary: true } as Button] : []),
@@ -185,8 +185,8 @@ export function shellPageContent(page: ShellPage): PageContent {
       };
     case "unreachable":
       return {
-        title: "Can't reach Cortex",
-        text: `${hostOf(page.cortexUrl)} didn't answer. Nothing of the board is kept on this computer, so it opens once Cortex answers again.`,
+        title: "Can't reach the server",
+        text: `${hostOf(page.cortexUrl)} didn't answer. The board opens once it does.`,
         detail: page.error,
         buttons: [{ action: "retry", label: "Try again", primary: true }, ...choose],
       };
@@ -246,7 +246,7 @@ function oldBoardsExportContent(page: Extract<ShellPage, { kind: "old-boards-exp
     case "written":
       return {
         title: "The old boards are in a file",
-        text: `Import it on your Cortex, in ${BOARDS_SETTINGS_PLACE} › Import a board file. It holds every task on them: keep it private.`,
+        text: `Import it on your server, in ${BOARDS_SETTINGS_PLACE} › Import a board file. Keep it private.`,
         detail: page.lines,
         buttons: [{ action: "show-old-boards-file", label: "Show the file", primary: true }, back],
       };
@@ -298,15 +298,15 @@ function signInContent(page: Extract<ShellPage, { kind: "sign-in" }>, choose: Bu
       };
     case "signed-out":
       return {
-        title: "Signed out of Cortex",
+        title: "Signed out",
         text: "The app's session ended or was revoked.",
         detail: null,
         buttons: [signIn("Sign in"), ...choose],
       };
     case "idle":
       return {
-        title: "Sign in to Cortex",
-        text: `Through your browser, at ${host}.`,
+        title: `Sign in to ${host}`,
+        text: "",
         detail: null,
         buttons: [signIn("Sign in with your browser"), ...choose],
       };
@@ -372,7 +372,7 @@ input{box-sizing:border-box;width:100%;margin:0 0 .75rem;padding:.55rem .7rem;bo
 @media (prefers-reduced-motion:reduce){.spinner{animation:none}}
 </style></head><body><header></header><main>
 <h1>${busy ? '<span class="spinner" aria-hidden="true"></span>' : ""}${escapeHtml(title)}</h1>
-<p>${escapeHtml(text)}</p>${notice ? `<div class="notice">${escapeHtml(notice)}</div>` : ""}${
+${text ? `<p>${escapeHtml(text)}</p>` : ""}${notice ? `<div class="notice">${escapeHtml(notice)}</div>` : ""}${
     choiceList ? `<div class="choices">${choiceList}</div>` : ""
   }${addressForm}${detail ? `<pre>${escapeHtml(detail)}</pre>` : ""}${actions}</main></body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;

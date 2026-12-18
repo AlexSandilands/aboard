@@ -14,7 +14,7 @@ const html = (page: ShellPage) => decodeURIComponent(shellPageUrl(page, "Aboard"
 describe("the app's own pages", () => {
   it("offer Try again and choosing where the server runs when Cortex can't be reached", () => {
     const content = shellPageContent({ kind: "unreachable", cortexUrl, error: "timed out", canChoose: true });
-    expect(content.title).toBe("Can't reach Cortex");
+    expect(content.title).toBe("Can't reach the server");
     expect(content.buttons.map((b) => b.action)).toEqual(["retry", "choose-again"]);
     expect(content.detail).toBe("timed out");
   });
@@ -36,6 +36,39 @@ describe("the app's own pages", () => {
     expect(page).toContain("default-src 'none'");
     expect(page).not.toContain("<script>");
     expect(page).toContain("&#60;script&#62;");
+  });
+});
+
+// code-web-gemini R5: the first run doesn't name Cortex, so the pages after it don't either, and say each thing once.
+describe("every page", () => {
+  const pages: ShellPage[] = [
+    { kind: "unreachable", cortexUrl, error: null, canChoose: true },
+    { kind: "cortex-address", cloud: true, address: "", error: null, checking: false },
+    { kind: "cortex-address", cloud: false, address: "", error: null, checking: false },
+    { kind: "cortex-starting" },
+    { kind: "cortex-stopped", error: null, canRestart: true, canChoose: true },
+    { kind: "old-boards-export", status: "written", file: "/tmp/b.boards", lines: "" },
+    ...(["idle", "waiting", "cancelled", "expired", "failed", "signed-out"] as const).map((status): ShellPage => ({
+      kind: "sign-in",
+      cortexUrl,
+      status,
+      error: null,
+      canChoose: true,
+    })),
+  ];
+
+  it("says server, not Cortex", () => {
+    for (const page of pages) {
+      const { title, text, form } = shellPageContent(page);
+      expect([page.kind, `${title} ${text}`]).not.toEqual([page.kind, expect.stringContaining("Cortex")]);
+      expect(form?.placeholder ?? "").not.toContain("cortex");
+    }
+  });
+
+  it("names the server it signs in to in the title, with nothing under it to repeat", () => {
+    const idle = shellPageContent({ kind: "sign-in", cortexUrl, status: "idle", error: null, canChoose: true });
+    expect(idle).toMatchObject({ title: "Sign in to cortex.example.com", text: "" });
+    expect(html({ kind: "sign-in", cortexUrl, status: "idle", error: null, canChoose: true })).not.toContain("<p></p>");
   });
 });
 

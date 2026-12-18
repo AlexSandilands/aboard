@@ -58,7 +58,7 @@ versions before Cortex was the only server, reads as no choice, so the first run
   say), Cortex here would start no runner beside it. So a dialog asks first: **Stop and run Cortex here** runs
   `connect stop` and goes on; **Cancel** changes nothing, as `setup this-machine` refuses then.
 - **Changing it.** The tray's **Where the server runs…** shows the first run again, with **Back** to leave it as it
-  was; so does **Choose where the server runs** on Can't reach Cortex and on the sign-in pages. A new choice first takes
+  was; so does **Choose where the server runs** on Can't reach the server and on the sign-in pages. A new choice first takes
   the runner off the Cortex elsewhere the user leaves (`connect stop`, only when its connection names that Cortex), then
   stops the server the app started, signs the app out of the Cortex it leaves, and starts the new one. The same choice
   again keeps the server running, and the app's handle on it.
@@ -216,7 +216,7 @@ and the app reads it every two minutes by itself.
 - **Another version.** A Cortex page may be newer or older than the app. The new bridge methods are optional, the web
   app shows the board rows only when the shell has all of them (`boardsBridgeOf`), and `DesktopBoards` drops what a
   newer shell adds.
-- **No copy of a Cortex board is kept.** When it can't be reached the app shows [Can't reach Cortex](#the-apps-own-pages);
+- **No copy of a Cortex board is kept.** When it can't be reached the app shows [Can't reach the server](#the-apps-own-pages);
   a board already open stays on screen, read only, as a board does when its server goes away.
 
 ### Signing in to Cortex
@@ -244,11 +244,12 @@ Pages the app shows instead of a board (`shellPage.logic.ts`): the first run's W
 choices of one short line each, This computer marked Recommended; with old boards, Bring in my old boards first and
 recommended, and **Export the old boards to a file…**) and its
 address page, Starting the server, The server on this computer isn't running (**Start it again**, **Choose where the
-server runs**, **Open log folder**), Can't reach Cortex (**Try again**, **Choose where the server runs**, and the
-error), the old boards' export, and the sign-in pages above. **Choose where the server runs** is left out in dev
+server runs**, **Open log folder**), Can't reach the server (**Try again**, **Choose where the server runs**, and the
+error), the old boards' export, and the sign-in pages above (Sign in to `<host>`). They say "the server", never Cortex,
+as the first run does, and an empty line is left out. **Choose where the server runs** is left out in dev
 (`canChoose`). They are `data:` URLs without script: each button is a link to
 `https://app.invalid/<action>`, which the window catches while one of these pages is on screen (`shellActionOf`) and
-nowhere else. A Cortex page that fails to load shows Can't reach Cortex too. They take the default theme's colours from
+nowhere else. A Cortex page that fails to load shows Can't reach the server too. They take the default theme's colours from
 `STANDALONE_PAGE_TOKENS_CSS` in contracts, as the server's sign-in pages do. Filled buttons and tags take the message
 action pair, which stays readable in dark, where white on the accent doesn't.
 

@@ -897,7 +897,7 @@ async function chooseElsewhere(address: string): Promise<void> {
   const checked = await checkCortexAddress(address, plainFetch);
   let error = checked.ok ? null : checked.error;
   if (checked.ok && checked.url === localCortexUrl(process.env)) {
-    error = "That is this computer's own Cortex: choose This computer for it.";
+    error = "That is this computer's own server: choose This computer for it.";
   }
   if (!checked.ok || error) {
     showShellPage({ ...asked, error });
