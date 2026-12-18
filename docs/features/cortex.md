@@ -305,7 +305,9 @@ WorkOS only says who is at the browser. Why, and what each app needs, is in
 4. **The confirm page** (`/oauth/confirm`) names the app with "name given by the app, not checked", where it sends the owner back, that it can
    change every board on the server (or, at a board's own address, that board by name), approve tasks, start and stop work, switch Sail on and merge, that it stays until revoked on
    the Devices page, and that coding agents should get a credential from that page instead. It can't be framed; Allow and Cancel post
-   only from this page, with the cookie's nonce. Cancel answers `access_denied`.
+   only from this page, with the cookie's nonce. Cancel answers `access_denied`. A cookie gives one answer, within its ten
+   minutes as the answer is given (`useConnecting`, after the whole form has arrived), and only from the process that
+   set it: the answers given are remembered in memory, so after the server starts again the app starts again.
 5. **Allow** sends the app a code (two minutes, once), which it trades at `POST /oauth/token` with its PKCE verifier. Only then is
    the `connector` device made, named as the app named itself, with an access key (an hour) and a refresh token.
 

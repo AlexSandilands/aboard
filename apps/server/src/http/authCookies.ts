@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import { deleteCookie, generateSignedCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import type { CookieOptions } from "hono/utils/cookie";
@@ -122,13 +123,25 @@ const Connecting = z.object({
    * the server too (U-G2). Kept when the cookie is set again on the way back from signing in.
    */
   at: z.number(),
+  /**
+   * The process that set it. The answers given are remembered in memory, so a cookie from before the server started
+   * again could give a second one: it gives none, and the app starts again (R5).
+   */
+  boot: z.string(),
 });
 export type Connecting = z.infer<typeof Connecting>;
 
-export const setConnectingCookie = (c: Context, secret: string, value: Omit<Connecting, "at"> & { at?: number }) => {
+/** This process, for the connecting cookies it sets. */
+const BOOT = randomUUID();
+
+export const setConnectingCookie = (
+  c: Context,
+  secret: string,
+  value: Omit<Connecting, "at" | "boot"> & { at?: number },
+) => {
   const at = value.at ?? Date.now();
   const left = Math.max(0, Math.ceil(SIGNING_IN_SECONDS - (Date.now() - at) / 1000));
-  return setSignedCookie(c, CONNECTING, JSON.stringify({ ...value, at }), keyOf(secret, CONNECTING), {
+  return setSignedCookie(c, CONNECTING, JSON.stringify({ ...value, at, boot: BOOT }), keyOf(secret, CONNECTING), {
     ...OPTIONS,
     maxAge: left,
   });
@@ -139,20 +152,28 @@ export async function readConnectingCookie(c: Context, secret: string): Promise<
   if (!value) return null;
   try {
     const connecting = Connecting.parse(JSON.parse(value));
-    const age = Date.now() - connecting.at;
-    if (age < 0 || age > SIGNING_IN_SECONDS * 1000 || usedConnecting.has(connecting.nonce)) return null;
-    return connecting;
+    return connecting.boot === BOOT && live(connecting, Date.now()) && !usedConnecting.has(connecting.nonce)
+      ? connecting
+      : null;
   } catch {
     return null;
   }
 }
 
+/** Whether a connecting cookie's ten minutes have not run out at `now`. */
+const live = (connecting: Connecting, now: number): boolean =>
+  now >= connecting.at && now < connecting.at + SIGNING_IN_SECONDS * 1000;
+
 /** The connecting cookies that have had their answer, until they would have run out anyway: each gives one. */
 const usedConnecting = new Map<string, number>();
 
-/** Marks a connecting cookie's answer given, so a copy of it gives no second one. False when it was given already. */
+/**
+ * Marks a connecting cookie's answer given, so a copy of it gives no second one. False when it was given already, or its
+ * time ran out: checked again here, as the answer is given, since a slow form may arrive after the cookie was read.
+ */
 export function useConnecting(connecting: Connecting): boolean {
   const now = Date.now();
+  if (connecting.boot !== BOOT || !live(connecting, now)) return false;
   for (const [nonce, until] of usedConnecting) if (until <= now) usedConnecting.delete(nonce);
   if (usedConnecting.has(connecting.nonce)) return false;
   usedConnecting.set(connecting.nonce, connecting.at + SIGNING_IN_SECONDS * 1000);

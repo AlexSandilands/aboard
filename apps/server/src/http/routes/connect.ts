@@ -212,8 +212,9 @@ export function registerConnectRoutes(
   app.post(CONNECT_CONFIRM_PATH, async (c) => {
     // The guard refuses another site's Origin; a form of ours always sends one.
     if (c.req.header("origin") !== origin()) return startAgain(c);
-    const connecting = await readConnectingCookie(c, signIn.cookieSecret);
+    // The form first: the cookie is read, and its answer taken, once the whole request is here.
     const form: Record<string, unknown> = await c.req.parseBody().catch(() => ({}));
+    const connecting = await readConnectingCookie(c, signIn.cookieSecret);
     if (!connecting?.signedIn || form.nonce !== connecting.nonce || !useConnecting(connecting)) return startAgain(c);
     clearConnectingCookie(c);
     const { redirectUri, state } = connecting;
