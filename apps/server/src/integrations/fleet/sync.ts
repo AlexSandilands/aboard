@@ -650,6 +650,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   const refusedAt = new Map<string, number>();
   /** The merged heads each open held task's machine has been told to clean for, so a merge is sent once. */
   const cleanedFor = new Map<string, string>();
+  /** When a clean-up of merged work last failed, by task: it is asked again after HAND_BACK_RETRY_MS, not every pass. */
+  const cleanFailedAt = new Map<string, { key: string; at: number }>();
 
   /** Whether something on the board's side still works on the task there, so it isn't asked for yet. */
   const stillWorking = (task: TaskSummary, machineId: string): boolean => {
@@ -673,12 +675,16 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (heads.length === 0) return;
     const key = `${machineId}:${[...heads].sort().join(",")}`;
     if (cleanedFor.get(task.id) === key || stillWorking(task, machineId)) return;
+    const failed = cleanFailedAt.get(task.id);
+    if (failed?.key === key && now().getTime() - failed.at < HAND_BACK_RETRY_MS) return;
     try {
       // The task is still open there: only what its merged PRs hold goes.
       const kept = await cleanThere(task, machineId, { onlyMerged: true });
       cleanedFor.set(task.id, key);
+      cleanFailedAt.delete(task.id);
       logInfo(log, "fleet", `cleaned up ${taskLabel(task)}'s merged work there; kept ${kept.length} worktree(s)`);
     } catch (error) {
+      cleanFailedAt.set(task.id, { key, at: now().getTime() });
       if (!(error instanceof HandBackRefused)) {
         log.warn(`[fleet] couldn't clean up ${taskLabel(task)}'s merged work there: ${messageOf(error)}`);
       }

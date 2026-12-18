@@ -466,7 +466,9 @@ session's transcript and a pasted image, stay far below it.
   `/fleet/*`, the descriptor and the update and nothing else (`servedOverConnection`), and before `welcome` the
   descriptor alone.
 - **Both ends ping** every 30 seconds and drop a connection that doesn't answer. The runner opens another, after 2
-  seconds and then twice as long each time up to 5 minutes; after a refusal it waits the 5 minutes at once.
+  seconds and then twice as long each time up to 5 minutes; after a refusal it waits the 5 minutes at once. A machine
+  that doesn't say who it is within 10 seconds is closed, not refused, so a slow handshake tries again on the usual
+  wait.
 - **The runner says it is there** once it is welcomed and every minute after (`heartbeat {status: "ready"}`,
   `HEARTBEAT_EVERY_MS`), with its load ([Any machine](#any-machine)). A ping is answered by the socket alone; this comes
   from the server, so one that hangs goes quiet. What follows when it stops is
@@ -1286,7 +1288,8 @@ PRs and nothing still working on it, sends the machine the same `POST /fleet/tas
 dropping the hold, and with `onlyMerged`: the machine removes only the worktrees whose tip is in what merged, and leaves
 every other one alone, even one with nothing to lose, since it may be another open PR's that an idle agent comes back
 to. It is
-sent once per machine and set of merged heads; a refusal is asked again by a later pass. Only the server log says so.
+sent once per machine and set of merged heads; one that fails or is refused is asked again by a pass at least two
+minutes later (`HAND_BACK_RETRY_MS`), not at every read of the machine's log. Only the server log says so.
 
 ### Archiving, deleting and moving a held task
 

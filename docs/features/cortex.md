@@ -643,7 +643,9 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
   the address Cortex's guard answers: `http://127.0.0.1:<port>` with `local`, and with another sign-in its public one
   (`publicOrigin`, through the proxy in front of it), which a call to loopback wouldn't get past. The runner then connects [as any machine does](#machines) and shows in the Fleet under
   this computer's name. On the next start the file is kept, with its address put right if Cortex's port changed, so the
-  machine and its device stay the same.
+  machine and its device stay the same. A join that fails (Cortex not answering yet) stops the runner it started, so
+  nothing listens for nobody, and starts it again to join after 5 seconds, twice as long each time up to 5 minutes;
+  its status says why meanwhile.
 - **It is a normal machine.** The owner chooses each project's folder on it ([fleet](fleet.md#projects-on-a-machine)), and
   it updates with the app it runs in, as its card says (`updatesWithApp`, from the config's `insideCortex`). It says
   `checkouts`, so the board never takes it for a board's own runner (`clonesProjects`), which clones its projects and

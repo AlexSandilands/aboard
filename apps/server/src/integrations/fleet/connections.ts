@@ -27,6 +27,9 @@ export const connectionDevice = (url: string): string | null =>
 /** How long a machine gets to say who it is once it has connected. */
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 
+/** A request the machine didn't answer in time: slow, not refused. */
+class NoAnswerError extends Error {}
+
 const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
 export interface MachineConnections {
@@ -65,6 +68,8 @@ export interface ConnectionsDeps {
    */
   ask?: (machine: MachineAsker, board: string | null, method: string, params: unknown) => Promise<unknown>;
   pingEveryMs?: number;
+  /** How long a machine has to say who it is once connected (HANDSHAKE_TIMEOUT_MS); for tests. */
+  handshakeTimeoutMs?: number;
   log?: Logger;
 }
 
@@ -130,7 +135,7 @@ function createConnection(
       return new Promise<Response>((resolve, reject) => {
         const timer = setTimeout(() => {
           waiting.delete(id);
-          reject(new Error(`The machine didn't answer within ${Math.round(timeoutMs / 1000)} seconds`));
+          reject(new NoAnswerError(`The machine didn't answer within ${Math.round(timeoutMs / 1000)} seconds`));
         }, timeoutMs);
         timer.unref();
         waiting.set(id, {
@@ -213,13 +218,16 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
       });
       let descriptor: MachineDescriptor;
       try {
-        const res = await connection.send(FLEET_DESCRIPTOR_PATH, {}, HANDSHAKE_TIMEOUT_MS);
+        const res = await connection.send(FLEET_DESCRIPTOR_PATH, {}, deps.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS);
         descriptor = await deps.readDescriptor(res, device.name);
         if (!deps.active(device.id)) throw new Error(NOT_IN_TIME);
         deps.admit(device, descriptor);
       } catch (error) {
-        log.warn(`[fleet] refused the connection of ${device.name}: ${messageOf(error)}`);
-        connection.end(messageOf(error));
+        // A machine that was only slow to say who it is (asleep, on a bad network) isn't refused: a refusal has it wait
+        // its longest before it tries again, where a closed connection has it try again soon.
+        const slow = error instanceof NoAnswerError;
+        log.warn(`[fleet] ${slow ? "closed" : "refused"} the connection of ${device.name}: ${messageOf(error)}`);
+        connection.end(slow ? null : messageOf(error));
         return;
       }
       if (socket.readyState !== socket.OPEN) return;

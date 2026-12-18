@@ -55,8 +55,13 @@ export interface LocalRunnerDeps {
   otherRunner?: () => Promise<string | null>;
   /** `joinBoard` (integrations/fleet/join.ts), for tests. */
   joinBoard?: typeof joinBoardAt;
+  /** How long it waits before it tries a failed join again, by how many failed in a row; for tests. */
+  joinRetryMs?: (failures: number) => number;
   log?: Pick<Console, "info" | "warn">;
 }
+
+/** 5 seconds, doubling to at most 5 minutes. */
+const joinRetryMs = (failures: number): number => Math.min(5_000 * 2 ** (failures - 1), 5 * 60_000);
 
 export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
   const log = deps.log ?? console;
@@ -65,6 +70,9 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
   let error: string | null = null;
   let closed = false;
   let starting: Promise<void> | null = null;
+  /** Joins that failed in a row, and the timer that tries again. */
+  let joinFailures = 0;
+  let retry: NodeJS.Timeout | null = null;
   // Where the runner reaches Cortex: the address Cortex's guard answers. With `local` that is this computer's; with
   // another sign-in it is the public one, through the proxy in front of it, as for a runner anywhere else.
   const cortexUrl = () => {
@@ -142,7 +150,31 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
       }
       server = started;
       log.info(`[runner] running this computer's tasks on ${started.url} (data: ${config.homeDir})`);
-      if ("join" in plan) await join(started);
+      if ("join" in plan) {
+        try {
+          await join(started);
+        } catch (cause) {
+          // A runner joined to nothing serves nobody: it stops, and the join is tried again after a wait.
+          server = null;
+          await started.close().catch(() => {});
+          joinFailures += 1;
+          const wait = (deps.joinRetryMs ?? joinRetryMs)(joinFailures);
+          if (!closed) {
+            retry = setTimeout(() => {
+              retry = null;
+              starting = run();
+            }, wait);
+            retry.unref();
+          }
+          throw new Error(
+            `couldn't join this Cortex (tried again in ${Math.round(wait / 1000)}s): ${messageOf(cause)}`,
+            {
+              cause,
+            },
+          );
+        }
+      }
+      joinFailures = 0;
       state = "running";
     } catch (cause) {
       state = "failed";
@@ -164,6 +196,8 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
     },
     async close() {
       closed = true;
+      if (retry) clearTimeout(retry);
+      retry = null;
       await starting?.catch(() => {});
       const current = server;
       server = null;

@@ -365,6 +365,33 @@ describe("a task on a machine whose PR merged", () => {
   });
 });
 
+describe("a task on a machine whose merged work can't be cleaned up there", () => {
+  it("is asked again after a wait, not at every read of the machine's log", async () => {
+    const pair = await setup();
+    const { board, task, net, clock } = pair;
+    board.services.tasks.move(task.id, { status: "in_progress" }, "claude");
+    const pr = board.services.links.add(task.id, { value: "https://github.com/acme/app/pull/7" }, "claude");
+    board.services.links.setSnapshot(pr.id, {
+      title: "Ship the thing",
+      checks: "passing",
+      reviewDecision: null,
+      mergeable: "mergeable",
+      headRef: "sail/1-aaaaaaaa",
+      updatedAt: new Date().toISOString(),
+      headOid: "a".repeat(40),
+      state: "merged",
+    });
+    net.rewrite = (path, res) => (path.endsWith("/clean") ? new Response("busy", { status: 500 }) : res);
+    await pair.handBack();
+    await pair.handBack();
+    await pair.handBack();
+    expect(pair.cleans()).toHaveLength(1);
+    clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
+    await pair.handBack();
+    expect(pair.cleans()).toHaveLength(2);
+  });
+});
+
 describe("a finished Cortex task on a machine", () => {
   it("leaves the machine at once, which removes its worktrees with nothing to lose and keeps the rest", async () => {
     const repo = repoWithWorktrees();
