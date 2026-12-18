@@ -652,7 +652,9 @@ describe("a runner's folder that a launcher names as the old board's", () => {
           body: JSON.stringify({ typed: old.dir, warned: shown.warnings }),
         });
         expect(removed.status).toBe(409);
-        expect(await removed.text()).toContain(`could be looked through (${db})`);
+        expect(((await removed.json()) as { error: { message: string } }).error.message).toContain(
+          `could be looked through (${db})`,
+        );
         expect(existsSync(db)).toBe(true);
         const again = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
         if (!again.found) throw new Error("no old folder");
@@ -708,7 +710,8 @@ describe("a runner's folder that a launcher names as the old board's", () => {
       });
     const unseen = await remove([]);
     expect(unseen.status).toBe(409);
-    expect(await unseen.text()).toContain(warning);
+    // Read from the JSON: a Windows path in it has its backslashes escaped.
+    expect(((await unseen.json()) as { error: { message: string } }).error.message).toContain(warning);
     expect(existsSync(join(hosted, "data.sqlite"))).toBe(true);
     // Shown, it goes with the folder, as a clean one does with no word.
     expect((await remove(shown.warnings)).status).toBe(204);
