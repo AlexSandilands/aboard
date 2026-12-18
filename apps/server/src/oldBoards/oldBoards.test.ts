@@ -706,6 +706,10 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     // Held, it is on no list: only the store has it.
     expect(stopping.host.list().map((b) => b.name)).toEqual(own);
     const cut = stopping.host.store.boards.all().find((b) => !own.includes(b.name))!;
+    // The journal has it by the name it was listed by, not the one its old board had.
+    expect(stopping.host.store.settings.get("boardsBringing")).toMatchObject({
+      boards: [{ id: cut.id, name: `${old.name} 2` }],
+    });
     const restarted = await stopping.restart({});
     const again = await ownerBrowser(restarted);
     const cutPath = brought.boards[0]!.path.replace(brought.boards[0]!.id, cut.id);
@@ -776,8 +780,11 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     moves.leaving = () => true;
     moves.sender.goingTo = () => ({ address: "https://new.example", done: false, rollingBack: false });
     const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
+    const set = vi.spyOn(cloud.host.store.settings, "set");
     await expect(cloud.host.bringing!.bringOld(by)).rejects.toThrow(/moving to https:\/\/new.example/);
     expect(cloud.host.list().map((b) => b.name)).toEqual(own);
+    // Not even for a moment: a bring under way would stop the move.
+    expect(set.mock.calls.map(([key]) => key)).not.toContain("boardsBringing");
   });
 
   it("builds every board with its history, once, and the old folder stays as it was until removed", async () => {
