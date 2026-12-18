@@ -12,6 +12,7 @@ import {
   serverCounts,
   startBlock,
   startChecked,
+  startGate,
   signInOf,
   stageLine,
   runnerLine,
@@ -242,5 +243,28 @@ describe("startChecked", () => {
       "failed",
     );
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("posts nothing once the dialog is cancelled, escaped, edited or gone while the read is held", async () => {
+    const start = vi.fn<() => void>();
+    const gate = startGate();
+    let answer: (value: typeof idle) => void = () => {};
+    const held = new Promise<typeof idle>((resolve) => (answer = resolve));
+    const result = startChecked(() => held, start, gate.next());
+    // Cancel, Escape, an edit and the dialog unmounting all drop the attempt.
+    gate.drop();
+    answer(idle);
+    await expect(result).resolves.toBe("dropped");
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("lets only the latest attempt start", async () => {
+    const start = vi.fn<() => void>();
+    const gate = startGate();
+    const first = gate.next();
+    const second = gate.next();
+    await expect(startChecked(() => Promise.resolve(idle), start, first)).resolves.toBe("dropped");
+    await expect(startChecked(() => Promise.resolve(idle), start, second)).resolves.toBe("started");
+    expect(start).toHaveBeenCalledOnce();
   });
 });

@@ -6,7 +6,7 @@ import type {
   ServerMoveView,
 } from "@repo/contracts";
 import { CopyIcon, ExternalLinkIcon, ServerIcon, Undo2Icon } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -51,6 +51,7 @@ import {
   serverCounts,
   startBlock,
   startChecked,
+  startGate,
   SIGN_IN_LABELS,
   signInOf,
   stageLine,
@@ -318,7 +319,22 @@ function MoveServerDialog({
   const block = startBlock(preview, current);
   // Asking again where a move stands, just before starting: both buttons wait for it.
   const [checking, setChecking] = useState(false);
-  const ready = block === null && !checking && checked !== null && !("problem" in checked) && !start.isPending;
+  // While it starts, nothing in the dialog moves: not its fields, Cancel, Escape or a second press.
+  const busy = checking || start.isPending;
+  const [gate] = useState(startGate);
+  // A start whose read is still out when the dialog goes away posts nothing.
+  useEffect(() => gate.drop, [gate]);
+  // What it would start changed: an attempt still out is dropped, and an old refusal goes.
+  const edited = () => {
+    gate.drop();
+    clearSettledError(start);
+  };
+  const close = () => {
+    if (busy) return;
+    gate.drop();
+    onClose();
+  };
+  const ready = block === null && !busy && checked !== null && !("problem" in checked);
   const submit = () => {
     if (!ready) return;
     const target =
@@ -341,11 +357,12 @@ function MoveServerDialog({
             },
           },
         ),
+      gate.next(),
     ).finally(() => setChecking(false));
   };
   const problem = checked && "problem" in checked && (where === "address" ? typedUrl : typed) ? checked.problem : null;
   return (
-    <Dialog open onOpenChange={(next) => !next && !start.isPending && onClose()}>
+    <Dialog open onOpenChange={(next) => !next && close()}>
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Move this server</DialogTitle>
@@ -356,13 +373,13 @@ function MoveServerDialog({
         </DialogHeader>
         <DialogPanel className="text-sm">
           {/* Locked while it starts: an edit then would lose the reply's permission link, or start a second move. */}
-          <fieldset disabled={start.isPending} className="flex min-w-0 flex-col gap-4">
+          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
             <ToggleGroup
               aria-label="Where to"
               value={[where]}
               onValueChange={(next) => {
                 if (next[0] === "machine" || next[0] === "address") setWhere(next[0]);
-                clearSettledError(start);
+                edited();
               }}
             >
               <Toggle value="machine">A joined machine</Toggle>
@@ -411,7 +428,7 @@ function MoveServerDialog({
                       setPickedId(machine.id);
                       setForm(null);
                       setTyped(false);
-                      clearSettledError(start);
+                      edited();
                     }}
                   />
                   {picked && signIn ? (
@@ -421,7 +438,7 @@ function MoveServerDialog({
                       onChange={(next) => {
                         if (next.kind === signIn.kind) setTyped(true);
                         setForm(next);
-                        clearSettledError(start);
+                        edited();
                       }}
                     />
                   ) : null}
@@ -440,7 +457,7 @@ function MoveServerDialog({
                     aria-invalid={problem !== null}
                     onChange={(e) => {
                       setTypedUrl(e.target.value);
-                      clearSettledError(start);
+                      edited();
                     }}
                     onKeyDown={(e) => e.key === "Enter" && submit()}
                   />
@@ -461,11 +478,11 @@ function MoveServerDialog({
           </fieldset>
         </DialogPanel>
         <DialogFooter>
-          <Button size="sm" variant="outline" disabled={start.isPending} onClick={onClose}>
+          <Button size="sm" variant="outline" disabled={busy} onClick={close}>
             Cancel
           </Button>
           <Button size="sm" disabled={!ready} onClick={submit}>
-            {start.isPending || checking
+            {busy
               ? "Starting…"
               : where === "machine"
                 ? `Move to ${picked?.name ?? "the machine"}`

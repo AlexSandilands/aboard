@@ -280,10 +280,30 @@ export function startBlock(
 export async function startChecked(
   check: () => Promise<{ data: { move: unknown; movedTo: unknown } | undefined; error: unknown }>,
   start: () => void,
-): Promise<"started" | "moving" | "failed"> {
+  live: () => boolean = () => true,
+): Promise<"started" | "moving" | "failed" | "dropped"> {
   const fresh = await check();
+  // The dialog was closed, or what it would start changed, while the read was out: nothing is posted.
+  if (!live()) return "dropped";
   if (fresh.error || !fresh.data) return "failed";
   if (fresh.data.move || fresh.data.movedTo) return "moving";
   start();
   return "started";
+}
+
+/**
+ * The dialog's start attempts: `next` hands one out, live until another is handed out or `drop` (Cancel, Escape, an
+ * edit, the dialog going away) ends it.
+ */
+export function startGate(): { next: () => () => boolean; drop: () => void } {
+  let current = 0;
+  return {
+    next: () => {
+      const mine = ++current;
+      return () => mine === current;
+    },
+    drop: () => {
+      current += 1;
+    },
+  };
 }
