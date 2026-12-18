@@ -180,6 +180,11 @@ let ownsServer = false;
 let stopping: Promise<void> | null = null;
 /** The server restart in progress, if any; `server` is null meanwhile. */
 let restart: Promise<void> | null = null;
+/**
+ * A start of this computer's server under way (`startLocal`): `server` is null until it is done. Another start, a switch
+ * of where the server runs, an update install and a quit wait for it, so no two start on one port and data dir.
+ */
+let starting: Promise<unknown> | null = null;
 /** What the shell remembers about itself, read once the profile path is final. */
 let prefs = readPrefs(app.getPath("userData"));
 // A development shell shows the Cortex it attaches to, whatever its profile kept from before.
@@ -235,7 +240,8 @@ const canChoose = devUrl === null;
 function findOldBoard(): string | null {
   if (devUrl !== null) return null;
   const dir = oldBoardPlace(process.env, homedir());
-  return existsSync(join(dir, "data.sqlite")) ? dir : null;
+  // As the server's `hasOldData`: a folder whose first board was deleted has only the list of the others.
+  return existsSync(join(dir, "data.sqlite")) || existsSync(join(dir, "server.sqlite")) ? dir : null;
 }
 const oldBoard = findOldBoard();
 
@@ -780,8 +786,9 @@ async function endCortexSession(cortexUrl: string): Promise<void> {
  * One the app only attached to (the service's, or `pnpm dev`'s) isn't the app's to stop, and stays.
  */
 async function leaveServer(next: DesktopSetup): Promise<void> {
-  // A restart or start-again under way has no `server` yet: let it finish, then leave what it started.
+  // A restart, start or start-again under way has no `server` yet: let it finish, then leave what it started.
   if (restart) await restart;
+  if (starting) await starting;
   if (!server || serverSetup === next) return;
   const old = server;
   server = null;
@@ -1042,8 +1049,11 @@ function installUpdate(): void {
   void updater.install(
     async () => {
       if (restart) await restart;
+      if (starting) await starting;
       const owned = ownsServer ? server : null;
-      server = null;
+      // One the app only attached to (the service's) runs on through the install: the app keeps it, and finds it again
+      // if the install fails.
+      if (owned) server = null;
       refreshTrayMenu();
       stopping = owned ? owned.stop() : null;
       try {
@@ -1381,8 +1391,20 @@ async function clearCacheAfterVersionChange(): Promise<void> {
   }
 }
 
-/** Starts this computer's server, or attaches to it. The error, when it didn't, is also kept as `localProblem`. */
-async function startLocal(): Promise<unknown> {
+/**
+ * Starts this computer's server, or attaches to it, after any start under way. The error, when it didn't, is also kept as
+ * `localProblem`.
+ */
+function startLocal(): Promise<unknown> {
+  const run = (starting ?? Promise.resolve()).then(startLocalOnce);
+  const tracked = run.finally(() => {
+    if (starting === tracked) starting = null;
+  });
+  starting = tracked;
+  return tracked;
+}
+
+async function startLocalOnce(): Promise<unknown> {
   const setup = chosenSetup();
   if (!setup) return null;
   // A development shell stays on the Cortex it attaches to: a move is the user's to follow, not a sandbox's.
@@ -1395,8 +1417,8 @@ async function startLocal(): Promise<unknown> {
   if (server && serverSetup === setup) return null;
   try {
     const started = await connectServer(serverOptions(setup));
-    // Another choice was made while it started: it isn't the one wanted any more.
-    if (chosenSetup() !== setup) {
+    // Another choice was made while it started, or the app is quitting: it isn't wanted any more.
+    if (chosenSetup() !== setup || quitting) {
       if (started.owned) await started.stop();
       return null;
     }
@@ -1560,6 +1582,13 @@ if (app.requestSingleInstanceLock()) {
       event.preventDefault();
       window?.hide();
       void restart.finally(() => app.quit());
+      return;
+    }
+    // A start under way sees we're quitting and stops what it started: wait for that, then quit.
+    if (starting) {
+      event.preventDefault();
+      window?.hide();
+      void starting.finally(() => app.quit());
       return;
     }
     // A quit while an update install stops the server waits for that stop, like a restart.

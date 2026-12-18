@@ -86,7 +86,7 @@ On start (`apps/desktop/src/server.ts`, `connectServer`) the shell probes the se
 | An older version's board server (`role` `board`, or none) | Fails: the port is in use by an older version of the product's server |
 | Something else, our server in the other role included | Fails: the port is used by another application |
 | Nothing, in dev (`brandEnv("DEV_URL")` set) | Fails: no Cortex answers, and the app only attaches in development; start it with `pnpm desktop` or `pnpm sandbox --desktop` |
-| Nothing, with the machine's [background service](fleet.md#the-service) running that part (Linux: `cortex`, or the runner on its own) | Starts the service if it is stopped, waits for its server and attaches. If it doesn't answer, the app says so and how to switch it off, and starts none of its own |
+| Nothing, with the machine's [background service](fleet.md#the-service) running that part (Linux: `cortex`, or the runner on its own, as a unit from before the service held both runs it) | Starts the service if it is stopped, waits for its server and attaches. If it doesn't answer, the app says so and how to switch it off, and starts none of its own |
 | Nothing                             | Spawns the server                                                 |
 
 Spawning forks the bundled server (`apps/server/dist/server.mjs`, from `pnpm --filter @repo/server bundle`)
@@ -98,6 +98,10 @@ on a Node of its own, is the headless server for remote machines ([Fleet](fleet.
 folder, each line stamped with the time in ISO UTC by the server (the runner inside Cortex marks its lines `[runner]`;
 [logs](fleet.md#logs)). A start that fails keeps the last 40 lines as the reason, which the app's page for this
 computer's Cortex shows.
+
+Starts go one at a time (`startLocal` keeps the one under way in `starting`): a second waits for the first, and a switch
+of where the server runs, an update install and a quit wait for it too, so two never start on one port and data dir. A
+start that finishes after a quit began stops what it started.
 
 ### The server's side
 
@@ -290,7 +294,7 @@ in the background, and installs only when you click **Restart to update**.
 - **Installing** (`installUpdate` in `main.ts`). The state goes to `installing`, the shell waits for a server restart
   in flight, stops the server it owns (gracefully: the WAL checkpoint) and calls `quitAndInstall(true, true)`: the
   per-user NSIS installer runs silently with no admin prompt and starts the new version; the AppImage replaces its
-  file (named for the new version) and relaunches; Start at login is pointed at the new file when the app starts. A quit while the server stops for an install waits for it. An attached server isn't ours and stays up. If the installer can't start, the state goes back
+  file (named for the new version) and relaunches; Start at login is pointed at the new file when the app starts. A quit while the server stops for an install waits for it. An attached server isn't ours and stays up, and the app keeps it. A start under way finishes first. If the installer can't start, the state goes back
   to `ready` with the error, the server starts again and the window reloads. **Restart server** is disabled meanwhile.
 - **Where it shows.** The **tray** has **Check for updates automatically** (under Start at login, a square icon on
   Linux) and one update item that follows the state (`updateMenuItem`): Check for updates, Checking…, Downloading vX…
