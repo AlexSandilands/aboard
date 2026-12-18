@@ -92,8 +92,8 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
         "tasks can run side by side. Calling it again after a failure returns the same T3 thread rather than " +
         "starting a second. Refused when the user hasn't let agents start threads, the task isn't approved, already " +
         "has an agent at work on it (use message_task_thread; a thread the user opened to ask about finished work " +
-        "doesn't count), is blocked by unfinished tasks, or no machine can take it now; and to an agent of a machine the user " +
-        "hasn't trusted, or of another machine than the one it starts on. Mode followup (a task in " +
+        "doesn't count), is blocked by unfinished tasks, or no machine can take it now; and to an app whose credential was added " +
+        "by hand, an agent of a machine the user hasn't trusted, or of another machine than the one it starts on. Mode followup (a task in " +
         "Review or Done) starts an agent to ask about finished work, from the epic's branch while the code is only " +
         "there; the board never messages it.",
       inputSchema: {
@@ -209,8 +209,8 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
         "nudge a stalled thread or redirect a task started with start_task_thread. Never goes to a thread the user " +
         "opened on the finished task to ask about it; with no other thread it is refused, so start_task_thread " +
         "instead. Only for T3 threads; for a session the user started, add_note on the task instead, which it reads " +
-        "on its next get_task. Refused until the user turns on Let agents start threads (Settings), and to an agent of a " +
-        "machine the user hasn't trusted, or of another machine than the thread's.",
+        "on its next get_task. Refused until the user turns on Let agents start threads (Settings), and to an app whose credential was " +
+        "added by hand, an agent of a machine the user hasn't trusted, or of another machine than the thread's.",
       inputSchema: {
         task: taskField,
         text: z.string().trim().min(1).describe("The message, written to the agent working on the task."),
