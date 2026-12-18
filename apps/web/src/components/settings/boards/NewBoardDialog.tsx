@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
+import { clearSettledError } from "~/lib/request.logic";
 import { goToBoard, useCreateBoard } from "~/state/boards";
 import { Hint } from "../fleet/parts";
 
@@ -36,9 +37,7 @@ export function NewBoardDialog({ list, onClose }: { list: BoardList; onClose: ()
       <DialogPopup className="max-w-md">
         <DialogHeader>
           <DialogTitle>New board</DialogTitle>
-          <DialogDescription>
-            A board has its own projects, tasks and settings, and nothing on it shows on another.
-          </DialogDescription>
+          <DialogDescription>Its own projects, tasks and settings.</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4 text-sm">
           <div className="flex min-w-0 flex-col gap-1">
@@ -56,9 +55,11 @@ export function NewBoardDialog({ list, onClose }: { list: BoardList; onClose: ()
                 value={name}
                 placeholder="Personal"
                 aria-invalid={problem !== null}
+                // Locked while it is made: an edit then would make a second board.
+                disabled={busy}
                 onChange={(e) => {
                   setName(e.target.value);
-                  create.reset();
+                  clearSettledError(create);
                 }}
                 onKeyDown={(e) => e.key === "Enter" && submit()}
               />
@@ -73,10 +74,7 @@ export function NewBoardDialog({ list, onClose }: { list: BoardList; onClose: ()
             <span className="text-xs font-medium text-foreground/80">Colour</span>
             <HueSwatches hue={color} onPick={setColor} />
           </div>
-          <Hint>
-            It starts with the settings of {from ?? "this board"}. Sail is off and it has no backup to GitHub until you
-            set those up there.
-          </Hint>
+          <Hint>Starts with {from ?? "this board"}&apos;s settings, with Sail and backup off.</Hint>
         </DialogPanel>
         <DialogFooter>
           <Button size="sm" variant="outline" disabled={busy} onClick={onClose}>

@@ -1,9 +1,10 @@
 import { typedBoardName, type BoardList, type BoardMove, type ListedBoard } from "@repo/contracts";
-import { PencilIcon, PlusIcon } from "lucide-react";
+import { InfoIcon, PencilIcon, PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { BoardDot } from "~/components/boards/BoardDot";
 import {
   boardActions,
+  boardDates,
   boardFacts,
   boardGroups,
   boardPlace,
@@ -16,6 +17,7 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { useNow } from "~/hooks/useNow";
+import { clearSettledError } from "~/lib/request.logic";
 import { cn } from "~/lib/utils";
 import { useArchiveBoard, useBoards, useDeleteBoard, useRestoreBoard, useUpdateBoard } from "~/state/boards";
 import { useCloudBackups } from "~/state/queries";
@@ -72,7 +74,7 @@ function ColorButton({ board }: { board: ListedBoard }) {
       <PopoverTrigger
         aria-label={`Colour of ${board.name}`}
         title="Change colour"
-        className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-10"
       >
         <BoardDot color={board.color} />
       </PopoverTrigger>
@@ -88,8 +90,7 @@ function ArchiveCallout({ board, onDone }: { board: ListedBoard; onDone: () => v
   return (
     <Callout tone="warning">
       <p>
-        <strong className="font-semibold">Archive {board.name}?</strong> It stays here and you can still read it, but
-        nothing runs on it and nothing can be changed. Its machines disconnect. You can restore it at any time.
+        <strong className="font-semibold">Archive {board.name}?</strong> It becomes read-only until you restore it.
       </p>
       <Refusal error={archive.error} />
       <div className="flex flex-wrap gap-2">
@@ -127,9 +128,11 @@ function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => vo
           autoComplete="off"
           className="max-w-72"
           value={typed}
+          // Locked while it deletes: an edit then would send a second delete.
+          disabled={remove.isPending}
           onChange={(e) => {
             setTyped(e.target.value);
-            remove.reset();
+            clearSettledError(remove);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") submit();
@@ -181,6 +184,31 @@ const Refusal = ({ error }: { error: Error | null }) =>
     </p>
   ) : null;
 
+/** What a row leaves out, one click deeper: why it couldn't be opened, its dates and where its file is. */
+function BoardDetails({ board }: { board: ListedBoard }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={<Button size="icon-xs" variant="ghost" className="pointer-coarse:size-10" />}
+        aria-label={`About ${board.name}`}
+      >
+        <InfoIcon />
+      </PopoverTrigger>
+      <PopoverPopup align="end" width="md" padding="compact">
+        <div className="flex flex-col gap-1.5 text-xs">
+          {board.error ? <p className="break-words text-destructive-foreground">{board.error}</p> : null}
+          <p className="text-muted-foreground">{boardDates(board).join(" · ")}</p>
+          <p className="text-muted-foreground">{boardPlace(window.location.host)}</p>
+          <p className="flex min-w-0 items-center gap-1">
+            <span className="min-w-0 font-mono break-all">{board.folder}</span>
+            <CopyButton text={board.folder} label="Copy the folder's path" />
+          </p>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
 function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
   const [doing, setDoing] = useState<"rename" | "archive" | "delete" | "turn-on" | null>(null);
   const restore = useRestoreBoard();
@@ -205,11 +233,14 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
                     <BoardDot color={board.color} />
                   </span>
                 )}
-                <span className="min-w-0 text-sm font-medium break-words">{board.name}</span>
+                <span className="min-w-0 truncate text-sm font-medium" title={board.name}>
+                  {board.name}
+                </span>
                 {list.canManage ? (
                   <Button
                     size="icon-micro"
                     variant="ghost-muted"
+                    className="pointer-coarse:size-10"
                     aria-label={`Rename ${board.name}`}
                     onClick={() => setDoing("rename")}
                   >
@@ -222,14 +253,9 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
             </span>
           )}
           <p className="ps-6.5 text-xs text-muted-foreground tabular-nums">{boardFacts(board).join(" · ")}</p>
-          <p className="flex min-w-0 items-center gap-1 ps-6.5 text-xs text-muted-foreground">
-            <span className="min-w-0">
-              {boardPlace(window.location.host)} <span className="font-mono break-all">{board.folder}</span>
-            </span>
-            <CopyButton text={board.folder} label="Copy the folder's path" />
-          </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          <BoardDetails board={board} />
           {can.open ? (
             <Button size="xs" variant="ghost" render={<a href={board.path} aria-label={`Open ${board.name}`} />}>
               Open
@@ -270,9 +296,9 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
           ) : null}
         </div>
       </div>
-      {board.error || restore.error ? (
+      {restore.error ? (
         <Callout tone="error">
-          <p className="break-words">{restore.error?.message ?? board.error}</p>
+          <p className="break-words">{restore.error.message}</p>
         </Callout>
       ) : null}
       {doing === "turn-on" && can.restore && board.moved ? (
@@ -299,12 +325,6 @@ function BoardsCard({ list }: { list: BoardList }) {
     <SettingsGroup>
       <Part title={archived.length > 0 ? "Active" : "On this server"}>{rows(active)}</Part>
       {archived.length > 0 ? <Part title="Archived">{rows(archived)}</Part> : null}
-      {list.boards.length === 1 ? (
-        <SettingsNote>
-          Make another board to keep things apart, such as one for personal projects beside this one. Each has its own
-          projects, tasks, settings and Sail.
-        </SettingsNote>
-      ) : null}
     </SettingsGroup>
   );
 }

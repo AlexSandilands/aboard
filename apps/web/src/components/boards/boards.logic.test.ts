@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SUGGESTED_HUES } from "../labels/labels.logic";
 import {
   boardActions,
+  boardDates,
   boardFacts,
   boardGroups,
   boardPlace,
@@ -98,16 +99,13 @@ describe("the Boards page", () => {
   });
 
   it("says what is known of a board", () => {
-    expect(boardFacts(main, "en-GB")).toEqual(["3 tasks", "Created 10 Dec 2026", "Not used yet"]);
-    expect(boardFacts({ ...old, taskCount: 1, lastUsedAt: NOON_ON_THE_10TH }, "en-GB")).toEqual([
-      "1 task",
-      "Created 10 Dec 2026",
-      "Last used 2h ago",
-      "Archived 10 Dec 2026",
-    ]);
+    expect(boardFacts(main, "en-GB")).toEqual(["3 tasks"]);
+    expect(boardFacts({ ...old, taskCount: 1 }, "en-GB")).toEqual(["1 task", "Archived 10 Dec 2026"]);
     expect(boardFacts({ ...main, taskCount: 0 }, "en-GB")[0]).toBe("No tasks");
     // One that can't be read has no count.
-    expect(boardFacts(broken, "en-GB")[0]).toBe("Created 10 Dec 2026");
+    expect(boardFacts(broken, "en-GB")).toEqual([]);
+    expect(boardDates(main, "en-GB")).toEqual(["Created 10 Dec 2026", "Not used yet"]);
+    expect(boardDates({ ...old, lastUsedAt: NOON_ON_THE_10TH }, "en-GB")[1]).toBe("Last used 2h ago");
   });
 
   it("names the server a board is stored on", () => {

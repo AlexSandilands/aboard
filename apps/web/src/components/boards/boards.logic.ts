@@ -48,19 +48,23 @@ const taskCountLabel = (count: number): string =>
   count === 0 ? "No tasks" : `${count.toLocaleString()} task${count === 1 ? "" : "s"}`;
 
 /** What is known of a board, each part a short phrase. What can't be read is left out. */
-export function boardFacts(
-  board: Pick<ListedBoard, "taskCount" | "createdAt" | "lastUsedAt" | "archivedAt" | "moved">,
-  locale?: string,
-): string[] {
+/** A board's row on the Boards page: its count of tasks, and where it went or when it was archived. */
+export function boardFacts(board: Pick<ListedBoard, "taskCount" | "archivedAt" | "moved">, locale?: string): string[] {
   return [
     ...(board.taskCount === null ? [] : [taskCountLabel(board.taskCount)]),
-    `Created ${dayLabel(board.createdAt, locale)}`,
-    board.lastUsedAt ? `Last used ${formatRelativeTimeLabel(board.lastUsedAt)}` : "Not used yet",
     ...(board.moved
       ? [board.moved.state === "moving" ? `Moving to ${board.moved.to}` : `Moved to ${board.moved.to}`]
       : board.archivedAt
         ? [`Archived ${dayLabel(board.archivedAt, locale)}`]
         : []),
+  ];
+}
+
+/** What is known of a board beyond its row, one click deeper: when it was made and last used. */
+export function boardDates(board: Pick<ListedBoard, "createdAt" | "lastUsedAt">, locale?: string): string[] {
+  return [
+    `Created ${dayLabel(board.createdAt, locale)}`,
+    board.lastUsedAt ? `Last used ${formatRelativeTimeLabel(board.lastUsedAt)}` : "Not used yet",
   ];
 }
 
