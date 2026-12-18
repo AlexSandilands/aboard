@@ -119,7 +119,10 @@ again on the old copy (`backFrom`).
   starts after the check finds its board archived. From `rolling-back` on it never refuses: it sends the machines back
   (over connections it keeps open while rolling back, `sendingBack`), shuts what came with the copy out (`shutOut`) and
   saves `rolled-back`, and a failure is answered as one (500), so the old host asks again rather than offer Finish; a
-  restart or the sweep finishes it too (`finishRollback`).
+  restart or the sweep finishes it too (`finishRollback`). While it is `rolling-back` no board there is turned on, one
+  archived before the move too, nor made or brought in (`refuseWhileRollingBack` in `boards/host.ts`, inside the board's
+  turn): it would run there while the old host runs it again. Once rolled back the owner may turn one on there, knowing
+  so, and a setup link made there counts only then.
 - **A rolled-back host keeps taking machines for a week, to send them back.** A machine that followed the server there
   but was off, or still reconnecting, when the owner rolled back would otherwise stay on an archived host. Its
   connections stay open as while it moves (`sendingBack` in `receiver.ts`); it tries every 2 seconds for a minute after
@@ -177,8 +180,10 @@ again on the old copy (`backFrom`).
   until that Cortex has started (a server that starts again before then asks for the move again), and a move that is
   over drops its key and the browser's secrets from its row. The database is backed up to the bucket. The copy sent
   has every move's key and secrets taken out (`withoutMoveSecrets` in `snapshot.ts`), and is deleted once the move ends:
-  at Finish, at a roll back, and as the server starts again after a stop that left one. A new host answers a roll back
-  asked again with no more than its state.
+  at Finish, at a roll back, and as the server starts again after a stop that left one; one that can't be removed is
+  logged and tried again at each minute's sweep, which also takes the copy of a move that failed (`dropCopy` in
+  `sender.ts`), so it never stops the server starting. A new host answers a roll back asked again with no more than its
+  state.
 - **The runner's relay passes the move API only**: the hello and a move's own calls, each with its key. It goes past
   the Cortex's guard, so anything else would open that Cortex to whoever reaches the runner's machine API.
 - **The wizard checks the sign-in form**, but the new host decides: the address has to be https, and every way but

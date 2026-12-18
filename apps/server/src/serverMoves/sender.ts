@@ -818,8 +818,22 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     store.write(() => store.serverMoves.put({ ...recordOf(id), returnKeyHash: null }));
     save(id, { stage: "rolled-back", error: null, runners: [] });
     // The copy it sent is of no more use: the server runs here, on its own data.
-    rmSync(join(serverMoveDir(config.homeDir, id), "out"), { recursive: true, force: true });
+    dropCopy(id);
     logInfo(log, "server-moves", "rolled back: the server runs here again");
+  }
+
+  /**
+   * Removes the copy a move sent (`out`), once it is of no more use. One that can't be removed is logged and left for
+   * the next sweep: nothing runs on it, so it holds up neither the move nor the server starting.
+   */
+  function dropCopy(id: string): void {
+    const out = join(serverMoveDir(config.homeDir, id), "out");
+    if (!existsSync(out)) return;
+    try {
+      rmSync(out, { recursive: true, force: true });
+    } catch (error) {
+      log.warn(`[server-moves] couldn't remove the copy sent, ${out}: ${messageOf(error)}. Tried again later`);
+    }
   }
 
   function drive(id: string): Promise<void> {
@@ -1191,7 +1205,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       if (data.stage !== "verifying") throw new AppError("CONFLICT", "The move isn't ready to finish");
       const keptUntil = new Date(now().getTime() + SERVER_MOVE_KEEP_MS).toISOString();
       save(id, { stage: "done", keptUntil, error: null });
-      rmSync(join(serverMoveDir(config.homeDir, id), "out"), { recursive: true, force: true });
+      dropCopy(id);
       // This Cortex's own runner, and the new Cortex's machine's when it was the only way there, follow now.
       const own = deps.ownMachine();
       const stayed = viaRunner(data) ? data.machineId : null;
@@ -1247,9 +1261,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     resume() {
       for (const move of store.serverMoves.all("from")) {
         const stage = dataOf(move).stage;
-        // A move that ended keeps no copy to send: one a stop left behind goes now.
-        if (isServerMoveOver(stage))
-          rmSync(join(serverMoveDir(config.homeDir, move.id), "out"), { recursive: true, force: true });
+        // A move that ended keeps no copy to send: one a stop left behind goes now, or at a sweep.
+        if (isServerMoveOver(stage)) dropCopy(move.id);
         if (isServerMoveOver(stage) || stage === "allowing" || stage === "verifying") continue;
         void drive(move.id);
       }
@@ -1258,6 +1271,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     sendingOn: () => movedAway() !== null,
 
     async sweep() {
+      for (const move of store.serverMoves.all("from")) if (isServerMoveOver(dataOf(move).stage)) dropCopy(move.id);
       const done = movedAway();
       if (!done) return;
       const data = dataOf(done);

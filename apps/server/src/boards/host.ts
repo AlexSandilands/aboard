@@ -634,8 +634,21 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       }),
   };
 
+  /**
+   * Refuses turning a board on, or making one, while this host rolls a move back (its committed `rolling-back` row): the
+   * old Cortex runs its boards again, and one running here too would take changes it never gets (ADR 0043). Once rolled
+   * back, the owner may turn one on knowing so (`restore`).
+   */
+  const refuseWhileRollingBack = (what: string) => {
+    const back = store.serverMoves.all("to").find((move) => move.state === "rolling-back");
+    if (!back) return;
+    const from = (back.data as { from?: string }).from ?? "the old Cortex";
+    throw new AppError("CONFLICT", `${what} while the server rolls back to ${from}. Try again once it has`);
+  };
+
   /** Refuses a change while the server moves away: it wouldn't reach the new host (ADR 0043). */
   const refuseWhileLeaving = (what: string) => {
+    refuseWhileRollingBack(what);
     const going = host.serverMoves?.leaving() ? host.serverMoves.sender.goingTo() : null;
     if (!going) return;
     throw new AppError(
@@ -781,6 +794,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         const record = recordOf(id);
         // It would run here while the copy runs there, each with changes the other never gets. A week after Finish
         // the owner may turn a moved board back on, knowing so (Sail starts paused).
+        refuseWhileRollingBack(`"${record.name}" can't be turned on`);
         if (host.serverMoves?.sender.goingTo()?.done === false)
           refuseWhileLeaving(`"${record.name}" can't be turned on`);
         if (record.archivedAt !== null) {

@@ -108,8 +108,9 @@ export function createServerMoves(
       if (going) return `The server moved to ${going.address}: change its devices and passkeys there`;
       const back = receiver.sendingBack();
       // A roll back shut out every credential that came with the copy left here: the owner gets back in to read it with
-      // a setup link made here since (`shutOut` dropped the older ones), which reaches no other host.
-      if (back && change === "setup") return null;
+      // a setup link made here since (`shutOut` dropped the older ones, once it has rolled back), which reaches no other
+      // host.
+      if (back?.state === "rolled-back" && change === "setup") return null;
       if (back)
         return `The server moved back to ${(back.data as { from: string }).from}: change its devices and passkeys there`;
       return null;

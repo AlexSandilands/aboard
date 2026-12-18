@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -610,6 +610,36 @@ describe("moving the whole server to another Cortex", () => {
     expect(await read(a.now().server.url, app.token)).toBe(401);
   }, 90_000);
 
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "starts with a sent copy it can't remove, and removes it at a sweep",
+    async () => {
+      const [old, fresh] = await Promise.all([cortex(), cortex()]);
+      await seed(old.now());
+      const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+      const started = await startMove(atOld, atNew, fresh.now().server.url);
+      await until(atOld, "verifying");
+      await fresh.restarted();
+      await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST" });
+      await until(atOld, "rolled-back");
+      // A copy a stop left behind, in a folder that can't be emptied: logged, and the server starts.
+      const out = join(old.now().config.homeDir, "server-moves", started.id, "out");
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, "server.sqlite"), "");
+      chmodSync(out, 0o500);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const sender = old.now().host.serverMoves!.sender;
+      try {
+        expect(() => sender.resume()).not.toThrow();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(out));
+      } finally {
+        chmodSync(out, 0o700);
+      }
+      await sender.sweep();
+      expect(existsSync(out)).toBe(false);
+    },
+    60_000,
+  );
+
   it("changes nothing on the new host when it refuses a roll back, and finishes one a stop cut short", async () => {
     const [old, fresh] = await Promise.all([cortex(), cortex()]);
     const { task } = await seed(old.now());
@@ -892,6 +922,56 @@ describe("moving the whole server to another Cortex", () => {
         .every((b) => b.state === "archived"),
     ).toBe(true);
   }, 45_000);
+
+  it("turns no board on, nor makes one, on the new host while it rolls back, and lets the owner once it has", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    // A board archived before the move comes along archived, with no move's mark: a restore the page offers.
+    const shelved = await old.now().host.create({ name: "Shelved", color: 100 }, old.now().host.defaultId());
+    await old.now().host.archive(shelved.id);
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    const there = fresh.now();
+    const atThere = await ownerBrowser(there);
+    // The machine that came with the copy is connected there, and holds its answer to being sent back.
+    const engine = there.host.store.machines.all().find((m) => m.name === "engine")!;
+    there.host.store.write(() =>
+      there.host.store.machines.put({ ...engine, routes: [{ kind: "socket", deviceId: "d-engine" }] }),
+    );
+    let asked = () => {};
+    let answer = () => {};
+    const isAsked = new Promise<void>((resolve) => (asked = resolve));
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    vi.spyOn(there.host.scope(there.host.defaultId()).machines.connections, "request").mockImplementation(async () => {
+      asked();
+      await answered;
+      return new Response(null, { status: 200 });
+    });
+    const rolling = atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST", json: {} });
+    await isAsked;
+    expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolling-back"]);
+    const ids = there.host.list().map((b) => b.id);
+    expect(ids).toContain(shelved.id);
+    for (const id of ids) {
+      const restore = await atThere.request(`/api/boards/${id}/restore`, { method: "POST", json: {} });
+      expect(restore.status).toBe(409);
+      expect(await restore.text()).toContain("rolls back to");
+    }
+    const made = await atThere.request("/api/boards", { method: "POST", json: { name: "New one", color: 10 } });
+    expect(made.status).toBe(409);
+    expect(there.host.all().every((b) => b.state === "archived")).toBe(true);
+    // Nor does a setup link made here count yet: those that came with the copy are only shut out at the end.
+    expect(there.host.serverMoves!.devicesRefusal("setup")).toMatch(/moved back to/);
+    answer();
+    expect((await rolling).status).toBe(200);
+    await vi.waitFor(() => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]));
+    expect(there.host.serverMoves!.devicesRefusal("setup")).toBeNull();
+    // Rolled back, the owner may turn one on here, knowing a copy runs there.
+    const restored = await atThere.request(`/api/boards/${shelved.id}/restore`, { method: "POST", json: {} });
+    expect(restored.status).toBe(200);
+  }, 60_000);
 
   it("confirms when the first board is archived, telling a board that runs", async () => {
     const [old, fresh] = await Promise.all([cortex(), cortex()]);
