@@ -2299,8 +2299,11 @@ other boards have taken of the machine (`boards/machineShare.ts`), so Start plan
 
 **Agents on the machine** keep one address. A tool call at the unprefixed `/mcp`, and `/api/tasks/:ref`, goes to the
 store of the task it names, else of its project, else of its folder (`runner/route.ts`); the store asks Cortex
-(`findTask`) which task a reference names. A number two boards share, or a folder two boards' projects share, is refused
-with both ids, never guessed. A batch of tool calls is refused too, as each may be for another board. The front door
+(`findTask`) which task a reference names. Every argument that names a task counts (`TASK_ARGUMENTS` in
+`http/toolCall.ts`, which Cortex's own board routing reads too): `task`, `tasks`, `epic`, `byTask`, `beforeTask`,
+`afterTask` and the `blockedBy` lists. A number two boards share, or a folder two boards' projects share, is refused
+with both ids, never guessed; so is a number while a board can't say whether it has it (its `findTask` failed), as it
+may be that board's. An id needs only the board that has it. A batch of tool calls is refused too, as each may be for another board. The front door
 runs the first store's guard before it looks, as that refusal names tasks. A run's own MCP address is its store's.
 
 **Replacing** a machine on one board replaces it on every board (`SharedMachines.replace`): refused while the new install

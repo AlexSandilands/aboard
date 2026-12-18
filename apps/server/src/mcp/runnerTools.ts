@@ -46,7 +46,8 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "lost means the call may have been made: read the task again before you repeat it.\n" +
   "- The machine may work for several boards of Cortex: a call goes to the board whose task, project or folder it " +
   "names. Two boards can use the same task number, so when a number names a task of each, the call is refused with " +
-  "both tasks' ids: call again with the id of the one you mean.";
+  "both tasks' ids: call again with the id of the one you mean. While a board can't say whether it has the number, " +
+  "the call is refused too: call again later, or with the task's id.";
 
 type Args = Record<string, unknown>;
 

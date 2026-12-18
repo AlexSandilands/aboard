@@ -302,7 +302,8 @@ that machine, which works for one board.
 
 A machine works for every board of its server ([ADR 0038](../decisions/0038-a-machine-works-for-every-board-of-one-server.md)),
 and its agents keep one address: a tool call goes to the board of the task it names (asked of Cortex, `findTask`),
-else of its project or folder, and a number or folder two boards share is refused with both ids (`runner/route.ts`).
+else of its project or folder, and a number or folder two boards share is refused with both ids, as is a number while
+a board can't say whether it has it (`runner/route.ts`).
 `PASS_THROUGH_INSTRUCTIONS` and the shipped skill say so. No tool manages boards, on the server or on a machine.
 
 ### Who did it
