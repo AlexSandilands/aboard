@@ -29,6 +29,9 @@ other side, no key and no old copy to turn off.
 - The folder is read in full (below) only until its boards are brought, and that read is kept while its databases'
   sizes and times stay the same (`oldDatabasesStamp`): it copies and migrates every database and hashes every image.
   Once they are brought, the section shows what was brought and reads no database.
+- That read can take a while, so **Bring them in**'s row (`#server.boards.old-bring`) is there from the start, reading
+  and then with the report or the read's error and Try again (`oldBoardsRow`). A link to it, such as the first run's,
+  lands on it however late the report comes, and the owner still confirms with **Bring them in**.
 - **Cortex elsewhere.** The desktop app's first run offers **Export the old boards to a file…**, and
   `<id>-server setup cloud` / `elsewhere` offers to write one; `<id>-server old-boards export [file]` does it at a
   terminal. The owner imports the file on Cortex, under [Board files](#board-files).

@@ -1,6 +1,6 @@
-import { MOVE_PART_BYTES } from "@repo/contracts";
+import { MOVE_PART_BYTES, type OldBoardsView } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { fileProblem, partRange, sizeLine } from "./boardFiles.logic";
+import { fileProblem, oldBoardsRow, partRange, sizeLine } from "./boardFiles.logic";
 
 describe("partRange", () => {
   it("cuts a file into move parts, the last one short", () => {
@@ -24,5 +24,35 @@ describe("sizeLine", () => {
     expect(sizeLine(512)).toBe("512 B");
     expect(sizeLine(1536)).toBe("1.5 KB");
     expect(sizeLine(300 * 1024 * 1024)).toBe("300 MB");
+  });
+});
+
+describe("oldBoardsRow", () => {
+  const found = (brought: boolean) =>
+    ({
+      found: true,
+      report: {},
+      brought: brought ? { at: "2026-12-19T00:00:00.000Z" } : null,
+      removed: false,
+      warnings: [],
+    }) as unknown as OldBoardsView;
+  const read = (data: OldBoardsView | undefined, error: Error | null = null) => ({ data, error });
+
+  it("holds the place a link to Bring them in lands on from the first frame, so a late scan still ends there", () => {
+    // A first-run link opens the page while the scan runs: the anchor is there before the report, and stays the
+    // same row once it comes, however late.
+    const states = [read(undefined), read(undefined), read(found(false))].map(oldBoardsRow);
+    expect(states).toEqual(["reading", "reading", "bring"]);
+  });
+
+  it("keeps the place when the scan fails, with what went wrong", () => {
+    expect(oldBoardsRow(read(undefined, new Error("offline")))).toBe("failed");
+    // Read once, a failed refresh doesn't take the confirmation away.
+    expect(oldBoardsRow(read(found(false), new Error("offline")))).toBe("bring");
+  });
+
+  it("shows nothing without an old folder, and what came once its boards are brought", () => {
+    expect(oldBoardsRow(read({ found: false, dataDir: null }))).toBeNull();
+    expect(oldBoardsRow(read(found(true)))).toBe("brought");
   });
 });
