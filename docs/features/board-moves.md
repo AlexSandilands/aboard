@@ -103,7 +103,9 @@ the folder uses this Cortex's own runner; a file from the old folder names the r
 A project with no repository gets the folder as it is built (`fitForCortex`); one with a repository gets it as its
 checkout once the board is on the list (`placeFolders`), when that runner is connected. Otherwise the folder waits
 (`broughtFolders`), and Cortex's sweep sets it once the runner is there. A folder the runner refuses (it isn't a
-checkout of the repository, say) is named in the result, to choose again on Cortex.
+checkout of the repository, say) is named in the result, to choose again on Cortex. An archived board is read-only
+and has no machines, so its folders wait until it runs again, and the sweep leaves them alone meanwhile. What the result
+says of each folder is kept with it (`oldBoardsBrought`), so Settings shows it after a reload too.
 
 ## Board files
 

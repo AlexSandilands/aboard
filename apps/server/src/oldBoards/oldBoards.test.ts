@@ -208,7 +208,10 @@ function fill(ctx: MovingContext, projectId: string, taskId: string) {
  * image, a task a machine numbered, a task a machine holds, two projects of one repository, a folder whose repository
  * only its `origin` names, and a worktree with work not committed.
  */
-async function oldFolder({ unreadable = false }: { unreadable?: boolean } = {}) {
+async function oldFolder({
+  unreadable = false,
+  archivedSide = false,
+}: { unreadable?: boolean; archivedSide?: boolean } = {}) {
   const home = await computer();
   const first = home.host.moving.contextOf(home.host.defaultId())!;
   const { project, task, image, folder } = seed(first);
@@ -257,6 +260,7 @@ async function oldFolder({ unreadable = false }: { unreadable?: boolean } = {}) 
   // A board on the list whose database is gone, so it can't be read.
   const gone = unreadable ? await home.host.create({ name: "Gone", color: 200 }, home.host.defaultId()) : null;
 
+  if (archivedSide) await home.host.archive(side.id);
   const dir = home.config.homeDir;
   const name = home.host.list()[0]!.name;
   await home.stop();
@@ -959,6 +963,9 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     const shown = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
     if (!shown.found) throw new Error("no old folder");
     expect(shown.brought?.boards).toHaveLength(2);
+    // What it said of the folders it couldn't set yet still shows, as the bring answered it.
+    expect(brought.boards.flatMap((b) => b.folders).length).toBeGreaterThan(0);
+    expect(shown.brought?.boards.map((b) => b.folders)).toEqual(brought.boards.map((b) => b.folders));
     expect(shown.warnings).toEqual([
       expect.stringMatching(/^Gone: its database isn't there\. It wasn't brought/),
       expect.stringMatching(/^The old board changed after its boards were brought/),
@@ -1060,6 +1067,42 @@ describe("board files", () => {
       const again = await importFile(browser, path);
       expect(again.status).toBe(409);
       expect(await again.text()).toMatch(/was imported here on/);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves an archived board's folders waiting until it runs again, and tries none of them meanwhile", async () => {
+    const old = await oldFolder({ archivedSide: true });
+    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+    try {
+      const path = join(work, "old.boards");
+      await exportOldFolder(old.dir, path, { runners: ["runner-of-home"] });
+      const cloud = await cortexOn(join(work, "none"));
+      // This computer's runner is one of Cortex's machines and connected.
+      cloud.server.ctx.services.fleet.add({
+        instanceId: "runner-of-home",
+        name: "home",
+        routes: [{ kind: "socket", deviceId: "home" }],
+      });
+      vi.spyOn(cloud.host.scope(cloud.host.defaultId()).machines.connections, "connected").mockReturnValue(true);
+      const res = await importFile(await ownerBrowser(cloud), path);
+      expect(res.status).toBe(200);
+      const side = ((await res.json()) as BroughtBoards).boards.find((b) => b.name === "Side")!;
+      expect(side.folders.length).toBeGreaterThan(0);
+      for (const line of side.folders) expect(line).toMatch(/once the board runs again/);
+      const sideId = arrived(cloud).get("Side")!.id;
+      const waiting = () =>
+        ((cloud.host.store.settings.get("broughtFolders") as Array<{ boardId: string }>) ?? []).filter(
+          (w) => w.boardId === sideId,
+        );
+      expect(waiting()).toHaveLength(side.folders.length);
+      // The sweep, each minute, doesn't try them on Side, which can't take one: they stay as they are.
+      const looked = vi.spyOn(cloud.host.moving, "contextOf");
+      await cloud.host.bringing!.sweep();
+      await cloud.host.bringing!.sweep();
+      expect(looked.mock.calls.map(([id]) => id)).not.toContain(sideId);
+      expect(waiting()).toHaveLength(side.folders.length);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

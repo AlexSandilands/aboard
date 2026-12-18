@@ -152,6 +152,10 @@ export async function placeFolders(
 export const waitingLine = (title: string, folder: string): string =>
   `${title}: ${folder} is set on this computer's runner once it is one of Cortex's machines and connected`;
 
+/** A sentence for a folder of an archived board, which is read-only and has no machines until it runs again. */
+const archivedLine = (title: string, folder: string): string =>
+  `${title}: ${folder} is set on this computer's runner once the board runs again`;
+
 /**
  * Builds each board here and puts it on the list, held, in order. All or nothing: a board that fails takes those built
  * before it off the list again (they are this call's alone), and throws. Once all are listed, `deps.commit` keeps what
@@ -263,6 +267,13 @@ export async function bringBoards(
   const waiting: WaitingFolder[] = [];
   for (const [i, board] of brought.entries()) {
     const { wanted, titles } = toPlace[i]!;
+    // Archived, it takes no folder: they wait for it to run again (`placeWaiting`).
+    if (boards[i]!.archived) {
+      for (const w of wanted) waiting.push({ boardId: board.id, ...w, runners: [...deps.runners] });
+      board.folders.push(...wanted.map((w) => archivedLine(titles.get(w.projectId) ?? w.projectId, w.folder)));
+      logInfo(deps.log, "boards", `brought the board ${board.name} here, with its history`);
+      continue;
+    }
     const placed = await placeFolders(host, board.id, machineId, wanted, deps.log);
     for (const entry of placed.waiting) waiting.push({ boardId: board.id, ...entry, runners: [...deps.runners] });
     board.folders.push(

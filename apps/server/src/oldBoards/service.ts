@@ -202,6 +202,8 @@ export function createBoardBringing(
       deps: Pick<BringDeps, "made" | "unmade" | "commit">,
     ) => Promise<{ boards: BroughtBoard[]; waiting: WaitingFolder[] }>,
     done: (result: { boards: BroughtBoard[]; waiting: WaitingFolder[] }) => void,
+    /** Once the folders are set: what was kept may say more now, which lines name the folders that wait. */
+    placed?: (result: { boards: BroughtBoard[]; waiting: WaitingFolder[] }) => void,
   ): Promise<{ boards: BroughtBoard[]; waiting: WaitingFolder[] }> => {
     host.refuseWhileLeaving("Boards can't be brought in");
     await undoCut();
@@ -231,9 +233,10 @@ export function createBoardBringing(
       throw error;
     });
     const ids = new Set(result.boards.map((b) => b.id));
-    store.write(() =>
-      store.settings.set(WAITING_KEY, [...readWaiting().filter((w) => !ids.has(w.boardId)), ...result.waiting]),
-    );
+    store.write(() => {
+      store.settings.set(WAITING_KEY, [...readWaiting().filter((w) => !ids.has(w.boardId)), ...result.waiting]);
+      placed?.(result);
+    });
     return result;
   };
   const readBrought = (): Brought | null => Brought.safeParse(store.settings.get(BROUGHT_KEY)).data ?? null;
@@ -317,7 +320,13 @@ export function createBoardBringing(
     const waiting = readWaiting();
     const left: WaitingFolder[] = [];
     for (const entry of waiting) {
-      if (!store.boards.get(entry.boardId)) continue;
+      const board = store.boards.get(entry.boardId);
+      if (!board) continue;
+      // An archived board is read-only: its folders wait until it runs again.
+      if (board.archivedAt !== null) {
+        left.push(entry);
+        continue;
+      }
       const machineId = folderMachineOf(host, entry.runners);
       const machine = machineId ? store.machines.get(machineId) : null;
       // A checkout is set through the runner, so it waits until it is connected.
@@ -449,6 +458,8 @@ export function createBoardBringing(
             store.settings.set(BROUGHT_KEY, result);
             store.settings.set(WAITING_KEY, [...readWaiting(), ...done.waiting]);
           },
+          // The boards' lines on their folders, set or waiting, are known only now.
+          (placed) => store.settings.set(BROUGHT_KEY, { ...result!, boards: placed.boards }),
         );
         const built = result!;
         logInfo(log, "boards", `brought ${built.boards.length} board(s) from ${dir}`);
