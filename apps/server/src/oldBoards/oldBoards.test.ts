@@ -624,6 +624,81 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     expect(names(restarted).toSorted()).toEqual([...own, `${old.name} 2`, "Side"].toSorted());
   });
 
+  it("undoes a stop between putting a board on the list and anything after it, and a bring again doesn't double it", async () => {
+    const old = await oldFolder();
+    const names = (cloud: BoardsServer) => cloud.host.list().map((b) => b.name);
+    const cloud = await cortexOn(old.dir);
+    const own = names(cloud);
+    const moving = cloud.host.moving;
+    const list = moving.listStaged.bind(moving);
+    let stops = 1;
+    // The server dies as the list is written, before the bring hears of it.
+    moving.listStaged = async (id, board) => {
+      const listed = await list(id, board);
+      if (stops-- > 0) throw new BringCrash("the server stopped");
+      return listed;
+    };
+    const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
+    await expect(cloud.host.bringing!.bringOld(by)).rejects.toThrow(BringCrash);
+    expect(names(cloud)).toHaveLength(own.length + 1);
+    // A bring again, before any restart, first undoes the one cut short.
+    const brought = await cloud.host.bringing!.bringOld(by);
+    expect(brought.boards.map((b) => b.name)).toEqual([`${old.name} 2`, "Side"]);
+    expect(names(cloud).toSorted()).toEqual([...own, `${old.name} 2`, "Side"].toSorted());
+  });
+
+  it("keeps a board it brings closed until the whole bring is done, and a restart undoes one before it opens", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const browser = await ownerBrowser(cloud);
+    const own = cloud.host.list().map((b) => b.name);
+    const moving = cloud.host.moving;
+    const list = moving.listStaged.bind(moving);
+    let open: () => void = () => {};
+    const waiting = new Promise<void>((resolve) => (open = resolve));
+    const seen: Array<{ status: number; why: string }> = [];
+    moving.listStaged = async (id, board) => {
+      const listed = await list(id, board);
+      const res = await browser.request(`${listed.path}api/projects`);
+      seen.push({ status: res.status, why: await res.text() });
+      await waiting;
+      return listed;
+    };
+    const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
+    const bringing = cloud.host.bringing!.bringOld(by);
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toMatchObject({ status: 409, why: expect.stringContaining("being brought in") });
+    open();
+    const brought = await bringing;
+    // Once the bring is done, each answers.
+    for (const board of brought.boards) expect((await browser.request(`${board.path}api/projects`)).status).toBe(200);
+
+    // A stop after the first is listed: the next start doesn't open it, and takes it off again.
+    const stopping = await cortexOn(old.dir, {
+      bringCrash: (n) => {
+        if (n === 0) throw new BringCrash("the server stopped");
+      },
+    });
+    await expect(stopping.host.bringing!.bringOld(by)).rejects.toThrow(BringCrash);
+    const cut = stopping.host.list().find((b) => !own.includes(b.name))!;
+    const restarted = await stopping.restart({});
+    const again = await ownerBrowser(restarted);
+    expect([404, 409]).toContain((await again.request(`${cut.path}api/projects`)).status);
+    await vi.waitFor(() => expect(restarted.host.list().map((b) => b.name)).toEqual(own), { timeout: 10_000 });
+  });
+
+  it("brings nothing in while the server moves away", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const own = cloud.host.list().map((b) => b.name);
+    const moves = cloud.host.serverMoves!;
+    moves.leaving = () => true;
+    moves.sender.goingTo = () => ({ address: "https://new.example", done: false, rollingBack: false });
+    const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
+    await expect(cloud.host.bringing!.bringOld(by)).rejects.toThrow(/moving to https:\/\/new.example/);
+    expect(cloud.host.list().map((b) => b.name)).toEqual(own);
+  });
+
   it("builds every board with its history, once, and the old folder stays as it was until removed", async () => {
     const old = await oldFolder({ unreadable: true });
     const before = snapshot(old.dir);

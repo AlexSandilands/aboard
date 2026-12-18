@@ -48,7 +48,7 @@ import { createMirror, takeIn } from "./mirror.ts";
 import { startArchived, startWork } from "./runtime.ts";
 import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";
 import { openServerStore, type ServerStore } from "./store.ts";
-import { createBoardBringing, type BoardBringing } from "../oldBoards/service.ts";
+import { boardsBringing, createBoardBringing, type BoardBringing } from "../oldBoards/service.ts";
 import type { Boards, BoardScope, ReadableBoard } from "./types.ts";
 import { followZone } from "./zone.ts";
 
@@ -126,10 +126,13 @@ export interface MovingBoards {
   /** Opens a staged board and closes it again, unlisted: throws what `listStaged` would, before anything is let go. */
   checkStaged(id: string): void;
   /**
-   * Puts a staged board on the list and opens it, under a name no board has. Throws if it can't open, taking it off the
-   * list again but keeping its files.
+   * Puts a staged board on the list and opens it, under a name no board has, held: it answers no request and starts no
+   * work until `release`, so nothing is done in a board the bring may take off again. Throws if it can't open, taking it
+   * off the list again but keeping its files; throws CONFLICT while the server moves away.
    */
   listStaged(id: string, board: { name: string; color: number }): Promise<ListedBoard>;
+  /** The bring that listed it is done: the board answers and starts. */
+  release(id: string): Promise<void>;
   /** Removes the files of a staged board, unless it is on the list. */
   dropStaged(id: string): void;
   /**
@@ -177,6 +180,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   if (!inMemory) applySwitch(config.homeDir);
   const store = openServerStore(inMemory ? ":memory:" : join(config.homeDir, SERVER_DB_FILE));
   const runtimes = new Map<string, Runtime>();
+  /** Boards a bring has listed and not finished (`MovingBoards.listStaged`), and those of one a stop cut short. */
+  const held = new Set<string>();
   const priceList = newPriceList();
   // Counted for the server: with a count for each board, every board would be another round of tries.
   const wrongCodes = createFailureLimit(() => new Date());
@@ -354,7 +359,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       if (record.archivedAt !== null) ctx.db.exec("PRAGMA query_only = ON");
       // Machines added or removed while it was archived, couldn't be opened or wasn't made yet.
       else machines.follow({ id: record.id, ctx });
-      return { id: record.id, ctx, error: null, fetch: deps.app(ctx), stop: null };
+      const fetch = held.has(record.id)
+        ? deps.closedApp(host, { id: record.id, why: `"${record.name}" is being brought in. Try again in a moment.` })
+        : deps.app(ctx);
+      return { id: record.id, ctx, error: null, fetch, stop: null };
     } catch (cause) {
       ctx?.db.close();
       const error = messageOf(cause);
@@ -372,7 +380,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   };
   const start = (runtime: Runtime): void => {
     const record = store.boards.get(runtime.id);
-    if (!started || !runtime.ctx || runtime.stop || !record) return;
+    if (!started || !runtime.ctx || runtime.stop || !record || held.has(runtime.id)) return;
     const { ctx } = runtime;
     const work = record.archivedAt === null ? startWork : startArchived;
     const begin = () => work(ctx, { pollers: config.pollers });
@@ -480,6 +488,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     listStaged: (id, { name, color }) =>
       inTurn(() => {
         if (store.boards.get(id)) return listed(recordOf(id));
+        // The move's copy wouldn't have it (ADR 0043); a move doesn't start while a bring is under way.
+        refuseWhileLeaving("Boards can't be brought in");
         const now = new Date().toISOString();
         const record: BoardRecord = {
           ...stagedRecord(id),
@@ -488,17 +498,25 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           createdAt: now,
           lastUsedAt: now,
         };
+        held.add(id);
         store.write(() => store.boards.add(record));
         const { error } = reopen(id);
         if (error !== null) {
           store.write(() => store.boards.forget(id));
           shut(runtimes.get(id));
           runtimes.delete(id);
+          held.delete(id);
           throw new AppError("INTERNAL", `The new board couldn't be opened: ${error}`);
         }
         logInfo(log, "boards", `brought the board ${record.name}`);
         changed();
         return listed(record);
+      }),
+    release: (id) =>
+      inTurn(() => {
+        if (!held.delete(id) || !store.boards.get(id)) return;
+        reopen(id);
+        changed();
       }),
     checkStaged(id) {
       if (store.boards.get(id)) return;
@@ -669,7 +687,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       inTurn(async () => {
         const record = recordOf(id);
         if (record.archivedAt !== null) return listed(record);
-        if (running().every((b) => b.record.id === id)) {
+        // One a bring holds runs nothing yet, and is taken off again whatever else runs.
+        if (!held.has(id) && running().every((b) => b.record.id === id)) {
           throw new AppError("CONFLICT", `"${record.name}" is the only board that runs: make or restore another first`);
         }
         const ctx = runtimes.get(id)?.ctx;
@@ -768,6 +787,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           );
         }
         machines.boardDeleted(id);
+        held.delete(id);
         const left = removeBoardFiles(config, record);
         store.boards.setFilesLeft(id, left);
         if (left.length > 0) log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
@@ -798,7 +818,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       host.serverMoves?.start();
       const bringing = host.bringing;
       if (bringing) {
-        // First: a bring a stop cut short is undone before anything else can see its boards.
+        // A bring a stop cut short: its boards opened held, and go again. One that can't stays held, and says why.
         void bringing.undoBroken().catch((error: unknown) => log.warn(`[boards] ${messageOf(error)}`));
         const notice = bringing.notice();
         if (notice) log.warn(`[boards] ${notice}`);
@@ -887,6 +907,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     // Before any board is opened: they read the local time of dates from then on.
     const zone = storedTimeZone(store);
     if (zone) applyTimeZone(zone);
+    // Those of a bring a stop cut short open held, and `start` takes them off again before anything else.
+    for (const id of boardsBringing(store)) held.add(id);
     for (const record of records()) runtimes.set(record.id, open(record));
     // No board left running happens only by a move of the server (ADR 0043): it starts, to show where they went, and with every
     // board that opens moved away, one that doesn't stays where it was.

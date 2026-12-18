@@ -48,11 +48,11 @@ export interface BringDeps {
    */
   from: BoardFileSource;
   /**
-   * Called as each board is put on the list, and as one is taken off again, before anything else: what the caller keeps
-   * of a bring under way, so one a stop cut short is undone at the next start (`undoBroken` in service.ts).
+   * Called as each board's folder is made, before it is built or listed, and as one is taken off again: what the caller
+   * keeps of a bring under way, so one a stop cut short is undone at the next start (`undoBroken` in service.ts).
    */
-  listed?: (board: { id: string; name: string }) => void;
-  unlisted?: (board: { id: string; name: string }) => void;
+  made?: (board: { id: string; name: string }) => void;
+  unmade?: (board: { id: string; name: string }) => void;
   /** Tests: stops after the `n`th board (from 0) is on the list, as if the server died there. */
   crash?: (n: number) => void;
 }
@@ -184,6 +184,8 @@ export async function bringBoards(
         },
       );
       const staged = host.moving.stage();
+      made.push({ id: staged.id, name: board.name });
+      deps.made?.({ id: staged.id, name: board.name });
       try {
         buildBoard(dump, staged, { imagesFrom: board.imagesFrom, images: board.images, extras: fitted.extras });
         host.moving.checkStaged(staged.id);
@@ -192,8 +194,6 @@ export async function bringBoards(
         throw error;
       }
       const listed = await host.moving.listStaged(staged.id, { name: board.name, color: board.color });
-      made.push({ id: listed.id, name: listed.name });
-      deps.listed?.({ id: listed.id, name: listed.name });
       deps.crash?.(made.length - 1);
       // The folders of combined projects go to the project kept, whose own folder comes first.
       const wanted = [...board.folders]
@@ -242,8 +242,8 @@ export async function bringBoards(
     if (error instanceof BringCrash) throw error;
     for (const board of made.reverse()) {
       try {
-        await removeMade(host, board);
-        deps.unlisted?.(board);
+        await undoMade(host, board);
+        deps.unmade?.(board);
       } catch (cause) {
         deps.log.warn(`[boards] couldn't take ${board.name} off again: ${messageOf(cause)}`);
       }
@@ -256,10 +256,13 @@ export async function bringBoards(
 /** Tests: what `crash` throws, which nothing undoes, as nothing would after a real stop. */
 export class BringCrash extends Error {}
 
-/** Takes a board this bring made off the list again: archived first, as only an archived board is deleted. */
-export async function removeMade(host: BoardHost, board: { id: string; name: string }): Promise<void> {
+/**
+ * Takes a board this bring made off the list again: archived first, as only an archived board is deleted. One not
+ * listed yet is only a folder.
+ */
+export async function undoMade(host: BoardHost, board: { id: string; name: string }): Promise<void> {
   const record = host.store.boards.get(board.id);
-  if (!record) return;
+  if (!record) return host.moving.dropStaged(board.id);
   if (record.archivedAt === null) {
     // The last board that runs can't be archived: then it stays, and says so in the log.
     await host.archive(board.id);

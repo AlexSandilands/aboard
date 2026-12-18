@@ -74,9 +74,13 @@ its own, so a sandbox never reads the real one. A Cortex reads no folder of its 
 | Sail                                                               | Paused on each board, so nothing starts before the owner has looked it over                                                                                                                                                                                                                                                                                                                                                                                 |
 
 The boards are built in turn, all or nothing (`bringBoards`): a board that fails takes those built before it off the
-list again. A stop part way can't, so each board is recorded as it is listed (`boardsBringing` in `server.sqlite`'s
-settings, written before the first and gone in the same write as the result): the next start takes those boards off
-again (`undoBroken`), and the folder or file can be brought again. A board of a taken name gets the next free number (`Main 2`; `Main 3` when that is taken). The boards of a
+list again. Until the whole bring is done its boards are held: listed, but answering no request and starting no work
+(`listStaged`, then `release`), so nothing is done in a board that may go again. A stop part way can't take them off,
+so each board is recorded as its folder is made, before it is built or listed (`boardsBringing` in `server.sqlite`'s
+settings, written before the first and gone in the same write as the result): the next start opens those boards held
+and takes them off again (`undoBroken`), as does the next bring or import before it starts, and the folder or file can
+be brought again. One that can't be taken off stays held, and a bring is refused until it is deleted. Nothing is brought
+in while the server moves away, and the server doesn't move while a bring is under way. A board of a taken name gets the next free number (`Main 2`; `Main 3` when that is taken). The boards of a
 folder are brought once: again only after those still on Cortex are deleted (`oldBoardsBrought` in `server.sqlite`'s
 settings). One bring or import runs at a time.
 

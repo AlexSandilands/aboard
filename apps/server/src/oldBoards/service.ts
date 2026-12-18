@@ -36,7 +36,7 @@ import { joinAddressOf } from "../http/addresses.ts";
 import type { RunGit } from "../integrations/backup.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { dumpMigrationExtras } from "../services/backup/dump.ts";
-import { bringBoards, folderMachineOf, placeFolders, removeMade, type BringDeps, type WaitingFolder } from "./bring.ts";
+import { bringBoards, folderMachineOf, placeFolders, undoMade, type BringDeps, type WaitingFolder } from "./bring.ts";
 import { boardFileStream, readBoardFile, type FileBoard } from "./file.ts";
 import { hasOldData, oldDatabasesStamp, oldFolderRefusal, oldGitDirs, readOldFolder, workOnlyHere } from "./folder.ts";
 import { boardImages } from "./build.ts";
@@ -53,11 +53,16 @@ const IMPORTED_KEY = "boardFilesImported";
 /** Folders that wait for a runner of their computer (`WaitingFolder`). */
 const WAITING_KEY = "broughtFolders";
 /**
- * The boards a bring or import under way has put on the list so far: written before the first, and gone once it ends
- * either way. One a stop cut short leaves it behind, and the next start takes those boards off again (`undoBroken`).
+ * The boards a bring or import under way has made so far, each written as its folder is, before it is built or listed:
+ * written before the first, and gone once it ends either way. One a stop cut short leaves it behind: the next start opens
+ * those boards held, and takes them off again (`undoBroken`); a bring before then does that first.
  */
 const BRINGING_KEY = "boardsBringing";
 const Bringing = z.object({ at: z.string(), boards: z.array(z.object({ id: z.string(), name: z.string() })) });
+
+/** The boards of a bring under way, or that a stop cut short: the host opens these held. */
+export const boardsBringing = (store: BoardHost["store"]): string[] =>
+  (Bringing.safeParse(store.settings.get(BRINGING_KEY)).data?.boards ?? []).map((b) => b.id);
 /** How long an upload that isn't imported is kept. */
 const UPLOAD_MS = 24 * 60 * 60_000;
 
@@ -96,6 +101,8 @@ export interface BoardBringing {
   sweep(): Promise<void>;
   /** At the start: takes off the list again the boards of a bring or import a stop cut short, so it is all or nothing. */
   undoBroken(): Promise<void>;
+  /** A bring or import is under way, or one a stop cut short isn't undone yet: the server doesn't move then. */
+  underWay(): boolean;
   /**
    * At the start: what to do about an old board server's folder whose boards aren't here yet, or null. This version
    * never opens that folder in place, so a first start leaves it as it was, and the owner brings its boards in.
@@ -159,25 +166,54 @@ export function createBoardBringing(
   const readBringing = () => Bringing.safeParse(store.settings.get(BRINGING_KEY)).data ?? null;
   const writeBringing = (boards: z.infer<typeof Bringing>["boards"]) =>
     store.write(() => store.settings.set(BRINGING_KEY, { at: now().toISOString(), boards }));
-  /** `bringBoards`, kept in `BRINGING_KEY` as it goes; `done` writes what it brought with the key's end, at once. */
-  const journaled = async <T>(
-    bring: (deps: Pick<BringDeps, "listed" | "unlisted">) => Promise<T>,
+  /** Takes off again what a bring cut short made, last first; what can't be stays in `BRINGING_KEY`, held. */
+  const undoCut = async (): Promise<void> => {
+    const broken = readBringing();
+    if (!broken) return;
+    const left: typeof broken.boards = [];
+    for (const board of broken.boards.toReversed()) {
+      try {
+        await undoMade(host, board);
+      } catch (error) {
+        log.warn(`[boards] couldn't take ${board.name}, of a bring that was cut short, off again: ${messageOf(error)}`);
+        left.unshift(board);
+      }
+    }
+    if (left.length > 0) writeBringing(left);
+    else store.write(() => store.settings.delete(BRINGING_KEY));
+    logInfo(log, "boards", `undid a bring of ${broken.boards.length} board(s) that was cut short: bring them again`);
+  };
+  /**
+   * `bringBoards`, kept in `BRINGING_KEY` as it goes; `done` writes what it brought with the key's end, at once, and only
+   * then are its boards let go. Not over one that was cut short: that is undone first, or this one is refused.
+   */
+  const journaled = async <T extends { boards: ReadonlyArray<{ id: string }> }>(
+    bring: (deps: Pick<BringDeps, "made" | "unmade">) => Promise<T>,
     done: (result: T) => void,
   ): Promise<T> => {
-    let listed: z.infer<typeof Bringing>["boards"] = [];
-    writeBringing(listed);
+    await undoCut();
+    const stuck = readBringing();
+    if (stuck) {
+      throw new AppError(
+        "CONFLICT",
+        `A bring that was cut short left ${stuck.boards.map((b) => `"${b.name}"`).join(", ")}, which couldn't be taken off again: archive and delete it first`,
+      );
+    }
+    let made: z.infer<typeof Bringing>["boards"] = [];
+    writeBringing(made);
     const result = await bring({
-      listed: (board) => writeBringing((listed = [...listed, board])),
-      unlisted: (board) => writeBringing((listed = listed.filter((b) => b.id !== board.id))),
+      made: (board) => writeBringing((made = [...made, board])),
+      unmade: (board) => writeBringing((made = made.filter((b) => b.id !== board.id))),
     }).catch((error: unknown) => {
-      // Taken off again, unless one couldn't be: that one waits for the next start.
-      if (listed.length === 0) store.write(() => store.settings.delete(BRINGING_KEY));
+      // Taken off again, unless one couldn't be: that one waits, held, for the next start or bring.
+      if (made.length === 0) store.write(() => store.settings.delete(BRINGING_KEY));
       throw error;
     });
     store.write(() => {
       done(result);
       store.settings.delete(BRINGING_KEY);
     });
+    for (const board of result.boards) await host.moving.release(board.id);
     return result;
   };
   const readBrought = (): Brought | null => Brought.safeParse(store.settings.get(BROUGHT_KEY)).data ?? null;
@@ -561,29 +597,9 @@ export function createBoardBringing(
       }).finally(() => importing.delete(id));
     },
 
-    undoBroken: () =>
-      inTurn(async () => {
-        const broken = readBringing();
-        if (!broken) return;
-        const left: typeof broken.boards = [];
-        for (const board of broken.boards.toReversed()) {
-          try {
-            await removeMade(host, board);
-          } catch (error) {
-            log.warn(
-              `[boards] couldn't take ${board.name}, of a bring that was cut short, off again: ${messageOf(error)}`,
-            );
-            left.push(board);
-          }
-        }
-        if (left.length > 0) writeBringing(left);
-        else store.write(() => store.settings.delete(BRINGING_KEY));
-        logInfo(
-          log,
-          "boards",
-          `undid a bring of ${broken.boards.length} board(s) that was cut short: bring them again`,
-        );
-      }),
+    undoBroken: () => inTurn(undoCut),
+
+    underWay: () => readBringing() !== null,
 
     notice() {
       const dir = oldDir();

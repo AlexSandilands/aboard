@@ -115,6 +115,8 @@ class Aborted extends Error {
   }
 }
 
+/** A bring or import under way: the copy would miss its boards, and an undo here would leave them there. */
+const BRINGING = "Boards are being brought in. Wait for that to end, then move the server.";
 const ALLOW_MS = 10 * 60_000;
 /** Where a move ends: nothing is sent to the new Cortex with its key after these. */
 const ENDED = new Set<ServerMoveStage>(["failed", "cancelled", "rolled-back", "done"]);
@@ -358,6 +360,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         items: [],
       });
     }
+    if (host.bringing?.underWay()) found.push({ kind: "running", message: BRINGING, items: [] });
     return found;
   }
 
@@ -599,6 +602,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         if (store.projectMoves.open().length > 0) {
           throw new AppError("CONFLICT", "A project is being moved. Wait for that move to end, then move the server.");
         }
+        if (host.bringing?.underWay()) throw new AppError("CONFLICT", BRINGING);
         await host.moving.leave(board.id, { to });
         done.push(board.id);
       }
