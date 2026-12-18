@@ -39,6 +39,8 @@ import { exportOldFolder } from "./cli.ts";
 import { readBoardFile, writeBoardFile } from "./file.ts";
 import { readOldFolder } from "./folder.ts";
 import { oldBoardDirOf } from "./service.ts";
+import { BringCrash } from "./bring.ts";
+import type { IntegrationOverrides } from "../integrations/index.ts";
 
 // Bringing an old board server's boards into Cortex by reading its data folder, and board files (#410): the folder is
 // written by a real board server, then read with that server stopped.
@@ -301,13 +303,16 @@ async function oldFolder({ unreadable = false }: { unreadable?: boolean } = {}) 
   };
 }
 
-async function cortexOn(oldBoardHome: string): Promise<BoardsServer> {
-  return boardsServer({
-    role: "cortex",
-    signIn: TEST_SIGN_IN,
-    port: await freePort(),
-    oldBoardHome,
-  });
+async function cortexOn(oldBoardHome: string, overrides: IntegrationOverrides = {}): Promise<BoardsServer> {
+  return boardsServer(
+    {
+      role: "cortex",
+      signIn: TEST_SIGN_IN,
+      port: await freePort(),
+      oldBoardHome,
+    },
+    overrides,
+  );
 }
 
 /** The boards Cortex has besides its own first one, by name. */
@@ -478,6 +483,37 @@ describe("reading an old board server's folder", () => {
 });
 
 describe("bringing the old folder's boards into a Cortex on this computer", () => {
+  it("is all or nothing: a board that fails takes those before it off again, and a stop is undone at the next start", async () => {
+    const old = await oldFolder();
+    const names = (cloud: BoardsServer) => cloud.host.list().map((b) => b.name);
+    // The second board fails: the first, on the list by then, goes again.
+    const failing = await cortexOn(old.dir, {
+      bringCrash: (n) => {
+        if (n === 1) throw new Error("the disk is full");
+      },
+    });
+    const own = names(failing);
+    const browser = await ownerBrowser(failing);
+    const refused = await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" });
+    expect(refused.status).toBe(500);
+    expect(names(failing)).toEqual(own);
+
+    // A stop after the first board: nothing undoes it then, but the next start does, and it can be brought again.
+    const stopping = await cortexOn(old.dir, {
+      bringCrash: (n) => {
+        if (n === 0) throw new BringCrash("the server stopped");
+      },
+    });
+    const again = await ownerBrowser(stopping);
+    expect((await again.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(500);
+    expect(names(stopping)).toHaveLength(own.length + 1);
+    const restarted = await stopping.restart({});
+    await vi.waitFor(() => expect(names(restarted)).toEqual(own), { timeout: 10_000 });
+    const brought = await restarted.host.bringing!.bringOld({ kind: "owner", id: "browser", name: "Test browser" });
+    expect(brought.boards).toHaveLength(2);
+    expect(names(restarted).toSorted()).toEqual([...own, `${old.name} 2`, "Side"].toSorted());
+  });
+
   it("builds every board with its history, once, and the old folder stays as it was until removed", async () => {
     const old = await oldFolder({ unreadable: true });
     const before = snapshot(old.dir);

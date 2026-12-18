@@ -36,7 +36,7 @@ export interface WaitingFolder {
   runners: string[];
 }
 
-interface BringDeps {
+export interface BringDeps {
   by: Requester;
   now: () => Date;
   log: Logger;
@@ -47,6 +47,14 @@ interface BringDeps {
    * Cortex's keep their approvals as they were, a task waiting for the owner included.
    */
   from: BoardFileSource;
+  /**
+   * Called as each board is put on the list, and as one is taken off again, before anything else: what the caller keeps
+   * of a bring under way, so one a stop cut short is undone at the next start (`undoBroken` in service.ts).
+   */
+  listed?: (board: { id: string; name: string }) => void;
+  unlisted?: (board: { id: string; name: string }) => void;
+  /** Tests: stops after the `n`th board (from 0) is on the list, as if the server died there. */
+  crash?: (n: number) => void;
 }
 
 /**
@@ -177,6 +185,8 @@ export async function bringBoards(
       }
       const listed = await host.moving.listStaged(staged.id, { name: board.name, color: board.color });
       made.push({ id: listed.id, name: listed.name });
+      deps.listed?.({ id: listed.id, name: listed.name });
+      deps.crash?.(made.length - 1);
       // The folders of combined projects go to the project kept, whose own folder comes first.
       const wanted = [...board.folders]
         .map((f) => ({ ...f, projectId: into.get(f.projectId)?.id ?? f.projectId, own: !into.has(f.projectId) }))
@@ -221,18 +231,25 @@ export async function bringBoards(
       logInfo(deps.log, "boards", `brought the board ${listed.name} here, with its history`);
     }
   } catch (error) {
+    if (error instanceof BringCrash) throw error;
     for (const board of made.reverse()) {
-      await removeMade(host, board).catch((cause: unknown) =>
-        deps.log.warn(`[boards] couldn't take ${board.name} off again: ${messageOf(cause)}`),
-      );
+      try {
+        await removeMade(host, board);
+        deps.unlisted?.(board);
+      } catch (cause) {
+        deps.log.warn(`[boards] couldn't take ${board.name} off again: ${messageOf(cause)}`);
+      }
     }
     throw error;
   }
   return { boards: brought, waiting };
 }
 
+/** Tests: what `crash` throws, which nothing undoes, as nothing would after a real stop. */
+export class BringCrash extends Error {}
+
 /** Takes a board this bring made off the list again: archived first, as only an archived board is deleted. */
-async function removeMade(host: BoardHost, board: { id: string; name: string }): Promise<void> {
+export async function removeMade(host: BoardHost, board: { id: string; name: string }): Promise<void> {
   const record = host.store.boards.get(board.id);
   if (!record) return;
   if (record.archivedAt === null) {

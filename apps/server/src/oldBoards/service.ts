@@ -35,7 +35,7 @@ import { joinAddressOf } from "../http/addresses.ts";
 import type { RunGit } from "../integrations/backup.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { dumpMigrationExtras } from "../services/backup/dump.ts";
-import { bringBoards, folderMachineOf, placeFolders, type WaitingFolder } from "./bring.ts";
+import { bringBoards, folderMachineOf, placeFolders, removeMade, type BringDeps, type WaitingFolder } from "./bring.ts";
 import { boardFileStream, readBoardFile, type FileBoard } from "./file.ts";
 import { hasOldData, oldDatabasesStamp, oldFolderRefusal, oldGitDirs, readOldFolder, workOnlyHere } from "./folder.ts";
 import { boardImages } from "./build.ts";
@@ -51,6 +51,12 @@ const BROUGHT_KEY = "oldBoardsBrought";
 const IMPORTED_KEY = "boardFilesImported";
 /** Folders that wait for a runner of their computer (`WaitingFolder`). */
 const WAITING_KEY = "broughtFolders";
+/**
+ * The boards a bring or import under way has put on the list so far: written before the first, and gone once it ends
+ * either way. One a stop cut short leaves it behind, and the next start takes those boards off again (`undoBroken`).
+ */
+const BRINGING_KEY = "boardsBringing";
+const Bringing = z.object({ at: z.string(), boards: z.array(z.object({ id: z.string(), name: z.string() })) });
 /** How long an upload that isn't imported is kept. */
 const UPLOAD_MS = 24 * 60 * 60_000;
 
@@ -86,6 +92,8 @@ export interface BoardBringing {
   importUpload(id: string, by: Requester): Promise<BroughtBoards>;
   /** Sets folders that waited for their runner, and forgets old uploads. */
   sweep(): Promise<void>;
+  /** At the start: takes off the list again the boards of a bring or import a stop cut short, so it is all or nothing. */
+  undoBroken(): Promise<void>;
 }
 
 /**
@@ -103,7 +111,14 @@ export function oldBoardDirOf(config: Pick<Config, "oldBoardHome" | "homeDir" | 
 
 export function createBoardBringing(
   host: BoardHost,
-  deps: { log: Logger; now: () => Date; runGit: RunGit; ownRunner: () => string | null },
+  deps: {
+    log: Logger;
+    now: () => Date;
+    runGit: RunGit;
+    ownRunner: () => string | null;
+    /** Tests: stops a bring from the old folder after its `n`th board is listed (`BringDeps.crash`). */
+    crash?: (n: number) => void;
+  },
 ): BoardBringing {
   const { store, config } = host;
   const { log, now } = deps;
@@ -124,11 +139,34 @@ export function createBoardBringing(
   const machinesWith = (machines: readonly OldMachine[]): OldMachine[] =>
     machines.map((m) => ({ name: m.name, command: rejoinCommand(machineUrl()) }));
 
+  const testCrash = deps.crash ? { crash: deps.crash } : {};
+  const readBringing = () => Bringing.safeParse(store.settings.get(BRINGING_KEY)).data ?? null;
+  const writeBringing = (boards: z.infer<typeof Bringing>["boards"]) =>
+    store.write(() => store.settings.set(BRINGING_KEY, { at: now().toISOString(), boards }));
+  /** `bringBoards`, kept in `BRINGING_KEY` as it goes; `done` writes what it brought with the key's end, at once. */
+  const journaled = async <T>(
+    bring: (deps: Pick<BringDeps, "listed" | "unlisted">) => Promise<T>,
+    done: (result: T) => void,
+  ): Promise<T> => {
+    let listed: z.infer<typeof Bringing>["boards"] = [];
+    writeBringing(listed);
+    const result = await bring({
+      listed: (board) => writeBringing((listed = [...listed, board])),
+      unlisted: (board) => writeBringing((listed = listed.filter((b) => b.id !== board.id))),
+    }).catch((error: unknown) => {
+      // Taken off again, unless one couldn't be: that one waits for the next start.
+      if (listed.length === 0) store.write(() => store.settings.delete(BRINGING_KEY));
+      throw error;
+    });
+    store.write(() => {
+      done(result);
+      store.settings.delete(BRINGING_KEY);
+    });
+    return result;
+  };
   const readBrought = (): Brought | null => Brought.safeParse(store.settings.get(BROUGHT_KEY)).data ?? null;
   const readWaiting = (): WaitingFolder[] => (store.settings.get(WAITING_KEY) as WaitingFolder[] | undefined) ?? [];
-  const addWaiting = (more: readonly WaitingFolder[]) => {
-    if (more.length > 0) store.write(() => store.settings.set(WAITING_KEY, [...readWaiting(), ...more]));
-  };
+
   /** Of `ids`, the boards still here. */
   const stillHere = (ids: readonly string[]) => ids.filter((id) => store.boards.get(id));
   /** The last bring from `dir`, while a board it brought is still here: until then the folder can be brought again. */
@@ -295,35 +333,42 @@ export function createBoardBringing(
         });
         if (read.report.refusal) throw new AppError("CONFLICT", read.report.refusal);
         if (read.boards.length === 0) throw new AppError("CONFLICT", "There are no boards there to bring");
-        const built = await bringBoards(
-          host,
-          read.boards.map((b) => ({
-            name: b.preview.name,
-            color: b.preview.color,
-            archived: b.preview.archived,
-            dump: b.dump,
-            extras: b.extras,
-            images: b.images,
-            imagesFrom: b.attachmentsDir,
-            folders: b.folders,
-            held: b.preview.held,
-          })),
-          // The folders are this computer's, and so on this Cortex's own runner.
-          { by, now, log, runners: ownRunner ? [ownRunner] : [], from: "old-folder" },
+        let result: Brought | null = null;
+        await journaled(
+          (journal) =>
+            bringBoards(
+              host,
+              read.boards.map((b) => ({
+                name: b.preview.name,
+                color: b.preview.color,
+                archived: b.preview.archived,
+                dump: b.dump,
+                extras: b.extras,
+                images: b.images,
+                imagesFrom: b.attachmentsDir,
+                folders: b.folders,
+                held: b.preview.held,
+              })),
+              // The folders are this computer's, and so on this Cortex's own runner.
+              { by, now, log, runners: ownRunner ? [ownRunner] : [], from: "old-folder", ...journal, ...testCrash },
+            ),
+          (done) => {
+            result = {
+              boards: done.boards,
+              machines: read.report.machines,
+              worktrees: read.report.worktrees,
+              at: now().toISOString(),
+              dataDir: dir,
+              removed: false,
+              leftOut: read.report.unreadable,
+            };
+            store.settings.set(BROUGHT_KEY, result);
+            store.settings.set(WAITING_KEY, [...readWaiting(), ...done.waiting]);
+          },
         );
-        addWaiting(built.waiting);
-        const result: Brought = {
-          boards: built.boards,
-          machines: read.report.machines,
-          worktrees: read.report.worktrees,
-          at: now().toISOString(),
-          dataDir: dir,
-          removed: false,
-          leftOut: read.report.unreadable,
-        };
-        store.write(() => store.settings.set(BROUGHT_KEY, result));
+        const built = result!;
         logInfo(log, "boards", `brought ${built.boards.length} board(s) from ${dir}`);
-        return BroughtBoards.parse(result);
+        return BroughtBoards.parse(built);
       }),
 
     async removeOld({ typed, warned }) {
@@ -442,28 +487,31 @@ export function createBoardBringing(
               `This file was imported here on ${before.at.slice(0, 10)}, and ${here.length} of its boards still are. Delete those to import it again.`,
             );
           }
-          const built = await bringBoards(
-            host,
-            read.boards.map((b) => ({
-              name: b.entry.name,
-              color: b.entry.color,
-              archived: b.entry.archived,
-              dump: b.dump,
-              extras: b.extras,
-              images: b.entry.images,
-              imagesFrom: b.imagesDir,
-              folders: b.entry.folders,
-              held: b.entry.held,
-            })),
-            { by, now, log, runners: read.header.runners, from: read.header.from },
-          );
-          addWaiting(built.waiting);
           const at = now().toISOString();
-          store.write(() =>
-            store.settings.set(IMPORTED_KEY, {
-              ...imported,
-              [read.header.id]: { at, boardIds: built.boards.map((b) => b.id) },
-            }),
+          const built = await journaled(
+            (journal) =>
+              bringBoards(
+                host,
+                read.boards.map((b) => ({
+                  name: b.entry.name,
+                  color: b.entry.color,
+                  archived: b.entry.archived,
+                  dump: b.dump,
+                  extras: b.extras,
+                  images: b.entry.images,
+                  imagesFrom: b.imagesDir,
+                  folders: b.entry.folders,
+                  held: b.entry.held,
+                })),
+                { by, now, log, runners: read.header.runners, from: read.header.from, ...journal },
+              ),
+            (done) => {
+              store.settings.set(IMPORTED_KEY, {
+                ...imported,
+                [read.header.id]: { at, boardIds: done.boards.map((b) => b.id) },
+              });
+              store.settings.set(WAITING_KEY, [...readWaiting(), ...done.waiting]);
+            },
           );
           logInfo(log, "boards", `imported ${built.boards.length} board(s) from a file`);
           return {
@@ -476,6 +524,30 @@ export function createBoardBringing(
           // Imported or refused, the upload is done with: a damaged one is sent again from the start.
           rmSync(dir, { recursive: true, force: true });
         }
+      }),
+
+    undoBroken: () =>
+      inTurn(async () => {
+        const broken = readBringing();
+        if (!broken) return;
+        const left: typeof broken.boards = [];
+        for (const board of broken.boards.toReversed()) {
+          try {
+            await removeMade(host, board);
+          } catch (error) {
+            log.warn(
+              `[boards] couldn't take ${board.name}, of a bring that was cut short, off again: ${messageOf(error)}`,
+            );
+            left.push(board);
+          }
+        }
+        if (left.length > 0) writeBringing(left);
+        else store.write(() => store.settings.delete(BRINGING_KEY));
+        logInfo(
+          log,
+          "boards",
+          `undid a bring of ${broken.boards.length} board(s) that was cut short: bring them again`,
+        );
       }),
 
     async sweep() {

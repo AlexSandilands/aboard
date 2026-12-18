@@ -798,6 +798,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       host.serverMoves?.start();
       const bringing = host.bringing;
       if (bringing) {
+        // First: a bring a stop cut short is undone before anything else can see its boards.
+        void bringing.undoBroken().catch((error: unknown) => log.warn(`[boards] ${messageOf(error)}`));
         const sweep = () => void bringing.sweep().catch((error: unknown) => log.warn(`[boards] ${messageOf(error)}`));
         sweep();
         sweepTimer = setInterval(sweep, SWEEP_MS).unref();
@@ -828,6 +830,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     now,
     runGit: overrides?.runGit ?? defaultRunGit,
     ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
+    ...(overrides?.bringCrash ? { crash: overrides.bringCrash } : {}),
   });
   host.projectMoves = createProjectMoves(host, {
     log,
