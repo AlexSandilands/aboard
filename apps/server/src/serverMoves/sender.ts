@@ -1088,6 +1088,12 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         fail(move.id, "The yes came after the ten minutes it had. Start again.");
         return viewOf(recordOf(move.id));
       }
+      // The exchange is awaited: a start that replaced this move may have ended it meanwhile. Only a move still asked
+      // the same question moves on, or fails, so nothing written over a cancelled one brings it back.
+      const stillAsked = () => {
+        const latest = dataOf(recordOf(move.id));
+        return latest.stage === "allowing" && latest.state === state;
+      };
       let res: Response;
       try {
         res = await doFetch(`${data.address}${SERVER_MOVE_KEY_PATH}`, {
@@ -1098,10 +1104,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
           signal: AbortSignal.timeout(15_000),
         });
       } catch (cause) {
-        fail(move.id, `The new Cortex doesn't answer: ${messageOf(cause)}`);
+        if (stillAsked()) fail(move.id, `The new Cortex doesn't answer: ${messageOf(cause)}`);
         return viewOf(recordOf(move.id));
       }
       const key = ServerMoveKey.safeParse(await res.json().catch(() => null));
+      if (!stillAsked()) return viewOf(recordOf(move.id));
       if (!res.ok || !key.success) {
         fail(move.id, "The new Cortex didn't give a key for the move. Start again.");
         return viewOf(recordOf(move.id));

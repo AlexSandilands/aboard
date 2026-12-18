@@ -34,7 +34,8 @@ once a second one has joined. A single board doesn't move between servers any mo
    another window can't cancel a move it never saw. One start runs at a time (a second, while the first waits for the
    new Cortex's hello, is refused), and the move it replaces ends only once the new target has answered, in the
    same write that adds the new one: a start that fails leaves the waiting move as it was. A move whose question
-   has run out (`ALLOW_MS`) no longer counts as waiting.
+   has run out (`ALLOW_MS`) no longer counts as waiting. The owner's yes for a move that was replaced meanwhile finds
+   it cancelled after the key exchange, and leaves it so (`allowed` checks the stage and state again before it saves).
 
 3. The section follows the move: each step, the parts copied, **Try again now** while the new host can't be reached,
    and **Cancel move** until the new host is asked to switch. After that, **Cancel move** while it **waits** takes the
