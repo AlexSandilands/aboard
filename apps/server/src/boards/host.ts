@@ -82,6 +82,8 @@ export interface BoardHostDeps {
   closedApp(host: BoardHost, board: { id: string; why: string }): BoardFetch;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
   ownRunner?: () => string | null;
+  /** A Cortex's: the id of the credential this computer's runner connects with (services/machineTrust.ts). */
+  ownRunnerDevice?: () => string | null;
 }
 
 export interface BoardHost extends Boards {
@@ -329,6 +331,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     projectMoves: () => host.projectMoves,
     serverMoves: () => host.serverMoves,
     ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
+    ownRunnerDevice: () => overrides?.cortexOwnRunnerDevice?.() ?? deps.ownRunnerDevice?.() ?? null,
     bringing: () => host.bringing,
     used() {
       const now = Date.now();

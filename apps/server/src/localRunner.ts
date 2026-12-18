@@ -101,7 +101,7 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
   /** Joins `runner` to this Cortex with a code made here, as `connect` would. */
   async function join(runner: RunningServer): Promise<void> {
     const url = cortexUrl();
-    const { code } = deps.joinCodes().create();
+    const { code } = deps.joinCodes().create({ thisComputer: true });
     const joined = await (deps.joinBoard ?? joinBoardAt)(url, {
       code,
       machine: { instanceId: runner.ctx.instanceId, name: runner.ctx.services.settings.get().machineName },

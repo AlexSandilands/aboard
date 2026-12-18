@@ -43,7 +43,7 @@ describe("a machine that joined with a code", () => {
     });
   });
 
-  it("keeps its name, prefix, note and tasks when it joins again, and its old credential until it has", () => {
+  it("keeps its name, prefix, note and tasks when it joins again once its old credential is revoked", () => {
     const { h, swap, connect, joinCodes, devices } = setup();
     const engine = randomUUID();
     const first = swap(engine);
@@ -53,22 +53,45 @@ describe("a machine that joined with a code", () => {
     const task = asOwner(() => h.services.tasks.create({ projectId, title: "Held", plan: PLAN }));
     asOwner(() => h.services.holds.place(task.id, before.id, "user"));
 
+    // While its credential works, a code can't take its place: the instance id is no secret (M1).
+    expect(() => swap(engine, "renamed")).toThrow("its credential still works");
+    devices.revoke(first.device.id);
+
     // The name it has now is no matter: the install is what counts.
     const unused = swap(engine, "renamed");
     const again = swap(engine, "renamed");
     expect(again.device.name).toBe("Big engine");
-    expect(devices.active(first.device.id)).toBe(true);
-    // It drops and comes back with the old one meanwhile, which takes nothing from the new one.
-    connect(first.device, engine);
-    expect([first, unused, again].map((s) => devices.active(s.device.id))).toEqual([true, true, true]);
-
     const after = connect(again.device, engine, "renamed");
     expect(after).toMatchObject({ id: before.id, name: "Big engine", prefix: "B", note: "strong GPU" });
     expect(after.routes).toEqual([{ kind: "socket", deviceId: again.device.id }]);
-    expect([first, unused, again].map((s) => devices.active(s.device.id))).toEqual([false, false, true]);
+    expect([unused, again].map((s) => devices.active(s.device.id))).toEqual([false, true]);
     expect(joinCodes.get(again.id).machine).toEqual({ id: before.id, name: "Big engine", again: true });
     expect(h.services.fleet.list()).toHaveLength(1);
     expect(h.services.holds.forMachine(before.id).map((hold) => hold.taskId)).toEqual([task.id]);
+  });
+
+  it("joins again while its credential works only when it shows that credential", () => {
+    const { h, connect, joinCodes, devices } = setup();
+    const engine = randomUUID();
+    const code = joinCodes.create();
+    const first = joinCodes.take({ code: code.code, machine: { instanceId: engine, name: "engine" } }, null);
+    const machine = connect(first.device, engine);
+    const take = (credential?: string) =>
+      joinCodes.take(
+        {
+          code: joinCodes.create().code,
+          machine: { instanceId: engine, name: "vm" },
+          ...(credential ? { credential } : {}),
+        },
+        null,
+      );
+    expect(() => take()).toThrow("its credential still works");
+    const { token: other } = devices.add({ kind: "runner", name: "laptop" });
+    expect(() => take(other)).toThrow("its credential still works");
+    const again = take(first.token);
+    expect(connect(again.device, engine).id).toBe(machine.id);
+    expect(devices.active(first.device.id)).toBe(false);
+    expect(h.services.fleet.list()).toHaveLength(1);
   });
 
   it("starts over at Ask when it joins again: trust is on the credential, not the machine (ADR 0046)", () => {
@@ -77,6 +100,7 @@ describe("a machine that joined with a code", () => {
     const first = connect(swap(engine).device, engine);
     h.services.machineTrust.set(first.id, "full");
     expect(h.services.machineTrust.of(h.services.fleet.get(first.id)).level).toBe("full");
+    h.services.devices.revoke(first.routes[0]!.kind === "socket" ? first.routes[0]!.deviceId : "");
     const again = connect(swap(engine).device, engine);
     expect(again.id).toBe(first.id);
     expect(h.services.machineTrust.of(again)).toMatchObject({ level: "ask", thisComputer: false });
@@ -133,22 +157,89 @@ describe("a machine that joined with a code", () => {
     expect(devices.list().find((d) => d.id === device.id)).toMatchObject({ expiresAt: null });
   });
 
-  it("takes the place of a credential made by hand", () => {
+  it("takes the place of a credential made by hand, once that one is revoked", () => {
     const { swap, connect, devices } = setup();
     const engine = randomUUID();
     const { device: piped } = devices.add({ kind: "runner", name: "engine" });
     const { id } = connect(piped, engine);
+    expect(() => swap(engine)).toThrow("its credential still works");
+    devices.revoke(piped.id);
     expect(connect(swap(engine).device, engine).id).toBe(id);
-    expect(devices.active(piped.id)).toBe(false);
   });
 
   it("can't come back with a credential it never used once the board has removed it", async () => {
     const { h, swap, connect, devices, runners } = setup();
     const engine = randomUUID();
-    const machine = connect(swap(engine).device, engine);
+    const used = swap(engine);
     const unused = swap(engine);
+    const machine = connect(used.device, engine);
     await h.integrations.fleet.remove(machine.id);
     expect(devices.active(unused.device.id)).toBe(false);
     expect(runners()).toEqual([]);
+  });
+});
+
+describe("this computer's runner, which a code can't become (M1)", () => {
+  const LOCAL = { ...createTestHarness().config.signIn!, provider: { kind: "local" as const } };
+
+  function cortex() {
+    const own = randomUUID();
+    // The credential the runner's connection file names, as localRunner.ts writes it.
+    let ownDevice: string | null = null;
+    const h = createTestHarness({
+      role: "cortex",
+      signIn: LOCAL,
+      integrations: { cortexOwnRunner: () => own, cortexOwnRunnerDevice: () => ownDevice },
+    });
+    const { fleet } = h.integrations;
+    const { joinCodes } = h.services;
+    const d = (instanceId: string, name: string) =>
+      ({ instanceId, name, protocolVersion: MACHINE_PROTOCOL_VERSION }) as MachineDescriptor;
+    const join = (instanceId: string, name: string, thisComputer = false) => {
+      const code = joinCodes.create({ thisComputer });
+      const { device } = joinCodes.take({ code: code.code, machine: { instanceId, name } }, null);
+      if (thisComputer) ownDevice = device.id;
+      fleet.admit(device, d(instanceId, name));
+      fleet.joined(device, d(instanceId, name));
+      return device;
+    };
+    return { h, own, join };
+  }
+
+  it("refuses a code that names its instance id, and the real runner stays the owner", () => {
+    const { h, own, join } = cortex();
+    const real = join(own, "this computer", true);
+    const here = h.services.fleet.byInstance(own)!;
+    expect(h.services.machineTrust.of(here).level).toBe("self");
+
+    // The id is in GET /api/fleet and the runner's unauthenticated /machine/descriptor.
+    expect(() => join(own, "vm")).toThrow("this computer's runner");
+    // Not even once its credential is gone: only Cortex's own in-process code joins as this computer.
+    h.services.devices.revoke(real.id);
+    expect(() => join(own, "vm")).toThrow("this computer's runner");
+    expect(h.services.fleet.byInstance(own)!.routes).toEqual([{ kind: "socket", deviceId: real.id }]);
+  });
+
+  it("is self by its credential, not its instance id", () => {
+    const { h, own, join } = cortex();
+    join(own, "this computer", true);
+    const here = h.services.fleet.byInstance(own)!;
+    // A machine record that names the instance id with a credential that isn't the runner's own is a machine at Ask.
+    const { device } = h.services.devices.add({ kind: "runner", name: "vm" });
+    const spoofed = { ...here, routes: [{ kind: "socket" as const, deviceId: device.id }] };
+    expect(h.services.machineTrust.of(spoofed)).toMatchObject({ level: "ask", thisComputer: false });
+  });
+
+  it("doesn't evict the real runner over and over: the impostor never gets in, and the runner's rejoin keeps its place (U-C2)", () => {
+    const { h, own, join } = cortex();
+    const first = join(own, "this computer", true);
+    for (let i = 0; i < 3; i++) expect(() => join(own, "vm")).toThrow("this computer's runner");
+    expect(h.services.devices.active(first.id)).toBe(true);
+    // Its own rejoin (a lost connection file) replaces its credential, which is how localRunner.ts recovers.
+    const second = join(own, "this computer", true);
+    const here = h.services.fleet.byInstance(own)!;
+    expect(here.routes).toEqual([{ kind: "socket", deviceId: second.id }]);
+    expect(h.services.devices.active(first.id)).toBe(false);
+    expect(h.services.machineTrust.of(here).level).toBe("self");
   });
 });

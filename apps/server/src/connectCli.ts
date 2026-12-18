@@ -149,6 +149,10 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
       code: secret,
       machine: { instanceId: instanceIdOf(config.homeDir), name },
       admit: requireSameBoard,
+      credential: (instanceId) => {
+        const current = file.read();
+        return current?.board.instanceId === instanceId ? current.token : null;
+      },
     });
   } else {
     const { board, protocolVersion, device } = await boardAt(url, secret);

@@ -105,4 +105,6 @@ export interface BoardScope extends ServerData {
   used(): void;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
   ownRunner: () => string | null;
+  /** A Cortex's: the id of the credential this computer's runner connects with, when it has one. */
+  ownRunnerDevice: () => string | null;
 }

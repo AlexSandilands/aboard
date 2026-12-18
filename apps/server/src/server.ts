@@ -15,7 +15,7 @@ import type { Config } from "./config.ts";
 import { sweepStaleAcpDirs } from "./integrations/acp/driver.ts";
 import { isPidAlive } from "./integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
-import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
+import { connectionCredentialId, createConnectionFile } from "./integrations/fleet/connectionFile.ts";
 import { createOutward } from "./integrations/fleet/outward.ts";
 import { acceptsPeer } from "./http/addresses.ts";
 import { instanceIdOf } from "./instance.ts";
@@ -290,6 +290,7 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides): Served 
     app: (ctx) => withWeb(createApp(ctx)),
     closedApp: (boards, board) => withWeb(createClosedApp(boards, board)),
     ownRunner: () => (runnerHere ? instanceIdOf(runnerHere.homeDir) : null),
+    ...(runnerHere ? { ownRunnerDevice: connectionCredentialId(runnerHere.homeDir) } : {}),
   });
   const current = (): AppContext => {
     const [board] = host.readable();

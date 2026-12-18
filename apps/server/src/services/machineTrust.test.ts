@@ -27,10 +27,15 @@ const addMachine = (services: Services, name = `engine ${randomUUID()}`, instanc
 };
 
 async function cloud(opts: { local?: boolean; ownRunner?: string } = {}) {
+  // This computer's runner is the machine with its instance id whose credential its connection file names.
+  const ownDevice = () =>
+    h.services.fleet.byInstance(opts.ownRunner ?? "")?.routes.find((r) => r.kind === "socket")?.deviceId ?? null;
   const h = createTestHarness({
     role: "cortex",
     ...(opts.local ? { signIn: LOCAL } : {}),
-    ...(opts.ownRunner ? { integrations: { cortexOwnRunner: () => opts.ownRunner! } } : {}),
+    ...(opts.ownRunner
+      ? { integrations: { cortexOwnRunner: () => opts.ownRunner!, cortexOwnRunnerDevice: ownDevice } }
+      : {}),
   });
   const browser = opts.local ? null : await signInBrowser(h);
   const project = h.services.projects.create({

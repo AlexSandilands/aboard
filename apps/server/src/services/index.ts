@@ -182,6 +182,8 @@ export interface ServiceDeps {
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
   ownRunner?: () => string | null;
+  /** A Cortex's: the id of the credential this computer's runner connects with (machineTrust.ts). */
+  ownRunnerDevice?: () => string | null;
   /** Whether nobody signs in on this computer (`local` sign-in), where an agent here is the owner. */
   localSignIn?: boolean;
 }
@@ -425,6 +427,7 @@ export function createServices(deps: ServiceDeps): Services {
     devices,
     fleet,
     ownRunner: deps.ownRunner ?? (() => null),
+    ownRunnerDevice: deps.ownRunnerDevice ?? (() => null),
     localSignIn: deps.localSignIn ?? false,
     approvals: () => approvals,
   });
@@ -435,6 +438,7 @@ export function createServices(deps: ServiceDeps): Services {
   const joinCodes = createJoinCodesService(core, {
     devices,
     fleet,
+    ownRunner: deps.ownRunner ?? (() => null),
     ...(shared ? { wrongCodes: shared.wrongCodes } : {}),
   });
   const sail = createSailService(core, {
