@@ -844,6 +844,30 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
     expect(approved(main, c.id)).toBe(false);
   });
 
+  it.each(["lowered", "revoked"] as const)(
+    "stays withdrawn on a task or a board restored from a backup, after it was %s (R1)",
+    async (change) => {
+      const { server, main, put, make, approved, deviceId } = await twoBoards();
+      const task = make(main, "Kept");
+      const owners = asOwner(() => main.services.tasks.create({ title: "Mine", projectId: task.projectId, plan }));
+      const dump = main.services.backup.dump();
+      const revoke = () =>
+        fetch(`${server.url}${DEVICES_PATH}/${deviceId}`, { method: "DELETE", headers: { origin: server.url } });
+      const statuses =
+        change === "lowered" ? [(await put("ask")).status, (await put("full")).status] : [(await revoke()).status];
+      expect(statuses).toEqual(change === "lowered" ? [200, 200] : [204]);
+      expect(approved(main, task.id)).toBe(false);
+
+      // No sweep, nor a restart, in between: the restore checks it itself.
+      asOwner(() => main.services.backup.restoreTask(dump, task.number, { force: true, actor: "user" }));
+      expect(approved(main, task.id)).toBe(false);
+      asOwner(() => main.services.backup.restoreBoard(dump, { attachmentsFrom: null }));
+      expect(approved(main, task.id)).toBe(false);
+      // The owner's own approval is no machine's trust, and stays.
+      expect(approved(main, owners.id)).toBe(true);
+    },
+  );
+
   it("orders lowerings and approvals as they happened, not by the clock: a tie, and a clock set back (R5)", async () => {
     const { server, home, main, put, make, a, approved } = await twoBoards();
     vi.useFakeTimers({ toFake: ["Date"] });

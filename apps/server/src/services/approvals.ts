@@ -178,7 +178,7 @@ export interface ApprovalsService {
   trustedCaller(): string | null;
   /** Fills in what was approved for tasks from before the gate: at start, and after a restore. */
   seal(): void;
-  /** After a restore: only the owner's keeps the approvals the backup has. */
+  /** After a restore: only the owner's keeps the approvals the backup has, and a machine's trust only as it is now. */
   restored(): void;
 }
 
@@ -483,6 +483,8 @@ export function createApprovalsService(
       if (!inCloud) return;
       if (!isOwner()) core.write(() => repos.tasks.clearApprovals());
       service.seal();
+      // The backup's approvals by a machine's trust hold only as far as that trust does now, and has since (R1).
+      service.recheckTrust();
     },
   };
   service.seal();

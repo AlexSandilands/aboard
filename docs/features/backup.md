@@ -93,7 +93,9 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
 - **What the server keeps for itself:** its devices, its [secrets](cortex.md#secrets) and the record of images in its
   bucket (`image_copies`). On a server filled from a backup, add the devices and the backup's key again.
 - **Approvals** ([Cortex](cortex.md#approval)) are in the dump, and count only when the owner restores it, signed
-  in. Restored by anyone else, or moved from another board, every task needs approval again.
+  in. Restored by anyone else, or moved from another board, every task needs approval again. One a machine's trust
+  gave counts only if that machine's credential still works and its level hasn't been lower since: a task or board
+  restore runs the same check as a change of trust, before it is shown.
 - **A link's `snapshot_json`, `synced_at` and `pr_changes_json`** are the GitHub and T3 pollers' cache, rewritten on
   every poll (`pr_changes_json` is when each PR state began, for Sail's custom PR triggers).
   Dumping them would make every scheduled run a commit; the pollers refill them after a restore.
