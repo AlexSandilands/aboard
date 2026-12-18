@@ -97,6 +97,8 @@ export interface BoardHost extends Boards {
   boardOfJoinCode(code: string): string | null;
   first(): BoardRecord | null;
   contexts: () => BoardContext[];
+  /** Throws CONFLICT, naming where the server goes, while it moves away: `what` is refused (ADR 0043). */
+  refuseWhileLeaving(what: string): void;
   /** A board's view of the server, also for one that isn't open. */
   scope(id: string): BoardScope;
   /** Starts every board's own work, once the server listens on its port. */
@@ -130,9 +132,13 @@ export interface MovingBoards {
    * work until `release`, so nothing is done in a board the bring may take off again. Throws if it can't open, taking it
    * off the list again but keeping its files; throws CONFLICT while the server moves away.
    */
-  listStaged(id: string, board: { name: string; color: number }): Promise<ListedBoard>;
+  listStaged(id: string, board: { name: string; color: number; archived?: boolean }): Promise<ListedBoard>;
   /** The bring that listed it is done: the board answers and starts. */
   release(id: string): Promise<void>;
+  /** Takes a board a bring holds off the list again, and its files: only that bring's, or the next start's undo. */
+  unlist(id: string): Promise<void>;
+  /** Whether a bring holds the board. */
+  held(id: string): boolean;
   /** Removes the files of a staged board, unless it is on the list. */
   dropStaged(id: string): void;
   /**
@@ -191,10 +197,17 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   // One change to the list at a time: each is a few steps, some of which wait.
   let queue: Promise<unknown> = Promise.resolve();
 
-  const records = () => store.boards.all();
+  /** Every board on the list, those a bring holds too: for names and ids, which they take already. */
+  const everyRecord = () => store.boards.all();
+  /**
+   * The boards there are, to everything but the bring that holds one (`held`): it is on no list, runs nothing, and is
+   * found by nothing, so nothing is done in a board the bring may take off again.
+   */
+  const records = () => everyRecord().filter((b) => !held.has(b.id));
   const recordOf = (id: string): BoardRecord => {
     const record = store.boards.get(id);
     if (!record) throw notFound("Board", id);
+    if (held.has(id)) throw new AppError("CONFLICT", `"${record.name}" is being brought in. Try again in a moment.`);
     return record;
   };
   const firstRecord = () => records().find((b) => b.first) ?? null;
@@ -345,7 +358,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   /** A list of more than one board says where each is, so one whose file is gone isn't started anew as an empty one. */
   const requireFile = (record: BoardRecord, path: string): void => {
-    if (inMemory || existsSync(path) || (record.first && records().length === 1)) return;
+    if (inMemory || existsSync(path) || (record.first && everyRecord().length === 1)) return;
     throw new Error(`Its database isn't there: ${path}`);
   };
 
@@ -357,8 +370,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       ctx = createContext(boards, overrides, scope(record.id));
       // Behind the refusals: whatever writes without asking first is stopped by the database.
       if (record.archivedAt !== null) ctx.db.exec("PRAGMA query_only = ON");
-      // Machines added or removed while it was archived, couldn't be opened or wasn't made yet.
-      else machines.follow({ id: record.id, ctx });
+      // Machines added or removed while it was archived, couldn't be opened or wasn't made yet. One held follows them
+      // once let go.
+      else if (!held.has(record.id)) machines.follow({ id: record.id, ctx });
       const fetch = held.has(record.id)
         ? deps.closedApp(host, { id: record.id, why: `"${record.name}" is being brought in. Try again in a moment.` })
         : deps.app(ctx);
@@ -408,7 +422,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   /** Opens a board again as the list now has it. Pages and streams of the runtime before it end. */
   const reopen = (id: string, beforeStart?: (ctx: BoardContext) => void): Runtime => {
     shut(runtimes.get(id), { later: true });
-    const runtime = open(recordOf(id));
+    const runtime = open(store.boards.get(id) ?? recordOf(id));
     runtimes.set(id, runtime);
     if (runtime.ctx) beforeStart?.(runtime.ctx);
     start(runtime);
@@ -416,7 +430,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   };
 
   const requireFreeName = (name: string, except?: string): void => {
-    const taken = records().find((b) => b.id !== except && b.name.toLowerCase() === name.toLowerCase());
+    const taken = everyRecord().find((b) => b.id !== except && b.name.toLowerCase() === name.toLowerCase());
     if (taken) throw new AppError("CONFLICT", `There is a board named "${taken.name}" already`);
   };
 
@@ -457,7 +471,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   };
 
   const freeName = (wanted: string): string => {
-    const taken = new Set(records().map((b) => b.name.toLowerCase()));
+    const taken = new Set(everyRecord().map((b) => b.name.toLowerCase()));
     if (!taken.has(wanted.toLowerCase())) return wanted;
     // "Main 2" taken too becomes "Main 3", not "Main 2 2".
     const base = wanted.replace(/ \d+$/, "").slice(0, 55);
@@ -476,18 +490,19 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     first: false,
   });
   const moving: MovingBoards = {
-    contextOf: (id) => runtimes.get(id)?.ctx ?? null,
+    contextOf: (id) => (held.has(id) ? null : (runtimes.get(id)?.ctx ?? null)),
     attachmentsDirOf: (id) => boardConfig(config, recordOf(id)).attachmentsDir,
     stage() {
-      const known = new Set([...records(), ...store.boards.deleted()].map((b) => b.id));
+      const known = new Set([...everyRecord(), ...store.boards.deleted()].map((b) => b.id));
       let id = newId();
       while (known.has(id) || existsSync(boardFolder(config, stagedRecord(id)))) id = newId();
       const place = boardConfig(config, stagedRecord(id));
       return { id, dbPath: place.dbPath, attachmentsDir: place.attachmentsDir, folder: place.homeDir };
     },
-    listStaged: (id, { name, color }) =>
+    listStaged: (id, { name, color, archived }) =>
       inTurn(() => {
-        if (store.boards.get(id)) return listed(recordOf(id));
+        const there = store.boards.get(id);
+        if (there) return listed(there);
         // The move's copy wouldn't have it (ADR 0043); a move doesn't start while a bring is under way.
         refuseWhileLeaving("Boards can't be brought in");
         const now = new Date().toISOString();
@@ -497,6 +512,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           color,
           createdAt: now,
           lastUsedAt: now,
+          archivedAt: archived ? now : null,
         };
         held.add(id);
         store.write(() => store.boards.add(record));
@@ -518,6 +534,23 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         reopen(id);
         changed();
       }),
+    unlist: (id) =>
+      inTurn(async () => {
+        const record = store.boards.get(id);
+        if (!record || !held.has(id)) return;
+        // It ran nothing, and machines kept nothing of it: it was never let go.
+        await machines.dropStores(id);
+        shut(runtimes.get(id));
+        runtimes.delete(id);
+        store.write(() => store.boards.delete(record, new Date().toISOString()));
+        machines.boardDeleted(id);
+        held.delete(id);
+        const left = removeBoardFiles(config, record);
+        store.boards.setFilesLeft(id, left);
+        logInfo(log, "boards", `took ${record.name} off again, as the bring that made it didn't finish`);
+        changed();
+      }),
+    held: (id) => held.has(id),
     checkStaged(id) {
       if (store.boards.get(id)) return;
       const runtime = open(stagedRecord(id));
@@ -582,6 +615,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const host: BoardHost = {
     moving,
+    refuseWhileLeaving: (what) => refuseWhileLeaving(what),
     serverMoves: null,
     bringing: null,
     projectMoves: null as unknown as ProjectMoves,
@@ -599,7 +633,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         const state = archivedAt !== null ? "archived" : error === null ? "open" : "failed";
         return { id, name, error, state, moved: moved ?? null };
       }),
-    contexts: () => [...runtimes.values()].flatMap(({ ctx }) => (ctx ? [ctx] : [])),
+    contexts: () => [...runtimes.values()].flatMap(({ id, ctx }) => (ctx && !held.has(id) ? [ctx] : [])),
     readable() {
       const first = defaultId();
       const order = (r: BoardRecord) => (r.id === first ? 0 : r.archivedAt === null ? 1 : 2);
@@ -634,7 +668,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         requireFreeName(name);
         const source = runtimes.get(from)?.ctx;
         if (!source) throw new AppError("CONFLICT", "This board can't be read, so a new one can't take its settings");
-        const known = new Set([...records(), ...store.boards.deleted()].map((b) => b.id));
+        const known = new Set([...everyRecord(), ...store.boards.deleted()].map((b) => b.id));
         let id = newId();
         while (known.has(id)) id = newId();
         const now = new Date().toISOString();
@@ -687,8 +721,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       inTurn(async () => {
         const record = recordOf(id);
         if (record.archivedAt !== null) return listed(record);
-        // One a bring holds runs nothing yet, and is taken off again whatever else runs.
-        if (!held.has(id) && running().every((b) => b.record.id === id)) {
+        if (running().every((b) => b.record.id === id)) {
           throw new AppError("CONFLICT", `"${record.name}" is the only board that runs: make or restore another first`);
         }
         const ctx = runtimes.get(id)?.ctx;
@@ -787,7 +820,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           );
         }
         machines.boardDeleted(id);
-        held.delete(id);
         const left = removeBoardFiles(config, record);
         store.boards.setFilesLeft(id, left);
         if (left.length > 0) log.warn(`[boards] some files of ${record.name} are in use and go at the next start`);
@@ -798,7 +830,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     machines: () =>
       new Map(
         [...runtimes.values()].flatMap(({ id, ctx }) =>
-          ctx ? [...machinesOf(ctx.integrations)].map(([device, machine]) => [device, { ...machine, board: id }]) : [],
+          ctx && !held.has(id)
+            ? [...machinesOf(ctx.integrations)].map(([device, machine]) => [device, { ...machine, board: id }])
+            : [],
         ),
       ),
     credentialRevoked: (deviceId) => {
@@ -893,7 +927,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     // A database in the data dir that no board on the list has: the one board of a version before this, or one such a
     // version made after the first board was deleted here.
     let first = firstRecord();
-    if (!first && (records().length === 0 || (!inMemory && !deletedStays && existsSync(config.dbPath)))) {
+    if (!first && (everyRecord().length === 0 || (!inMemory && !deletedStays && existsSync(config.dbPath)))) {
       first = adopt();
     }
     if (first && !inMemory && existsSync(config.dbPath)) {
@@ -909,7 +943,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     if (zone) applyTimeZone(zone);
     // Those of a bring a stop cut short open held, and `start` takes them off again before anything else.
     for (const id of boardsBringing(store)) held.add(id);
-    for (const record of records()) runtimes.set(record.id, open(record));
+    for (const record of everyRecord()) runtimes.set(record.id, open(record));
     // No board left running happens only by a move of the server (ADR 0043): it starts, to show where they went, and with every
     // board that opens moved away, one that doesn't stays where it was.
     const broken = (b: BoardRecord) => b.archivedAt === null && Boolean(runtimes.get(b.id)?.error);
@@ -947,13 +981,13 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   function adopt(): BoardRecord {
     const db = inMemory ? null : openDatabase(config.dbPath);
     try {
-      const taken = new Set(records().map((b) => b.name.toLowerCase()));
+      const taken = new Set(everyRecord().map((b) => b.name.toLowerCase()));
       const record: BoardRecord = {
         id: newId(),
         name: taken.has(FIRST_BOARD_NAME.toLowerCase())
-          ? `${FIRST_BOARD_NAME} ${records().length + 1}`
+          ? `${FIRST_BOARD_NAME} ${everyRecord().length + 1}`
           : FIRST_BOARD_NAME,
-        color: nextBoardColor(records().map((b) => b.color)),
+        color: nextBoardColor(everyRecord().map((b) => b.color)),
         createdAt: db ? madeAt(db) : new Date().toISOString(),
         lastUsedAt: null,
         archivedAt: null,

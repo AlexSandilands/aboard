@@ -24,6 +24,7 @@ import {
   MOVE_PART_BYTES,
   brandEnv,
   OLD_BOARDS_PATH,
+  PROJECT_MOVES_PATH,
   isUnapproved,
   normalizeWorkspaceKey,
   type BoardUpload,
@@ -630,7 +631,9 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     });
     const again = await ownerBrowser(stopping);
     expect((await again.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(500);
-    expect(names(stopping)).toHaveLength(own.length + 1);
+    // Held, so on no list, but kept until the next start takes it off.
+    expect(names(stopping)).toEqual(own);
+    expect(stopping.host.store.boards.all()).toHaveLength(own.length + 1);
     const restarted = await stopping.restart({});
     await vi.waitFor(() => expect(names(restarted)).toEqual(own), { timeout: 10_000 });
     const brought = await restarted.host.bringing!.bringOld({ kind: "owner", id: "browser", name: "Test browser" });
@@ -654,7 +657,7 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     };
     const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
     await expect(cloud.host.bringing!.bringOld(by)).rejects.toThrow(BringCrash);
-    expect(names(cloud)).toHaveLength(own.length + 1);
+    expect(cloud.host.store.boards.all()).toHaveLength(own.length + 1);
     // A bring again, before any restart, first undoes the one cut short.
     const brought = await cloud.host.bringing!.bringOld(by);
     expect(brought.boards.map((b) => b.name)).toEqual([`${old.name} 2`, "Side"]);
@@ -671,16 +674,22 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     let open: () => void = () => {};
     const waiting = new Promise<void>((resolve) => (open = resolve));
     const seen: Array<{ status: number; why: string }> = [];
+    let looked: () => void = () => {};
+    const lookedIn = new Promise<void>((resolve) => (looked = resolve));
     moving.listStaged = async (id, board) => {
       const listed = await list(id, board);
-      const res = await browser.request(`${listed.path}api/projects`);
-      seen.push({ status: res.status, why: await res.text() });
+      try {
+        const res = await browser.request(`${listed.path}api/projects`);
+        seen.push({ status: res.status, why: await res.text() });
+      } finally {
+        looked();
+      }
       await waiting;
       return listed;
     };
     const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
     const bringing = cloud.host.bringing!.bringOld(by);
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await lookedIn;
     expect(seen[0]).toMatchObject({ status: 409, why: expect.stringContaining("being brought in") });
     open();
     const brought = await bringing;
@@ -694,11 +703,69 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
       },
     });
     await expect(stopping.host.bringing!.bringOld(by)).rejects.toThrow(BringCrash);
-    const cut = stopping.host.list().find((b) => !own.includes(b.name))!;
+    // Held, it is on no list: only the store has it.
+    expect(stopping.host.list().map((b) => b.name)).toEqual(own);
+    const cut = stopping.host.store.boards.all().find((b) => !own.includes(b.name))!;
     const restarted = await stopping.restart({});
     const again = await ownerBrowser(restarted);
-    expect([404, 409]).toContain((await again.request(`${cut.path}api/projects`)).status);
+    const cutPath = brought.boards[0]!.path.replace(brought.boards[0]!.id, cut.id);
+    expect([404, 409]).toContain((await again.request(`${cutPath}api/projects`)).status);
     await vi.waitFor(() => expect(restarted.host.list().map((b) => b.name)).toEqual(own), { timeout: 10_000 });
+  });
+
+  it("keeps a board it holds out of every reach but its own, and a failed bring loses nothing moved meanwhile", async () => {
+    const old = await oldFolder();
+    const cloud = await cortexOn(old.dir);
+    const browser = await ownerBrowser(cloud);
+    const host = cloud.host;
+    const mainId = host.defaultId();
+    const own = host.list().map((b) => b.name);
+    const main = host.moving.contextOf(mainId)!;
+    const project = main.services.projects.create({ title: "Kept" });
+    const task = main.services.tasks.create({ projectId: project.id, title: "Mine" });
+    const list = host.moving.listStaged.bind(host.moving);
+    let fail: (error: Error) => void = () => {};
+    const failing = new Promise<never>((_, reject) => (fail = reject));
+    let heldId: string | null = null;
+    host.moving.listStaged = async (id, board) => {
+      const listed = await list(id, board);
+      heldId = id;
+      await failing;
+      return listed;
+    };
+    const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
+    const bringing = host.bringing!.bringOld(by);
+    await vi.waitFor(() => expect(heldId).not.toBeNull());
+    const held = heldId!;
+
+    // Not on any list, nor a board anything finds, writes to or counts as running.
+    expect(host.list().map((b) => b.name)).toEqual(own);
+    expect(host.all().map((b) => b.id)).not.toContain(held);
+    expect(host.readable().map((b) => b.id)).not.toContain(held);
+    expect(host.moving.contextOf(held)).toBeNull();
+    expect([...host.machines().values()].map((m) => m.board)).not.toContain(held);
+    // Its own board is still the only one that runs, so it can't be archived for it.
+    await expect(host.archive(mainId)).rejects.toThrow(/only board that runs/);
+    // Nothing done to it from outside.
+    await expect(host.archive(held)).rejects.toThrow(/being brought in/);
+    await expect(host.delete(held, "x")).rejects.toThrow(/being brought in/);
+    expect(() => host.update(held, { name: "Other" })).toThrow(/being brought in/);
+    const basePath = host
+      .list()
+      .find((b) => b.id === mainId)!
+      .path.replace(/\/$/, "");
+    const move = await browser.request(`${basePath}${PROJECT_MOVES_PATH}`, {
+      method: "POST",
+      json: { into: null, projectId: project.id, to: { board: held } },
+    });
+    expect(move.status).toBeGreaterThanOrEqual(400);
+    expect(main.services.tasks.resolveId(task.id)).toBe(task.id);
+
+    fail(new Error("the disk is full"));
+    await expect(bringing).rejects.toThrow("the disk is full");
+    expect(host.store.boards.get(held)).toBeNull();
+    expect(host.bringing!.underWay()).toBe(false);
+    expect(main.services.tasks.resolveId(task.id)).toBe(task.id);
   });
 
   it("brings nothing in while the server moves away", async () => {

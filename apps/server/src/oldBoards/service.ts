@@ -16,6 +16,7 @@ import { canonicalPath, isInside } from "../sail/worktrees.ts";
 import type { Readable } from "node:stream";
 import {
   BroughtBoards,
+  type BroughtBoard,
   MOVE_PART_BYTES,
   boardFileName,
   rejoinCommand,
@@ -179,41 +180,59 @@ export function createBoardBringing(
         left.unshift(board);
       }
     }
-    if (left.length > 0) writeBringing(left);
-    else store.write(() => store.settings.delete(BRINGING_KEY));
-    logInfo(log, "boards", `undid a bring of ${broken.boards.length} board(s) that was cut short: bring them again`);
+    if (left.length > 0) {
+      writeBringing(left);
+      log.warn(
+        `[boards] a bring that was cut short left ${left.map((b) => `${b.name} (${b.id})`).join(", ")}, which couldn't be taken off again: the next start tries again`,
+      );
+    } else {
+      store.write(() => store.settings.delete(BRINGING_KEY));
+      logInfo(log, "boards", `undid a bring of ${broken.boards.length} board(s) that was cut short: bring them again`);
+    }
   };
   /**
-   * `bringBoards`, kept in `BRINGING_KEY` as it goes; `done` writes what it brought with the key's end, at once, and only
-   * then are its boards let go. Not over one that was cut short: that is undone first, or this one is refused.
+   * `bringBoards`, kept in `BRINGING_KEY` as it goes; its commit writes what it brought (`done`) with the key's end, at
+   * once, and only then are its boards let go; the folders it set then replace those it kept waiting. Not over one that
+   * was cut short: that is undone first, or this one is refused. Nor while the server moves away: the key alone would
+   * stop the move.
    */
-  const journaled = async <T extends { boards: ReadonlyArray<{ id: string }> }>(
-    bring: (deps: Pick<BringDeps, "made" | "unmade">) => Promise<T>,
-    done: (result: T) => void,
-  ): Promise<T> => {
+  const journaled = async (
+    bring: (
+      deps: Pick<BringDeps, "made" | "unmade" | "commit">,
+    ) => Promise<{ boards: BroughtBoard[]; waiting: WaitingFolder[] }>,
+    done: (result: { boards: BroughtBoard[]; waiting: WaitingFolder[] }) => void,
+  ): Promise<{ boards: BroughtBoard[]; waiting: WaitingFolder[] }> => {
+    host.refuseWhileLeaving("Boards can't be brought in");
     await undoCut();
     const stuck = readBringing();
     if (stuck) {
+      const names = stuck.boards.map((b) => `"${store.boards.get(b.id)?.name ?? b.name}"`).join(", ");
       throw new AppError(
         "CONFLICT",
-        `A bring that was cut short left ${stuck.boards.map((b) => `"${b.name}"`).join(", ")}, which couldn't be taken off again: archive and delete it first`,
+        `A bring that was cut short left ${names}, which couldn't be taken off again. Restart the server, which tries again, then bring these`,
       );
     }
     let made: z.infer<typeof Bringing>["boards"] = [];
     writeBringing(made);
     const result = await bring({
-      made: (board) => writeBringing((made = [...made, board])),
+      made: (board) => writeBringing((made = [...made.filter((b) => b.id !== board.id), board])),
       unmade: (board) => writeBringing((made = made.filter((b) => b.id !== board.id))),
+      commit: async (kept) => {
+        store.write(() => {
+          done(kept);
+          store.settings.delete(BRINGING_KEY);
+        });
+        for (const board of kept.boards) await host.moving.release(board.id);
+      },
     }).catch((error: unknown) => {
       // Taken off again, unless one couldn't be: that one waits, held, for the next start or bring.
       if (made.length === 0) store.write(() => store.settings.delete(BRINGING_KEY));
       throw error;
     });
-    store.write(() => {
-      done(result);
-      store.settings.delete(BRINGING_KEY);
-    });
-    for (const board of result.boards) await host.moving.release(board.id);
+    const ids = new Set(result.boards.map((b) => b.id));
+    store.write(() =>
+      store.settings.set(WAITING_KEY, [...readWaiting().filter((w) => !ids.has(w.boardId)), ...result.waiting]),
+    );
     return result;
   };
   const readBrought = (): Brought | null => Brought.safeParse(store.settings.get(BROUGHT_KEY)).data ?? null;
