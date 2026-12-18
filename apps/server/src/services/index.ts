@@ -258,6 +258,7 @@ export function createServices(deps: ServiceDeps): Services {
   const approvals = createApprovalsService(core, {
     role,
     detail: (id) => all!.tasks.detail(id),
+    trustNow: (deviceId) => all!.devices.trustOf(deviceId),
   });
   const workingCopies = createWorkingCopiesService(core, {
     projects,
@@ -577,5 +578,8 @@ export function createServices(deps: ServiceDeps): Services {
     projectFolders: createProjectFoldersService(core),
     usage,
   };
+  // Trust lowered while this board was archived, or a sweep cut short, is put right as it opens (M40). An archived
+  // board can't be written: it opens anew when it is restored, and is checked then.
+  if (!shared?.readOnly()) approvals.recheckTrust();
   return all;
 }

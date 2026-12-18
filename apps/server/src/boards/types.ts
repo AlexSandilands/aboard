@@ -1,11 +1,4 @@
-import type {
-  BoardRef,
-  CallerTrust,
-  CreateBoardInput,
-  DeviceMachine,
-  ListedBoard,
-  UpdateBoardInput,
-} from "@repo/contracts";
+import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { PriceListState } from "../integrations/modelPrices.ts";
 import type { BoardBringing } from "../oldBoards/service.ts";
@@ -63,8 +56,12 @@ export interface Boards {
    * cancelled, on every board.
    */
   credentialRevoked: (deviceId: string) => void;
-  /** A machine's credential is trusted less: the approvals its trust gave beyond `level` are cancelled on every board. */
-  trustLowered: (deviceId: string, level: CallerTrust) => void;
+  /**
+   * A machine's trust changed: on every board, each on its own, the approvals a trust gave beyond what its credential has
+   * now are cancelled (approvals.recheckTrust). An archived board is swept when it is restored. Throws the first board's
+   * failure once every other board has been swept, so the owner can try again.
+   */
+  trustLowered: () => void;
 }
 
 /** One board's own view of its server. */

@@ -771,8 +771,19 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         ctx?.services.approvals.trustWithdrawn(deviceId, "ask", "revoked");
       }
     },
-    trustLowered: (deviceId, level) => {
-      for (const { ctx } of runtimes.values()) ctx?.services.approvals.trustWithdrawn(deviceId, level, "lowered");
+    trustLowered: () => {
+      // Every board on its own: one that can't be written (archived) is swept as it opens again (services/index.ts).
+      let failed: unknown = null;
+      for (const { id, ctx } of runtimes.values()) {
+        if (!ctx || store.boards.get(id)?.archivedAt != null) continue;
+        try {
+          ctx.services.approvals.recheckTrust();
+        } catch (error) {
+          log.warn(`[boards] couldn't withdraw a machine's lowered trust on board ${id}: ${messageOf(error)}`);
+          failed ??= error;
+        }
+      }
+      if (failed !== null) throw failed;
     },
 
     start() {

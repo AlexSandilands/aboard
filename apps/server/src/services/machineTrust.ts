@@ -1,4 +1,4 @@
-import { trustRank, type CallerTrust, type MachineTrust, type Requester } from "@repo/contracts";
+import type { CallerTrust, MachineTrust, Requester } from "@repo/contracts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { AppError } from "../errors.ts";
 import type { ApprovalsService } from "./approvals.ts";
@@ -86,6 +86,3 @@ export function createMachineTrustService(deps: {
     },
   };
 }
-
-/** Whether going from `before` to `after` takes back approvals: any step down. */
-export const lowers = (before: CallerTrust, after: CallerTrust): boolean => trustRank(after) < trustRank(before);

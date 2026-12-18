@@ -295,6 +295,18 @@ describe("trust taken back", () => {
     expect(gate(task.id).needed).toBe(cancels);
   });
 
+  it("holds a call let in before the level went down to the level now (M40)", async () => {
+    const { services, trust, gate } = await cloud();
+    const engine = addMachine(services);
+    trust(engine.id, "full");
+    // Who the call is was read as it came in, at Full.
+    const caller = services.machineTrust.requester(services.fleet.get(engine.id));
+    trust(engine.id, "ask");
+    const project = services.projects.create({ title: "Late" });
+    const task = asRequester(caller, () => services.tasks.create({ projectId: project.id, title: "During", plan }));
+    expect(gate(task.id).needed).toBe(true);
+  });
+
   it("by revoking the credential cancels its approvals on what hasn't started, and approves nothing when raised", async () => {
     const { h, services, trust, make, gate, browser } = await cloud();
     const engine = addMachine(services);

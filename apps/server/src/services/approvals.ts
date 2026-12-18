@@ -165,6 +165,12 @@ export interface ApprovalsService {
    * gave beyond that are cancelled on the tasks nothing has started on. Raising it approves nothing.
    */
   trustWithdrawn(deviceId: string, level: CallerTrust, why: "lowered" | "revoked"): void;
+  /**
+   * Cancels every approval a machine's trust gave beyond what its credential is trusted with now. Idempotent, so a sweep
+   * that failed half-way, or a board that was archived when the level went down, is put right by the next one: after a
+   * change of trust, and when the board opens.
+   */
+  recheckTrust(): void;
   /** Fills in what was approved for tasks from before the gate: at start, and after a restore. */
   seal(): void;
   /** After a restore: only the owner's keeps the approvals the backup has. */
@@ -176,6 +182,8 @@ export function createApprovalsService(
   deps: {
     role: ServerRole;
     detail: (taskId: string) => TaskDetail;
+    /** A machine credential's trust as it is now; null once it is gone (devices.trustOf). */
+    trustNow?: (deviceId: string) => CallerTrust | null;
   },
 ): ApprovalsService {
   const { repos } = core;
@@ -262,7 +270,10 @@ export function createApprovalsService(
   /** A trusted machine's yes to what its own agents make: the level and the credential it is on, or null. */
   const trustOf = (by: Requester | null): ApprovalTrust | null => {
     if (by?.kind !== "runner" || by.id === null || !by.trust) return null;
-    const { level, deviceId } = by.trust;
+    const { deviceId } = by.trust;
+    // Read again at the write: a call let in before the owner lowered the level is held to the level now (M40).
+    const live = deviceId === null || !deps.trustNow ? by.trust.level : (deps.trustNow(deviceId) ?? "ask");
+    const level = trustRank(live) < trustRank(by.trust.level) ? live : by.trust.level;
     return level === "trusted" || level === "full" ? { machineId: by.id, deviceId, level } : null;
   };
 
@@ -279,6 +290,30 @@ export function createApprovalsService(
       now.deviceId === approval.trust.deviceId &&
       trustRank(now.level) >= trustRank(approval.trust.level)
     );
+  };
+
+  /**
+   * Cancels the approvals a machine's trust gave on unstarted tasks where `levelNow` says that trust is lower now; null
+   * leaves one be.
+   */
+  const withdraw = (
+    levelNow: (trust: ApprovalTrust) => CallerTrust | null,
+    why: (trust: ApprovalTrust) => "lowered" | "revoked",
+  ): void => {
+    if (!inCloud) return;
+    const gone = repos.tasks.list({ includeArchived: true }).flatMap((task) => {
+      const trust = task.approval?.how === "trusted" ? task.approval.trust : null;
+      if (!trust || !notStartedYet(task.status) || repos.holds.get(task.id)) return [];
+      const now = levelNow(trust);
+      return now !== null && trustRank(trust.level) > trustRank(now) ? [{ task, trust }] : [];
+    });
+    if (gone.length === 0) return;
+    core.write((fx) => {
+      for (const { task, trust } of gone) {
+        repos.tasks.setApproval(task.id, null);
+        fx.log(task.id, "user", "approval_cancelled", { reason: why(trust) === "revoked" ? "revoked" : "trust" });
+      }
+    });
   };
 
   const on = (): boolean => repos.gated();
@@ -394,24 +429,19 @@ export function createApprovalsService(
     },
 
     trustWithdrawn(deviceId, level, why) {
-      if (!inCloud) return;
-      const gone = repos.tasks
-        .list({ includeArchived: true })
-        .filter(
-          (task) =>
-            task.approval?.how === "trusted" &&
-            task.approval.trust?.deviceId === deviceId &&
-            trustRank(task.approval.trust.level) > trustRank(level) &&
-            notStartedYet(task.status) &&
-            !repos.holds.get(task.id),
-        );
-      if (gone.length === 0) return;
-      core.write((fx) => {
-        for (const task of gone) {
-          repos.tasks.setApproval(task.id, null);
-          fx.log(task.id, "user", "approval_cancelled", { reason: why === "revoked" ? "revoked" : "trust" });
-        }
-      });
+      withdraw(
+        (trust) => (trust.deviceId === deviceId ? level : null),
+        () => why,
+      );
+    },
+
+    recheckTrust() {
+      const { trustNow } = deps;
+      if (!trustNow) return;
+      withdraw(
+        (trust) => (trust.deviceId === null ? null : (trustNow(trust.deviceId) ?? "ask")),
+        (trust) => (trust.deviceId !== null && trustNow(trust.deviceId) === null ? "revoked" : "lowered"),
+      );
     },
 
     seal() {

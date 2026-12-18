@@ -16,6 +16,7 @@ import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { machineRoom } from "../sail/automations/startPlanned.ts";
 import { dailyCapHold, machineAgentHold } from "../sail/limits.ts";
 import { asOwner } from "../test/signIn.ts";
+import { asRequester } from "../services/requester.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import type { BoardHost } from "./host.ts";
 import { openServerStore } from "./store.ts";
@@ -751,5 +752,59 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(machineAgentHold(main, machine.id, at)).toBe("daily run cap");
     // As Orchestrate's own check of the caps finds, which a full slot doesn't hide.
     expect(dailyCapHold(main, main.sail.machineLimits(machine.id).here, at, machine.id)).toBe("daily run cap");
+  });
+});
+
+describe("a machine's trust lowered on a server with several boards (M40)", { timeout: 30_000 }, () => {
+  it("is withdrawn on every board, an archived one once it is restored, and setting it again sweeps again", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const main = boardCtx(server, home);
+    const other = boardCtx(server, side);
+    const machine = await until(() => {
+      const [found] = machinesOn(main);
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    await until(() => expect(machinesOn(other)[0]).toMatchObject({ id: machine.id, connection: "connected" }));
+
+    const put = (trust: string) =>
+      fetch(`${server.url}/b/${side}/api/fleet/${machine.id}/trust`, {
+        method: "PUT",
+        headers: { origin: server.url, "content-type": "application/json" },
+        body: JSON.stringify({ trust }),
+      });
+    expect((await put("full")).status).toBe(200);
+    const make = ({ services }: AppContext, title: string) => {
+      const project = services.projects.create({ title });
+      return asRequester(services.machineTrust.requester(services.fleet.get(machine.id)), () =>
+        services.tasks.create({ title, projectId: project.id, plan }),
+      );
+    };
+    const a = make(main, "A");
+    const b = make(other, "B");
+    expect(a.gate?.approval?.how).toBe("trusted");
+    const approved = (ctx: AppContext, id: string) => {
+      try {
+        ctx.services.approvals.assertApproved(id);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    await server.boards!.archive(home);
+    expect((await put("ask")).status).toBe(200);
+    expect(approved(other, b.id)).toBe(false);
+    expect((await put("ask")).status).toBe(200);
+    await server.boards!.restore(home);
+    expect(approved(boardCtx(server, home), a.id)).toBe(false);
   });
 });
