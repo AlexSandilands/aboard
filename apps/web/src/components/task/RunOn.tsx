@@ -478,10 +478,7 @@ function HeldChip({
             ) : confirm === "pull" ? (
               <>
                 <p className="font-medium text-foreground">Pull {label} back?</p>
-                <p className="text-muted-foreground">
-                  {placement.machineName} gives the task back with everything it did. Nothing works on it from then on,
-                  until you choose a machine again.
-                </p>
+                <p className="text-muted-foreground">It comes back with everything {placement.machineName} did.</p>
               </>
             ) : (
               <>
@@ -489,9 +486,8 @@ function HeldChip({
                   Take {label} back without {placement.machineName}?
                 </p>
                 <p className="text-muted-foreground">
-                  What {placement.machineName}&apos;s agent did since it was last reached isn&apos;t applied here. Once{" "}
-                  {placement.machineName} is back, its agent is stopped, its work goes to the branch it was on, and what
-                  it did meanwhile goes in the Logbook.
+                  Its work since it was last reached stays out. Once {placement.machineName} is back, that work goes to
+                  its branch.
                 </p>
               </>
             )}
@@ -526,10 +522,10 @@ function HeldChip({
               disabledReason={
                 run
                   ? run.status === "queued"
-                    ? "Sail has a run queued for this task. Pull it back once that finishes."
-                    : `Sail is running on ${placement.machineName} for this task. Pull it back once that finishes.`
+                    ? "After the queued Sail run"
+                    : "After the Sail run under way"
                   : placement.offline
-                    ? `${placement.machineName} has to be reached to give the task back with its last changes.`
+                    ? `Once ${placement.machineName} is back`
                     : null
               }
               onClick={() => setConfirm("pull")}
@@ -759,7 +755,7 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
 }
 
 /** In the task panel while the machine holding the task can't be reached: what that means, and Try now. */
-export function MachineOfflineCallout({ placement, sail }: { placement: Placement; sail: boolean }) {
+export function MachineOfflineCallout({ placement }: { placement: Placement }) {
   const check = useCheckMachine();
   if (placement.state !== "held" || !placement.offline || !placement.machine) return null;
   const { machineName, machine } = placement;
@@ -773,11 +769,9 @@ export function MachineOfflineCallout({ placement, sail }: { placement: Placemen
           {machineName} {sinceText(machine.lastSeenAt)}.
         </span>{" "}
         {placement.beforeGoAhead
-          ? `It hasn't started the task: if it stays away five minutes, the board takes the task back and picks another machine. `
+          ? "Away five minutes, it loses the task to another machine. "
           : "Its agent carries on there. "}
-        {placement.disconnected
-          ? `${sail ? "" : " Sail is off for this task."} To go on without waiting, reassign it or take it back from the chip above.`
-          : null}
+        {placement.disconnected ? "To go on without it, reassign the task or take it back above." : null}
       </p>
       <Button variant="outline" size="xs" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
         {check.isPending ? <Spinner size="xs" /> : null}

@@ -272,8 +272,7 @@ describe("Any machine (ADR 0039)", () => {
     expect(anyMachineNeed(any, project, machines, none)).toEqual({
       kind: "no-machine",
       title: "Waiting for a machine",
-      detail:
-        "engine is offline; studio has no free slot. The board picks a machine with room as soon as one can take it.",
+      detail: "engine is offline; studio has no free slot.",
     });
     const noProvider = { machineId: null, reason: "no provider is switched on (engine)", skipped: [] };
     expect(anyMachineNeed(any, project, machines, noProvider)?.detail).toMatch(/^No provider is switched on/);
@@ -871,16 +870,16 @@ describe("the machine a cloud board's task needs", () => {
   it("asks for one while the task and its project have none", () => {
     expect(need()).toMatchObject({ kind: "choose", title: "Choose a machine" });
     expect(need({ runOn: "here" }, { ...cloudProject, runOn: "bridge" })).toMatchObject({ kind: "choose" });
-    expect(need({}, cloudProject, [])?.detail).toContain("Settings, Fleet");
+    expect(need({}, cloudProject, [])?.detail).toBe("No machine is connected yet");
   });
 
   it("waits for a machine that can't take it, and says why", () => {
     expect(need({ runOn: "engine" })).toMatchObject({ kind: "waiting", title: "Waiting for engine" });
     expect(need({ runOn: "engine" })?.detail).toContain("engine is offline");
     expect(need({}, { ...cloudProject, runOn: "engine" })).toMatchObject({ kind: "waiting" });
-    expect(need({ runOn: "engine" })?.detail).toContain("and starts once it can.");
+    expect(need({ runOn: "engine" })?.detail).toBe("engine is offline.");
     const gate = { origin: null, approval: null, needed: true, version: "a.b" };
-    expect(need({ runOn: "engine", gate })?.detail).toContain("once you approve it and the machine can take it.");
+    expect(need({ runOn: "engine", gate })?.detail).toContain("It also needs your approval.");
     const bare = full({ projectsSetUp: [] });
     expect(need({ runOn: "bridge" }, cloudProject, [bare])?.detail).toContain("App isn't set up on bridge");
   });

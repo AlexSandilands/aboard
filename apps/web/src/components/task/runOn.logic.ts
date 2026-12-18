@@ -184,9 +184,7 @@ export function machineNeed(
     return {
       kind: "waiting",
       title: `Waiting for ${placement.machine.name}`,
-      detail:
-        `${wait.detail}. The task runs there and nowhere else, ` +
-        (needsApproval(task) ? "once you approve it and the machine can take it." : "and starts once it can."),
+      detail: `${wait.detail}.${needsApproval(task) ? " It also needs your approval." : ""}`,
       wait,
     };
   }
@@ -194,10 +192,7 @@ export function machineNeed(
   return {
     kind: "choose",
     title: "Choose a machine",
-    detail:
-      machines.length === 0
-        ? "Nothing can run this task until a machine is connected to this board, in Settings, Fleet."
-        : `${project.title} has no default machine, so this task starts nowhere until you choose one.`,
+    detail: machines.length === 0 ? "No machine is connected yet" : `${project.title} has no default machine`,
   };
 }
 
@@ -218,9 +213,7 @@ export function anyMachineNeed(
   return {
     kind: "no-machine",
     title: "Waiting for a machine",
-    detail:
-      `${reason}. The board picks a machine with room ` +
-      (needsApproval(task) ? "once you approve it and one can take it." : "as soon as one can take it."),
+    detail: `${reason}.${needsApproval(task) ? " It also needs your approval." : ""}`,
   };
 }
 
