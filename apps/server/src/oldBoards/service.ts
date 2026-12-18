@@ -40,7 +40,16 @@ import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { dumpMigrationExtras } from "../services/backup/dump.ts";
 import { bringBoards, folderMachineOf, placeFolders, undoMade, type BringDeps, type WaitingFolder } from "./bring.ts";
 import { boardFileStream, readBoardFile, type FileBoard } from "./file.ts";
-import { hasOldData, oldDatabasesStamp, oldFolderRefusal, oldGitDirs, readOldFolder, workOnlyHere } from "./folder.ts";
+import {
+  hasOldData,
+  oldDatabasesStamp,
+  oldFolderRefusal,
+  oldGitDirs,
+  oldRemovalRefusal,
+  readOldFolder,
+  workOnlyHere,
+} from "./folder.ts";
+import { runnerEvidence } from "../boards/legacyFolder.ts";
 import { boardImages } from "./build.ts";
 import { isConnected } from "../serverMoves/runners.ts";
 
@@ -372,8 +381,9 @@ export function createBoardBringing(
         }
         return { found: false, dataDir: dir };
       }
-      const refusal = oldFolderRefusal(dir);
       const brought = broughtFrom(dir);
+      // Once brought, what is left to do is remove it: why that can't be done shows instead.
+      const refusal = brought ? oldRemovalRefusal(dir) : oldFolderRefusal(dir);
       // Brought: what came shows, and the folder isn't read again.
       if (brought) {
         return {
@@ -473,13 +483,13 @@ export function createBoardBringing(
         throw new AppError("CONFLICT", "Bring its boards here first: the old folder is removed only once they are");
       }
       if (!typedPathMatches(typed, dir)) throw new AppError("VALIDATION", `Type ${dir} to remove it`);
-      const refusal = oldFolderRefusal(dir);
+      const refusal = oldRemovalRefusal(dir);
       if (refusal) throw new AppError("CONFLICT", refusal);
       // Something it would lose that the owner wasn't shown: they look again first.
       const unseen = (await removeWarnings(dir, brought)).filter((w) => !warned.includes(w));
       if (unseen.length > 0) throw new AppError("CONFLICT", `Look at this before removing it: ${unseen.join(" ")}`);
       // Once more just before: a runner may have started on it while the warnings were looked for.
-      const still = oldFolderRefusal(dir);
+      const still = oldRemovalRefusal(dir);
       if (still) throw new AppError("CONFLICT", still);
       rmSync(dir, { recursive: true, force: true });
       store.write(() => store.settings.set(BROUGHT_KEY, { ...brought, removed: true }));
@@ -637,7 +647,8 @@ export function createBoardBringing(
 
     notice() {
       const dir = oldDir();
-      if (!dir || !hasOldData(dir) || broughtFrom(dir)) return null;
+      // As the bring decides: a runner's folder, or one that can't be told, has no boards to bring.
+      if (!dir || !hasOldData(dir) || broughtFrom(dir) || runnerEvidence(dir)) return null;
       return `The old board server's folder ${dir} has boards that aren't here, and nothing in it is changed: bring them in from Settings › Integrations › Boards › Boards from before Cortex.`;
     },
 

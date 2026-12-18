@@ -18,9 +18,13 @@ function addTask(db: Db, id: string, number: number, projectId: string, title: s
 /**
  * A runner's data dir as a released version left it, with no file of this version's: its database, which made the
  * General project as every server did, and its instance id. `paired`: joined to a board, from which it holds a task
- * (its working copy, with a change the board hasn't had yet) and the token it pairs with.
+ * (its working copy, with a change the board hasn't had yet) and the token it pairs with. `unpaired`: it was joined and
+ * had a project's folder set, then unpaired: the project and its mapping stay, with no task or token.
  */
-export function releasedRunner(dir: string, { paired }: { paired: boolean }): { heldTitle: string | null } {
+export function releasedRunner(
+  dir: string,
+  { paired, unpaired = false }: { paired: boolean; unpaired?: boolean },
+): { heldTitle: string | null } {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "instance-id"), "a1b2c3d4-0000-4000-8000-000000000001\n");
   const db = openDatabase(join(dir, "data.sqlite"), { migrateTo: RELEASED });
@@ -32,10 +36,15 @@ export function releasedRunner(dir: string, { paired }: { paired: boolean }): { 
     JSON.stringify("general"),
   );
   let heldTitle: string | null = null;
-  if (paired) {
+  if (paired || unpaired) {
     db.prepare(
       "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('app', 'App', 'b', ?, ?)",
     ).run(AT, AT);
+    db.prepare(
+      "INSERT INTO copied_projects (project_id, board_id, remote, remote_url, checkout) VALUES ('app', 'board-app', 'github.com/acme/app', NULL, '/work/app')",
+    ).run();
+  }
+  if (paired) {
     heldTitle = "Held here, changed since";
     addTask(db, "held", 7, "app", heldTitle);
     db.prepare("INSERT INTO working_copies (task_id, role, created_at) VALUES ('held', 'held', ?)").run(AT);

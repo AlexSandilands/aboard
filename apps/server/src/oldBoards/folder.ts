@@ -28,7 +28,7 @@ import {
   type OldWorktree,
 } from "@repo/contracts";
 import { THIS_COMPUTERS } from "../boards/copySettings.ts";
-import { runnerEvidence } from "../boards/legacyFolder.ts";
+import { runnerEvidence, runnersInside } from "../boards/legacyFolder.ts";
 import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { oldBoardHomeOf } from "../config.ts";
 import { openDatabase, unknownMigrations, type Db } from "../db/database.ts";
@@ -445,13 +445,25 @@ export function oldFolderRefusal(dir: string, alive: (pid: number) => boolean = 
     return `${dir} is a runner's folder, not the old board server's, so it is left as it is. If the old boards are in another folder, set ${brandEnv("BOARD_HOME")} to it.`;
   }
   if (kind === "unclear") {
-    return `${dir} holds tasks of a board and of a runner from before Cortex, so it is left as it is. If the old boards are in another folder, set ${brandEnv("BOARD_HOME")} to it.`;
+    return `${dir} holds what may be a runner's as well as a board's, so it is left as it is. If the old boards are in another folder, set ${brandEnv("BOARD_HOME")} to it.`;
   }
   const live = liveServer(dir, alive);
   if (live) {
     return `The old board server is running on it (process ${live.pid}${live.url ? `, ${live.url}` : ""}). Stop it first: quit the app or the older service that runs it. If nothing runs it, its last run didn't end cleanly: remove ${join(dir, "server.json")} yourself.`;
   }
   return null;
+}
+
+/**
+ * Why the old folder can't be removed now, or null: as it can't be read (`oldFolderRefusal`), or a runner's folder is
+ * inside it, which a bring leaves alone and removing it would delete (`runnersInside`).
+ */
+export function oldRemovalRefusal(dir: string, alive: (pid: number) => boolean = isAlive): string | null {
+  const refused = oldFolderRefusal(dir, alive);
+  if (refused) return refused;
+  const runners = runnersInside(dir);
+  if (runners.length === 0) return null;
+  return `${runners.join(", ")} inside ${dir} ${runners.length === 1 ? "is a runner's folder" : "are runners' folders"}, which removing it would delete. Move ${runners.length === 1 ? "it" : "them"} out of ${dir} first, or remove the rest yourself.`;
 }
 
 const newer = (dir: string) =>

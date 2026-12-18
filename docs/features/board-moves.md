@@ -46,7 +46,11 @@ background service's, `localCortexEnv`) passes the old board's `HOME` as `BOARD_
 its own, so a sandbox never reads the real one. A Cortex reads no folder of its own (`BOARD_HOME` is its `HOME`).
 Nor a runner's: the same `HOME` names the service's runner's folder when the service started there, so a folder with a
 runner's mark or what a released runner kept, or one that can't be told, is refused before it is read, brought or
-removed (`runnerEvidence`, in `oldFolderRefusal`), and removal checks again just before it deletes.
+removed (`runnerEvidence`, in `oldFolderRefusal`), and the launcher's notice of boards to bring says nothing of it.
+Removal also refuses while a runner's folder is inside the old one, which a bring leaves alone: one a runner of this
+version marked, two levels down, or a store of this version where the old board kept the runner it hosted (`runner`)
+(`runnersInside`, in `oldRemovalRefusal`). The old board's own runner, of its version, goes with the folder, after the
+warnings about what only it has. Removal checks all of it again just before it deletes.
 
 ### Reading the folder
 

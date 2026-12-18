@@ -14,6 +14,7 @@ import { writeServerFile } from "./serverFile.ts";
 import { withoutProcesses } from "./test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "./test/serverConfig.ts";
 import { boardsServer } from "./test/boards.ts";
+import { releasedRunner } from "./test/releasedRunner.ts";
 
 // `pnpm backup` as a process, beside a cloud server on the same data dir.
 
@@ -179,6 +180,41 @@ it(
     expect(asked.code).toBe(1);
     expect(asked.out).toContain(brandEnv("CORTEX_HOME"));
     expect(existsSync(join(home, "lone.json"))).toBe(false);
+  },
+);
+
+it(
+  "never opens a released runner HOME names, with no Cortex at its default place: each command refuses, and says what to set",
+  { timeout: 120_000 },
+  async () => {
+    // A dump to import and restore from, of a board elsewhere.
+    const live = join(home, "live");
+    boardIn(live, "Live work");
+    const dump = join(home, "dump.json");
+    expect((await backupWith({ [brandEnv("CORTEX_HOME")]: live }, "export", "--file", dump)).code).toBe(0);
+    for (const layout of [{ paired: true }, { paired: false, unpaired: true }]) {
+      const runnerHome = join(home, `released-${layout.paired}`);
+      releasedRunner(runnerHome, layout);
+      const before = readFileSync(join(runnerHome, "data.sqlite"));
+      const files = readdirSync(runnerHome).sort();
+      const out = join(home, `out-${layout.paired}.json`);
+      for (const command of [
+        ["export", "--file", out],
+        ["import", dump, "--force"],
+        ["restore-task", dump, "1", "--force"],
+      ]) {
+        const refused = await backupWith({ [brandEnv("HOME")]: runnerHome }, ...command);
+        expect(refused.code).toBe(1);
+        expect(refused.out).toContain("is a runner's folder");
+        expect(refused.out).toContain(`no Cortex in ${join(home, `.${BRAND.id}-cortex`)}`);
+        expect(refused.out).toContain(brandEnv("CORTEX_HOME"));
+      }
+      // Not upgraded, nothing written beside it, no dump of it, and no Cortex made at the default place.
+      expect(readFileSync(join(runnerHome, "data.sqlite")).equals(before)).toBe(true);
+      expect(readdirSync(runnerHome).sort()).toEqual(files);
+      expect(existsSync(out)).toBe(false);
+      expect(existsSync(join(home, `.${BRAND.id}-cortex`))).toBe(false);
+    }
   },
 );
 

@@ -122,7 +122,9 @@ The CLI's data dir is `CORTEX_HOME`'s when it is set, as the launcher reads it, 
 else Cortex's default. It is never a `HOME` that holds the board server's data from before Cortex (opening that would
 upgrade it, and only a [bring](board-moves.md) reads it) or a runner's (`folderKind`, `offline` in `backupCli.ts`). A
 board database alone with no runner's mark, beside a Cortex at its default place, may be either: the CLI asks for
-`CORTEX_HOME` rather than guess, and one it can't tell at all is refused the same way. Export and restore refuse a data
+`CORTEX_HOME` rather than guess, and one it can't tell at all is refused the same way. For an old board's or a runner's
+`HOME` it uses Cortex's default only when a Cortex is there; otherwise it refuses, naming what is missing, rather than
+upgrade that folder or make an empty Cortex. Export and restore refuse a data
 dir with no board rather than make an empty one, and write nothing there besides what they are asked to. Nor do they touch a board a bring that was cut short left
 (`held` in `boardsOnDisk`): the next start takes it off, with whatever was written to it.
 

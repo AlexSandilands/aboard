@@ -2,11 +2,11 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, SERVICE_SWITCHES_FILE } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/database.ts";
 import { openServerStore } from "./store.ts";
 import { addBoardTask, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
-import { folderKind, markRunnerFolder } from "./legacyFolder.ts";
+import { folderKind, markRunnerFolder, runnerEvidence, runnersInside } from "./legacyFolder.ts";
 
 // Which data a folder holds, as the service, a runner and the backup CLI choose theirs by it: a runner never opens an old
 // board as its store, and keeps the folder it has.
@@ -85,16 +85,12 @@ describe("what a folder holds", () => {
   });
 
   it("is a runner's when a runner keeps its things there, of a version before Cortex or this one", () => {
-    // Paired with a board, and no tasks of its own.
+    // Paired with a board, and no tasks or projects.
     const paired = temp();
     database(paired, { migrateTo: BEFORE_CORTEX, tokens: 1 });
     expect(folderKind(paired)).toBe("runner");
-    // A runner of a version before Cortex that hasn't paired yet holds nothing a board would.
-    const unpaired = temp();
-    database(unpaired, { migrateTo: BEFORE_CORTEX });
-    expect(folderKind(unpaired)).toBe("runner");
     const store = temp();
-    database(store);
+    database(store, { tasks: 2 });
     expect(folderKind(store)).toBe("runner");
     const service = temp();
     writeFileSync(join(service, SERVICE_SWITCHES_FILE), "{}");
@@ -102,17 +98,53 @@ describe("what a folder holds", () => {
     const joined = temp();
     writeFileSync(join(joined, "connection.json"), "{}");
     expect(folderKind(joined)).toBe("runner");
+    // The mark beside this version's store, tasks and all.
+    markRunnerFolder(store);
+    expect(folderKind(store)).toBe("runner");
   });
 
-  it("is a released runner's by what a runner kept, and the mark any runner writes now", () => {
-    // Only the General project every server made, and its setting.
-    const unpaired = join(temp(), "runner");
-    releasedRunner(unpaired, { paired: false });
-    expect(folderKind(unpaired)).toBe("runner");
-    // Paired, holding a task: each of its tasks has its working copy.
+  it("is unclear when a runner's things are beside a board's, so nothing opens or takes it", () => {
+    // An old board with tasks, or projects only, where a service was switched on or a runner connected or marked.
+    for (const [file, contents] of [
+      [SERVICE_SWITCHES_FILE, "{}"],
+      ["connection.json", "{}"],
+      ["runner-role.json", "{}"],
+    ] as const) {
+      const withTasks = temp();
+      database(withTasks, { migrateTo: BEFORE_CORTEX, tasks: 2 });
+      writeFileSync(join(withTasks, file), contents);
+      expect(folderKind(withTasks)).toBe("unclear");
+      const projectsOnly = temp();
+      projectOnlyBoard(projectsOnly);
+      writeFileSync(join(projectsOnly, file), contents);
+      expect(folderKind(projectsOnly)).toBe("unclear");
+    }
+    // A list of boards, old or this version's, with a runner's file beside it.
+    const several = temp();
+    database(several, { migrateTo: BEFORE_CORTEX, tasks: 1 });
+    openServerStore(join(several, "server.sqlite")).close();
+    writeFileSync(join(several, SERVICE_SWITCHES_FILE), "{}");
+    expect(folderKind(several)).toBe("unclear");
+    const cortex = temp();
+    database(cortex, { tasks: 1 });
+    openServerStore(join(cortex, "server.sqlite")).close();
+    writeFileSync(join(cortex, "connection.json"), "{}");
+    expect(folderKind(cortex)).toBe("unclear");
+    // A board's token with projects of its own and no task.
+    const tokenAndProjects = temp();
+    database(tokenAndProjects, { migrateTo: BEFORE_CORTEX, projects: 1, tokens: 1 });
+    expect(folderKind(tokenAndProjects)).toBe("unclear");
+  });
+
+  it("is a released runner's by what a runner kept", () => {
+    // Paired, holding a task: each of its tasks has its working copy, and its project is mapped to the board's.
     const paired = join(temp(), "runner");
     releasedRunner(paired, { paired: true });
     expect(folderKind(paired)).toBe("runner");
+    // Unpaired once it had a project's folder: the project and its mapping stay, with no task or token.
+    const unpaired = join(temp(), "runner");
+    releasedRunner(unpaired, { paired: false, unpaired: true });
+    expect(folderKind(unpaired)).toBe("runner");
     // Beside a board server's with projects and no task yet, which stays a board.
     const board = join(temp(), "board");
     projectOnlyBoard(board);
@@ -122,14 +154,48 @@ describe("what a folder holds", () => {
     releasedRunner(mixed, { paired: true });
     addBoardTask(mixed);
     expect(folderKind(mixed)).toBe("unclear");
-    // A runner of this version marks its folder: a board's tasks don't make it a board.
-    const marked = temp();
-    database(marked, { migrateTo: BEFORE_CORTEX, tasks: 2 });
-    expect(folderKind(marked)).toBe("old-board");
-    markRunnerFolder(marked);
-    expect(folderKind(marked)).toBe("runner");
     // Read from copies: nothing is written beside the database looked at.
     expect(readdirSync(board).sort()).toEqual(["data.sqlite"]);
+  });
+
+  it("tells the General project alone, which both made first, by where it is or the owner naming it", () => {
+    const home = temp();
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    try {
+      const runnerHome = join(home, `.${BRAND.id}-runner`);
+      releasedRunner(runnerHome, { paired: false });
+      expect(folderKind(runnerHome)).toBe("runner");
+      const boardHome = join(home, `.${BRAND.id}`);
+      releasedRunner(boardHome, { paired: false });
+      expect(folderKind(boardHome)).toBe("old-board");
+      const elsewhere = join(temp(), "data");
+      releasedRunner(elsewhere, { paired: false });
+      expect(folderKind(elsewhere)).toBe("unclear");
+      expect(folderKind(elsewhere, true)).toBe("runner");
+      expect(runnerEvidence(elsewhere)).toBe("unclear");
+      // Whatever its name, a runner's mark settles it.
+      markRunnerFolder(elsewhere);
+      expect(folderKind(elsewhere)).toBe("runner");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("finds the runners' folders inside a folder: one of this version where a board hosted its own, and any marked", () => {
+    const old = temp();
+    database(old, { migrateTo: BEFORE_CORTEX, tasks: 1 });
+    // The released board's own runner, of its version: part of the old folder.
+    releasedRunner(join(old, "runner"), { paired: true });
+    expect(runnersInside(old)).toEqual([]);
+    // A runner of this version's store there, from before the mark.
+    rmSync(join(old, "runner"), { recursive: true });
+    mkdirSync(join(old, "runner"));
+    database(join(old, "runner"));
+    const deeper = join(old, "elsewhere", "machine");
+    mkdirSync(deeper, { recursive: true });
+    markRunnerFolder(deeper);
+    expect(runnersInside(old).sort()).toEqual([join(old, "elsewhere", "machine"), join(old, "runner")].sort());
   });
 
   it("is Cortex's when its list of boards goes with boards of this version", () => {

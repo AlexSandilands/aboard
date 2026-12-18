@@ -1,8 +1,8 @@
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { SERVICE_SWITCHES_FILE } from "@repo/contracts";
+import { BRAND, SERVICE_SWITCHES_FILE } from "@repo/contracts";
 import { CONNECTION_FILE } from "../integrations/fleet/connectionFile.ts";
 import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE } from "./onDisk.ts";
 
@@ -30,7 +30,9 @@ interface BoardFacts {
   last: string | null;
   /** Tasks with no row in `working_copies`: a runner of the versions before Cortex kept one for each task it had. */
   untracked: number;
-  /** Projects besides the General one every server made. */
+  /** Rows of `working_copies` and `copied_projects`, which only a runner of those versions wrote. */
+  copies: number;
+  /** Projects besides the General one every server made and those a runner mapped to a board's (`copied_projects`). */
   ownProjects: number;
 }
 
@@ -89,14 +91,18 @@ function factsOf(path: string): BoardFacts | null {
     } catch {
       // No setting: every project counts.
     }
+    const rows = (table: string) =>
+      tables.has(table) ? (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n : 0;
+    const copied = tables.has("copied_projects") ? " AND id NOT IN (SELECT project_id FROM copied_projects)" : "";
     const ownProjects = tables.has("projects")
       ? (
-          db.prepare("SELECT count(*) AS n FROM projects WHERE id IS NOT ?").get(general) as {
+          db.prepare(`SELECT count(*) AS n FROM projects WHERE id IS NOT ?${copied}`).get(general) as {
             n: number;
           }
         ).n
       : 0;
-    return { count: (t) => counts.get(t) ?? 0, last: name, untracked, ownProjects };
+    const copies = rows("working_copies") + rows("copied_projects");
+    return { count: (t) => counts.get(t) ?? 0, last: name, untracked, copies, ownProjects };
   } catch {
     return null;
   } finally {
@@ -110,23 +116,26 @@ const beforeCortex = (last: string | null) => last !== null && last.slice(0, 3) 
 export const holdsRunnerThings = (dir: string): boolean =>
   [RUNNER_ROLE_FILE, SERVICE_SWITCHES_FILE, CONNECTION_FILE].some((file) => existsSync(join(dir, file)));
 
+/** The folders a runner and the old board server used by default, as `config.ts` names them (`defaultHomeDir`). */
+const knownRunnerHome = () => join(homedir(), `.${BRAND.id}-runner`);
+const knownBoardHome = () => join(homedir(), `.${BRAND.id}`);
+const sameFolder = (a: string, b: string) => {
+  const named = (path: string) =>
+    process.platform === "win32" || process.platform === "darwin" ? resolve(path).toLowerCase() : resolve(path);
+  return named(a) === named(b);
+};
+
+type Kind = "cortex" | "old-board" | "runner" | "unclear" | "empty";
+
 /**
- * What `dir` holds, as a runner, the service, a bring and the backup CLI choose their folder by:
- * - `runner`: a runner's own things (`holdsRunnerThings`), or a board database with no list of boards that is this
- *   version's (a runner's store), or of a version before Cortex that a runner of those kept: each of its tasks has its
- *   `working_copies` row, it held a board's token and no task, or it has nothing but the General project.
- * - `cortex`: a list of boards (`server.sqlite`) with boards of this version.
- * - `old-board`: an old board server's, from before Cortex: a list of boards with boards of a version before it, or one
- *   such board alone with projects or tasks of its own, none a runner's. Only a bring reads it; opening it would upgrade
- *   it in place.
- * - `unclear`: a database of a version before Cortex with some tasks a runner's and some not. Nothing opens it, a bring
- *   doesn't offer it, and the owner names the folder they mean.
- * - `empty`: nothing of these, or no folder.
+ * What `dir` holds (`folderKind`), and whether something in it says it is a runner's or can't be told (`evidence`),
+ * not only what a lone database of this version would be.
  */
-export function folderKind(dir: string): "cortex" | "old-board" | "runner" | "unclear" | "empty" {
-  const evidence = runnerEvidence(dir);
-  if (evidence) return evidence;
+function judged(dir: string, chosen: boolean): { kind: Kind; evidence: boolean } {
+  const things = holdsRunnerThings(dir);
   if (existsSync(join(dir, SERVER_DB_FILE))) {
+    // A runner never makes a list of boards: its things beside one are of two servers, and which counts isn't known.
+    if (things) return { kind: "unclear", evidence: true };
     const boards = [join(dir, BOARD_DB_FILE)];
     try {
       for (const id of readdirSync(join(dir, BOARDS_FOLDER))) boards.push(join(dir, BOARDS_FOLDER, id, BOARD_DB_FILE));
@@ -135,29 +144,87 @@ export function folderKind(dir: string): "cortex" | "old-board" | "runner" | "un
     }
     const found = boards.map(boardOf).find((board) => board !== null);
     // A list with no board that opens says nothing of its version: kept from a runner as an old board would be.
-    return !found || beforeCortex(found.last) ? "old-board" : "cortex";
+    return { kind: !found || beforeCortex(found.last) ? "old-board" : "cortex", evidence: false };
   }
   const board = boardOf(join(dir, BOARD_DB_FILE));
-  if (!board) return "empty";
-  return beforeCortex(board.last) ? "old-board" : "runner";
+  if (!board) return { kind: things ? "runner" : "empty", evidence: things };
+  // This version's: a runner's store, as Cortex keeps a list of boards beside its own.
+  if (!beforeCortex(board.last)) return { kind: "runner", evidence: things };
+  const tokens = board.count("machine_tokens") + board.count("fleet_tokens");
+  const ofRunner = things || board.copies > 0;
+  const ofBoard = board.untracked > 0 || board.ownProjects > 0;
+  // A runner's things and a board's tasks or projects: neither is sure, and opening it would upgrade both.
+  if (ofRunner && ofBoard) return { kind: "unclear", evidence: true };
+  if (ofRunner) return { kind: "runner", evidence: true };
+  // A runner kept a working copy of each task it had: tasks without are a board's, whatever paired with it.
+  if (board.untracked > 0) return { kind: "old-board", evidence: false };
+  // A board's token with no task: a runner's, unless projects of its own say a board's too.
+  if (tokens > 0)
+    return board.ownProjects > 0 ? { kind: "unclear", evidence: true } : { kind: "runner", evidence: true };
+  if (ofBoard) return { kind: "old-board", evidence: false };
+  // The General project alone, which both made first: where it is says which, or the owner naming it a runner's.
+  if (chosen || sameFolder(dir, knownRunnerHome())) return { kind: "runner", evidence: true };
+  if (sameFolder(dir, knownBoardHome())) return { kind: "old-board", evidence: false };
+  return { kind: "unclear", evidence: true };
 }
 
 /**
- * Whatever says `dir` is a runner's, whatever else it holds: its own things, or a database of a version before Cortex
- * that a runner of those kept (`folderKind`). `unclear` for one with some tasks of each; null for none of it. A bring
- * takes no folder this says anything of.
+ * What `dir` holds, as a runner, the service, a bring and the backup CLI choose their folder by:
+ * - `runner`: a runner's own things (`holdsRunnerThings`) and nothing of a board's, or a board database with no list of
+ *   boards that is this version's (a runner's store), or of a version before Cortex that a runner of those kept:
+ *   `working_copies` or `copied_projects` rows and no task or project of a board's, or a board's token and no task or
+ *   project at all.
+ * - `cortex`: a list of boards (`server.sqlite`) with boards of this version.
+ * - `old-board`: an old board server's, from before Cortex: a list of boards with boards of a version before it, or one
+ *   such board alone with tasks or projects of its own and nothing of a runner's. Only a bring reads it; opening it would
+ *   upgrade it in place.
+ * - `unclear`: something of a runner's beside a board's (a list of boards, or tasks or projects of a version before
+ *   Cortex), or a database of a version before Cortex with nothing but the General project, which both made, in neither
+ *   one's usual folder. Nothing opens it, a bring doesn't offer it, and the owner names the folder they mean. `chosen`
+ *   (the owner named it as the runner's folder) settles the General-only one as a runner's.
+ * - `empty`: nothing of these, or no folder.
+ */
+export function folderKind(dir: string, chosen = false): Kind {
+  return judged(dir, chosen).kind;
+}
+
+/**
+ * Whatever says `dir` is a runner's, or can't be told (`folderKind`): null for none of it, as for an old board, a
+ * Cortex, or a database of this version alone. A bring takes no folder this says anything of.
  */
 export function runnerEvidence(dir: string): "runner" | "unclear" | null {
-  if (holdsRunnerThings(dir)) return "runner";
-  if (existsSync(join(dir, SERVER_DB_FILE))) return null;
-  const board = boardOf(join(dir, BOARD_DB_FILE));
-  if (!board || !beforeCortex(board.last)) return null;
-  const tasks = board.count("tasks");
-  const tokens = board.count("machine_tokens") + board.count("fleet_tokens");
-  if (tasks === 0) return tokens > 0 || board.ownProjects === 0 ? "runner" : null;
-  if (board.untracked === 0) return "runner";
-  // A board server's tasks have no working copy; a runner's all have one. Some of each is neither for sure.
-  return board.untracked === tasks ? null : "unclear";
+  const { kind, evidence } = judged(dir, false);
+  return evidence && (kind === "runner" || kind === "unclear") ? kind : null;
+}
+
+/**
+ * The runners' folders inside `dir`, which removing it would take with them: any folder a runner of this version marked
+ * (`holdsRunnerThings`), two levels down, and where a board server of the versions before Cortex kept the runner it
+ * hosted (`runner`) once a runner of this version has a store there. That board's own runner, of its version, is part
+ * of the old folder: what only it has is among what removing it warns of.
+ */
+export function runnersInside(dir: string): string[] {
+  const found = new Set<string>();
+  const hosted = join(dir, "runner");
+  const store = boardOf(join(hosted, BOARD_DB_FILE));
+  if (holdsRunnerThings(hosted) || (store && !beforeCortex(store.last))) found.add(hosted);
+  const look = (folder: string, depth: number) => {
+    let names: string[];
+    try {
+      names = readdirSync(folder, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const child = join(folder, name);
+      if (holdsRunnerThings(child)) found.add(child);
+      if (depth > 1) look(child, depth - 1);
+    }
+  };
+  look(dir, 2);
+  return [...found];
 }
 
 /**
@@ -166,7 +233,7 @@ export function runnerEvidence(dir: string): "runner" | "unclear" | null {
  * `dir` (else `dir` is the default).
  */
 export function runnerRefusal(dir: string, name: string, given: boolean): string | null {
-  const kind = folderKind(dir);
+  const kind = folderKind(dir, given);
   const elsewhere = given
     ? `Unset ${name}, or set it to an empty folder, to run the runner elsewhere`
     : `Set ${name} to an empty folder to run the runner there`;
@@ -174,7 +241,7 @@ export function runnerRefusal(dir: string, name: string, given: boolean): string
     return `${dir} holds the board server's data from before Cortex, so a runner won't run there. ${elsewhere}, and bring those boards into Cortex.`;
   }
   if (kind === "unclear") {
-    return `${dir} holds tasks of a board and of a runner from before Cortex, so a runner won't open it, nor a bring take it. ${elsewhere}, and keep this folder until you know which it was.`;
+    return `${dir} holds what may be a board's and a runner's from before Cortex, so a runner won't open it, nor a bring take it. ${elsewhere}, and keep this folder until you know which it was.`;
   }
   return null;
 }

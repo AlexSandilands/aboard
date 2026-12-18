@@ -134,14 +134,18 @@ the user's, with no root needed.
 
 - **The runner's folder** is `HOME` only when it is a runner's, or empty while the default folder isn't a runner's;
   otherwise it is `~/.<id>-runner` (`serviceRunnerHome` in `config.ts`). A runner marks its folder as it opens its
-  stores (`runner-role.json`, `markRunnerFolder`), joined or not, and `folderKind` (`boards/legacyFolder.ts`) trusts
-  that first, then its `service.json` or connection. A folder from before the mark is told by what a runner kept: a
-  released runner gave each of its tasks a `working_copies` row and a board server none, a paired one kept a board's
-  token, and an unpaired one has only the General project. One with tasks of each is `unclear`: nothing opens it, a
-  bring doesn't take it, and the refusal says which setting names another folder. So an old install's `HOME`, the
-  board server's folder from before Cortex, is never opened as the runner's store, even a board with projects and no
-  task yet, a released runner is never taken for an old board, and the runner stays in its folder once the old one is
-  removed. A runner refuses to run on an old board's folder or an unclear one, `RUNNER_HOME` included.
+  stores (`runner-role.json`, `markRunnerFolder`), joined or not, and `folderKind` (`boards/legacyFolder.ts`) counts
+  that, its `service.json` or its connection as a runner's, but never over a board's: beside a list of boards, or a
+  database from before Cortex with a board's tasks or projects, they make the folder `unclear`. A folder from before
+  the mark is told by what a runner kept: a released runner gave each of its tasks a `working_copies` row and each
+  project it worked in a `copied_projects` row, which a board server never wrote, and a paired one kept a board's token.
+  Only the General project, which both made first, says neither: in `~/.<id>-runner` it is a runner's, in `~/.<id>` an
+  old board's, and anywhere else `unclear` unless the owner names it as the runner's folder (`HOME` of a runner they
+  start, or `RUNNER_HOME`). An `unclear` folder is left as it is: nothing opens it, a bring doesn't take it, and the
+  refusal says which setting names another folder. So an old install's `HOME`, the board server's folder from before
+  Cortex, is never opened as the runner's store, even a board with projects and no task yet, a released runner is never
+  taken for an old board, unpaired or not, and the runner stays in its folder once the old one is removed. A runner
+  refuses to run on an old board's folder or an unclear one, `RUNNER_HOME` included.
 - **Switching.** `<id>-server service runner|cortex on|off` writes `service.json` in the runner's data dir
   (`service/switches.ts`), which the service looks at every 2 seconds, so nothing restarts and the other part carries
   on. One switched off stops once its runs have ended; `--now` ends them. A file from before that names a `server` part

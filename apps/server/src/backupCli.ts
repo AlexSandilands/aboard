@@ -23,7 +23,7 @@ import {
 } from "@repo/contracts";
 import { boardConfig } from "./boards/folders.ts";
 import { boardsOnDisk } from "./boards/onDisk.ts";
-import { folderKind, holdsRunnerThings } from "./boards/legacyFolder.ts";
+import { folderKind, runnerEvidence } from "./boards/legacyFolder.ts";
 import { defaultHomeDir, loadConfig, type Config } from "./config.ts";
 import { createContext } from "./context.ts";
 import { openDatabase } from "./db/database.ts";
@@ -63,20 +63,19 @@ function offline(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     const kind = folderKind(home);
     const choose = (what: string) =>
       new AppError("CONFLICT", `${home} ${what}. Set ${brandEnv("CORTEX_HOME")} to the Cortex data dir you mean.`);
-    if (kind === "unclear") throw choose("holds tasks of a board and of a runner from before Cortex");
-    // A board database alone, with no runner's mark: a cloud host's first board, or a runner's store from before the
-    // mark. With a Cortex at its default place too, which one is meant isn't for this command to guess.
-    if (kind === "runner" && !holdsRunnerThings(home)) {
-      if (folderKind(defaultHomeDir("cortex")) === "cortex") {
-        throw choose(`may be a runner's folder, and this computer's Cortex is in ${defaultHomeDir("cortex")}`);
-      }
+    if (kind === "unclear") throw choose("holds what may be a board's and a runner's");
+    const cortex = defaultHomeDir("cortex");
+    const cortexThere = folderKind(cortex) === "cortex";
+    // A board database of this version alone, with nothing of a runner's: a cloud host's first board, or a runner's
+    // store from before the mark. With a Cortex at its default place too, which one is meant isn't for this command.
+    if (kind === "runner" && !runnerEvidence(home)) {
+      if (cortexThere) throw choose(`may be a runner's folder, and this computer's Cortex is in ${cortex}`);
     } else if (kind === "old-board" || kind === "runner") {
+      const what = kind === "old-board" ? "holds the board server's data from before Cortex" : "is a runner's folder";
+      // Opening it would upgrade it in place, and Cortex's own folder would be made empty: neither is meant.
+      if (!cortexThere) throw choose(`${what}, which this leaves as it is, and there is no Cortex in ${cortex}`);
       dataHome = undefined;
-      console.log(
-        kind === "old-board"
-          ? `${home} holds the board server's data from before Cortex, which this leaves as it is: using Cortex's.`
-          : `${home} is a runner's folder: using Cortex's.`,
-      );
+      console.log(`${home} ${what}, which this leaves as it is: using Cortex's, in ${cortex}.`);
     }
   }
   return {

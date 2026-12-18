@@ -43,7 +43,7 @@ import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { computer, freePort, ownerBrowser, PNG, type MovingContext } from "../test/moves.ts";
 import { startServer } from "../server.ts";
 import { serverConfig } from "../test/serverConfig.ts";
-import { projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
+import { addBoardTask, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
 import { exportOldFolder } from "./cli.ts";
 import { boardFileStream, readBoardFile, writeBoardFile } from "./file.ts";
 import { readOldFolder } from "./folder.ts";
@@ -509,31 +509,40 @@ describe("a runner's folder that a launcher names as the old board's", () => {
     }
   });
 
-  it("is a released runner's, paired or not, beside a board with projects and no task: each keeps what it has", async () => {
+  it("is a released runner's, paired, unpaired or never, beside a board with projects and no task: each keeps what it has", async () => {
     const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-released-`));
     vi.stubEnv("HOME", base);
     vi.stubEnv("USERPROFILE", base);
+    const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
     try {
       const board = join(base, "board");
       projectOnlyBoard(board);
-      for (const paired of [false, true]) {
+      const own = join(base, `.${BRAND.id}-runner`);
+      for (const layout of [{ paired: true }, { paired: false, unpaired: true }, { paired: false }]) {
         // Where a released service kept it: HOME named it, or the default folder.
-        const custom = join(base, `custom-${paired}`);
-        const { heldTitle } = releasedRunner(custom, { paired });
+        const custom = join(base, `custom-${layout.paired}-${layout.unpaired ?? false}`);
+        const { heldTitle } = releasedRunner(custom, layout);
         const before = snapshot(custom);
+        // Only the General project, which a board made first too: neither the service's runner nor a bring takes it
+        // from a folder that isn't a runner's usual one, and it is left as it is.
+        const generalOnly = !layout.paired && !layout.unpaired;
         expect(
           serviceConfigs({ [brandEnv("HOME")]: custom, [brandEnv("WEB_DIST")]: join(base, "web") }).runner.homeDir,
-        ).toBe(custom);
-        const own = join(base, `.${BRAND.id}-runner`);
+        ).toBe(generalOnly ? own : custom);
         rmSync(own, { recursive: true, force: true });
-        releasedRunner(own, { paired });
+        releasedRunner(own, layout);
         expect(() =>
           loadConfig(localCortexEnv({ [brandEnv("CORTEX_HOME")]: join(base, "cortex") }, { home: own, port: 4318 })),
         ).not.toThrow();
         // Not an old board to bring, nor remove: its task waits for the board it holds it for.
         const cloud = await cortexOn(custom);
         const view = await cloud.host.bringing!.old();
-        expect(view.found && view.report.refusal).toMatch(/is a runner's folder/);
+        expect(view.found && view.report.refusal).toMatch(generalOnly ? /may be a runner's/ : /is a runner's folder/);
+        expect(cloud.host.bringing!.notice()).toBeNull();
+        await expect(cloud.host.bringing!.bringOld(by)).rejects.toThrow(/runner's/);
+        await expect(cloud.host.bringing!.removeOld({ typed: custom, warned: [] })).rejects.toThrow(
+          /Bring its boards here first/,
+        );
         expect(snapshot(custom)).toEqual(before);
         const db = new DatabaseSync(join(custom, "data.sqlite"), { readOnly: true });
         const titles = (db.prepare("SELECT title FROM tasks").all() as Array<{ title: string }>).map((t) => t.title);
@@ -547,6 +556,72 @@ describe("a runner's folder that a launcher names as the old board's", () => {
       vi.unstubAllEnvs();
       rmSync(base, { recursive: true, force: true });
     }
+  });
+
+  it("won't let the service take a released board: General alone in its folder, or its tasks beside switches", async () => {
+    const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-adopt-`));
+    vi.stubEnv("HOME", base);
+    vi.stubEnv("USERPROFILE", base);
+    const own = join(base, `.${BRAND.id}-runner`);
+    const env = (home: string) => ({ [brandEnv("HOME")]: home, [brandEnv("WEB_DIST")]: join(base, "web") });
+    try {
+      // A board server that never had more than the General project, renamed or not, where it kept its data: a board.
+      const boardHome = join(base, `.${BRAND.id}`);
+      releasedRunner(boardHome, { paired: false });
+      const before = snapshot(boardHome);
+      expect(serviceConfigs(env(boardHome)).runner.homeDir).toBe(own);
+      const cloud = await cortexOn(boardHome);
+      expect(cloud.host.bringing!.notice()).toContain(`${boardHome} has boards that aren't here`);
+      const view = await cloud.host.bringing!.old();
+      expect(view.found && view.report.refusal).toBeNull();
+      expect(snapshot(boardHome)).toEqual(before);
+
+      // A runner's task and a board's in one folder, with the service's switches beside them: neither is taken.
+      const mixed = join(base, "mixed");
+      releasedRunner(mixed, { paired: true });
+      addBoardTask(mixed);
+      writeFileSync(join(mixed, SERVICE_SWITCHES_FILE), JSON.stringify({ runner: true, cortex: true }));
+      const kept = snapshot(mixed);
+      expect(serviceConfigs(env(mixed)).runner.homeDir).toBe(own);
+      expect(() => loadConfig(env(mixed), ["--runner"])).toThrow(/may be a board's and a runner's/);
+      const unclear = await cortexOn(mixed);
+      expect(unclear.host.bringing!.notice()).toBeNull();
+      const refused = await unclear.host.bringing!.old();
+      expect(refused.found && refused.report.refusal).toMatch(/may be a runner's as well as a board's/);
+      expect(snapshot(mixed)).toEqual(kept);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("brings an old board with a runner's folder inside it, and won't remove the folder while it is there", async () => {
+    const old = await oldFolder();
+    // A runner of this version started and stopped where the old board kept the one it hosted: its mark, its store.
+    const inside = join(old.dir, "runner");
+    mkdirSync(inside, { recursive: true });
+    const runner = await startServer(
+      serverConfig({ role: "runner", homeDir: inside }),
+      withoutProcesses({ log: { warn: () => {}, info: () => {} } }),
+    );
+    await runner.close();
+    const kept = snapshot(inside);
+    const cloud = await cortexOn(old.dir);
+    const browser = await ownerBrowser(cloud);
+    const bring = await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" });
+    expect(bring.status).toBe(200);
+    const shown = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+    if (!shown.found) throw new Error("no old folder");
+    expect(shown.report.refusal).toContain(`${inside} inside ${old.dir} is a runner's folder`);
+    const removed = await browser.request(`${OLD_BOARDS_PATH}/remove`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ typed: old.dir, warned: shown.warnings }),
+    });
+    expect(removed.status).toBe(409);
+    expect(await removed.text()).toMatch(/is a runner's folder, which removing it would delete/);
+    expect(snapshot(inside)).toEqual(kept);
+    expect(existsSync(join(old.dir, "data.sqlite"))).toBe(true);
   });
 });
 
