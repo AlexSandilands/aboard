@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import { publicOrigin } from "../../signInConfig.ts";
+import { EXPIRED } from "../../integrations/githubApp.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { ownerOnlyTo } from "../publicGuard.ts";
 import { handle, noContent, parseQuery } from "../respond.ts";
@@ -60,7 +61,8 @@ export function registerGithubAppRoutes(app: Hono, { config, integrations, serve
       // Straight on to choosing its repositories: an app installed nowhere reaches nothing.
       return c.redirect(installUrl);
     } catch (error) {
-      const expired = /ten minutes|an hour/.test(messageOf(error));
+      const expired =
+        error instanceof AppError && (error.details as { reason?: string } | undefined)?.reason === EXPIRED.reason;
       console.warn(`[github-app] connecting failed: ${messageOf(error)}`);
       return c.redirect(settings(expired ? "expired" : "failed"));
     }
