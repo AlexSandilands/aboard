@@ -545,6 +545,8 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
         secrets,
         cookieSecret: config.signIn.cookieSecret,
         passkeySetup: config.signIn.provider.kind === "passkey",
+        from: data.from,
+        to: address(),
         now: at,
       });
       rmSync(secretsFile, { force: true });

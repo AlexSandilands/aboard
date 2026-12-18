@@ -68,6 +68,10 @@ export function createPasskeysRepo(sql: Sql) {
     rename(id: string, name: string): void {
       sql.run("UPDATE passkeys SET name = ? WHERE id = ?", name, id);
     },
+    /** Every passkey, as a server moves to another host name, where none of them signs in. */
+    removeAll(): void {
+      sql.run("DELETE FROM passkeys");
+    },
     remove(id: string): boolean {
       return Number(sql.run("DELETE FROM passkeys WHERE id = ?", id).changes) > 0;
     },

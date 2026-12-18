@@ -144,6 +144,10 @@ again on the old copy (`backFrom`).
   its own, so verify and Roll back reach it only through its runner, which the move re-points only at Finish
   (`viaRunner` in `sender.ts`). The machine finds the copy it keeps by the return key, not the move's id, which differs
   when the server had gone to a Cortex at an address.
+- **The copy keeps no passkey of another host name.** A passkey belongs to its host name (the RP ID), so the old
+  host's can't sign in at a new one. Left in the copy, they would count as keys: the sign-in page would show no setup
+  instructions, and the owner could remove the one passkey that works there. `prepareStaged` drops them when the host
+  name changes, and keeps them at the same host, on another port alike.
 - **A move's secrets stay out of the server's database.** A provider's secret for a machine's Cortex is kept in memory
   until that Cortex has started (a server that starts again before then asks for the move again), and a move that is
   over drops its key and the browser's secrets from its row. The database is backed up to the bucket.
