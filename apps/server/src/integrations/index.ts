@@ -46,7 +46,7 @@ import type { SignInProvider } from "./signIn/types.ts";
 import type { Services } from "../services/types.ts";
 import { createAgentModels, type AgentModelProbes } from "./agentModels.ts";
 import { createAgentSessionsIntegration, type ProcessProbe, sessionKey } from "./agentSessions.ts";
-import { createRepoGate } from "../sail/repoGate.ts";
+import { createRepoGate, type RepoGate } from "../sail/repoGate.ts";
 import { createBackupIntegration, defaultRunGit, type RunGit } from "./backup.ts";
 import type { RunGh } from "./gh.ts";
 import { createTaskStopper } from "./stopTask.ts";
@@ -214,6 +214,8 @@ export interface IntegrationDeps {
 export interface IntegrationOverrides {
   /** The plain folders Sail's runs work in, shared by every board's store on one runner (runner/stores.ts). */
   plainFolders?: Set<string>;
+  /** The machine's one fetch gate, shared the same way: two boards' runs in one checkout fetch in turn. */
+  repoGate?: RepoGate;
   runGh?: RunGh;
   /** What a runner starts a session for a cloud board with: `sh`, tmux and `systemd-run`, and the platform it says. */
   detachedSessions?: { platform?: NodeJS.Platform; run?: RunProcess };
@@ -643,7 +645,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     if (run.sessionId) refreshSession(run.sessionId);
   };
   // One `git fetch` per repository at a time, across the runner's worktrees and the engine's own reads.
-  const repoGate = createRepoGate();
+  const repoGate = overrides.repoGate ?? createRepoGate();
   const localRunner =
     overrides.sailRunner ??
     createSailRunner({
@@ -1121,6 +1123,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     checkouts,
     logins: runnerLogins,
     readiness: runnerReadiness,
+    repoGate,
     // One for the machine, the first store's: the others' calls to update come to it.
     updater:
       deps.runner?.machine?.updater ??

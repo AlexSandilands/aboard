@@ -1,6 +1,7 @@
 import type { ModelPriceService } from "./modelPrices.ts";
 import type { GithubApp } from "./githubApp.ts";
 import type { T3ThreadUsage } from "./t3Usage.ts";
+import type { RepoGate } from "../sail/repoGate.ts";
 import type {
   AgentHarness,
   AgentModels,
@@ -94,6 +95,8 @@ export interface RunnerHost {
   /** What a CLI session here would find: tmux and each CLI in use on a login shell's PATH, and the OS. */
   readiness: ReadinessDetector;
   updater: SelfUpdater;
+  /** One `git fetch` at a time per repository on this machine, for every store's runs and checks alike. */
+  repoGate: RepoGate;
   /** How this runner asks its Cortex something, and how a read of its change log waits for more. */
   bridge: BridgeChannel;
   /** Clones of the board's projects in the runner's data dir; a runner's projects are folders the user chose (ADR 0019). */

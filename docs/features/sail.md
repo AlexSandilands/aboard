@@ -2125,7 +2125,8 @@ so the model is the run's model ([Models](#models)) when its T3 model is ready, 
   repository's gate (`sail/repoGate.ts`, keyed by the project folder) from the launch until T3's shell shows the
   thread with a run that is past `preparing` (`threadWorkspace`, every 2 s), for up to three minutes (`T3_PREPARE_MS`;
   then the gate is let go and the run carries on), twice that when the preparation is retried. The headless runner's
-  worktree fetch takes the same gate (`gateFetches`). What the user asks for doesn't, since a hold can last minutes:
+  worktree fetch takes the same gate (`gateFetches`). A runner has one gate for the machine, which every board's store
+  shares (`runnerHost.repoGate`, made in `runner/stores.ts`), so two boards' runs in one checkout fetch in turn. What the user asks for doesn't, since a hold can last minutes:
   launches from the dialog and `start_task_thread`, and an epic's branch (`ensureEpicBranch`). A wait for an
   unreachable T3 lets the gate go meanwhile.
 - **A failed preparation is retried once.** When the thread's run goes `failed` during that wait, the runner asks T3

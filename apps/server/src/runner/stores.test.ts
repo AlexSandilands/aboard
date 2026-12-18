@@ -154,6 +154,8 @@ describe("a runner's stores", () => {
     expect(store.services.settings.get().t3TokenSet).toBe(true);
     // One updater for the machine.
     expect(store.integrations.runnerHost.updater).toBe(server.ctx.integrations.runnerHost.updater);
+    // One fetch gate for the machine: two boards' runs in one checkout fetch in turn, not at once.
+    expect(store.integrations.runnerHost.repoGate).toBe(server.ctx.integrations.runnerHost.repoGate);
   });
 
   it("holds each board's Sail to the machine's limits for all of them", async () => {
