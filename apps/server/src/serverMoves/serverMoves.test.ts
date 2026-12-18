@@ -461,6 +461,51 @@ describe("moving the whole server to another Cortex", () => {
     45_000,
   );
 
+  it("keeps rolling back once a device was revoked here, rather than go on at the new host without the revoke", async () => {
+    let refuse = true;
+    let gate: Promise<void> = Promise.resolve();
+    // The new host answers, but refuses the roll back for now: work under way there, say.
+    const moveFetch: typeof fetch = async (input, init) => {
+      if (refuse && String(input instanceof Request ? input.url : input).endsWith("/rollback")) {
+        await gate;
+        return Response.json({ error: { code: "CONFLICT", message: "Agents are at work" } }, { status: 409 });
+      }
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const lost = old.now().server.ctx.services.devices.add({ kind: "runner", name: "lost laptop" });
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    const post = (what: string) =>
+      atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/${what}`, { method: "POST", json: {} });
+
+    // Refused with nothing revoked: the move goes on at the new host, as before.
+    expect((await post("rollback")).status).toBe(200);
+    await until(atOld, "verifying");
+
+    // Refused once a device was revoked here: it stays rolling back, and does once the new host lets it.
+    let answer: () => void = () => {};
+    gate = new Promise((resolve) => (answer = resolve));
+    const asked = post("rollback");
+    await until(atOld, "rolling-back");
+    expect((await atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} })).status).toBe(204);
+    answer();
+    expect((await asked).status).toBe(200);
+    await vi.waitFor(async () => {
+      const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+      expect(move?.error).toBeTruthy();
+    });
+    const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(move).toMatchObject({ stage: "rolling-back" });
+    expect(move?.error).toContain("revoked here");
+    refuse = false;
+    old.now().host.serverMoves!.sender.retry(started.id);
+    await until(atOld, "rolled-back");
+  }, 45_000);
+
   it("doesn't end a roll back while the new host answers", async () => {
     let refuse = false;
     // The new host answers, but refuses the roll back for now.

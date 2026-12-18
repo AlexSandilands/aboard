@@ -97,7 +97,10 @@ export function createServerMoves(
       const going = sender.goingTo();
       // The owner asked for the server back here, and may be ending the roll back while the new host is gone: a revoke
       // here is the one that counts, as for a lost laptop.
-      if (going?.rollingBack && change === "revoke") return null;
+      if (going?.rollingBack && change === "revoke") {
+        sender.revokedHere();
+        return null;
+      }
       if (going && !going.done) {
         return `The server is moving to ${going.address}, with its devices and passkeys as they were: change them there once it runs, or here if you roll back`;
       }

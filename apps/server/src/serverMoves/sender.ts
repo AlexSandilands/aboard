@@ -80,6 +80,11 @@ export interface SenderData {
    */
   viaRunner?: boolean;
   error: string | null;
+  /**
+   * A device or passkey was revoked here while rolling back: only this host has the revoke, so the move doesn't go on
+   * at the new one, and the roll back carries on until it lets it.
+   */
+  revokedHere?: boolean;
   refusals: BoardMoveRefusal[];
   /** The boards this move archived, which it turns back on if it doesn't go ahead. */
   archived?: string[];
@@ -154,6 +159,8 @@ export interface ServerMoveSender {
   /** Where the server is moving to, or moved to within the week while every board here is archived; null otherwise. */
   /** Where the server is moving or moved; `rollingBack` while the owner has asked for it back here. */
   goingTo(): { address: string; done: boolean; rollingBack: boolean } | null;
+  /** A revoke here while rolling back: kept on the move (`SenderData.revokedHere`). */
+  revokedHere(): void;
   retry(id: string): ServerMoveView;
   cancel(id: string): Promise<ServerMoveView>;
   /** The owner checked the new host: the move is done, and the old copy stays for a week. */
@@ -797,6 +804,12 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       if (error instanceof Unreachable) throw error;
       // Kept rolling back, retried, until the owner ends it here (`takeBack`).
       if (forgotMove(error)) throw new Unreachable(`The new Cortex no longer knows this move: ${messageOf(error)}`);
+      // Going on there would lose a revoke made here meanwhile: it tries again until the new Cortex lets it.
+      if (dataOf(recordOf(id)).revokedHere) {
+        throw new Unreachable(
+          `The new Cortex can't roll back now (${messageOf(error)}), and a device was revoked here meanwhile, which it doesn't have`,
+        );
+      }
       // It refused, say for work under way there: the move stays as it was, and the owner deals with that.
       save(id, { stage: "verifying", error: `The new Cortex can't roll back now: ${messageOf(error)}` });
       return;
@@ -1128,6 +1141,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     leaving() {
       const move = underway();
       return Boolean(move && dataOf(move).stage !== "allowing");
+    },
+
+    revokedHere() {
+      const move = underway();
+      if (move && dataOf(move).stage === "rolling-back") save(move.id, { revokedHere: true });
     },
 
     goingTo() {
