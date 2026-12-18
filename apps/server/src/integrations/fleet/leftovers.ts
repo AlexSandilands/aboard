@@ -237,6 +237,8 @@ export async function pushLeftovers(input: {
     }
     done.add(branch);
     if (input.taken?.(path) || !(await commit(path, branch))) continue;
+    // Taken while its status was read (a clean one has nothing to commit): not pushed either.
+    if (input.taken?.(path)) continue;
     await push(path, "HEAD", branch);
   }
   for (const branch of input.branches) {

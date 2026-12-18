@@ -84,6 +84,23 @@ describe("pushing leftover work", () => {
     expect(t.origin().feature).toBe(fixed);
   });
 
+  it("pushes nothing from a clean worktree a newer run took while its status was read", async () => {
+    const t = setup();
+    const before = t.origin();
+    const path = t.worktree("task", "main");
+    t.commit(path, "newer.txt");
+    let taken = false;
+    const runGit: RunGit = async (args, cwd, env) => {
+      const result = await defaultRunGit(args, cwd, env);
+      // Kept by a newer run while git read it: the tree is clean, so there is nothing to commit after this.
+      if (args[0] === "status") taken = true;
+      return result;
+    };
+    const out = await push(t, [path], { runGit, taken: () => taken });
+    expect(out.pushed).toEqual([]);
+    expect(t.origin()).toEqual(before);
+  });
+
   it("never commits a new file that may hold a secret, staged or not", async () => {
     const t = setup();
     const path = t.worktree("task", "main");
