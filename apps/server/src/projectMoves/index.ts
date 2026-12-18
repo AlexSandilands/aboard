@@ -314,6 +314,10 @@ export function createProjectMoves(
   };
 
   const finishMove = async (fromBoard: string, input: ProjectMoveInput, actor: string): Promise<ProjectMoveResult> => {
+    // Its boards are about to go read-only, or are: a move under way would be stopped half done (ADR 0043).
+    if (host.serverMoves?.leaving()) {
+      throw new AppError("CONFLICT", "The server is moving to another host. Move the project once it runs there.");
+    }
     const from = openBoard(fromBoard, "from");
     const moved = movedProject(from.ctx.db, input.projectId);
     if (moved) throw new AppError("CONFLICT", moved);

@@ -42,7 +42,8 @@ once a second one has joined. A single board doesn't move between servers any mo
 ### Refusals
 
 For every board at once (`moveRefusals` in `serverMoves/checks.ts`): anything running (agent sessions, Sail runs,
-reviews, imports), a task that runs on a machine (`task_holds`), a project move under way. A server move runs
+reviews, imports), here or on a machine, and a project move under way. A task merely placed on a machine (`task_holds`)
+isn't in the way: the hold comes along in the board's database, and the machine follows the server. A server move runs
 alone: none of the others starts while it does. A target is refused when it isn't empty (an installed Cortex with tasks,
 projects beyond General, or machines), can't be reached, speaks another protocol, or is older than this server's
 schemas; a machine is refused outside the background service or with a Cortex already running on its data.

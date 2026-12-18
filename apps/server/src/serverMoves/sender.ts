@@ -341,7 +341,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
 
   // --- Checks ---
 
-  /** What stands in the way of the server leaving now: work on any board, a machine holding a task, a project's move. */
+  /** What stands in the way of the server leaving now: work on any board, here or on a machine, a project's move. */
   function refusals(): BoardMoveRefusal[] {
     const found: BoardMoveRefusal[] = [];
     for (const { id, name, archived } of host.readable()) {
@@ -595,6 +595,10 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     const done: string[] = [];
     try {
       for (const board of running) {
+        // One may have started since the checks: it would be stopped half done, as its boards go read-only.
+        if (store.projectMoves.open().length > 0) {
+          throw new AppError("CONFLICT", "A project is being moved. Wait for that move to end, then move the server.");
+        }
         await host.moving.leave(board.id, { to });
         done.push(board.id);
       }

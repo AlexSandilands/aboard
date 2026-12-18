@@ -525,7 +525,7 @@ describe("moving the whole server to another Cortex", () => {
     ).toBe(true);
   }, 45_000);
 
-  it("doesn't turn a board back on, or make one, while the server moves away", async () => {
+  it("doesn't turn a board back on, make one, or move a project, while the server moves away", async () => {
     let release = () => {};
     let holding = () => {};
     const held = new Promise<void>((resolve) => (holding = resolve));
@@ -542,7 +542,7 @@ describe("moving the whole server to another Cortex", () => {
       return fetch(input, init);
     };
     const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
-    await seed(old.now());
+    const { second } = await seed(old.now());
     const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
     await startMove(atOld, atNew, fresh.now().server.url);
     await held;
@@ -552,6 +552,12 @@ describe("moving the whole server to another Cortex", () => {
     expect(await restore.text()).toContain("moving to");
     const made = await atOld.request("/api/boards", { method: "POST", json: { name: "New one", color: 10 } });
     expect(made.status).toBe(409);
+    // Nor does a project move start, which would be stopped half done as its boards went read-only.
+    const project = old.now().server.ctx.services.projects.list()[0]!;
+    await expect(
+      old.now().host.projectMoves.move(id, { projectId: project.id, to: { board: second.id }, into: null }),
+    ).rejects.toThrow(/server is moving/);
+    expect(old.now().host.store.projectMoves.open()).toEqual([]);
     release();
     await until(atOld, "verifying");
     await fresh.restarted();
