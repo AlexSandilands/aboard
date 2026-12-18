@@ -1779,8 +1779,8 @@ CLI and folder, and a Rescan reads them again.
 Between deciding a run and the agent starting there is time: Cortex sends the settings, then POSTs the job, which it
 tries again for up to 15 minutes while the machine can't be reached, and the machine readies the task's branch first.
 The start is checked at set points on both sides, not continuously: on Cortex before each try and last as each try's
-request is written; on the machine when the job arrives, when its handler starts, and once more right before the run is
-handed to the machine's runner. A change that comes after the last of those (or that the machine hasn't heard of yet,
+request is written; on the machine when a job's handler starts, for every job (an operation is also checked as it
+arrives), and for a run once more right before it is handed to the machine's runner. A change that comes after the last of those (or that the machine hasn't heard of yet,
 below) doesn't end it:
 
 - **Cortex** (`dispatchFence` in `remoteWork.ts`) checks the start on each try of the POST, the first and every
@@ -1808,8 +1808,9 @@ below) doesn't end it:
   the loss, and a stop the count at the stop.
 - **The runner** keeps the highest count it was told for each task (`revoked_fences`, `holds.revoke`), before it does
   anything else with the give-up or stop, and refuses a job of the task with a lower one (`overtaken` in
-  `runnerWork.ts`): when it arrives, however late or often it was sent, also when the stop got there first; when its
-  handler starts; and, for a run, right before it is handed to the machine's runner (`runner.start`), with nothing
+  `runnerWork.ts`), however late or often it was sent, also when the stop got there first. Every job is checked as its
+  handler starts (a project job is registered first, so its POST is answered as running and it ends there); an
+  operation is checked as it arrives too, before it is registered; and a run once more right before it is handed to the machine's runner (`runner.start`), with nothing
   awaited between that check and the call. What the runner does after that (picking T3 Code or headless, starting the
   process or thread) isn't checked again: a stop then stops the run that started. It registers a run's preparation with
   its stopper (`guard`), so a stop or give-up while it fetches the integration branch ends it, and at that last check
@@ -1827,12 +1828,14 @@ below) doesn't end it:
   what is written carries the count it was checked against. One from before the counts (a 404) refuses nothing by
   them. The raise and what it is compared with happen in one transaction: when the task's count or stop count had moved
   on from the start's own while the machine was asked (a stop, a hold placed or ended), the raise still happens but the
-  start doesn't take it, and ends at its next check. A machine's count above `FENCE_LIMIT` (2³¹) is no count a board
-  sent: it is passed over and logged, and changes nothing. Counts taken from machines stop there; the board's own
-  stops and placements count on from it, one at a time, so they never tie. A count above it from before (taken from a
-  machine) is brought back to it as the board opens. Past `FENCE_COUNT_MAX` (the largest whole number the database and
-  JavaScript both count exactly) the board moves no count on: a stop there stops what it can without one, and a start of
-  the task is sent nowhere.
+  start doesn't take it, and ends at its next check. `FENCE_LIMIT` (2³¹) is the import limit: a machine's count is
+  taken on trust, so the board catches up to one no higher than that; one above it is passed over and logged, and
+  changes nothing (the machine then goes on refusing what the board sends of that task, which fails closed). The
+  board's own stops and placements count on past it, one at a time, so they never tie, and they are kept as they are
+  when the board opens again. Past `FENCE_COUNT_MAX` (the largest whole number the database and JavaScript both count
+  exactly, less one) the board moves no count on: a stop there stops what it can without one, and a start of the task
+  is sent nowhere. Only a count past that, which no board writes (one from a build before the limits), is brought
+  back to `FENCE_LIMIT` as the board opens.
 - **Bound before it waits.** A start binds what it is checked against (approval, content, holder and hold, the stop
   count) before anything is awaited, the read above included, and a review before it reads the task to send. The only
   thing that may move its count afterwards is the catch-up's raise of its own task (`reconcile`); anything else that
