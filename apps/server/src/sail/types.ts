@@ -141,6 +141,11 @@ export interface ActionContext<C> {
   actor: string;
   /** Records runner details on the run while the action is still going. */
   update(patch: RunPatch): void;
+  /**
+   * Whether the run is still wanted: its automation still on where it was recorded, not paused or put in Preview. Work
+   * the action sends elsewhere asks it before each try (fleet.md#the-dispatch-fence).
+   */
+  stillWanted?: () => boolean;
 }
 
 export interface ActionResult extends RunPatch {

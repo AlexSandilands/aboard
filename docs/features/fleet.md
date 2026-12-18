@@ -1822,7 +1822,8 @@ way to it, and the give-up stops what had started there.
 **Commands and scripts.** A custom automation's shell or script action is a job: it runs in the machine's folder for
 the project, as the user the runner runs as, with the values in its environment. The run's summary ends in
 `on <machine>`. One of a task is registered with Cortex's stopper too, and fenced as a run is: a stop of its task sends
-no further try of it.
+no further try of it. Every one, with a task or without, asks on each try whether its automation is still on where its
+run was recorded, not paused or put in Preview (the action's `stillWanted`), as a run does.
 
 **A task's review.** The board reviewer's run for a task on a machine goes as an operation (below), but it is the task's
 work: Cortex's stopper holds it while it is on its way, it is fenced on every try as a run is (`taskless` with

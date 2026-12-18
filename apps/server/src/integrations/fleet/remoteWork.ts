@@ -1071,14 +1071,16 @@ export function createRemoteWork(deps: {
   const sentCommand = async <T>(
     kind: "shell" | "script",
     to: SentWork,
-    request: Omit<ShellRequest | ScriptRequest, "cwd" | "taskId" | "sentTo" | "signal">,
+    request: Omit<ShellRequest | ScriptRequest, "cwd" | "taskId" | "sentTo" | "signal" | "stillWanted">,
     taskId: string | null | undefined,
     signal: AbortSignal | undefined,
     held: boolean,
+    stillWanted: (() => boolean) | undefined,
   ): Promise<T> => {
     const machine = { id: to.machineId, name: services().fleet.get(to.machineId).name };
     await catchUpFirst(machine);
-    const { check: fence, fence: count } = dispatchFence(machine, signal ? { signal } : {}, taskId ?? null, held);
+    const wanted = { ...(signal ? { signal } : {}), ...(stillWanted ? { stillWanted } : {}) };
+    const { check: fence, fence: count } = dispatchFence(machine, wanted, taskId ?? null, held);
     fence();
     const projectKind = kind === "shell" ? "project-shell" : "project-script";
     const job = await projectJob(machine, to.projectId, { id: jobId(projectKind), kind: projectKind, request });
@@ -1099,15 +1101,15 @@ export function createRemoteWork(deps: {
 
   const command = <T>(kind: "shell" | "script", request: ShellRequest | ScriptRequest): Promise<T> | null => {
     if (request.sentTo) {
-      const { cwd: _folder, taskId, sentTo, signal, ...rest } = request;
-      return sentCommand<T>(kind, sentTo, rest, taskId, signal, false);
+      const { cwd: _folder, taskId, sentTo, signal, stillWanted, ...rest } = request;
+      return sentCommand<T>(kind, sentTo, rest, taskId, signal, false, stillWanted);
     }
     const machine = holderOf(request.taskId);
     if (!machine || !request.taskId) return null;
     // A machine keeps no copy of the task: it runs in its folder for the task's project (ADR 0042).
-    const { cwd: _folder, taskId, sentTo: _sentTo, signal, ...rest } = request;
+    const { cwd: _folder, taskId, sentTo: _sentTo, signal, stillWanted, ...rest } = request;
     const projectId = services().tasks.summary(taskId).projectId;
-    return sentCommand<T>(kind, { machineId: machine.id, projectId }, rest, taskId, signal, true);
+    return sentCommand<T>(kind, { machineId: machine.id, projectId }, rest, taskId, signal, true, stillWanted);
   };
 
   return {

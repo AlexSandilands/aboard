@@ -425,6 +425,45 @@ describe("a task's command on its way to a machine", () => {
     await going;
     expect(commands).toHaveLength(0);
   });
+
+  /** Fails the first POST of a job, as a dropped connection: the next try comes after a wait. */
+  const firstTryLost = (board: Awaited<ReturnType<typeof setup>>["board"]) => {
+    const fleet = board.integrations.fleet;
+    const request = fleet.request.bind(fleet);
+    const state = { tries: 0 };
+    vi.spyOn(fleet, "request").mockImplementation((id, path, ...rest) => {
+      if (path === "/fleet/jobs" && state.tries++ === 0) return Promise.reject(new Error("The connection is closed"));
+      return request(id, path, ...rest);
+    });
+    return state;
+  };
+
+  it("isn't sent again once its automation was switched off", async () => {
+    const { board, commands, automation, later, task, sync, machine } = await setup();
+    const key = automation("Release", ON_PLANNED, CustomAction.parse({ kind: "shell", command: "make release" }));
+    later(1);
+    const made = task("Build it");
+    await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
+    await sync();
+    const lost = firstTryLost(board);
+    const going = board.integrations.sailSettled();
+    await vi.waitFor(() => expect(lost.tries).toBe(1));
+    asOwner(() => board.services.sail.setScope("board", null, key, { mode: "off" }));
+    await going;
+    expect(commands).toHaveLength(0);
+  });
+
+  it("without a task, isn't sent again once its automation was put in Preview", async () => {
+    const { board, commands, automation, later } = await setup();
+    const key = automation("Nightly", HOURLY, CustomAction.parse({ kind: "shell", command: "make nightly" }));
+    later(61);
+    const lost = firstTryLost(board);
+    const going = board.integrations.sailSettled();
+    await vi.waitFor(() => expect(lost.tries).toBe(1));
+    asOwner(() => board.services.sail.setScope("board", null, key, { mode: "preview" }));
+    await going;
+    expect(commands).toHaveLength(0);
+  });
 });
 
 describe("Stop while the task's machine can't be reached", () => {

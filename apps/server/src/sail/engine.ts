@@ -198,6 +198,7 @@ export function createSailEngine(deps: {
           run: started,
           actor: SAIL_ACTOR,
           update,
+          stillWanted: stillOn,
         });
       const result = await self(() => asRequester(requester, perform));
       const finished = self(() => s.sail.finish(run.id, result));
