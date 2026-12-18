@@ -68,7 +68,7 @@ export interface RunnerRelease {
 
 export function createRunnerRelease(deps: {
   services: () => Services;
-  jobs: Pick<MachineJobs, "runningFor">;
+  jobs: Pick<MachineJobs, "runningFor" | "sentSince">;
   runGit: RunGit;
   /** Where this machine makes worktrees: only folders under it are ever removed. */
   worktreesDir: string;
@@ -161,24 +161,39 @@ export function createRunnerRelease(deps: {
   };
 
   /** A task no longer on the board: what works on it here stops, and nothing is pushed, with no task to say where. */
-  const stopGone = async (taskId: string, links: readonly TaskLink[]): Promise<GaveUp> => {
-    const stopped = await deps.stopper.stop(taskId, "it is no longer on the board", links);
+  const stopGone = async (taskId: string, links: readonly TaskLink[], fence?: number): Promise<GaveUp> => {
+    const stopped = await deps.stopper.stop(taskId, "it is no longer on the board", links, fence);
     return { id: `gone:${taskId}`, ...stopped, pushed: [], kept: [], branches: [] };
   };
 
-  const giveUpNow = async (task: TaskSummary, noFolder: boolean, links: readonly TaskLink[]): Promise<GaveUp> => {
+  const giveUpNow = async (
+    task: TaskSummary,
+    noFolder: boolean,
+    links: readonly TaskLink[],
+    fence?: number,
+  ): Promise<GaveUp> => {
     const s = deps.services();
     const machine = s.settings.get().machineName;
-    const stopped = await deps.stopper.stop(task.id, `${taskLabel(task)} is on another machine now`, [
-      ...task.links,
-      ...links,
-    ]);
+    // Only what was sent before the loss (`fence`): a run sent since, the task handed back meanwhile, goes on.
+    const stopped = await deps.stopper.stop(
+      task.id,
+      `${taskLabel(task)} is on another machine now`,
+      [...task.links, ...links],
+      fence,
+    );
     const root = noFolder ? null : s.projects.get(task.projectId).workspaceRoot;
     const nothing: GaveUp = { id: randomUUID(), ...stopped, pushed: [], kept: [], branches: [] };
     if (!root) return nothing;
     const defaultBranch = await defaultBranchOf(deps.runGit, root).catch(() => null);
     const found = await taskBranches({ task, root, defaultBranch, runGit: deps.runGit });
-    const worktrees = new Set(worktreesOf(s, task, true));
+    // Nor are the worktrees of runs sent since pushed under them.
+    const newer = new Set(
+      (fence === undefined ? [] : deps.jobs.sentSince(task.id, fence)).flatMap((id) => {
+        const path = s.sail.adopted(id)?.worktreePath;
+        return path ? [canonicalPath(path)] : [];
+      }),
+    );
+    const worktrees = new Set(worktreesOf(s, task, true).filter((path) => !newer.has(canonicalPath(path))));
     for (const link of task.links) {
       if (link.kind !== "t3_thread") continue;
       const path = await deps.threadWorktree(link).catch(() => null);
@@ -224,7 +239,9 @@ export function createRunnerRelease(deps: {
       const before = latest.get(taskId) ?? Promise.resolve();
       const going = before
         .catch(() => {})
-        .then(() => (carried ? giveUpNow(here ?? carried.task, here === null, links) : stopGone(taskId, links)));
+        .then(() =>
+          carried ? giveUpNow(here ?? carried.task, here === null, links, fence) : stopGone(taskId, links, fence),
+        );
       givingUp.set(key, going);
       latest.set(taskId, going);
       void going

@@ -363,6 +363,11 @@ export interface RunnerRequest {
    */
   carriedTask?: TaskSummary;
   /**
+   * On a machine: the task's fence count Cortex sent the run under (fleet.md#the-dispatch-fence). A stop or give-up at a
+   * higher count ends it; one at this count or lower is older than its placement and leaves it alone.
+   */
+  fence?: number;
+  /**
    * The skill the agent is told to use (a custom automation's). Sent to a machine, the run carries the board's copy of
    * it as that machine should have it (`carriedSkills`), which the machine installs before the agent starts.
    */

@@ -40,7 +40,11 @@ const gate = () => {
   return { promise, open };
 };
 
-const overridesFor = (agents: RunnerRequest[], commands: ShellRequest[] = []) => ({
+const overridesFor = (
+  agents: RunnerRequest[],
+  commands: ShellRequest[] = [],
+  start: Runner["start"] | null = null,
+) => ({
   runShell: (request: ShellRequest) => {
     commands.push(request);
     return Promise.resolve({ exitCode: 0, output: "ran", timedOut: false });
@@ -52,19 +56,23 @@ const overridesFor = (agents: RunnerRequest[], commands: ShellRequest[] = []) =>
     },
   },
   sailRunner: {
-    start(request) {
+    start(request, update) {
       agents.push(request);
+      if (start) return start(request, update);
       return Promise.resolve({ runner: "headless", result: "Done", output: { summary: "Looked", handover: "None" } });
     },
   } satisfies Runner,
 });
 
-async function setup() {
+async function setup(opts: { start?: Runner["start"] } = {}) {
   const agents: RunnerRequest[] = [];
   const commands: ShellRequest[] = [];
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-01-05T10:05:00.000Z"));
-  const pair = await createBoardAndRunner({ boardRole: "cortex", runner: overridesFor(agents, commands) });
+  const pair = await createBoardAndRunner({
+    boardRole: "cortex",
+    runner: overridesFor(agents, commands, opts.start ?? null),
+  });
   stops.push(pair.stop);
   const { board, machine, clock, setUpFor } = pair;
   clock.now = new Date();
@@ -549,6 +557,93 @@ describe("a start retried while its machine is away", () => {
     await work;
     expect(net.sent.filter((x) => x.path === "/fleet/jobs")).toHaveLength(0);
     expect(starts).toBe(0);
+  });
+});
+
+describe("a give-up that comes late", () => {
+  /** Agents on the machine that run until they are stopped: whether each was. */
+  const untilStopped = () => {
+    const aborted: boolean[] = [];
+    const start: Runner["start"] = (request) => {
+      const i = aborted.push(false) - 1;
+      return new Promise((_resolve, reject) => {
+        request.signal?.addEventListener(
+          "abort",
+          () => {
+            aborted[i] = true;
+            reject(request.signal!.reason as Error);
+          },
+          { once: true },
+        );
+      });
+    };
+    return { aborted, start };
+  };
+
+  /** A task held by the machine with a custom agent queued for it, which goes once Sail settles. */
+  const heldWithAgent = async (start: Runner["start"]) => {
+    const made = await setup({ start });
+    made.automation("Tell", ON_PLANNED);
+    made.later(1);
+    const task = made.task("Build it");
+    await asOwner(() => made.board.integrations.fleetSync.handOver(task.id, made.machine.id, "user"));
+    await made.sync();
+    return { ...made, held: task };
+  };
+
+  it("leaves the agent the machine started for the task since alone, when its request comes late", async () => {
+    const { aborted, start } = untilStopped();
+    const { board, runner, machine, agents, held, sync } = await heldWithAgent(start);
+    const release = runner.integrations.runnerHost.release;
+    const giveUp = release.giveUp.bind(release);
+    const late = gate();
+    let came = 0;
+    const gaveUp: Array<Promise<unknown>> = [];
+    vi.spyOn(release, "giveUp").mockImplementation((...args) => {
+      came++;
+      const after = late.promise.then(() => giveUp(...args));
+      gaveUp.push(after);
+      return after;
+    });
+    await asOwner(() => board.integrations.fleetSync.pullBack(held.id, {}, "user"));
+    await vi.waitFor(() => expect(came).toBe(1));
+    // Handed straight back, and its agent started there before the loss reached the machine.
+    await asOwner(() => board.integrations.fleetSync.handOver(held.id, machine.id, "user"));
+    await sync();
+    void board.integrations.sailSettled();
+    await vi.waitFor(() => expect(agents).toHaveLength(1));
+    late.open();
+    await Promise.all(gaveUp);
+    expect(aborted).toEqual([false]);
+    expect(board.services.holds.get(held.id)?.machineId).toBe(machine.id);
+    await board.integrations.stopTask(held.id, "requested");
+    expect(aborted).toEqual([true]);
+  });
+
+  it("leaves the agent alone, and the task on the machine, when its answer comes late", async () => {
+    const { aborted, start } = untilStopped();
+    const { board, machine, agents, held, sync, net } = await heldWithAgent(start);
+    const late = gate();
+    const answered = { at: false };
+    net.answering = async (path) => {
+      if (path.endsWith("/give-up")) {
+        answered.at = true;
+        await late.promise;
+      }
+    };
+    await asOwner(() => board.integrations.fleetSync.pullBack(held.id, {}, "user"));
+    await vi.waitFor(() => expect(answered.at).toBe(true));
+    await asOwner(() => board.integrations.fleetSync.handOver(held.id, machine.id, "user"));
+    await sync();
+    void board.integrations.sailSettled();
+    await vi.waitFor(() => expect(agents).toHaveLength(1));
+    late.open();
+    net.answering = null;
+    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]));
+    expect(aborted).toEqual([false]);
+    expect(board.services.holds.get(held.id)?.machineId).toBe(machine.id);
+    await board.integrations.stopTask(held.id, "requested");
+    expect(aborted).toEqual([true]);
   });
 });
 

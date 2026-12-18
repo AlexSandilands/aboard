@@ -1805,7 +1805,11 @@ Anything that changes meanwhile ends the start, on both sides:
   `runnerWork.ts`): when it arrives, however late or often it was sent, also when the stop got there first, and again
   right before a run's agent starts. It registers a run's preparation with its stopper (`guard`), so a stop or give-up
   while it fetches the integration branch ends it, and compares the task's stop count right before the agent starts
-  with what it was when the job arrived.
+  with what it was when the job arrived (a job with a count goes by its count instead).
+- **Only older work.** A stop or give-up at a count ends only what was sent below it, and work with no count (the
+  machine's own): a run, command or script sent at that count or later is a newer placement's (the task handed back
+  meanwhile), and goes on. While such work is there, a late give-up stops only the links it carried, not the ones Cortex
+  has now, and doesn't push the newer runs' worktrees (`jobs.sentSince`).
 - **Catching up.** A board whose counts went back (a new file, an import onto one) would send counts a machine already
   refuses. So before the first start a process sends to a machine, Cortex reads what it refuses below
   (`GET /fleet/fences`, `FenceFloors`) and raises each task's counts to at least that (`holds.catchUp`), the stop count

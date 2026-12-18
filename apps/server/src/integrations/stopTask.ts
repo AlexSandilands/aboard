@@ -37,7 +37,7 @@ export interface TaskStopper {
    * Does `work` for a task so that `stop` ends it through its signal: what a job does before its run's agent starts
    * (readying the task's branch, installing a skill), which `runner` doesn't see yet.
    */
-  guard<T>(taskId: string, name: string, work: (signal: AbortSignal) => Promise<T>): Promise<T>;
+  guard<T>(taskId: string, name: string, work: (signal: AbortSignal) => Promise<T>, fence?: number): Promise<T>;
   /**
    * How many times the task was stopped here (a give-up stops it too). A run compares it right before its agent starts
    * with what it was when the run arrived, so a stop between the two ends it (fleet.md#the-dispatch-fence).
@@ -46,7 +46,9 @@ export interface TaskStopper {
   /**
    * Stops what works on the task here. Never throws: what it couldn't stop is in `left`, as a short phrase each. `links`
    * are the task's for one this machine has no copy of (ADR 0042), as Cortex sent them. `fence`: the task's fence count
-   * at Cortex's stop, below which nothing sent for the task starts here from now on (fleet.md#the-dispatch-fence).
+   * at Cortex's stop or loss, below which nothing sent for the task starts here from now on (fleet.md#the-dispatch-fence),
+   * and below which what goes is ended: work sent at it or later is a newer placement's, which this leaves alone, and
+   * then only the links it was given are stopped, not those Cortex has now.
    */
   stop(taskId: string, reason: string, links?: readonly TaskLink[], fence?: number): Promise<StoppedWork>;
 }
@@ -64,7 +66,7 @@ const JOB_NAMES: Record<string, string> = {
 
 export function createTaskStopper(deps: {
   services: () => Pick<Services, "tasks" | "workingCopies" | "holds">;
-  jobs: Pick<MachineJobs, "stopFor">;
+  jobs: Pick<MachineJobs, "stopFor" | "sentSince">;
   t3: Pick<T3Integration, "interruptThread">;
   /** Whether a thread is in this computer's T3 Code, which alone can stop it. */
   ownThread: (link: ThreadLink) => boolean;
@@ -91,8 +93,13 @@ export function createTaskStopper(deps: {
      * update or the machine's link call, which may come after a stop asks it.
      */
     reported: TaskLink[];
+    /** The fence count Cortex sent it under; none for work of this machine's own or from before the counts. */
+    fence: number | undefined;
   }
   const going = new Map<string, Set<Going>>();
+  /** Whether `work` came before a stop or loss at `fence`: always, for a stop with no count or work with none. */
+  const before = (work: number | null | undefined, fence: number | undefined): boolean =>
+    fence === undefined || work === undefined || work === null || work < fence;
   const stopCounts = new Map<string, number>();
 
   const linksOf = (taskId: string): TaskLink[] => {
@@ -120,9 +127,10 @@ export function createTaskStopper(deps: {
     given: readonly TaskLink[] | undefined,
     reported: readonly TaskLink[],
     runsWent: boolean,
+    newer = false,
   ): Promise<TaskLink[]> => {
     const base = given ? [...given] : linksOf(taskId);
-    const ask = deps.currentLinks && (!given || runsWent);
+    const ask = deps.currentLinks && !newer && (!given || runsWent);
     const current = ask ? ((await deps.currentLinks!(taskId).catch(() => null)) ?? []) : [];
     const out: TaskLink[] = [];
     const seen = new Set<string>();
@@ -189,11 +197,18 @@ export function createTaskStopper(deps: {
     taskId: string,
     name: string,
     work: (signal: AbortSignal, mine: Going) => Promise<T>,
+    fence?: number,
   ): Promise<T> => {
     const controller = new AbortController();
     const { signal } = controller;
     let finished!: () => void;
-    const mine: Going = { name, controller, done: new Promise<void>((resolve) => (finished = resolve)), reported: [] };
+    const mine: Going = {
+      name,
+      controller,
+      done: new Promise<void>((resolve) => (finished = resolve)),
+      reported: [],
+      fence,
+    };
     const all = going.get(taskId) ?? new Set();
     going.set(taskId, all.add(mine));
     try {
@@ -218,39 +233,48 @@ export function createTaskStopper(deps: {
         // A task Cortex sent with the run has no copy here, and the run none of its own (ADR 0042).
         const taskId = request.carriedTask?.id ?? request.run.taskId;
         if (!taskId) return inner.start(request, update);
-        return stoppable(taskId, request.label ?? request.run.automation, async (signal, mine) => {
-          const { onSession, onThread } = request;
-          try {
-            return await inner.start(
-              {
-                ...request,
-                signal: withSignal(request.signal, signal),
-                stillWanted: () => !signal.aborted && (request.stillWanted?.() ?? true),
-                ...(onSession && {
-                  onSession: (ref: AgentSessionRef) => {
-                    mine.reported.push(reportedLink(taskId, { kind: "agent_session", ref }));
-                    onSession(ref);
-                  },
-                }),
-                ...(onThread && {
-                  onThread: (ref: T3ThreadRef) => {
-                    mine.reported.push(reportedLink(taskId, { kind: "t3_thread", ref }));
-                    onThread(ref);
-                  },
-                }),
-              },
-              update,
-            );
-          } finally {
-            // What it started while it was being stopped, after the stop looked: however the run ended.
-            if (signal.aborted) {
-              const links = await linksNow(taskId, undefined, mine.reported, true);
-              const out: StoppedWork = { stopped: [], left: [] };
-              await stopThreads(links, messageOf(signal.reason), out);
-              await stopSessions(links, out);
+        return stoppable(
+          taskId,
+          request.label ?? request.run.automation,
+          async (signal, mine) => {
+            const { onSession, onThread } = request;
+            try {
+              return await inner.start(
+                {
+                  ...request,
+                  signal: withSignal(request.signal, signal),
+                  stillWanted: () => !signal.aborted && (request.stillWanted?.() ?? true),
+                  ...(onSession && {
+                    onSession: (ref: AgentSessionRef) => {
+                      mine.reported.push(reportedLink(taskId, { kind: "agent_session", ref }));
+                      onSession(ref);
+                    },
+                  }),
+                  ...(onThread && {
+                    onThread: (ref: T3ThreadRef) => {
+                      mine.reported.push(reportedLink(taskId, { kind: "t3_thread", ref }));
+                      onThread(ref);
+                    },
+                  }),
+                },
+                update,
+              );
+            } finally {
+              // What it started while it was being stopped, after the stop looked: however the run ended. One Cortex
+              // sent says what it started, and Cortex's links may be a newer placement's by now.
+              if (signal.aborted) {
+                const links =
+                  mine.fence === undefined
+                    ? await linksNow(taskId, undefined, mine.reported, true)
+                    : await linksNow(taskId, [], mine.reported, false);
+                const out: StoppedWork = { stopped: [], left: [] };
+                await stopThreads(links, messageOf(signal.reason), out);
+                await stopSessions(links, out);
+              }
             }
-          }
-        });
+          },
+          request.fence,
+        );
       },
     }),
 
@@ -262,7 +286,7 @@ export function createTaskStopper(deps: {
       );
     },
 
-    guard: (taskId, name, work) => stoppable(taskId, name, (signal) => work(signal)),
+    guard: (taskId, name, work, fence) => stoppable(taskId, name, (signal) => work(signal), fence),
 
     stops: (taskId) => stopCounts.get(taskId) ?? 0,
 
@@ -271,9 +295,12 @@ export function createTaskStopper(deps: {
       if (fence !== undefined) deps.services().holds.revoke(taskId, fence);
       stopCounts.set(taskId, (stopCounts.get(taskId) ?? 0) + 1);
       const out: StoppedWork = { stopped: [], left: [] };
-      const runs = [...(going.get(taskId) ?? [])];
+      const all = [...(going.get(taskId) ?? [])];
+      // Only what came before the stop or loss: a newer placement's work, sent at its count or later, goes on.
+      const runs = all.filter((run) => before(run.fence, fence));
+      const newer = fence !== undefined && (all.length > runs.length || deps.jobs.sentSince(taskId, fence).length > 0);
       for (const run of runs) run.controller.abort(new RunAbandonedError(reason));
-      for (const kind of deps.jobs.stopFor(taskId, reason)) out.stopped.push(JOB_NAMES[kind] ?? "a job");
+      for (const kind of deps.jobs.stopFor(taskId, reason, fence)) out.stopped.push(JOB_NAMES[kind] ?? "a job");
       const settled = new Promise<"late">((resolve) => {
         setTimeout(() => resolve("late"), deps.settleMs ?? SETTLE_MS).unref();
       });
@@ -283,15 +310,17 @@ export function createTaskStopper(deps: {
           (late ? out.left : out.stopped).push(late ? `${run.name} (it is still ending)` : run.name);
         }),
       );
-      // After the runs: what they started is reported here, and may be linked on Cortex by now.
-      const all = await linksNow(
+      // After the runs: what they started is reported here, and may be linked on Cortex by now, unless Cortex's links
+      // are a newer placement's.
+      const toStop = await linksNow(
         taskId,
         links,
         runs.flatMap((run) => run.reported),
         runs.length > 0,
+        newer,
       );
-      await stopThreads(all, reason, out);
-      await stopSessions(all, out);
+      await stopThreads(toStop, reason, out);
+      await stopSessions(toStop, out);
       const { tasks } = deps.services();
       let label = taskId;
       try {

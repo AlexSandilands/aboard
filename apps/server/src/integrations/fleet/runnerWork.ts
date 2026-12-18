@@ -455,7 +455,8 @@ export function createRunnerWork(deps: {
         const stopsAtArrival = task ? (deps.stopper?.stops(task.id) ?? 0) : 0;
         const stoppedSince = () => {
           if (!task) return;
-          if ((deps.stopper?.stops(task.id) ?? 0) !== stopsAtArrival) {
+          // A job with a count goes by it alone: a late stop of an older placement doesn't end it (`overtaken` does).
+          if (job.fence === undefined && (deps.stopper?.stops(task.id) ?? 0) !== stopsAtArrival) {
             throw new RunAbandonedError(`${taskLabel(task)} was stopped before its agent started`);
           }
           overtaken(job);
@@ -485,14 +486,18 @@ export function createRunnerWork(deps: {
           // Stoppable while it readies: fetching the task's integration branch can take a while, and takes no signal, so
           // a stop ends the wait at once and the fetch finishes by itself.
           if (task && deps.stopper) {
-            await deps.stopper.guard(task.id, sent.label ?? sent.run.automation, (signal) =>
-              untilAborted(ready(), signal),
+            await deps.stopper.guard(
+              task.id,
+              sent.label ?? sent.run.automation,
+              (signal) => untilAborted(ready(), signal),
+              job.fence,
             );
           } else await ready();
           const request = asRunnerRequest(
             {
               ...sent,
               run: adopted,
+              ...(job.fence === undefined ? {} : { fence: job.fence }),
               // The folder is this machine's, for a run that is told of one; the server has none.
               ...(sent.repo === undefined ? {} : { repo: project.workspaceRoot }),
               ...(sent.runTools ? { runTools: toolsHere(sent.runTools, project.id) } : {}),

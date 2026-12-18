@@ -773,7 +773,8 @@ describe("a held task put back from a backup", () => {
     await handBack();
     await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(later.id));
     expect(net.sent.filter((r) => r.path === `/fleet/tasks/${later.id}/give-up`)).toHaveLength(1);
-    expect(stopped).toHaveBeenCalledWith(later.id, expect.any(String), []);
+    // Only what was sent before the loss, at its count.
+    expect(stopped).toHaveBeenCalledWith(later.id, expect.any(String), [], expect.any(Number));
   });
 
   it("forgets a task's gone record once the task is back and handed to that machine again", async () => {
