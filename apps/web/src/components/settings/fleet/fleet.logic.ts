@@ -317,6 +317,19 @@ export function readinessVerdict({
     : { tone: "warning", text: "Not ready." };
 }
 
+/**
+ * The projects the verdict goes by, from the machine's project read. A failed read is not an empty list, and a failed
+ * refresh wins over the list read before it, so the line doesn't stay Ready on what may be gone; one still on its way
+ * is unknown.
+ */
+export function projectsForVerdict(read: {
+  data: { projects: readonly Pick<MachineProjectView, "state">[] } | undefined;
+  error: Error | null;
+}): readonly Pick<MachineProjectView, "state">[] | null {
+  if (read.error) return null;
+  return read.data ? read.data.projects : [{ state: "unknown" }];
+}
+
 // --- Each project's folder on the machine (docs/features/fleet.md#projects-on-a-machine) ---
 
 /** How a project's checkout on a machine reads on its row. */

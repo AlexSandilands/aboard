@@ -14,6 +14,7 @@ import {
   cloneUrlNote,
   defaultCloneFolder,
   machineSummary,
+  projectsForVerdict,
   readinessVerdict,
   t3Line,
   versionLine,
@@ -481,5 +482,17 @@ describe("resetLimitsLabel", () => {
     expect(resetLimitsLabel({ current: "main", boards: [board("main", "Main", true)] }, false)).toBe(
       "Use Main's limits",
     );
+  });
+});
+
+describe("projectsForVerdict", () => {
+  const ready = [{ state: "ready" as const }];
+  it("lets a failed refresh win over the list it last read, so the verdict doesn't stay Ready", () => {
+    expect(projectsForVerdict({ data: { projects: ready }, error: new Error("offline") })).toBeNull();
+    expect(projectsForVerdict({ data: undefined, error: new Error("offline") })).toBeNull();
+  });
+  it("uses the list once read, and counts one still on its way as unknown, not as none", () => {
+    expect(projectsForVerdict({ data: { projects: ready }, error: null })).toBe(ready);
+    expect(projectsForVerdict({ data: undefined, error: null })).toEqual([{ state: "unknown" }]);
   });
 });

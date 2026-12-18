@@ -25,7 +25,7 @@ import { CopyButton, StatusDot } from "../settingsLayout";
 import { useFixControls } from "./FixMenu";
 import { SkillsLine } from "./SkillsLine";
 import { needsYou } from "./fixMenu.logic";
-import { groupNeeds, listWords, readinessVerdict } from "./fleet.logic";
+import { groupNeeds, listWords, projectsForVerdict, readinessVerdict } from "./fleet.logic";
 import { projectNeeds } from "../projectChecklist.logic";
 
 // The machine card's readiness (docs/features/fleet.md#ready-for): one verdict, then only what needs the user, each with
@@ -149,8 +149,7 @@ export function ReadinessPart({
     view,
     needs: missing.length,
     providersOn: active.length,
-    // A failed read isn't an empty list; one still on its way isn't either.
-    projects: projectsRead.data ? projects : projectsRead.error ? null : [{ state: "unknown" }],
+    projects: projectsForVerdict(projectsRead),
   });
   return (
     <div className="flex flex-col gap-2">
