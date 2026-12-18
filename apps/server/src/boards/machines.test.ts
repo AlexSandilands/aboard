@@ -475,6 +475,39 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(other.services.tasks.summaries({}).map((t) => t.title)).toEqual(["Side task"]);
   });
 
+  it("goes on routing task numbers to the boards that run once another board is archived", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const main = boardCtx(server, home);
+    await until(() => expect(machinesOn(boardCtx(server, side))[0]?.connection).toBe("connected"));
+    await until(() => expect(storeOf(runner, side)).toBeDefined());
+    const project = main.services.projects.create({ title: "Errands" });
+    const task = asOwner(() => main.services.tasks.create({ projectId: project.id, title: "Home task", plan }));
+    await server.boards!.archive(side);
+    // The machine keeps its store of the archived board, which has no tasks to find: the number is the home board's.
+    expect(storeOf(runner, side)).toBeDefined();
+    const res = await fetch(`${runner.url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: { name: "get_task", arguments: { task: `#${task.number}` } },
+      }),
+    });
+    const got = JSON.stringify(await res.json());
+    expect(got).not.toContain("CONFLICT");
+    expect(got).toContain("Home task");
+  });
+
   it("works for the board it was paired with only while it runs a version from before stores, and says so elsewhere", async () => {
     // A runner from before ADR 0038 doesn't say `boards`.
     const at = CAPABILITIES.indexOf("boards");

@@ -171,7 +171,13 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
             };
             const board = boardId === null ? firstBoard() : deps.running().find((b) => b.id === boardId);
             if (board === "none") return null;
-            if (!board) throw new Error(`There is no board ${boardId} on this server that runs now`);
+            if (!board) {
+              // An archived or deleted board's store stays on the machine until it is told; it has no tasks to find. One
+              // that couldn't be opened might, so it stays a refusal and a number is never guessed past it.
+              const record = deps.store.boards.get(boardId!);
+              if (method === "findTask" && (!record || record.archivedAt !== null)) return null;
+              throw new Error(`There is no board ${boardId} on this server that runs now`);
+            }
             const machine = board.ctx.services.fleet.byInstance(instanceId);
             if (!machine) throw new Error(`${deps.nameOf(board.id)} doesn't have ${device.name} as a machine`);
             return board.ctx.integrations.fleetSync.ask(machine.id, method, params);
