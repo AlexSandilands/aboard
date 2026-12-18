@@ -118,6 +118,13 @@ the new board before a stopped move is finished gets no pointer on the old one: 
 
 ### Machines
 
+Before anything is copied, every machine still to be told it lost one of the project's tasks (the ones the move takes
+back from their machines, and earlier losses whose give-up didn't get there) is told from the old board and its answer
+waited for (`fleetSync.settleLosses`): that board's store on the machine is the one with the task's work, sessions and
+revoked fences, and a give-up the new board sent would reach its own store, which has none of them. One that can't be
+reached refuses the move, like a holder that can't be, until it is connected; a loss that appeared meanwhile refuses it
+when the rows are read. So no loss moves.
+
 Each machine keeps a store per board ([Fleet](fleet.md#a-machine-for-several-boards)). After the move, the server
 sets the project's folder up again for the new board on each reachable machine that had it ready (`carryFolders`). A
 machine that can't be reached, or refuses, is listed in the result with a note to choose the folder again on its card.

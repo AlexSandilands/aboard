@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
 import type { Db } from "../db/database.ts";
 import { openDatabase } from "../db/database.ts";
+import { createRepos } from "../db/repos/index.ts";
 import { dumpBoard } from "../services/backup/dump.ts";
 import { readDumpDir, writeDumpDir } from "../services/backup/files.ts";
 import { loadDump } from "../services/backup/restore.ts";
@@ -698,6 +699,75 @@ describe("moving a project to another board", () => {
       ]);
       // The board it left keeps its own automation.
       expect(count(A.db, "SELECT count(*) AS n FROM sail_custom")).toBe(1);
+    },
+    TIMEOUT.timeout,
+  );
+});
+
+describe("a moved task a machine is still to be told it lost", () => {
+  /**
+   * A task Main took from engine whose give-up didn't get there: the loss is Main's to tell, through Main's store on the
+   * machine, which has the work, the sessions and the revocations. `answers` says whether the machine answers now.
+   */
+  const lostOnMain = async (answers: boolean) => {
+    const s = await cortexHere(quiet);
+    const main = s.host.defaultId();
+    const personal = (await s.add("Personal")).id;
+    const A = ctxOf(s, main);
+    const B = ctxOf(s, personal);
+    const { project, task } = seed(A);
+    const machine = A.services.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d" }],
+    });
+    createRepos(A.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: now() });
+    A.services.holds.unplace(task.id, "user", { forced: true });
+    expect(A.services.holds.loss(task.id, machine.id)).not.toBeNull();
+    const sent: { board: string; path: string }[] = [];
+    for (const [board, ctx] of [
+      [main, A],
+      [personal, B],
+    ] as const) {
+      vi.spyOn(ctx.integrations.fleet, "list").mockReturnValue({
+        machines: [{ ...machine, connection: "connected" }],
+      } as never);
+      vi.spyOn(ctx.integrations.fleet, "request").mockImplementation(async (_id, path) => {
+        sent.push({ board, path });
+        if (!answers) throw new Error("engine didn't answer");
+        return path.endsWith("/give-up")
+          ? Response.json({ id: "g", stopped: [], left: [], pushed: [], branches: [], kept: [] })
+          : Response.json({ kept: [] });
+      });
+    }
+    return { s, main, personal, A, B, project, task, machine, sent };
+  };
+
+  it(
+    "is told by the board it leaves, through that board's store on the machine, before the move ends",
+    async () => {
+      const { s, main, personal, A, B, project, task, machine, sent } = await lostOnMain(true);
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(sent.filter((r) => r.path.endsWith("/give-up"))).toEqual([
+        { board: main, path: `/fleet/tasks/${task.id}/give-up` },
+      ]);
+      expect(A.services.holds.loss(task.id, machine.id)).toBeNull();
+      // Nothing left for the new board to send through its own store, which never had the work.
+      expect(B.services.holds.loss(task.id, machine.id)).toBeNull();
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "keeps the project where it is while the machine can't be told",
+    async () => {
+      const { s, main, personal, A, B, project, task, machine } = await lostOnMain(false);
+      const res = await move(s, main, { projectId: project.id, to: { board: personal } });
+      expect(res.status).toBe(409);
+      expect(JSON.stringify(await res.json())).toContain("engine");
+      expect(A.services.projects.get(project.id).title).toBe("App");
+      expect(A.services.holds.loss(task.id, machine.id)).not.toBeNull();
+      expect(B.services.holds.loss(task.id, machine.id)).toBeNull();
     },
     TIMEOUT.timeout,
   );

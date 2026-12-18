@@ -56,6 +56,8 @@ export interface ProjectMoves {
 
 const IN = "IN (SELECT value FROM json_each(?))";
 const ACTOR = "user";
+const UNTOLD =
+  "Machines that lost some of its tasks haven't been told yet, and can't be reached now. Move it once they're connected.";
 
 export function createProjectMoves(
   host: BoardHost,
@@ -387,6 +389,14 @@ export function createProjectMoves(
       for (const [, ids] of held(from.ctx, rows0).byMachine) {
         for (const id of ids) await from.ctx.integrations.fleetSync.release(id, {}, actor);
       }
+      // A machine still to be told it lost one of its tasks is told from here, through this board's store there, which
+      // has the work, the sessions and the fence: the other board's store never had them (ADR 0038).
+      const untold = await from.ctx.integrations.fleetSync.settleLosses([...rows0.taskIds]);
+      if (untold.length > 0) {
+        throw new AppError("CONFLICT", refusalText([{ kind: "held", message: UNTOLD, items: untold }]), {
+          refusals: [{ kind: "held", message: UNTOLD, items: untold }],
+        });
+      }
       from.ctx.services.projects.lockForMove(
         projectId,
         `"${String(rows0.project.title)}" is being moved to "${to.name}", so it can't be changed until the move ends.`,
@@ -415,6 +425,9 @@ export function createProjectMoves(
       const holding = held(from.ctx, rows).all;
       if (holding.length > 0)
         now.push({ kind: "held", message: "Machines took some of its tasks meanwhile.", items: holding });
+      const taskRows = new Map(rows.rows.tasks.map((t) => [String(t.id), t]));
+      const untoldNow = rows.rows.lost_holds.map((h) => named(taskRows.get(String(h.task_id))!));
+      if (untoldNow.length > 0) now.push({ kind: "held", message: UNTOLD, items: untoldNow });
       if (now.length > 0) throw new AppError("CONFLICT", refusalText(now), { refusals: now });
       plan = planMove(from.ctx.db, to.ctx.db, rows, { into: input.into, fromBoard: from.name, at });
       const refusals = planRefusals(plan, to.name);

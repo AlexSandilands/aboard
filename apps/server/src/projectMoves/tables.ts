@@ -36,7 +36,8 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   sail_machines: "moves",
   sail_work: "moves",
   repo_pr_reviews: "moves",
-  // What a machine is still to be told of the tasks it lost: the machine works for both boards (ADR 0038).
+  // What a machine is still to be told of the tasks it lost: told from the old board, through its store there, before
+  // the move (index.ts settleLosses), which refuses while any is left. None moves; listed so a stray row would follow.
   lost_holds: "moves",
   // Each task's fence counts (fleet.md#the-dispatch-fence): they go along with the losses above, which carry them, so the
   // other board counts on from them and never sends a machine a fence it was already told to refuse. They are merged by

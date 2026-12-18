@@ -162,6 +162,12 @@ export interface FleetSync {
    */
   reassign(taskId: string, machineId: string, actor: string): Promise<TaskDetail>;
   /**
+   * Tells each machine that lost one of these tasks and hasn't been told, waiting for its answer: before a task leaves
+   * the board, whose store on the machine is the one with its work, sessions and fence (fleet.md#the-old-machine-gives-up).
+   * Answers a line for each loss still untold, as "#n Title: machine".
+   */
+  settleLosses(taskIds: readonly string[]): Promise<string[]>;
+  /**
    * Stops what works on a task on the machine holding it (fleet.md#stopping-a-running-task); null for a task the board
    * holds. The task stays there. Throws CONFLICT for a machine that can't be reached, or is too old for it. `fence`: the
    * stop's fence count (`holds.stopped`), which the machine refuses what was sent before by.
@@ -802,6 +808,19 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     return services().tasks.detail(task.id);
   }
 
+  async function settleLosses(taskIds: readonly string[]): Promise<string[]> {
+    const left: string[] = [];
+    for (const taskId of taskIds) {
+      for (const machineId of services().holds.stillToTell(taskId)) {
+        const told = await giveUpThere(machineId, taskId);
+        if (told && !services().holds.loss(taskId, machineId)) continue;
+        const task = services().tasks.summary(taskId);
+        left.push(`${taskLabel(task)} ${task.title}: ${services().fleet.get(machineId).name}`);
+      }
+    }
+    return left;
+  }
+
   async function reassign(taskId: string, machineId: string, actor: string): Promise<TaskDetail> {
     const task = services().tasks.summary(taskId);
     const label = taskLabel(task);
@@ -849,6 +868,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
   return {
     reassign,
+    settleLosses,
     stopHeld,
     stopOn,
     handingOver: (taskId) => handing.has(taskId),
