@@ -67,7 +67,8 @@ const PATH_VARIABLE = "PRIVATE_FILE_PATH";
 
 /**
  * Makes the file's DACL one protected entry: Full control for the user this process runs as, by the SID in its token.
- * In one update, so no other entry, inherited or granted by name, survives it, and a failure leaves the DACL as it was.
+ * In one update, so no other entry, inherited or granted by name, survives it. It only ever narrows the DACL: a failure
+ * before the update leaves it as it was, and one after it (the check, or its answer) leaves the restriction in force.
  * Then reads it back and says the SID only if that is all it holds. A name would be looked up, and a local account
  * with the same short name as a domain one found first (R1).
  */
@@ -104,7 +105,7 @@ const encodedScript = Buffer.from(RESTRICT_SCRIPT, "utf16le").toString("base64")
  * Windows has no mode bits: a new file takes its folder's ACL, which under the user's profile (the default data dir)
  * is the user's, SYSTEM's and the Administrators' alone, but elsewhere may let every user read it (U-C1c). So the file
  * keeps only the user's own entry, as 0600 does. Windows PowerShell 5.1 is on every Windows this runs on. False, with a
- * warning, when it couldn't, the DACL as it was.
+ * warning, when it couldn't say so: the DACL is never wider than before, and the caller tries again.
  */
 export function restrictOnWindows(path: string, run: typeof execFileSync = execFileSync): boolean {
   try {

@@ -438,7 +438,8 @@ process runs as, taken from its token rather than looked up by name, set in one 
 back by SID. A new file gets it before it holds anything, and a write that can't set it fails and leaves the old file.
 The first time a process reads a file, its DACL is set the same way in place: no inherited entry or one granted by name
 survives, and the file isn't written again, so a read can't undo another process's write or `connect stop`. A failure
-there is logged, leaves the DACL as it was, and is tried again on the next read. The runner keeps a connection it
+there is logged and tried again on the next read; the DACL is never made wider, though one that failed only at the
+check read back may already be restricted. The runner keeps a connection it
 couldn't save what the board's welcome said in memory, and warns). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
 `connect stop` ends it and forgets the credential.
 

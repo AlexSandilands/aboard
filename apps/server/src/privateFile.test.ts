@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { execFileSync } from "node:child_process";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readPrivateJson, restrictOnWindows, windowsTool, writePrivateJson } from "./privateFile.ts";
 import { PROCESS_TEST_TIMEOUT } from "./test/timeouts.ts";
@@ -61,6 +61,7 @@ describe("a private file", () => {
         path: "C:\\data\\connection.json",
       },
     ]);
+    expect(win32.isAbsolute(calls[0]!.file)).toBe(true);
     const script = scriptOf(calls[0]!.args);
     // The token's SID: a short name could be a local account's as well as the domain user's, and no name is passed.
     expect(script).toContain("[Security.Principal.WindowsIdentity]::GetCurrent().User");
@@ -175,28 +176,33 @@ describe("a private file", () => {
               "-NonInteractive",
               "-Command",
               "$a = [IO.File]::GetAccessControl($env:PRIVATE_FILE_PATH); " +
-                "ConvertTo-Json -Compress -InputObject @{ protected = $a.AreAccessRulesProtected; sids = " +
-                "@($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }) }",
+                "ConvertTo-Json -Compress -InputObject @{ protected = $a.AreAccessRulesProtected; rules = " +
+                "@($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object " +
+                "{ '{0} {1} {2}' -f $_.IdentityReference.Value, $_.AccessControlType, $_.FileSystemRights }) }",
             ],
             { encoding: "utf8", env: { ...process.env, PRIVATE_FILE_PATH: file } },
           ),
-        ) as { protected: boolean; sids: string[] | string };
-      // One look per file and moment: each starts PowerShell, which is slow on a busy runner.
+        ) as { protected: boolean; rules: string[] | string };
+      // One look per file and moment: each starts PowerShell, which is slow on a busy runner. Each rule is
+      // `<SID> <Allow|Deny> <rights>`.
       const look = (file: string) => {
         const acl = aclOf(file);
-        return { protected: acl.protected, sids: [acl.sids].flat() };
+        return { protected: acl.protected, rules: [acl.rules].flat() };
       };
-      expect(look(path).sids).toEqual(expect.arrayContaining(["S-1-1-0", "S-1-5-32-545"]));
+      const onlyMine = { protected: true, rules: [`${me} Allow FullControl`] };
+      const before = look(path).rules.map((rule) => rule.split(" ")[0]);
+      expect(before).toEqual(expect.arrayContaining(["S-1-1-0", "S-1-5-32-545"]));
 
       expect(readPrivateJson(path)).toEqual({ token: "old" });
-      expect(look(path)).toEqual({ protected: true, sids: [me] });
-      // Still ours to read and write.
+      expect(look(path)).toEqual(onlyMine);
+      // Still ours to read, straight after the repair, and to write.
+      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ token: "old" });
       writePrivateJson(path, { token: "new" });
       expect(readPrivateJson(path)).toEqual({ token: "new" });
-      expect(look(path)).toEqual({ protected: true, sids: [me] });
+      expect(look(path)).toEqual(onlyMine);
       const fresh = join(dir, "machine-tokens.json");
       writePrivateJson(fresh, { token: "t" });
-      expect(look(fresh)).toEqual({ protected: true, sids: [me] });
+      expect(look(fresh)).toEqual(onlyMine);
       expect(readdirSync(dir).sort()).toEqual(["connection.json", "machine-tokens.json"]);
       // So CI's log shows it ran: the only check of the script against Windows itself.
       process.stdout.write(`[privateFile win32] SID-only ACL verified for ${me}\n`);
