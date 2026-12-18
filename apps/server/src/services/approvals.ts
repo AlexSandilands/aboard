@@ -313,7 +313,9 @@ export function createApprovalsService(
     why: (trust: ApprovalTrust) => "lowered" | "revoked",
   ): void => {
     if (!inCloud) return;
-    const gone = repos.tasks.list({ includeArchived: true }).flatMap((task) => {
+    // The Trash too: putting a task back is no approval (R4).
+    const tasks = [...repos.tasks.list({ includeArchived: true }), ...repos.tasks.trashed()];
+    const gone = tasks.flatMap((task) => {
       const trust = task.approval?.how === "trusted" ? task.approval.trust : null;
       if (!trust || !notStartedYet(task.status) || repos.holds.get(task.id)) return [];
       const now = levelNow(trust);

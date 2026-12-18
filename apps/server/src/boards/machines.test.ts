@@ -824,6 +824,26 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
     expect(() => boardCtx(server, home).services.approvals.assertApproved(a.id)).toThrow(/approv/i);
   });
 
+  it("stays withdrawn on a task restored from the Trash, after a lowering or a revoke (R4)", async () => {
+    const { server, main, put, make, a, approved, deviceId } = await twoBoards();
+    const c = make(main, "C");
+    const actor = "user";
+    main.services.tasks.delete([a.id], {}, actor);
+    expect((await put("ask")).status).toBe(200);
+    expect((await put("full")).status).toBe(200);
+    main.services.tasks.restore([a.id], actor);
+    expect(approved(main, a.id)).toBe(false);
+
+    main.services.tasks.delete([c.id], {}, actor);
+    const res = await fetch(`${server.url}${DEVICES_PATH}/${deviceId}`, {
+      method: "DELETE",
+      headers: { origin: server.url },
+    });
+    expect(res.status).toBe(204);
+    main.services.tasks.restore([c.id], actor);
+    expect(approved(main, c.id)).toBe(false);
+  });
+
   it("orders lowerings and approvals as they happened, not by the clock: a tie, and a clock set back (R5)", async () => {
     const { server, home, main, put, make, a, approved } = await twoBoards();
     vi.useFakeTimers({ toFake: ["Date"] });
