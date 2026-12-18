@@ -64,7 +64,8 @@ A passkey belongs to the address it was made at. If the server moves to another 
 ### Tailscale
 
 For a server on a machine of yours that you open from your other devices over your tailnet. `tailscale serve` tells the
-server who is asking, and only your login is let in.
+server who is asking, and only your login is let in. Not on Windows: there, use [passkeys](#passkeys) behind
+`tailscale serve`.
 
 ```sh
 ABOARD_SIGN_IN=tailscale
@@ -74,9 +75,14 @@ ABOARD_BIND=loopback
 ABOARD_PUBLIC_URL=https://<machine>.<tailnet>.ts.net
 ```
 
-The server has to be reachable through `tailscale serve` and nothing else, so it listens on the machine's loopback only.
-With Docker, that means the host's network: in `compose.yaml`, replace `ports` with `network_mode: host`. Then
-[`tailscale serve`](#over-tailscale) as below.
+`tailscale serve` reaches the server on a socket in the server's data folder, `serve/tailscale.sock`, which only the
+server's user (and Tailscale, which runs as root) can open: any program on the machine could claim to be you over a
+port. Point serve at it instead of a port:
+
+- installed with the app: `tailscale serve --bg unix:$HOME/.aboard-cortex/serve/tailscale.sock`
+- with Docker: give the socket's folder a place on the host. In `compose.yaml`, add `./serve:/data/serve` to `volumes`
+  and drop `ports`, then from that folder run `sudo tailscale serve --bg unix:$PWD/serve/tailscale.sock`. The folder is
+  the container's user's (uid 1000), so on a host where that is a person's account, they can open it too.
 
 Funnel and tagged devices carry no login, so they can't sign in. To shut a device out, remove it from your tailnet.
 
@@ -198,7 +204,8 @@ tailscale serve --bg 4319
 ```
 
 It prints the address, `https://<machine>.<tailnet>.ts.net`. Use that one as `ABOARD_PUBLIC_URL`, with
-`ABOARD_PROXY=tailscale`. To sign in with your tailnet login, see [Tailscale](#tailscale); passkeys, an OpenID Connect
+`ABOARD_PROXY=tailscale`. To sign in with your tailnet login, see [Tailscale](#tailscale), which points serve at a
+socket instead of the port; passkeys, an OpenID Connect
 provider and WorkOS work here too, and none of them needs to reach the server.
 
 ### Public https with Caddy

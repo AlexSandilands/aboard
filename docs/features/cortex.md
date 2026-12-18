@@ -140,14 +140,18 @@ public address.
 
 `SIGN_IN=tailscale` is for a Cortex on a computer of the user's that they open from their other devices over their
 tailnet, through `tailscale serve`. The owner is the login `OWNER_EMAIL` names, without regard to case. It starts only
-with `PROXY=tailscale` and no `BIND`: serve then reaches it over loopback, as can any program on this computer.
+with `PROXY=tailscale` and no `BIND`, and not on Windows.
 
-So the login is never read from serve's `Tailscale-User-Login` header, which any program here could send. It comes from
-tailscaled: `tailscale whois` on the request's own peer address and port (`integrations/signIn/tailscale.ts`), which
-tailscaled answers for the local connections serve opened for a tailnet peer, and for nothing else. The request still
-needs `PROXY=tailscale`, a loopback peer and serve's forwarding headers, and any `Tailscale-User-*` header on a server
-with another proxy or none is refused, like another proxy's headers. Funnel and tagged devices have no login, and are
-told so. On a machine that runs agents, a passkey is the safer sign-in: the server-move wizard starts at one there.
+serve names the login in `Tailscale-User-Login`, and removes any copy the client sent, but over loopback any program on
+this computer could send that header too. So serve reaches the server on a socket of its own: with Tailscale sign-in
+the server also listens on `<data dir>/serve/tailscale.sock`, in a folder only the server's user opens (0700, the socket
+0600), and the owner runs `tailscale serve --bg unix:<that path>`. tailscaled runs as root, so it can connect; another
+user's program can't. The login header is believed only on a request that came in on that socket
+(`http/serveSocket.ts`, `integrations/signIn/tailscale.ts`); over loopback or the network it names nobody. The request
+still needs serve's forwarding headers, and any `Tailscale-User-*` header on a server with another proxy or none is
+refused, like another proxy's headers. serve's HTTP proxy offers Unix sockets on Linux, macOS and BSD only, which is why
+Windows is refused. Funnel and tagged devices have no login, and are told so. On a machine that runs agents, a passkey
+is the safer sign-in: the server-move wizard starts at one there.
 
 The sign-in page says which login Tailscale named; another login is refused with a page that names it, so its holder can
 tell which account the device uses. **Sign in as …** goes through `/auth/callback` like a redirect provider, with a

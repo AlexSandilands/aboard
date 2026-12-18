@@ -24,8 +24,9 @@ once a second one has joined. A single board doesn't move between servers any mo
      connected, too old, not in the background service, a Cortex runs there already). The owner picks how they sign in
      there: **Passkey**, at `https://<tailnet name>` when the machine says its tailnet name; **Tailscale**, **OpenID
      Connect** and **WorkOS** are offered too, with their fields. Tailscale is never picked by itself: agents run there. `local` is never offered. The
-     address field says what the machine needs first: `tailscale serve --bg <port>`, or an https proxy in front of the
-     port.
+     address field says what the machine needs first: for Tailscale sign-in, `tailscale serve --bg unix:<socket>` with
+     the socket the machine names ([Tailscale](cortex.md#tailscale); not on Windows); for another sign-in at a `.ts.net`
+     address, `tailscale serve --bg <port>`; otherwise an https proxy in front of the port.
    - **A Cortex you installed**: its address. **Continue on the new Cortex** opens its question, where its signed-in
      owner says yes; the browser comes back and the copy starts. It has to be empty.
 3. The section follows the move: each step, the parts copied, **Try again now** while the new host can't be reached,

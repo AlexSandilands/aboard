@@ -96,15 +96,32 @@ export function signInOf(form: SignInForm): { signIn: ServerMoveSignIn } | { pro
 }
 
 /**
- * What the owner has to do on the machine before the move, for the sign-in they picked: a command to run there, with
- * the words around it, or only words.
+ * What the owner has to do on the machine before the move, for the sign-in they picked and the address they gave: a
+ * command to run there, with the words around it, or only words. Tailscale sign-in believes the login serve names only
+ * on the new Cortex's own socket, so serve points there; any other sign-in at a tailnet address is served at its port.
  */
 export function beforeTheMove(
   kind: NewSignInKind,
-  host: Pick<ServerMoveHostInfo, "port"> | null,
+  host: Pick<ServerMoveHostInfo, "port" | "serveSocket"> | null,
+  address: string,
 ): { before: string; command: string | null; after: string } {
   const port = host?.port ?? DEFAULT_CORTEX_PORT;
   if (kind === "tailscale") {
+    if (host && !host.serveSocket) {
+      return {
+        before:
+          "Tailscale sign-in needs tailscale serve to reach the server on a socket, which it can't on Windows. Pick another sign-in.",
+        command: null,
+        after: "",
+      };
+    }
+    return {
+      before: "On that machine, run ",
+      command: `tailscale serve --bg unix:${host?.serveSocket ?? "<its Cortex data folder>/serve/tailscale.sock"}`,
+      after: " so your tailnet reaches it, and Tailscale says who you are.",
+    };
+  }
+  if (URL.parse(httpsAddressOrNull(address) ?? "")?.hostname.endsWith(".ts.net")) {
     return {
       before: "On that machine, run ",
       command: `tailscale serve --bg ${port}`,
@@ -117,6 +134,11 @@ export function beforeTheMove(
     after: "",
   };
 }
+
+const httpsAddressOrNull = (typed: string): string | null => {
+  const address = httpsAddress(typed);
+  return "url" in address ? address.url : null;
+};
 
 const PLATFORMS: Record<string, string> = { linux: "Linux", darwin: "macOS", win32: "Windows" };
 

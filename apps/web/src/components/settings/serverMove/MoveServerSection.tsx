@@ -197,7 +197,7 @@ function SignInFields({
                 : "WorkOS AuthKit, with a client for the new address."}
         </Hint>
       </div>
-      <Field label="Its address" hint={<BeforeTheMove {...beforeTheMove(form.kind, machine.host)} />}>
+      <Field label="Its address" hint={<BeforeTheMove {...beforeTheMove(form.kind, machine.host, form.publicUrl)} />}>
         {(id) => (
           <Input
             id={id}

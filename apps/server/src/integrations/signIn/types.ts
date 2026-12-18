@@ -46,7 +46,7 @@ export interface RedirectSignIn {
 export interface HeaderSignIn {
   kind: "header";
   /** Who the proxy says made this request, or null when it says nobody (a tagged node, Funnel). */
-  identify(c: Context): Promise<SignedInAccount | null>;
+  identify(c: Context): SignedInAccount | null;
 }
 
 /** The server's own pages ask the browser for the owner's passkey (http/routes/passkeys.ts). */

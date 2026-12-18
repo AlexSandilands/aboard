@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { relative, sep } from "node:path";
 import { serve } from "@hono/node-server";
+import { listenForServe } from "./http/serveSocket.ts";
 import { WebSocketServer } from "ws";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Context, Hono } from "hono";
@@ -150,6 +151,15 @@ export async function startServer(
     throw error;
   });
 
+  // With Tailscale sign-in, where `tailscale serve` reaches it: the login it names is believed there alone.
+  const forServe =
+    runtime.signIn?.provider.kind === "tailscale"
+      ? await listenForServe(runtime.homeDir, served.fetch).catch((error: unknown) => {
+          server.close();
+          served.close();
+          throw error;
+        })
+      : null;
   const address = server.address();
   runtime.port = typeof address === "object" && address ? address.port : runtime.port;
   // Once for the computer, by its runner: Cortex has no agent apps of the user's.
@@ -192,6 +202,9 @@ export async function startServer(
           }
           served.endConnections?.();
           removeServerFile(runtime.homeDir);
+          // It removes its socket file as it closes.
+          forServe?.close();
+          forServe?.closeAllConnections();
           server.close(() => {
             served.close();
             resolve();

@@ -248,6 +248,11 @@ export const ServerMoveHostInfo = z.object({
   tailnetName: z.string().nullable(),
   /** The port the Cortex would listen on there. */
   port: z.number().int(),
+  /**
+   * The socket `tailscale serve` is pointed at for Tailscale sign-in (`tailscale serve --bg unix:<it>`); null where serve
+   * has none (Windows).
+   */
+  serveSocket: z.string().nullable().default(null),
   /** What its Cortex data dir holds: nothing, the archived copy of a server that moved away, or a server in use. */
   dataDir: z.enum(["empty", "moved-away", "in-use"]),
   /** Why it can't host the server now, in a sentence; null when it can. */
