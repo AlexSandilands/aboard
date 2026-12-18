@@ -85,6 +85,38 @@ describe("followBoardReads", () => {
     done();
   });
 
+  // code-web-astra r3 R1: a reset, or a reconnect, during the first read only invalidated it, which joins the read in
+  // flight: the snapshot from before the move landed as fresh, with no read after it.
+  it.each([
+    ["a reset", (follow: ReturnType<typeof followBoardReads>) => follow.heard({ type: "board.reset" })],
+    ["a reconnect", (follow: ReturnType<typeof followBoardReads>) => follow.resync()],
+  ])("reads once more after %s during the first read", async (_, happen) => {
+    const { client, reads, follow, done } = board();
+    happen(follow);
+    void client.invalidateQueries({ queryKey: queryKeys.board });
+    await settle();
+    expect(reads).toHaveLength(1);
+    reads[0]!("before the move");
+    await settle();
+    expect(reads).toHaveLength(2);
+    reads[1]!("after the move");
+    await settle();
+    expect(client.getQueryData(queryKeys.board)).toBe("after the move");
+    expect(reads).toHaveLength(2);
+    done();
+  });
+
+  it("doesn't add a read for a reconnect once the board is loaded: its own read is new", async () => {
+    const { client, reads, follow, done } = board("loaded");
+    follow.resync();
+    void client.invalidateQueries({ queryKey: queryKeys.board });
+    await settle();
+    reads[0]!("after");
+    await settle();
+    expect(reads).toHaveLength(1);
+    done();
+  });
+
   // code-web-astra r2 R2: a reconnect's read, answered after a newer event, put the old title back for good.
   it("reads again when a reconnect's read lands after a newer event", async () => {
     const { client, reads, follow, done } = board("loaded");

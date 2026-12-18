@@ -78,9 +78,14 @@ export const RECONNECT_REFETCHES: ReadonlyArray<QueryKey> = coveringKeys([
  * Keeps the board snapshot in step with the events heard while it is read. A read is never cancelled: under steady
  * traffic a cancelled read never finishes. Instead a board event heard during a read, which that read may have been
  * answered before, marks it, and once it lands the board is read once more (one read for any number of events). An event
- * with nothing read and no read under way asks for the board. Events that can't change the board are left out.
+ * with nothing read and no read under way asks for the board. Events that can't change the board are left out; a reset
+ * or a reconnect is `resync`.
  */
-export function followBoardReads(queryClient: QueryClient): { heard(event: BoardEvent): void; stop(): void } {
+export function followBoardReads(queryClient: QueryClient): {
+  heard(event: BoardEvent): void;
+  resync(): void;
+  stop(): void;
+} {
   const key = JSON.stringify(queryKeys.board);
   let missed = false;
   const reread = () => void queryClient.invalidateQueries({ queryKey: queryKeys.board });
@@ -91,8 +96,19 @@ export function followBoardReads(queryClient: QueryClient): { heard(event: Board
     // A read that failed is the query's to retry; one that landed, or was called off, may be older than the events.
     if (change.action.type !== "error") reread();
   });
+  /**
+   * The whole board may have changed (a reset, a reconnect), which its caller invalidates. A first read under way has
+   * no data, so invalidating joins it rather than reading again: it is marked for the read after it. A refetch of a
+   * loaded board is cancelled by that invalidation and starts anew, which is new enough.
+   */
+  const resync = () => {
+    const state = queryClient.getQueryState(queryKeys.board);
+    if (state?.fetchStatus === "fetching" && state.data === undefined) missed = true;
+  };
   return {
+    resync,
     heard(event) {
+      if (event.type === "board.reset") return resync();
       if (!eventChangesBoard(event)) return;
       const state = queryClient.getQueryState(queryKeys.board);
       if (state?.fetchStatus === "fetching") missed = true;

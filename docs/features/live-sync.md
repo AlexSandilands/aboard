@@ -52,7 +52,9 @@ board counts that machine as disconnected; a change in either is a `task.upserte
   steady traffic it would never finish. A board event heard while the board is read, the first time or after a
   reconnect, may be older or newer than what the read returns, so once that read lands the board is read once more,
   one read for any number of events. Events that can't change the board (`eventChangesBoard`) don't count. An event
-  with nothing read and no read under way asks for the board.
+  with nothing read and no read under way asks for the board. A `board.reset` or a reconnect during the first read
+  (`resync`) marks it the same way: invalidating a query with no data joins the read in flight, so without the mark the
+  snapshot from before would land as fresh.
 - **A task gone:** a `NOT_FOUND` for an open task wins over its cached detail, so the panel says it moved or was
   deleted instead of showing a task nothing can save.
 - **Offline:** see [below](#offline).

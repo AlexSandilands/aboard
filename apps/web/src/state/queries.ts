@@ -726,10 +726,12 @@ export function useBoardEvents() {
       heard();
       if (wasOffline) {
         // Away for longer than a blink: anything may have changed, the lists no event covers included.
+        boardReads.resync();
         void queryClient.invalidateQueries();
       } else if (connectedOnce) {
         // Down for a blink: any event may have been missed, so everything an event keeps fresh is read again. The
         // stream also ends when its board is archived, restored or deleted, which the boards list says.
+        boardReads.resync();
         for (const queryKey of RECONNECT_REFETCHES) void queryClient.invalidateQueries({ queryKey });
       }
       connectedOnce = true;
