@@ -38,7 +38,7 @@ export function reviewTaskOperation(deps: {
 }): MachineOperation<typeof REVIEW_TASK_OPERATION.args> {
   return defineOperation({
     spec: REVIEW_TASK_OPERATION,
-    async run({ args }): Promise<HeadlessReview> {
+    async run({ args, signal }): Promise<HeadlessReview> {
       const { task } = args.carried;
       const thread = implementingThread(task);
       const workspace = thread?.ref.machine?.id === deps.instanceId ? await deps.threadWorkspace(thread) : null;
@@ -62,6 +62,8 @@ export function reviewTaskOperation(deps: {
           effort: run.effort,
           // Outside the worktree: the reviewer is let read that folder too.
           ...(run.addDirs.length ? { addDirs: run.addDirs } : {}),
+          // A stop or give-up of the task ends the reviewer, not only the job that waits for it.
+          ...(run.signal ? { signal: run.signal } : {}),
         });
         return { output: { summary, findings }, costUsd, usage: usage ?? [] };
       };
@@ -79,6 +81,7 @@ export function reviewTaskOperation(deps: {
           what: "review",
           output: { jsonSchema: REVIEW_OUTPUT_SCHEMA, schema: ReviewOutput },
           images: args.images,
+          signal,
         },
       );
       return { ...output, costUsd, usage };

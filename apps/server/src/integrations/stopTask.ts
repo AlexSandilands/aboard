@@ -50,6 +50,17 @@ export interface TaskStopper {
   stop(taskId: string, reason: string, links?: readonly TaskLink[]): Promise<StoppedWork>;
 }
 
+/** A machine job that stopped, as the user is told it. An operation that carries a task is its board review. */
+const JOB_NAMES: Record<string, string> = {
+  run: "a run",
+  "project-run": "a run",
+  shell: "a command",
+  "project-shell": "a command",
+  script: "a script",
+  "project-script": "a script",
+  operation: "a review",
+};
+
 export function createTaskStopper(deps: {
   services: () => Pick<Services, "tasks" | "workingCopies">;
   jobs: Pick<MachineJobs, "stopFor">;
@@ -259,8 +270,7 @@ export function createTaskStopper(deps: {
       const out: StoppedWork = { stopped: [], left: [] };
       const runs = [...(going.get(taskId) ?? [])];
       for (const run of runs) run.controller.abort(new RunAbandonedError(reason));
-      for (const kind of deps.jobs.stopFor(taskId, reason))
-        out.stopped.push(`a ${kind === "shell" ? "command" : kind}`);
+      for (const kind of deps.jobs.stopFor(taskId, reason)) out.stopped.push(JOB_NAMES[kind] ?? "a job");
       const settled = new Promise<"late">((resolve) => {
         setTimeout(() => resolve("late"), deps.settleMs ?? SETTLE_MS).unref();
       });

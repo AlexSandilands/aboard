@@ -883,20 +883,19 @@ describe("one agent and one stop per task on a machine", () => {
     const worktree = join(trees, "work");
     git(root, "worktree", "add", "-q", "-b", "work", worktree);
     writeFileSync(join(worktree, "dirty.txt"), "work");
-    const run = s.sail.start(
-      s.sail.record({
-        automation: SAIL_START_PLANNED,
-        candidate: { dedupeKey: task.id, summary: "Edit", taskId: task.id, projectId: project.id },
-        dryRun: false,
-      }).id,
-    );
+    const recorded = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: task.id, summary: "Edit", taskId: task.id, projectId: project.id },
+      dryRun: false,
+    });
+    const run = s.sail.start(recorded!.id);
     s.sail.ranOn(run.id, machine.id);
     // As the machine takes a run it is sent: no task of its own, only which one it was for.
     runner.services.sail.adopt({ ...run, taskId: null }, here.id, task.id);
     runner.services.sail.settle(run.id, "succeeded", { worktreePath: worktree });
     s.sail.finish(run.id, { status: "succeeded", worktreePath: worktree });
     const state = await board.integrations.remoteWork.codeState(task.id);
-    expect(state.state?.dirty).toHaveLength(1);
+    expect(state.kind === "answered" ? state.state.dirty : null).toHaveLength(1);
     const gave = await runner.integrations.runnerHost.release.giveUp(task.id, carried);
     expect([...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w))).toHaveLength(1);
   });
