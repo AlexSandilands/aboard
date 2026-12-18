@@ -1204,16 +1204,34 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
               const machineId = s.sail.ranOnOf(run);
               return machineId && machineId !== holder ? [machineId] : [];
             });
-      const [here, held, ...others] = await Promise.all([
+      // Named now: a machine removed while its stop is on its way would make the name throw, and the whole stop with it.
+      const nameOf = (machineId: string) => {
+        try {
+          return s.fleet.get(machineId).name;
+        } catch {
+          return machineId;
+        }
+      };
+      const names = new Map([...new Set(sentTo)].map((machineId) => [machineId, nameOf(machineId)]));
+      const [here, heldOut, ...others] = await Promise.all([
         stopper.stop(taskId, reason),
-        fleetSync.stopHeld(taskId),
-        ...[...new Set(sentTo)].map((machineId) =>
+        fleetSync.stopHeld(taskId).then(
+          (held) => ({ held }),
+          (error: unknown) => ({ error }),
+        ),
+        ...[...names].map(([machineId, name]) =>
           fleetSync.stopOn(taskId, machineId).catch((error: unknown): StoppedWork => ({
             stopped: [],
-            left: [`what runs on ${s.fleet.get(machineId).name} (${messageOf(error)})`],
+            left: [`what runs on ${name} (${messageOf(error)})`],
           })),
         ),
       ]);
+      // A holder that can't be reached is the stop's whole answer only when nothing else stopped: what did stop here
+      // or elsewhere is reported, and the holder goes with what was left.
+      const stoppedElsewhere = [here, ...others].some((w) => w.stopped.length > 0);
+      if ("error" in heldOut && !stoppedElsewhere) throw heldOut.error;
+      const held: StoppedWork | null =
+        "error" in heldOut ? { stopped: [], left: [messageOf(heldOut.error)] } : heldOut.held;
       const all = [here, ...(held ? [held] : []), ...others];
       return {
         stopped: [...new Set(all.flatMap((w) => w.stopped))],

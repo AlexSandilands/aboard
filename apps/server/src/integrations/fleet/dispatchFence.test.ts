@@ -238,6 +238,24 @@ describe("a start on its way to a machine", () => {
   });
 });
 
+describe("Stop while the task's machine can't be reached", () => {
+  it("still ends the start on its way there, and says the machine wasn't reached", async () => {
+    const { board, agents, sailTask, net } = await setup();
+    const made = await sailTask();
+    net.up = false;
+    const going = board.integrations.sailSettled();
+    await vi.waitFor(() =>
+      expect(board.services.sail.runsForTask(made.id, 5).some((r) => r.status === "running")).toBe(true),
+    );
+    const stopped = await board.integrations.stopTask(made.id, "requested");
+    expect(stopped.stopped).toHaveLength(1);
+    expect(stopped.left.join(" ")).toContain("can't be reached");
+    net.up = true;
+    await going;
+    expect(agents).toHaveLength(0);
+  });
+});
+
 describe("a run sent before its task was reassigned", () => {
   it("is read again after a restart on the machine it was sent to", async () => {
     const { board, runner, machine, agents, automation, later, task, net, addRunner, setUpOn, sync } = await setup();

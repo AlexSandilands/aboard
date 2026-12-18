@@ -160,11 +160,17 @@ export function createProjectChecks(deps: {
       }
       if (entry.again) {
         entry.again = false;
-        // The checklist as it is now: the one this run was sent may have changed since (or the project gone).
-        const current = deps
-          .services()
-          .projects.list()
-          .find((p) => p.id === project.id);
+        // The checklist as it is now: the one this run was sent may have changed since (or the project gone, or the
+        // board closed, which ends the run quietly too: nobody waits on it to catch).
+        let current: Project | undefined;
+        try {
+          current = deps
+            .services()
+            .projects.list()
+            .find((p) => p.id === project.id);
+        } catch (error) {
+          log.warn(`[checklist] ${project.title}: didn't run the checks again: ${messageOf(error)}`);
+        }
         if (current) await run(machineId, current);
       }
     })();
