@@ -36,6 +36,12 @@ export interface JoinCodesService {
   take(input: JoinInput, peer: string | null): { device: Device; token: string };
   /** The machine connected with the credential a code was swapped for. Nothing happens for any other credential. */
   joined(deviceId: string, machine: { id: string; name: string }): void;
+  /**
+   * Whether the credential a code was swapped for may take the place of `active`, a machine's credential that still
+   * works, as it connects: only the one the join proved it had, or any for this computer's runner. False for a
+   * credential no code here gave, as after a restart.
+   */
+  mayReplace(deviceId: string, active: string): boolean;
   /** The install that joined as the machine `id` has another machine's place now. */
   replaced(id: string, machine: { id: string; name: string }): void;
 }
@@ -48,6 +54,8 @@ interface Entry {
   deviceId: string | null;
   machine: JoinCodeStatus["machine"];
   thisComputer: boolean;
+  /** The credential the join proved the install has, which this one may take the place of; null for none. */
+  replaces: string | null;
 }
 
 export function createJoinCodesService(
@@ -88,6 +96,7 @@ export function createJoinCodesService(
         deviceId: null,
         machine: null,
         thisComputer: options?.thisComputer ?? false,
+        replaces: null,
       };
       entries.unshift(entry);
       entries.length = Math.min(entries.length, REMEMBERED);
@@ -128,10 +137,13 @@ export function createJoinCodesService(
         );
       }
       const known = fleet.byInstance(machine.instanceId);
+      let replaces: string | null = null;
       if (known && !entry.thisComputer) {
         const sockets = known.routes.flatMap((r) => (r.kind === "socket" ? [r.deviceId] : []));
         // The install itself joining again (`connect` with a new code) shows the credential it has.
-        const proven = credential !== undefined && sockets.includes(devices.verify(credential)?.id ?? "");
+        const shown = credential === undefined ? null : (devices.verify(credential)?.id ?? null);
+        const proven = shown !== null && sockets.includes(shown);
+        if (proven) replaces = shown;
         if (!proven && sockets.some((id) => devices.active(id))) {
           throw new AppError(
             "CONFLICT",
@@ -144,8 +156,14 @@ export function createJoinCodesService(
       const added = devices.add({ kind: "runner", name, instanceId: machine.instanceId });
       entry.state = "taken";
       entry.deviceId = added.device.id;
+      entry.replaces = replaces;
       entry.machine = { name, id: null, again: known !== null };
       return added;
+    },
+
+    mayReplace(deviceId, active) {
+      const entry = entries.find((e) => e.deviceId === deviceId && e.state === "taken");
+      return entry !== undefined && (entry.thisComputer || entry.replaces === active);
     },
 
     joined(deviceId, { id, name }) {

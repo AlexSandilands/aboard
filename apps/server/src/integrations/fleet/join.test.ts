@@ -70,6 +70,21 @@ describe("a machine that joined with a code", () => {
     expect(h.services.holds.forMachine(before.id).map((hold) => hold.taskId)).toEqual([task.id]);
   });
 
+  it("can't be displaced by a second code taken for the same new install before either connected (R7)", () => {
+    const { h, swap, connect, devices } = setup();
+    const engine = randomUUID();
+    // Two codes swapped for one install the board doesn't know yet: neither proves any credential before it.
+    const first = swap(engine);
+    const second = swap(engine);
+    const machine = connect(first.device, engine);
+    expect(() => connect(second.device, engine)).toThrow("Revoke that one first");
+    expect(devices.active(first.device.id)).toBe(true);
+    expect(h.services.fleet.byInstance(engine)!.routes).toEqual([{ kind: "socket", deviceId: first.device.id }]);
+    // Once the owner revokes the first, the second may take its place.
+    devices.revoke(first.device.id);
+    expect(connect(second.device, engine)).toMatchObject({ id: machine.id });
+  });
+
   it("joins again while its credential works only when it shows that credential", () => {
     const { h, connect, joinCodes, devices } = setup();
     const engine = randomUUID();
