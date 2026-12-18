@@ -3,7 +3,7 @@ import { tmpdir, userInfo } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readPrivateJson, restrictOnWindows, writePrivateJson } from "./privateFile.ts";
+import { readPrivateJson, restrictOnWindows, windowsTool, writePrivateJson } from "./privateFile.ts";
 
 // Files that hold a credential (a runner's connection.json): readable by the user alone, on every platform (U-C1c).
 
@@ -54,8 +54,9 @@ describe("a private file", () => {
     expect(restrictOnWindows("C:\\data\\connection.json", run)).toBe(true);
     expect(calls).toEqual([
       {
-        file: "powershell.exe",
-        args: expect.arrayContaining(["-NoProfile", "-EncodedCommand"]),
+        // By its path: a `powershell` earlier on PATH would run in its place.
+        file: windowsTool("WindowsPowerShell\\v1.0\\powershell.exe"),
+        args: expect.arrayContaining(["-NoProfile", "-NonInteractive", "-EncodedCommand"]),
         path: "C:\\data\\connection.json",
       },
     ]);
@@ -67,6 +68,13 @@ describe("a private file", () => {
     expect(calls[0]!.args.join(" ")).not.toContain(userInfo().username);
     // The path is never part of the script, so nothing in it runs.
     expect(script).not.toContain("connection.json");
+  });
+
+  it("finds Windows' own tools in the system folder, not on PATH", () => {
+    expect(windowsTool("whoami.exe", { SystemRoot: "D:\\Win" })).toBe("D:\\Win\\System32\\whoami.exe");
+    expect(windowsTool("WindowsPowerShell\\v1.0\\powershell.exe", {})).toBe(
+      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    );
   });
 
   it("on Windows, counts it a failure when the SID, the update or the check fails, and says so (R1)", () => {
@@ -147,19 +155,20 @@ describe("a private file", () => {
     () => {
       const dir = mkdtempSync(join(tmpdir(), "private-"));
       dirs.push(dir);
-      const icacls = (...args: string[]) => execFileSync("icacls", args, { stdio: "ignore" });
+      // Windows' own tools by their path: Git for Windows' coreutils `whoami` is on the CI runner's PATH.
+      const icacls = (...args: string[]) => execFileSync(windowsTool("icacls.exe"), args, { stdio: "ignore" });
       // Everyone, inherited from the folder; Users, granted on the file itself.
       icacls(dir, "/grant", "*S-1-1-0:(OI)(CI)R");
       const path = join(dir, "connection.json");
       writeFileSync(path, JSON.stringify({ token: "old" }));
       icacls(path, "/grant", "*S-1-5-32-545:R");
       const me = /"(S-1-[\d-]+)"/.exec(
-        execFileSync("whoami", ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" }),
+        execFileSync(windowsTool("whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" }),
       )![1];
       const aclOf = (file: string) =>
         JSON.parse(
           execFileSync(
-            "powershell.exe",
+            windowsTool("WindowsPowerShell\\v1.0\\powershell.exe"),
             [
               "-NoProfile",
               "-NonInteractive",
@@ -185,6 +194,8 @@ describe("a private file", () => {
       writePrivateJson(fresh, { token: "t" });
       expect(sidsOf(fresh)).toEqual([me]);
       expect(readdirSync(dir).sort()).toEqual(["connection.json", "machine-tokens.json"]);
+      // So CI's log shows it ran: the only check of the script against Windows itself.
+      process.stdout.write(`[privateFile win32] SID-only ACL verified for ${me}\n`);
     },
   );
 });

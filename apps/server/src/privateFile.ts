@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, win32 } from "node:path";
 import { messageOf } from "./integrations/util.ts";
 
 // JSON files in the data dir that hold a credential, readable by the user only: machine-tokens.json (fleetSecrets.ts)
@@ -90,6 +90,13 @@ if (-not $now.AreAccessRulesProtected -or $rules.Count -ne 1 -or $rules[0].Ident
 "private $($sid.Value)"
 `;
 
+/**
+ * Windows' own tools by their path in the system folder: one of the same name earlier on PATH (Git for Windows, MSYS2
+ * or Cygwin ship a `whoami`; anything can ship a `powershell`) would run in their place.
+ */
+export const windowsTool = (relative: string, env: NodeJS.ProcessEnv = process.env): string =>
+  win32.join(env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows", "System32", relative);
+
 /** Encoded as PowerShell's -EncodedCommand takes it: base64 of UTF-16LE. */
 const encodedScript = Buffer.from(RESTRICT_SCRIPT, "utf16le").toString("base64");
 
@@ -102,7 +109,7 @@ const encodedScript = Buffer.from(RESTRICT_SCRIPT, "utf16le").toString("base64")
 export function restrictOnWindows(path: string, run: typeof execFileSync = execFileSync): boolean {
   try {
     const said = run(
-      "powershell.exe",
+      windowsTool("WindowsPowerShell\\v1.0\\powershell.exe"),
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodedScript],
       {
         env: { ...process.env, [PATH_VARIABLE]: path },
