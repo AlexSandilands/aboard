@@ -47,6 +47,8 @@ import {
   taskLabel,
   skillHarnesses,
   type CarriedSkills,
+  FenceFloors,
+  FLEET_FENCES_PATH,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
@@ -868,6 +870,38 @@ export function createRemoteWork(deps: {
     return skill && harnesses.length > 0 ? { carriedSkills: { skills: [skill], harnesses } } : {};
   };
 
+  /** Per machine, this process's read of what it refuses below, once it succeeded (`catchUpWith`). */
+  const caughtUp = new Map<string, Promise<void>>();
+  /**
+   * Raises this board's fence counts to what the machine refuses below (fleet.md#the-dispatch-fence), read once per
+   * machine before the first start this process sends there, and again after a read that failed. A board whose counts
+   * went back (a new file) would otherwise send counts the machine refuses, until it counted past them.
+   */
+  const catchUpWith = (machine: { id: string; name: string }): Promise<void> => {
+    let pending = caughtUp.get(machine.id);
+    if (!pending) {
+      pending = (async () => {
+        const res = await deps.fleet.request(machine.id, FLEET_FENCES_PATH);
+        // A machine from before the counts refuses nothing by them.
+        if (res.status === 404) return;
+        if (!res.ok) throw new Error(await refusal(res, machine.name, "say which counts it refuses"));
+        const raised = services().holds.catchUp(FenceFloors.parse(await res.json()).fences);
+        if (raised > 0) logInfo(log, "fleet", `caught up with ${machine.name}'s fence counts for ${raised} tasks`);
+      })();
+      pending.catch(() => caughtUp.delete(machine.id));
+      caughtUp.set(machine.id, pending);
+    }
+    return pending;
+  };
+  /**
+   * Before a start takes its count: catches up if it can, quietly (each try asks again until it has), and not with a
+   * machine that runs no project jobs, which is refused before anything is sent.
+   */
+  const catchUpFirst = async (machine: { id: string; name: string }) => {
+    if (deps.fleet.can(machine.id, "projectWork") === false) return;
+    await catchUpWith(machine).catch(() => {});
+  };
+
   /**
    * The dispatch fence (fleet.md#the-dispatch-fence): what a start is checked against right before each POST that would
    * start it on a machine, the first and every retry. It throws a `RunAbandonedError` once the start was stopped, is no
@@ -936,6 +970,7 @@ export function createRemoteWork(deps: {
   ) => {
     const s = services();
     const { run } = request;
+    await catchUpFirst(machine);
     const { check: fence, fence: count } = dispatchFence(machine, request, run.taskId, held);
     fence();
     const { stillWanted: _stillWanted, signal: _signal, onSession: _onSession, ...sent } = request;
@@ -968,6 +1003,9 @@ export function createRemoteWork(deps: {
      */
     const gate: SendGate = {
       async before() {
+        fence();
+        await catchUpWith(machine);
+        // A count raised by that is this start's own, overtaken: the fence ends it.
         fence();
         await syncSettings(machine.id);
       },
@@ -1016,6 +1054,7 @@ export function createRemoteWork(deps: {
     held: boolean,
   ): Promise<T> => {
     const machine = { id: to.machineId, name: services().fleet.get(to.machineId).name };
+    await catchUpFirst(machine);
     const { check: fence, fence: count } = dispatchFence(machine, signal ? { signal } : {}, taskId ?? null, held);
     fence();
     const projectKind = kind === "shell" ? "project-shell" : "project-script";
@@ -1024,7 +1063,11 @@ export function createRemoteWork(deps: {
     if (taskId) job.taskId = taskId;
     if (taskId && count !== null) job.fence = count;
     const gate: SendGate = {
-      before: () => Promise.resolve(fence()),
+      async before() {
+        fence();
+        await catchUpWith(machine);
+        fence();
+      },
       check: fence,
       ...(signal ? { signal } : {}),
     };

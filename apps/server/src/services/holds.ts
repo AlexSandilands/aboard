@@ -93,6 +93,13 @@ export interface HoldsService {
   revoke(taskId: string, fence: number): void;
   /** On a machine: whether what was sent for the task at `fence` was overtaken by a loss or a stop since. */
   revoked(taskId: string, fence: number): boolean;
+  /** On a machine: every task's count it refuses below, which Cortex catches up with (`catchUp`). */
+  floors(): Array<{ taskId: string; below: number }>;
+  /**
+   * On Cortex: raises each task's counts to at least what a machine refuses below, so a board whose counts went back (a
+   * new file) never sends a count the machine already refuses. Answers how many it raised.
+   */
+  catchUp(floors: ReadonlyArray<{ taskId: string; below: number }>): number;
   forMachine(machineId: string): HoldRecord[];
   /**
    * Hands a task to a machine (ADR 0042): records that the task runs there from now on, with nothing sent. With `from`,
@@ -299,6 +306,17 @@ export function createHoldsService(
     stopped: (taskId) => core.write(() => holds.bumpFence(taskId, true)),
     revoke: (taskId, fence) => core.write(() => holds.revoke(taskId, fence)),
     revoked: (taskId, fence) => fence < holds.revokedBelow(taskId),
+    floors: () => holds.revokedAll(),
+    catchUp: (floors) =>
+      core.write(() => {
+        let raised = 0;
+        for (const { taskId, below } of floors) {
+          if (holds.fence(taskId) >= below) continue;
+          holds.raiseFence(taskId, below);
+          raised++;
+        }
+        return raised;
+      }),
     forMachine: (machineId) => holds.forMachine(machineId),
 
     place(taskId, machineId, actor, opts = {}) {

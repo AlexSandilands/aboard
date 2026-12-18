@@ -206,6 +206,25 @@ export function createHoldsRepo(sql: Sql) {
     revokedBelow(taskId: string): number {
       return sql.get<{ below: number }>("SELECT below FROM revoked_fences WHERE task_id = ?", taskId)?.below ?? 0;
     },
+    /** On a machine: every task's count it refuses below. */
+    revokedAll(): Array<{ taskId: string; below: number }> {
+      return sql
+        .all<{ task_id: string; below: number }>("SELECT task_id, below FROM revoked_fences ORDER BY task_id")
+        .map((r) => ({ taskId: r.task_id, below: r.below }));
+    },
+    /**
+     * On Cortex: raises the task's counts to at least `floor`, a count a machine refuses below. Both: what was sent
+     * under a lower count is as good as stopped there.
+     */
+    raiseFence(taskId: string, floor: number): void {
+      sql.run(
+        `INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, ?, ?)
+         ON CONFLICT (task_id) DO UPDATE SET seq = max(seq, excluded.seq), stopped_seq = max(stopped_seq, excluded.seq)`,
+        taskId,
+        floor,
+        floor,
+      );
+    },
     /** The machines that lost the task and haven't been told yet, the earliest loss first. */
     lostOf(taskId: string): string[] {
       return sql

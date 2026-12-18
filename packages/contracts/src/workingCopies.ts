@@ -13,6 +13,11 @@ import { PrRef, T3ThreadSnapshot, TaskLink } from "./schemas.ts";
 // copy of the board's tasks: each call about one carries the task (`CarriedTask`).
 
 export const FLEET_TASKS_PATH = "/fleet/tasks";
+/**
+ * `GET`: each task's fence count the machine refuses below (fleet.md#the-dispatch-fence), a `FenceFloors`. A board
+ * reads it before it first sends a start there, and raises its own counts to them.
+ */
+export const FLEET_FENCES_PATH = "/fleet/fences";
 export const FLEET_CHANGES_PATH = "/fleet/changes";
 export const fleetTaskPath = (taskId: string): string => `${FLEET_TASKS_PATH}/${encodeURIComponent(taskId)}`;
 
@@ -378,6 +383,12 @@ export const GiveUpBody = z.object({
   links: z.array(TaskLink).optional(),
 });
 export type GiveUpBody = z.infer<typeof GiveUpBody>;
+
+/** `FLEET_FENCES_PATH`'s answer. */
+export const FenceFloors = z.object({
+  fences: z.array(z.object({ taskId: z.string(), below: z.number().int().nonnegative() })),
+});
+export type FenceFloors = z.infer<typeof FenceFloors>;
 export type CarriedTaskBody = z.infer<typeof CarriedTaskBody>;
 
 /**

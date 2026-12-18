@@ -10,6 +10,8 @@ import {
   FLEET_CHANGES_PATH,
   FLEET_DESCRIPTOR_PATH,
   FLEET_TASKS_PATH,
+  FLEET_FENCES_PATH,
+  type FenceFloors,
   MACHINE_PROTOCOL_VERSION,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
@@ -288,6 +290,8 @@ export function registerFleetApiRoutes(
       );
     }),
   );
+  // What this machine refuses below, per task: a board whose counts went back catches up before it sends a start here.
+  app.get(FLEET_FENCES_PATH, (c) => c.json({ fences: services.holds.floors() } satisfies FenceFloors));
   // The board telling this machine it lost a task (fleet.md#the-old-machine-gives-up).
   app.post(
     `${FLEET_TASKS_PATH}/:id/give-up`,

@@ -552,6 +552,19 @@ describe("a start retried while its machine is away", () => {
   });
 });
 
+describe("a board that counts lower than its machine", () => {
+  it("catches up with what the machine refuses below before it sends a start there", async () => {
+    const { board, runner, agents, sailTask } = await setup();
+    const made = await sailTask();
+    // A board file that lost its counts (a new one, say) meets a machine that kept what it was told.
+    runner.services.holds.revoke(made.id, 10);
+    expect(board.services.holds.fence(made.id)).toBeLessThan(10);
+    await board.integrations.sailSettled();
+    expect(agents).toHaveLength(1);
+    expect(board.services.holds.fence(made.id)).toBeGreaterThanOrEqual(10);
+  });
+});
+
 describe("a machine's project-run job", () => {
   it("is refused when it was sent under a hold the machine was told it lost since", async () => {
     let starts = 0;

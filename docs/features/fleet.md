@@ -1806,6 +1806,11 @@ Anything that changes meanwhile ends the start, on both sides:
   right before a run's agent starts. It registers a run's preparation with its stopper (`guard`), so a stop or give-up
   while it fetches the integration branch ends it, and compares the task's stop count right before the agent starts
   with what it was when the job arrived.
+- **Catching up.** A board whose counts went back (a new file, an import onto one) would send counts a machine already
+  refuses. So before the first start a process sends to a machine, Cortex reads what it refuses below
+  (`GET /fleet/fences`, `FenceFloors`) and raises each task's counts to at least that (`holds.catchUp`), the stop count
+  too: what was sent under a lower count is as good as stopped there. A machine that can't be read yet is read again
+  before each try; one from before the counts (a 404) refuses nothing by them.
 
 A reassigned task goes on from what the old machine pushed: with the fence, the old machine can't start what was on its
 way to it, and the give-up stops what had started there.
