@@ -592,6 +592,32 @@ export const agentsMayStart = (tc: Pick<ToolContext, "services" | "fromRun">): b
   Boolean(tc.fromRun) || tc.services.settings.get().agentT3Threads;
 
 /**
+ * Why the caller may not start or message a thread on `machine` from a Cortex, or null (M3, ADR 0030: only the owner
+ * starts a thread). The owner and their connected apps may, as may a Sail run's agent (`fromRun`), an agent of this
+ * computer's runner under `local` sign-in, and an agent of a Trusted or Full machine in that same machine's T3 Code
+ * or tmux. An app's credential made by hand (`client`), and an agent of a machine at Ask or of another machine, may not.
+ */
+export function threadCallerRefusal(
+  fromRun: boolean | undefined,
+  machine: { id: string; name: string } | null,
+): string | null {
+  const by = currentRequester();
+  if (fromRun || !by || by.kind === "owner" || by.kind === "connector" || by.kind === "board") return null;
+  if (by.kind === "client") {
+    return "Only the user, their connected apps and agents on machines they trust start or message threads, not an app added by hand";
+  }
+  const level = by.trust?.level ?? "ask";
+  if (level === "self") return null;
+  if (level === "ask") {
+    return `${by.name ?? "This machine"} is at Ask: only the user, or an agent on a machine they trust, starts or messages threads`;
+  }
+  if (machine?.id !== by.id) {
+    return `That thread is on ${machine?.name ?? "no machine"}, not ${by.name ?? "this machine"}: an agent starts or messages threads on its own machine only`;
+  }
+  return null;
+}
+
+/**
  * Why start_task_thread refuses a task in this mode before looking for a machine, or null: it isn't approved, it waits
  * on blockers, or an agent is at work on it. epic_overview asks the same, so it never offers a start the tool refuses.
  */

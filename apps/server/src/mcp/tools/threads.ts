@@ -21,6 +21,7 @@ import {
   run,
   startRefusal,
   taskField,
+  threadCallerRefusal,
   textResult,
   type ToolRegistrar,
 } from "../shared.ts";
@@ -69,6 +70,12 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
   const assertLet = (then: string) => {
     if (!agentsMayStart(tc)) throw new AppError("VALIDATION", `${NOT_LET}. ${then}`);
   };
+  /** On Cortex: refuses a caller who may not reach a thread on that machine (M3). Tell the user, don't go around it. */
+  const assertMayDirect = (machine: { id: string; name: string } | null) => {
+    if (ctx.config.role !== "cortex") return;
+    const why = threadCallerRefusal(tc.fromRun, machine);
+    if (why) throw new AppError("NEEDS_APPROVAL", `${why}. Tell the user, and don't start or message it another way.`);
+  };
 
   server.registerTool(
     "start_task_thread",
@@ -85,7 +92,8 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
         "tasks can run side by side. Calling it again after a failure returns the same T3 thread rather than " +
         "starting a second. Refused when the user hasn't let agents start threads, the task isn't approved, already " +
         "has an agent at work on it (use message_task_thread; a thread the user opened to ask about finished work " +
-        "doesn't count), is blocked by unfinished tasks, or no machine can take it now. Mode followup (a task in " +
+        "doesn't count), is blocked by unfinished tasks, or no machine can take it now; and to an agent of a machine the user " +
+        "hasn't trusted, or of another machine than the one it starts on. Mode followup (a task in " +
         "Review or Done) starts an agent to ask about finished work, from the epic's branch while the code is only " +
         "there; the board never messages it.",
       inputSchema: {
@@ -133,6 +141,16 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
         assertLet(fallback(ref));
         const refused = startRefusal(services, task, mode);
         if (refused) throw new AppError(refused.code, refused.message);
+        if (ctx.config.role === "cortex") {
+          let where: { id: string; name: string } | null;
+          try {
+            where = ctx.integrations.launchWhere(task.id, via);
+          } catch (error) {
+            if (!(error instanceof AppError)) throw error;
+            throw new AppError(error.code, `${sentence(error.message)}. ${fallback(ref)}`, error.details);
+          }
+          assertMayDirect(where);
+        }
         let started: TaskLaunched;
         try {
           started = await ctx.integrations.launchTask(
@@ -191,7 +209,8 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
         "nudge a stalled thread or redirect a task started with start_task_thread. Never goes to a thread the user " +
         "opened on the finished task to ask about it; with no other thread it is refused, so start_task_thread " +
         "instead. Only for T3 threads; for a session the user started, add_note on the task instead, which it reads " +
-        "on its next get_task. Refused until the user turns on Let agents start threads (Settings).",
+        "on its next get_task. Refused until the user turns on Let agents start threads (Settings), and to an agent of a " +
+        "machine the user hasn't trusted, or of another machine than the thread's.",
       inputSchema: {
         task: taskField,
         text: z.string().trim().min(1).describe("The message, written to the agent working on the task."),
@@ -212,6 +231,7 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
               `start_task_thread("${taskLabel(task)}"), or leave the session an add_note on the task instead.`,
           );
         }
+        assertMayDirect(thread.ref.machine ?? null);
         // T3 shows it as the user's own message, so say who really sent it.
         const text = `From an orchestrating agent (sent through the board):\n\n${args.text}`;
         await ctx.integrations.messageT3Thread(thread, text);

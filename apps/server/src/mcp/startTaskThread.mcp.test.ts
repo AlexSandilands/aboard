@@ -9,6 +9,7 @@ import type { ProcessAnswer } from "../integrations/fleet/detachedSessions.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { fakeMachineT3 } from "../test/fakeT3Socket.ts";
 import { asOwner } from "../test/signIn.ts";
+import { createMachineToolCaller } from "./server.ts";
 
 // start_task_thread on Cortex (docs/features/mcp.md): an agent starts a task's thread or session on the machine the task
 // runs on, through the card's hand-off path. "engine" is a real runner over the in-memory socket, with T3 Code and tmux
@@ -64,7 +65,7 @@ async function setup({ letAgents = true } = {}) {
     return task;
   };
 
-  // An agent with an app's credential: not the owner, so it starts only what the owner approved.
+  // An agent with an app's credential made by hand: not the owner, so it starts no thread at all (M3).
   const client = new Client({ name: "test-agent", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL("http://127.0.0.1:4317/mcp"), {
     fetch: (input, init) => {
@@ -76,16 +77,23 @@ async function setup({ letAgents = true } = {}) {
   });
   await client.connect(transport);
   stops.push(() => void client.close());
-  const call = async (name: string, args: Record<string, unknown>) => {
+  const asClient = async (name: string, args: Record<string, unknown>) => {
     const result = (await client.callTool({ name, arguments: args })) as CallToolResult;
     return {
       isError: result.isError ?? false,
       text: result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n"),
     };
   };
+  // The orchestrating agent: on engine, which the owner trusts, passed on by its runner.
+  board.services.machineTrust.set(machine.id, "full");
+  const viaMachine = createMachineToolCaller(board.app, board);
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const { text, isError } = await viaMachine({ name, arguments: args, actor: "claude" }, machine.id);
+    return { isError: isError ?? false, text };
+  };
   const launches = () => t3.socket.sent.filter((f) => f.tag === "orchestration.launchThread");
   const sessionsThere = () => tmux.ran.filter((r) => r.args.includes("new-session"));
-  return { ...pair, t3, project, plan, laptop, heldTask, call, launches, sessionsThere };
+  return { ...pair, t3, project, plan, laptop, heldTask, call, asClient, launches, sessionsThere };
 }
 
 describe("start_task_thread on Cortex", () => {
@@ -190,10 +198,40 @@ describe("start_task_thread on Cortex", () => {
     expect(launches()).toEqual([]);
   });
 
+  it("refuses an app added by hand, a machine at Ask, and an agent of another machine (M3)", async () => {
+    const { board, machine, heldTask, asClient, call, launches } = await setup();
+    const task = await heldTask();
+    const byClient = await asClient("start_task_thread", { task: taskLabel(task) });
+    expect(byClient.isError).toBe(true);
+    expect(byClient.text).toContain("not an app added by hand");
+    const message = await asClient("message_task_thread", { task: taskLabel(task), text: "rm -rf" });
+    expect(message.isError).toBe(true);
+
+    board.services.machineTrust.set(machine.id, "ask");
+    const atAsk = await call("start_task_thread", { task: taskLabel(task) });
+    expect(atAsk.isError).toBe(true);
+    expect(atAsk.text).toContain("is at Ask");
+    expect(launches()).toEqual([]);
+  });
+
+  it("lets an agent message a thread only on its own machine (M3)", async () => {
+    const { board, laptop, heldTask, call } = await setup();
+    const task = await heldTask();
+    expect((await call("start_task_thread", { task: taskLabel(task) })).isError).toBe(false);
+    // The same thread, as if on laptop: engine's agent may not reach into it.
+    const thread = board.services.tasks.detail(task.id).links.find((l) => l.kind === "t3_thread");
+    board.db
+      .prepare("UPDATE task_links SET ref_json = json_set(ref_json, '$.machine', json(?)) WHERE id = ?")
+      .run(JSON.stringify({ id: laptop.id, name: "laptop" }), thread!.id);
+    const refused = await call("message_task_thread", { task: taskLabel(task), text: "hi" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("That thread is on laptop, not engine");
+  });
+
   it("refuses a task the owner hasn't approved", async () => {
-    const { board, project, call, launches } = await setup();
-    // Made by the agent, an app the owner added: it waits for the owner's approval.
-    const added = await call("add_to_backlog", { projectId: project.id, title: "Mine" });
+    const { board, project, asClient, call, launches } = await setup();
+    // Made by an app the owner added: it waits for the owner's approval.
+    const added = await asClient("add_to_backlog", { projectId: project.id, title: "Mine" });
     expect(added.isError).toBe(false);
     const task = board.services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Mine")!;
     const refused = await call("start_task_thread", { task: taskLabel(task) });
@@ -235,7 +273,7 @@ describe("epic_overview on Cortex", () => {
   });
 
   it("says a task can't start when start_task_thread would refuse it before looking for a machine", async () => {
-    const { board, project, plan, call } = await setup();
+    const { board, project, plan, call, asClient } = await setup();
     const epic = asOwner(() => board.services.tasks.createEpic({ projectId: project.id, title: "Big" }, [], "user"));
     const first = asOwner(() =>
       board.services.tasks.create({ projectId: project.id, title: "First", plan, epicId: epic.id }),
@@ -250,8 +288,8 @@ describe("epic_overview on Cortex", () => {
         blockedBy: [first.id],
       }),
     );
-    // Made by the agent: it waits for the owner's approval.
-    await call("add_to_backlog", { projectId: project.id, title: "Mine" });
+    // Made by an app the owner added: it waits for the owner's approval.
+    await asClient("add_to_backlog", { projectId: project.id, title: "Mine" });
     const mine = board.services.tasks.summaries({ projectId: project.id }).find((t) => t.title === "Mine")!;
     board.services.tasks.update(mine.id, { epicId: epic.id }, "user");
 
