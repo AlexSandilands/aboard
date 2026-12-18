@@ -300,10 +300,9 @@ Click **On devbox** in the task's panel and choose **Pull back…**, then **Pull
 and stays on the board until you choose where it runs next. devbox stops its agent and pushes what it had to the task's
 branch. While Sail is running something for the task on the machine, Pull back waits: the popover says so.
 
-While devbox can't be reached the popover also offers **Take back without devbox…**, which does the same without it.
-For the first three minutes after devbox went away the board refuses, saying how long is left: devbox may still start
-work it was sent just before, until then. Once devbox is back, it stops its agent, pushes what was left to the branch it
-was on, and the task's Logbook says what it did.
+While devbox can't be reached the popover also offers **Take back without devbox…**, which does the same at once. Once
+devbox is back, it stops its agent, pushes what was left to the branch it was on, and the task's Logbook says what it
+did.
 
 ### When a machine disconnects
 
@@ -320,8 +319,7 @@ Then you choose. **Wait**: when devbox is back, the flag goes. **Reassign the ta
 ### Reassigning a task
 
 Click **On devbox** in the task's panel and choose **Reassign to laptop…**, then **Reassign**. It works while devbox is
-connected too. The machine you pick has to be connected, with the project set up on it. When devbox can't be reached, it
-works from three minutes after devbox went away, so nothing devbox was sent before then can start there.
+connected too. The machine you pick has to be connected, with the project set up on it.
 
 - **The task moves to laptop at once.** Laptop starts from what is pushed: from all of devbox's work if devbox answers,
   since it stops its agent and pushes first, and otherwise from what devbox had pushed.
