@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -626,6 +627,63 @@ describe("a runner's folder that a launcher names as the old board's", () => {
     expect(await removed.text()).toMatch(/are runners' folders, which removing it would delete/);
     expect([snapshot(deep), snapshot(released)]).toEqual(kept);
     expect(existsSync(join(old.dir, "data.sqlite"))).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "won't remove the folder while its runner's database can't be read, though its folder can",
+    async () => {
+      const old = await oldFolder();
+      const hosted = join(old.dir, "runner");
+      releasedRunner(hosted, { paired: true });
+      addUnsentChange(hosted);
+      const cloud = await cortexOn(old.dir);
+      const browser = await ownerBrowser(cloud);
+      expect((await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(200);
+      const shown = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+      if (!shown.found) throw new Error("no old folder");
+      expect(shown.report.refusal).toBeNull();
+      // Shut after the owner saw the warning: the last look before removing finds it.
+      const db = join(hosted, "data.sqlite");
+      chmodSync(db, 0o000);
+      try {
+        const removed = await browser.request(`${OLD_BOARDS_PATH}/remove`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ typed: old.dir, warned: shown.warnings }),
+        });
+        expect(removed.status).toBe(409);
+        expect(await removed.text()).toContain(`could be looked through (${db})`);
+        expect(existsSync(db)).toBe(true);
+        const again = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+        if (!again.found) throw new Error("no old folder");
+        expect(again.report.refusal).toContain(db);
+      } finally {
+        chmodSync(db, 0o600);
+      }
+    },
+  );
+
+  it("won't remove the folder with a released runner in boards that its list doesn't name", async () => {
+    const old = await oldFolder();
+    const released = join(old.dir, "boards", "other");
+    releasedRunner(released, { paired: true });
+    addUnsentChange(released);
+    const kept = snapshot(released);
+    const cloud = await cortexOn(old.dir);
+    const browser = await ownerBrowser(cloud);
+    expect((await browser.request(`${OLD_BOARDS_PATH}/bring`, { method: "POST" })).status).toBe(200);
+    const shown = (await (await browser.request(OLD_BOARDS_PATH)).json()) as OldBoardsView;
+    if (!shown.found) throw new Error("no old folder");
+    // The listed boards beside it are the old board's: only the runner's is named.
+    expect(shown.report.refusal).toMatch(/^\S+ inside \S+ is a runner's folder/);
+    expect(shown.report.refusal?.startsWith(`${released} inside ${old.dir}`)).toBe(true);
+    const removed = await browser.request(`${OLD_BOARDS_PATH}/remove`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ typed: old.dir, warned: shown.warnings }),
+    });
+    expect(removed.status).toBe(409);
+    expect(snapshot(released)).toEqual(kept);
   });
 
   it("warns of what the old board's own runner hasn't sent before removing the folder, and removes a clean one", async () => {

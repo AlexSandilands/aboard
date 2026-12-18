@@ -28,7 +28,7 @@ import {
   type OldWorktree,
 } from "@repo/contracts";
 import { THIS_COMPUTERS } from "../boards/copySettings.ts";
-import { hostedRunnerOf, hostedRunnerWork, runnerEvidence, runnersInside } from "../boards/legacyFolder.ts";
+import { FAILED, hostedRunnerOf, hostedRunnerWork, runnerEvidence, runnersInside } from "../boards/legacyFolder.ts";
 import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { oldBoardHomeOf } from "../config.ts";
 import { openDatabase, unknownMigrations, type Db } from "../db/database.ts";
@@ -460,7 +460,8 @@ export function oldFolderRefusal(dir: string, alive: (pid: number) => boolean = 
  */
 export function hostedRunnerWarning(dir: string): string | null {
   const work = hostedRunnerWork(dir);
-  if (!work) return null;
+  // One that couldn't be read refuses removing the old folder instead (`oldRemovalRefusal`).
+  if (!work || work === FAILED) return null;
   const what = [
     work.unsent > 0
       ? `${work.unsent === 1 ? "a change" : `${work.unsent} changes`} to tasks it held that the board they are for hasn't had`

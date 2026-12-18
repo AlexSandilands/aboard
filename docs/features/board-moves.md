@@ -49,12 +49,16 @@ runner's mark or what a released runner kept, or one that can't be told, is refu
 removed (`runnerEvidence`, in `oldFolderRefusal`), and the launcher's notice of boards to bring says nothing of it.
 Removal also refuses while a runner's folder is anywhere inside the old one, which a bring leaves alone: every folder
 it would delete is looked through, links not followed (`runnersInside`, in `oldRemovalRefusal`). A runner's folder is
-one a runner marked, or one with a runner's store: a database of this version (but a board's in `boards`), or one of a
-version before Cortex with a runner's `working_copies` or `copied_projects` rows or a board's token. When a folder
-can't be looked through, or there are too many, it isn't removed from here either. The old board's own runner, of its
-version (`runner`), goes with the folder, but what only it has is among the warnings to look at first: its changes to
-tasks it held that the board they are for hasn't had (`change_log`), and the tasks it holds (`hostedRunnerWarning`, read
-from a copy with its write-ahead log). A clean one goes with no word. Removal checks all of it again, and that warning, just before it deletes.
+one a runner marked, or one with a runner's store: a database of this version, or one of a version before Cortex with
+a runner's `working_copies` or `copied_projects` rows or a board's token. Only a board the old folder's list
+(`server.sqlite`) names is let off, in its folder in `boards`, and then only of a token or this version: rows only a
+runner wrote say a runner's there too. When a folder can't be looked through, a database in it (or its write-ahead log)
+can't be copied or read, the list can't be read, or there are too many folders, it isn't removed from here either: a
+database that is there and unread is never taken for none. The old board's own runner, of its version (`runner`), goes
+with the folder, but what only it has is among the warnings to look at first: its changes to tasks it held that the
+board they are for hasn't had (`change_log`), and the tasks it holds (`hostedRunnerWarning`, read from a copy with its
+write-ahead log). A clean one goes with no word, and so does a link there (to a folder or a database), which removing
+the folder leaves, with what it points to. Removal checks all of it again, and that warning, just before it deletes.
 
 ### Reading the folder
 

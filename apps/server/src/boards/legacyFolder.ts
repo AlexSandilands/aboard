@@ -1,6 +1,6 @@
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BRAND, SERVICE_SWITCHES_FILE } from "@repo/contracts";
 import { CONNECTION_FILE } from "../integrations/fleet/connectionFile.ts";
@@ -39,11 +39,15 @@ interface BoardFacts {
   held: number;
 }
 
+/** A database that is there but couldn't be read: nothing says what it holds. */
+export const FAILED = "failed";
+
 /**
- * What a board's database is, or null with none that opens as one. Read from a copy, with its write-ahead log: opening
- * it where it is, even to read, leaves files beside it, and an old folder isn't written to.
+ * What a board's database is: null with none there, or one that opens with no board's tables in it, and `FAILED` when
+ * it is there but couldn't be copied or read. Read from a copy, with its write-ahead log: opening it where it is, even to
+ * read, leaves files beside it, and an old folder isn't written to.
  */
-function boardOf(path: string): BoardFacts | null {
+function inspect(path: string): BoardFacts | null | typeof FAILED {
   if (!existsSync(path)) return null;
   const copy = mkdtempSync(join(tmpdir(), "folder-kind-"));
   try {
@@ -52,18 +56,24 @@ function boardOf(path: string): BoardFacts | null {
     if (existsSync(`${path}-wal`)) copyFileSync(`${path}-wal`, `${copied}-wal`);
     return factsOf(copied);
   } catch {
-    return null;
+    return FAILED;
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }
 }
 
-function factsOf(path: string): BoardFacts | null {
+/** What a board's database is, or null with none that reads as one (`inspect`). */
+function boardOf(path: string): BoardFacts | null {
+  const facts = inspect(path);
+  return facts === FAILED ? null : facts;
+}
+
+function factsOf(path: string): BoardFacts | null | typeof FAILED {
   let db: DatabaseSync;
   try {
     db = new DatabaseSync(path);
   } catch {
-    return null;
+    return FAILED;
   }
   try {
     const tables = new Set(
@@ -118,7 +128,7 @@ function factsOf(path: string): BoardFacts | null {
       held,
     };
   } catch {
-    return null;
+    return FAILED;
   } finally {
     db.close();
   }
@@ -218,18 +228,48 @@ export const hostedRunnerOf = (dir: string): string => join(dir, "runner");
 const MOST_FOLDERS = 100_000;
 
 /**
+ * The boards the old folder's list (`SERVER_DB_FILE`) names, by id, read from a copy: none with no list, and `FAILED`
+ * when it is there but couldn't be read.
+ */
+function listedBoards(dir: string): Set<string> | typeof FAILED {
+  const path = join(dir, SERVER_DB_FILE);
+  if (!existsSync(path)) return new Set();
+  const copy = mkdtempSync(join(tmpdir(), "folder-kind-"));
+  try {
+    const copied = join(copy, SERVER_DB_FILE);
+    copyFileSync(path, copied);
+    if (existsSync(`${path}-wal`)) copyFileSync(`${path}-wal`, `${copied}-wal`);
+    const db = new DatabaseSync(copied);
+    try {
+      return new Set(
+        (db.prepare("SELECT id FROM boards").all() as Array<{ id: unknown }>).map((row) => String(row.id)),
+      );
+    } finally {
+      db.close();
+    }
+  } catch {
+    return FAILED;
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}
+
+/**
  * The runners' folders anywhere inside `dir`, which removing it would take with them, looked for in every folder it
- * holds (a link to a folder isn't followed, as removing doesn't follow it either): one a runner marked
- * (`holdsRunnerThings`), or with a runner's store: a database of this version (but a board's in `boards`), or of a
- * version before Cortex that a runner kept (`working_copies` or `copied_projects` rows, or a board's token). The old
- * board's own runner (`hostedRunnerOf`), of its version, is part of the old folder: what only it has is among what
- * removing it warns of (`hostedRunnerWork`). `unread` names a folder that couldn't be looked through, or says there were
- * too many: then nothing says what removing it would take.
+ * holds (a link to a folder or a file isn't followed, as removing doesn't follow it either): one a runner marked
+ * (`holdsRunnerThings`), or with a runner's store: a database of this version, or of a version before Cortex that a
+ * runner kept (`working_copies` or `copied_projects` rows, or a board's token, but for a board the old folder's list
+ * names, in `boards`). The old board's own runner (`hostedRunnerOf`), of its version, is part of the old folder: what
+ * only it has is among what removing it warns of (`hostedRunnerWork`). `unread` names a folder that couldn't be looked
+ * through or a database in it that couldn't be read, or says there were too many: then nothing says what removing it
+ * would take.
  */
 export function runnersInside(dir: string): { runners: string[]; unread: string | null } {
   const runners: string[] = [];
   const hosted = hostedRunnerOf(dir);
   const boards = join(dir, BOARDS_FOLDER);
+  const listed = listedBoards(dir);
+  if (listed === FAILED) return { runners, unread: join(dir, SERVER_DB_FILE) };
   const stack = [dir];
   let looked = 0;
   while (stack.length > 0) {
@@ -241,12 +281,14 @@ export function runnersInside(dir: string): { runners: string[]; unread: string 
     } catch {
       return { runners, unread: folder };
     }
-    if (
-      folder !== dir &&
-      runnerStoreIn(folder, entries, { hosted: folder === hosted, board: dirname(folder) === boards })
-    ) {
-      runners.push(folder);
-      continue;
+    if (folder !== dir) {
+      const listedBoard = dirname(folder) === boards && listed.has(basename(folder));
+      const store = runnerStoreIn(folder, entries, { hosted: folder === hosted, listedBoard });
+      if (store === FAILED) return { runners, unread: join(folder, BOARD_DB_FILE) };
+      if (store) {
+        runners.push(folder);
+        continue;
+      }
     }
     for (const entry of entries) if (entry.isDirectory()) stack.push(join(folder, entry.name));
   }
@@ -256,25 +298,40 @@ export function runnersInside(dir: string): { runners: string[]; unread: string 
 function runnerStoreIn(
   folder: string,
   entries: Array<{ name: string; isFile(): boolean }>,
-  { hosted, board }: { hosted: boolean; board: boolean },
-): boolean {
+  { hosted, listedBoard }: { hosted: boolean; listedBoard: boolean },
+): boolean | typeof FAILED {
   const files = new Set(entries.filter((e) => e.isFile()).map((e) => e.name));
   if ([RUNNER_ROLE_FILE, SERVICE_SWITCHES_FILE, CONNECTION_FILE].some((file) => files.has(file))) return true;
-  if (!files.has(BOARD_DB_FILE) || board) return false;
-  const store = boardOf(join(folder, BOARD_DB_FILE));
+  // A link isn't a file here: removing the folder takes the link, not what it points to.
+  if (!files.has(BOARD_DB_FILE)) return false;
+  const store = inspect(join(folder, BOARD_DB_FILE));
+  if (store === FAILED) return FAILED;
   if (!store) return false;
-  if (!beforeCortex(store.last)) return true;
+  // This version's: a runner's store, or a Cortex board the list names.
+  if (!beforeCortex(store.last)) return !listedBoard;
   if (hosted) return false;
-  return store.copies > 0 || store.count("machine_tokens") + store.count("fleet_tokens") > 0;
+  // What only a runner wrote says a runner's, even in the folder of a board the list names.
+  if (store.copies > 0) return true;
+  if (listedBoard) return false;
+  return store.count("machine_tokens") + store.count("fleet_tokens") > 0;
 }
 
 /**
  * What the old board's own runner (`hostedRunnerOf`), of a version before Cortex, still has that nothing else does: its
  * changes to tasks the board they are for hasn't had (`change_log`), and the tasks it holds. Read from a copy, with its
- * write-ahead log. Null when it has neither, or there is none.
+ * write-ahead log. Null when it has neither, or there is none, or what is there is a link (which removing the old folder
+ * leaves, with what it points to); `FAILED` when its database is there but couldn't be read.
  */
-export function hostedRunnerWork(dir: string): { unsent: number; held: number } | null {
-  const store = boardOf(join(hostedRunnerOf(dir), BOARD_DB_FILE));
+export function hostedRunnerWork(dir: string): { unsent: number; held: number } | null | typeof FAILED {
+  const folder = hostedRunnerOf(dir);
+  const db = join(folder, BOARD_DB_FILE);
+  try {
+    if (!lstatSync(folder).isDirectory() || !lstatSync(db).isFile()) return null;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : FAILED;
+  }
+  const store = inspect(db);
+  if (store === FAILED) return FAILED;
   if (!store || !beforeCortex(store.last) || (store.unsent === 0 && store.held === 0)) return null;
   return { unsent: store.unsent, held: store.held };
 }

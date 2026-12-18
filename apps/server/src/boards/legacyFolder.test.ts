@@ -1,12 +1,20 @@
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { BRAND, SERVICE_SWITCHES_FILE } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../db/database.ts";
 import { openServerStore } from "./store.ts";
 import { addBoardTask, addUnsentChange, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
-import { folderKind, hostedRunnerWork, markRunnerFolder, runnerEvidence, runnersInside } from "./legacyFolder.ts";
+import {
+  FAILED,
+  folderKind,
+  hostedRunnerWork,
+  markRunnerFolder,
+  runnerEvidence,
+  runnersInside,
+} from "./legacyFolder.ts";
 
 // Which data a folder holds, as the service, a runner and the backup CLI choose theirs by it: a runner never opens an old
 // board as its store, and keeps the folder it has.
@@ -188,7 +196,7 @@ describe("what a folder holds", () => {
     // The released board's own runner, of its version, and its boards: part of the old folder.
     releasedRunner(join(old, "runner"), { paired: true });
     mkdirSync(join(old, "boards", "b1"), { recursive: true });
-    database(join(old, "boards", "b1"), { tasks: 1 });
+    database(join(old, "boards", "b1"), { migrateTo: BEFORE_CORTEX, tasks: 1 });
     expect(runnersInside(old)).toEqual({ runners: [], unread: null });
     // A link to a runner's folder elsewhere: removing the old folder removes the link, not what it points at.
     const outside = temp();
@@ -219,6 +227,70 @@ describe("what a folder holds", () => {
       } finally {
         chmodSync(shut, 0o700);
       }
+    },
+  );
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "says when a database inside couldn't be read, in a folder that could, or its write-ahead log",
+    () => {
+      const old = temp();
+      database(old, { migrateTo: BEFORE_CORTEX, tasks: 1 });
+      const hosted = join(old, "runner");
+      releasedRunner(hosted, { paired: true });
+      addUnsentChange(hosted);
+      const db = join(hosted, "data.sqlite");
+      chmodSync(db, 0o000);
+      try {
+        expect(runnersInside(old)).toEqual({ runners: [], unread: db });
+        expect(hostedRunnerWork(old)).toBe(FAILED);
+      } finally {
+        chmodSync(db, 0o600);
+      }
+      expect(hostedRunnerWork(old)).toEqual({ unsent: 1, held: 1 });
+      writeFileSync(`${db}-wal`, "");
+      chmodSync(`${db}-wal`, 0o000);
+      try {
+        expect(runnersInside(old)).toEqual({ runners: [], unread: db });
+        expect(hostedRunnerWork(old)).toBe(FAILED);
+      } finally {
+        chmodSync(`${db}-wal`, 0o600);
+      }
+    },
+  );
+
+  it("takes a store in boards for a board's only when the old folder's list names it, and a runner's never", () => {
+    const old = temp();
+    database(old, { migrateTo: BEFORE_CORTEX, tasks: 1 });
+    const list = new DatabaseSync(join(old, "server.sqlite"));
+    list.exec("CREATE TABLE boards (id TEXT PRIMARY KEY); INSERT INTO boards VALUES ('first'), ('b1')");
+    list.close();
+    // A listed board with the token a runner paired with: the board's.
+    mkdirSync(join(old, "boards", "b1"), { recursive: true });
+    database(join(old, "boards", "b1"), { migrateTo: BEFORE_CORTEX, tasks: 1, tokens: 1 });
+    expect(runnersInside(old)).toEqual({ runners: [], unread: null });
+    // Beside it, a released paired runner the list doesn't name, and one kept in a listed board's folder.
+    releasedRunner(join(old, "boards", "other"), { paired: true });
+    expect(runnersInside(old).runners).toEqual([join(old, "boards", "other")]);
+    rmSync(join(old, "boards", "b1"), { recursive: true });
+    releasedRunner(join(old, "boards", "b1"), { paired: false, unpaired: true });
+    expect(runnersInside(old).runners.sort()).toEqual([join(old, "boards", "b1"), join(old, "boards", "other")].sort());
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "warns of nothing for an old board's runner that is a link, which removing the folder leaves",
+    () => {
+      const old = temp();
+      database(old, { migrateTo: BEFORE_CORTEX, tasks: 1 });
+      const elsewhere = temp();
+      releasedRunner(elsewhere, { paired: true });
+      addUnsentChange(elsewhere);
+      symlinkSync(elsewhere, join(old, "runner"));
+      expect(hostedRunnerWork(old)).toBeNull();
+      expect(runnersInside(old)).toEqual({ runners: [], unread: null });
+      rmSync(join(old, "runner"));
+      mkdirSync(join(old, "runner"));
+      symlinkSync(join(elsewhere, "data.sqlite"), join(old, "runner", "data.sqlite"));
+      expect(hostedRunnerWork(old)).toBeNull();
     },
   );
 
