@@ -22,8 +22,8 @@ once a second one has joined. A single board doesn't move between servers any mo
    now, and offers two targets:
    - **A joined machine**: the machines of this server, the ones that can take it first, the rest saying why not (not
      connected, too old, not in the background service, a Cortex runs there already). The owner picks how they sign in
-     there: **Tailscale** is picked when the machine says its tailnet name, at `https://<tailnet name>`, otherwise
-     **Passkey**; **OpenID Connect** and **WorkOS** are offered too, with their fields. `local` is never offered. The
+     there: **Passkey**, at `https://<tailnet name>` when the machine says its tailnet name; **Tailscale**, **OpenID
+     Connect** and **WorkOS** are offered too, with their fields. Tailscale is never picked by itself: agents run there. `local` is never offered. The
      address field says what the machine needs first: `tailscale serve --bg <port>`, or an https proxy in front of the
      port.
    - **A Cortex you installed**: its address. **Continue on the new Cortex** opens its question, where its signed-in
@@ -33,7 +33,8 @@ once a second one has joined. A single board doesn't move between servers any mo
    server back here, once the new host hasn't answered for five minutes after the switch and hasn't come up on the copy.
 4. After the switch (**verifying**) it shows the new address, each machine (took the new address, connected there or
    not, or why it didn't), the command that connects a machine that didn't follow, and, moving to passkeys, **Add a
-   passkey there**, a one-time link good for 30 minutes. It lists what is still to check (a machine not connected
+   passkey there**, a one-time link good for 30 minutes; one that lapses before the owner signed in there is replaced
+   by a new one. It lists what is still to check (a machine not connected
    there, the owner not signed in there yet), then **Finish the move** or **Roll back**.
 5. Finished, the old Cortex says where the server went and until when it keeps its copy. On the new host the section
    says **Moved here from …**, with **Move back…** until then; after the week, for a copy left on a joined machine,

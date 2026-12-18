@@ -565,11 +565,15 @@ Left out, the code is asked for, or read from standard input. Case and the dash 
 | `GET /fleet/join`                  | Open to anyone: the product, the instance id and the protocol version                                  |
 | `POST /fleet/join`                 | Open to anyone with a code, but never to a browser: an `Origin` is refused                             |
 
-**A machine is its install**: the instance id in its data dir, not its name.
+**A machine is its install**: the instance id in its data dir, not its name. The id is no secret (`GET /api/fleet`, the
+runner's descriptor), so a code never takes the place of a machine whose credential still works unless the join shows
+that credential (`connect` sends the one it has), and never of [this computer's runner](cortex.md#this-computers-runner),
+which only Cortex's own in-process code joins as (`joinCodes.take`). That runner is the owner under `local` sign-in by
+the credential its `connection.json` names, not by its instance id (`services/machineTrust.ts`).
 
 | What joins                                 | What happens                                                                                                      |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| An install the board knows                 | It gets its place back, with its name, prefix and tasks. Its old credential works until the new one has connected |
+| An install the board knows                 | It gets its place back, with its name, prefix and tasks, once it shows the credential it has, or that one is revoked |
 | Another install, with a name the board has | A machine of its own, "engine 2", which may [replace the old one](#replacing-a-machine)                           |
 
 **The window** (`AddMachineDialog.tsx`, `JoinMachinePart.tsx`) makes the code as it opens and asks after it every 2

@@ -139,13 +139,15 @@ public address.
 #### Tailscale
 
 `SIGN_IN=tailscale` is for a Cortex on a computer of the user's that they open from their other devices over their
-tailnet, through `tailscale serve`. Serve passes on who is asking in `Tailscale-User-Login`, and the owner is the login
-`OWNER_EMAIL` names, without regard to case. It starts only with `PROXY=tailscale` and no `BIND`: serve then reaches it
-over loopback, and nothing else can.
+tailnet, through `tailscale serve`. The owner is the login `OWNER_EMAIL` names, without regard to case. It starts only
+with `PROXY=tailscale` and no `BIND`: serve then reaches it over loopback, as can any program on this computer.
 
-The login is believed only from `tailscale serve` on this computer: with `PROXY=tailscale`, from a loopback peer, with
-serve's forwarding headers (`tailnetLogin` in `http/proxy.ts`). Any `Tailscale-User-*` header on a server with another
-proxy or none is refused, like another proxy's headers. Funnel and tagged devices send no login, and are told so.
+So the login is never read from serve's `Tailscale-User-Login` header, which any program here could send. It comes from
+tailscaled: `tailscale whois` on the request's own peer address and port (`integrations/signIn/tailscale.ts`), which
+tailscaled answers for the local connections serve opened for a tailnet peer, and for nothing else. The request still
+needs `PROXY=tailscale`, a loopback peer and serve's forwarding headers, and any `Tailscale-User-*` header on a server
+with another proxy or none is refused, like another proxy's headers. Funnel and tagged devices have no login, and are
+told so. On a machine that runs agents, a passkey is the safer sign-in: the server-move wizard starts at one there.
 
 The sign-in page says which login Tailscale named; another login is refused with a page that names it, so its holder can
 tell which account the device uses. **Sign in as …** goes through `/auth/callback` like a redirect provider, with a
@@ -878,7 +880,10 @@ at Ask. Lowering the level, or revoking the credential, cancels the trust approv
 started (`approvals.trustWithdrawn`, an `approval_cancelled` entry with the reason `trust` or `revoked`), on every board,
 whichever way the credential goes: revoked under Devices, the machine removed from the Fleet, joined again or replaced
 (the Fleet integration's `revoked`).
-Raising it approves nothing already waiting.
+Raising it approves nothing already waiting. The sweep after a change of level (`approvals.recheckTrust`) compares each
+trust approval with its credential's level now, so it doesn't depend on the level before: each board is swept on its
+own, an archived board as it is restored (every board is swept as it opens), and setting the same level again finishes
+a sweep that failed. A call let in before the change is held to the level at its write.
 
 ### Sail
 
