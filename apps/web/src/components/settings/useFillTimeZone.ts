@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent } from "react";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { useBoards } from "~/state/boards";
+import { currentBoardTakesWrites } from "~/state/connection.logic";
 import { queryKeys, useSettingsSelect } from "~/state/queries";
 import { withPendingSettingsWrites } from "~/state/settingsWrites";
 import { useOpenSettings } from "./settingsNavigation";
@@ -21,9 +22,8 @@ export function useFillTimeZone(): void {
   const queryClient = useQueryClient();
   const openSettings = useOpenSettings();
   const unset = useSettingsSelect(isUnset) === true;
-  // An archived board refuses every write: wait for the boards list to say this one isn't.
-  const list = useBoards().data;
-  const writable = !!list && list.boards.find(({ id }) => id === list.current)?.state !== "archived";
+  // An archived or failed board refuses every write: wait for the boards list to say this one is open.
+  const writable = currentBoardTakesWrites(useBoards().data);
 
   const offer = useEffectEvent(async () => {
     const body = { timeZone: localTimeZone() };

@@ -93,3 +93,8 @@ export async function rereadMissedBoard(queryClient: QueryClient): Promise<void>
   await queryClient.cancelQueries({ queryKey: queryKeys.board });
   void queryClient.invalidateQueries({ queryKey: queryKeys.board });
 }
+
+/** The stream closed: the board itself may be gone (deleted, archived), which only the boards list says. */
+export async function refetchAfterStreamClosed(queryClient: QueryClient): Promise<void> {
+  await queryClient.invalidateQueries({ queryKey: queryKeys.boards });
+}

@@ -1,7 +1,13 @@
 import type { BoardEvent, BoardSnapshot } from "@repo/contracts";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { EVENT_REFETCHES, RECONNECT_REFETCHES, boardAfterEvent, rereadMissedBoard } from "./liveSync.logic";
+import {
+  EVENT_REFETCHES,
+  RECONNECT_REFETCHES,
+  boardAfterEvent,
+  refetchAfterStreamClosed,
+  rereadMissedBoard,
+} from "./liveSync.logic";
 import { queryKeys } from "./queryKeys";
 
 const covered = (key: ReadonlyArray<unknown>) =>
@@ -66,6 +72,17 @@ describe("rereadMissedBoard", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(client.getQueryData(queryKeys.board)).toBe("after the event");
     unsubscribe();
+    client.clear();
+  });
+});
+
+describe("refetchAfterStreamClosed", () => {
+  // code-web-gemini R7: a board deleted or archived under an open page shows only in the boards list.
+  it("reads the boards list again", async () => {
+    const client = new QueryClient();
+    client.setQueryData(queryKeys.boards, "before");
+    await refetchAfterStreamClosed(client);
+    expect(client.getQueryState(queryKeys.boards)?.isInvalidated).toBe(true);
     client.clear();
   });
 });

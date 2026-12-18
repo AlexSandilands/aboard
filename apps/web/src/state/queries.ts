@@ -53,7 +53,13 @@ import { ApiError, api, eventsUrl } from "~/lib/api";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { eventMovesCards } from "./boardReducer";
-import { EVENT_REFETCHES, RECONNECT_REFETCHES, boardAfterEvent, rereadMissedBoard } from "./liveSync.logic";
+import {
+  EVENT_REFETCHES,
+  RECONNECT_REFETCHES,
+  boardAfterEvent,
+  refetchAfterStreamClosed,
+  rereadMissedBoard,
+} from "./liveSync.logic";
 import { isOffline, useConnection } from "./connection";
 import { OFFLINE_GRACE_MS, SILENCE_MS, reconnectDelay } from "./connection.logic";
 import { withPendingSettingsWrites } from "./settingsWrites";
@@ -791,7 +797,7 @@ export function useBoardEvents() {
       // An error response doesn't say which: a request does, and goes to sign in when the session is over. The board
       // itself may be gone (deleted, archived): the boards list says so, and the page then shows it closed.
       void api(SESSION_PATH).catch(() => {});
-      void queryClient.invalidateQueries({ queryKey: queryKeys.boards });
+      void refetchAfterStreamClosed(queryClient);
       clearTimeout(retryTimer);
       retryTimer = setTimeout(connect, reconnectDelay(failures));
       failures += 1;

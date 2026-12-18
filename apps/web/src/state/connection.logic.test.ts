@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  currentBoardTakesWrites,
   editingControlsState,
   nextPhase,
   reconnectDelay,
@@ -57,5 +58,22 @@ describe("editingControlsState", () => {
   it("leaves the server's own controls alone on an archived board", () => {
     expect(editingControlsState(archived, { ofServer: true })).toBe("enabled");
     expect(editingControlsState({ archived: true, offline: true }, { ofServer: true })).toBe("disabled");
+  });
+});
+
+describe("currentBoardTakesWrites", () => {
+  const list = (state: string | null) =>
+    ({
+      current: "b1",
+      boards: state ? [{ id: "b1", state }] : [],
+    }) as unknown as Parameters<typeof currentBoardTakesWrites>[0];
+
+  // code-web-gemini R7: only an open board takes a write; a failed one, or one not on the list, refuses it too.
+  it("is true only for an open board", () => {
+    expect(currentBoardTakesWrites(list("open"))).toBe(true);
+    expect(currentBoardTakesWrites(list("archived"))).toBe(false);
+    expect(currentBoardTakesWrites(list("failed"))).toBe(false);
+    expect(currentBoardTakesWrites(list(null))).toBe(false);
+    expect(currentBoardTakesWrites(undefined)).toBe(false);
   });
 });

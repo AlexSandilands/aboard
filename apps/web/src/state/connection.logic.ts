@@ -1,5 +1,7 @@
 // Whether an open board still hears from its server (docs/features/live-sync.md#offline).
 
+import type { BoardList } from "@repo/contracts";
+
 /**
  * How long live updates may be gone before the board says so. A proxy ending a long request, or a restart during an
  * update, is over sooner, and a banner that flashes by would only startle.
@@ -56,4 +58,9 @@ export function editingControlsState(
   if (ofServer) return board.offline ? "disabled" : "enabled";
   if (board.archived && hideWhenArchived) return "hidden";
   return board.archived || board.offline ? "disabled" : "enabled";
+}
+
+/** Whether the board this page shows takes writes: only an open one does (an archived or failed board refuses them). */
+export function currentBoardTakesWrites(list: Pick<BoardList, "current" | "boards"> | undefined): boolean {
+  return list?.boards.find(({ id }) => id === list.current)?.state === "open";
 }
