@@ -915,6 +915,32 @@ describe("a moved project and the backup", () => {
     },
     TIMEOUT.timeout,
   );
+  it(
+    "restores a moved task that is on no board any more, through the stale pointer",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const { project, task } = seed(A);
+      const before = A.services.backup.dump();
+      const personalBefore = ctxOf(s, personal).services.backup.dump();
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+
+      // Personal goes back to before the move: the task is on no board, and Main's pointer names where it isn't.
+      ctxOf(s, personal).services.backup.restoreBoard(personalBefore, { attachmentsFrom: null });
+      expect(s.host.projectMoves.whereIs(main, task.id)?.now).toBeNull();
+      // Its project comes back from Main's backup first, then the task can.
+      A.db
+        .prepare("INSERT INTO projects (id, title, position, created_at, updated_at) VALUES (?, 'App', 'z', ?, ?)")
+        .run(project.id, now(), now());
+      expect(A.services.backup.diff(before).tasks.find((t) => t.taskId === task.id)?.movedAway).toBeNull();
+      A.services.backup.restoreTask(before, task.number, { actor: "user" });
+      expect(A.services.tasks.resolveId(task.id)).toBe(task.id);
+      expect(count(A.db, "SELECT count(*) AS n FROM moved_tasks WHERE task_id = ?", task.id)).toBe(0);
+    },
+    TIMEOUT.timeout,
+  );
 });
 
 /** A tool's answer over the server's `/mcp`; a refusal starts with "! ". */
@@ -1049,6 +1075,21 @@ describe("finding a task that moved", () => {
         expect(answer).toContain(epic.id);
         expect(answer).toContain(weed.id);
       }
+    },
+    TIMEOUT.timeout,
+  );
+  it(
+    "follows an old machine number whose prefix holds a digit, as #E27 may be E2's 7",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const A = ctxOf(s, main);
+      const project = A.services.projects.create({ title: "Demo" });
+      const task = A.services.tasks.create({ title: "Old machine task", projectId: project.id });
+      A.db.prepare("UPDATE tasks SET number_prefix = 'E2', number = 7 WHERE id = ?").run(task.id);
+      expect(A.services.tasks.resolveId("#E27")).toBe(task.id);
+      await moved(s, main, { projectId: project.id, to: { newBoard: { name: "New", color: 120 } } });
+      expect(s.host.projectMoves.whereIs(main, "#E27")?.now?.taskId).toBe(task.id);
     },
     TIMEOUT.timeout,
   );

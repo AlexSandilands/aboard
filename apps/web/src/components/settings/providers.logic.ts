@@ -133,7 +133,9 @@ export function offeredHandoffTargets(current: HandoffTarget): HandoffTarget[] {
   return HandoffTarget.options.filter((target) => target === current || providerOffered(target));
 }
 
-/** The list after adding a provider: on, with no CLI path of its own, at the end. Adding one already there is a no-op. */
+/**
+ * The list after adding a provider: on, with no CLI path of its own, at the end. Adding one already there is a no-op.
+ */
 export function withProvider(providers: readonly ProviderSetting[], id: ProviderId): ProviderSetting[] {
   if (providers.some((p) => p.id === id)) return [...providers];
   return [...providers, { id, enabled: true, cliPath: null }];

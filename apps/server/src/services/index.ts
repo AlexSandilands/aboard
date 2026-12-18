@@ -494,6 +494,9 @@ export function createServices(deps: ServiceDeps): Services {
       notifications: () => notifications,
       byRepository: inCloud,
       approvals,
+      ...(shared?.projectMoves
+        ? { whereIs: (ref: string) => shared.projectMoves!().whereIs(shared.boardId, ref) }
+        : {}),
     }),
     templates,
     notifications,
