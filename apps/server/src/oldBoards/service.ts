@@ -227,6 +227,18 @@ export function createBoardBringing(
   const missingOf = (dir: string, parts: number): number[] =>
     Array.from({ length: parts }, (_, i) => i).filter((i) => !existsSync(join(dir, "got", String(i))));
 
+  /** Uploads an import has been asked for, waiting its turn or under way: the sweep leaves them to it. */
+  const importing = new Set<string>();
+  /** When an upload was last touched: started, or a part arrived. 0 when it can't be read, to go. */
+  const touchedAt = (id: string): number => {
+    try {
+      const { dir, meta } = metaOf(id);
+      return Math.max(Date.parse(meta.at), statSync(join(dir, "file")).mtimeMs);
+    } catch {
+      return 0;
+    }
+  };
+
   /** A sweep is under way: one slow to hear from a runner isn't joined by the next. */
   let sweeping = false;
   /** Sets each waiting folder whose runner is connected now, and keeps the rest waiting. */
@@ -476,8 +488,9 @@ export function createBoardBringing(
       return { id, parts: meta.parts, missing: missingOf(dir, meta.parts) };
     },
 
-    importUpload: (id, by) =>
-      inTurn(async () => {
+    importUpload: (id, by) => {
+      importing.add(id);
+      return inTurn(async () => {
         const { dir, meta } = metaOf(id);
         const missing = missingOf(dir, meta.parts);
         if (missing.length > 0) throw new AppError("CONFLICT", `${missing.length} part(s) of the file haven't arrived`);
@@ -530,7 +543,8 @@ export function createBoardBringing(
           // Imported or refused, the upload is done with: a damaged one is sent again from the start.
           rmSync(dir, { recursive: true, force: true });
         }
-      }),
+      }).finally(() => importing.delete(id));
+    },
 
     undoBroken: () =>
       inTurn(async () => {
@@ -559,14 +573,10 @@ export function createBoardBringing(
     async sweep() {
       if (existsSync(uploadsRoot)) {
         for (const id of readdirSync(uploadsRoot)) {
-          const at = (() => {
-            try {
-              return Date.parse(metaOf(id).meta.at);
-            } catch {
-              return 0;
-            }
-          })();
-          if (at + UPLOAD_MS <= now().getTime()) rmSync(join(uploadsRoot, id), { recursive: true, force: true });
+          if (importing.has(id)) continue;
+          if (touchedAt(id) + UPLOAD_MS <= now().getTime()) {
+            rmSync(join(uploadsRoot, id), { recursive: true, force: true });
+          }
         }
       }
       if (sweeping || readWaiting().length === 0) return;

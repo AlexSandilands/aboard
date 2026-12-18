@@ -795,6 +795,45 @@ describe("board files", () => {
     }
   });
 
+  it("keeps an upload that is being imported, or still arriving, from the sweep of old ones", async () => {
+    const old = await oldFolder();
+    const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));
+    try {
+      const path = join(work, "old.boards");
+      await exportOldFolder(old.dir, path, { runners: [] });
+      const bytes = readFileSync(path);
+      const cloud = await cortexOn(join(work, "none"));
+      const bringing = cloud.host.bringing!;
+      const dayAgo = new Date(Date.now() - 25 * 60 * 60_000);
+      const upload = (age: "all" | "started") => {
+        const { id } = bringing.startUpload({ bytes: bytes.length, name: "old.boards" });
+        const dir = join(cloud.host.config.homeDir, "board-files", id);
+        const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")) as Record<string, unknown>;
+        writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...meta, at: dayAgo.toISOString() }));
+        bringing.part(id, 0, bytes);
+        if (age === "all") utimesSync(join(dir, "file"), dayAgo, dayAgo);
+        return { id, dir };
+      };
+
+      // Started a day ago, but its last part has just arrived.
+      const arriving = upload("started");
+      await bringing.sweep();
+      expect(existsSync(arriving.dir)).toBe(true);
+
+      // Imported as the sweep runs: the sweep leaves it to the import.
+      const importing = upload("all");
+      const imported = bringing.importUpload(importing.id, { kind: "owner", id: "browser", name: "Test browser" });
+      await bringing.sweep();
+      expect((await imported).boards.map((b) => b.name)).toContain("Side");
+      // Once nothing touches one for a day, it goes.
+      utimesSync(join(arriving.dir, "file"), dayAgo, dayAgo);
+      await bringing.sweep();
+      expect(existsSync(arriving.dir)).toBe(false);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
   it("refuses a file that is damaged, cut short, too long, of a newer version, or no board file", async () => {
     const old = await oldFolder();
     const work = mkdtempSync(join(tmpdir(), `${BRAND.id}-file-`));

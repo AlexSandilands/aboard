@@ -101,7 +101,8 @@ Board task: #410. **Settings › Integrations › Boards › Board files**, on C
   `PUT /api/board-files/<id>/parts/<n>`, each tried up to three times), then builds its boards
   (`POST /api/board-files/<id>/import`) as a bring from the folder does, except that a Cortex's file keeps every
   approval as it was, and its projects' folders, which were on that server's machines, come with none: the result
-  names each, to choose again in Projects. An upload not imported is forgotten after a day. One file is imported once
+  names each, to choose again in Projects. An upload not imported is forgotten a day after its last part arrived,
+  unless an import of it has started. One file is imported once
   while its boards are here (`boardFilesImported`).
 
 The file is one header line of JSON (`BoardFileHeader`: format `boards`, version, id, where it came from, the computer
