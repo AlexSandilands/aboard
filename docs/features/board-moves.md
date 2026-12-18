@@ -35,7 +35,9 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
   Once they are brought, the section shows what was brought and reads no database.
 - **Cortex elsewhere.** The desktop app's first run offers **Export the old boards to a file…**, and
   `<id>-server setup cloud` / `elsewhere` offers to write one; `<id>-server old-boards export [file]` does it at a
-  terminal. The owner imports the file on Cortex, under [Board files](#board-files).
+  terminal. The owner imports the file on Cortex, under [Board files](#board-files). The app writes beside the file
+  chosen and replaces it only once the new one is whole (`exportReplacing`), so a failed export keeps a file of that
+  name as it was, and its page shows why.
 
 `<id>-server old-boards` prints what the folder has, as the section shows it.
 

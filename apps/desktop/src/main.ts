@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,6 +79,7 @@ import {
   UPDATE_STATE_CHANNEL,
 } from "./ipc.ts";
 import { loginItem } from "./loginItem.ts";
+import { exportReplacing } from "./oldBoardsExport.ts";
 import { ServerStartError, connectServer, runBundleCommand, type BoardServer, type ServerOptions } from "./server.ts";
 import {
   localCortexUrl,
@@ -912,15 +913,17 @@ async function exportOldBoards(): Promise<void> {
   if (picked.canceled || !picked.filePath) return;
   const file = picked.filePath;
   showShellPage({ kind: "old-boards-export", status: "writing", file, lines: "" });
-  // A file of that name is refused, and the dialog has asked whether to replace it.
-  if (existsSync(file)) rmSync(file);
-  const { code, output } = await runBundleCommand(
-    bundle,
-    ["old-boards", "export", file],
-    { [brandEnv("BOARD_HOME")]: oldBoard, [brandEnv("RUNNER_HOME")]: runner.home },
-    EXPORT_TIMEOUT_MS,
+  const home = oldBoard;
+  // The dialog has asked whether to replace a file of that name: it is replaced once the new one is whole.
+  const { ok, lines } = await exportReplacing(file, (path) =>
+    runBundleCommand(
+      bundle,
+      ["old-boards", "export", path],
+      { [brandEnv("BOARD_HOME")]: home, [brandEnv("RUNNER_HOME")]: runner.home },
+      EXPORT_TIMEOUT_MS,
+    ),
   );
-  showShellPage({ kind: "old-boards-export", status: code === 0 ? "written" : "failed", file, lines: output });
+  showShellPage({ kind: "old-boards-export", status: ok ? "written" : "failed", file, lines });
 }
 
 let joining: Promise<void> = Promise.resolve();
