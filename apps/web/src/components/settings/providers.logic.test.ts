@@ -271,7 +271,7 @@ describe("askStatus", () => {
   it("refuses with no machine connected, and points at the Fleet", () => {
     expect(askStatus(settings([on("claude-code")]), null)).toMatchObject({
       unavailable: "Ask runs on one of your machines, and none is connected.",
-      setUp: { entryId: "integrations.fleet", label: "Open Fleet" },
+      setUp: { entryId: "server.fleet", label: "Open Fleet" },
     });
   });
 

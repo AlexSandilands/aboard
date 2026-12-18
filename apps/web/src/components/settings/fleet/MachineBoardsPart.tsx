@@ -9,13 +9,14 @@ import {
   limitText,
   type LimitKey,
 } from "~/components/boards/machineBoards.logic";
+import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { useSetMachineBoard } from "~/state/fleet";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
-import { Hint, Part } from "./parts";
+import { Part } from "./parts";
 
 // The boards of the server a machine works for, on its card (ADR 0038, mockup layout 2): the machine's limits in the
 // first row, shared by every board, then a row for each board with its switch and the limits it sets for itself. An
@@ -83,8 +84,7 @@ function MachineRow({ machine, totals }: { machine: Machine; totals: SailLimits 
   return (
     <tr className={rowClass}>
       <td className="px-2 py-1.5 max-sm:col-span-2">
-        <span className="text-sm font-medium">Whole machine</span>
-        <span className="block text-xs text-muted-foreground">Shared by every board</span>
+        <span className="text-sm font-medium">Every board</span>
       </td>
       {SAIL_LIMIT_KEYS.map((key) => (
         <td key={key} data-label={LIMIT_LABELS[key]} className={cellClass}>
@@ -113,10 +113,13 @@ function BoardRow({
   machine,
   board,
   totals,
+  cells,
 }: {
   machine: Machine;
   board: { id: string; name: string; on: boolean; limits: SailLimitsOverride | null };
   totals: SailLimits | null;
+  /** Whether its own limits show: they are one click deeper, behind "Limits per board". */
+  cells: boolean;
 }) {
   const set = useSetMachineBoard();
   const saveCell = (key: LimitKey, text: string, undo: () => void) => {
@@ -138,15 +141,19 @@ function BoardRow({
             onCheckedChange={(on) => set.mutate({ id: machine.id, boardId: board.id, on })}
           />
           <span className="min-w-0">
-            <span className="block text-sm font-medium break-words">{board.name}</span>
-            {/* Wraps rather than widening the column, so switching a board off doesn't squeeze the cells. */}
-            <span className="block text-xs text-muted-foreground sm:max-w-56">
-              {boardRowNote(board.on, board.limits)}
+            <span className="block max-w-56 truncate text-sm font-medium" title={board.name}>
+              {board.name}
             </span>
+            {cells ? (
+              // Wraps rather than widening the column, so switching a board off doesn't squeeze the cells.
+              <span className="block text-xs text-muted-foreground sm:max-w-56">
+                {boardRowNote(board.on, board.limits)}
+              </span>
+            ) : null}
           </span>
         </span>
       </td>
-      {SAIL_LIMIT_KEYS.map((key) => {
+      {(cells ? SAIL_LIMIT_KEYS : []).map((key) => {
         const cell = boardCell(board.limits, totals, key);
         return (
           <td key={key} data-label={LIMIT_LABELS[key]} className={cellClass}>
@@ -166,18 +173,32 @@ function BoardRow({
   );
 }
 
-/** Which boards of the server the machine works for, and what each asks of its limits. Only with several boards. */
+/**
+ * Which boards of the server the machine works for, and its limits: the machine's for every board, and what each board
+ * asks of them for itself one click deeper. Only with several boards.
+ */
 export function MachineBoardsPart({ machine }: { machine: Machine }) {
   const totals = useSailMachines().data?.find((m) => m.id === machine.id)?.limits ?? null;
+  const [perBoard, setPerBoard] = useState(false);
   if (!machine.boards) return null;
   const on = machine.boards.filter((board) => board.on).length;
   return (
-    <Part title={`Works for ${on} of ${machine.boards.length} boards`}>
-      <Hint>
-        Switch a board off and {machine.name} takes nothing new from it; what it already has is finished there. An empty
-        cell follows the machine, and a board&apos;s own number can&apos;t go above it. Its own quiet hours replace the
-        machine&apos;s.
-      </Hint>
+    <Part
+      title={`Works for ${on} of ${machine.boards.length} boards`}
+      infoLabel="How a board's limits work"
+      info={
+        <>
+          Switched off, {machine.name} takes nothing new from the board and finishes what it has. An empty cell follows
+          the machine, and a board&apos;s own number can&apos;t go above it. A board&apos;s quiet hours replace the
+          machine&apos;s.
+        </>
+      }
+      action={
+        <Button size="sm" variant="ghost" aria-expanded={perBoard} onClick={() => setPerBoard(!perBoard)}>
+          {perBoard ? "Hide limits per board" : "Limits per board"}
+        </Button>
+      }
+    >
       <div className="-mx-2 overflow-x-auto">
         <table className="w-full border-collapse text-start text-sm">
           <thead className="max-sm:hidden">
@@ -193,7 +214,7 @@ export function MachineBoardsPart({ machine }: { machine: Machine }) {
           <tbody>
             {totals ? <MachineRow machine={machine} totals={totals} /> : null}
             {machine.boards.map((board) => (
-              <BoardRow key={board.id} machine={machine} board={board} totals={totals} />
+              <BoardRow key={board.id} machine={machine} board={board} totals={totals} cells={perBoard} />
             ))}
           </tbody>
         </table>

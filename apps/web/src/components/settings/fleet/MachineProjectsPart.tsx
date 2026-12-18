@@ -71,7 +71,7 @@ export function CheckoutRow({
   showTitle?: boolean;
 }) {
   const dismiss = useDismissMachineClone();
-  const line = checkoutLine(view, machine.name);
+  const line = checkoutLine(view);
   const badge = CHECKOUT_BADGES[view.clone?.state === "running" ? "unknown" : view.state];
   const clone = view.clone;
   return (
@@ -182,11 +182,7 @@ export function MachineProjectsPart({ machine }: { machine: Machine }) {
               />
             ))}
           </ul>
-          <Hint>
-            {reachable(machine)
-              ? `Agents on ${machine.name} work in worktrees made from each project's folder. Projects with no repository need none.`
-              : `Folders can be set once ${machine.name} is connected.`}
-          </Hint>
+          {reachable(machine) ? null : <Hint>Folders can be set once {machine.name} is connected.</Hint>}
         </>
       )}
       {open ? <SetUpCheckoutDialog machine={machine} view={open} onClose={() => setSetting(null)} /> : null}

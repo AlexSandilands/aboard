@@ -33,22 +33,18 @@ export function AddMachineDialog({
       <DialogPopup className="max-w-xl">
         <DialogHeader>
           <DialogTitle>Add a machine</DialogTitle>
-          <DialogDescription>
-            Run two commands on the computer your agents work on. It connects to this board by itself, and again after a
-            restart or a lost network.
-          </DialogDescription>
+          <DialogDescription>On the computer your agents work on.</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4 text-sm">
           <JoinMachinePart data={data} join={join} onClose={onClose} />
           {onByHand && !join.status?.machine ? (
             <p className="text-xs text-muted-foreground">
-              Setting it up with a script?{" "}
               <button
                 type="button"
                 className="cursor-pointer rounded-sm text-foreground/80 underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={onByHand}
               >
-                Make a credential by hand
+                Set it up with a script instead
               </button>
             </p>
           ) : null}

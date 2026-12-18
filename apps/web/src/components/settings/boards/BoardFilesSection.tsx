@@ -254,10 +254,10 @@ function OldBoardsSection() {
   const { report, brought, removed } = data;
   const canBring = report.refusal === null && report.boards.length > 0 && !bring.isPending;
   return (
-    <SettingsSection id="integrations.boards.old" title="Boards from before Cortex">
+    <SettingsSection id="server.boards.old" title="Boards from before Cortex">
       {brought ? (
         <SettingsRow
-          id="integrations.boards.old-brought"
+          id="server.boards.old-brought"
           title="Brought in"
           description={`From ${report.dataDir} on ${new Date(brought.at).toLocaleString()}. ${
             removed ? "The old folder is gone." : "The old folder stays as it was until you remove it."
@@ -290,7 +290,7 @@ function OldBoardsSection() {
       {/* Brought once, its boards are here: bringing them again is refused while they are. */}
       {brought ? null : (
         <SettingsRow
-          id="integrations.boards.old-bring"
+          id="server.boards.old-bring"
           title={<span className="break-all">The boards in {report.dataDir}</span>}
           // A refusal has a box of its own below.
           description={`${report.refusal ? "" : `${oldFolderSummary(report)} `}The folder is only read, and each board comes with Sail paused.`}
@@ -353,7 +353,7 @@ function ExportRow() {
   const value = items.some((item) => item.value === chosen) ? chosen : EVERY_BOARD;
   return (
     <SettingsRow
-      id="integrations.boards.export"
+      id="server.boards.export"
       title="Export"
       description={`A ${BOARD_FILE_EXTENSION} file with the boards and all their history and images, to import into another Cortex. Anyone with the file can read every task on them: keep it private.`}
       control={
@@ -415,7 +415,7 @@ function ImportRow() {
   const uploading = importing.isPending && progress !== null && progress < 1;
   return (
     <SettingsRow
-      id="integrations.boards.import"
+      id="server.boards.import"
       title="Import a board file"
       description={`Builds the boards of a ${BOARD_FILE_EXTENSION} file here, exported from another Cortex or from the board server you ran before. Sail is paused on each until you turn it on.`}
       control={
@@ -488,7 +488,7 @@ export function BoardFilesSection() {
   return (
     <>
       <OldBoardsSection />
-      <SettingsSection id="integrations.boards.files" title="Board files">
+      <SettingsSection id="server.boards.files" title="Board files">
         <ExportRow />
         <ImportRow />
       </SettingsSection>

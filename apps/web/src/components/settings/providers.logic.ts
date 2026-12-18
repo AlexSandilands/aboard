@@ -193,7 +193,7 @@ export interface AskStatus {
 }
 
 const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
-const OPEN_FLEET = { entryId: "integrations.fleet", label: "Open Fleet" };
+const OPEN_FLEET = { entryId: "server.fleet", label: "Open Fleet" };
 
 /** The machines the settings Ask can run on: connected and new enough to say what they have, in the order given. */
 export function askMachines(machines: readonly MachineProviders[]): MachineProviders[] {

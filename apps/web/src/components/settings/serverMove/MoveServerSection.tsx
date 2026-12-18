@@ -503,7 +503,7 @@ function MoveProgress({ move, allowUrl }: { move: ServerMoveView; allowUrl: stri
   const problems = move.stage === "verifying" ? verifyProblems(move) : [];
   return (
     <SettingsRow
-      id="integrations.server.progress"
+      id="server.moves.progress"
       title={<span className="break-all">The server to {move.to}</span>}
       description={
         <span role="status" className="flex items-center gap-1.5">
@@ -676,7 +676,7 @@ function Arrived({ arrived, onStarted }: { arrived: ArrivedServerView; onStarted
   const from = arrived.machine ?? arrived.from;
   return (
     <SettingsRow
-      id="integrations.server.arrived"
+      id="server.moves.arrived"
       title={<span className="break-all">Moved here from {from}</span>}
       description={
         arrived.canMoveBack
@@ -749,7 +749,7 @@ function Arrived({ arrived, onStarted }: { arrived: ArrivedServerView; onStarted
 function MovedAway({ movedTo }: { movedTo: NonNullable<CurrentServerMove["movedTo"]> }) {
   return (
     <SettingsRow
-      id="integrations.server.moved-away"
+      id="server.moves.moved-away"
       title={<span className="break-all">This server moved to {movedTo.address}</span>}
       description={`It stays here, archived and read-only, until ${dayOf(movedTo.until)}. Move back is on the new host.`}
       control={
@@ -780,7 +780,6 @@ export function MoveServerSection() {
     <SettingsSection title="Move server">
       {read === "failed" ? (
         <SettingsRow
-          id="integrations.server.unread"
           title="Couldn't read where a move stands"
           description={current.error?.message}
           control={
@@ -795,7 +794,7 @@ export function MoveServerSection() {
       {arrived && !move ? <Arrived arrived={arrived} onStarted={setAllowUrl} /> : null}
       {showOffer ? (
         <SettingsRow
-          id="integrations.server.move"
+          id="server.moves.move"
           title={alwaysOn ? "Put your server on an always-on machine" : "Move this server"}
           description={
             alwaysOn
@@ -838,15 +837,11 @@ export function AlwaysOnOffer() {
   return (
     <SettingsGroup>
       <SettingsRow
-        id="integrations.fleet.always-on"
+        id="server.fleet.always-on"
         title="Put your server on an always-on machine"
         description={`Your server runs on this computer, so your boards stop when it sleeps. ${namesOf(names, "disjunction")} can run it instead, with every board, device and machine.`}
         control={
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => openSettings("integrations.server.move", { highlight: true })}
-          >
+          <Button size="sm" variant="outline" onClick={() => openSettings("server.moves.move", { highlight: true })}>
             <ServerIcon /> Move server…
           </Button>
         }

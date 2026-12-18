@@ -339,7 +339,7 @@ export const useMachineFocus = create<{
 }));
 
 /** The settings target of a machine's card. */
-export const machineAnchor = (id: string): string => `integrations.fleet.machine.${id}`;
+export const machineAnchor = (id: string): string => `server.fleet.machine.${id}`;
 
 // --- A project's checklist on each machine (docs/features/fleet.md#a-projects-checklist) ---
 

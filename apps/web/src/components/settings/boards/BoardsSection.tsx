@@ -334,12 +334,12 @@ export function BoardsSection() {
   const boards = useBoards();
   const [making, setMaking] = useState(false);
   return (
-    <section id="integrations.boards.list" className="scroll-mt-4 space-y-2.5">
+    <section id="server.boards.list" className="scroll-mt-4 space-y-2.5">
       <SettingsSectionHeader
         title="Boards"
         headerAction={
           boards.data?.canManage ? (
-            <Button id="integrations.boards.new" size="xs" variant="outline" onClick={() => setMaking(true)}>
+            <Button id="server.boards.new" size="xs" variant="outline" onClick={() => setMaking(true)}>
               <PlusIcon /> New board…
             </Button>
           ) : null

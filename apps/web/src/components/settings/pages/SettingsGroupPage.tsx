@@ -20,7 +20,6 @@ import { BoardsSection } from "../boards/BoardsSection";
 import { BoardFilesSection } from "../boards/BoardFilesSection";
 import { DevicesSection } from "../devices/DevicesSection";
 import { FleetSection } from "../fleet/FleetSection";
-import { NeedsRunnerSection } from "../NeedsRunnerSection";
 import { MoveServerSection } from "../serverMove/MoveServerSection";
 import { PlanSkillSection } from "../PlanSkillSection";
 import { ReviewSettingsSection } from "../ReviewSettingsSection";
@@ -54,6 +53,8 @@ function GroupPage({ group }: { group: SettingsGroupId }) {
           <SailAutomationsTab />
         ) : group === "integrations" ? (
           <IntegrationsContent />
+        ) : group === "server" ? (
+          <ServerContent />
         ) : (
           <EditingControls className="space-y-8">
             <GroupContent group={group} />
@@ -68,7 +69,7 @@ function BoardBackupSection() {
   return <WithSettings>{(settings) => <CloudBackupSection settings={settings} />}</WithSettings>;
 }
 
-function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "sail" | "integrations"> }) {
+function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "sail" | "integrations" | "server"> }) {
   switch (group) {
     case "board":
       return (
@@ -138,32 +139,33 @@ function IntegrationsContent() {
         <SettingsSubsection id="integrations.tickets">
           <WithSettings>{(settings) => <TicketSystemsSection settings={settings} />}</WithSettings>
         </SettingsSubsection>
-        <SettingsSubsection id="integrations.terminal">
-          <NeedsRunnerSection title="Terminal">
-            Needs a computer of yours. A session starts on the machine that has the task, in tmux, so there is no
-            terminal to choose here: Copy command gives the line that attaches to it there.
-          </NeedsRunnerSection>
+        <SettingsSubsection id="integrations.model-prices">
+          <WithSettings>{(settings) => <ModelPricesSection settings={settings} />}</WithSettings>
         </SettingsSubsection>
-        <SettingsSubsection id="integrations.fleet">
+      </EditingControls>
+    </div>
+  );
+}
+
+function ServerContent() {
+  return (
+    <div className="space-y-8">
+      <EditingControls className="space-y-8">
+        <SettingsSubsection id="server.fleet">
           <FleetSection />
         </SettingsSubsection>
       </EditingControls>
       {/* The server's, so they work on an archived board too: it is restored here. */}
       <EditingControls ofServer className="space-y-8">
-        <SettingsSubsection id="integrations.devices">
+        <SettingsSubsection id="server.devices">
           <DevicesSection />
         </SettingsSubsection>
-        <SettingsSubsection id="integrations.boards">
+        <SettingsSubsection id="server.boards">
           <BoardsSection />
           <BoardFilesSection />
         </SettingsSubsection>
-        <SettingsSubsection id="integrations.server">
+        <SettingsSubsection id="server.moves">
           <MoveServerSection />
-        </SettingsSubsection>
-      </EditingControls>
-      <EditingControls className="space-y-8">
-        <SettingsSubsection id="integrations.model-prices">
-          <WithSettings>{(settings) => <ModelPricesSection settings={settings} />}</WithSettings>
         </SettingsSubsection>
       </EditingControls>
     </div>
