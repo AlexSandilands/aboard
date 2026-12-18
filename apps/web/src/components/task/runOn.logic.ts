@@ -230,7 +230,7 @@ export function epicRunOnChipText(
   const unless = "unless one has a machine of its own";
   if (own) {
     return {
-      full: `Tasks on ${own === "Any machine" ? "any machine" : own}`,
+      full: `Run on ${own === "Any machine" ? "any machine" : own}`,
       short: own === "Any machine" ? "Any" : own,
       title:
         own === "Any machine"
@@ -240,8 +240,8 @@ export function epicRunOnChipText(
   }
   const fallback = choiceName(project?.runOn, machines);
   return {
-    full: "Tasks: project default",
-    short: "Default",
+    full: "Run on",
+    short: "Run on",
     title: `This epic's tasks run where its project's do (${fallback ?? "no machine yet"}), ${unless}. Choose a machine or Any machine for all of them.`,
   };
 }
@@ -319,7 +319,8 @@ function machineDetail(machine: MachineLike, state: MachineOption): string {
       if (!state.folder) break;
       return noSessions ? `${state.folder} · no CLI sessions until it's fixed` : state.folder;
     case "not-set-up":
-      return `${state.reason ?? "Not set up"} · Set up…`;
+      // Under Needs setting up, "Not set up" says it again: only a reason of its own is kept.
+      return state.reason && state.reason !== WAIT_DETAIL["not-set-up"] ? `${state.reason} · Set up…` : "Set up…";
     case "unavailable":
       return state.reason ?? CONNECTION_DETAIL[machine.connection];
     case "offline":
@@ -431,6 +432,10 @@ export function runOnOptions(
 
 const noteOf = (machine: MachineLike): { note?: string } => (machine.note ? { note: machine.note } : {});
 
+/** A machine's detail without its Set up… prompt, for where it can't be set up from: why it isn't ready. */
+const withoutSetUp = (detail: string): string =>
+  detail === "Set up…" ? WAIT_DETAIL["not-set-up"] : detail.replace(/ · Set up…$/, "");
+
 const WAIT_DETAIL: Record<MachineWait["reason"], string> = {
   "not-for-board": "Doesn't work for this board",
   offline: "Offline",
@@ -519,7 +524,7 @@ export function reassignOptions(
     // Unlike a choice saved for later, the task goes now: a machine that is away can't have it.
     const away = o.state?.state === "offline" || o.state?.state === "unavailable";
     // Set up is done in the machine's own menu: this popover has no room for it.
-    const disabledReason = o.disabled || o.needsSetUp || away ? o.detail.replace(/ · Set up…$/, "") : null;
+    const disabledReason = o.disabled || o.needsSetUp || away ? withoutSetUp(o.detail) : null;
     return [{ machineId: o.machine.id, name: o.machine.name, disabledReason }];
   });
 }
@@ -781,8 +786,7 @@ export function moveOptions(
           const { state: _folder, ...rest } = o;
           return { ...rest, detail: `Has ${taskNumber}'s code now`, disabled: false, needsSetUp: false };
         }
-        if (o.needsSetUp)
-          return { ...o, detail: o.detail.replace(/ · Set up…$/, ""), disabled: true, needsSetUp: false };
+        if (o.needsSetUp) return { ...o, detail: withoutSetUp(o.detail), disabled: true, needsSetUp: false };
         // A move needs the machine now, unlike a choice saved for later.
         if (o.state?.state === "offline") return { ...o, disabled: true };
         return o.disabled ? o : { ...o, detail: `${o.detail} · moves ${taskNumber} here` };

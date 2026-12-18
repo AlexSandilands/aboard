@@ -777,10 +777,14 @@ describe("buildLanes: column sorts", () => {
 describe("attentionDetail", () => {
   // U1: the sidebar row's subtitle repeated its own badge ("Choose a machine" over "Choose a machine: Sail can't…").
   it("drops the words the badge already says", () => {
+    expect(attentionDetail({ kind: "blocked_step", message: "Blocked: agree limits" })).toBe("Agree limits");
+  });
+
+  // code-web-astra R5: the badge is the whole prompt; the card says it too.
+  it("says nothing under Choose a machine", () => {
     expect(
       attentionDetail({ kind: "choose_machine", message: "Choose a machine: Sail can't start this without one" }),
-    ).toBe("Sail can't start this without one");
-    expect(attentionDetail({ kind: "blocked_step", message: "Blocked: agree limits" })).toBe("Agree limits");
+    ).toBeNull();
   });
 
   it("says nothing when the message is the badge", () => {

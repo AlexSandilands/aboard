@@ -302,10 +302,11 @@ describe("Any machine (ADR 0039)", () => {
   });
 
   it("names where an epic's tasks run: its own choice, or its project's", () => {
-    expect(epicRunOnChipText("any", project, machines)).toMatchObject({ full: "Tasks on any machine", short: "Any" });
-    expect(epicRunOnChipText("engine", project, machines)).toMatchObject({ full: "Tasks on engine", short: "engine" });
+    // code-web-astra R9: the epic's chip has the task's name, Run on; the tooltip says it is for its tasks.
+    expect(epicRunOnChipText("any", project, machines)).toMatchObject({ full: "Run on any machine", short: "Any" });
+    expect(epicRunOnChipText("engine", project, machines)).toMatchObject({ full: "Run on engine", short: "engine" });
     const followed = epicRunOnChipText(null, { runOn: "studio" }, machines);
-    expect(followed).toMatchObject({ full: "Tasks: project default", short: "Default" });
+    expect(followed).toMatchObject({ full: "Run on", short: "Run on" });
     expect(followed.title).toContain("where its project's do (studio)");
     expect(epicRunOnChipText(null, project, machines).title).toContain("(no machine yet)");
   });
@@ -416,7 +417,8 @@ describe("runOnOptions with each machine's checkout", () => {
   it("shows the folder where the project is set up, and Set up where it isn't", () => {
     expect(runOnOptions(project, all, checkouts).slice(3)).toMatchObject([
       { value: "engine", detail: "~/code/app", group: "ready", needsSetUp: false, disabled: false },
-      { value: "studio", detail: "Not set up · Set up…", group: "set-up", needsSetUp: true, disabled: false },
+      // code-web-astra R5: under Needs setting up, the row says only what to do.
+      { value: "studio", detail: "Set up…", group: "set-up", needsSetUp: true, disabled: false },
       // An older runner, or one not heard from yet, can't say: it can be chosen as it is.
       { value: "box", detail: "Connected", group: "ready", needsSetUp: false, state: { state: "unknown" } },
       // The task waits for it, so a machine that is away can be chosen too.

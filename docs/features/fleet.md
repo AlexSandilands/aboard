@@ -1100,7 +1100,7 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   `movedAway`).
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts: a menu of
   the project's (or epic's) default, **No machine** ("Stays on the board until you choose one"), **Any machine**, then
-  the machines under **Ready** with the project's folder there, **Needs setting up** ("Not set up · Set up…") and
+  the machines under **Ready** with the project's folder there, **Needs setting up** ("Set up…", with a reason only when there is one more specific) and
   **Can't be reached**, each with its note. Once held it is the hold ("On devbox", "devbox · offline") with Pull back
   and [Reassign](#reassigning-a-task) in its popover; the popover says whether a held task has started there
   (`heldSinceText`). The tooltip names the folder the task works in there: the project's checkout as the machine last
@@ -1134,7 +1134,8 @@ project's. No machine owns a task before it starts; the pick only says where it 
   unset; Start planned leaves the task in Planned. With Sail on for the task (its effective flag), the task
   [approved](cortex.md#approval), a repository on the project and a real choice to make (no machine, or more than one),
   it is also in Needs attention (`choose_machine`, computed in `services/summaries.ts`). With Sail off, or with one
-  machine on the board, it isn't: the card says it once. Nothing ever picks a machine for the user.
+  machine on the board, it isn't: the card says it once. Its sidebar row is the badge alone, and the panel's flags
+  strip leaves it to the Run on chip (`stripFlags`). Nothing ever picks a machine for the user.
 - **A chosen machine is the only one that may run it.** There is no fallback to another. To let Cortex pick, the user
   chooses [Any machine](#any-machine) instead, for the task, its epic or its project.
 - **Which automations run.** Start planned, Review PRs, Fix PRs, Merge ready PRs and Task sessions act on tasks a

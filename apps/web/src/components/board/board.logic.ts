@@ -433,6 +433,8 @@ export function attentionLabel(reason: Pick<AttentionReason, "kind" | "message">
  * limits" under a Blocked badge reads "Agree limits"), or null when it would only repeat the badge.
  */
 export function attentionDetail(reason: Pick<AttentionReason, "kind" | "message">): string | null {
+  // Choose a machine is the whole prompt, and its card says it too.
+  if (reason.kind === "choose_machine") return null;
   const label = attentionLabel(reason);
   const message = reason.message.trim();
   if (message.toLowerCase() === label.toLowerCase()) return null;

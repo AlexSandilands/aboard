@@ -86,6 +86,7 @@ const AttentionRow = memo(function AttentionRow({
 }) {
   const reason = topAttention(reasons);
   if (!reason) return null;
+  const detail = attentionDetail(reason);
   return (
     <li className="list-none py-0.5 [contain-intrinsic-size:auto_78px] [content-visibility:auto]">
       <div
@@ -106,7 +107,12 @@ const AttentionRow = memo(function AttentionRow({
           onOpen(task.id);
         }}
       >
-        <div className="relative z-10 h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)">
+        <div
+          className={cn(
+            "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+            detail !== null && "h-[4.875rem]",
+          )}
+        >
           <div className="flex h-5 min-w-0 items-center gap-1.5">
             {project ? <ProjectFavicon title={project.title} icon={project.icon} className="size-4 shrink-0" /> : null}
             <span className="min-w-0 flex-1 truncate text-xs font-medium text-secondary-label">
@@ -132,9 +138,11 @@ const AttentionRow = memo(function AttentionRow({
               <span className="font-mono text-muted-foreground/70">{taskLabel(task)}</span> {task.title}
             </span>
           </div>
-          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
-            <span className="min-w-0 flex-1 truncate text-muted-foreground/60">{attentionDetail(reason)}</span>
-          </div>
+          {detail !== null ? (
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
+              <span className="min-w-0 flex-1 truncate text-muted-foreground/60">{detail}</span>
+            </div>
+          ) : null}
         </div>
       </div>
     </li>
