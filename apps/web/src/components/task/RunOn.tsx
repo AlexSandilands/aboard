@@ -133,12 +133,12 @@ export function RunOnItems({
   options,
   value,
   onPick,
-  label = "Run on",
+  label,
 }: {
   options: RunOnOption[];
   value: string | null;
   onPick: (option: RunOnOption) => void;
-  /** The first part's heading: "Run on" for a task, "Runs on" for a project. */
+  /** The first part's heading, "Runs on" for a project; none under a chip that already says Run on. */
   label?: string;
 }) {
   return (
@@ -146,7 +146,7 @@ export function RunOnItems({
       {runOnGroups(options).map((group, i) => (
         <MenuGroup key={group.label ?? "run-on"}>
           {i > 0 ? <MenuSeparator /> : null}
-          <MenuGroupLabel>{group.label ?? label}</MenuGroupLabel>
+          {(group.label ?? label) ? <MenuGroupLabel>{group.label ?? label}</MenuGroupLabel> : null}
           {group.options.map((option) => (
             <MenuItem
               key={option.value ?? "default"}
