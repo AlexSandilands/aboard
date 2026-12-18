@@ -1117,7 +1117,8 @@ so its Folder row and placement read it as they read any project's folder there.
   from a folder with no remote is another project's, not the folder's), and the folder is exactly a folder project's
   folder there, Cortex records the address on the project (`noticeRemote` in `services/projects.ts`;
   `Project.onMachine.remote`, `projects.machine_folder_remote`, migration `086`), also when the repository already
-  matched another project. Only passed-on calls feed it; not while the project is being moved, nor on a board that
+  matched another project. A machine that has run one of the project's tasks names it by id; it then sends the folder
+  beside the id whenever the folder has a remote, so the remote is still noticed. Only passed-on calls feed it; not while the project is being moved, nor on a board that
   can't be changed (archived, moved away), which still answers the call.
   Changing the folder or machine clears it, and giving the project a repository drops it with the folder. The project's
   lane header then shows a **Git remote** badge that opens its settings at the Folder row, where a notice says what to do

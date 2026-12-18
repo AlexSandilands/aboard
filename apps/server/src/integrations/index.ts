@@ -413,19 +413,24 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   // The user's MCP servers in each CLI, read from the CLI's own list (never written), as it lists them from a folder: a
   // run's worktree, where Claude Code also loads the project's `.mcp.json`, or the temp folder for the settings page.
-  // Kept a minute per provider and folder: `claude mcp list` starts every server to check it.
+  // Kept a minute per provider, CLI and folder (`claude mcp list` starts every server to check it); a Rescan reads again.
   const listUserMcp =
     overrides.listUserMcpServers ??
     ((provider: AgentHarness, cli: string | null, cwd = tmpdir()) =>
       listUserMcpServers(provider, { cli, cwd, userHome: deps.config.userHome }));
   const userMcpLists = new Map<string, { at: number; list: Promise<string[] | null> }>();
-  const userMcpServersOf = (provider: AgentHarness, cwd: string = tmpdir()): Promise<string[] | null> => {
-    const key = `${provider}\0${cwd}`;
+  const userMcpServersOf = (
+    provider: AgentHarness,
+    cwd: string = tmpdir(),
+    refresh = false,
+  ): Promise<string[] | null> => {
+    const cli = harnessCliSetting(deps.services().settings.get(), provider);
+    const key = JSON.stringify([provider, cli, cwd]);
     const now = Date.now();
     for (const [k, kept] of userMcpLists) if (now - kept.at >= 60_000) userMcpLists.delete(k);
     const kept = userMcpLists.get(key);
-    if (kept) return kept.list;
-    const list = listUserMcp(provider, harnessCliSetting(deps.services().settings.get(), provider), cwd);
+    if (kept && !refresh) return kept.list;
+    const list = listUserMcp(provider, cli, cwd);
     userMcpLists.set(key, { at: now, list });
     return list;
   };
@@ -950,6 +955,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     freshness: heldFreshness,
     contact,
+    bringImage,
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -1463,7 +1469,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     agentModels: (refresh) => agentModels.status(refresh),
     providerLimits: (refresh) => providerLimits.read({ refresh }),
     demoProviderLimits: (list) => providerLimits.demo(list),
-    userMcpServers: (provider) => userMcpServersOf(provider),
+    userMcpServers: (provider, refresh) => userMcpServersOf(provider, undefined, refresh),
     sessionLaunchOptions: (taskId, handoffId, moveTo) =>
       sessionLaunch.options(taskId, handoffId ? customHandoffs.get(handoffId).model : undefined, moveTo),
     startCustomHandoff: (taskId, handoffId, input, actor) => customHandoffs.start(taskId, handoffId, input, actor),

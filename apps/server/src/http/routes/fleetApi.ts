@@ -254,7 +254,7 @@ export function registerFleetApiRoutes(
         limits: () => integrations.providerLimits(refresh),
         userMcp: async () => {
           const harnesses = limitProviders(services.settings.get());
-          const lists = await Promise.all(harnesses.map((h) => integrations.userMcpServers(h)));
+          const lists = await Promise.all(harnesses.map((h) => integrations.userMcpServers(h, refresh)));
           return Object.fromEntries(harnesses.map((h, i) => [h, lists[i] ?? null])) satisfies UserMcpServersReport;
         },
       };

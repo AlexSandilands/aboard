@@ -92,20 +92,37 @@ export function createMachineProviders(deps: {
    * the providers on now is fresh for its window whatever it lists: a machine that can't list one (its settings didn't
    * take, or its limits are a demo's) isn't asked again at every read.
    */
-  const askedWith = new Map<string, string>();
-  const enabledNow = () => limitProviders(deps.services().settings.get()).join(",");
+  const askedWith = new Map<string, { enabled: string; clis: string }>();
+  /** Asks numbered as they start, and per `machine|part` the number of the one whose answer is kept. */
+  let asks = 0;
+  const storedBy = new Map<string, number>();
+  /**
+   * What a part is read for: the providers switched on, and the CLI paths set for the machine, so one read from another
+   * executable (its models, limits and MCP servers) is stale once the path changes.
+   */
+  const askedFor = (machineId: string) => ({
+    enabled: limitProviders(deps.services().settings.get()).join(","),
+    clis: JSON.stringify(fleet().cliPaths(machineId)),
+  });
 
   const ask = (machineId: string, parts: ProviderReportPart[], refresh: boolean): Promise<MachineProviderAnswer> => {
     const key = `${machineId}|${parts.join(",")}|${refresh ? 1 : 0}`;
     const running = inFlight.get(key);
     if (running) return running;
     const asking = (async () => {
-      const enabled = enabledNow();
+      const enabled = askedFor(machineId);
+      const asked = ++asks;
       await sendSettings(machineId);
       const answer = await deps.remoteWork.providerReport(machineId, { parts, refresh });
       if (answer.kind === "answered") {
-        for (const part of parts) askedWith.set(`${machineId}|${part}`, enabled);
-        fleet().storeReport(machineId, receivedNow(answer.report));
+        // Only the parts no later ask has stored: a read that answers after a Rescan asked since is older than it.
+        const newer = parts.filter((part) => (storedBy.get(`${machineId}|${part}`) ?? 0) < asked);
+        for (const part of newer) {
+          askedWith.set(`${machineId}|${part}`, enabled);
+          storedBy.set(`${machineId}|${part}`, asked);
+        }
+        const report = receivedNow(answer.report);
+        fleet().storeReport(machineId, pick(report, newer));
         deps.publish({ type: "machineProviders.changed", machineId });
       }
       return answer;
@@ -140,7 +157,11 @@ export function createMachineProviders(deps: {
    * started) listing each of them. One switched on since it was read makes it stale, once.
    */
   const covers = (machineId: string, report: MachineProviderReport, part: ProviderReportPart): boolean => {
-    if (askedWith.get(`${machineId}|${part}`) === enabledNow()) return true;
+    const asked = askedWith.get(`${machineId}|${part}`);
+    const current = askedFor(machineId);
+    // Read from another CLI than the one set now.
+    if (asked && asked.clis !== current.clis) return false;
+    if (asked?.enabled === current.enabled) return true;
     const enabled = () => limitProviders(deps.services().settings.get());
     if (part === "limits" && report.limits?.ok) {
       const listed = new Set(report.limits.value.providers.map((p) => p.provider));

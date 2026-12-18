@@ -113,6 +113,8 @@ export interface FleetSyncDeps {
   contact?: Pick<MachineContact, "start" | "stop">;
   /** Told how each round ended, so what judges a held task waits for its log after a wake. */
   freshness?: HeldFreshness;
+  /** Fetches an image this server keeps only in its bucket (one restored before its images came back). */
+  bringImage?: (id: string) => Promise<void>;
   now?: () => Date;
   log?: Logger;
 }
@@ -221,6 +223,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (method === "attachment") {
       // An image of a task, for an agent on a machine that keeps no copies (ADR 0042) to open as a file there.
       const { id } = AttachmentParams.parse(params);
+      await deps.bringImage?.(id);
       const { attachment, bytes } = services().attachments.read(id);
       return {
         filename: attachment.filename,

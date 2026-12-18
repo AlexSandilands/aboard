@@ -1749,10 +1749,17 @@ run does.
 **Cortex's settings.** A runner's own settings were never set by anyone, so Cortex sends the ones a machine works by
 (`MACHINE_SETTING_KEYS`): auto-review, the round limit, the board reviewer and its budget, the built-in review skill,
 the operation models, tiers and profiles, which providers are on, and ticket systems. They go with
-`PUT /fleet/settings` before a run and on each round of the log when they changed. Each send carries a `revision` (a
-hash of what was sent), which the runner keeps in `runner_state` and reports with every answer to the log read
-(`ChangesResponse.settingsRevision`): a machine that reports another one, or none, is sent them again. Where each CLI
-is (`cliPath`) stays the machine's own.
+`PUT /fleet/settings` before a run and on each round of the log when they changed, one at a time per machine, so an
+older send can't land after a newer one. Each send carries a `revision`, a hash of what the machine keeps and runs by:
+the settings, the CLI paths set for it from Cortex and Share session history (not the providers in use, which it holds
+only until a restart). The runner keeps it in `runner_state` and reports it with every answer to the log read
+(`ChangesResponse.settingsRevision`): a machine that reports another one, or none, is sent them again. A send whose
+answer is lost counts as unsent, so the next round sends what is current then, even when that is what was sent before
+it. A refusal is said, never taken as sent: the CLI path setter shows the machine as unanswered. Where each CLI is
+(`cliPath`) stays the machine's own unless one is set for it from Cortex. What Cortex keeps of a machine's models,
+limits and MCP servers is kept by the CLI paths it was read with, so a changed path reads them again, and an answer that
+arrives after a newer Rescan's doesn't replace it. On the machine, the MCP server lists are kept a minute by provider,
+CLI and folder, and a Rescan reads them again.
 
 #### The dispatch fence
 

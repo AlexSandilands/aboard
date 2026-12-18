@@ -283,8 +283,9 @@ export interface Integrations {
   /**
    * The MCP servers the user set up in a provider's CLI, by the names tool rules use, or null when it can't say: for the
    * warning that a ticket system's or automation's server isn't installed in the provider that runs them.
+   * A Rescan (`refresh`) reads them again rather than serving the list kept for a minute.
    */
-  userMcpServers(provider: AgentHarness): Promise<string[] | null>;
+  userMcpServers(provider: AgentHarness, refresh?: boolean): Promise<string[] | null>;
   /**
    * What the new-session dialog offers for a task (see SessionLaunchIntegration). With `handoffId`, like
    * t3LaunchOptions, the models follow that custom hand-off's model.

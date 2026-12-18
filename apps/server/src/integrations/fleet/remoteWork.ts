@@ -690,10 +690,23 @@ export function createRemoteWork(deps: {
     }
   };
 
-  const syncSettings: RemoteWork["syncSettings"] = async (machineId) => {
+  /** Per machine, the settings PUT under way: one at a time, so an older one can't land after a newer one. */
+  const settingsSending = new Map<string, Promise<void>>();
+
+  const syncSettings: RemoteWork["syncSettings"] = (machineId) => {
+    const before = settingsSending.get(machineId) ?? Promise.resolve();
+    const sending = before.then(() => sendSettingsNow(machineId));
+    const settled: Promise<void> = sending
+      .catch(() => {})
+      .finally(() => {
+        if (settingsSending.get(machineId) === settled) settingsSending.delete(machineId);
+      });
+    settingsSending.set(machineId, settled);
+    return sending;
+  };
+
+  const sendSettingsNow = async (machineId: string): Promise<void> => {
     const settings = machineSettingsOf(services().settings.get());
-    // Of what is sent, not of what the machine ends up with: it keeps its own CLI paths and skips what it can't read.
-    const revision = createHash("sha256").update(JSON.stringify(settings)).digest("base64url").slice(0, 16);
     // Beside the settings, not in them (no setting holds it), and kept out of the revision: the machine forgets it on a
     // restart and checks every provider until it is sent again, which a change of it or of the version does.
     const configuredProviders = deps.providersInUse?.() ?? providersInUse(services());
@@ -705,10 +718,20 @@ export function createRemoteWork(deps: {
     const cliPaths = services().fleet.cliPaths(machineId);
     // The machine's own Share session history, which it checks before it serves a transcript.
     const shareSessions = services().fleet.sharesSessions(machineId);
-    const text = `${instanceId}\n${version ?? ""}\n${JSON.stringify(settings)}\n${configuredProviders.join(",")}\n${JSON.stringify(cliPaths)}\n${shareSessions}`;
+    // Of everything sent that the machine keeps and runs by, not of what it ends up with (it keeps its own CLI paths
+    // where none is set, and skips what it can't read): one that reports another revision with its log has other
+    // settings, CLI paths or sharing than these, and is sent them again.
+    const revision = createHash("sha256")
+      .update(JSON.stringify([settings, cliPaths, shareSessions]))
+      .digest("base64url")
+      .slice(0, 16);
+    const text = `${instanceId}\n${version ?? ""}\n${revision}\n${configuredProviders.join(",")}`;
     // Also when a machine that says what it has has something else: its database was replaced at the same version.
     const lost = heldSettings.has(machineId) && heldSettings.get(machineId) !== revision;
     if (sentSettings.get(machineId) === text && !lost) return;
+    // Until it answers, what the machine has is unknown: a PUT whose answer is lost may still have landed, so the next
+    // sync sends again whatever these are by then.
+    sentSettings.delete(machineId);
     const res = await deps.fleet.request(
       machineId,
       FLEET_SETTINGS_PATH,
