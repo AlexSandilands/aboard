@@ -449,7 +449,9 @@ Litestream, which passes it on, waits for the server to close its database and s
 which Railway only gives when asked (`drainingSeconds`).
 
 `node /app/entrypoint.mjs health` is the image's health check. Railway asks `/api/health` itself, which needs no
-credential. `litestream <arguments>` as the container's command runs Litestream with the bucket's config.
+credential. `litestream <arguments>` as the container's command runs Litestream with the bucket's config, written to a temp
+file of its own so the server's Litestream keeps its config. A list of boards it can't read doesn't stop it, as that is
+what it is there to restore: the config then has the list and the first board, and it says so.
 
 | Variable | What it is |
 | -------- | ---------- |

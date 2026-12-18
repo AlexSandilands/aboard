@@ -5,7 +5,14 @@ import { DatabaseSync } from "node:sqlite";
 import { brandEnv } from "@repo/contracts";
 import { loadBucket } from "@repo/server/bucket";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { boardsToRestore, replicateConfig, restoreConfig, serverEnv, type Env } from "./hosting.ts";
+import {
+  boardsForLitestream,
+  boardsToRestore,
+  replicateConfig,
+  restoreConfig,
+  serverEnv,
+  type Env,
+} from "./hosting.ts";
 
 const branded = (values: Env): Env =>
   Object.fromEntries(Object.entries(values).map(([key, value]) => [brandEnv(key), value]));
@@ -134,5 +141,12 @@ describe("boardsToRestore", () => {
   it("throws for a list that can't be read, so nothing starts over it", () => {
     writeFileSync(join(dataDir, "server.sqlite"), "not a database at all");
     expect(() => boardsToRestore(dataDir)).toThrow("file is not a database");
+  });
+
+  it("doesn't stop Litestream by hand over a list that can't be read, the case it is there for", () => {
+    writeFileSync(join(dataDir, "server.sqlite"), "not a database at all");
+    const warned: string[] = [];
+    expect(boardsForLitestream(dataDir, (line) => warned.push(line))).toEqual([{ id: "", first: true, name: null }]);
+    expect(warned).toEqual([expect.stringContaining("can't be read (file is not a database)")]);
   });
 });

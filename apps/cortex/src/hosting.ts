@@ -120,3 +120,22 @@ export function restoreConfig(bucket: BucketConfig, dataDir: string, boards: rea
  */
 export const boardsToRestore = (dataDir: string): Array<BoardPlace & { name: string | null }> =>
   boardsOnDisk(dataDir) ?? [{ ...FIRST, name: null }];
+
+/**
+ * The boards `litestream <arguments>` is told of. A list that can't be read is what it is there to fix by hand, so it
+ * doesn't stop it: the config then has the list and the first board, and `warn` says why the rest aren't in it.
+ */
+export function boardsForLitestream(
+  dataDir: string,
+  warn: (message: string) => void,
+): Array<BoardPlace & { name: string | null }> {
+  try {
+    return boardsToRestore(dataDir);
+  } catch (error) {
+    warn(
+      `the list of boards can't be read (${(error as Error).message}), so only it and the first board are in the ` +
+        "config: restore the list first, then run this again for the others",
+    );
+    return [{ ...FIRST, name: null }];
+  }
+}
