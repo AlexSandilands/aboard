@@ -363,7 +363,10 @@ export const BackupDiffTask = z.object({
   status: z.string(),
   kind: z.string(),
   projectName: z.string().nullable(),
-  /** A task can only come back into a project that is on the board. */
+  /**
+   * A task can only come back into a project that is on the board, or one the backup has that comes back with it: not
+   * one whose repository another project here has.
+   */
   projectOnBoard: z.boolean(),
   change: z.enum(["missing", "changed"]),
   /**

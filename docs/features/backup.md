@@ -305,7 +305,10 @@ A backup from before the move still holds the project's tasks:
   and its checkbox is off. Restoring it by itself, also from the CLI's `restore-task`, is refused with the same reason.
   A pointer counts only while the task is still where it leads (`whereIs(...).now`): once that board was restored from
   before the move, or the task was purged there, the task is on no board, so it can be restored here, and the stale
-  pointer goes in the same write.
+  pointer goes in the same write. Its project, on no board either then, comes back from the backup with it, unless a
+  project here has its repository. A board on the list that can't be read may still have the task, so a pointer to it
+  counts (`unreadable`). The CLI reads one board alone, with no other to follow a pointer to: it takes every pointer to
+  count, so a task behind a stale one comes back from Settings, while the server runs.
 - **Restore → Whole board** warns how many tasks would come back as a second copy, per board they live on now. Restoring
   the whole board is still the owner's choice after that.
 

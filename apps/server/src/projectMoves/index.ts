@@ -648,7 +648,9 @@ export function createProjectMoves(
     for (;;) {
       const next = pointer.board.id;
       ctx = host.moving.contextOf(next);
-      if (!ctx || seen.has(next)) return { pointer: first, now: null };
+      if (!ctx || seen.has(next)) {
+        return { pointer: first, now: null, ...(!ctx && recordOf(next) ? { unreadable: true } : {}) };
+      }
       seen.add(next);
       const task = ctx.db.prepare("SELECT id, number, number_prefix FROM tasks WHERE id = ?").get(pointer.taskId) as
         | Row

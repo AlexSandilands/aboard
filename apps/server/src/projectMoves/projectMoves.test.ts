@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -930,14 +930,36 @@ describe("a moved project and the backup", () => {
       // Personal goes back to before the move: the task is on no board, and Main's pointer names where it isn't.
       ctxOf(s, personal).services.backup.restoreBoard(personalBefore, { attachmentsFrom: null });
       expect(s.host.projectMoves.whereIs(main, task.id)?.now).toBeNull();
-      // Its project comes back from Main's backup first, then the task can.
-      A.db
-        .prepare("INSERT INTO projects (id, title, position, created_at, updated_at) VALUES (?, 'App', 'z', ?, ?)")
-        .run(project.id, now(), now());
+      // Its project, on no board either, comes back from Main's backup with it.
       expect(A.services.backup.diff(before).tasks.find((t) => t.taskId === task.id)?.movedAway).toBeNull();
       A.services.backup.restoreTask(before, task.number, { actor: "user" });
       expect(A.services.tasks.resolveId(task.id)).toBe(task.id);
+      expect(A.services.projects.list().find((p) => p.id === project.id)?.title).toBe(project.title);
       expect(count(A.db, "SELECT count(*) AS n FROM moved_tasks WHERE task_id = ?", task.id)).toBe(0);
+    },
+    TIMEOUT.timeout,
+  );
+  it(
+    "doesn't restore a moved task while the board it went to can't be read: it may be there",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const added = await s.add("Personal");
+      const A = ctxOf(s, main);
+      const { project, task } = seed(A);
+      const before = A.services.backup.dump();
+      await moved(s, main, { projectId: project.id, to: { board: added.id } });
+      // Personal's database is gone: it is on the list, and fails to open.
+      await s.stop();
+      rmSync(join(added.folder, "data.sqlite"), { force: true });
+      const broken = await boardsServer(s.config, quiet);
+      expect(broken.host.list().find((b) => b.id === added.id)?.state).toBe("failed");
+      expect(broken.host.projectMoves.whereIs(main, task.id)).toMatchObject({ now: null, unreadable: true });
+      const B = ctxOf(broken, main);
+      expect(() => B.services.backup.restoreTask(before, task.number, { actor: "user" })).toThrow(
+        /moved with its project/,
+      );
+      expect(count(B.db, "SELECT count(*) AS n FROM tasks WHERE id = ?", task.id)).toBe(0);
     },
     TIMEOUT.timeout,
   );
