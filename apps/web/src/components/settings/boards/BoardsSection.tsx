@@ -232,7 +232,7 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
   const busy = restore.isPending || archive.isPending || remove.isPending;
   const can = boardActions(board, list);
   const done = () => setDoing(nextRowAction(doing, null, busy));
-  const toggle = (what: "archive" | "delete" | "turn-on") => setDoing(nextRowAction(doing, what, busy));
+  const toggle = (what: "rename" | "archive" | "delete" | "turn-on") => setDoing(nextRowAction(doing, what, busy));
   const archived = board.state === "archived";
   return (
     <li className="flex flex-col gap-2 px-3 py-2.5 sm:px-4">
@@ -260,7 +260,8 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
                     variant="ghost-muted"
                     className="pointer-coarse:size-10"
                     aria-label={`Rename ${board.name}`}
-                    onClick={() => setDoing("rename")}
+                    disabled={busy}
+                    onClick={() => toggle("rename")}
                   >
                     <PencilIcon className="size-3" />
                   </Button>
@@ -283,7 +284,7 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
             <Button
               size="sm"
               variant="outline"
-              disabled={restore.isPending}
+              disabled={busy}
               aria-expanded={board.moved && can.restore ? doing === "turn-on" : undefined}
               onClick={() => (board.moved && can.restore ? toggle("turn-on") : restore.mutate(board.id))}
             >
@@ -296,6 +297,7 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
               variant="outline"
               aria-label={`Archive ${board.name}`}
               aria-expanded={doing === "archive"}
+              disabled={busy}
               onClick={() => toggle("archive")}
             >
               Archive…
@@ -307,6 +309,7 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
               variant="outline"
               aria-label={`Delete ${board.name}`}
               aria-expanded={doing === "delete"}
+              disabled={busy}
               onClick={() => toggle("delete")}
             >
               Delete…

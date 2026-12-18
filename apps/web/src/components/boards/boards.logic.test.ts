@@ -216,5 +216,7 @@ describe("nextRowAction", () => {
     expect(nextRowAction("delete", null, true)).toBe("delete");
     expect(nextRowAction("delete", "delete", true)).toBe("delete");
     expect(nextRowAction("delete", "archive", true)).toBe("delete");
+    // Rename goes through here too: opening its field mid-delete would hide the delete and its refusal.
+    expect(nextRowAction<"rename" | "delete">("delete", "rename", true)).toBe("delete");
   });
 });
