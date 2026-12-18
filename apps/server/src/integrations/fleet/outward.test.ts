@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -220,6 +220,32 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
       },
     });
   });
+
+  // A folder it can't write in stands in for a file Windows couldn't make private: either way the save throws (R2).
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "stays connected when it can't save what the welcome changed, and keeps it in memory (R2)",
+    async () => {
+      const runner = await start({ role: "runner" }, outwardEvery({ heartbeatEveryMs: 40 }));
+      const board = await fakeBoard();
+      const home = homeOf(runner);
+      createConnectionFile(home).write({ url: board.url, token: "id.secret", board: board.identity });
+      const machine = await board.connection();
+      await machine.ask(FLEET_DESCRIPTOR_PATH);
+      chmodSync(home, 0o500);
+      cleanups.push(() => chmodSync(home, 0o700));
+
+      // Renamed, and a Cortex that asks: both are saved to the file, which fails here.
+      machine.send({
+        type: "welcome",
+        board: { ...board.identity, name: "renamed" },
+        protocolVersion: MACHINE_PROTOCOL_VERSION,
+        asks: true,
+      });
+      await until(() => expect(machine.heartbeats.length).toBeGreaterThan(2));
+      expect(await statusOf(runner)).toMatchObject({ state: "connected", board: { name: "renamed" } });
+      expect(createConnectionFile(home).read()?.board.name).toBe("fake");
+    },
+  );
 
   it("is heard from by its heartbeat, and gone once Cortex hears nothing for a while", async () => {
     // Looked at often, and given up on soon; the clock is the real one.
