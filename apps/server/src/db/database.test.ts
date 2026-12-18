@@ -20,7 +20,8 @@ describe("migrations", () => {
 
   it("gives each migration file a number of its own", () => {
     // A code migration shares its number with the file it goes with.
-    const files = readdirSync(fileURLToPath(new URL("./migrations/", import.meta.url)));
+    // In the order of their names, which readdir needn't keep.
+    const files = readdirSync(fileURLToPath(new URL("./migrations/", import.meta.url))).toSorted();
     const numbers = files.map((name) => name.slice(0, 3));
     // But 036 and 086: databases, backups and board files know each by its name, so they keep it. Both of a number
     // apply, in the order of their names.
