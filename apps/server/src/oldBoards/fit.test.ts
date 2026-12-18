@@ -1,6 +1,6 @@
 import { SAIL_START_PLANNED, type BoardDump, type MigrationExtras } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { fitMigration } from "./fit.ts";
+import { fitForCortex, fitMigration } from "./fit.ts";
 
 // Fitting a board from an old board server for Cortex: two projects of one repository become one.
 
@@ -48,5 +48,49 @@ describe("combining two projects of one repository", () => {
     const pause = (projectId: string, why: string) => ({ automation: SAIL_START_PLANNED, project_id: projectId, why });
     const { extras } = fit([], [pause("a", "the other's"), pause("z", "its own")]);
     expect(extras.tables.sail_auto_pauses).toEqual([expect.objectContaining({ project_id: "z", why: "its own" })]);
+  });
+});
+
+describe("approvals of boards brought in", () => {
+  const owner = { kind: "owner", id: "browser", name: "Test browser" } as const;
+  const approval = (how: string, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      how,
+      by: owner,
+      at: "2026-11-01",
+      content: "c",
+      place: "p",
+      drifted: false,
+      begun: false,
+      ...extra,
+    });
+  const dump = {
+    projects: [],
+    tasks: [
+      { task: { id: "own", approval_json: approval("own") } },
+      {
+        task: {
+          id: "trusted",
+          approval_json: approval("trusted", { trust: { machineId: "m", deviceId: "d", level: "full" } }),
+        },
+      },
+      { task: { id: "waiting", approval_json: null } },
+    ],
+  } as unknown as BoardDump;
+  const fitted = (keepApprovals: "approved" | "exactly" | "none", by: typeof owner = owner) =>
+    Object.fromEntries(
+      fitForCortex(dump, { by, at: "2026-12-01", keepApprovals }).tasks.map((b) => [
+        String(b.task.id),
+        b.task.approval_json === null ? null : (JSON.parse(String(b.task.approval_json)) as { how: string }).how,
+      ]),
+    );
+
+  it("never keeps another server's Trusted machine's approval, which no trust here could take back", () => {
+    expect(fitted("exactly")).toEqual({ own: "own", trusted: null, waiting: null });
+    expect(fitted("approved")).toEqual({ own: "own", trusted: "moved", waiting: "moved" });
+  });
+
+  it("brought in by someone else, every task waits for the owner, whatever the file says", () => {
+    expect(fitted("none")).toEqual({ own: null, trusted: null, waiting: null });
   });
 });

@@ -72,6 +72,14 @@ const elsewhere = (dump: BoardDump, from: BoardFileSource): string[] =>
       )
     : [];
 
+/**
+ * How a bring keeps approvals. The file's `from` is only what the file says: it decides nothing on its own. The owner
+ * bringing boards in approves them, as #399 did; a file that says it is a Cortex's is held to its approvals, which is
+ * stricter. Anyone else brings in only tasks that wait for the owner.
+ */
+const approvalsFor = (deps: Pick<BringDeps, "by" | "from">): "approved" | "exactly" | "none" =>
+  deps.by.kind !== "owner" ? "none" : deps.from === "cortex" ? "exactly" : "approved";
+
 /** The id of a dump's General project, from its settings. */
 const generalOf = (dump: BoardDump): string | null => {
   const row = dump.settings.find((r) => r.key === GENERAL_PROJECT_KEY);
@@ -172,7 +180,7 @@ export async function bringBoards(
           folderMachine: machineId,
           by: deps.by,
           at,
-          keepApprovals: deps.from === "cortex" ? "exactly" : "approved",
+          keepApprovals: approvalsFor(deps),
         },
       );
       const staged = host.moving.stage();
