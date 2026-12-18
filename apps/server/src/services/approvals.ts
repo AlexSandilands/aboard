@@ -171,6 +171,11 @@ export interface ApprovalsService {
    * change of trust, and when the board opens.
    */
   recheckTrust(): void;
+  /**
+   * The name of the Trusted machine the running code acts for, at the level it has now (ADR 0046): the owner alone moves
+   * its agents' tasks to Planned. Null for anyone else. The level is the one approval uses too (M40, R10).
+   */
+  trustedCaller(): string | null;
   /** Fills in what was approved for tasks from before the gate: at start, and after a restore. */
   seal(): void;
   /** After a restore: only the owner's keeps the approvals the backup has. */
@@ -435,6 +440,11 @@ export function createApprovalsService(
         (trust) => (trust.deviceId === deviceId ? level : null),
         () => why,
       );
+    },
+
+    trustedCaller() {
+      const by = currentRequester();
+      return trustOf(by)?.level === "trusted" ? (by?.name ?? "This machine") : null;
     },
 
     recheckTrust() {

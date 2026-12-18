@@ -307,6 +307,24 @@ describe("trust taken back", () => {
     expect(gate(task.id).needed).toBe(true);
   });
 
+  it("places a call let in at Full and held to Trusted as Trusted: in Backlog, for the owner to move (R10)", async () => {
+    const { services, trust } = await cloud();
+    const engine = addMachine(services);
+    trust(engine.id, "full");
+    const caller = services.machineTrust.requester(services.fleet.get(engine.id));
+    trust(engine.id, "trusted");
+    const project = services.projects.create({ title: "Late" });
+    const task = asRequester(caller, () => services.tasks.create({ projectId: project.id, title: "During", plan }));
+    expect(services.tasks.summary(task.id).status).toBe("backlog");
+    const planned = services.projects.create({ title: "Later" });
+    const made = asRequester(caller, () =>
+      services.tasks.create({ projectId: planned.id, title: "Moved", plan, status: "backlog" }),
+    );
+    expect(() => asRequester(caller, () => services.tasks.move(made.id, { status: "planned" }, "claude"))).toThrow(
+      "is Trusted",
+    );
+  });
+
   it("by revoking the credential cancels its approvals on what hasn't started, and approves nothing when raised", async () => {
     const { h, services, trust, make, gate, browser } = await cloud();
     const engine = addMachine(services);

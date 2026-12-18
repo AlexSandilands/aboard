@@ -38,7 +38,7 @@ import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
 import { assembleSummaries, taskRef, type AssembledTask } from "./summaries.ts";
 import { approveEpicMachine, type ApprovalsService } from "./approvals.ts";
-import { actsAsOwner, isOwner, trustedMachine } from "./requester.ts";
+import { actsAsOwner, isOwner } from "./requester.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { ImportsModule } from "./imports.ts";
 import type { LabelsModule } from "./labels.ts";
@@ -181,7 +181,7 @@ export function createTasksService(
     imports: () => ImportsModule;
     templates: TemplatesService;
     relations: () => RelationsModule;
-    approvals: () => Pick<ApprovalsService, "forNew" | "ownerFlagged">;
+    approvals: () => Pick<ApprovalsService, "forNew" | "ownerFlagged" | "trustedCaller">;
     attachments: AttachmentsService;
     /** Tokens of the task's sessions for its detail; optional so tests that build tasks alone needn't. */
     usage?: Pick<UsageService, "taskUsage">;
@@ -588,7 +588,7 @@ export function createTasksService(
         const numbering = opts.number ?? deps.numbering?.() ?? { prefix: "", number: repos.tasks.nextNumber() };
         // A Trusted machine's tasks wait in Backlog for the owner to move them to Planned (ADR 0046).
         const wanted = input.status ?? (input.plan && hasSteps ? "planned" : "backlog");
-        const status = wanted === "planned" && trustedMachine() !== null ? "backlog" : wanted;
+        const status = wanted === "planned" && deps.approvals().trustedCaller() !== null ? "backlog" : wanted;
         if (status === "planned" && !hasSteps && !manual) {
           throw new AppError(
             "VALIDATION",
@@ -1061,7 +1061,7 @@ export function createTasksService(
         if (statusChanged && status !== "backlog" && !current.manual && repos.plans.countSteps(id) === 0) {
           throw planRequired(taskNumberValue(current));
         }
-        const trusted = trustedMachine();
+        const trusted = deps.approvals().trustedCaller();
         if (intoPlanned && trusted !== null) {
           throw new AppError(
             "VALIDATION",
