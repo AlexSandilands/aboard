@@ -162,6 +162,24 @@ describe("service install", () => {
     expect(await runServiceCommand(["install", "--cortex"], byHand.deps)).toBe(1);
     expect(byHand.files.size).toBe(0);
     expect(byHand.lines.at(-1)).toContain("A Cortex is already running at http://127.0.0.1:4319");
+
+    // The service runs the runner alone: the Cortex that answers isn't its.
+    const runnerOnly = fakeDeps({
+      cortexUrl: async () => "http://127.0.0.1:4319",
+      answers: { "systemctl --user is-active": { stdout: "active\n" }, "loginctl show-user": { stdout: "yes" } },
+    });
+    expect(await runServiceCommand(["install", "--cortex"], runnerOnly.deps)).toBe(1);
+    expect(runnerOnly.files.size).toBe(0);
+    expect(runnerOnly.deps.switches().cortex).toBe(false);
+    expect(runnerOnly.lines.at(-1)).toContain("A Cortex is already running at http://127.0.0.1:4319");
+
+    // The service's own, switched on there: reinstalled over.
+    const own = fakeDeps({
+      cortexUrl: async () => "http://127.0.0.1:4319",
+      answers: { "systemctl --user is-active": { stdout: "active\n" }, "loginctl show-user": { stdout: "yes" } },
+    });
+    own.deps.setSwitches({ ...own.deps.switches(), cortex: true });
+    expect(await runServiceCommand(["install", "--cortex"], own.deps)).toBe(0);
   });
 
   it("refuses while a runner started by hand holds the port, but reinstalls over the service's own", async () => {
