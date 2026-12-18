@@ -16,6 +16,8 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { useSetMachineBoard } from "~/state/fleet";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
+import { useBoards } from "~/state/boards";
+import { resetLimitsLabel } from "./fleet.logic";
 import { Part } from "./parts";
 
 // The boards of the server a machine works for, on its card (ADR 0038, mockup layout 2): the machine's limits in the
@@ -182,15 +184,20 @@ export function MachineBoardsPart({ machine }: { machine: Machine }) {
   const totals = sail?.limits ?? null;
   const reset = useUpdateMachineLimits(machine.id);
   const [perBoard, setPerBoard] = useState(false);
+  const boards = useBoards().data;
+  // Under the machine's values, not in the heading: it is about them, and a phone has no room beside the title.
   const own = sail?.ownLimits ? (
-    <Button size="sm" variant="ghost" disabled={reset.isPending} onClick={() => reset.mutate({ reset: true })}>
-      Use the board&apos;s limits
-    </Button>
+    <div>
+      <Button size="sm" variant="outline" disabled={reset.isPending} onClick={() => reset.mutate({ reset: true })}>
+        {resetLimitsLabel(boards, machine.boards !== null)}
+      </Button>
+    </div>
   ) : null;
   if (!machine.boards) {
     return totals ? (
-      <Part title="Limits" action={own}>
+      <Part title="Limits">
         <LimitsTable machine={machine} totals={totals} />
+        {own}
       </Part>
     ) : null;
   }
@@ -207,12 +214,9 @@ export function MachineBoardsPart({ machine }: { machine: Machine }) {
         </>
       }
       action={
-        <span className="flex items-center gap-1">
-          {own}
-          <Button size="sm" variant="ghost" aria-expanded={perBoard} onClick={() => setPerBoard(!perBoard)}>
-            {perBoard ? "Hide limits per board" : "Limits per board"}
-          </Button>
-        </span>
+        <Button size="sm" variant="ghost" aria-expanded={perBoard} onClick={() => setPerBoard(!perBoard)}>
+          {perBoard ? "Hide per board" : "Limits per board"}
+        </Button>
       }
     >
       <LimitsTable machine={machine} totals={totals}>
@@ -220,6 +224,7 @@ export function MachineBoardsPart({ machine }: { machine: Machine }) {
           <BoardRow key={board.id} machine={machine} board={board} totals={totals} cells={perBoard} />
         ))}
       </LimitsTable>
+      {own}
     </Part>
   );
 }

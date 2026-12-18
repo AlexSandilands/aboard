@@ -43,7 +43,7 @@ export function Part({
       ref={ref}
       className="flex scroll-mt-4 flex-col gap-2 border-t border-border/50 px-3 py-3 first:border-t-0 sm:px-4"
     >
-      <div className="flex min-h-6 items-center justify-between gap-2">
+      <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div className="flex min-w-0 items-center gap-1">
           <h3 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
           {info ? <InfoHover label={infoLabel ?? `More about ${title}`}>{info}</InfoHover> : null}

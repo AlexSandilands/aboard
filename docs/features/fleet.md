@@ -378,7 +378,7 @@ polls.
   anything wrong (logins missing, a project it can't push, no CLI sessions, an update waiting, running or failed), a
   callout for a machine that isn't connected, then four tabs: **Providers** ([Ready for](#ready-for), Projects, each
   project's folder there with Set up: [projects on a machine](#projects-on-a-machine), and T3 Code on the machine),
-  **Limits** (every limit of the machine, the one place they are edited, with **Use the board's limits** once it has its
+  **Limits** (every limit of the machine, the one place they are edited, with **Use <default board>'s limits** once it has its
   own; with several boards also the boards it works for and, behind **Limits per board**, each board's own), **Trust** ([machine trust](cortex.md#machine-trust): Ask, Trusted or Full trust, with a line saying
   what the chosen one does; raising it to Full trust asks first; this computer's runner shows that it is always
   trusted; then **Share session history with every board**: [transcripts](#sessions-usage-and-transcripts)) and
@@ -1983,7 +1983,7 @@ differs from what the machine has, which every answer to the log read says (`Cha
 
 **Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's
 (`SailLimits`, `machines.sail_limits_json`; none set means the board's own), by the machine's clock. The machine's
-**Limits** tab in Settings › Server › Fleet is the one place they are edited, with **Use the board's limits** once it
+**Limits** tab in Settings › Server › Fleet is the one place they are edited, with **Use <default board>'s limits for every board** (a reset takes the default board's Sail limits, whichever board the page is on) once it
 has its own (`GET /api/sail/fleet`); Settings → Sail → Limits & safety keeps the board's and links there. Cortex holds its runs to them (`machineAgentHold`,
 [tasks on a machine](#tasks-on-a-machine-of-cortex)). Dry run, the agent defaults and worktree retention are shared.
 

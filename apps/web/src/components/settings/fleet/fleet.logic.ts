@@ -422,3 +422,16 @@ export function removeMachineText(machine: Pick<Machine, "trust" | "updatesWithA
     return "It is this computer's own runner: it joins again when the server next starts.";
   return `The runner stays installed there; ${SERVER_LAUNCHER_NAME} service uninstall removes it.`;
 }
+
+/**
+ * The reset of a machine's own limits: it takes the default board's Sail limits for every board the machine works for,
+ * whichever board the page is on, so it names that board (and the scope, with several).
+ */
+export function resetLimitsLabel(
+  list: { current?: string; boards: readonly { name: string; isDefault: boolean }[] } | undefined,
+  severalBoards: boolean,
+): string {
+  const named = list?.boards.find((b) => b.isDefault)?.name;
+  const whose = named ? `${named}'s` : "the default board's";
+  return `Use ${whose} limits${severalBoards ? " for every board" : ""}`;
+}
