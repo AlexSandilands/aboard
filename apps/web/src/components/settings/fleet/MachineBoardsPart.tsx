@@ -187,8 +187,15 @@ export function MachineBoardsPart({ machine }: { machine: Machine }) {
   const boards = useBoards().data;
   // Under the machine's values, not in the heading: it is about them, and a phone has no room beside the title.
   const own = sail?.ownLimits ? (
-    <div>
-      <Button size="sm" variant="outline" disabled={reset.isPending} onClick={() => reset.mutate({ reset: true })}>
+    <div className="min-w-0">
+      {/* Wraps, within the card, where the default board's name is long. */}
+      <Button
+        size="sm-multiline"
+        variant="outline"
+        className="h-auto max-w-full text-start break-words"
+        disabled={reset.isPending}
+        onClick={() => reset.mutate({ reset: true })}
+      >
         {resetLimitsLabel(boards, machine.boards !== null)}
       </Button>
     </div>
