@@ -87,7 +87,7 @@ export async function tailnetNameOfThisMachine(): Promise<string | null> {
  * The moves that left the server here, each by the ids it goes by: its own, and the one the new Cortex made for it when
  * the owner allowed it there (`remoteId`), which the new Cortex asks by.
  */
-function movedAway(homeDir: string, now: Date): { ids: string[]; keptUntil: string | null }[] {
+function movedAway(homeDir: string, now: Date): { ids: string[]; keptUntil: string | null; turnedOnAgain: boolean }[] {
   const path = join(homeDir, SERVER_DB_FILE);
   if (!existsSync(path)) return [];
   let db: DatabaseSync | null = null;
@@ -96,11 +96,23 @@ function movedAway(homeDir: string, now: Date): { ids: string[]; keptUntil: stri
     const rows = db
       .prepare("SELECT id, data_json FROM server_moves WHERE side = 'from' AND state = 'done'")
       .all() as Array<{ id: string; data_json: string }>;
+    // Restoring a board takes its moved mark off (`host.restore`): what was done since is only here. A list that can't
+    // be read says nothing either way, so it counts as turned on.
+    let turnedOnAgain = true;
+    try {
+      const { n } = db
+        .prepare("SELECT count(*) AS n FROM boards WHERE archived_at IS NULL OR moved_json IS NULL")
+        .get() as { n: number };
+      turnedOnAgain = n > 0;
+    } catch {
+      // As above.
+    }
     return rows.map((row) => {
       const data = JSON.parse(row.data_json) as { keptUntil?: string | null; remoteId?: string };
       return {
         ids: data.remoteId ? [row.id, data.remoteId] : [row.id],
         keptUntil: data.keptUntil ?? new Date(now.getTime() + SERVER_MOVE_KEEP_MS).toISOString(),
+        turnedOnAgain,
       };
     });
   } catch {
@@ -311,6 +323,12 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       if (!left) throw new AppError("NOT_FOUND", "No copy of that move is here");
       if (left.keptUntil && Date.parse(left.keptUntil) > deps.now().getTime()) {
         throw new AppError("CONFLICT", "Its week isn't over: Move back may still need it");
+      }
+      if (left.turnedOnAgain) {
+        throw new AppError(
+          "CONFLICT",
+          "A board of the copy here was turned on again after the move, so it may have work the new Cortex doesn't: it stays. Delete it on this machine if it is done with",
+        );
       }
       for (const item of SERVER_DATA_ITEMS) rmSync(join(config.homeDir, item), { recursive: true, force: true });
       rmSync(serverMovesRoot(config.homeDir), { recursive: true, force: true });
