@@ -248,7 +248,8 @@ error), the old boards' export, and the sign-in pages above. **Choose where the 
 (`canChoose`). They are `data:` URLs without script: each button is a link to
 `https://app.invalid/<action>`, which the window catches while one of these pages is on screen (`shellActionOf`) and
 nowhere else. A Cortex page that fails to load shows Can't reach Cortex too. They take the default theme's colours from
-`STANDALONE_PAGE_TOKENS_CSS` in contracts, as the server's sign-in pages do.
+`STANDALONE_PAGE_TOKENS_CSS` in contracts, as the server's sign-in pages do. Filled buttons and tags take the message
+action pair, which stays readable in dark, where white on the accent doesn't.
 
 ### Use this computer
 

@@ -13,7 +13,9 @@ export const STANDALONE_PAGE_COLORS = {
   muted: ["oklch(0.945104 0.007054 256.345)", "oklch(0.214098 0.007054 256.345)"],
   focus: ["oklch(0.5 0.13 255)", "oklch(0.72 0.12 240)"],
   accent: ["oklch(0.5 0.13 255)", "oklch(0.72 0.12 240)"],
-  "accent-foreground": ["oklch(0.990339 0.008411 325.64)", "oklch(0.990339 0.008411 325.64)"],
+  // Filled buttons and tags: the accent pair is white on light blue in dark, too faint to read.
+  "message-action": ["oklch(0.42 0.11 255)", "oklch(0.7 0.12 240)"],
+  "message-action-foreground": ["oklch(1 0 0)", "oklch(0.18 0.03 255)"],
 } as const satisfies Record<string, readonly [string, string]>;
 
 /** The `:root` rule that sets them as `--canvas`, `--text` and so on, following the page's light or dark scheme. */

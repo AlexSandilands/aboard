@@ -102,7 +102,7 @@ main{box-sizing:border-box;width:min(24rem,calc(100vw - 2rem));padding:1.75rem;b
 h1{margin:0 0 .5rem;font-size:1.15rem}p{margin:0 0 1.25rem;color:var(--text-muted)}
 form,a.button{display:block;margin:0 0 .5rem}
 button,a.button{box-sizing:border-box;width:100%;padding:.55rem 1rem;border-radius:.5rem;border:1px solid var(--input);background:transparent;color:inherit;font:inherit;text-align:center;text-decoration:none;cursor:pointer}
-.primary{background:var(--accent)!important;color:var(--accent-foreground)!important;border-color:transparent}
+.primary{background:var(--message-action)!important;color:var(--message-action-foreground)!important;border-color:transparent}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 ul{margin:0 0 1.25rem;padding-left:1.1rem;color:var(--text-muted)}li{margin:0 0 .35rem}
 strong{color:var(--text);font-weight:600}.note{font-size:13px}.where{overflow-wrap:anywhere}
