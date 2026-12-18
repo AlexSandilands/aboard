@@ -593,9 +593,10 @@ export const agentsMayStart = (tc: Pick<ToolContext, "services" | "fromRun">): b
 
 /**
  * Why the caller may not start or message a thread on `machine` from a Cortex, or null (M3, ADR 0030: only the owner
- * starts a thread). The owner and their connected apps may, as may a Sail run's agent (`fromRun`), an agent of this
+ * starts a thread). The owner may, as may a Sail run's agent (`fromRun`), an agent of this
  * computer's runner under `local` sign-in, and an agent of a Trusted or Full machine in that same machine's T3 Code
  * or tmux. An app's credential made by hand (`client`), and an agent of a machine at Ask or of another machine, may not.
+ * A connected app (`connector`) is never given either tool (LEFT_OUT_OF_CONNECTOR).
  */
 export function threadCallerRefusal(
   fromRun: boolean | undefined,
@@ -604,7 +605,7 @@ export function threadCallerRefusal(
   const by = currentRequester();
   if (fromRun || !by || by.kind === "owner" || by.kind === "connector" || by.kind === "board") return null;
   if (by.kind === "client") {
-    return "Only the user, their connected apps and agents on machines they trust start or message threads, not an app added by hand";
+    return "Only the user and agents on machines they trust start or message threads, not an app added by hand";
   }
   const level = by.trust?.level ?? "ask";
   if (level === "self") return null;
