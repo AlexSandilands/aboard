@@ -42,6 +42,7 @@ import { machineUsageToday } from "../../sail/limits.ts";
 import type { Runner } from "../../sail/types.ts";
 import type { IntegrationOverrides } from "../index.ts";
 import { createConnectionFile } from "./connectionFile.ts";
+import { createOutward } from "./outward.ts";
 import { bytesOf, decodeFrame, encodeFrame, keepAlive } from "./socket.ts";
 import { ownerBrowserAt } from "../../test/moves.ts";
 
@@ -688,6 +689,38 @@ describe("the connect command", { timeout: 30_000 }, () => {
         text: expect.stringContaining("the code may be used up"),
       });
     });
+  });
+});
+
+describe("a connection the user stopped while it was being made", { timeout: 30_000 }, () => {
+  it("stays stopped when the board's welcome arrives after, and its file stays gone", async () => {
+    const sockets = new WebSocketServer({ noServer: true });
+    const opened = new Promise<WebSocket>((resolve) => sockets.once("connection", resolve));
+    const url = await listening(undefined, (server) =>
+      server.on("upgrade", (request, socket, head) =>
+        sockets.handleUpgrade(request, socket, head, (ws) => sockets.emit("connection", ws)),
+      ),
+    );
+    const config = serverConfig({ role: "runner" });
+    cleanups.push(() => rmSync(config.homeDir, { recursive: true, force: true }));
+    const file = createConnectionFile(config.homeDir);
+    // Renamed since, so the welcome would be written back to the file.
+    file.write({ board: { instanceId: randomUUID(), name: "Cortex" }, url, token: "fake.token" });
+    const board = { instanceId: randomUUID(), name: "Cortex, renamed" };
+    const link = createOutward({
+      file,
+      serve: async () => new Response(),
+      log: { info() {}, warn() {} },
+      fileCheckMs: 60_000,
+    });
+    cleanups.push(() => link.close());
+    link.start();
+    const ws = await opened;
+    expect(await runConnectCommand(["stop"], { config, out: () => {} })).toBe(0);
+    ws.send(encodeFrame({ type: "welcome", board, protocolVersion: MACHINE_PROTOCOL_VERSION, asks: true }));
+    await new Promise((resolve) => ws.once("close", resolve));
+    expect(file.read()).toBeNull();
+    expect(link.status().state).toBe("off");
   });
 });
 
