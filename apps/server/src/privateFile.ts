@@ -7,8 +7,14 @@ import { dirname } from "node:path";
 // JSON files in the data dir that hold a credential, readable by the user only: machine-tokens.json (fleetSecrets.ts)
 // and connection.json (fleet/connectionFile.ts).
 
+/** The files whose Windows ACL this process has taken back to the user's entry as it read them. */
+const restricted = new Set<string>();
+
 /** What the file holds, or null when there is none. Anything else that keeps it from being read is an error. */
-export function readPrivateJson(path: string): unknown {
+export function readPrivateJson(
+  path: string,
+  { platform = process.platform, run = execFileSync }: { platform?: NodeJS.Platform; run?: typeof execFileSync } = {},
+): unknown {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -16,8 +22,14 @@ export function readPrivateJson(path: string): unknown {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
-  // Something else (a copy, a restore of the folder) may have widened it; Windows has no such bits to check.
-  if (process.platform !== "win32" && (statSync(path).mode & 0o077) !== 0) chmodSync(path, 0o600);
+  // Something else (a copy, a restore of the folder) may have widened it, or it was written before files were kept
+  // private on Windows (R14). Windows has no bits to check, so its ACL is set again once a process, not every read.
+  if (platform === "win32") {
+    if (!restricted.has(path)) {
+      restricted.add(path);
+      restrictOnWindows(path, run);
+    }
+  } else if ((statSync(path).mode & 0o077) !== 0) chmodSync(path, 0o600);
   return JSON.parse(text);
 }
 

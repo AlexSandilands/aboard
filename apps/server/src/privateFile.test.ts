@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -41,5 +41,21 @@ describe("a private file", () => {
     }) as unknown as Parameters<typeof restrictOnWindows>[1];
     expect(restrictOnWindows("C:\\data\\connection.json", failing)).toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("readable by this user alone"));
+  });
+
+  it("on Windows, takes an existing file back to this user's entry as it is first read, as one made before (R14)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "private-"));
+    dirs.push(dir);
+    const path = join(dir, "connection.json");
+    writeFileSync(path, JSON.stringify({ token: "a.b" }));
+    const calls: string[] = [];
+    const run = ((_file: string, args: readonly string[]) => {
+      calls.push(args[0]!);
+      return Buffer.from("");
+    }) as unknown as Parameters<typeof restrictOnWindows>[1];
+    expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
+    expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
+    // Once per file and process: the runner reads it every 2 seconds.
+    expect(calls).toEqual([path]);
   });
 });

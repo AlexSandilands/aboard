@@ -121,8 +121,7 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
       if (other) {
         throw new Error(
           `This computer's runner already runs at ${other}, in another process, so ${BRAND.name} starts none of its ` +
-            `own. Connect that one to this Cortex (\`${SERVER_LAUNCHER_NAME} connect ${cortexUrl()} <code>\`), or ` +
-            "stop it and start Cortex again.",
+            "own. Stop that one and start Cortex again: Cortex joins this computer's runner itself, and a code can't.",
         );
       }
       const config = localRunnerConfig(deps.cortex, deps.runner);

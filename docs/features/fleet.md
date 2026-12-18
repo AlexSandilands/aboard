@@ -433,7 +433,7 @@ calls back through it. It is the only way a machine is reached.
 
 `connect` (`connectCli.ts`) asks the board who it is, refuses when the machine already works for another, and writes
 `connection.json` (address, credential, the board's id and name) in the runner's data dir, readable by the user only
-(`privateFile.ts`: mode 0600, and on Windows an ACL with only the user's entry, set with `icacls`; a failure there is
+(`privateFile.ts`: mode 0600, and on Windows an ACL with only the user's entry, set with `icacls`, and set again the first time a process reads a file made before; a failure there is
 logged, and leaves the folder's own ACL). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
 `connect stop` ends it and forgets the credential.
 
