@@ -899,6 +899,18 @@ describe("moving the whole server to a joined machine", () => {
       { timeout: 10_000 },
     );
 
+    // The link lapses before the owner used it (30 minutes): the new host makes another, which the wizard shows (U-C1b).
+    const movedStore = (moved.boards as BoardHost).store;
+    movedStore.write(() => movedStore.passkeys.replaceSetupCode("lapsed", new Date(0).toISOString()));
+    await vi.waitFor(
+      async () => {
+        const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+        expect(move?.setupLink).toMatch(new RegExp(`^${address}/auth/passkey/new#code=`));
+        expect(move?.setupLink).not.toBe(verifying.setupLink);
+      },
+      { timeout: 15_000 },
+    );
+
     await moved.close();
     await runner.close();
     rmSync(cortexHome, { recursive: true, force: true });

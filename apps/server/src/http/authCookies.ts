@@ -117,23 +117,46 @@ const Connecting = z.object({
   codeChallenge: z.string(),
   resource: z.string(),
   signedIn: z.boolean(),
+  /**
+   * When the app asked, in ms. The browser drops the cookie after ten minutes, but a copy of it doesn't: this ends it on
+   * the server too (U-G2). Kept when the cookie is set again on the way back from signing in.
+   */
+  at: z.number(),
 });
 export type Connecting = z.infer<typeof Connecting>;
 
-export const setConnectingCookie = (c: Context, secret: string, value: Connecting) =>
-  setSignedCookie(c, CONNECTING, JSON.stringify(value), keyOf(secret, CONNECTING), {
+export const setConnectingCookie = (c: Context, secret: string, value: Omit<Connecting, "at"> & { at?: number }) => {
+  const at = value.at ?? Date.now();
+  const left = Math.max(0, Math.ceil(SIGNING_IN_SECONDS - (Date.now() - at) / 1000));
+  return setSignedCookie(c, CONNECTING, JSON.stringify({ ...value, at }), keyOf(secret, CONNECTING), {
     ...OPTIONS,
-    maxAge: SIGNING_IN_SECONDS,
+    maxAge: left,
   });
+};
 
 export async function readConnectingCookie(c: Context, secret: string): Promise<Connecting | null> {
   const value = await getSignedCookie(c, keyOf(secret, CONNECTING), CONNECTING, "host");
   if (!value) return null;
   try {
-    return Connecting.parse(JSON.parse(value));
+    const connecting = Connecting.parse(JSON.parse(value));
+    const age = Date.now() - connecting.at;
+    if (age < 0 || age > SIGNING_IN_SECONDS * 1000 || usedConnecting.has(connecting.nonce)) return null;
+    return connecting;
   } catch {
     return null;
   }
+}
+
+/** The connecting cookies that have had their answer, until they would have run out anyway: each gives one. */
+const usedConnecting = new Map<string, number>();
+
+/** Marks a connecting cookie's answer given, so a copy of it gives no second one. False when it was given already. */
+export function useConnecting(connecting: Connecting): boolean {
+  const now = Date.now();
+  for (const [nonce, until] of usedConnecting) if (until <= now) usedConnecting.delete(nonce);
+  if (usedConnecting.has(connecting.nonce)) return false;
+  usedConnecting.set(connecting.nonce, connecting.at + SIGNING_IN_SECONDS * 1000);
+  return true;
 }
 
 export const clearConnectingCookie = (c: Context) => void deleteCookie(c, CONNECTING, OPTIONS);

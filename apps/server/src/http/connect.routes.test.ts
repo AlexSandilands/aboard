@@ -29,7 +29,7 @@ import {
   tokenRequest,
 } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { signInBrowser } from "../test/signIn.ts";
+import { signInBrowser, testBrowser } from "../test/signIn.ts";
 
 beforeEach(() => {
   vi.spyOn(console, "info").mockImplementation(() => {});
@@ -300,6 +300,43 @@ describe("what is refused", () => {
       body: "nonce=x&decision=allow",
     });
     expect(posted.status).toBe(403);
+  });
+
+  it("a copy of the connecting cookie: it gives one answer, and none after ten minutes (U-G2)", async () => {
+    const h = cortex();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    /** An app's connection, signed in for and at the confirm page; `answer` posts it with the cookies `cookies` has. */
+    const atConfirm = async () => {
+      const browser = testBrowser(h);
+      const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery()}`);
+      const standIn = new URL(started.headers.get("location")!, TEST_ORIGIN);
+      const code = `owner.${standIn.searchParams.get("code_challenge")}`;
+      await browser.request(
+        `/auth/callback?${new URLSearchParams({ state: standIn.searchParams.get("state")!, code }).toString()}`,
+      );
+      const html = await (await browser.request(CONNECT_CONFIRM_PATH)).text();
+      const nonce = /name="nonce" value="([^"]+)"/.exec(html)![1]!;
+      const copy = new Map(browser.cookies);
+      const answer = (cookies = copy) => {
+        browser.cookies.clear();
+        for (const [name, value] of cookies) browser.cookies.set(name, value);
+        return browser.request(CONNECT_CONFIRM_PATH, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ nonce, decision: "allow" }).toString(),
+        });
+      };
+      return { answer };
+    };
+
+    const used = await atConfirm();
+    expect(answerOf((await used.answer()).headers.get("location")).code).not.toBeNull();
+    // The cookie as it was before that answer, brought back.
+    expect((await used.answer()).status).toBe(400);
+
+    const late = await atConfirm();
+    vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+    expect((await late.answer()).status).toBe(400);
   });
 
   it("keeps the confirm page out of frames, and lets its forms lead only to the app", async () => {
