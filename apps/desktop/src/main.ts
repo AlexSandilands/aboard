@@ -1395,23 +1395,29 @@ async function clearCacheAfterVersionChange(): Promise<void> {
  * Starts this computer's server, or attaches to it, after any start under way. The error, when it didn't, is also kept as
  * `localProblem`.
  */
-function startLocal(): Promise<unknown> {
+function startLocal({ follow = true }: { follow?: boolean } = {}): Promise<unknown> {
   const run = (starting ?? Promise.resolve()).then(startLocalOnce);
   const tracked = run.finally(() => {
     if (starting === tracked) starting = null;
   });
   starting = tracked;
-  return tracked;
+  return tracked.then((result) => {
+    if (result !== FOLLOWS_MOVE) return result;
+    // After the start, which the follow's switch of where the server runs waits for. What called this goes on once the
+    // app shows the server where it went; a start-again can't wait, as the switch waits for it (`restart`).
+    const following = followServiceMove();
+    return follow ? following.then(() => null) : null;
+  });
 }
+
+/** What `startLocalOnce` answers when this computer's Cortex moved away: the app follows it instead of starting one. */
+const FOLLOWS_MOVE = Symbol("follows the move");
 
 async function startLocalOnce(): Promise<unknown> {
   const setup = chosenSetup();
   if (!setup) return null;
   // A development shell stays on the Cortex it attaches to: a move is the user's to follow, not a sandbox's.
-  if (setup === "this-computer" && canChoose && movedServer()) {
-    void followServiceMove();
-    return null;
-  }
+  if (setup === "this-computer" && canChoose && movedServer()) return FOLLOWS_MOVE;
   // Already running for this choice, as when the first run is answered again with the same: keep the handle the app
   // has, which knows whether the app owns it.
   if (server && serverSetup === setup) return null;
@@ -1443,11 +1449,13 @@ function startLocalAgain(): Promise<void> {
   if (server || restart) return restart ?? Promise.resolve();
   restart = (async () => {
     refreshTrayMenu();
-    await startLocal();
+    await startLocal({ follow: false });
     // Narrowed to null above, but startLocal has set it since.
     const started = server as BoardServer | null;
     if (quitting && started?.owned) await started.stop();
     else if (chosenSetup() === "this-computer") await loadShown();
+    // A runner alone started again joins the Cortex chosen, as at the first start.
+    else if (chosenSetup() === "elsewhere") void joinChosenCortex();
   })().finally(() => {
     restart = null;
     refreshTrayMenu();

@@ -202,6 +202,13 @@ async function install(deps: ServiceDeps, dryRun: boolean, cortex: boolean): Pro
   if (running && !serviceRunning(deps)) {
     throw new ServiceError(`A runner is already running at ${running}, not as the service. Stop it, then install.`);
   }
+  // Likewise a Cortex on its port: the service's would refuse to start, and the wait below would find that one answering.
+  const cortexRunning = cortex || deps.switches().cortex ? await deps.cortexUrl() : null;
+  if (cortexRunning && !serviceRunning(deps)) {
+    throw new ServiceError(
+      `A Cortex is already running at ${cortexRunning}, not as the service. Stop it, then install.`,
+    );
+  }
 
   // Before the service starts, so it starts Cortex at once. Kept if the install fails: `install` again picks it up.
   if (cortex && !deps.switches().cortex) {

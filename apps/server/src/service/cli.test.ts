@@ -157,6 +157,13 @@ describe("service install", () => {
     expect(lines.at(-1)).toContain("didn't start again");
   });
 
+  it("refuses to install with the local Cortex while a Cortex started by hand holds its port", async () => {
+    const byHand = fakeDeps({ cortexUrl: async () => "http://127.0.0.1:4319" });
+    expect(await runServiceCommand(["install", "--cortex"], byHand.deps)).toBe(1);
+    expect(byHand.files.size).toBe(0);
+    expect(byHand.lines.at(-1)).toContain("A Cortex is already running at http://127.0.0.1:4319");
+  });
+
   it("refuses while a runner started by hand holds the port, but reinstalls over the service's own", async () => {
     const byHand = fakeDeps({ runnerUrl: async () => "http://127.0.0.1:4400" });
     expect(await runServiceCommand(["install"], byHand.deps)).toBe(1);

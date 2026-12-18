@@ -50,6 +50,24 @@ describe("signing in through the browser", () => {
     expect(url.href).not.toContain(secret);
   });
 
+  it("trades the code once when the browser answers twice at once", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const cortex = vi.fn<SignInDeps["fetch"]>(async () => {
+      await held;
+      return Response.json(session);
+    });
+    const { signIn, query } = await start(cortex);
+    const first = back(query.port!, { state: query.state!, code: "the-code" });
+    await vi.waitFor(() => expect(cortex).toHaveBeenCalledTimes(1));
+    const second = await back(query.port!, { state: query.state!, code: "the-code" });
+    expect(second.status).toBe(409);
+    release();
+    expect((await first).status).toBe(200);
+    expect(await signIn.done).toEqual({ status: "signed-in", session });
+    expect(cortex).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores an answer to a sign-in it didn't start", async () => {
     const cortex = vi.fn<SignInDeps["fetch"]>(async () => Response.json(session));
     const { signIn, query } = await start(cortex);

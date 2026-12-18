@@ -72,6 +72,8 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
   let settle!: (outcome: SignInOutcome) => void;
   const done = new Promise<SignInOutcome>((resolve) => (settle = resolve));
   let settled = false;
+  /** A code is being traded: a second answer (a reload, a second tab) gets no trade of its own. */
+  let trading = false;
 
   const server = createServer((request, response) => void answer(request, response));
   const finish = (outcome: SignInOutcome) => {
@@ -102,6 +104,16 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
       response.writeHead(400).end();
       return;
     }
+    if (trading) {
+      answerPage(
+        response,
+        409,
+        "Signing in already",
+        `${deps.appName} is signing in from another tab. You can close this one.`,
+      );
+      return;
+    }
+    trading = true;
     const outcome = await exchange(code);
     if (outcome.status === "signed-in") {
       answerPage(
