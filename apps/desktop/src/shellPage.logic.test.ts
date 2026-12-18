@@ -126,10 +126,8 @@ describe("the first run", () => {
       ["choose-cloud", false],
       ["choose-elsewhere", false],
     ]);
-    expect(content.choices![0]!.text).toContain("/home/u/.board");
-    // code-web-astra R8: one click runs the server and opens Settings; the owner brings the boards in there.
-    expect(content.choices![0]!.text).not.toMatch(/opens the boards/);
-    expect(content.choices![0]!.text).toContain("Settings");
+    // code-web-astra R8, r2 R6: one click runs the server and opens Settings; the owner confirms the import there.
+    expect(content.choices![0]!.text).toBe("Runs here. Confirm the import in Settings.");
     expect(content.choices![1]!.title).toBe("This computer");
     expect(content.buttons.map((b) => b.action)).toEqual(["export-old-boards"]);
     expect(html(firstRun({ oldBoard: "/home/u/.board" }))).toContain(`href="${SHELL_ACTION_ORIGIN}/bring-old-boards"`);
@@ -169,6 +167,14 @@ describe("the first run", () => {
     expect(form).toContain(`<form action="${SHELL_ACTION_ORIGIN}/connect" method="get">`);
     expect(form).toContain(`form-action ${SHELL_ACTION_ORIGIN}`);
     expect(form).not.toContain("<script");
+  });
+
+  // code-web-astra r2 R1: connecting also has this computer run the server's tasks, which the page must say.
+  it("says that after sign-in this computer runs tasks for the server, for either place", () => {
+    for (const cloud of [true, false]) {
+      const page = { kind: "cortex-address", cloud, address: "", error: null, checking: false } as const;
+      expect(shellPageContent(page).text).toBe("After sign-in, this computer will run tasks for this server.");
+    }
   });
 
   it("keeps what was typed and says why an address wasn't taken", () => {

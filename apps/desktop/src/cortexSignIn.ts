@@ -108,7 +108,7 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
         response,
         200,
         "Signed in",
-        `Go back to ${deps.appName}: it opens Cortex by itself. You can close this tab.`,
+        `Go back to ${deps.appName}: it opens the board by itself. You can close this tab.`,
       );
     } else {
       answerPage(response, 502, "Couldn't sign in", `${deps.appName} says why. You can close this tab.`);
@@ -127,16 +127,16 @@ export async function signInThroughBrowser(deps: SignInDeps): Promise<BrowserSig
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const said = (body as { error?: unknown } | null)?.error;
-        return { status: "failed", error: typeof said === "string" ? said : `Cortex answered ${response.status}.` };
+        return { status: "failed", error: typeof said === "string" ? said : `The server answered ${response.status}.` };
       }
       const session = AppSignInSession.safeParse(body);
       return session.success
         ? { status: "signed-in", session: session.data }
-        : { status: "failed", error: "Cortex's answer wasn't a session." };
+        : { status: "failed", error: "The server's answer wasn't a session." };
     } catch (error) {
       return {
         status: "failed",
-        error: `Cortex didn't answer (${error instanceof Error ? error.message : String(error)}).`,
+        error: `The server didn't answer (${error instanceof Error ? error.message : String(error)}).`,
       };
     }
   }

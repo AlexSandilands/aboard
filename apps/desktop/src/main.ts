@@ -108,7 +108,10 @@ import {
   parseDesktopNotification,
   pendingWhatsNew,
   shouldClearCache,
+  takeoverDialog,
+  TRAY_TEXT,
   trayMcpItem,
+  trayToolTip as trayToolTipText,
   updateMenuItem,
   updateMode,
   updateNotification,
@@ -851,11 +854,7 @@ async function takeRunnerBack(url: string): Promise<boolean> {
   const options: Electron.MessageBoxOptions = {
     type: "question",
     title: productName,
-    message: "This computer runs tasks for another server",
-    detail:
-      `A computer runs tasks for one server. To run Cortex here, this computer stops working for ${url}; ` +
-      "remove it from that server's machines afterwards. Nothing on that server is deleted.",
-    buttons: ["Stop and run Cortex here", "Cancel"],
+    ...takeoverDialog(url),
     defaultId: 1,
     cancelId: 1,
     noLink: true,
@@ -1115,7 +1114,7 @@ function buildTrayMenu(): Menu {
   return Menu.buildFromTemplate([
     { label: `Open ${productName}`, icon: menuIcon("app-window", dark), click: showWindow },
     {
-      label: shownName(shown, boardList) ?? "Cortex",
+      label: shownName(shown, boardList) ?? TRAY_TEXT.boards,
       icon: menuIcon("layout-grid", dark),
       submenu: boardMenuItems(dark),
     },
@@ -1219,14 +1218,12 @@ function refreshTrayMenu(): void {
 
 /** The tray's tooltip: the app, the board on screen, and a server that isn't running. */
 function trayToolTip(): string {
-  const name = shownName(shown, boardList);
-  const where = name ? ` · ${name} (Cortex)` : "";
-  return `${productName}${where}${localProblem && !server ? " · this computer's server isn't running" : ""}`;
+  return trayToolTipText(productName, shownName(shown, boardList), !!localProblem && !server);
 }
 
 /** The tray's board list: Cortex's boards, or a line saying why there are none, with what to do about it. */
 function boardMenuItems(dark: boolean): MenuItemConstructorOptions[] {
-  const items: MenuItemConstructorOptions[] = [{ label: "Cortex", enabled: false }];
+  const items: MenuItemConstructorOptions[] = [{ label: TRAY_TEXT.boards, enabled: false }];
   for (const board of boardList.boards) {
     const on = shellPage === null && isShown(shown, board);
     items.push({
@@ -1252,7 +1249,7 @@ function boardMenuItems(dark: boolean): MenuItemConstructorOptions[] {
 function listMenuItem(list: DesktopBoardList, note: string, dark: boolean): MenuItemConstructorOptions {
   if (list.status !== "signed-out") return { label: note, enabled: false };
   return {
-    label: "Sign in to Cortex…",
+    label: TRAY_TEXT.signIn,
     icon: menuIcon("log-in", dark),
     click: () => {
       showWindow();
@@ -1555,7 +1552,7 @@ if (app.requestSingleInstanceLock()) {
   ipcMain.handle(USE_THIS_COMPUTER_CHANNEL, (event, code: unknown) =>
     fromBoard(event)
       ? thisComputer.use(code)
-      : { outcome: "failed", error: "Only a Cortex page can ask to use this computer." },
+      : { outcome: "failed", error: "Only a page of the server can ask to use this computer." },
   );
   nativeTheme.on("updated", () => {
     // Hidden windows catch up on "show" (see createWindow).

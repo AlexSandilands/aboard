@@ -55,7 +55,7 @@ versions before Cortex was the only server, reads as no choice, so the first run
 - **A runner that works for another server.** Before This computer starts anything, the app asks where the runner
   connects (`ownRunner.worksElsewhere`: its API, or `connect status` while it is down). If that is a server other than
   this computer's own Cortex or the Cortex elsewhere being left (a runner joined with `connect` before this version,
-  say), Cortex here would start no runner beside it. So a dialog asks first: **Stop and run Cortex here** runs
+  say), Cortex here would start no runner beside it. So a dialog asks first: **Stop and run the server here** runs
   `connect stop` and goes on; **Cancel** changes nothing, as `setup this-machine` refuses then.
 - **Changing it.** The tray's **Where the server runs…** shows the first run again, with **Back** to leave it as it
   was; so does **Choose where the server runs** on Can't reach the server and on the sign-in pages. A new choice first takes
@@ -126,7 +126,7 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
 - The tray menu: Open, the board on screen ([Boards on a Cortex](#boards-on-a-cortex)), **Copy MCP URL** (this computer's
   runner's `/mcp`, `http://127.0.0.1:<runner port>/mcp`, whenever one runs here: agents on this computer register it as
   `cortex`, and it passes every call on to Cortex with what only this computer knows, a folder, a session to link or an
-  image's path. With no runner here the item reads **Copy Cortex's MCP URL** and copies Cortex's own `/mcp`, which serves
+  image's path. With no runner here the item reads **Copy the server's MCP URL** and copies Cortex's own `/mcp`, which serves
   all its boards but refuses those. Neither carries a token: an agent of a Cortex elsewhere needs a credential of its
   own; `trayMcpItem` in `shell.logic.ts`), **Where the server runs…** ([the first run](#where-the-server-runs); off in dev), **Tray icon**, **Start at login**
   (packaged only; starts hidden), **Check for updates automatically**, the update item ([updates](#updates)),
@@ -196,7 +196,7 @@ The app shows one board at a time, of the one [Cortex](cortex.md) it runs or was
 elsewhere. The choice is in the tray, in a submenu named after the board on screen, and in Settings › Board › Desktop
 app › **Board on screen**. Both list Cortex's boards from its `GET /api/boards` (`readBoards` in `boardServers.ts`),
 archived ones left out but for the one on screen. When it can't list them a line says why: Not connected (no address
-yet), Not signed in (in the tray, **Sign in to Cortex…**), or Can't be reached. **Look again** reads the list again,
+yet), Not signed in (in the tray, **Sign in to the server…**), or Can't be reached. **Look again** reads the list again,
 and the app reads it every two minutes by itself.
 
 - **The address.** One Cortex, saved in `prefs.json` as an origin (`cortexUrl`) by the first run: this computer's
@@ -241,9 +241,10 @@ and shows the app's sign-in page instead.
 ### The app's own pages
 
 Pages the app shows instead of a board (`shellPage.logic.ts`): the first run's Where should the server run? (three
-choices of one short line each, This computer marked Recommended; with old boards, Bring in my old boards first and
+choices of one short line each, This computer marked Recommended; with old boards, Bring in my old boards first ("Runs here. Confirm the import in Settings.") and
 recommended, and **Export the old boards to a file…**) and its
-address page, Starting the server, The server on this computer isn't running (**Start it again**, **Choose where the
+address page (which says "After sign-in, this computer will run tasks for this server.", since connecting joins this
+computer's runner to it), Starting the server, The server on this computer isn't running (**Start it again**, **Choose where the
 server runs**, **Open log folder**), Can't reach the server (**Try again**, **Choose where the server runs**, and the
 error), the old boards' export, and the sign-in pages above (Sign in to `<host>`). They say "the server", never Cortex,
 as the first run does, and an empty line is left out. **Choose where the server runs** is left out in dev

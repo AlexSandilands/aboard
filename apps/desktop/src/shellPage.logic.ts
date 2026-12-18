@@ -145,9 +145,8 @@ export function shellPageContent(page: ShellPage): PageContent {
     case "cortex-address":
       return {
         title: page.cloud ? "Connect to your server in the cloud" : "Connect to your server",
-        text: page.cloud
-          ? "Host it first, as the guide says, then type its address."
-          : "Type the address of the server on your other machine.",
+        // Connecting also joins this computer to the server, to run its tasks (joinChosenCortex): say so.
+        text: "After sign-in, this computer will run tasks for this server.",
         detail: null,
         form: {
           error: page.error,
@@ -211,7 +210,7 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
             {
               action: "bring-old-boards",
               title: "Bring in my old boards",
-              text: `Runs here, then Settings brings in ${page.oldBoard}.${whileOpen}`,
+              text: "Runs here. Confirm the import in Settings.",
               recommended: true,
             } as const,
           ]
