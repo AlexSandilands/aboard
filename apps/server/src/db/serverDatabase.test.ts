@@ -24,10 +24,11 @@ describe("the server database", () => {
     const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-server-db-`));
     dirs.push(dir);
     const path = join(dir, "server.sqlite");
-    // As the version before wrote it: the columns there, and the last migration not yet run.
+    // As the version before the drop wrote it: the columns there, and that migration and the one after it not yet run.
     const db = openServerDatabase(path);
     db.exec("ALTER TABLE machines ADD COLUMN boards_json TEXT; ALTER TABLE machines ADD COLUMN boards_at TEXT;");
-    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 1}`);
+    db.exec("DROP TABLE trust_lowerings");
+    db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 2}`);
     db.close();
 
     const columns = machineColumns(path);
