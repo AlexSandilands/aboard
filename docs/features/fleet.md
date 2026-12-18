@@ -433,11 +433,13 @@ calls back through it. It is the only way a machine is reached.
 
 `connect` (`connectCli.ts`) asks the board who it is, refuses when the machine already works for another, and writes
 `connection.json` (address, credential, the board's id and name) in the runner's data dir, readable by the user only
-(`privateFile.ts`: mode 0600, and on Windows an ACL with only the user's entry, set with `icacls` on a new file before
-it holds anything; a write that can't set it fails and leaves the old file. The first time a process reads a file, its
-ACL is taken back to the user's entry in place, and every other entry it lists, a grant somebody added by name too, is
-removed. The file isn't written again, so a read can't undo another process's write or `connect stop`. A failure there
-is logged, leaves the file as it was, and is tried again on the next read). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
+(`privateFile.ts`: mode 0600; on Windows a protected DACL with one entry, Full control for the SID of the user the
+process runs as, taken from its token rather than looked up by name, set in one update by Windows PowerShell and read
+back by SID. A new file gets it before it holds anything, and a write that can't set it fails and leaves the old file.
+The first time a process reads a file, its DACL is set the same way in place: no inherited entry or one granted by name
+survives, and the file isn't written again, so a read can't undo another process's write or `connect stop`. A failure
+there is logged, leaves the DACL as it was, and is tried again on the next read. The runner keeps a connection it
+couldn't save what the board's welcome said in memory, and warns). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
 `connect stop` ends it and forgets the credential.
 
 **A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`, or **Make a credential by

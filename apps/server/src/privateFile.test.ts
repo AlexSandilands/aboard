@@ -1,5 +1,6 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readPrivateJson, restrictOnWindows, writePrivateJson } from "./privateFile.ts";
@@ -22,40 +23,24 @@ describe("a private file", () => {
     expect(readPrivateJson(path)).toEqual({ token: "a.b" });
   });
 
-  it("keeps only this user's entry in its ACL on Windows, and says so when it can't", () => {
-    const calls: Array<{ file: string; args: readonly string[] }> = [];
-    const run = ((file: string, args: readonly string[]) => {
-      calls.push({ file, args });
-      return Buffer.from("");
-    }) as unknown as Parameters<typeof restrictOnWindows>[1];
-    expect(restrictOnWindows("C:\\data\\connection.json", run)).toBe(true);
-    expect(calls).toEqual([
-      {
-        file: "icacls",
-        args: ["C:\\data\\connection.json", "/inheritance:r", "/grant:r", expect.stringMatching(/:F$/)],
-      },
-    ]);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const failing = (() => {
-      throw new Error("icacls: not found");
-    }) as unknown as Parameters<typeof restrictOnWindows>[1];
-    expect(restrictOnWindows("C:\\data\\connection.json", failing)).toBe(false);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("readable by this user alone"));
-  });
-
-  /** A fake icacls: records each call, lists `entries` as the ACL, and runs `during` once, as the repair starts. */
-  const fakeIcacls = (entries: string[], during?: () => void) => {
-    const calls: string[][] = [];
-    const run = ((_file: string, args: readonly string[]) => {
-      calls.push([...args]);
-      if (calls.length === 1) during?.();
-      return args.length === 1
-        ? `${args[0]} ${entries.join("\n    ")}\nSuccessfully processed 1 files; Failed processing 0 files\n`
-        : "";
+  /** A fake powershell.exe: records each call and its file, and answers as the script does when the DACL is right. */
+  const fakePowerShell = (answer: () => string = () => "private S-1-5-21-1-2-3-1001\r\n") => {
+    const calls: Array<{ file: string; args: readonly string[]; path: string | undefined }> = [];
+    const run = ((file: string, args: readonly string[], options: { env?: NodeJS.ProcessEnv }) => {
+      calls.push({ file, args, path: options.env?.PRIVATE_FILE_PATH });
+      return answer();
     }) as unknown as Parameters<typeof restrictOnWindows>[1];
     return { calls, run };
   };
-  const me = userInfo().username;
+  const failing = (why = "Exception calling SetAccessControl") => {
+    let tries = 0;
+    const run = (() => {
+      tries++;
+      throw new Error(why);
+    }) as unknown as Parameters<typeof restrictOnWindows>[1];
+    return { run, tries: () => tries };
+  };
+  const scriptOf = (args: readonly string[]) => Buffer.from(args.at(-1)!, "base64").toString("utf16le");
   const existing = (token = "a.b") => {
     const dir = mkdtempSync(join(tmpdir(), "private-"));
     dirs.push(dir);
@@ -64,36 +49,54 @@ describe("a private file", () => {
     return { dir, path };
   };
 
-  it("on Windows, takes an existing file's ACL back to this user's entry in place as it is first read (R14, R7, R3)", () => {
+  it("on Windows, sets one protected entry for this process's SID, never a name, and checks it by SID (R1)", () => {
+    const { calls, run } = fakePowerShell();
+    expect(restrictOnWindows("C:\\data\\connection.json", run)).toBe(true);
+    expect(calls).toEqual([
+      {
+        file: "powershell.exe",
+        args: expect.arrayContaining(["-NoProfile", "-EncodedCommand"]),
+        path: "C:\\data\\connection.json",
+      },
+    ]);
+    const script = scriptOf(calls[0]!.args);
+    // The token's SID: a short name could be a local account's as well as the domain user's, and no name is passed.
+    expect(script).toContain("[Security.Principal.WindowsIdentity]::GetCurrent().User");
+    expect(script).toContain("SetAccessRuleProtection($true, $false)");
+    expect(script).not.toContain(userInfo().username);
+    expect(calls[0]!.args.join(" ")).not.toContain(userInfo().username);
+    // The path is never part of the script, so nothing in it runs.
+    expect(script).not.toContain("connection.json");
+  });
+
+  it("on Windows, counts it a failure when the SID, the update or the check fails, and says so (R1)", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(restrictOnWindows("C:\\data\\connection.json", failing("Cannot find the SID").run)).toBe(false);
+    expect(restrictOnWindows("C:\\data\\connection.json", failing().run)).toBe(false);
+    expect(restrictOnWindows("C:\\data\\connection.json", fakePowerShell(() => "").run)).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("readable by this user alone"));
+  });
+
+  it("on Windows, sets an existing file's DACL in place as it is first read, once a process (R14, R7, R3)", () => {
     const { dir, path } = existing();
     const before = statSync(path).ino;
-    const { calls, run } = fakeIcacls([`HOST\\${me}:(F)`, "BUILTIN\\Users:(R)", "HOST\\guest:(RX)"]);
+    const { calls, run } = fakePowerShell();
     expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
     expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
-    // The user's entry alone, then every other one named, even one added to the file by name. Once per file and
-    // process: the runner reads it every 2 seconds. The file itself is never written.
-    expect(calls).toEqual([
-      [path, "/inheritance:r", "/grant:r", `${me}:F`],
-      [path],
-      [path, "/remove", "BUILTIN\\Users", "HOST\\guest"],
-    ]);
+    expect(calls.map((c) => c.path)).toEqual([path]);
     expect(statSync(path).ino).toBe(before);
     expect(readdirSync(dir)).toEqual(["connection.json"]);
   });
 
-  it("on Windows, leaves the file as it is when the repair fails, and tries again on the next read (R2)", () => {
+  it("on Windows, leaves the file as it is when that fails, and tries again on the next read (R2)", () => {
     const { dir, path } = existing();
     const before = statSync(path).ino;
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    let tries = 0;
-    const failing = (() => {
-      tries++;
-      throw new Error("icacls: timed out");
-    }) as unknown as Parameters<typeof restrictOnWindows>[1];
-    expect(readPrivateJson(path, { platform: "win32", run: failing })).toEqual({ token: "a.b" });
-    expect(readPrivateJson(path, { platform: "win32", run: failing })).toEqual({ token: "a.b" });
-    expect(tries).toBe(2);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("readable by this user alone"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { run, tries } = failing();
+    expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
+    expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
+    expect(tries()).toBe(2);
     expect(statSync(path).ino).toBe(before);
     expect(readFileSync(path, "utf8")).toBe(JSON.stringify({ token: "a.b" }));
     expect(readdirSync(dir)).toEqual(["connection.json"]);
@@ -103,37 +106,85 @@ describe("a private file", () => {
     const removed = existing("old");
     readPrivateJson(removed.path, {
       platform: "win32",
-      run: fakeIcacls([`HOST\\${me}:(F)`], () => rmSync(removed.path)).run,
+      run: fakePowerShell(() => {
+        rmSync(removed.path);
+        return "private S-1-5-21-1\n";
+      }).run,
     });
     expect(readdirSync(removed.dir)).toEqual([]);
 
     const replaced = existing("old");
     readPrivateJson(replaced.path, {
       platform: "win32",
-      run: fakeIcacls([`HOST\\${me}:(F)`], () => writeFileSync(replaced.path, JSON.stringify({ token: "new" }))).run,
+      run: fakePowerShell(() => {
+        writeFileSync(replaced.path, JSON.stringify({ token: "new" }));
+        return "private S-1-5-21-1\n";
+      }).run,
     });
     expect(JSON.parse(readFileSync(replaced.path, "utf8"))).toEqual({ token: "new" });
   });
 
-  it("on Windows, writes no secret it couldn't restrict, and a read after a good write repairs nothing (R2)", () => {
+  it("on Windows, writes no secret it couldn't restrict, and a read after a good write sets nothing again (R2)", () => {
     const { dir, path } = existing("old");
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const failing = (() => {
-      throw new Error("icacls: timed out");
-    }) as unknown as Parameters<typeof restrictOnWindows>[1];
-    expect(() => writePrivateJson(path, { token: "new" }, { platform: "win32", run: failing })).toThrow(
+    expect(() => writePrivateJson(path, { token: "new" }, { platform: "win32", run: failing().run })).toThrow(
       /readable by this user alone/,
     );
     expect(readdirSync(dir)).toEqual(["connection.json"]);
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ token: "old" });
 
-    const { calls, run } = fakeIcacls([`HOST\\${me}:(F)`]);
+    const { calls, run } = fakePowerShell();
     writePrivateJson(path, { token: "new" }, { platform: "win32", run });
-    expect(calls).toEqual([
-      [expect.stringMatching(/connection\.json\.\d+\..+\.tmp$/), "/inheritance:r", "/grant:r", `${me}:F`],
-    ]);
+    expect(calls.map((c) => c.path)).toEqual([expect.stringMatching(/connection\.json\.\d+\..+\.tmp$/)]);
     expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "new" });
     expect(calls).toHaveLength(1);
     expect(readdirSync(dir)).toEqual(["connection.json"]);
   });
+
+  // The only check against Windows itself: everything above fakes powershell.exe.
+  it.runIf(process.platform === "win32")(
+    "on Windows, leaves only this user's SID on a file that had an inherited entry and one granted by SID",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "private-"));
+      dirs.push(dir);
+      const icacls = (...args: string[]) => execFileSync("icacls", args, { stdio: "ignore" });
+      // Everyone, inherited from the folder; Users, granted on the file itself.
+      icacls(dir, "/grant", "*S-1-1-0:(OI)(CI)R");
+      const path = join(dir, "connection.json");
+      writeFileSync(path, JSON.stringify({ token: "old" }));
+      icacls(path, "/grant", "*S-1-5-32-545:R");
+      const me = /"(S-1-[\d-]+)"/.exec(
+        execFileSync("whoami", ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" }),
+      )![1];
+      const aclOf = (file: string) =>
+        JSON.parse(
+          execFileSync(
+            "powershell.exe",
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-Command",
+              "$a = [IO.File]::GetAccessControl($env:PRIVATE_FILE_PATH); " +
+                "ConvertTo-Json -Compress -InputObject @{ protected = $a.AreAccessRulesProtected; sids = " +
+                "@($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }) }",
+            ],
+            { encoding: "utf8", env: { ...process.env, PRIVATE_FILE_PATH: file } },
+          ),
+        ) as { protected: boolean; sids: string[] | string };
+      const sidsOf = (file: string) => [aclOf(file).sids].flat();
+      expect(sidsOf(path)).toEqual(expect.arrayContaining(["S-1-1-0", "S-1-5-32-545"]));
+
+      expect(readPrivateJson(path)).toEqual({ token: "old" });
+      expect(sidsOf(path)).toEqual([me]);
+      expect(aclOf(path).protected).toBe(true);
+      // Still ours to read and write.
+      writePrivateJson(path, { token: "new" });
+      expect(readPrivateJson(path)).toEqual({ token: "new" });
+      expect(sidsOf(path)).toEqual([me]);
+      const fresh = join(dir, "machine-tokens.json");
+      writePrivateJson(fresh, { token: "t" });
+      expect(sidsOf(fresh)).toEqual([me]);
+      expect(readdirSync(dir).sort()).toEqual(["connection.json", "machine-tokens.json"]);
+    },
+  );
 });

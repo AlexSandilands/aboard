@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { userInfo } from "node:os";
 import { dirname } from "node:path";
+import { messageOf } from "./integrations/util.ts";
 
 // JSON files in the data dir that hold a credential, readable by the user only: machine-tokens.json (fleetSecrets.ts)
 // and connection.json (fleet/connectionFile.ts).
@@ -28,11 +28,11 @@ export function readPrivateJson(
     throw error;
   }
   // Something else (a copy, a restore of the folder) may have widened it, or it was written before files were kept
-  // private on Windows (R14). Windows has no bits to check, so its ACL is repaired once a process, not every read, and
+  // private on Windows (R14). Windows has no bits to check, so its DACL is set again once a process, not every read, and
   // in place: writing the file again could put back one another process removed or replaced meanwhile (R3), and a
   // copy that couldn't be restricted would be wider than the file (R2).
   if (platform === "win32") {
-    if (!restricted.has(path) && repairOnWindows(path, run)) restricted.add(path);
+    if (!restricted.has(path) && restrictOnWindows(path, run)) restricted.add(path);
   } else if ((statSync(path).mode & 0o077) !== 0) chmodSync(path, 0o600);
   return JSON.parse(text);
 }
@@ -62,48 +62,63 @@ export function writePrivateJson(
   if (platform === "win32") restricted.add(path);
 }
 
+/** Where the script below finds the file: in the environment, so no path is ever parsed as PowerShell. */
+const PATH_VARIABLE = "PRIVATE_FILE_PATH";
+
 /**
- * An existing file's ACL, taken back to the user's entry in place: inheritance off and the user's entry alone granted,
- * which never widens it, then every other entry the file lists removed, as one somebody granted on it by name (R7).
- * Best effort, with a warning: false leaves the next read to try again.
+ * Makes the file's DACL one protected entry: Full control for the user this process runs as, by the SID in its token.
+ * In one update, so no other entry, inherited or granted by name, survives it, and a failure leaves the DACL as it was.
+ * Then reads it back and says the SID only if that is all it holds. A name would be looked up, and a local account
+ * with the same short name as a domain one found first (R1).
  */
-function repairOnWindows(path: string, run: typeof execFileSync): boolean {
-  if (!restrictOnWindows(path, run)) return false;
-  try {
-    const listing = run("icacls", [path], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 });
-    // `<path> DOMAIN\name:(perms)` on the first line, one more entry on each line after it, then a summary.
-    const names = listing
-      .split(/\r?\n/)
-      .map((line, i) => (i === 0 && line.startsWith(path) ? line.slice(path.length) : line).trim())
-      .filter((line) => line.includes(":("))
-      .map((line) => line.slice(0, line.indexOf(":(")));
-    const me = userInfo().username.toLowerCase();
-    const mine = (name: string) => (name.split("\\").pop() ?? name).toLowerCase() === me;
-    // Its own entry not found by name: removing the rest could lock the user out of their own file.
-    if (!names.some(mine)) throw new Error(`no entry for ${me}`);
-    const others = names.filter((name) => !mine(name));
-    if (others.length > 0) run("icacls", [path, "/remove", ...others], { stdio: "ignore", timeout: 10_000 });
-    return true;
-  } catch {
-    console.warn(`[files] couldn't make ${path} readable by this user alone: check its folder's permissions`);
-    return false;
-  }
+const RESTRICT_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+$path = $env:${PATH_VARIABLE}
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$acl = New-Object Security.AccessControl.FileSecurity
+$acl.SetAccessRuleProtection($true, $false)
+$full = [Security.AccessControl.FileSystemRights]::FullControl
+$allow = [Security.AccessControl.AccessControlType]::Allow
+$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid, $full, $allow)))
+[IO.File]::SetAccessControl($path, $acl)
+$now = [IO.File]::GetAccessControl($path)
+$rules = @($now.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+if (-not $now.AreAccessRulesProtected -or $rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid.Value -or
+    $rules[0].AccessControlType -ne $allow -or $rules[0].FileSystemRights -ne $full) {
+  throw 'Its DACL holds more than this user'
 }
+"private $($sid.Value)"
+`;
+
+/** Encoded as PowerShell's -EncodedCommand takes it: base64 of UTF-16LE. */
+const encodedScript = Buffer.from(RESTRICT_SCRIPT, "utf16le").toString("base64");
 
 /**
  * Windows has no mode bits: a new file takes its folder's ACL, which under the user's profile (the default data dir)
  * is the user's, SYSTEM's and the Administrators' alone, but elsewhere may let every user read it (U-C1c). So the file
- * keeps only the user's own entry, as 0600 does. False, with a warning, when icacls couldn't.
+ * keeps only the user's own entry, as 0600 does. Windows PowerShell 5.1 is on every Windows this runs on. False, with a
+ * warning, when it couldn't, the DACL as it was.
  */
 export function restrictOnWindows(path: string, run: typeof execFileSync = execFileSync): boolean {
   try {
-    run("icacls", [path, "/inheritance:r", "/grant:r", `${userInfo().username}:F`], {
-      stdio: "ignore",
-      timeout: 10_000,
-    });
+    const said = run(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodedScript],
+      {
+        env: { ...process.env, [PATH_VARIABLE]: path },
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 30_000,
+        windowsHide: true,
+      },
+    );
+    // Said only once the DACL read back holds that SID alone.
+    if (!/^private S-1-[\d-]+\s*$/m.test(said)) throw new Error(`unexpected answer: ${said.trim().slice(0, 200)}`);
     return true;
-  } catch {
-    console.warn(`[files] couldn't make ${path} readable by this user alone: check its folder's permissions`);
+  } catch (cause) {
+    console.warn(
+      `[files] couldn't make ${path} readable by this user alone: check its folder's permissions (${messageOf(cause)})`,
+    );
     return false;
   }
 }
