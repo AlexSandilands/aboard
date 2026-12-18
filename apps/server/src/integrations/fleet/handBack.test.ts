@@ -696,8 +696,22 @@ describe("a held task put back from a backup", () => {
     board.services.tasks.move(task.id, { status: "in_progress" }, "claude");
     asOwner(() => s.backup.restoreTask(s.backup.dump(), task.number, { force: true, actor: "user" }));
     await handBack();
-    const told = net.sent.filter((r) => r.path.endsWith("/give-up")).length;
-    expect(Boolean(s.holds.get(task.id)) || s.holds.toGiveUp(machine.id).length > 0 || told > 0).toBe(true);
+    expect(s.holds.get(task.id)).toBeNull();
+    // Told by the pass, not waited for there: once, and the loss is cleared by its answer.
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(task.id));
+    expect(net.sent.filter((r) => r.path.endsWith("/give-up") && r.path.includes(task.id))).toHaveLength(1);
+  });
+
+  it("leaves the hold and its generation alone when the restore is refused", async () => {
+    const { board, machine, task } = await setup({ boardRole: "cortex" });
+    const s = board.services;
+    const before = s.holds.generation(task.id);
+    expect(() => asOwner(() => s.backup.restoreTask(s.backup.dump(), task.number, { actor: "user" }))).toThrow(
+      "still on the board",
+    );
+    expect(s.holds.get(task.id)?.machineId).toBe(machine.id);
+    // A start on its way to the machine still goes: nothing ended the hold.
+    expect(s.holds.generation(task.id)).toBe(before);
   });
 
   it("has its machine told to stop a task the restored board lacks, by its id", async () => {

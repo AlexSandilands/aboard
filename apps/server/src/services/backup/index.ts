@@ -182,8 +182,6 @@ export function createBackupService(
         // stop and push, as for a task taken back (docs/features/fleet.md#the-old-machine-gives-up).
         const holder = repos.holds.get(taskId)?.machineId;
         const toTell = [...new Set([...(holder ? [holder] : []), ...repos.holds.lostOf(taskId)])];
-        // Ended here, not by the cascade, so a start still on its way to the holder sees it (holds.generation).
-        if (holder) repos.holds.delete(taskId);
         if (repos.tasks.get(taskId)) {
           if (!force) throw new AppError("CONFLICT", `Task #${number} is still on the board. Use force to replace it.`);
           closedAgainst = repos.tasks.resolvedBy([taskId]).map((t) => t.id);
@@ -205,6 +203,9 @@ export function createBackupService(
         if (!repos.projects.get(projectId)) {
           throw new AppError("NOT_FOUND", `Task #${number}'s project (${projectId}) is not on the board`);
         }
+        // Ended here, not by the cascade, so a start still on its way to the holder sees it (holds.generation). After
+        // every refusal: the generation lives outside the transaction, and a rolled-back restore mustn't move it.
+        if (holder) repos.holds.delete(taskId);
         // Restoring a task brings it back to the board, even one that was in the backup's trash.
         const task: BackupRow = {
           ...bundle.task,
