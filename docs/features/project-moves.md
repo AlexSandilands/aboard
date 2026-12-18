@@ -42,7 +42,8 @@ has left the board.
 The table in the ADR lists it. In short: the project and everything of its tasks move with their ids. The board's own
 settings, machines, devices and General stay. Label colours, templates and custom automations the project uses are copied
 when the other board lacks them. Recurring tasks and the project's own Sail switches arrive off, and the automations
-arrive in Preview.
+arrive in Preview. A task's fence counts ([Fleet](fleet.md#the-dispatch-fence)) go along with the losses machines are
+still to be told of, so the other board counts on from them.
 
 `apps/server/src/projectMoves/tables.ts` sorts every table into what moves and what stays, and a test fails for one that
 is in neither list.

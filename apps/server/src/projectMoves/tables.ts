@@ -38,6 +38,9 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   repo_pr_reviews: "moves",
   // What a machine is still to be told of the tasks it lost: the machine works for both boards (ADR 0038).
   lost_holds: "moves",
+  // Each task's fence counts (fleet.md#the-dispatch-fence): they go along with the losses above, which carry them, so the
+  // other board counts on from them and never sends a machine a fence it was already told to refuse.
+  task_fences: "moves",
   // Usage of the sessions and threads only the project's tasks link, and of its runs.
   session_usage: "moves",
   session_usage_cursor: "moves",
@@ -52,6 +55,9 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   task_holds: "stays",
   // A runner's: a board has none.
   change_log: "stays",
+  revoked_fences: "stays",
+  // Tasks a restore took off the board, so of no project: the machine that had one is told here, where it was lost.
+  gone_holds: "stays",
   copied_projects: "stays",
   runner_state: "stays",
   // A cloud board's Any machine (ADR 0039): its own pick for a task is of no use to the other board, which picks again
