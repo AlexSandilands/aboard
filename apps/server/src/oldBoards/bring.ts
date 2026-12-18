@@ -77,7 +77,7 @@ const elsewhere = (dump: BoardDump, from: BoardFileSource): string[] =>
  * bringing boards in approves them, as #399 did; a file that says it is a Cortex's is held to its approvals, which is
  * stricter. Anyone else brings in only tasks that wait for the owner.
  */
-const approvalsFor = (deps: Pick<BringDeps, "by" | "from">): "approved" | "exactly" | "none" =>
+export const approvalsFor = (deps: Pick<BringDeps, "by" | "from">): "approved" | "exactly" | "none" =>
   deps.by.kind !== "owner" ? "none" : deps.from === "cortex" ? "exactly" : "approved";
 
 /** The id of a dump's General project, from its settings. */

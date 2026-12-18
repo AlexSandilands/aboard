@@ -1,5 +1,6 @@
 import { SAIL_START_PLANNED, type BoardDump, type MigrationExtras } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { approvalsFor } from "./bring.ts";
 import { fitForCortex, fitMigration } from "./fit.ts";
 
 // Fitting a board from an old board server for Cortex: two projects of one repository become one.
@@ -50,6 +51,17 @@ describe("combining two projects of one repository", () => {
 });
 
 describe("approvals of boards brought in", () => {
+  it("keeps none for anyone but the owner, whatever the file says it is", () => {
+    for (const kind of ["client", "connector", "runner", "automation", "import", "board"] as const) {
+      for (const from of ["cortex", "old-folder"] as const) {
+        expect(approvalsFor({ by: { kind, id: "x", name: "X" }, from })).toBe("none");
+      }
+    }
+    const owner = { kind: "owner", id: "browser", name: "Test browser" } as const;
+    expect(approvalsFor({ by: owner, from: "cortex" })).toBe("exactly");
+    expect(approvalsFor({ by: owner, from: "old-folder" })).toBe("approved");
+  });
+
   const owner = { kind: "owner", id: "browser", name: "Test browser" } as const;
   const approval = (how: string, extra: Record<string, unknown> = {}) =>
     JSON.stringify({
