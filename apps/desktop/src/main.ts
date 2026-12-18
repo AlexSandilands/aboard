@@ -82,6 +82,8 @@ import { loginItem } from "./loginItem.ts";
 import { exportReplacing } from "./oldBoardsExport.ts";
 import { ServerStartError, connectServer, runBundleCommand, type BoardServer, type ServerOptions } from "./server.ts";
 import {
+  FOLLOWED_MOVE,
+  afterLocalStart,
   localCortexUrl,
   managedServer,
   oldBoardPlace,
@@ -879,8 +881,7 @@ async function chooseThisComputer(): Promise<void> {
   await switchTo("this-computer", localCortexUrl(process.env));
   forgetBoardSignals();
   showShellPage({ kind: "cortex-starting" });
-  await startLocal();
-  await loadShown();
+  if (afterLocalStart(await startLocal(), "this-computer") === "show") await loadShown();
 }
 
 /** A Cortex elsewhere: check the address, keep it, start this computer's runner and go on to sign in. */
@@ -1405,8 +1406,9 @@ function startLocal({ follow = true }: { follow?: boolean } = {}): Promise<unkno
     if (result !== FOLLOWS_MOVE) return result;
     // After the start, which the follow's switch of where the server runs waits for. What called this goes on once the
     // app shows the server where it went; a start-again can't wait, as the switch waits for it (`restart`).
+    // Either way the follow shows what comes next, so the caller doesn't.
     const following = followServiceMove();
-    return follow ? following.then(() => null) : null;
+    return follow ? following.then((followed) => (followed ? FOLLOWED_MOVE : null)) : FOLLOWED_MOVE;
   });
 }
 
@@ -1449,10 +1451,11 @@ function startLocalAgain(): Promise<void> {
   if (server || restart) return restart ?? Promise.resolve();
   restart = (async () => {
     refreshTrayMenu();
-    await startLocal({ follow: false });
+    const result = await startLocal({ follow: false });
     // Narrowed to null above, but startLocal has set it since.
     const started = server as BoardServer | null;
     if (quitting && started?.owned) await started.stop();
+    else if (afterLocalStart(result, chosenSetup()) === "nothing") return;
     else if (chosenSetup() === "this-computer") await loadShown();
     // A runner alone started again joins the Cortex chosen, as at the first start.
     else if (chosenSetup() === "elsewhere") void joinChosenCortex();
@@ -1485,7 +1488,11 @@ async function start(): Promise<void> {
   // moves on once the process has started. Until the first choice nothing runs.
   const local = startLocal();
   openWindow();
-  void local.then(() => (chosenSetup() === "elsewhere" ? joinChosenCortex() : loadShown()));
+  void local.then((started) => {
+    const next = afterLocalStart(started, chosenSetup());
+    if (next === "join") return joinChosenCortex();
+    return next === "show" ? loadShown() : undefined;
+  });
   refreshTrayMenu();
   setInterval(() => void refreshBoards(), BOARDS_REFRESH_MS).unref();
   // Attached to the service's Cortex, nothing else says when a server move stops it.

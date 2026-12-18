@@ -2,6 +2,8 @@ import { join } from "node:path";
 import { BRAND, Health, brandEnv } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  FOLLOWED_MOVE,
+  afterLocalStart,
   localCortexUrl,
   managedServer,
   oldBoardPlace,
@@ -135,5 +137,20 @@ describe("the sandbox shell's Cortex and runner", () => {
     for (const runnerHome of [undefined, "", RUNNER_HOME, SANDBOX, `${SANDBOX}-2`]) {
       expect(sandboxPlaceProblem({ ...env, [brandEnv("RUNNER_HOME")]: runnerHome }, SANDBOX)).toMatch(/RUNNER_HOME/);
     }
+  });
+});
+
+describe("what the app does once this computer's start is done", () => {
+  it("shows the server, or joins the Cortex chosen", () => {
+    expect(afterLocalStart(null, "this-computer")).toBe("show");
+    expect(afterLocalStart(null, "elsewhere")).toBe("join");
+    expect(afterLocalStart(null, null)).toBe("show");
+  });
+
+  // Following the server where it moved showed a page already: the address that didn't answer, or the server there,
+  // and joined it. Showing again would put "starting" over the first, and join twice.
+  it("does nothing once following a move showed a page", () => {
+    expect(afterLocalStart(FOLLOWED_MOVE, "this-computer")).toBe("nothing");
+    expect(afterLocalStart(FOLLOWED_MOVE, "elsewhere")).toBe("nothing");
   });
 });

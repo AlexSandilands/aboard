@@ -142,3 +142,15 @@ export function serviceHandover(setup: DesktopSetup, runs: (part: ServicePart) =
   }
   return [];
 }
+
+/** What starting this computer's server answers when it followed the server where a move took it instead. */
+export const FOLLOWED_MOVE = Symbol("followed the move");
+
+/**
+ * What the app does once this computer's start is done: show the server, or join the Cortex chosen; nothing when it
+ * followed a move, which showed a page already (the address that didn't answer, or the server there, joined).
+ */
+export function afterLocalStart(started: unknown, setup: DesktopSetup | null): "show" | "join" | "nothing" {
+  if (started === FOLLOWED_MOVE) return "nothing";
+  return setup === "elsewhere" ? "join" : "show";
+}
