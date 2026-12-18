@@ -500,13 +500,13 @@ whose credential is revoked carry on there, and their calls answer `UNAVAILABLE`
 #### A board on the user's network
 
 A Cortex with `local` sign-in listens on `127.0.0.1`, so a machine elsewhere can't connect to it.
-`brandEnv("BIND")=private` (`brandEnv("CORTEX_BIND")` for the service's) makes it listen on every interface, dropping a
+`brandEnv("CORTEX_BIND")=private` makes it listen (however it is started: `localCortexEnv` sets `BIND` from it) on every interface, dropping a
 connection unless both its ends are loopback, a private range or the tailnet (`acceptsPeer` in `http/addresses.ts`).
 Another computer then gets in only with a device's credential, or to `/fleet/join` (`http/publicGuard.ts`,
 [Cortex](cortex.md#local-sign-in)).
 
 A reverse proxy for https on Cortex's computer reaches it over loopback, so have it forward `/fleet/connect` and
-`/fleet/join` **only**. Cortex lets those two through under the proxy's name and headers (`http/publicGuard.ts`). It
+`/fleet/join` **only** (under the board's `/b/<id>`, which the window's hint adds: `proxyPaths` in `joinMachine.logic.ts`). Cortex lets those two through under the proxy's name and headers (`http/publicGuard.ts`). It
 refuses anything else a proxy forwards with its own Host or forwarding headers, but one that sends neither (nginx's
 plain `proxy_pass`) looks like this computer, whose callers are the owner ([Cortex](cortex.md#local-sign-in)).
 

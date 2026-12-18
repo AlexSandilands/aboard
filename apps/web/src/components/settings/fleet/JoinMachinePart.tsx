@@ -7,7 +7,15 @@ import { useNow } from "~/hooks/useNow";
 import { boardBase } from "~/lib/boardAddress";
 import type { JoinCode } from "~/state/joinCodes";
 import { CommandSnippet, CopyButton, InfoHover, StatusDot } from "../settingsLayout";
-import { canJoinAt, countdown, joinCommand, joinStep, joinUrlFrom, type JoinStep } from "./joinMachine.logic";
+import {
+  canJoinAt,
+  countdown,
+  joinCommand,
+  joinStep,
+  joinUrlFrom,
+  proxyPaths,
+  type JoinStep,
+} from "./joinMachine.logic";
 import { Hint } from "./parts";
 import { RemoveMachineCallout } from "./RemoveMachine";
 import { ReplaceMachineCallout, mayReplace } from "./ReplaceMachine";
@@ -16,19 +24,19 @@ const Code = ({ children }: { children: ReactNode }) => <code className="font-mo
 
 /** Why no other computer can connect to this server yet, in a line, and the two ways to change it behind it. */
 function NotListening() {
+  const [connect, join] = proxyPaths(boardBase);
   return (
     <div className="flex flex-wrap items-center gap-1 text-xs text-warning-foreground">
       Other computers can&apos;t reach this server yet.
       <InfoHover label="How to let them">
         <ul className="flex list-disc flex-col gap-1 ps-4">
           <li>
-            <strong className="font-semibold">Over Tailscale:</strong> start the server with{" "}
-            <Code>{brandEnv("BIND")}=private</Code>, or <Code>{brandEnv("CORTEX_BIND")}=private</Code> if the background
-            service runs it.
+            <strong className="font-semibold">Over Tailscale:</strong> start it with{" "}
+            <Code>{brandEnv("CORTEX_BIND")}=private</Code>.
           </li>
           <li>
             <strong className="font-semibold">Over https:</strong> put a proxy in front of it that forwards only{" "}
-            <Code>/fleet/connect</Code> and <Code>/fleet/join</Code>, and enter its address here.
+            <Code>{connect}</Code> and <Code>{join}</Code>, and enter its address here.
           </li>
         </ul>
       </InfoHover>

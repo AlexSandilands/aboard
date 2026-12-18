@@ -7,6 +7,7 @@ import {
   joinCommand,
   joinStep,
   joinUrlFrom,
+  proxyPaths,
   replacedTasks,
 } from "./joinMachine.logic";
 
@@ -110,5 +111,12 @@ describe("the tasks of a machine being replaced", () => {
     const { started, planned } = replacedTasks(tasks, "m1");
     expect(started.map((t) => t.id)).toEqual(["b", "c"]);
     expect(planned.map((t) => t.id)).toEqual(["a"]);
+  });
+});
+
+describe("proxyPaths", () => {
+  it("names the paths a machine calls, under the board's own address when the page has one", () => {
+    expect(proxyPaths("")).toEqual(["/fleet/connect", "/fleet/join"]);
+    expect(proxyPaths("/b/main")).toEqual(["/b/main/fleet/connect", "/b/main/fleet/join"]);
   });
 });
