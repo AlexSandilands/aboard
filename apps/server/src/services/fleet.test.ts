@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { asOwner } from "../test/signIn.ts";
 import { createCore } from "./core.ts";
 import { createFleetService } from "./fleet.ts";
 
@@ -20,6 +21,32 @@ const codeOf = (fn: () => unknown): string | null => {
 };
 
 describe("fleet", () => {
+  // code-web-astra R4: Needs attention's Choose a machine depends on how many machines there are (none or several),
+  // and adding one didn't tell open pages, so a task stayed in or out of it until they reloaded.
+  it("republishes the planned tasks when a machine joins and that changes whether there is a choice to make", () => {
+    const h = createTestHarness();
+    const { services } = h;
+    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "For nobody", sail: true, plan }));
+    const flagged = () => {
+      const last = h.events.findLast((e) => e.type === "task.upserted" && e.task.id === task.id);
+      return last?.type === "task.upserted" ? last.task.attention.some((r) => r.kind === "choose_machine") : null;
+    };
+    const join = (name: string) => {
+      h.events.length = 0;
+      services.fleet.add({ instanceId: randomUUID(), name, routes });
+    };
+    expect(services.tasks.summary(task.id).attention.map((r) => r.kind)).toContain("choose_machine");
+    join("engine");
+    expect(flagged()).toBe(false);
+    join("studio");
+    expect(flagged()).toBe(true);
+    // A third changes nothing: there was a choice already.
+    join("nas");
+    expect(flagged()).toBeNull();
+  });
+
   it("refuses Share session history for a machine the server can't switch before saving anything else sent with it", () => {
     const h = createTestHarness();
     const core = createCore({

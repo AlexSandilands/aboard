@@ -17,7 +17,7 @@ import { z } from "zod";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { sharedFieldsOf, type ServerMachineRecord } from "../db/repos/serverMachines.ts";
 import { AppError, notFound } from "../errors.ts";
-import type { Core } from "./core.ts";
+import type { Core, Effects } from "./core.ts";
 
 // The machines a board is connected to, as stored (docs/features/fleet.md#connecting-a-machine): who each
 // is, its prefix and its routes. Reaching them is integrations/fleet; this is only what is remembered.
@@ -171,6 +171,14 @@ export function createFleetService(
     if (!parsed.success) throw new AppError("VALIDATION", "A machine needs at least one route, each a valid one");
     return parsed.data;
   };
+  /**
+   * After a machine is added: a planned task with no machine is in Needs attention only while there is a real choice to
+   * make (none, or several; `summaries.ts`), so the first and second machines change it, and open pages hear so.
+   */
+  const republishWhenTheChoiceChanges = (fx: Effects): void => {
+    if (!core.repos.inCloud || repo.all().length > 2) return;
+    for (const task of core.repos.tasks.list({ status: "planned" })) fx.task(task.id);
+  };
   const requireFreePrefix = (prefix: string, exceptId?: string): void => {
     const owner = repo.all().find((m) => m.id !== exceptId && m.prefix === prefix);
     if (owner) throw new AppError("CONFLICT", `The prefix ${prefix} is ${owner.name}'s. Pick another.`);
@@ -182,7 +190,7 @@ export function createFleetService(
     byInstance: (instanceId) => repo.byInstance(instanceId),
 
     add({ instanceId, name, prefix, routes }) {
-      return core.write(() => {
+      return core.write((fx) => {
         const known = repo.byInstance(instanceId);
         if (known) throw new AppError("CONFLICT", `That machine is already connected, as ${known.name}.`);
         const chosen = prefix === undefined ? suggestMachinePrefix(name, prefixes()) : MachinePrefix.parse(prefix);
@@ -206,6 +214,7 @@ export function createFleetService(
           createdAt: core.now().toISOString(),
         };
         repo.insert(machine);
+        republishWhenTheChoiceChanges(fx);
         return machine;
       });
     },
@@ -361,7 +370,7 @@ export function createFleetService(
     mirror(listed) {
       const { prefix } = listed;
       const shared = sharedFieldsOf(listed);
-      return core.write(() => {
+      return core.write((fx) => {
         const here = repo.get(shared.id);
         if (here) {
           const next: MachineRecord = { ...here, ...shared };
@@ -381,6 +390,7 @@ export function createFleetService(
           timeZone: null,
         };
         repo.insert(machine);
+        republishWhenTheChoiceChanges(fx);
         return machine;
       });
     },
