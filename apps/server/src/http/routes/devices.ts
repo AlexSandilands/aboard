@@ -1,6 +1,7 @@
 import type { DevicesChange } from "../../serverMoves/index.ts";
 import {
   type CallerTrust,
+  type RevokedCredential,
   AddDeviceInput,
   DEVICES_PATH,
   PASSKEYS_PATH,
@@ -40,7 +41,7 @@ export interface DeviceRoutes {
   /** Why a change to them is refused now: the server moves away, or moved (`ServerMoves.devicesRefusal`). */
   refusal?: (change?: DevicesChange) => string | null;
   /** A device or passkey was revoked (`ServerMoves.revoked`). */
-  revoked?: () => void;
+  revoked?: (credential: RevokedCredential) => void;
 }
 
 /** The host of an app's callback, or its scheme for one of an app's own. */
@@ -78,7 +79,10 @@ export function registerDeviceRoutes(
     if (why) return errorResponse(c, new AppError("CONFLICT", why));
     await next();
     // Only one that was made counts: a revoke refused (no such device, say) changed nothing.
-    if (change === "revoke" && c.res.status < 300) revoked?.();
+    if (change === "revoke" && c.res.status < 300) {
+      const id = decodeURIComponent(c.req.path.split("/").at(-1) ?? "");
+      revoked?.({ kind: c.req.path.includes(PASSKEYS_PATH) ? "passkey" : "device", id });
+    }
   };
 
   app.get(
@@ -103,6 +107,8 @@ export function registerDeviceRoutes(
     handle((c) => {
       // Never null behind `ownerOnly`: it let a browser through.
       const signedOut = devices.signOutOthers(deviceOf(c)!.id);
+      // Each is a revoke a server move's other host has to hear of too.
+      for (const id of signedOut) revoked?.({ kind: "device", id });
       return c.json({ signedOut: signedOut.length } satisfies SignOutOthersResult);
     }),
   );

@@ -152,9 +152,14 @@ again on the old copy (`backFrom`).
   server is coming back here, and a lost laptop has to be shut out of it. The move keeps that (`revokedHere`, set only
   once a revoke was made, `ServerMoves.revoked`): a new host that refuses the roll back then doesn't send the move back
   to going on there, which would keep the credential working where the server runs; the roll back tries again until the
-  new host lets it, or the owner ends it once it doesn't answer. The revoke is this host's alone: the new host, which
-  has the copy from before it, takes the credential until it has rolled back and stopped serving the copy. Nothing
-  sends a revoke to it, as a new host still running is the one the owner is leaving.
+  new host lets it, or the owner ends it once it doesn't answer. The new host keeps its copy, archived, for the week,
+  and a credential it still has opens that copy, so every revoke made here while rolling back or in the roll back's
+  week (`SenderData.revoked`, and sign-out-others counts one per device) goes with the roll back
+  (`ServerMoveRollback`), and again on its own after it, until the new host has revoked it too (`revokesAcked`). The
+  new host revokes them before anything else, also when it had rolled back already. For that week the old host keeps
+  the move's key, which opens only the roll back there; after it the key goes, as with any move that ended. While the
+  new host doesn't answer, the revoke holds here, the sweep sends it again, and the move shows how many still open the
+  copy there (`revokesPending`), so the owner can revoke them there too or delete that copy.
 - **Moving back to a machine's own Cortex, its runner stays until Finish.** That Cortex answers at no https address of
   its own, so verify and Roll back reach it only through its runner, which the move re-points only at Finish
   (`viaRunner` in `sender.ts`). The machine finds the copy it keeps by the return key, not the move's id, which differs

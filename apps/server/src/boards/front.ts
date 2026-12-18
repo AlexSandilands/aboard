@@ -155,7 +155,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
     redirectOf: (deviceId) => connectorAccess.redirectOf(deviceId),
     passkeys,
     refusal: (change) => host.serverMoves?.devicesRefusal(change) ?? null,
-    revoked: () => host.serverMoves?.revoked(),
+    revoked: (credential) => host.serverMoves?.revoked(credential),
   });
   for (const path of ["/api/*", "/mcp", "/mcp/*", "/events", "/fleet/*"]) {
     app.all(path, (c) => errorResponse(c, new AppError(id ? "CONFLICT" : "NOT_FOUND", why)));

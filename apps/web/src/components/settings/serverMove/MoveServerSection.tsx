@@ -45,6 +45,7 @@ import {
   moveFraction,
   namesOf,
   offersAlwaysOn,
+  pendingRevokesLine,
   platformName,
   runnerLine,
   serverCounts,
@@ -664,6 +665,11 @@ function MoveProgress({ move, allowUrl }: { move: ServerMoveView; allowUrl: stri
         {move.stage === "rolled-back" ? (
           <Callout tone="success">
             <p>The server is here again, with every board on. The new host is read-only.</p>
+          </Callout>
+        ) : null}
+        {pendingRevokesLine(move) ? (
+          <Callout tone="warning">
+            <p>{pendingRevokesLine(move)}</p>
           </Callout>
         ) : null}
         {move.stage === "done" ? <Runners move={move} /> : null}

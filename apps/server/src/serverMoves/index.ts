@@ -1,3 +1,4 @@
+import type { RevokedCredential } from "@repo/contracts";
 import type { BoardHost } from "../boards/host.ts";
 import type { Logger } from "../integrations/util.ts";
 import { createServerMoveReceiver, type ServerMoveReceiver } from "./receiver.ts";
@@ -39,8 +40,8 @@ export interface ServerMoves {
    * owner rolls the move back.
    */
   devicesRefusal(change?: DevicesChange): string | null;
-  /** A device or passkey was revoked here: one while rolling back is kept on the move (`SenderData.revokedHere`). */
-  revoked(): void;
+  /** A device or passkey was revoked here: one while rolling back, or after, goes to the new host too (`revokedHere`). */
+  revoked(credential: RevokedCredential): void;
   start(): void;
   close(): void;
 }
@@ -109,7 +110,7 @@ export function createServerMoves(
         return `The server moved back to ${(back.data as { from: string }).from}: change its devices and passkeys there`;
       return null;
     },
-    revoked: () => sender.revokedHere(),
+    revoked: (credential) => sender.revokedHere(credential),
     start() {
       receiver.resume();
       sender.resume();

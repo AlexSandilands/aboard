@@ -23,6 +23,7 @@ import {
   type ArrivedServerView,
   type BoardMoveRefusal,
   type CurrentServerMove,
+  type RevokedCredential,
   type ServerMoveHostRequest,
   type ServerMoveManifest,
   type ServerMoveMachine,
@@ -85,6 +86,14 @@ export interface SenderData {
    * at the new one, and the roll back carries on until it lets it.
    */
   revokedHere?: boolean;
+  /**
+   * What was revoked here while going back, and in the roll back's week after: sent with the roll back, and again
+   * after it, until the new host says it revoked them too (`revokesAcked`, how many of them it has).
+   */
+  revoked?: RevokedCredential[];
+  revokesAcked?: number;
+  /** When it rolled back: its week, while the move's key is kept so what is revoked here reaches the new host. */
+  rolledBackAt?: string;
   refusals: BoardMoveRefusal[];
   /** The boards this move archived, which it turns back on if it doesn't go ahead. */
   archived?: string[];
@@ -159,8 +168,11 @@ export interface ServerMoveSender {
   /** Where the server is moving to, or moved to within the week while every board here is archived; null otherwise. */
   /** Where the server is moving or moved; `rollingBack` while the owner has asked for it back here. */
   goingTo(): { address: string; done: boolean; rollingBack: boolean } | null;
-  /** A revoke here while rolling back: kept on the move (`SenderData.revokedHere`). */
-  revokedHere(): void;
+  /**
+   * A revoke here while rolling back, or in the week after a roll back: kept on the move (`SenderData.revoked`) and sent
+   * to the new host, whose copy still has the credential.
+   */
+  revokedHere(credential: RevokedCredential): void;
   retry(id: string): ServerMoveView;
   cancel(id: string): Promise<ServerMoveView>;
   /** The owner checked the new host: the move is done, and the old copy stays for a week. */
@@ -210,6 +222,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   let closed = false;
 
   const dataOf = (move: ServerMoveRecord) => move.data as unknown as SenderData;
+  /** Within a week of `at`, as long as the new host keeps the copy a roll back archived. */
+  const inWeek = (at: string | undefined): boolean =>
+    at !== undefined && Date.parse(at) + SERVER_MOVE_KEEP_MS > now().getTime();
   const recordOf = (id: string): ServerMoveRecord => {
     const move = store.serverMoves.get(id);
     if (!move || move.side !== "from") throw new AppError("NOT_FOUND", "No such move");
@@ -220,9 +235,12 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   const save = (id: string, change: Partial<SenderData>): ServerMoveRecord => {
     const move = recordOf(id);
     let data = { ...dataOf(move), ...change };
-    // The move's key and the browser's secrets open nothing once it is over; the server's database keeps no copy.
+    // The move's key and the browser's secrets open nothing once it is over; the server's database keeps no copy. But a
+    // roll back's week, when the key still opens its roll back at the new host, which revokes what is revoked here.
+    if (data.stage === "rolled-back" && !data.rolledBackAt) data = { ...data, rolledBackAt: now().toISOString() };
     if (ENDED.has(data.stage)) {
-      data = { ...data, key: undefined, secret: undefined, state: undefined };
+      const keep = data.stage === "rolled-back" && inWeek(data.rolledBackAt);
+      data = { ...data, key: keep ? data.key : undefined, secret: undefined, state: undefined };
       providerSecrets.delete(id);
     }
     const next = { ...move, state: data.stage, data: data as unknown as Record<string, unknown> };
@@ -250,6 +268,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       connectCommand: data.connectCommand ?? null,
       ownerSignedIn: data.ownerSignedIn,
       keptUntil: data.keptUntil ?? null,
+      revokesPending: (data.revoked?.length ?? 0) - (data.revokesAcked ?? 0),
       startedAt: move.createdAt,
       updatedAt: move.updatedAt,
     };
@@ -798,8 +817,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
 
   async function rollBack(id: string): Promise<void> {
     const move = recordOf(id);
+    const revoked = dataOf(move).revoked ?? [];
     try {
-      await json(move, "POST", remotePath(move, "/rollback"), { json: {}, direct: true });
+      await json(move, "POST", remotePath(move, "/rollback"), { json: { revoked }, direct: true });
     } catch (error) {
       if (error instanceof Unreachable) throw error;
       // Kept rolling back, retried, until the owner ends it here (`takeBack`).
@@ -816,8 +836,36 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }
     await turnBackOn(id);
     store.write(() => store.serverMoves.put({ ...recordOf(id), returnKeyHash: null }));
-    save(id, { stage: "rolled-back", error: null, runners: [] });
+    save(id, { stage: "rolled-back", error: null, runners: [], revokesAcked: revoked.length });
     logInfo(log, "server-moves", "rolled back: the server runs here again");
+    // Any revoked while the roll back was answered goes after it.
+    if ((dataOf(recordOf(id)).revoked?.length ?? 0) > revoked.length) void sendRevokes(id);
+  }
+
+  /** A move rolled back within its week: the new host still keeps its copy, archived, with the credentials it had. */
+  const rolledBackRecently = (): ServerMoveRecord | undefined =>
+    store.serverMoves
+      .all("from")
+      .filter((m) => dataOf(m).stage === "rolled-back" && inWeek(dataOf(m).rolledBackAt))
+      .toSorted((a, b) => dataOf(b).rolledBackAt!.localeCompare(dataOf(a).rolledBackAt!))[0];
+
+  /** Sends what was revoked here to the new host of a move that rolled back; kept pending while it doesn't answer. */
+  const sending = new Set<string>();
+  async function sendRevokes(id: string): Promise<void> {
+    if (sending.has(id)) return;
+    sending.add(id);
+    try {
+      const move = recordOf(id);
+      const revoked = dataOf(move).revoked ?? [];
+      if (revoked.length <= (dataOf(move).revokesAcked ?? 0)) return;
+      await json(move, "POST", remotePath(move, "/rollback"), { json: { revoked }, direct: true });
+      save(id, { revokesAcked: revoked.length });
+      logInfo(log, "server-moves", `the new host revoked ${revoked.length} credential(s) revoked here too`);
+    } catch (error) {
+      log.warn(`[server-moves] the new host hasn't revoked what was revoked here yet: ${messageOf(error)}`);
+    } finally {
+      sending.delete(id);
+    }
   }
 
   function drive(id: string): Promise<void> {
@@ -1143,9 +1191,14 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       return Boolean(move && dataOf(move).stage !== "allowing");
     },
 
-    revokedHere() {
-      const move = underway();
-      if (move && dataOf(move).stage === "rolling-back") save(move.id, { revokedHere: true });
+    revokedHere(credential) {
+      const going = underway();
+      const move = going && dataOf(going).stage === "rolling-back" ? going : going ? undefined : rolledBackRecently();
+      if (!move) return;
+      const revoked = [...(dataOf(move).revoked ?? []), credential];
+      save(move.id, { revokedHere: true, revoked });
+      // Rolled back already: the new host is told now. While rolling back, the roll back carries it.
+      if (dataOf(move).stage === "rolled-back") void sendRevokes(move.id);
     },
 
     goingTo() {
@@ -1253,6 +1306,13 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     sendingOn: () => movedAway() !== null,
 
     async sweep() {
+      // A roll back's week is over: its key goes (`save` drops it), and whatever the new host hasn't revoked stays shown.
+      for (const m of store.serverMoves.all("from")) {
+        if (dataOf(m).stage === "rolled-back" && dataOf(m).key && !inWeek(dataOf(m).rolledBackAt)) save(m.id, {});
+      }
+      // What the new host of a roll back hasn't revoked yet: tried again each sweep, for the week.
+      const back = rolledBackRecently();
+      if (back && (dataOf(back).revoked?.length ?? 0) > (dataOf(back).revokesAcked ?? 0)) await sendRevokes(back.id);
       const done = movedAway();
       if (!done) return;
       const data = dataOf(done);

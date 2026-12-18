@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
+  BRAND,
   SERVER_MOVE_CODE_MS,
   SERVER_MOVE_COPY_MS,
   SERVER_MOVE_KEEP_MS,
@@ -9,6 +10,7 @@ import {
   ServerMoveManifest,
   ServerMoveSecrets,
   type Requester,
+  type RevokedCredential,
   type ServerMoveAllowRequest,
   type ServerMoveHello,
   type ServerMoveKey,
@@ -20,6 +22,8 @@ import type { BoardHost } from "../boards/host.ts";
 import { migrationNames } from "../db/database.ts";
 import type { ServerMoveRecord } from "../db/repos/serverMoves.ts";
 import { SERVER_SCHEMA_VERSION } from "../db/serverDatabase.ts";
+import { createDevicesService } from "../services/devices.ts";
+import { createPasskeysService } from "../services/passkeys.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
@@ -142,7 +146,11 @@ export interface ServerMoveReceiver {
     input: { returnKey: string; fromMachine: { id: string; name: string } | null; fromStops: boolean },
   ): Promise<ServerMoveReceiverStatus>;
   /** The owner goes back to the old Cortex: the boards here go off again and the machines go back. */
-  rollback(move: ServerMoveRecord): Promise<ServerMoveReceiverStatus>;
+  /**
+   * Hands the boards back, and revokes here what the old host revoked while going back (sent again, with any revoked
+   * since, until the old host has this answer).
+   */
+  rollback(move: ServerMoveRecord, revoked?: RevokedCredential[]): Promise<ServerMoveReceiverStatus>;
   /** Ends a move before the switch: the copy goes. */
   cancel(move: ServerMoveRecord, why: string): ServerMoveReceiverStatus;
   /** At the start: a switch that just happened is an arrival. */
@@ -203,6 +211,25 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     };
     sendBackTimer = setTimeout(() => void again(), SEND_BACK_EVERY_MS).unref();
   };
+  /** The server's devices and passkeys, which every board here shares. */
+  const core = { server: store, now };
+  const devices = createDevicesService(core);
+  const passkeys = createPasskeysService(core, { rpName: BRAND.name });
+  function revoke(revoked: RevokedCredential[]): void {
+    for (const { kind, id } of revoked) {
+      try {
+        if (kind === "passkey") passkeys.revoke(id);
+        else {
+          devices.revoke(id);
+          host.credentialRevoked(id);
+        }
+        logInfo(log, "server-moves", `revoked the ${kind} ${id}, as the old host did`);
+      } catch (error) {
+        // Already gone here (a retry, or never copied): nothing is left to open with it.
+        if (!(error instanceof AppError && error.code === "NOT_FOUND")) throw error;
+      }
+    }
+  }
   const fresh = (move: ServerMoveRecord): ServerMoveRecord => store.serverMoves.get(move.id) ?? move;
   const save = (move: ServerMoveRecord, change: Partial<ServerMoveRecord> & { data?: ReceiverData }) => {
     const next = { ...move, ...change, updatedAt: now().toISOString() };
@@ -576,7 +603,9 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       return receiver.status(on);
     },
 
-    async rollback(move) {
+    async rollback(move, revoked = []) {
+      // Before anything else, and on every retry: a client revoked there must not still open the copy here.
+      revoke(revoked);
       if (move.state === "rolled-back") return receiver.status(move);
       requireState(move, "arrived", "on");
       const data = dataOf(move);

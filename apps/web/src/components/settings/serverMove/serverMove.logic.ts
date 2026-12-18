@@ -182,6 +182,17 @@ export function stageLine(move: Pick<ServerMoveView, "stage" | "progress" | "to"
   }
 }
 
+/**
+ * Credentials revoked here that the new host hasn't revoked yet: they still open its copy. Null once it has them all,
+ * which is when both copies are shut to them.
+ */
+export function pendingRevokesLine(move: Pick<ServerMoveView, "revokesPending" | "address">): string | null {
+  if (move.revokesPending <= 0) return null;
+  const what = plural(move.revokesPending, "device or passkey", "devices or passkeys");
+  const there = move.address ?? "the new host";
+  return `${what} revoked here can still open the copy at ${there}: it hasn't answered yet, and is told again until it does. If it won't come back, revoke them there too, or delete that copy.`;
+}
+
 /** The fraction copied, for a progress bar; null while there is nothing to measure. */
 export function moveFraction(move: Pick<ServerMoveView, "stage" | "progress">): number | null {
   if (move.stage !== "copying" || !move.progress || move.progress.total === 0) return null;

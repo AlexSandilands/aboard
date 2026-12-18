@@ -213,6 +213,17 @@ export const ServerMoveConfirm = z.object({
 });
 export type ServerMoveConfirm = z.infer<typeof ServerMoveConfirm>;
 
+/** A credential the old Cortex revoked while the server was going back to it: a device, or a passkey. */
+export const RevokedCredential = z.object({ kind: z.enum(["device", "passkey"]), id: z.string().min(1).max(100) });
+export type RevokedCredential = z.infer<typeof RevokedCredential>;
+
+/**
+ * `POST /server-moves/<id>/rollback`: go off and send the machines back. `revoked`: what the old Cortex revoked
+ * meanwhile, which the copy here still has; done here too, again after the roll back, until the old one has them all.
+ */
+export const ServerMoveRollback = z.object({ revoked: z.array(RevokedCredential).max(1000).default([]) });
+export type ServerMoveRollback = z.infer<typeof ServerMoveRollback>;
+
 // --- The joined machine's runner, which hosts the new Cortex for the move ---
 
 /**
@@ -392,6 +403,11 @@ export const ServerMoveView = z.object({
   ownerSignedIn: z.boolean(),
   /** After a done move: the old copy stays until then, and Move back is offered on the new host. */
   keptUntil: z.string().nullable(),
+  /**
+   * Credentials revoked here while going back that the new host hasn't said it revoked too: its copy may still let
+   * them in until it does.
+   */
+  revokesPending: z.number().int(),
   startedAt: z.string(),
   updatedAt: z.string(),
 });

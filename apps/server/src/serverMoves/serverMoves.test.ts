@@ -463,9 +463,11 @@ describe("moving the whole server to another Cortex", () => {
 
   it("keeps rolling back once a device was revoked here, rather than go on at the new host without the revoke", async () => {
     let refuse = true;
+    let gone = false;
     let gate: Promise<void> = Promise.resolve();
     // The new host answers, but refuses the roll back for now: work under way there, say.
     const moveFetch: typeof fetch = async (input, init) => {
+      if (gone) throw new TypeError("connect ECONNREFUSED");
       if (refuse && String(input instanceof Request ? input.url : input).endsWith("/rollback")) {
         await gate;
         return Response.json({ error: { code: "CONFLICT", message: "Agents are at work" } }, { status: 409 });
@@ -475,6 +477,10 @@ describe("moving the whole server to another Cortex", () => {
     const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
     await seed(old.now());
     const lost = old.now().server.ctx.services.devices.add({ kind: "runner", name: "lost laptop" });
+    // An app the owner connected, which reads the board with its own credential, on either host.
+    const app = old.now().server.ctx.services.devices.add({ kind: "client", name: "lost phone" });
+    const kept = old.now().server.ctx.services.devices.add({ kind: "client", name: "tablet" });
+    const late = old.now().server.ctx.services.devices.add({ kind: "client", name: "old tablet" });
     const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
     const started = await startMove(atOld, atNew, fresh.now().server.url);
     await until(atOld, "verifying");
@@ -497,6 +503,7 @@ describe("moving the whole server to another Cortex", () => {
     const asked = post("rollback");
     await until(atOld, "rolling-back");
     expect((await atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} })).status).toBe(204);
+    expect((await atOld.request(`${DEVICES_PATH}/${app.device.id}`, { method: "DELETE", json: {} })).status).toBe(204);
     answer();
     expect((await asked).status).toBe(200);
     await vi.waitFor(async () => {
@@ -509,6 +516,55 @@ describe("moving the whole server to another Cortex", () => {
     refuse = false;
     old.now().host.serverMoves!.sender.retry(started.id);
     await until(atOld, "rolled-back");
+    // Rolled back, the revoked app reads neither copy: not this one, nor the new host's, archived as it is.
+    const reads = await Promise.all(
+      [old.now(), fresh.now()].map(
+        async (s) =>
+          (await fetch(`${s.server.url}/api/projects`, { headers: { authorization: `Bearer ${app.token}` } })).status,
+      ),
+    );
+    expect(reads).toEqual([401, 401]);
+    const { move: back } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(back?.revokesPending).toBe(0);
+
+    // The archived copy's own address too, where a credential nobody revoked still gets in.
+    const archived = fresh.now().host.store.boards.all()[0]!;
+    expect(archived.archivedAt).not.toBeNull();
+    const readArchived = async (token: string) =>
+      (
+        await fetch(`${fresh.now().server.url}/b/${archived.id}/api/projects`, {
+          headers: { authorization: `Bearer ${token}` },
+        })
+      ).status;
+    expect(await readArchived(app.token)).toBe(401);
+    expect(await readArchived(kept.token)).not.toBe(401);
+
+    // Revoked after the roll back ended: sent on to the new host at once.
+    expect((await atOld.request(`${DEVICES_PATH}/${kept.device.id}`, { method: "DELETE", json: {} })).status).toBe(204);
+    await vi.waitFor(async () => expect(await readArchived(kept.token)).toBe(401));
+    await vi.waitFor(async () => {
+      const { move: sent } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+      expect(sent?.revokesPending).toBe(0);
+    });
+
+    // With the new host gone, the revoke holds here, and the move shows what the new host doesn't have yet.
+    gone = true;
+    expect((await atOld.request(`${DEVICES_PATH}/${late.device.id}`, { method: "DELETE", json: {} })).status).toBe(204);
+    expect(
+      (await fetch(`${old.now().server.url}/api/projects`, { headers: { authorization: `Bearer ${late.token}` } }))
+        .status,
+    ).toBe(401);
+    await vi.waitFor(async () => {
+      const { move: pending } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+      expect(pending?.revokesPending).toBe(1);
+    });
+    expect(await readArchived(late.token)).not.toBe(401);
+    // Once it answers again, the sweep sends it.
+    gone = false;
+    await old.now().host.serverMoves!.sender.sweep();
+    expect(await readArchived(late.token)).toBe(401);
+    const { move: done } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(done?.revokesPending).toBe(0);
   }, 45_000);
 
   it("doesn't end a roll back while the new host answers", async () => {

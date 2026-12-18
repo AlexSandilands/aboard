@@ -8,6 +8,7 @@ import {
   moveActions,
   moveFraction,
   offersAlwaysOn,
+  pendingRevokesLine,
   platformName,
   serverCounts,
   signInOf,
@@ -183,5 +184,15 @@ describe("runnerLine", () => {
     );
     expect(runnerLine({ state: "moved", why: null, connected: true })).toBe("connected there");
     expect(runnerLine({ state: "moved", why: null, connected: false })).toBe("took the new address, not connected yet");
+  });
+});
+
+describe("pendingRevokesLine", () => {
+  it("says what still opens the new host's copy, and nothing once it has every revoke", () => {
+    expect(pendingRevokesLine({ revokesPending: 0, address: "https://new.example" })).toBeNull();
+    expect(pendingRevokesLine({ revokesPending: 1, address: "https://new.example" })).toMatch(
+      /^1 device or passkey revoked here can still open the copy at https:\/\/new\.example/,
+    );
+    expect(pendingRevokesLine({ revokesPending: 2, address: null })).toMatch(/^2 devices or passkeys .* the new host/);
   });
 });
