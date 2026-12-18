@@ -160,9 +160,6 @@ export function runnerEvidence(dir: string): "runner" | "unclear" | null {
   return board.untracked === tasks ? null : "unclear";
 }
 
-/** Whether `dir` holds an old board server's data, which a runner never opens as its store. */
-export const holdsOldBoard = (dir: string): boolean => folderKind(dir) === "old-board";
-
 /**
  * Why a runner won't run in `dir`, or null: an old board server's folder, which it would upgrade in place, or one it
  * can't tell, which it leaves as it is. `name` is the setting for the runner's folder, and `given` whether it named
