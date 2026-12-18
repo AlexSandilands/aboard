@@ -38,7 +38,7 @@ import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts"
 import { TEST_SIGN_IN } from "../test/harness.ts";
 import { computer, freePort, ownerBrowser, PNG, type MovingContext } from "../test/moves.ts";
 import { exportOldFolder } from "./cli.ts";
-import { readBoardFile, writeBoardFile } from "./file.ts";
+import { boardFileStream, readBoardFile, writeBoardFile } from "./file.ts";
 import { readOldFolder } from "./folder.ts";
 import { oldBoardDirOf } from "./service.ts";
 import { BringCrash } from "./bring.ts";
@@ -1055,6 +1055,13 @@ describe("board files", () => {
       ).rejects.toThrow(/That is 51 boards, and a file carries at most 50: export them a few at a time/);
       expect(existsSync(many)).toBe(false);
       expect(existsSync(`${many}.partial`)).toBe(false);
+      // A stream let go before a byte of it is read leaves none of the dumps it spooled.
+      const spools = join(work, "spools");
+      mkdirSync(spools);
+      const { stream } = boardFileStream([fileBoard], meta, { tempDir: spools });
+      expect(readdirSync(spools)).toHaveLength(1);
+      stream.destroy();
+      await vi.waitFor(() => expect(readdirSync(spools)).toEqual([]));
       const bytes = readFileSync(good);
       const copy = (name: string, content: Buffer) => {
         const path = join(work, name);

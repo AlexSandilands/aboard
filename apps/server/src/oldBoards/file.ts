@@ -210,15 +210,15 @@ async function* fileChunks(
 export function boardFileStream(
   boards: readonly FileBoard[],
   meta: FileMeta,
+  { tempDir = tmpdir() }: { tempDir?: string } = {},
 ): { header: BoardFileHeader; bytes: number; stream: Readable } {
-  const spool = mkdtempSync(join(tmpdir(), `${BRAND.id}-board-file-`));
+  const spool = mkdtempSync(join(tempDir, `${BRAND.id}-board-file-`));
   try {
     const { header, line, dumps } = prepared(boards, meta, spool);
-    return {
-      header,
-      bytes: line.length + boardFileBodyBytes(header),
-      stream: Readable.from(chunks(header, line, dumps, boards, spool)),
-    };
+    const stream = Readable.from(chunks(header, line, dumps, boards, spool));
+    // Also when it is let go before a byte is read: the generator's own cleanup runs only once it has started.
+    stream.once("close", () => rmSync(spool, { recursive: true, force: true }));
+    return { header, bytes: line.length + boardFileBodyBytes(header), stream };
   } catch (error) {
     rmSync(spool, { recursive: true, force: true });
     throw error;
