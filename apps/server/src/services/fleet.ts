@@ -179,9 +179,13 @@ export function createFleetService(
    */
   const publishWhenTheChoiceChanges = (): void => {
     if (!core.repos.inCloud || repo.all().length > 2) return;
-    const planned = core.repos.tasks.list({ status: "planned" });
+    // Only the board's lanes: an archived project's tasks aren't on it (services/board.ts).
+    const lanes = new Set(core.repos.projects.list(false).map((p) => p.id));
+    const planned = core.repos.tasks.list({ status: "planned" }).filter((t) => lanes.has(t.projectId));
     for (const { summary } of assembleSummaries(core.repos, planned).values()) {
+      // Paired as every write's are: an open panel reads its task again on the second, its flags with it.
       core.bus.publish({ type: "task.upserted", task: summary });
+      core.bus.publish({ type: "task.detail_changed", taskId: summary.id });
     }
   };
   const requireFreePrefix = (prefix: string, exceptId?: string): void => {

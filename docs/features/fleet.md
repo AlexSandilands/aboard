@@ -1135,7 +1135,8 @@ project's. No machine owns a task before it starts; the pick only says where it 
   [approved](cortex.md#approval), a repository on the project and a real choice to make (no machine, or more than one),
   it is also in Needs attention (`choose_machine`, computed in `services/summaries.ts`). With Sail off, or with one
   machine on the board, it isn't: the card says it once. The first and second machines to join (or come in from the
-  server's list) republish the planned tasks so open pages follow, as removing one does. Its sidebar row is the badge alone, and the panel's flags
+  server's list) publish the board's planned cards and their detail (`task.upserted`, `task.detail_changed`), an
+  archived lane's left out, so open pages and panels follow, as removing one does. Its sidebar row is the badge alone, and the panel's flags
   strip leaves it to the Run on chip (`stripFlags`). Nothing ever picks a machine for the user.
 - **A chosen machine is the only one that may run it.** There is no fallback to another. To let Cortex pick, the user
   chooses [Any machine](#any-machine) instead, for the task, its epic or its project.

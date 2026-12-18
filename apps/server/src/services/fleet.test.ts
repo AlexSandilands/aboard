@@ -23,28 +23,60 @@ const codeOf = (fn: () => unknown): string | null => {
 describe("fleet", () => {
   // code-web-astra R4: Needs attention's Choose a machine depends on how many machines there are (none or several),
   // and adding one didn't tell open pages, so a task stayed in or out of it until they reloaded.
-  it("republishes the planned tasks when a machine joins and that changes whether there is a choice to make", () => {
-    const h = createTestHarness();
-    const { services } = h;
-    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
-    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
-    const task = asOwner(() => services.tasks.create({ projectId: project.id, title: "For nobody", sail: true, plan }));
-    const flagged = () => {
-      const last = h.events.findLast((e) => e.type === "task.upserted" && e.task.id === task.id);
-      return last?.type === "task.upserted" ? last.task.attention.some((r) => r.kind === "choose_machine") : null;
-    };
-    const join = (name: string) => {
-      h.events.length = 0;
-      services.fleet.add({ instanceId: randomUUID(), name, routes });
-    };
-    expect(services.tasks.summary(task.id).attention.map((r) => r.kind)).toContain("choose_machine");
-    join("engine");
-    expect(flagged()).toBe(false);
-    join("studio");
-    expect(flagged()).toBe(true);
-    // A third changes nothing: there was a choice already.
-    join("nas");
-    expect(flagged()).toBeNull();
+  describe.each(["joins", "comes from the server's list"] as const)("when a machine %s", (how) => {
+    it("republishes the open planned cards and their detail when that changes whether there is a choice", () => {
+      const h = createTestHarness();
+      const { services } = h;
+      const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+      const plannedIn = (title: string) => {
+        const project = services.projects.create({ title, repository: `github.com/acme/${title.toLowerCase()}` });
+        const task = asOwner(() => services.tasks.create({ projectId: project.id, title, sail: true, plan }));
+        return { project, task };
+      };
+      const { task } = plannedIn("Open");
+      // r2 R3: a lane that is archived isn't on the board, so its tasks aren't published into it.
+      const retired = plannedIn("Retired");
+      services.projects.update(retired.project.id, { archived: true });
+      const published = (id: string) =>
+        h.events.filter(
+          (e) => (e.type === "task.upserted" ? e.task.id : e.type === "task.detail_changed" && e.taskId) === id,
+        );
+      const flagged = () => {
+        const last = h.events.findLast((e) => e.type === "task.upserted" && e.task.id === task.id);
+        return last?.type === "task.upserted" ? last.task.attention.some((r) => r.kind === "choose_machine") : null;
+      };
+      const join = (name: string) => {
+        h.events.length = 0;
+        const instanceId = randomUUID();
+        if (how === "joins") services.fleet.add({ instanceId, name, routes });
+        else {
+          services.fleet.mirror({
+            id: randomUUID(),
+            instanceId,
+            name,
+            routes,
+            note: null,
+            replacedAt: null,
+            createdAt: new Date().toISOString(),
+            prefix: name.slice(0, 1).toUpperCase(),
+            knownAs: randomUUID(),
+          });
+        }
+      };
+      expect(services.tasks.summary(task.id).attention.map((r) => r.kind)).toContain("choose_machine");
+      join("engine");
+      expect(flagged()).toBe(false);
+      join("studio");
+      expect(flagged()).toBe(true);
+      // r2 R4: an open panel reads its task again on task.detail_changed, so its menu offers Dismiss.
+      expect(published(task.id).map((e) => e.type)).toEqual(["task.upserted", "task.detail_changed"]);
+      expect(published(retired.task.id)).toEqual([]);
+      // What the panel reads then, whose More actions offers Dismiss warning for it.
+      expect(services.tasks.detail(task.id).attention.map((r) => r.kind)).toContain("choose_machine");
+      // A third changes nothing: there was a choice already.
+      join("nas");
+      expect(flagged()).toBeNull();
+    });
   });
 
   it("refuses Share session history for a machine the server can't switch before saving anything else sent with it", () => {
