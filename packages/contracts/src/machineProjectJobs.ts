@@ -25,6 +25,11 @@ export const MachineProjectJobRequest = z.object({
    * job by it.
    */
   taskId: z.string().optional(),
+  /**
+   * With `taskId`, for a run sent to the task's holder: when Cortex placed the hold it was sent under. A machine told it
+   * lost the task after that refuses it (fleet.md#the-dispatch-fence).
+   */
+  heldAt: z.string().optional(),
   params: z.unknown(),
 });
 export type MachineProjectJobRequest = z.infer<typeof MachineProjectJobRequest>;

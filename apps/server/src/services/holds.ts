@@ -78,6 +78,8 @@ export interface ApplyResult {
 
 export interface HoldsService {
   get(taskId: string): HoldRecord | null;
+  /** Changes each time the task's hold is placed or ended: a start sent under one checks it (remoteWork.ts). */
+  generation(taskId: string): number;
   forMachine(machineId: string): HoldRecord[];
   /**
    * Hands a task to a machine (ADR 0042): records that the task runs there from now on, with nothing sent. With `from`,
@@ -95,6 +97,8 @@ export interface HoldsService {
    * take-back or a move while it was away, or that it didn't answer (ADR 0042).
    */
   toGiveUp(machineId: string): string[];
+  /** When the machine lost the task, while it is still to be told (`toGiveUp`). */
+  lostAt(taskId: string, machineId: string): string | null;
   /**
    * The machine's install is being replaced: what it held stays there, as the new install has its id. A started task has
    * Sail turned off and is flagged for what the old install never pushed.
@@ -267,6 +271,7 @@ export function createHoldsService(
 
   return {
     get: (taskId) => holds.get(taskId),
+    generation: (taskId) => holds.generation(taskId),
     forMachine: (machineId) => holds.forMachine(machineId),
 
     place(taskId, machineId, actor, opts = {}) {
@@ -310,6 +315,7 @@ export function createHoldsService(
     },
 
     toGiveUp: (machineId) => holds.lostBy(machineId),
+    lostAt: (taskId, machineId) => holds.lost(taskId, machineId)?.lostAt ?? null,
 
     comeBackReplaced(machineId, actor) {
       core.write((fx) => {

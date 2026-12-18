@@ -358,6 +358,13 @@ export type ReleaseInput = z.infer<typeof ReleaseInput>;
  * the machine has no copy of.
  */
 export const CarriedTaskBody = z.object({ carried: CarriedTask });
+
+/**
+ * A give-up (`fleetTaskGiveUpPath`): the carried task, and when Cortex took it from the machine, which then refuses a run
+ * sent under a hold placed before that (fleet.md#the-dispatch-fence).
+ */
+export const GiveUpBody = CarriedTaskBody.extend({ lostAt: z.string().optional() });
+export type GiveUpBody = z.infer<typeof GiveUpBody>;
 export type CarriedTaskBody = z.infer<typeof CarriedTaskBody>;
 
 /**

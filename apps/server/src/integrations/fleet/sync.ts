@@ -6,6 +6,7 @@ import {
   fleetTaskCleanPath,
   type CarriedTask,
   type CarriedTaskBody,
+  type GiveUpBody,
   type CleanTaskRequest,
   type KeptWorktree,
   agentAtWorkOn,
@@ -451,6 +452,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * can, and its report goes in the Logbook. Then its worktrees for the task that hold nothing to lose are removed.
    * True once it has answered; a machine away or busy is asked again with its next read (handBackFinished).
    */
+  const lostAtOf = (taskId: string, machineId: string): { lostAt?: string } => {
+    const at = services().holds.lostAt(taskId, machineId);
+    return at ? { lostAt: at } : {};
+  };
+
   function giveUpThere(machineId: string, taskId: string): Promise<boolean> {
     const key = `${machineId}:${taskId}`;
     const going = givingUp.get(key);
@@ -474,7 +480,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         const res = await deps.fleet.request(
           machineId,
           fleetTaskGiveUpPath(taskId),
-          json({ carried: await carriedTo(taskId, machineId) } satisfies CarriedTaskBody),
+          json({
+            carried: await carriedTo(taskId, machineId),
+            // A run sent there under the hold it lost, its request late or retried, is refused there.
+            ...lostAtOf(taskId, machineId),
+          } satisfies GiveUpBody),
           { timeoutMs: GIVE_UP_TIMEOUT_MS },
         );
         if (!res.ok) {

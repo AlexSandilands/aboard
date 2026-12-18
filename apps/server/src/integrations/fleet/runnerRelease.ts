@@ -50,7 +50,12 @@ export interface RunnerRelease {
    * The board has taken the task away (fleet.md#the-old-machine-gives-up): stops what works on it here, then pushes
    * what wasn't, each to the branch it was on. Asked again while that goes on, it answers the same.
    */
-  giveUp(taskId: string, carried: CarriedTask): Promise<GaveUp>;
+  giveUp(taskId: string, carried: CarriedTask, lostAt?: string): Promise<GaveUp>;
+  /**
+   * Whether Cortex took the task from this machine after `heldAt`, the hold a run was sent under: such a run is
+   * refused, however late its request came (fleet.md#the-dispatch-fence).
+   */
+  lostSince(taskId: string, heldAt: string): boolean;
   /**
    * Cortex is done with the task here (ADR 0042): removes the worktrees this machine made for it that hold nothing to
    * lose, and answers the ones it kept. Refused while something works on the task here.
@@ -74,6 +79,8 @@ export function createRunnerRelease(deps: {
   const log = deps.log ?? console;
   /** Give-ups going, so a board that asks again (its answer was lost) waits for the same one. */
   const givingUp = new Map<string, Promise<GaveUp>>();
+  /** When Cortex last took each task from this machine, by its clock. Kept while this process runs, as a request is. */
+  const lostAt = new Map<string, string>();
 
   /** The worktrees this machine made for the task: its runs' and its sessions', under the worktrees folder only. */
   const worktreesOf = (
@@ -190,12 +197,15 @@ export function createRunnerRelease(deps: {
   };
 
   return {
-    giveUp(taskId, carried) {
+    giveUp(taskId, carried, at) {
+      if (at && (lostAt.get(taskId) ?? "") < at) lostAt.set(taskId, at);
       const here = carriedHere(deps.services(), carried);
       const going = givingUp.get(taskId) ?? giveUpNow(here ?? carried.task, here === null);
       givingUp.set(taskId, going);
       return going.finally(() => givingUp.delete(taskId));
     },
+
+    lostSince: (taskId, heldAt) => (lostAt.get(taskId) ?? "") > heldAt,
 
     async codeState(request) {
       const s = deps.services();

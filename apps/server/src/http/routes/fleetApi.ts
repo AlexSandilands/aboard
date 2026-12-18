@@ -1,6 +1,7 @@
 import {
   BRAND,
   CarriedTaskBody,
+  GiveUpBody,
   CleanTaskRequest,
   CodeStateRequest,
   type CleanedTask,
@@ -287,8 +288,8 @@ export function registerFleetApiRoutes(
   app.post(
     `${FLEET_TASKS_PATH}/:id/give-up`,
     handle(async (c) => {
-      const { carried } = await parseBody(c, CarriedTaskBody);
-      return c.json((await integrations.runnerHost.release.giveUp(idParam(c), carried)) satisfies GaveUp);
+      const { carried, lostAt } = await parseBody(c, GiveUpBody);
+      return c.json((await integrations.runnerHost.release.giveUp(idParam(c), carried, lostAt)) satisfies GaveUp);
     }),
   );
   // Cortex done with a task here (ADR 0042): the worktrees made for it that hold nothing to lose go.

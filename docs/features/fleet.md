@@ -1387,7 +1387,8 @@ that machine meanwhile.
 
 `integrations/stopTask.ts` ends what works on a task on this computer and answers what it stopped and what it couldn't
 (`StoppedWork`). A give-up uses it, and `POST /fleet/tasks/:id/stop` alone, which leaves the task held
-(`fleetSync.stopHeld` on Cortex). The connected app's `stop_task` calls it, once it has turned Sail off for the task
+(`fleetSync.stopHeld` on Cortex). On Cortex a stop also ends a start still on its way to a machine
+([the dispatch fence](#the-dispatch-fence)). The connected app's `stop_task` calls it, once it has turned Sail off for the task
 ([cortex.md](cortex.md#what-the-app-is-offered)); no button does yet.
 
 | What                                              | How it is stopped                                                           |
@@ -1743,6 +1744,32 @@ the operation models, tiers and profiles, which providers are on, and ticket sys
 hash of what was sent), which the runner keeps in `runner_state` and reports with every answer to the log read
 (`ChangesResponse.settingsRevision`): a machine that reports another one, or none, is sent them again. Where each CLI
 is (`cliPath`) stays the machine's own.
+
+#### The dispatch fence
+
+Between deciding a run and the agent starting there is time: Cortex sends the settings, then POSTs the job, which it
+tries again for up to 15 minutes while the machine can't be reached, and the machine readies the task's branch first.
+Anything that changes meanwhile ends the start, on both sides:
+
+- **Cortex** (`dispatchFence` in `remoteWork.ts`) checks the start right before each try of the POST, the first and
+  every retry, and again after sending the settings. It ends as stopped (`RunAbandonedError`, a skipped run) once:
+  - the task was [stopped](#stopping-a-running-task): Cortex's own stopper wraps the sending, so Stop finds a start
+    still on its way and ends it there, beside asking the holder;
+  - the run isn't wanted any more: what the automation asks (`stillWanted`, Start planned's task still startable), and
+    for every Sail run that the automation is still on where it was recorded, not paused or put in Preview;
+  - its task was approved when it set out and needs approval now;
+  - for a run sent to the task's holder, the task isn't held there under the same hold any more: taken back, pulled
+    back, reassigned or handed over again (`holds.generation`, which every hold placed or ended moves on).
+- **Settings first.** A machine that answers `PUT /fleet/settings` with a refusal (anything but a 404, from a version
+  that takes none) gets no run: the run fails saying so, rather than starting on the settings it had. A machine not
+  reached is asked again with the POST.
+- **The runner** refuses a `project-run` sent under a hold it was told it lost since: the job carries when Cortex placed
+  that hold (`heldAt`), and the give-up when Cortex took the task (`lostAt`). It registers the job's preparation with
+  its stopper (`guard`), so a stop or give-up while it fetches the integration branch ends it, and compares the task's
+  stop count right before the agent starts with what it was when the job arrived.
+
+A reassigned task goes on from what the old machine pushed: with the fence, the old machine can't start what was on its
+way to it, and the give-up stops what had started there.
 
 **Commands and scripts.** A custom automation's shell or script action is a job: it runs in the machine's folder for
 the project, as the user the runner runs as, with the values in its environment. The run's summary ends in

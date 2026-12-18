@@ -43,13 +43,20 @@ import {
   type MachineSessionRequest,
   type MachineT3Request,
   type ProviderId,
+  isUnapproved,
   taskLabel,
   skillHarnesses,
   type CarriedSkills,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
-import type { Runner, RunnerRequest, RunnerResult, RunPatch } from "../../sail/types.ts";
+import {
+  RunAbandonedError,
+  type Runner,
+  type RunnerRequest,
+  type RunnerResult,
+  type RunPatch,
+} from "../../sail/types.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
@@ -68,6 +75,14 @@ import { createSilence } from "./silence.ts";
 // A board's side of work on a connected machine (docs/features/fleet.md#work-on-the-machine): a run, a
 // command or a script for a task a machine holds is sent there as a job and read until it ends. Also what the
 // machine needs from the board first: its settings, and the task's pasted images.
+
+/** A machine answered the board's settings with a refusal: nothing is started there on the settings it had before. */
+export class SettingsRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SettingsRefusedError";
+  }
+}
 
 /** How long one read of a job is held open while it has nothing new. */
 const JOB_WAIT_MS = 8_000;
@@ -332,10 +347,17 @@ export function createRemoteWork(deps: {
     let checked = false;
     /** Failed tries since the last answer: said on the first, and once it answers again. */
     let failures = 0;
-    return async (path: string, init: RequestInit | undefined, timeoutMs: number): Promise<MachineJobState> => {
+    return async (
+      path: string,
+      init: RequestInit | undefined,
+      timeoutMs: number,
+      /** Asked right before each try, the first and every retry: throws when the request is no longer to be sent. */
+      beforeEach?: () => Promise<void>,
+    ): Promise<MachineJobState> => {
       for (;;) {
         let res: Response;
         const startedAt = now();
+        await beforeEach?.();
         try {
           res = await deps.fleet.request(machine.id, path, init, { timeoutMs });
         } catch (error) {
@@ -477,6 +499,8 @@ export function createRemoteWork(deps: {
     job: MachineJob,
     graceMs: number,
     onUpdate: (patch: Record<string, unknown>) => void = () => {},
+    /** Asked before each try of the POST that starts the job (the dispatch fence, for a run). */
+    beforeSend?: () => Promise<void>,
   ): Promise<unknown> {
     // Said before anything is sent: a runner from before work on a machine would only answer 404.
     if (deps.fleet.can(machine.id, "runs") === false) {
@@ -487,7 +511,7 @@ export function createRemoteWork(deps: {
     const startedAt = now();
     let state: MachineJobState;
     try {
-      const first = await ask(FLEET_JOBS_PATH, json("POST", job), JOB_MARGIN_MS);
+      const first = await ask(FLEET_JOBS_PATH, json("POST", job), JOB_MARGIN_MS, beforeSend);
       logInfo(log, "fleet", `${label} started on ${machine.name}`);
       state = await follow(job.id, first, ask, onUpdate);
     } catch (error) {
@@ -690,19 +714,23 @@ export function createRemoteWork(deps: {
       FLEET_SETTINGS_PATH,
       json("PUT", { settings, revision, configuredProviders, shareSessions, ...(cliPaths ? { cliPaths } : {}) }),
     );
-    // A machine from before this (a 404) works by its own settings until it is updated, which changes its version.
-    if (res.ok || res.status === 404) {
-      const name = services().fleet.get(machineId).name;
-      logInfo(
-        log,
-        "fleet",
-        res.ok
-          ? `sent ${name} the board's settings (revision ${revision}${lost ? ", as it had lost them" : ""})`
-          : `${name} runs a version that takes no settings; it works by its own`,
+    const name = services().fleet.get(machineId).name;
+    // Said, not swallowed: a run sent after it would start on the settings the machine had before.
+    if (!res.ok && res.status !== 404) {
+      throw new SettingsRefusedError(
+        `${name} didn't take the board's settings (${await refusal(res, name, "take the board's settings")})`,
       );
-      sentSettings.set(machineId, text);
-      if (heldSettings.has(machineId)) heldSettings.set(machineId, revision);
     }
+    // A machine from before this (a 404) works by its own settings until it is updated, which changes its version.
+    logInfo(
+      log,
+      "fleet",
+      res.ok
+        ? `sent ${name} the board's settings (revision ${revision}${lost ? ", as it had lost them" : ""})`
+        : `${name} runs a version that takes no settings; it works by its own`,
+    );
+    sentSettings.set(machineId, text);
+    if (heldSettings.has(machineId)) heldSettings.set(machineId, revision);
   };
 
   const observeSettings: RemoteWork["observeSettings"] = (machineId, revision) => {
@@ -793,14 +821,54 @@ export function createRemoteWork(deps: {
     return skill && harnesses.length > 0 ? { carriedSkills: { skills: [skill], harnesses } } : {};
   };
 
-  /** Sends an agent run that no machine holds a task for to the machine it was recorded for (ADR 0032). */
+  /**
+   * The dispatch fence (fleet.md#the-dispatch-fence): what a start is checked against right before each POST that would
+   * start it on a machine, the first and every retry. It throws a `RunAbandonedError` once the start was stopped, is no
+   * longer wanted, its task was approved when it set out and needs approval now, or, for a start sent to the task's
+   * holder, the task is no longer held there under the same hold.
+   */
+  const dispatchFence = (machine: { id: string; name: string }, request: RunnerRequest, held: boolean) => {
+    const s = services();
+    const taskId = request.run.taskId;
+    const task = taskId ? s.tasks.summary(taskId) : null;
+    const approved = task !== null && !isUnapproved(task);
+    const generation = taskId && held ? s.holds.generation(taskId) : null;
+    return () => {
+      if (request.signal?.aborted) {
+        const reason: unknown = request.signal.reason;
+        throw reason instanceof Error ? reason : new RunAbandonedError("it was stopped");
+      }
+      if (request.stillWanted && !request.stillWanted()) throw new RunAbandonedError("it is no longer wanted");
+      if (!taskId) return;
+      let current: ReturnType<Services["tasks"]["summary"]>;
+      try {
+        current = services().tasks.summary(taskId);
+      } catch {
+        throw new RunAbandonedError("its task was deleted");
+      }
+      if (approved && isUnapproved(current)) throw new RunAbandonedError(`${taskLabel(current)} needs approval again`);
+      if (generation === null) return;
+      const hold = services().holds.get(taskId);
+      if (hold?.machineId !== machine.id || services().holds.generation(taskId) !== generation) {
+        throw new RunAbandonedError(`${taskLabel(current)} isn't held by ${machine.name} any more`);
+      }
+    };
+  };
+
+  /**
+   * Sends an agent run to a machine: the task's holder (`held`), or the machine it was recorded for when no machine holds
+   * its task (ADR 0032). Fenced: see `dispatchFence`.
+   */
   const sendRun = async (
     machine: { id: string; name: string },
     request: RunnerRequest,
     update: (patch: RunPatch) => void,
+    held: boolean,
   ) => {
     const s = services();
     const { run } = request;
+    const fence = dispatchFence(machine, request, held);
+    fence();
     const { stillWanted: _stillWanted, signal: _signal, onSession: _onSession, ...sent } = request;
     if (!run.projectId) throw new Error("A run sent to a machine needs a project");
     const task = run.taskId ? s.tasks.summary(run.taskId) : null;
@@ -822,16 +890,36 @@ export function createRemoteWork(deps: {
       },
     });
     if (task) job.taskId = task.id;
-    await syncSettings(machine.id).catch(() => {
-      // The job's own request says what is wrong with the machine.
-    });
+    // The hold it is sent under: a machine that gave the task up since refuses it (runnerWork.ts, project-run).
+    const hold = held && task ? s.holds.get(task.id) : null;
+    if (hold) job.heldAt = hold.heldAt;
+    /**
+     * Before each try of the POST: the fence, the board's settings (a refusal ends the start; a machine not reached is
+     * asked again with the POST), and the fence again, as sending them can take a while.
+     */
+    const beforeSend = async () => {
+      fence();
+      try {
+        await syncSettings(machine.id);
+      } catch (error) {
+        if (error instanceof SettingsRefusedError) throw error;
+        // Not reached: the POST that follows finds that too, and is asked again.
+      }
+      fence();
+    };
     try {
       let model: RunPatch["model"] = null;
       const recording = (patch: RunPatch) => {
         if (patch.model) model = patch.model;
         update(patch);
       };
-      const result = (await runJob(machine, job, RUN_GRACE_MS, linkingSession(run.id, recording))) as RunnerResult;
+      const result = (await runJob(
+        machine,
+        job,
+        RUN_GRACE_MS,
+        linkingSession(run.id, recording),
+        beforeSend,
+      )) as RunnerResult;
       return await keepUsage(run.id, result, model);
     } catch (error) {
       if (error instanceof MachineUnreachableError) markUnreachable(run.id, machine.id);
@@ -982,13 +1070,13 @@ export function createRemoteWork(deps: {
 
     runner: (local) => ({
       start(request, update = () => {}) {
-        if (request.run.sentTo) return sendRun(request.run.sentTo, request, update);
+        if (request.run.sentTo) return sendRun(request.run.sentTo, request, update, false);
         const machine = holderOf(request.run.taskId);
         // A nudge goes into the task's thread through the board's T3 integration, which reaches a thread in the
         // holding machine's T3 Code through that machine (withMachineThreads).
         if (!machine || request.kind === "nudge") return local.start(request, update);
         // A machine keeps no copy: the run goes with its task (ADR 0042).
-        return sendRun(machine, request, update);
+        return sendRun(machine, request, update, true);
       },
     }),
 

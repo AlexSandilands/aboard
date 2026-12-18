@@ -34,6 +34,16 @@ export interface TaskStopper {
     inner: (request: R) => Promise<T>,
   ): (request: R) => Promise<T>;
   /**
+   * Does `work` for a task so that `stop` ends it through its signal: what a job does before its run's agent starts
+   * (readying the task's branch, installing a skill), which `runner` doesn't see yet.
+   */
+  guard<T>(taskId: string, name: string, work: (signal: AbortSignal) => Promise<T>): Promise<T>;
+  /**
+   * How many times the task was stopped here (a give-up stops it too). A run compares it right before its agent starts
+   * with what it was when the run arrived, so a stop between the two ends it (fleet.md#the-dispatch-fence).
+   */
+  stops(taskId: string): number;
+  /**
    * Stops what works on the task here. Never throws: what it couldn't stop is in `left`, as a short phrase each. `links`
    * are the task's for one this machine has no copy of (ADR 0042), as Cortex sent them.
    */
@@ -71,6 +81,7 @@ export function createTaskStopper(deps: {
     reported: TaskLink[];
   }
   const going = new Map<string, Set<Going>>();
+  const stopCounts = new Map<string, number>();
 
   const linksOf = (taskId: string): TaskLink[] => {
     try {
@@ -239,7 +250,12 @@ export function createTaskStopper(deps: {
       );
     },
 
+    guard: (taskId, name, work) => stoppable(taskId, name, (signal) => work(signal)),
+
+    stops: (taskId) => stopCounts.get(taskId) ?? 0,
+
     async stop(taskId, reason, links) {
+      stopCounts.set(taskId, (stopCounts.get(taskId) ?? 0) + 1);
       const out: StoppedWork = { stopped: [], left: [] };
       const runs = [...(going.get(taskId) ?? [])];
       for (const run of runs) run.controller.abort(new RunAbandonedError(reason));

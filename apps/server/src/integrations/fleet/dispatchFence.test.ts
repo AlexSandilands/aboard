@@ -1,0 +1,446 @@
+import { CustomAction, customAutomationKey, SAIL_START_PLANNED, type CustomTrigger } from "@repo/contracts";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
+import { createTestHarness } from "../../test/harness.ts";
+import { asRequester } from "../../services/requester.ts";
+import { asOwner } from "../../test/signIn.ts";
+import type { Runner, RunnerRequest } from "../../sail/types.ts";
+import { pickFor } from "./picking.ts";
+import { handOverAtStart } from "./startOn.ts";
+
+// The fence on dispatch to a machine (fleet.md#the-dispatch-fence): a start on its way to a machine is asked again,
+// right before each POST and each retry, whether it is still wanted, approved and held where it was sent; Stop and a
+// give-up end it on both sides, however far it got.
+
+const stops: Array<() => void> = [];
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop();
+  vi.useRealTimers();
+});
+
+type Pair = Awaited<ReturnType<typeof createBoardAndRunner>>;
+
+const COPIED = { title: "App", remote: "github.com/acme/app", remoteUrl: "https://github.com/acme/app" };
+const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+const HOURLY: CustomTrigger = { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } };
+const ON_PLANNED: CustomTrigger = { kind: "status_change", to: "planned", from: null };
+const AGENT = CustomAction.parse({ kind: "agent", prompt: "Look around" });
+const BOTH = [
+  { id: "claude-code", enabled: true, cliPath: null },
+  { id: "codex", enabled: true, cliPath: null },
+] as const;
+
+const gate = () => {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => (open = resolve));
+  return { promise, open };
+};
+
+const overridesFor = (agents: RunnerRequest[]) => ({
+  runnerHost: {
+    logins: {
+      find: (command: string) => `/usr/bin/${command}`,
+      run: () => Promise.resolve({ code: 0, stdout: '{"loggedIn":true}', stderr: "" }),
+    },
+  },
+  sailRunner: {
+    start(request) {
+      agents.push(request);
+      return Promise.resolve({ runner: "headless", result: "Done", output: { summary: "Looked", handover: "None" } });
+    },
+  } satisfies Runner,
+});
+
+async function setup() {
+  const agents: RunnerRequest[] = [];
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-05T10:05:00.000Z"));
+  const pair = await createBoardAndRunner({ boardRole: "cortex", runner: overridesFor(agents) });
+  stops.push(pair.stop);
+  const { board, machine, clock, setUpFor } = pair;
+  clock.now = new Date();
+  const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+  await setUpFor({ id: project.id, ...COPIED });
+  await board.integrations.fleet.check(machine.id);
+  board.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
+  asOwner(() => board.services.projects.update(project.id, { runOn: machine.id }));
+  const automation = (name: string, trigger: CustomTrigger) => {
+    const made = asOwner(() =>
+      board.services.customAutomations.create({
+        name,
+        trigger,
+        filters: { labels: [], excludeLabels: [] },
+        action: AGENT,
+      } as never),
+    );
+    const key = customAutomationKey(made.id);
+    asOwner(() => board.services.sail.setScope("board", null, key, { mode: "on" }));
+    return key;
+  };
+  const later = (minutes: number) => {
+    clock.now = new Date(clock.now.getTime() + minutes * 60_000);
+    vi.setSystemTime(Date.now() + minutes * 60_000);
+  };
+  /** A planned task, approved by its owner. */
+  const task = (title: string) => {
+    const made = asOwner(() => board.services.tasks.create({ projectId: project.id, title, plan: PLAN }));
+    asOwner(() => board.services.tasks.move(made.id, { status: "planned" }, "user"));
+    asOwner(() => board.services.approvals.approve(made.id, board.services.tasks.summary(made.id).gate?.version ?? ""));
+    return made;
+  };
+  /** A held, Sail-flagged planned task with Start planned on, ready for its next pass. */
+  const sailTask = async () => {
+    asOwner(() => board.services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" }));
+    later(1);
+    const made = task("Build it");
+    asOwner(() => board.services.tasks.update(made.id, { sail: true }, "user"));
+    await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
+    await pair.sync();
+    return made;
+  };
+  /** Holds the machine's answer to the settings it is sent until `open`, with a change to send. */
+  const holdSettings = () => {
+    board.services.settings.update({ providers: [...BOTH] });
+    const held = gate();
+    const state = { waiting: false };
+    pair.net.answering = async (path) => {
+      if (path === "/fleet/settings") {
+        state.waiting = true;
+        await held.promise;
+      }
+    };
+    return { state, open: held.open };
+  };
+  const setUpOn = async (other: Awaited<ReturnType<Pair["addRunner"]>>) => {
+    const root = mkdtempSync(join(tmpdir(), "dispatch-fence-"));
+    stops.push(() => rmSync(root, { recursive: true, force: true }));
+    other.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
+    other.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
+    await board.integrations.fleet.check(other.machine.id);
+  };
+  return { ...pair, agents, project, automation, later, task, sailTask, holdSettings, setUpOn };
+}
+
+describe("a start on its way to a machine", () => {
+  it("is asked again whether its task is approved before it is sent", async () => {
+    const { board, agents, sailTask, holdSettings } = await setup();
+    const made = await sailTask();
+    const settings = holdSettings();
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
+        board.services.tasks.update(made.id, { description: "Changed before start" }, "agent"),
+      );
+      expect(board.services.tasks.summary(made.id).gate?.needed).toBe(true);
+    } finally {
+      settings.open();
+      await going;
+    }
+    expect(agents).toHaveLength(0);
+  });
+
+  it("isn't sent once its owner turned Sail off and stopped the task", async () => {
+    const { board, agents, sailTask, holdSettings } = await setup();
+    const made = await sailTask();
+    const settings = holdSettings();
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      asOwner(() => board.services.tasks.update(made.id, { sail: false }, "user"));
+      await board.integrations.stopTask(made.id, "requested");
+    } finally {
+      settings.open();
+      await going;
+    }
+    expect(agents).toHaveLength(0);
+  });
+
+  it("isn't sent after Stop, even while it is still wanted", async () => {
+    const { board, agents, sailTask, holdSettings } = await setup();
+    const made = await sailTask();
+    const settings = holdSettings();
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      await board.integrations.stopTask(made.id, "requested");
+    } finally {
+      settings.open();
+      await going;
+    }
+    expect(agents).toHaveLength(0);
+  });
+
+  it("isn't sent to the old machine once its task was reassigned", async () => {
+    const { board, machine, agents, automation, later, task, holdSettings, addRunner, setUpOn, sync } = await setup();
+    const elsewhere: RunnerRequest[] = [];
+    const other = await addRunner("laptop", { integrations: overridesFor(elsewhere) });
+    await setUpOn(other);
+    automation("Tell", ON_PLANNED);
+    later(1);
+    const made = task("Build it");
+    await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
+    await sync();
+    const settings = holdSettings();
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      await asOwner(() => board.integrations.fleetSync.reassign(made.id, other.machine.id, "user"));
+      expect(board.services.holds.get(made.id)?.machineId).toBe(other.machine.id);
+    } finally {
+      settings.open();
+      await going;
+    }
+    expect(agents).toHaveLength(0);
+  });
+
+  it("isn't sent when the machine refused the board's settings, and says so", async () => {
+    const { board, agents, automation, later } = await setup();
+    const key = automation("Weekly", HOURLY);
+    const fleet = board.integrations.fleet;
+    const request = fleet.request.bind(fleet);
+    let failed = 0;
+    vi.spyOn(fleet, "request").mockImplementation((id, path, ...rest) => {
+      if (path === "/fleet/settings") {
+        failed++;
+        return Promise.resolve(new Response("failed", { status: 500 }));
+      }
+      return request(id, path, ...rest);
+    });
+    later(61);
+    await board.integrations.sailSettled();
+    expect(failed).toBeGreaterThan(0);
+    expect(agents).toHaveLength(0);
+    const [run] = board.services.sail.history({ automation: key, limit: 10 }).runs;
+    expect(run?.status).toBe("failed");
+    expect(run?.error).toContain("settings");
+  });
+
+  it("without a hold (a custom automation's), isn't sent after Stop", async () => {
+    const { board, agents, automation, later, task, holdSettings } = await setup();
+    automation("Tell", ON_PLANNED);
+    later(1);
+    const made = task("Build it");
+    expect(board.services.holds.get(made.id)).toBeNull();
+    const settings = holdSettings();
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      await board.integrations.stopTask(made.id, "requested");
+    } finally {
+      settings.open();
+      await going;
+    }
+    expect(agents).toHaveLength(0);
+  });
+});
+
+describe("a start without a hold", () => {
+  it("isn't sent once its custom automation was switched off", async () => {
+    const { board, agents, automation, later, task, holdSettings } = await setup();
+    const key = automation("Tell", ON_PLANNED);
+    later(1);
+    task("Build it");
+    const settings = holdSettings();
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      asOwner(() => board.services.sail.setScope("board", null, key, { mode: "off" }));
+    } finally {
+      settings.open();
+      await going;
+    }
+    expect(agents).toHaveLength(0);
+    expect(board.services.sail.history({ automation: key, limit: 10 }).runs).toMatchObject([{ status: "skipped" }]);
+  });
+});
+
+describe("a start retried while its machine is away", () => {
+  it("isn't sent to the old machine after a forced pull-back and give-up", async () => {
+    let starts = 0;
+    const pair = await createBoardAndRunner({
+      runner: {
+        log: { info() {}, warn() {} },
+        runnerHost: {
+          logins: {
+            find: (name: string) => `/usr/bin/${name}`,
+            run: () => Promise.resolve({ code: 0, stdout: '{"loggedIn":true}', stderr: "" }),
+          },
+        },
+        runAgent: () => {
+          starts++;
+          return Promise.resolve(JSON.stringify({ type: "result", subtype: "success", result: "Done" }));
+        },
+      },
+    });
+    stops.push(pair.stop);
+    const { board, machine, net } = pair;
+    const s = board.services;
+    const b = board.integrations;
+    s.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
+    const remote = "github.com/acme/app";
+    const p = s.projects.create({ title: "App", repository: remote });
+    await pair.setUpFor({ id: p.id, title: "App", remote, remoteUrl: `https://${remote}` });
+    await b.fleet.check(machine.id);
+    const t = asOwner(() => s.tasks.create({ projectId: p.id, title: "Edit", plan: PLAN, sail: true }));
+    asOwner(() => s.tasks.setRunOn(t.id, "any", "user"));
+    const run = s.sail.start(
+      s.sail.record({
+        automation: "start_planned",
+        candidate: { dedupeKey: t.id, summary: "Test", taskId: t.id, projectId: p.id },
+        dryRun: false,
+      })!.id,
+    );
+    await handOverAtStart(s, b.fleetSync, { run }, (id) => pickFor(s, b.fleet, id, pair.clock.now));
+    await b.remoteWork.syncSettings(machine.id);
+    await pair.link(false);
+    const work = b.remoteWork
+      .runner({ start: () => Promise.reject(new Error("local")) })
+      .start({
+        run,
+        operation: "taskRun",
+        prompt: "Edit",
+        options: { runner: "headless", modelChoice: { provider: "claude-code", model: "haiku" } },
+      })
+      .catch((error: unknown) => error);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    s.disconnects.disconnected(machine.id);
+    await asOwner(() => b.fleetSync.pullBack(t.id, { force: true }, "user"));
+    await pair.link(true);
+    await b.fleetSync.handBackFinished(machine.id);
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(t.id));
+    await work;
+    expect(net.sent.filter((x) => x.path === "/fleet/jobs")).toHaveLength(0);
+    expect(starts).toBe(0);
+  });
+});
+
+describe("a machine's project-run job", () => {
+  it("is refused when it was sent under a hold the machine was told it lost since", async () => {
+    let starts = 0;
+    const pair = await createBoardAndRunner({
+      runner: {
+        log: { warn() {}, info() {} },
+        runAgent: () => {
+          starts++;
+          return Promise.resolve(JSON.stringify({ type: "result", subtype: "success", result: "Done" }));
+        },
+      },
+    });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const folder = mkdtempSync(join(tmpdir(), "dispatch-fence-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    runner.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }),
+    );
+    const task = asOwner(() => board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN }));
+    const host = runner.integrations.runnerHost;
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    await host.release.giveUp(task.id, carried, "2026-01-05T10:00:00.002Z");
+    const jobFor = (id: string, heldAt: string) => {
+      const run = board.services.sail.start(
+        board.services.sail.record({
+          automation: "start_planned",
+          candidate: { dedupeKey: id, summary: "Test", taskId: task.id, projectId: project.id },
+          dryRun: false,
+        })!.id,
+      );
+      host.work.start({
+        id: run.id,
+        kind: "project-run",
+        taskId: task.id,
+        heldAt,
+        project: { id: project.id, title: project.title, folder, remote: null, remoteUrl: null },
+        params: {
+          request: {
+            run,
+            carriedTask: board.services.tasks.summary(task.id),
+            operation: "taskRun",
+            prompt: "Edit",
+            options: { runner: "headless", modelChoice: { provider: "claude-code", model: "haiku" } },
+          },
+        },
+      });
+      return run.id;
+    };
+    const ended = async (id: string) => {
+      await vi.waitFor(async () => expect((await host.work.read(id, 0, 0)).state).not.toBe("running"));
+      return host.work.read(id, 0, 0);
+    };
+    const stale = await ended(jobFor("stale", "2026-01-05T10:00:00.001Z"));
+    expect(stale).toMatchObject({ state: "failed", error: { name: "RunAbandonedError" } });
+    expect(starts).toBe(0);
+    // Handed to it again since: a run under the new hold starts.
+    expect(await ended(jobFor("fresh", "2026-01-05T10:00:00.003Z"))).toMatchObject({ state: "done" });
+    expect(starts).toBe(1);
+  });
+
+  it("doesn't start the agent when its task is stopped while the job readies its branch", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "dispatch-fence-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const plain = join(folder, "plain");
+    mkdirSync(plain);
+    const pair = await createBoardAndRunner({ runner: { log: { warn() {}, info() {} } } });
+    stops.push(pair.stop);
+    const { board, machine } = pair;
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: plain } }),
+    );
+    const task = asOwner(() => board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN }));
+    const run = board.services.sail.start(
+      board.services.sail.record({
+        automation: "start_planned",
+        candidate: { dedupeKey: "test", summary: "Test", taskId: task.id, projectId: project.id },
+        dryRun: false,
+      })!.id,
+    );
+    let starts = 0;
+    const fetching = gate();
+    let waiting = false;
+    const machineApp = createTestHarness({
+      role: "runner",
+      integrations: {
+        log: { warn() {}, info() {} },
+        runAgent: () => {
+          starts++;
+          return Promise.resolve(JSON.stringify({ type: "result", subtype: "success", result: "Done" }));
+        },
+        sailGit: async (args, cwd) => {
+          if (args[0] === "fetch") {
+            waiting = true;
+            await fetching.promise;
+          }
+          return { code: 0, stdout: args[0] === "symbolic-ref" ? "origin/main" : cwd, stderr: "" };
+        },
+      },
+    });
+    stops.push(() => machineApp.db.close());
+    machineApp.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
+    const host = machineApp.integrations.runnerHost;
+    host.work.start({
+      id: run.id,
+      kind: "project-run",
+      taskId: task.id,
+      project: { id: project.id, title: project.title, folder: plain, remote: null, remoteUrl: null },
+      params: {
+        request: {
+          run,
+          carriedTask: { ...board.services.tasks.summary(task.id), integrationBranch: "integration" },
+          operation: "taskRun",
+          prompt: "Edit",
+          options: { runner: "headless", modelChoice: { provider: "claude-code", model: "haiku" } },
+        },
+      },
+    });
+    await vi.waitFor(() => expect(waiting).toBe(true));
+    await host.stopper.stop(task.id, "requested", []);
+    fetching.open();
+    await vi.waitFor(async () => expect((await host.work.read(run.id, 0, 0)).state).not.toBe("running"));
+    expect(starts).toBe(0);
+  });
+});

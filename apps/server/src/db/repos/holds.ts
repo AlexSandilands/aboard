@@ -35,7 +35,14 @@ const toHold = (r: HoldRow): HoldRecord => ({
 
 /** Typed access to what Cortex keeps about tasks on its machines: the holds, the losses, the log positions. */
 export function createHoldsRepo(sql: Sql) {
+  /**
+   * Per task, how many times its hold was placed or ended in this process: a start sent under one hold compares it
+   * before each POST (fleet.md#the-dispatch-fence). In memory, as nothing sent outlives the process that sent it.
+   */
+  const generations = new Map<string, number>();
+  const bump = (taskId: string) => generations.set(taskId, (generations.get(taskId) ?? 0) + 1);
   return {
+    generation: (taskId: string): number => generations.get(taskId) ?? 0,
     get(taskId: string): HoldRecord | null {
       const row = sql.get<HoldRow>("SELECT * FROM task_holds WHERE task_id = ?", taskId);
       return row ? toHold(row) : null;
@@ -73,6 +80,7 @@ export function createHoldsRepo(sql: Sql) {
       return sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM task_holds")!.n > 0;
     },
     insert(hold: HoldRecord): void {
+      bump(hold.taskId);
       sql.run(
         "INSERT INTO task_holds (task_id, machine_id, held_at) VALUES (?, ?, ?)",
         hold.taskId,
@@ -81,6 +89,7 @@ export function createHoldsRepo(sql: Sql) {
       );
     },
     delete(taskId: string): boolean {
+      bump(taskId);
       return Number(sql.run("DELETE FROM task_holds WHERE task_id = ?", taskId).changes) > 0;
     },
 

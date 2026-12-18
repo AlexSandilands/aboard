@@ -725,7 +725,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
               waitOn: (taskId, machineId) => waitAfterFailure(deps.services(), fleet, taskId, machineId),
               pick: (taskId) => pickFor(deps.services(), fleet, taskId, new Date()),
             },
-            remoteWork.runner(stopper.runner(localRunner)),
+            // Outside the sending: a start on its way to a machine is stopped as one here (fleet.md#the-dispatch-fence).
+            stopper.runner(remoteWork.runner(localRunner)),
           ).start(request, update),
       };
   // Whether the board's copy of each machine's held tasks is current after a wake: a runner holds no one else's.
@@ -1032,21 +1033,22 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(process.env.PATHEXT ? { pathExt: process.env.PATHEXT } : {}),
     ...(process.env.ComSpec ? { comSpec: process.env.ComSpec } : {}),
   };
+  const release = createRunnerRelease({
+    services: deps.services,
+    jobs,
+    runGit: overrides.sailGit ?? defaultRunGit,
+    worktreesDir: deps.config.worktreesDir,
+    instanceId: deps.config.instanceId,
+    stopper,
+    threadWorktree: async (link) =>
+      ownThread(link) ? ((await ownT3.threadWorkspace(link))?.worktreePath ?? null) : null,
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
   const runnerHost: RunnerHost = {
     seenAgents,
     folders,
     jobs,
-    release: createRunnerRelease({
-      services: deps.services,
-      jobs,
-      runGit: overrides.sailGit ?? defaultRunGit,
-      worktreesDir: deps.config.worktreesDir,
-      instanceId: deps.config.instanceId,
-      stopper,
-      threadWorktree: async (link) =>
-        ownThread(link) ? ((await ownT3.threadWorkspace(link))?.worktreePath ?? null) : null,
-      ...(overrides.log ? { log: overrides.log } : {}),
-    }),
+    release,
     stopper,
     workInFlight,
     machineWorkInFlight,
@@ -1054,6 +1056,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       services: deps.services,
       jobs,
       runner: machineStarts,
+      stopper,
+      lostSince: (taskId, heldAt) => release.lostSince(taskId, heldAt),
       linker: carriedLinker,
       ensureEpicBranch: ensureEpicBranchOf,
       // The session's state follows its run, which ended without the harness's files changing.
@@ -1173,7 +1177,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     modelPrices,
     fleet,
     fleetSync,
-    stopTask: async (taskId, reason) => (await fleetSync.stopHeld(taskId)) ?? stopper.stop(taskId, reason),
+    stopTask: async (taskId, reason) => {
+      // Both at once: what is on its way to a machine stops here, what has started stops on the machine that holds it.
+      const [here, held] = await Promise.all([stopper.stop(taskId, reason), fleetSync.stopHeld(taskId)]);
+      if (!held) return here;
+      const union = (a: readonly string[], b: readonly string[]) => [...new Set([...a, ...b])];
+      return { stopped: union(held.stopped, here.stopped), left: union(held.left, here.left) };
+    },
     heldFreshness,
     sailSync,
     runnerHost,
