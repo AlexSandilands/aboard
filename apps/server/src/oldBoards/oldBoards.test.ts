@@ -580,12 +580,26 @@ describe("reading an old board server's folder", () => {
          VALUES ('t', 12, 'p', 'Old work', 'backlog', 'a', 'user', ?, ?, ?)`,
       ).run(at, at, at);
       db.prepare(
-        `INSERT INTO held_intents (id, group_id, task_id, target_id, action, actor, requested_at)
-         VALUES ('i', 'g', 't', 't', 'delete', 'user', ?)`,
-      ).run(at);
+        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('q', 'Site', 'b', ?, ?)",
+      ).run(at, at);
+      db.prepare(
+        `INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at, status_changed_at)
+         VALUES ('u', 13, 'p', 'Other work', 'backlog', 'b', 'user', ?, ?, ?)`,
+      ).run(at, at, at);
+      const intent = db.prepare(
+        `INSERT INTO held_intents (id, group_id, task_id, target_id, action, args_json, actor, requested_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'user', ?)`,
+      );
+      intent.run("i", "g", "t", "t", "delete", "{}", at);
+      // A move names where to; one request of two held tasks is one line for each task it is done to.
+      intent.run("j", "h", "u", "u", "move_project", JSON.stringify({ projectId: "q" }), at);
+      intent.run("k", "h", "t", "u", "move_project", JSON.stringify({ projectId: "q" }), at);
       db.close();
       const read = await readOldFolder(dir, { runGit: defaultRunGit, cortexUrl: null, ownRunners: [] });
-      expect(read.boards[0]!.preview.held).toEqual([expect.stringMatching(/#12 Old work: .*delete it.*again here/)]);
+      expect(read.boards[0]!.preview.held).toEqual([
+        expect.stringMatching(/#12 Old work: .*delete it.*again here/),
+        expect.stringMatching(/#13 Other work: .*move it to the project Site.*again here/),
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

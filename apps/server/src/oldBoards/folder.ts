@@ -238,34 +238,69 @@ function heldTasks(db: Db): string[] {
   });
 }
 
-/** What an owner's request on a held task was, as the line naming it says it. */
-const REQUESTED: Record<string, string> = {
-  archive: "archive it",
-  delete: "delete it",
-  move_project: "move it to another project",
-  archive_project: "archive its project",
-  delete_project: "delete its project",
+/** What an owner's request on a held task was, as the line naming it says it, with where to for a move. */
+const requested = (
+  action: string,
+  args: { projectId?: string; withTasks?: boolean },
+  projects: Map<string, string>,
+) => {
+  switch (action) {
+    case "archive":
+      return "archive it";
+    case "delete":
+      return args.withTasks ? "delete it with its tasks" : "delete it";
+    case "move_project": {
+      const to = args.projectId ? projects.get(args.projectId) : undefined;
+      return to ? `move it to the project ${to}` : "move it to another project";
+    }
+    case "archive_project":
+      return "archive its project";
+    case "delete_project":
+      return "delete its project";
+    default:
+      return action.replaceAll("_", " ");
+  }
 };
 
 /**
- * What the owner asked of a task while a machine held it, which waited for the task to come back, each in a sentence. Read
- * before the copy is upgraded: this version keeps no such requests (088_no_held_copies.sql), so the task comes as it
- * was, and the owner does it again on Cortex.
+ * What the owner asked of a task while a machine held it, which waited for the task to come back, each in a sentence
+ * with what it needs to be done again (where a move went). Read before the copy is upgraded: this version keeps no such
+ * requests (088_no_held_copies.sql), so the task comes as it was, and the owner does it again on Cortex. One request is
+ * one line for each task it is done to, however many held tasks it waited for.
  */
 function heldRequests(path: string): string[] {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     if (!tables(db).has("held_intents")) return [];
+    const projects = new Map(
+      (db.prepare("SELECT id, title FROM projects").all() as Array<{ id: string; title: string }>).map((p) => [
+        p.id,
+        p.title,
+      ]),
+    );
     const rows = db
       .prepare(
-        `SELECT DISTINCT t.number, t.number_prefix, t.title, i.action
+        `SELECT t.number, t.number_prefix, t.title, i.action, i.args_json
            FROM held_intents i JOIN tasks t ON t.id = i.target_id
-          ORDER BY i.seq`,
+          GROUP BY i.group_id, i.target_id
+          ORDER BY min(i.seq)`,
       )
-      .all() as Array<{ number: number; number_prefix: string | null; title: string; action: string }>;
+      .all() as Array<{
+      number: number;
+      number_prefix: string | null;
+      title: string;
+      action: string;
+      args_json: string;
+    }>;
     return rows.map((row) => {
       const label = taskLabel({ number: row.number, numberPrefix: row.number_prefix ?? "" });
-      const asked = REQUESTED[row.action] ?? row.action.replaceAll("_", " ");
+      let args: { projectId?: string; withTasks?: boolean } = {};
+      try {
+        args = JSON.parse(row.args_json) as typeof args;
+      } catch {
+        // A request whose details can't be read is still named.
+      }
+      const asked = requested(row.action, args, projects);
       return `${label} ${row.title}: you asked to ${asked} while a machine held it, which waited for it to come back. It comes as it was: ${asked} again here.`;
     });
   } finally {
