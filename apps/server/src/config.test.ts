@@ -314,6 +314,16 @@ describe("a cloud server's sign-in", () => {
     expect(loadConfig(env(), ["--runner"]).localRunner).toBeUndefined();
   });
 
+  // An empty data dir is unset too, which is the real default folder, so it isn't tried here.
+  it("takes an empty port as unset, and refuses a port that isn't one", () => {
+    expect(loadConfig(env({ [brandEnv("PORT")]: "" }), ["--runner"]).port).toBe(DEFAULT_RUNNER_PORT);
+    expect(cortex({ PORT: "", RUNNER_PORT: "", LOCAL_RUNNER: "on" })).toMatchObject({
+      port: DEFAULT_CORTEX_PORT,
+      localRunner: { port: DEFAULT_RUNNER_PORT },
+    });
+    expect(() => cortex({ PORT: "abc" })).toThrow(`${brandEnv("PORT")} must be a port number`);
+  });
+
   it("takes no token for the whole server", () => {
     expect(() => cortex({ TOKEN: "secret" })).toThrow(brandEnv("TOKEN"));
     expect(() => loadConfig(env({ ...LOCAL, [brandEnv("TOKEN")]: "secret" }))).toThrow(brandEnv("TOKEN"));

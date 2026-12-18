@@ -182,7 +182,7 @@ Cortex reads these from its environment when it starts and names every one that 
 | `ABOARD_SIGN_IN` | `passkey`, `tailscale`, `oidc`, `workos` (unset), `local` or `stand-in`. `local` is never assumed: set it to run Cortex on this computer with no account |
 | `ABOARD_PUBLIC_URL` | `https://<address>`: where browsers open it, and the only address it answers to. Every way but `local` needs it; on Railway the image sets it |
 | `ABOARD_OWNER_EMAIL` | `tailscale`, `oidc`, `workos`: the owner's email address or tailnet login, the one account let in. Another one signs every browser out; revoke the old owner's `client` and `runner` devices yourself |
-| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. A new one signs every browser out |
+| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. A new one signs every browser out. With `local` or `stand-in` it is optional: unset, the server makes one at its first start and keeps it in `cookie-secret.json` in its data dir, readable by its user only |
 | `ABOARD_OIDC_ISSUER`, `ABOARD_OIDC_CLIENT_ID`, `ABOARD_OIDC_CLIENT_SECRET` | `oidc`: the provider's issuer URL, and the app's client ID and secret there |
 | `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` | `workos`: the WorkOS API key (`sk_…`) and client ID (`client_…`) |
 | `ABOARD_WORKOS_REDIRECT_URL` | `workos`, before `PUBLIC_URL`: `https://<address>/auth/callback`. Still read when `PUBLIC_URL` isn't set, and has to agree with it when both are |
@@ -535,7 +535,8 @@ from the bucket on an empty volume is then still the same board, and goes on in 
 A credential the server has to keep is in the `secrets` table, encrypted with AES-256-GCM under a key derived from the
 cookie secret (`services/secrets.ts`). The table comes back with the database from the bucket, and a copy of the database
 alone opens nothing. A secret isn't in a [backup](backup.md), an API answer or the log, which masks private keys. After the
-cookie secret changes it can't be read: Settings says so and offers a new key.
+cookie secret changes it can't be read: Settings says so and offers a new key. A Cortex on this computer keeps the secret it
+made in `cookie-secret.json` (`keepCookieSecret` in `signInConfig.ts`), so what it sealed outlasts a restart.
 
 ### GitHub
 

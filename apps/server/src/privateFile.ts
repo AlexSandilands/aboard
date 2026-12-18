@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 // JSON files in the data dir that hold a credential, readable by the user only: machine-tokens.json (fleetSecrets.ts)
-// and connection.json (fleet/connectionFile.ts).
+// and connection.json (fleet/connectionFile.ts), and a local Cortex's cookie-secret.json (signInConfig.ts).
 
 /** What the file holds, or null when there is none. Anything else that keeps it from being read is an error. */
 export function readPrivateJson(path: string): unknown {
@@ -26,4 +26,22 @@ export function writePrivateJson(path: string, value: unknown): void {
   const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
   renameSync(tmp, path);
+}
+
+/**
+ * Like `writePrivateJson`, but only where there is no such file yet: one already there, even put there a moment ago by
+ * another process, is kept.
+ */
+export function createPrivateJson(path: string, value: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+  try {
+    // A link fails where the name is taken, where a rename would replace it.
+    linkSync(tmp, path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
 }
