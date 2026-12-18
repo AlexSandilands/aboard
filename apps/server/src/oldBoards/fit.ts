@@ -209,6 +209,14 @@ export function fitMigration(
     const target = (id: BackupRow[string]): BackupRow[string] =>
       typeof id === "string" ? (into.get(id)?.id ?? id) : (id ?? null);
     const ids = [...into.keys()];
+    // The kept project's own rows first, before the renaming below makes them look alike: `firstOfEachKey` then keeps
+    // its switches over those of the projects it takes in, whatever order the rows came in.
+    const keptFirst = <R extends BackupRow>(rows: R[], idOf: (row: R) => unknown): R[] =>
+      rows.toSorted((a, b) => Number(into.has(String(idOf(a)))) - Number(into.has(String(idOf(b)))));
+    next.sail_settings = keptFirst(next.sail_settings, (r) => r.scope_id);
+    if (more.tables.sail_auto_pauses) {
+      more.tables.sail_auto_pauses = keptFirst(more.tables.sail_auto_pauses, (r) => r.project_id);
+    }
     for (const rows of everyRow(next, more)) {
       for (const row of rows) {
         if ("project_id" in row) row.project_id = target(row.project_id ?? null);
@@ -224,7 +232,7 @@ export function fitMigration(
     next = {
       ...next,
       projects: next.projects.filter((p) => !into.has(String(p.id))),
-      // A project's own switches win over those of the projects it takes in: the rows were all renamed to it above.
+      // A project's own switches win over those of the projects it takes in: its rows came first, and were all renamed to it above.
       sail_settings: firstOfEachKey(
         next.sail_settings,
         (r) => `${String(r.scope_kind)}:${String(r.scope_id)}:${String(r.automation)}`,
