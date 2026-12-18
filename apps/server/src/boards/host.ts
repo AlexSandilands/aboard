@@ -666,6 +666,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       inTurn(() => {
         refuseWhileLeaving("A board can't be made");
         requireFreeName(name);
+        // Through the guarded lookup: a board being brought in has settings that may never stay.
+        recordOf(from);
         const source = runtimes.get(from)?.ctx;
         if (!source) throw new AppError("CONFLICT", "This board can't be read, so a new one can't take its settings");
         const known = new Set([...everyRecord(), ...store.boards.deleted()].map((b) => b.id));

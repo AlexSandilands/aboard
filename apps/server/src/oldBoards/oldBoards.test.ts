@@ -19,6 +19,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   BOARD_FILES_PATH,
   BOARD_FILE_LEFT_OUT_HEADER,
+  BOARDS_PATH,
   BOARD_FILE_MAX_BYTES,
   BRAND,
   MOVE_PART_BYTES,
@@ -790,10 +791,28 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     const browser = await ownerBrowser(cloud);
     const host = cloud.host;
     const mainId = host.defaultId();
-    const own = host.list().map((b) => b.name);
     const main = host.moving.contextOf(mainId)!;
     const project = main.services.projects.create({ title: "Kept" });
     const task = main.services.tasks.create({ projectId: project.id, title: "Mine" });
+    // A task that moved to Side, which went back to before it came: it is on no board, and a held board isn't one that
+    // may have it.
+    const side = await host.create({ name: "Side", color: 200 }, mainId);
+    const sideBefore = host.moving.contextOf(side.id)!.services.backup.dump();
+    const gone = main.services.projects.create({ title: "Gone" });
+    const goneTask = main.services.tasks.create({ projectId: gone.id, title: "Went" });
+    const mainPath = host
+      .list()
+      .find((b) => b.id === mainId)!
+      .path.replace(/\/$/, "");
+    const away = await browser.request(`${mainPath}${PROJECT_MOVES_PATH}`, {
+      method: "POST",
+      json: { into: null, projectId: gone.id, to: { board: side.id } },
+    });
+    expect(away.status).toBe(200);
+    host.moving.contextOf(side.id)!.services.backup.restoreBoard(sideBefore, { attachmentsFrom: null });
+    // Archived, it is still read, and Main is the only board that runs.
+    await host.archive(side.id);
+    const own = host.list().map((b) => b.name);
     const list = host.moving.listStaged.bind(host.moving);
     let fail: (error: Error) => void = () => {};
     const failing = new Promise<never>((_, reject) => (fail = reject));
@@ -815,17 +834,23 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     expect(host.readable().map((b) => b.id)).not.toContain(held);
     expect(host.moving.contextOf(held)).toBeNull();
     expect([...host.machines().values()].map((m) => m.board)).not.toContain(held);
-    // Its own board is still the only one that runs, so it can't be archived for it.
-    await expect(host.archive(mainId)).rejects.toThrow(/only board that runs/);
+    // Not a board a task that moved may be on.
+    expect(host.projectMoves.whereIs(mainId, goneTask.id)).toMatchObject({ now: null });
+    expect(host.projectMoves.whereIs(mainId, goneTask.id)?.unreadable).toBeUndefined();
+    // Nor one a new board takes its settings from, at its own address either.
+    await expect(host.create({ name: "Copy", color: 100 }, held)).rejects.toThrow(/being brought in/);
+    const heldPath = `/b/${held}`;
+    const copy = await browser.request(`${heldPath}${BOARDS_PATH}`, {
+      method: "POST",
+      json: { name: "Copy", color: 100 },
+    });
+    expect(copy.status).toBeGreaterThanOrEqual(400);
+    expect(host.store.boards.all().map((b) => b.name)).not.toContain("Copy");
     // Nothing done to it from outside.
     await expect(host.archive(held)).rejects.toThrow(/being brought in/);
     await expect(host.delete(held, "x")).rejects.toThrow(/being brought in/);
     expect(() => host.update(held, { name: "Other" })).toThrow(/being brought in/);
-    const basePath = host
-      .list()
-      .find((b) => b.id === mainId)!
-      .path.replace(/\/$/, "");
-    const move = await browser.request(`${basePath}${PROJECT_MOVES_PATH}`, {
+    const move = await browser.request(`${mainPath}${PROJECT_MOVES_PATH}`, {
       method: "POST",
       json: { into: null, projectId: project.id, to: { board: held } },
     });

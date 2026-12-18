@@ -665,7 +665,8 @@ export function createProjectMoves(
      */
     const lookEverywhere = (taskId: string): MovedAwayNow => {
       let unreadable = false;
-      for (const record of host.store.boards.all()) {
+      // Not a board being brought in: nothing moves into one (`recordOf`), so it has no task that moved.
+      for (const record of host.all()) {
         if (record.id === board) continue;
         const other = host.moving.contextOf(record.id);
         if (!other) {
