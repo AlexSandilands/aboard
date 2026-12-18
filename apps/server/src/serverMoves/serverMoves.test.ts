@@ -525,6 +525,44 @@ describe("moving the whole server to another Cortex", () => {
     ).toBe(true);
   }, 45_000);
 
+  it("doesn't turn a board back on, or make one, while the server moves away", async () => {
+    let release = () => {};
+    let holding = () => {};
+    const held = new Promise<void>((resolve) => (holding = resolve));
+    const go = new Promise<void>((resolve) => (release = resolve));
+    let once = false;
+    // The copy waits at its first part, while the owner tries the board here.
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!once && init?.method === "PUT" && /\/files\/\d+\/\d+$/.test(url)) {
+        once = true;
+        holding();
+        await go;
+      }
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    await startMove(atOld, atNew, fresh.now().server.url);
+    await held;
+    const id = old.now().host.defaultId();
+    const restore = await atOld.request(`/api/boards/${id}/restore`, { method: "POST", json: {} });
+    expect(restore.status).toBe(409);
+    expect(await restore.text()).toContain("moving to");
+    const made = await atOld.request("/api/boards", { method: "POST", json: { name: "New one", color: 10 } });
+    expect(made.status).toBe(409);
+    release();
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state === "archived"),
+    ).toBe(true);
+  }, 45_000);
+
   it("goes on past an hour while the parts keep coming, as a big server on a slow line does", async () => {
     let clock = Date.now();
     let parts = 0;

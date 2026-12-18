@@ -93,8 +93,10 @@ A machine's card on the Fleet page has which boards it works for and each one's 
 `machineBoards.logic.ts`, [a machine for several boards](fleet.md#a-machine-for-several-boards), ADR 0038).
 
 A board a move of the whole server archived ([Moving the server](server-moves.md)) carries `moved` (`{state, to, at}`)
-on the list: its row says **Moving to** or **Moved to** in place of when it was archived, it can't be deleted while it
-moves, and **Turn back on…** warns that the two copies go their own ways.
+on the list: its row says **Moving to** or **Moved to** in place of when it was archived. While the server moves, no board
+can be turned on or made (`refuseWhileLeaving` in `boards/host.ts`): it would run here while the copy runs there.
+Cancelling or rolling back the move turns them on. Once moved, **Turn back on…** warns that the two copies go their own
+ways.
 
 ### The list's API
 

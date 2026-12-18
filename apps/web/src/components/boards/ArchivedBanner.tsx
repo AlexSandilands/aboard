@@ -46,7 +46,7 @@ export function ArchivedBanner() {
           Open the board there
         </Button>
       ) : null}
-      {list.canManage ? (
+      {list.canManage && moved?.state !== "moving" ? (
         <Button
           size="xs"
           variant="outline"

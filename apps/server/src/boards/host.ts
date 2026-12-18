@@ -550,6 +550,18 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       }),
   };
 
+  /** Refuses a change while the server moves away: it wouldn't reach the new host (ADR 0043). */
+  const refuseWhileLeaving = (what: string) => {
+    const going = host.serverMoves?.leaving() ? host.serverMoves.sender.goingTo() : null;
+    if (!going) return;
+    throw new AppError(
+      "CONFLICT",
+      going.done
+        ? `${what}: the server moved to ${going.address}. Use it there`
+        : `${what} while the server is moving to ${going.address}. Cancel the move, or roll it back, in Settings first`,
+    );
+  };
+
   const host: BoardHost = {
     moving,
     serverMoves: null,
@@ -600,6 +612,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
     create: ({ name, color }, from) =>
       inTurn(() => {
+        refuseWhileLeaving("A board can't be made");
         requireFreeName(name);
         const source = runtimes.get(from)?.ctx;
         if (!source) throw new AppError("CONFLICT", "This board can't be read, so a new one can't take its settings");
@@ -679,6 +692,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     restore: (id) =>
       inTurn(() => {
         const record = recordOf(id);
+        // It would run here while the copy runs there, each with changes the other never gets. A week after Finish
+        // the owner may turn a moved board back on, knowing so (Sail starts paused).
+        if (host.serverMoves?.sender.goingTo()?.done === false)
+          refuseWhileLeaving(`"${record.name}" can't be turned on`);
         if (record.archivedAt !== null) {
           store.write(() => {
             store.boards.setArchived(id, null);
