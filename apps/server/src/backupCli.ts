@@ -9,6 +9,7 @@
  * A folder is a dump (a machine folder, or a flat backup from before machine folders) or a git backup repo, whose
  * machine `--machine` picks (not needed when it holds one).
  */
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -22,6 +23,7 @@ import {
 } from "@repo/contracts";
 import { boardConfig } from "./boards/folders.ts";
 import { boardsOnDisk } from "./boards/onDisk.ts";
+import { holdsBoardBeforeCortex } from "./boards/legacyFolder.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { createContext } from "./context.ts";
 import { openDatabase } from "./db/database.ts";
@@ -43,11 +45,29 @@ A backup repo with several machines needs --machine: the machine's folder or nam
 /**
  * The server's env as this command reads it: only where the data is matters, as the command serves nothing. A cloud
  * host's sign-in needs variables only the server has (and its address, or a proxy, would refuse a sign-in that lets
- * anyone in), so the command stands in for it, on this computer only.
+ * anyone in), so the command stands in for it, on this computer only, with a secret of its own that nothing keeps.
+ *
+ * The data is `HOME`'s, as a cloud host sets it. On this computer, as the launcher reads it (`localCortexEnv`): an old
+ * install's `HOME` holds the board server's data from before Cortex, which this command never opens (opening upgrades
+ * it), and Cortex's is `CORTEX_HOME`'s, or the default.
  */
 function offline(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { [brandEnv("BIND")]: _bind, [brandEnv("PROXY")]: _proxy, ...rest } = env;
-  return { ...rest, [brandEnv("SIGN_IN")]: "stand-in" };
+  const { [brandEnv("BIND")]: _bind, [brandEnv("PROXY")]: _proxy, [brandEnv("TOKEN")]: _token, ...rest } = env;
+  const home = env[brandEnv("HOME")]?.trim() || undefined;
+  const cortexHome = env[brandEnv("CORTEX_HOME")]?.trim() || undefined;
+  let dataHome = home ?? cortexHome;
+  if (home && holdsBoardBeforeCortex(home)) {
+    dataHome = cortexHome;
+    console.log(
+      `${home} holds the board server's data from before Cortex, which this leaves as it is: using Cortex's.`,
+    );
+  }
+  return {
+    ...rest,
+    [brandEnv("HOME")]: dataHome,
+    [brandEnv("SIGN_IN")]: "stand-in",
+    [brandEnv("COOKIE_SECRET")]: randomBytes(32).toString("hex"),
+  };
 }
 
 /** The board a command is about, and its own config. */
@@ -102,7 +122,8 @@ const fromCwd = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(),
 
 /** Opening a database that isn't there makes an empty one, which would then be the board. */
 function requireDatabase({ config, name }: Target): void {
-  if (name === null || existsSync(config.dbPath)) return;
+  if (existsSync(config.dbPath)) return;
+  if (name === null) throw new AppError("NOT_FOUND", `There is no board in ${config.homeDir}`);
   throw new AppError("NOT_FOUND", `The database of the board "${name}" isn't there: ${config.dbPath}`);
 }
 

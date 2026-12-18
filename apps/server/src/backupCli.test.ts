@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BOARDS_PATH, BRAND, brandEnv, type BoardSnapshot, type Health } from "@repo/contracts";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { openDatabase } from "./db/database.ts";
 import { writeServerFile } from "./serverFile.ts";
 import { boardsServer } from "./test/boards.ts";
 import { LOCAL_SIGN_IN } from "./test/serverConfig.ts";
@@ -22,14 +23,14 @@ beforeEach(() => {
 afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
 
 function backup(...args: string[]): Promise<{ code: number | null; out: string }> {
+  // No SIGN_IN: a cloud host's sign-in is the server's business, and the command serves nothing.
+  return backupWith({ [brandEnv("ROLE")]: "cortex", [brandEnv("HOME")]: home }, ...args);
+}
+
+function backupWith(env: Record<string, string>, ...args: string[]): Promise<{ code: number | null; out: string }> {
   const kept = Object.entries(process.env).filter(([key]) => !key.startsWith(brandEnv("")));
   const child = spawn(process.execPath, ["--import", "tsx", CLI, ...args], {
-    env: {
-      ...Object.fromEntries(kept),
-      [brandEnv("ROLE")]: "cortex",
-      // No SIGN_IN: a cloud host's sign-in is the server's business, and the command serves nothing.
-      [brandEnv("HOME")]: home,
-    },
+    env: { ...Object.fromEntries(kept), HOME: home, USERPROFILE: home, ...env },
     stdio: "pipe",
   });
   let out = "";
@@ -41,7 +42,55 @@ function backup(...args: string[]): Promise<{ code: number | null; out: string }
   });
 }
 
+/** A board's database in `dir` with one task, at `migrateTo` or the newest. */
+function boardIn(dir: string, title: string, migrateTo?: string): string {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "data.sqlite");
+  const db = openDatabase(path, migrateTo ? { migrateTo } : {});
+  const at = "2026-11-01T00:00:00.000Z";
+  db.prepare("INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'App', 'a', ?, ?)").run(
+    at,
+    at,
+  );
+  db.prepare(
+    `INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at, status_changed_at)
+     VALUES ('t', 1, 'p', ?, 'backlog', 'a', 'user', ?, ?, ?)`,
+  ).run(title, at, at, at);
+  db.close();
+  return path;
+}
+
+it("is about this computer's Cortex, never the board server's data from before it", { timeout: 120_000 }, async () => {
+  const old = join(home, "old");
+  const live = join(home, "live");
+  const oldDb = boardIn(old, "Old work", "069_sail_fleet_logbook_values");
+  const before = readFileSync(oldDb);
+  boardIn(live, "Live work");
+  const dump = join(home, "dump.json");
+  // An old install's HOME, as the launcher reads it: Cortex's data is CORTEX_HOME's, and the old folder is only read.
+  const both = await backupWith({ [brandEnv("HOME")]: old, [brandEnv("CORTEX_HOME")]: live }, "export", "--file", dump);
+  expect(both.out).toContain("Exported 1 task(s)");
+  expect(readFileSync(dump, "utf8")).toContain("Live work");
+  expect(readFileSync(oldDb).equals(before)).toBe(true);
+  rmSync(dump);
+  expect((await backupWith({ [brandEnv("CORTEX_HOME")]: live }, "export", "--file", dump)).out).toContain(
+    "Exported 1 task(s)",
+  );
+  expect(readFileSync(dump, "utf8")).toContain("Live work");
+  // Read-only: no cookie secret is made for a server that isn't started.
+  expect(existsSync(join(live, "cookie-secret.json"))).toBe(false);
+  expect(existsSync(join(old, "cookie-secret.json"))).toBe(false);
+
+  // Where there is no board, none is made to export.
+  const empty = join(home, "empty");
+  const none = await backupWith({ [brandEnv("HOME")]: empty }, "export", "--file", dump);
+  expect(none.code).toBe(1);
+  expect(none.out).toContain(`There is no board in ${empty}`);
+  expect(existsSync(join(empty, "data.sqlite"))).toBe(false);
+});
+
 it("restores a task of a cloud server only while it is stopped, and says so", { timeout: 120_000 }, async () => {
+  openDatabase(join(home, "data.sqlite")).close();
   const dump = join(home, "dump.json");
   expect((await backup("export", "--file", dump)).code).toBe(0);
 
