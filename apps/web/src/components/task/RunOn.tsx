@@ -32,7 +32,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
-import { useReadOnly } from "~/state/connection";
+import { useConnection, useReadOnly } from "~/state/connection";
 import { useBoard, useMachinePickPreview, useTaskActiveRun } from "~/state/queries";
 import {
   anyMachineNeed,
@@ -59,6 +59,7 @@ import {
   stripShowsMachine,
   machineNumberParts,
   withFolder,
+  offlineCallout,
   type Placement,
   type RunOnOption,
 } from "./runOn.logic";
@@ -757,8 +758,10 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
 /** In the task panel while the machine holding the task can't be reached: what that means, and Try now. */
 export function MachineOfflineCallout({ placement }: { placement: Placement }) {
   const check = useCheckMachine();
+  const archived = useConnection((state) => state.archived);
   if (placement.state !== "held" || !placement.offline || !placement.machine) return null;
   const { machineName, machine } = placement;
+  const { text, retry } = offlineCallout(placement, { archived });
   return (
     <div
       role="status"
@@ -768,15 +771,14 @@ export function MachineOfflineCallout({ placement }: { placement: Placement }) {
         <span className="font-medium text-foreground">
           {machineName} {sinceText(machine.lastSeenAt)}.
         </span>{" "}
-        {placement.beforeGoAhead
-          ? "Away five minutes, it loses the task to another machine. "
-          : "Its agent carries on there. "}
-        {placement.disconnected ? "To go on without it, reassign the task or take it back above." : null}
+        {text}
       </p>
-      <Button variant="outline" size="xs" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
-        {check.isPending ? <Spinner size="xs" /> : null}
-        Try now
-      </Button>
+      {retry ? (
+        <Button variant="outline" size="xs" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
+          {check.isPending ? <Spinner size="xs" /> : null}
+          Try now
+        </Button>
+      ) : null}
     </div>
   );
 }

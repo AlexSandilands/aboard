@@ -1,6 +1,7 @@
 import { machineWait, SailLimits, type Machine, type MoveCheck, type TaskHold } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  offlineCallout,
   anyMachineNeed,
   anyPreviewText,
   epicRunOnChipText,
@@ -957,5 +958,28 @@ describe("for a project known by its repository", () => {
   it("moves a session between machines only", () => {
     const held = { hold: hold() };
     expect(moveOptions(held, "#4", cloudProject, machines).map((o) => o.value)).toEqual(["engine", "studio"]);
+  });
+});
+
+describe("offlineCallout", () => {
+  const held = {
+    state: "held",
+    machineId: "m1",
+    machineName: "engine",
+    machine: { id: "m1", name: "engine" },
+    offline: true,
+    disconnected: true,
+  } as unknown as Extract<Placement, { state: "held" }>;
+
+  it("offers Try now, and says how to go on without the machine", () => {
+    expect(offlineCallout(held, { archived: false })).toEqual({
+      text: "Its agent carries on there. To go on without it, reassign the task or take it back above.",
+      retry: true,
+    });
+  });
+
+  // code-web-astra r2 R5: an archived board refuses the check and every reassignment, so neither is offered.
+  it("offers neither on an archived board", () => {
+    expect(offlineCallout(held, { archived: true })).toEqual({ text: "Its agent carries on there.", retry: false });
   });
 });

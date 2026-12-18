@@ -969,3 +969,19 @@ export function stuckPrHandOver(
 
 /** Whether a flag is one stuckPrHandOver offers a machine for. */
 export const offersHandOver = (kind: string): boolean => STUCK_PR_FLAGS.has(kind);
+
+/**
+ * The task panel's note while the machine holding the task can't be reached: what that means, how to go on without it,
+ * and whether to offer Try now. An archived board refuses the check and every reassignment, so it offers neither.
+ */
+export function offlineCallout(
+  placement: Extract<Placement, { state: "held" }>,
+  { archived }: { archived: boolean },
+): { text: string; retry: boolean } {
+  const means = placement.beforeGoAhead
+    ? "Away five minutes, it loses the task to another machine."
+    : "Its agent carries on there.";
+  const without =
+    placement.disconnected && !archived ? " To go on without it, reassign the task or take it back above." : "";
+  return { text: `${means}${without}`, retry: !archived };
+}

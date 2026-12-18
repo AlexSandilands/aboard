@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   currentBoardTakesWrites,
+  taskToMarkRead,
   editingControlsState,
   nextPhase,
   reconnectDelay,
@@ -75,5 +76,18 @@ describe("currentBoardTakesWrites", () => {
     expect(currentBoardTakesWrites(list("failed"))).toBe(false);
     expect(currentBoardTakesWrites(list(null))).toBe(false);
     expect(currentBoardTakesWrites(undefined)).toBe(false);
+  });
+});
+
+// code-web-astra r2 R5: a direct link to an archived board's task marked its notifications read, which it refused.
+describe("taskToMarkRead", () => {
+  const list = (state: string) =>
+    ({ current: "b1", boards: [{ id: "b1", state }] }) as unknown as Parameters<typeof taskToMarkRead>[1];
+
+  it("waits for the boards list to say the board is open", () => {
+    expect(taskToMarkRead("t1", undefined)).toBeNull();
+    expect(taskToMarkRead("t1", list("archived"))).toBeNull();
+    expect(taskToMarkRead("t1", list("open"))).toBe("t1");
+    expect(taskToMarkRead(null, list("open"))).toBeNull();
   });
 });

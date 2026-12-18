@@ -64,3 +64,11 @@ export function editingControlsState(
 export function currentBoardTakesWrites(list: Pick<BoardList, "current" | "boards"> | undefined): boolean {
   return list?.boards.find(({ id }) => id === list.current)?.state === "open";
 }
+
+/** The task whose notifications opening it answers: none until the boards list says this board is open to writes. */
+export function taskToMarkRead(
+  taskId: string | null,
+  list: Pick<BoardList, "current" | "boards"> | undefined,
+): string | null {
+  return taskId && currentBoardTakesWrites(list) ? taskId : null;
+}
