@@ -92,7 +92,7 @@ and the limits it sets for itself. See [Several boards](boards.md#machines).
 ### Projects
 
 A task runs on a machine in **that project's folder on the machine**, which you choose. The machine never clones a
-project by itself. Open the machine's row: **Projects on <machine>** lists each of this board's projects that has a
+project by itself. Open the machine's row: **Projects** lists each of this board's projects that has a
 git repository, with its folder there or **Not set up**. **Set up…** offers two ways:
 
 - **Use a folder** that is already a clone of the project there. Type its path (`~/code/app` works); the machine
@@ -192,7 +192,7 @@ when the app disconnects, and the badge then reads **Not running**; `t3 service 
 keeps one running.
 
 Threads go in the project T3 Code there has for the project's folder, so they sit with the threads you start yourself.
-Under each set-up folder in **Projects on <machine>**, a line says whether T3 Code there has it: **In T3 Code on
+Under each set-up folder in **Projects**, a line says whether T3 Code there has it: **In T3 Code on
 <machine>** (it finds the folder itself, or another clone of the same repository you already opened there), or **Not in
 T3 Code** with **Add**, which makes the project in T3 Code for you. Nothing is added without you. Until it is, the
 hand-off menu's **New T3 Code thread on <machine>** is off and says why.

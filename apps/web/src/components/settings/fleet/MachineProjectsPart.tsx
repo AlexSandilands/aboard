@@ -163,7 +163,7 @@ export function MachineProjectsPart({ machine }: { machine: Machine }) {
   const data = projects.data;
   const open = data?.projects.find((p) => p.projectId === setting) ?? null;
   return (
-    <Part title={`Projects on ${machine.name}`}>
+    <Part title="Projects">
       {!data ? (
         <Hint>{projects.error ? projects.error.message : "Loading projects…"}</Hint>
       ) : data.blocked ? (
