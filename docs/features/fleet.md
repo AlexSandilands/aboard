@@ -433,8 +433,9 @@ calls back through it. It is the only way a machine is reached.
 
 `connect` (`connectCli.ts`) asks the board who it is, refuses when the machine already works for another, and writes
 `connection.json` (address, credential, the board's id and name) in the runner's data dir, readable by the user only
-(`privateFile.ts`: mode 0600, and on Windows an ACL with only the user's entry, set with `icacls`, and set again the first time a process reads a file made before; a failure there is
-logged, and leaves the folder's own ACL). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
+(`privateFile.ts`: mode 0600, and on Windows an ACL with only the user's entry, set with `icacls` on a new file before
+it holds anything; the first time a process reads a file, it writes it again that way, so a grant somebody added to the
+old file goes with it. A failure there is logged, leaves the folder's own ACL, and is tried again on the next read). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
 `connect stop` ends it and forgets the credential.
 
 **A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`, or **Make a credential by
@@ -570,7 +571,8 @@ runner's descriptor), so a code never takes the place of a machine whose credent
 that credential (`connect` sends the one it has, only to the address `connection.json` saved it for: any address
 can answer with the board's id), and never of [this computer's runner](cortex.md#this-computers-runner),
 which only Cortex's own in-process code joins as (`joinCodes.take`). As it connects, a credential a code gave takes the
-place of one that still works only if its join proved that one (`joinCodes.mayReplace`): two codes swapped for one new
+place of one that still works only if its join proved that one (`joinCodes.mayReplace`, from the device's `replaces`,
+kept with the new credential so a restart or newer codes don't lose it): two codes swapped for one new
 install before either connected can't displace each other. That runner is the owner under `local` sign-in by
 the credential its `connection.json` names, not by its instance id (`services/machineTrust.ts`).
 

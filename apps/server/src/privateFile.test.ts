@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +43,7 @@ describe("a private file", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("readable by this user alone"));
   });
 
-  it("on Windows, takes an existing file back to this user's entry as it is first read, as one made before (R14)", () => {
+  it("on Windows, writes an existing file again as a new private one as it is first read, as one made before (R14, R7)", () => {
     const dir = mkdtempSync(join(tmpdir(), "private-"));
     dirs.push(dir);
     const path = join(dir, "connection.json");
@@ -55,7 +55,26 @@ describe("a private file", () => {
     }) as unknown as Parameters<typeof restrictOnWindows>[1];
     expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
     expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "a.b" });
-    // Once per file and process: the runner reads it every 2 seconds.
-    expect(calls).toEqual([path]);
+    // A new file, restricted before it holds anything and moved over the old one: the old file's ACL, and any grant
+    // added to it by name, goes with it. Once per file and process: the runner reads it every 2 seconds.
+    expect(calls).toEqual([expect.stringMatching(/connection\.json\.\d+\..+\.tmp$/)]);
+    expect(readdirSync(dir)).toEqual(["connection.json"]);
+    expect(readFileSync(path, "utf8")).toBe(JSON.stringify({ token: "a.b" }));
+  });
+
+  it("on Windows, tries again on the next read when the file couldn't be made private", () => {
+    const dir = mkdtempSync(join(tmpdir(), "private-"));
+    dirs.push(dir);
+    const path = join(dir, "connection.json");
+    writeFileSync(path, JSON.stringify({ token: "a.b" }));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let tries = 0;
+    const failing = (() => {
+      tries++;
+      throw new Error("icacls: not found");
+    }) as unknown as Parameters<typeof restrictOnWindows>[1];
+    expect(readPrivateJson(path, { platform: "win32", run: failing })).toEqual({ token: "a.b" });
+    expect(readPrivateJson(path, { platform: "win32", run: failing })).toEqual({ token: "a.b" });
+    expect(tries).toBe(2);
   });
 });

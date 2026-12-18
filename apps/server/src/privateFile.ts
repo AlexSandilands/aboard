@@ -23,25 +23,34 @@ export function readPrivateJson(
     throw error;
   }
   // Something else (a copy, a restore of the folder) may have widened it, or it was written before files were kept
-  // private on Windows (R14). Windows has no bits to check, so its ACL is set again once a process, not every read.
+  // private on Windows (R14). Windows has no bits to check, so it is written again once a process, not every read: a
+  // new file restricted before it is moved into place, as a write is. Changing the old file's ACL would keep a grant
+  // somebody added to it by name (R7).
   if (platform === "win32") {
-    if (!restricted.has(path)) {
-      restricted.add(path);
-      restrictOnWindows(path, run);
-    }
+    if (!restricted.has(path) && writePrivate(path, text, { platform, run })) restricted.add(path);
   } else if ((statSync(path).mode & 0o077) !== 0) chmodSync(path, 0o600);
   return JSON.parse(text);
 }
 
 export function writePrivateJson(path: string, value: unknown): void {
+  writePrivate(path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+/** Writes `text` to `path` as a new file. Returns whether it is private: false where Windows couldn't make it so. */
+function writePrivate(
+  path: string,
+  text: string,
+  { platform = process.platform, run = execFileSync }: { platform?: NodeJS.Platform; run?: typeof execFileSync } = {},
+): boolean {
   mkdirSync(dirname(path), { recursive: true });
   // Made private before it holds anything, then moved into place, so the contents are never readable by others and a
   // crash can't leave half a file.
   const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(tmp, "", { mode: 0o600, flag: "wx" });
-  if (process.platform === "win32") restrictOnWindows(tmp);
-  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
+  const isPrivate = platform !== "win32" || restrictOnWindows(tmp, run);
+  writeFileSync(tmp, text);
   renameSync(tmp, path);
+  return isPrivate;
 }
 
 /**
