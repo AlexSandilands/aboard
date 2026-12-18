@@ -410,7 +410,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3,
     // A task on a machine is reviewed by Cortex, in the machine's worktree for it: the machine keeps no copy of the
     // task to run rounds of its own (ADR 0042).
-    reviewOn: (...args) => reviewOnMachine(remoteWork)(...args),
+    // Stoppable here as well as there: a stop of the task ends it while it is still on its way.
+    reviewOn: (machineId, task, job, round) =>
+      stopper.guard(task.id, "a review", (signal) => reviewOnMachine(remoteWork)(machineId, task, job, round, signal)),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   // The user's MCP servers in each CLI, read from the CLI's own list (never written), as it lists them from a folder: a

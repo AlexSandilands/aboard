@@ -70,4 +70,110 @@ describe("a board review of a task on a machine", () => {
     // Ended, not left to run on in the task's worktree once the job is given up on.
     expect(active).toBe(false);
   });
+
+  it("never starts when the task was stopped while it was on its way to the machine", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    let started = 0;
+    const runHeadless = () => {
+      started++;
+      return Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1, usage: [] });
+    };
+    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
+    stops.push(pair.stop);
+    const { board, runner, machine, net } = pair;
+    const s = board.services;
+    const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    // Its agent's session there, whose folder the reviewer reads.
+    s.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: randomUUID(),
+          cwd: folder,
+          machine: { id: runner.instanceId, name: "engine" },
+        },
+      },
+      "claude",
+    );
+    s.tasks.move(task.id, { status: "review" }, "user");
+    // The review's job is held on its way, and comes after the stop.
+    let open!: () => void;
+    const late = new Promise<void>((resolve) => (open = resolve));
+    const held = { at: false };
+    net.arriving = async (path) => {
+      if (path === "/fleet/jobs" && !held.at) {
+        held.at = true;
+        await late;
+      }
+    };
+    const review = reviewOnMachine(board.integrations.remoteWork)(
+      machine.id,
+      s.tasks.summary(task.id),
+      { provider: "claude-code", budgetUsd: 1, model: null, effort: null, prompt: "Review" },
+      { id: "round1", images: [] },
+    );
+    const outcome = review.then(
+      () => "reviewed",
+      (error: unknown) => String(error),
+    );
+    await vi.waitFor(() => expect(held.at).toBe(true));
+    await board.integrations.stopTask(task.id, "requested");
+    open();
+    expect(await outcome).not.toBe("reviewed");
+    expect(started).toBe(0);
+  });
+
+  it("isn't sent again once the task was stopped while its machine couldn't be reached", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    let started = 0;
+    const runHeadless = () => {
+      started++;
+      return Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1, usage: [] });
+    };
+    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
+    stops.push(pair.stop);
+    const { board, runner, machine, net } = pair;
+    const s = board.services;
+    const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    // Its agent's session there, whose folder the reviewer reads.
+    s.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: randomUUID(),
+          cwd: folder,
+          machine: { id: runner.instanceId, name: "engine" },
+        },
+      },
+      "claude",
+    );
+    s.tasks.move(task.id, { status: "review" }, "user");
+    // Away as it is sent: it is tried again until the machine answers.
+    const sent = () => net.sent.filter((r) => r.path === "/fleet/jobs").length;
+    await pair.link(false);
+    const outcome = reviewOnMachine(board.integrations.remoteWork)(
+      machine.id,
+      s.tasks.summary(task.id),
+      { provider: "claude-code", budgetUsd: 1, model: null, effort: null, prompt: "Review" },
+      { id: "round1", images: [] },
+    ).then(
+      () => "reviewed",
+      (error: unknown) => String(error),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Cortex's stop makes no further try of it, the machine away or not.
+    await board.integrations.stopTask(task.id, "requested").catch(() => null);
+    await pair.link(true);
+    expect(await outcome).not.toBe("reviewed");
+    expect(started).toBe(0);
+    expect(sent()).toBe(0);
+  });
 });

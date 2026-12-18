@@ -368,6 +368,8 @@ export function createRunnerWork(deps: {
     const timeoutMs = Math.min(request.timeoutMs, spec.timeoutMs, MAX_OPERATION_TIMEOUT_MS);
     const deadline = Date.now() + timeoutMs;
     const handler: JobHandler<MachineOperationRequest> = async (_job, update, signal) => {
+      // Overtaken while it waited to start (a stop or loss of its task came first): nothing of it runs.
+      overtaken(job);
       try {
         return await operation.run({
           args: args.data,
@@ -388,6 +390,8 @@ export function createRunnerWork(deps: {
     // its worktree isn't cleaned up under it.
     const carried = (args.data as { carried?: { task?: { id?: unknown } } }).carried?.task?.id;
     const job = typeof carried === "string" ? { ...request, taskId: carried } : request;
+    // Cortex sent it before a stop or loss of its task that came here first.
+    overtaken(job);
     return deps.jobs.start(job, logged(`operation ${spec.id} (job ${request.id})`, handler), {
       timeoutMs,
       cancellable: true,
@@ -544,7 +548,7 @@ export function createRunnerWork(deps: {
    * Refuses a task's job that Cortex sent before it took the task from this machine or stopped it (its fence count is
    * below what this machine was told since), however late its request came or however often it was retried.
    */
-  const overtaken = (job: MachineProjectJobRequest): void => {
+  const overtaken = (job: { taskId?: string; fence?: number }): void => {
     if (!job.taskId || job.fence === undefined || !deps.services().holds.revoked(job.taskId, job.fence)) return;
     throw new RunAbandonedError(`its task was taken from ${machineName()} or stopped after this was sent`);
   };

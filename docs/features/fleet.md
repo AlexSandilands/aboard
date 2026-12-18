@@ -1824,6 +1824,11 @@ the project, as the user the runner runs as, with the values in its environment.
 `on <machine>`. One of a task is registered with Cortex's stopper too, and fenced as a run is: a stop of its task sends
 no further try of it.
 
+**A task's review.** The board reviewer's run for a task on a machine goes as an operation (below), but it is the task's
+work: Cortex's stopper holds it while it is on its way, it is fenced on every try as a run is (`taskless` with
+`taskId`), and it carries the task's count, which the machine checks when it comes and again right before the reviewer
+starts. A stop while it is on its way, or a stop that reaches the machine first, means it never starts.
+
 #### Jobs without a task
 
 Some work on a machine belongs to no task: a project's clone (#202), a missing prerequisite's fix (#203), a project's

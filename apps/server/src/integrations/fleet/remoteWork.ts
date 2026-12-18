@@ -246,6 +246,11 @@ export interface TasklessOptions {
    * job (Cortex restarted while it ran) is read to its end rather than started again. A new id each time otherwise.
    */
   jobId?: string;
+  /**
+   * The task the operation is for (a review): fenced as a run of the task is (fleet.md#the-dispatch-fence), on every try
+   * and on the machine, so a stop or a move of the task while it is on its way sends nothing more.
+   */
+  taskId?: string;
 }
 
 /** How a job the board re-attached to ended (`RemoteWork.reattach`). */
@@ -679,6 +684,12 @@ export function createRemoteWork(deps: {
       );
     }
     opts.signal?.throwIfAborted();
+    const taskId = opts.taskId ?? null;
+    if (taskId) await catchUpFirst(machine);
+    const fenced = taskId
+      ? dispatchFence(machine, opts.signal ? { signal: opts.signal } : {}, taskId, holderOf(taskId)?.id === machineId)
+      : null;
+    fenced?.check();
     const job: MachineOperationRequest = {
       id: opts.jobId ? `${MACHINE_OPERATION_KIND}-${opts.jobId}` : jobId(MACHINE_OPERATION_KIND),
       kind: MACHINE_OPERATION_KIND,
@@ -686,7 +697,19 @@ export function createRemoteWork(deps: {
       operation: spec.id,
       args: parsed.data as Record<string, unknown>,
       timeoutMs: Math.min(opts.timeoutMs ?? spec.timeoutMs, spec.timeoutMs, MAX_OPERATION_TIMEOUT_MS),
+      ...(fenced && fenced.fence !== null ? { fence: fenced.fence } : {}),
     };
+    const gate: SendGate | undefined = fenced
+      ? {
+          async before() {
+            fenced.check();
+            await catchUpWith(machine);
+            fenced.check();
+          },
+          check: fenced.check,
+          ...(opts.signal ? { signal: opts.signal } : {}),
+        }
+      : undefined;
     const call = { settled: false };
     /**
      * Asks the machine to stop it until the job has ended: one DELETE can be lost, or reach the machine before the
@@ -701,7 +724,7 @@ export function createRemoteWork(deps: {
     const onAbort = () => void cancel();
     opts.signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      const result = await runJob(machine, job, COMMAND_GRACE_MS, opts.onUpdate);
+      const result = await runJob(machine, job, COMMAND_GRACE_MS, opts.onUpdate, gate);
       // Ended before the cancel reached it: the caller asked to stop, so it isn't handed a result it gave up on.
       if (opts.signal?.aborted) throw new AppError("CONFLICT", `It was cancelled on ${machine.name}`);
       return result;

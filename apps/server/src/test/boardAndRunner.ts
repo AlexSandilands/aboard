@@ -53,6 +53,8 @@ export interface MachineNet {
   up: boolean;
   /** Runs before an answer of the machine's reaches the board. */
   answering: ((path: string) => Promise<void>) | null;
+  /** Runs before a request of the board's reaches the machine: one held here comes late. */
+  arriving: ((path: string) => Promise<void>) | null;
 }
 
 /**
@@ -86,6 +88,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
         else line().drop();
       },
       answering: null,
+      arriving: null,
     };
   };
 
@@ -169,6 +172,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   line = newLine(runner, "engine", {
     async before(path, method, body) {
       net.sent.push({ path, method });
+      await link.arriving?.(path);
       if (options.autoSetUp === false || body.length === 0) return;
       // Work on a task carries it, with no hand-over before (ADR 0042): the project is set up as it arrives.
       const carried = carriedProject(new TextDecoder().decode(body));

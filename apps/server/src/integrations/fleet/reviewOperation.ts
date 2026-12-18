@@ -100,6 +100,8 @@ export const reviewOnMachine =
     task: TaskSummary,
     job: MachineReviewJob,
     round: { id: string; images: ReviewImage[] },
+    /** Cortex's stop of the task (its stopper), which ends the review wherever it is. */
+    signal?: AbortSignal,
   ): Promise<HeadlessReview> => {
     const carried = await remote.carried(task.id, machineId);
     const answer = await remote.taskless(
@@ -112,8 +114,9 @@ export const reviewOnMachine =
       },
       REVIEW_TASK_OPERATION,
       { carried, ...job, images: round.images },
-      // Sent again after a restart of Cortex, it joins the review the machine is running.
-      { jobId: reviewJobId(round.id) },
+      // Sent again after a restart of Cortex, it joins the review the machine is running. Fenced as a run of the task:
+      // a stop or move of it while the review is on its way sends nothing more, and the machine refuses it.
+      { jobId: reviewJobId(round.id), taskId: task.id, ...(signal ? { signal } : {}) },
     );
     return MachineReview.parse(answer);
   };
