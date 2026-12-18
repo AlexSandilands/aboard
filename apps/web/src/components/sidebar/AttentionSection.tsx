@@ -7,7 +7,13 @@ import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-he
 import { SidebarGroup } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
 import { AttentionIcon, ATTENTION_TONE } from "~/components/board/attention";
-import { attentionLabel, attentionItems, topAttention, type AttentionItem } from "~/components/board/board.logic";
+import {
+  attentionDetail,
+  attentionLabel,
+  attentionItems,
+  topAttention,
+  type AttentionItem,
+} from "~/components/board/board.logic";
 import { useOpenTask, useSelectedTaskId } from "~/components/board/boardNavigation";
 
 /**
@@ -127,7 +133,7 @@ const AttentionRow = memo(function AttentionRow({
             </span>
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
-            <span className="min-w-0 flex-1 truncate text-muted-foreground/60">{reason.message}</span>
+            <span className="min-w-0 flex-1 truncate text-muted-foreground/60">{attentionDetail(reason)}</span>
           </div>
         </div>
       </div>

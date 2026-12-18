@@ -2,7 +2,7 @@ import { WifiOffIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { useOffline, useReadOnly } from "~/state/connection";
+import { useConnection, useOffline, useReadOnly } from "~/state/connection";
 
 /** Says that the board has lost its server, over the board and in the Settings window. Nothing while it is there. */
 export function OfflineBanner() {
@@ -14,8 +14,7 @@ export function OfflineBanner() {
         <div className="flex items-center gap-2 border-b border-warning/32 bg-warning-surface px-3 py-2 text-sm text-warning-foreground sm:px-4">
           <WifiOffIcon aria-hidden className="size-4 shrink-0" />
           <p className="min-w-0 flex-1">
-            <span className="font-medium">Offline.</span> This is the board as it last was. You can read it, and edit it
-            again once it has reconnected.
+            <span className="font-medium">Offline.</span> Read only until it reconnects.
           </p>
           <span className="flex shrink-0 items-center gap-1.5 text-xs max-sm:sr-only">
             <Spinner size="xs" />
@@ -28,7 +27,8 @@ export function OfflineBanner() {
 }
 
 /**
- * Switches off every control inside while the board takes no edits (its server is offline, or the board is archived), and keeps what was typed in them. A disabled
+ * Switches off every control inside while the board is offline, and keeps what was typed in them; on an archived board,
+ * which never takes an edit again, it leaves them out. A disabled
  * fieldset does it, which nothing inside can undo: wrap the controls that edit, not a whole section, so what only reads
  * (a disclosure, a row that opens a task, Copy URL) still works. A menu's items are outside it, in a portal, and take
  * `useReadOnly` themselves. The API client refuses whatever is missed.
@@ -48,6 +48,9 @@ export function EditingControls({
 }) {
   const readOnly = useReadOnly();
   const offline = useOffline();
+  // An archived board takes no edits ever, so its controls go rather than sit there disabled. Offline is for a while.
+  const archived = useConnection((s) => s.archived);
+  if (archived && !ofServer) return null;
   return (
     <fieldset
       disabled={ofServer ? offline : readOnly}

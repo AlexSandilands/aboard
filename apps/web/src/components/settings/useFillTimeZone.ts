@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
+import { useBoards } from "~/state/boards";
 import { queryKeys, useSettingsSelect } from "~/state/queries";
 import { withPendingSettingsWrites } from "~/state/settingsWrites";
 import { useOpenSettings } from "./settingsNavigation";
@@ -20,6 +21,9 @@ export function useFillTimeZone(): void {
   const queryClient = useQueryClient();
   const openSettings = useOpenSettings();
   const unset = useSettingsSelect(isUnset) === true;
+  // An archived board refuses every write: wait for the boards list to say this one isn't.
+  const list = useBoards().data;
+  const writable = !!list && list.boards.find(({ id }) => id === list.current)?.state !== "archived";
 
   const offer = useEffectEvent(async () => {
     const body = { timeZone: localTimeZone() };
@@ -41,9 +45,9 @@ export function useFillTimeZone(): void {
   });
 
   useEffect(() => {
-    if (!unset || offered) return;
+    if (!unset || !writable || offered) return;
     offered = true;
     // Left unset, the board goes by its host's clock, as before; the setting still offers this browser's.
     offer().catch(() => undefined);
-  }, [unset]);
+  }, [unset, writable]);
 }
