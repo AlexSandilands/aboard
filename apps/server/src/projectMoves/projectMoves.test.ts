@@ -703,6 +703,71 @@ describe("moving a project to another board", () => {
   );
 });
 
+describe("a moved task's fence counts", () => {
+  const counts = (ctx: AppContext, taskId: string) => [
+    ctx.services.holds.fence(taskId),
+    ctx.services.holds.stoppedFence(taskId),
+  ];
+
+  it(
+    "go along, and come back as the highest each board reached, there and back again",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const { project, task } = seed(A);
+      A.services.holds.stopped(task.id);
+      expect(counts(A, task.id)).toEqual([1, 1]);
+
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(counts(B, task.id)).toEqual([1, 1]);
+      B.services.holds.stopped(task.id);
+      B.services.holds.stopped(task.id);
+      expect(counts(B, task.id)).toEqual([3, 3]);
+
+      await moved(s, personal, { projectId: project.id, to: { board: main } });
+      expect(counts(A, task.id)).toEqual([3, 3]);
+      A.services.holds.stopped(task.id);
+      expect(counts(A, task.id)).toEqual([4, 4]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  for (const [point, ends] of [
+    ["started", "undone"],
+    ["loaded", "finished"],
+  ] as const) {
+    it(
+      `are kept where the project ends up when a move stopped at ${point} is ${ends}`,
+      async () => {
+        const s = await cortexHere({
+          ...quiet,
+          projectMoveCrash: (at: MovePoint) => {
+            if (at === point) throw new SimulatedCrash(at);
+          },
+        });
+        const main = s.host.defaultId();
+        const personal = (await s.add("Personal")).id;
+        const { project, task } = seed(ctxOf(s, main));
+        // It was on Personal once, stopped there, and has been stopped more often here since.
+        ctxOf(s, personal).services.holds.stopped(task.id);
+        for (let i = 0; i < 3; i++) ctxOf(s, main).services.holds.stopped(task.id);
+        const res = await move(s, main, { projectId: project.id, to: { board: personal } });
+        expect(res.status).toBe(500);
+
+        const again = await s.restart(quiet);
+        const where = ctxOf(again, ends === "undone" ? main : personal);
+        expect(counts(where, task.id)).toEqual([3, 3]);
+        where.services.holds.stopped(task.id);
+        expect(where.services.holds.fence(task.id)).toBe(4);
+      },
+      TIMEOUT.timeout,
+    );
+  }
+});
+
 describe("a moved folder project", () => {
   it(
     "has its key as its machine's row of the other board's map of folders",

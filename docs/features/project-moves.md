@@ -43,7 +43,8 @@ The table in the ADR lists it. In short: the project and everything of its tasks
 settings, machines, devices and General stay. Label colours, templates and custom automations the project uses are copied
 when the other board lacks them. Recurring tasks and the project's own Sail switches arrive off, and the automations
 arrive in Preview. A task's fence counts ([Fleet](fleet.md#the-dispatch-fence)) go along with the losses machines are
-still to be told of, so the other board counts on from them.
+still to be told of, so the other board counts on from them. A board the task was on before keeps the higher of each
+count, and the board it left keeps its own as a floor, so a project moved there and back never counts lower.
 
 `apps/server/src/projectMoves/tables.ts` sorts every table into what moves and what stays, and a test fails for one that
 is in neither list.

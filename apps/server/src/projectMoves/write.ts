@@ -171,7 +171,16 @@ export function loadInto(
     "session_usage_cursor",
     "session_usage_thread",
   ]);
-  for (const table of MOVED_TABLES) insert(db, table, shaped[table], { ignore: once.has(table) });
+  for (const table of MOVED_TABLES) {
+    if (table !== "task_fences") insert(db, table, shaped[table], { ignore: once.has(table) });
+  }
+  // A task's fence counts only ever rise (fleet.md#the-dispatch-fence): one that was here before keeps the higher of
+  // each, so neither board sends a machine a count it was already told to refuse.
+  const fences = db.prepare(
+    `INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, ?, ?)
+     ON CONFLICT (task_id) DO UPDATE SET seq = max(seq, excluded.seq), stopped_seq = max(stopped_seq, excluded.stopped_seq)`,
+  );
+  for (const f of shaped.task_fences) fences.run(String(f.task_id), Number(f.seq), Number(f.stopped_seq));
   // The map of folders stays with each board, but a folder project's key is its machine's row of it, as migration 097
   // and a restore give it: without one its folder would show as unknown here while that machine is away.
   if (ownProject) {
@@ -315,7 +324,8 @@ export function removeFrom(
     );
   }
 
-  // What has no foreign key to the project or its tasks goes by hand; the rest follows them.
+  // What has no foreign key to the project or its tasks goes by hand; the rest follows them. Not the tasks' fence
+  // counts: kept, they stay a floor here, should a task come back by a move or an older backup.
   const del = db.prepare("DELETE FROM sail_settings WHERE scope_kind = ? AND scope_id = ? AND automation = ?");
   for (const s of rows.rows.sail_settings)
     del.run(s.scope_kind as string, s.scope_id as string, s.automation as string);
