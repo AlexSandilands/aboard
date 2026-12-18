@@ -228,6 +228,12 @@ export interface RemoteWork {
   /** Sends the board's settings to a machine when they differ from what it was last sent, or what it says it has. */
   syncSettings(machineId: string): Promise<void>;
   /**
+   * Whether the machine is known to run by the CLI paths set for it now: it took them (or refused a later change, so
+   * kept them), nothing has been sent since whose answer is still to come or was lost, and it says no other revision
+   * than the one it took them with. What it reads or runs by its CLIs is only theirs while this holds.
+   */
+  clisCurrent(machineId: string): boolean;
+  /**
    * What a machine says, with its log, it has of the board's settings: the revision it last took (null for none), or
    * undefined from a version that doesn't say. One that has another is sent them again.
    */
@@ -754,7 +760,8 @@ export function createRemoteWork(deps: {
     return sending;
   };
 
-  const sendSettingsNow = async (machineId: string): Promise<void> => {
+  /** What a machine is sent of the board's settings now, and the text `sentSettings` keeps of a send of them. */
+  const settingsNow = (machineId: string) => {
     const settings = machineSettingsOf(services().settings.get());
     // Beside the settings, not in them (no setting holds it), and kept out of the revision: the machine forgets it on a
     // restart and checks every provider until it is sent again, which a change of it or of the version does.
@@ -777,10 +784,32 @@ export function createRemoteWork(deps: {
     const text = `${instanceId}\n${version ?? ""}\n${revision}\n${configuredProviders.join(",")}`;
     // Also when a machine that says what it has has something else: its database was replaced at the same version.
     const lost = heldSettings.has(machineId) && heldSettings.get(machineId) !== revision;
+    return { settings, configuredProviders, cliPaths, shareSessions, revision, text, lost };
+  };
+
+  /**
+   * Per machine, the CLI paths it is known to have and the revision it took them with: the one source of that. Cleared
+   * before any send that could change them, set again only by an answer that says what it kept.
+   */
+  const knownClis = new Map<string, { clis: string; revision: string }>();
+
+  const clisCurrent: RemoteWork["clisCurrent"] = (machineId) => {
+    if (settingsSending.has(machineId)) return false;
+    const known = knownClis.get(machineId);
+    if (!known) return false;
+    // One that says it has another revision than the one it took them with had its database replaced since.
+    if (heldSettings.has(machineId) && heldSettings.get(machineId) !== known.revision) return false;
+    return known.clis === JSON.stringify(services().fleet.cliPaths(machineId) ?? null);
+  };
+
+  const sendSettingsNow = async (machineId: string): Promise<void> => {
+    const { settings, configuredProviders, cliPaths, shareSessions, revision, text, lost } = settingsNow(machineId);
     if (sentSettings.get(machineId) === text && !lost) return;
     // Until it answers, what the machine has is unknown: a PUT whose answer is lost may still have landed, so the next
     // sync sends again whatever these are by then.
     sentSettings.delete(machineId);
+    const had = knownClis.get(machineId);
+    knownClis.delete(machineId);
     const res = await deps.fleet.request(
       machineId,
       FLEET_SETTINGS_PATH,
@@ -789,6 +818,8 @@ export function createRemoteWork(deps: {
     const name = services().fleet.get(machineId).name;
     // Said, not swallowed: a run sent after it would start on the settings the machine had before.
     if (!res.ok && res.status !== 404) {
+      // Refused, it kept what it had: known only if that was known before this send.
+      if (had) knownClis.set(machineId, had);
       throw new SettingsRefusedError(
         `${name} didn't take the board's settings (${await refusal(res, name, "take the board's settings")})`,
       );
@@ -802,6 +833,7 @@ export function createRemoteWork(deps: {
         : `${name} runs a version that takes no settings; it works by its own`,
     );
     sentSettings.set(machineId, text);
+    knownClis.set(machineId, { clis: JSON.stringify(cliPaths ?? null), revision });
     if (heldSettings.has(machineId)) heldSettings.set(machineId, revision);
   };
 
@@ -1350,6 +1382,7 @@ export function createRemoteWork(deps: {
     forgetJob,
 
     syncSettings,
+    clisCurrent,
 
     observeSettings,
   };

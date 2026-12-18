@@ -70,7 +70,7 @@ export interface MachineProvidersIntegration {
 
 export function createMachineProviders(deps: {
   services: () => Services;
-  remoteWork: Pick<RemoteWork, "providerReport" | "syncSettings" | "taskless">;
+  remoteWork: Pick<RemoteWork, "providerReport" | "syncSettings" | "clisCurrent" | "taskless">;
   publish: (event: BoardEvent) => void;
   now?: () => number;
   log?: Logger;
@@ -93,8 +93,6 @@ export function createMachineProviders(deps: {
    * take, or its limits are a demo's) isn't asked again at every read.
    */
   const askedWith = new Map<string, { enabled: string; clis: string }>();
-  /** Per machine, the CLI paths (`askedFor(...).clis`) it last took with the board's settings. */
-  const ackedClis = new Map<string, string>();
   /** Asks numbered as they start, and per `machine|part` the number of the one whose answer is kept. */
   let asks = 0;
   const storedBy = new Map<string, number>();
@@ -116,12 +114,18 @@ export function createMachineProviders(deps: {
     const asking = (async (): Promise<MachineProviderAnswer> => {
       const asked = ++asks;
       const failed = await sendSettings(machineId);
-      // What it reads is what it runs by: with CLI paths set that it hasn't taken, its answer would be the old CLIs'
-      // under the paths set now. Refused, it isn't asked; not reached, what it answers anyway isn't kept.
-      const unacked = failed !== null && ackedClis.get(machineId) !== enabled.clis;
-      if (unacked && failed.refused) return { kind: "unanswered", error: failed.error };
+      // What it reads is what it runs by: unless it is known to have the CLI paths set now (one source of that, the
+      // settings' sender), its answer may be other CLIs'. Refused, it isn't asked; not sure, what it answers isn't kept,
+      // nor when they changed while it read.
+      const uncertain = (): string | null =>
+        deps.remoteWork.clisCurrent(machineId)
+          ? null
+          : (failed?.error ?? "its settings changed while it was read; ask again");
+      const before = uncertain();
+      if (before !== null && failed?.refused) return { kind: "unanswered", error: before };
       const answer = await deps.remoteWork.providerReport(machineId, { parts, refresh });
-      if (unacked && answer.kind === "answered") return { kind: "unanswered", error: failed.error };
+      const after = before ?? uncertain();
+      if (after !== null && answer.kind === "answered") return { kind: "unanswered", error: after };
       if (answer.kind === "answered") {
         // Only the parts no later ask has stored: a read that answers after a Rescan asked since is older than it.
         const newer = parts.filter((part) => (storedBy.get(`${machineId}|${part}`) ?? 0) < asked);
@@ -144,19 +148,14 @@ export function createMachineProviders(deps: {
    * for the providers and CLIs they set. Nothing is sent when it already has them, and a version that takes none (a 404)
    * answers by its own. Answers why when they didn't reach it or it refused them, and null once it has them.
    */
-  const sendSettings = (machineId: string): Promise<{ error: string; refused: boolean } | null> => {
-    const { clis } = askedFor(machineId);
-    return deps.remoteWork.syncSettings(machineId).then(
-      () => {
-        ackedClis.set(machineId, clis);
-        return null;
-      },
+  const sendSettings = (machineId: string): Promise<{ error: string; refused: boolean } | null> =>
+    deps.remoteWork.syncSettings(machineId).then(
+      () => null,
       (error: unknown) => {
         log.warn(`[fleet] couldn't send a machine the board's settings before asking it: ${messageOf(error)}`);
         return { error: messageOf(error), refused: error instanceof SettingsRefusedError };
       },
     );
-  };
 
   /**
    * Each part stamped with when this server got it, not when the machine says it read it: freshness is judged by this
@@ -354,7 +353,12 @@ export function createMachineProviders(deps: {
       // Its CLIs and the Ask's model as the board has them now, not as they were at the machine's last sync: never
       // run by the ones it had.
       const failed = await sendSettings(machine.id);
-      if (failed && ackedClis.get(machine.id) !== askedFor(machine.id).clis) return { ok: false, error: failed.error };
+      if (!deps.remoteWork.clisCurrent(machine.id)) {
+        return {
+          ok: false,
+          error: failed?.error ?? `${machine.name} may not have the board's settings yet; ask again`,
+        };
+      }
       try {
         const answer = await deps.remoteWork.taskless(
           machine.id,

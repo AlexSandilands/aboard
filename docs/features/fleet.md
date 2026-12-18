@@ -1765,7 +1765,10 @@ the settings, the CLI paths set for it from Cortex and Share session history (no
 only until a restart). The runner keeps it in `runner_state` and reports it with every answer to the log read
 (`ChangesResponse.settingsRevision`): a machine that reports another one, or none, is sent them again. A send whose
 answer is lost counts as unsent, so the next round sends what is current then, even when that is what was sent before
-it. A refusal is said, never taken as sent: the CLI path setter shows the machine as unanswered. Where each CLI is
+it. A refusal is said, never taken as sent: the CLI path setter shows the machine as unanswered. Which CLI paths a
+machine runs by has one source, `remoteWork.clisCurrent`: it forgets them before any send that could change them, learns
+them from an answer that took them, and from a refusal only when they were known before it. A provider read whose paths
+aren't known, or changed while it ran, isn't kept, and the settings Ask is refused until they are. Where each CLI is
 (`cliPath`) stays the machine's own unless one is set for it from Cortex. What Cortex keeps of a machine's models,
 limits and MCP servers is kept by the CLI paths it was read with, so a changed path reads them again, and an answer that
 arrives after a newer Rescan's doesn't replace it. On the machine, the MCP server lists are kept a minute by provider,

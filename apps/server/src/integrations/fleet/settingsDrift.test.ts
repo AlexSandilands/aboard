@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TEST_JIRA } from "../../test/fixtures.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { signInBrowser } from "../../test/signIn.ts";
@@ -95,6 +95,49 @@ describe("a machine's settings after its CLI path changes", () => {
     const [repaired] = (await providers.read({ machineId: machine.id, parts: ["providers"] })).machines;
     expect(repaired!.state).toBe("live");
     expect(scanned(repaired!)).toBe("/third/claude");
+  });
+
+  it("never shows another path's report after a change it can't be sure took and a refused change back", async () => {
+    const pair = await createBoardAndRunner({
+      runner: {
+        log: quiet,
+        providerProbes: {
+          resolve: (cmd: string) => (cmd.endsWith("claude") ? cmd : null),
+          version: async () => "1.0.0",
+          readFile: () => null,
+          claudeMcp: async () => "",
+        },
+      },
+    });
+    stops.push(pair.stop);
+    const { board, machine, net } = pair;
+    const providers = board.integrations.machineProviders;
+    board.services.settings.update({ providers: enabled });
+    await providers.setCliPath(machine.id, "claude-code", "/new/claude");
+    // The next path reaches the machine, but its answer is lost: the board can't know it took it.
+    net.loseAnswers = 1;
+    await providers.setCliPath(machine.id, "claude-code", "/third/claude");
+    // The connection dropped with the answer, and comes back by itself.
+    await vi.waitFor(() => pair.sync());
+    // Set back, which the machine refuses: it still runs the third.
+    const request = board.integrations.fleet.request.bind(board.integrations.fleet);
+    let refusing = true;
+    board.integrations.fleet.request = async (id, path, ...rest) =>
+      refusing && path.endsWith("/settings") ? new Response("error", { status: 500 }) : request(id, path, ...rest);
+    expect((await providers.setCliPath(machine.id, "claude-code", "/new/claude")).state).toBe("unanswered");
+    const scanned = (entry: Awaited<ReturnType<typeof providers.read>>["machines"][number]) =>
+      entry.report.providers?.ok
+        ? entry.report.providers.value.providers.find((p) => p.id === "claude-code")?.cli?.path
+        : undefined;
+    const [refused] = (await providers.read({ machineId: machine.id, parts: ["providers"], refresh: true })).machines;
+    expect(refused!.state === "live" && scanned(refused!) === "/third/claude").toBe(false);
+    const asked = await providers.askSettings({ machineId: machine.id, question: "Which model?" } as never);
+    expect(asked.ok).toBe(false);
+    // Once it takes them, the path set is what is shown.
+    refusing = false;
+    const [repaired] = (await providers.read({ machineId: machine.id, parts: ["providers"] })).machines;
+    expect(repaired!.state).toBe("live");
+    expect(scanned(repaired!)).toBe("/new/claude");
   });
 
   it("read models, limits, MCP servers and a ticket's tools from the new CLI at once", async () => {
