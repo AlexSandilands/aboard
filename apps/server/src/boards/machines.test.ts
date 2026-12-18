@@ -801,7 +801,7 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
         return false;
       }
     };
-    return { server, home, side, other, put, a, b, approved, deviceId: added.device.id };
+    return { server, home, side, main, other, put, make, a, b, approved, deviceId: added.device.id };
   }
 
   it("is withdrawn on every board, an archived one once it is restored, and setting it again sweeps again", async () => {
@@ -822,6 +822,31 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
     await server.boards!.restore(home);
     // ADR 0046: a lower level cancels the approval; raising it again approves nothing after the fact.
     expect(() => boardCtx(server, home).services.approvals.assertApproved(a.id)).toThrow(/approv/i);
+  });
+
+  it("orders lowerings and approvals as they happened, not by the clock: a tie, and a clock set back (R5)", async () => {
+    const { server, home, main, put, make, a, approved } = await twoBoards();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // The clock stands still: a lowering, a raise and a new approval in the same millisecond.
+      expect((await put("ask")).status).toBe(200);
+      expect((await put("full")).status).toBe(200);
+      const fresh = make(main, "Fresh");
+      expect((await put("full")).status).toBe(200);
+      expect(approved(main, fresh.id)).toBe(true);
+      expect(approved(main, a.id)).toBe(false);
+
+      // An approval, then the clock goes back a minute before the level is lowered and raised again.
+      const later = make(main, "Later");
+      await server.boards!.archive(home);
+      vi.setSystemTime(Date.now() - 60_000);
+      expect((await put("ask")).status).toBe(200);
+      expect((await put("full")).status).toBe(200);
+      await server.boards!.restore(home);
+      expect(approved(boardCtx(server, home), later.id)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is withdrawn on every board when its credential is revoked with an archived board first", async () => {

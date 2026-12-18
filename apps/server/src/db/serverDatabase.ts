@@ -222,14 +222,17 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE machines DROP COLUMN boards_at;
   `,
   // Each time the owner lowered a machine's trust (ADR 0046): an approval from before it stays withdrawn when the level
-  // goes up again before its board is swept, as an archived board is when it is restored.
+  // goes up again before its board is swept, as an archived board is when it is restored. `seq` orders them against
+  // approvals, which record the last one they saw; AUTOINCREMENT never hands out a number again, and a clock can tie or
+  // go back.
   `
   CREATE TABLE trust_lowerings (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id TEXT NOT NULL,
     level TEXT NOT NULL,
     at TEXT NOT NULL
   ) STRICT;
-  CREATE INDEX trust_lowerings_device ON trust_lowerings (device_id, at);
+  CREATE INDEX trust_lowerings_device ON trust_lowerings (device_id, seq);
   `,
 ];
 

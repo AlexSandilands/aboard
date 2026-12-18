@@ -44,8 +44,10 @@ export interface DevicesService {
   trustOf(id: string): MachineTrust | null;
   /** Throws NOT_FOUND for a credential that is gone, VALIDATION for one that isn't a machine's. */
   setTrust(id: string, trust: MachineTrust): void;
-  /** The lowest level a machine's trust was lowered to at `at` or later, or null when it wasn't lowered since. */
-  lowestSince(id: string, at: string): MachineTrust | null;
+  /** The number of the last lowering of any machine's trust, which an approval records: 0 before the first. */
+  lastLowering(): number;
+  /** The lowest level a machine's trust was lowered to after the lowering numbered `seq`, or null when it wasn't. */
+  lowestAfter(id: string, seq: number): MachineTrust | null;
   /** Its credential stops working at once. Throws NOT_FOUND for an id there is none of. */
   revoke(id: string): void;
   /** Revokes every browser's credential but that of `keeping`. Returns the ids that went. */
@@ -174,8 +176,10 @@ export function createDevicesService(
       });
     },
 
-    lowestSince(id, at) {
-      const levels = repo.loweredSince(id, at);
+    lastLowering: () => repo.lastLowering(),
+
+    lowestAfter(id, seq) {
+      const levels = repo.loweredAfter(id, seq);
       return levels.length === 0 ? null : levels.reduce((low, l) => (trustRank(l) < trustRank(low) ? l : low));
     },
 

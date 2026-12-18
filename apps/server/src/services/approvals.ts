@@ -189,8 +189,10 @@ export function createApprovalsService(
     detail: (taskId: string) => TaskDetail;
     /** A machine credential's trust as it is now; null once it is gone (devices.trustOf). */
     trustNow?: (deviceId: string) => CallerTrust | null;
-    /** The lowest level a machine's credential was lowered to at `at` or later; null when it wasn't lowered since. */
-    lowestSince?: (deviceId: string, at: string) => CallerTrust | null;
+    /** The number of the last lowering of any machine's trust (devices.lastLowering). */
+    lastLowering?: () => number;
+    /** The lowest level a machine's credential was lowered to after the lowering numbered `seq`; null when it wasn't. */
+    lowestAfter?: (deviceId: string, seq: number) => CallerTrust | null;
   },
 ): ApprovalsService {
   const { repos } = core;
@@ -281,7 +283,10 @@ export function createApprovalsService(
     // Read again at the write: a call let in before the owner lowered the level is held to the level now (M40).
     const live = deviceId === null || !deps.trustNow ? by.trust.level : (deps.trustNow(deviceId) ?? "ask");
     const level = trustRank(live) < trustRank(by.trust.level) ? live : by.trust.level;
-    return level === "trusted" || level === "full" ? { machineId: by.id, deviceId, level } : null;
+    if (level !== "trusted" && level !== "full") return null;
+    // Which lowerings it came after, by number: a clock can tie or go back (R5).
+    const after = deviceId === null ? undefined : deps.lastLowering?.();
+    return { machineId: by.id, deviceId, level, ...(after === undefined ? {} : { after }) };
   };
 
   /**
@@ -304,14 +309,14 @@ export function createApprovalsService(
    * leaves one be.
    */
   const withdraw = (
-    levelNow: (trust: ApprovalTrust, at: string) => CallerTrust | null,
+    levelNow: (trust: ApprovalTrust) => CallerTrust | null,
     why: (trust: ApprovalTrust) => "lowered" | "revoked",
   ): void => {
     if (!inCloud) return;
     const gone = repos.tasks.list({ includeArchived: true }).flatMap((task) => {
       const trust = task.approval?.how === "trusted" ? task.approval.trust : null;
       if (!trust || !notStartedYet(task.status) || repos.holds.get(task.id)) return [];
-      const now = levelNow(trust, task.approval!.at);
+      const now = levelNow(trust);
       return now !== null && trustRank(trust.level) > trustRank(now) ? [{ task, trust }] : [];
     });
     if (gone.length === 0) return;
@@ -451,13 +456,14 @@ export function createApprovalsService(
       const { trustNow } = deps;
       if (!trustNow) return;
       // The lowest it has been since the approval: a level raised again approves nothing after the fact (ADR 0046).
-      const lowest = (deviceId: string, at: string): CallerTrust => {
+      // An approval that recorded no lowering counts every one there has been.
+      const lowest = (deviceId: string, after: number): CallerTrust => {
         const now = trustNow(deviceId) ?? "ask";
-        const since = deps.lowestSince?.(deviceId, at) ?? null;
+        const since = deps.lowestAfter?.(deviceId, after) ?? null;
         return since !== null && trustRank(since) < trustRank(now) ? since : now;
       };
       withdraw(
-        (trust, at) => (trust.deviceId === null ? null : lowest(trust.deviceId, at)),
+        (trust) => (trust.deviceId === null ? null : lowest(trust.deviceId, trust.after ?? 0)),
         (trust) => (trust.deviceId !== null && trustNow(trust.deviceId) === null ? "revoked" : "lowered"),
       );
     },

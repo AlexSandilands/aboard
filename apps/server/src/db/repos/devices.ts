@@ -90,11 +90,17 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
     addLowering(id: string, level: MachineTrust, at: string): void {
       if (inServer) sql.insert("trust_lowerings", { device_id: id, level, at });
     },
-    /** The levels a machine's trust was lowered to at `at` or later. */
-    loweredSince(id: string, at: string): MachineTrust[] {
+    /** The number of the last lowering of any machine's trust, 0 before the first. */
+    lastLowering(): number {
+      if (!inServer) return 0;
+      const row = sql.get<{ seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'trust_lowerings'");
+      return row?.seq ?? 0;
+    },
+    /** The levels a machine's trust was lowered to after the lowering numbered `seq`. */
+    loweredAfter(id: string, seq: number): MachineTrust[] {
       if (!inServer) return [];
       return sql
-        .all<{ level: string }>("SELECT level FROM trust_lowerings WHERE device_id = ? AND at >= ?", id, at)
+        .all<{ level: string }>("SELECT level FROM trust_lowerings WHERE device_id = ? AND seq > ?", id, seq)
         .map((r) => MachineTrust.safeParse(r.level).data ?? "ask");
     },
     /** How many rows went. */
