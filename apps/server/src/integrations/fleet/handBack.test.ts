@@ -736,4 +736,64 @@ describe("a held task put back from a backup", () => {
     expect(net.sent.filter((r) => r.path === `/fleet/tasks/${later.id}/give-up`)).toHaveLength(1);
     expect(stopped).toHaveBeenCalledWith(later.id, expect.any(String), []);
   });
+
+  it("stops a session the restored board never had, on a task it lacks, even after a restart", async () => {
+    const pair = await setup();
+    const { board, machine, handBack, project, runner } = pair;
+    const s = board.services;
+    const dump = s.backup.dump();
+    const later = asOwner(() =>
+      s.tasks.create({
+        projectId: project.id,
+        title: "Newer",
+        plan: { phases: [{ title: "B", steps: [{ title: "S" }] }] },
+      }),
+    );
+    await asOwner(() => board.integrations.fleetSync.handOver(later.id, machine.id, "user"));
+    s.links.add(
+      later.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: SESSION,
+          cwd: "/w",
+          machine: { id: runner.instanceId, name: "engine" },
+        },
+      },
+      "claude",
+    );
+    asOwner(() => s.backup.restoreBoard(dump, { attachmentsFrom: null }));
+    // Kept in the database, not in memory: a restart before the machine is reached still tells it.
+    expect(board.db.prepare("SELECT task_id FROM gone_holds").all()).toEqual([{ task_id: later.id }]);
+    const stopped = vi.spyOn(runner.integrations.runnerHost.stopper, "stop");
+    await handBack();
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(later.id));
+    const links = stopped.mock.calls.find(([id]) => id === later.id)?.[2] ?? [];
+    expect(links.map((l) => (l.kind === "agent_session" ? l.ref.sessionId : l.id))).toContain(SESSION);
+  });
+
+  it("stops a session the backup's copy of a task lacks when it is restored with force", async () => {
+    const pair = await setup({ boardRole: "cortex" });
+    const { board, machine, task, handBack, runner } = pair;
+    const s = board.services;
+    const dump = s.backup.dump();
+    s.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: SESSION,
+          cwd: "/w",
+          machine: { id: runner.instanceId, name: "engine" },
+        },
+      },
+      "claude",
+    );
+    asOwner(() => s.backup.restoreTask(dump, task.number, { force: true, actor: "user" }));
+    const stopped = vi.spyOn(runner.integrations.runnerHost.stopper, "stop");
+    await handBack();
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(task.id));
+    const links = stopped.mock.calls.find(([id]) => id === task.id)?.[2] ?? [];
+    expect(links.map((l) => (l.kind === "agent_session" ? l.ref.sessionId : l.id))).toContain(SESSION);
+  });
 });

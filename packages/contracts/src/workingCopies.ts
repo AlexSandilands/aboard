@@ -360,11 +360,23 @@ export type ReleaseInput = z.infer<typeof ReleaseInput>;
 export const CarriedTaskBody = z.object({ carried: CarriedTask });
 
 /**
- * A give-up (`fleetTaskGiveUpPath`): the carried task, and when Cortex took it from the machine, which then refuses a run
- * sent under a hold placed before that (fleet.md#the-dispatch-fence). With no task, one no longer on the board (deleted,
- * or gone with a restore): the machine stops what works on it by its id, and pushes nothing.
+ * A stop (`/fleet/tasks/:id/stop`): the carried task, and the task's fence count at the stop, below which nothing sent
+ * for it starts there any more, however late it comes (fleet.md#the-dispatch-fence).
  */
-export const GiveUpBody = z.object({ carried: CarriedTask.optional(), lostAt: z.string().optional() });
+export const StopTaskBody = CarriedTaskBody.extend({ fence: z.number().int().nonnegative().optional() });
+export type StopTaskBody = z.infer<typeof StopTaskBody>;
+
+/**
+ * A give-up (`fleetTaskGiveUpPath`): the carried task, and the task's fence count when Cortex took it from the machine,
+ * which then refuses what was sent for the task before (fleet.md#the-dispatch-fence). With no task, one no longer on the
+ * board (deleted, or gone with a restore): the machine stops what works on it by its id, and pushes nothing. `links`:
+ * what to stop there beside the task's own, as they were before a restore replaced them.
+ */
+export const GiveUpBody = z.object({
+  carried: CarriedTask.optional(),
+  fence: z.number().int().nonnegative().optional(),
+  links: z.array(TaskLink).optional(),
+});
 export type GiveUpBody = z.infer<typeof GiveUpBody>;
 export type CarriedTaskBody = z.infer<typeof CarriedTaskBody>;
 

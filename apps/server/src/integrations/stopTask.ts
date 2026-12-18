@@ -45,9 +45,10 @@ export interface TaskStopper {
   stops(taskId: string): number;
   /**
    * Stops what works on the task here. Never throws: what it couldn't stop is in `left`, as a short phrase each. `links`
-   * are the task's for one this machine has no copy of (ADR 0042), as Cortex sent them.
+   * are the task's for one this machine has no copy of (ADR 0042), as Cortex sent them. `fence`: the task's fence count
+   * at Cortex's stop, below which nothing sent for the task starts here from now on (fleet.md#the-dispatch-fence).
    */
-  stop(taskId: string, reason: string, links?: readonly TaskLink[]): Promise<StoppedWork>;
+  stop(taskId: string, reason: string, links?: readonly TaskLink[], fence?: number): Promise<StoppedWork>;
 }
 
 /** A machine job that stopped, as the user is told it. An operation that carries a task is its board review. */
@@ -62,7 +63,7 @@ const JOB_NAMES: Record<string, string> = {
 };
 
 export function createTaskStopper(deps: {
-  services: () => Pick<Services, "tasks" | "workingCopies">;
+  services: () => Pick<Services, "tasks" | "workingCopies" | "holds">;
   jobs: Pick<MachineJobs, "stopFor">;
   t3: Pick<T3Integration, "interruptThread">;
   /** Whether a thread is in this computer's T3 Code, which alone can stop it. */
@@ -265,7 +266,9 @@ export function createTaskStopper(deps: {
 
     stops: (taskId) => stopCounts.get(taskId) ?? 0,
 
-    async stop(taskId, reason, links) {
+    async stop(taskId, reason, links, fence) {
+      // First: a run Cortex sent before the stop, still on its way here or readying, is refused from now on.
+      if (fence !== undefined) deps.services().holds.revoke(taskId, fence);
       stopCounts.set(taskId, (stopCounts.get(taskId) ?? 0) + 1);
       const out: StoppedWork = { stopped: [], left: [] };
       const runs = [...(going.get(taskId) ?? [])];

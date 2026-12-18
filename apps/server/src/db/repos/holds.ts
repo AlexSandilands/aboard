@@ -1,3 +1,5 @@
+import type { TaskLink } from "@repo/contracts";
+import { parseJson } from "../database.ts";
 import { jsonList, type Sql } from "./sql.ts";
 
 /** A task handed to a machine, as Cortex stores it. */
@@ -12,6 +14,18 @@ export interface LostHoldRecord {
   taskId: string;
   machineId: string;
   lostAt: string;
+}
+
+/**
+ * What a machine is still to be told it lost, or that a restore took off the board (`gone`): the fence count of the
+ * loss, which its give-up carries, and the links to stop beside the task's own (a restore's, from before it).
+ */
+export interface LossRecord {
+  taskId: string;
+  machineId: string;
+  seq: number;
+  links: TaskLink[];
+  gone: boolean;
 }
 
 /** How far Cortex has applied a machine's change log. */
@@ -41,8 +55,28 @@ export function createHoldsRepo(sql: Sql) {
    */
   const generations = new Map<string, number>();
   const bump = (taskId: string) => generations.set(taskId, (generations.get(taskId) ?? 0) + 1);
+  /** Moves the task's fence count on, and returns it; a stop marks it as the last stop's too. */
+  const bumpFence = (taskId: string, stop = false): number =>
+    sql.get<{ seq: number }>(
+      `INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, 1, ?)
+       ON CONFLICT (task_id) DO UPDATE SET seq = seq + 1,
+         stopped_seq = CASE WHEN ? THEN seq + 1 ELSE stopped_seq END
+       RETURNING seq`,
+      taskId,
+      stop ? 1 : 0,
+      stop ? 1 : 0,
+    )!.seq;
   return {
     generation: (taskId: string): number => generations.get(taskId) ?? 0,
+    /** The task's fence count now (task_fences): 0 for one nothing was done to yet. */
+    fence(taskId: string): number {
+      return sql.get<{ seq: number }>("SELECT seq FROM task_fences WHERE task_id = ?", taskId)?.seq ?? 0;
+    },
+    /** The count at the task's last stop. */
+    stoppedFence(taskId: string): number {
+      return sql.get<{ s: number }>("SELECT stopped_seq AS s FROM task_fences WHERE task_id = ?", taskId)?.s ?? 0;
+    },
+    bumpFence,
     get(taskId: string): HoldRecord | null {
       const row = sql.get<HoldRow>("SELECT * FROM task_holds WHERE task_id = ?", taskId);
       return row ? toHold(row) : null;
@@ -81,6 +115,7 @@ export function createHoldsRepo(sql: Sql) {
     },
     insert(hold: HoldRecord): void {
       bump(hold.taskId);
+      bumpFence(hold.taskId);
       sql.run(
         "INSERT INTO task_holds (task_id, machine_id, held_at) VALUES (?, ?, ?)",
         hold.taskId,
@@ -90,6 +125,7 @@ export function createHoldsRepo(sql: Sql) {
     },
     delete(taskId: string): boolean {
       bump(taskId);
+      bumpFence(taskId);
       return Number(sql.run("DELETE FROM task_holds WHERE task_id = ?", taskId).changes) > 0;
     },
 
@@ -101,15 +137,74 @@ export function createHoldsRepo(sql: Sql) {
       );
       return row ? { taskId, machineId, lostAt: row.lost_at } : null;
     },
-    /** Records the loss, or when it happened again. */
-    setLost(lost: LostHoldRecord): void {
+    /**
+     * Records the loss, or when it happened again, under a fence count of its own: what was sent to the machine before
+     * it is refused there. `links`: what to stop there beside the task's own, for a restore that replaced them.
+     */
+    setLost(lost: LostHoldRecord, links: readonly TaskLink[] | null = null): void {
+      const seq = bumpFence(lost.taskId);
       sql.run(
-        `INSERT INTO lost_holds (task_id, machine_id, lost_at) VALUES (?, ?, ?)
-         ON CONFLICT (task_id, machine_id) DO UPDATE SET lost_at = excluded.lost_at`,
+        `INSERT INTO lost_holds (task_id, machine_id, lost_at, seq, links_json) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (task_id, machine_id) DO UPDATE SET lost_at = excluded.lost_at, seq = excluded.seq,
+           links_json = COALESCE(excluded.links_json, links_json)`,
         lost.taskId,
         lost.machineId,
         lost.lostAt,
+        seq,
+        links ? JSON.stringify(links) : null,
       );
+    },
+    /** A task a restore took off the board while the machine held it or was still to give it up: told by its id. */
+    setGone(taskId: string, machineId: string, links: readonly TaskLink[]): void {
+      const seq = bumpFence(taskId);
+      sql.run(
+        `INSERT INTO gone_holds (task_id, machine_id, seq, links_json) VALUES (?, ?, ?, ?)
+         ON CONFLICT (task_id, machine_id) DO UPDATE SET seq = excluded.seq, links_json = excluded.links_json`,
+        taskId,
+        machineId,
+        seq,
+        JSON.stringify(links),
+      );
+    },
+    /** What the machine is still to be told of the task: a loss, or the task gone; null when nothing. */
+    loss(taskId: string, machineId: string): LossRecord | null {
+      const lost = sql.get<{ seq: number; links_json: string | null }>(
+        "SELECT seq, links_json FROM lost_holds WHERE task_id = ? AND machine_id = ?",
+        taskId,
+        machineId,
+      );
+      if (lost) {
+        const links = (lost.links_json ? parseJson<TaskLink[]>(lost.links_json) : null) ?? [];
+        return { taskId, machineId, seq: lost.seq, links, gone: false };
+      }
+      const gone = sql.get<{ seq: number; links_json: string }>(
+        "SELECT seq, links_json FROM gone_holds WHERE task_id = ? AND machine_id = ?",
+        taskId,
+        machineId,
+      );
+      if (!gone) return null;
+      return { taskId, machineId, seq: gone.seq, links: parseJson<TaskLink[]>(gone.links_json) ?? [], gone: true };
+    },
+    goneBy(machineId: string): string[] {
+      return sql
+        .all<{ task_id: string }>("SELECT task_id FROM gone_holds WHERE machine_id = ?", machineId)
+        .map((r) => r.task_id);
+    },
+    deleteGone(taskId: string, machineId: string): void {
+      sql.run("DELETE FROM gone_holds WHERE task_id = ? AND machine_id = ?", taskId, machineId);
+    },
+    /** On a machine: Cortex took the task from it or stopped it at `fence`. Only ever raised. */
+    revoke(taskId: string, fence: number): void {
+      sql.run(
+        `INSERT INTO revoked_fences (task_id, below) VALUES (?, ?)
+         ON CONFLICT (task_id) DO UPDATE SET below = max(below, excluded.below)`,
+        taskId,
+        fence,
+      );
+    },
+    /** On a machine: the count below which nothing sent for the task starts. */
+    revokedBelow(taskId: string): number {
+      return sql.get<{ below: number }>("SELECT below FROM revoked_fences WHERE task_id = ?", taskId)?.below ?? 0;
     },
     /** The machines that lost the task and haven't been told yet, the earliest loss first. */
     lostOf(taskId: string): string[] {

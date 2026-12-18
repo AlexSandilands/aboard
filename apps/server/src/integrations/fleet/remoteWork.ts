@@ -871,8 +871,9 @@ export function createRemoteWork(deps: {
   /**
    * The dispatch fence (fleet.md#the-dispatch-fence): what a start is checked against right before each POST that would
    * start it on a machine, the first and every retry. It throws a `RunAbandonedError` once the start was stopped, is no
-   * longer wanted, its task was approved when it set out and needs approval now, or, for a start sent to the task's
-   * holder, the task is no longer held there under the same hold.
+   * longer wanted, its task was approved when it set out and needs approval now or has changed since, or, for a start
+   * sent to the task's holder, the task is no longer held there under the same hold. `fence` is the task's fence count
+   * when it set out, which the job carries for the machine's own check.
    */
   const dispatchFence = (
     machine: { id: string; name: string },
@@ -886,7 +887,8 @@ export function createRemoteWork(deps: {
     // What the start carries: a change since, approved again or not, is a start the owner never approved.
     const content = taskId ? s.approvals.contentNow(taskId) : null;
     const generation = taskId && held ? s.holds.generation(taskId) : null;
-    return () => {
+    const fence = taskId ? s.holds.fence(taskId) : null;
+    const check = () => {
       if (request.signal?.aborted) {
         const reason: unknown = request.signal.reason;
         throw reason instanceof RunAbandonedError
@@ -905,12 +907,21 @@ export function createRemoteWork(deps: {
       if (services().approvals.contentNow(taskId) !== content) {
         throw new RunAbandonedError(`${taskLabel(current)} changed since this start set out`);
       }
+      // Stopped since, by this process or another that shares the database.
+      if (fence !== null && services().holds.stoppedFence(taskId) > fence) {
+        throw new RunAbandonedError(`${taskLabel(current)} was stopped`);
+      }
       if (generation === null) return;
       const hold = services().holds.get(taskId);
-      if (hold?.machineId !== machine.id || services().holds.generation(taskId) !== generation) {
+      if (
+        hold?.machineId !== machine.id ||
+        services().holds.generation(taskId) !== generation ||
+        services().holds.fence(taskId) !== fence
+      ) {
         throw new RunAbandonedError(`${taskLabel(current)} isn't held by ${machine.name} any more`);
       }
     };
+    return { check, fence };
   };
 
   /**
@@ -925,7 +936,7 @@ export function createRemoteWork(deps: {
   ) => {
     const s = services();
     const { run } = request;
-    const fence = dispatchFence(machine, request, run.taskId, held);
+    const { check: fence, fence: count } = dispatchFence(machine, request, run.taskId, held);
     fence();
     const { stillWanted: _stillWanted, signal: _signal, onSession: _onSession, ...sent } = request;
     if (!run.projectId) throw new Error("A run sent to a machine needs a project");
@@ -948,9 +959,8 @@ export function createRemoteWork(deps: {
       },
     });
     if (task) job.taskId = task.id;
-    // The hold it is sent under: a machine that gave the task up since refuses it (runnerWork.ts, project-run).
-    const hold = held && task ? s.holds.get(task.id) : null;
-    if (hold) job.heldAt = hold.heldAt;
+    // A machine told since that it lost the task, or that the task was stopped, refuses it (runnerWork.ts, overtaken).
+    if (task && count !== null) job.fence = count;
     /**
      * Each try of the POST: the fence, the board's settings, which must have reached the machine (a refusal ends the
      * start; one not reached is a failed try, asked again), and the fence again as the request is written, after
@@ -1006,12 +1016,13 @@ export function createRemoteWork(deps: {
     held: boolean,
   ): Promise<T> => {
     const machine = { id: to.machineId, name: services().fleet.get(to.machineId).name };
-    const fence = dispatchFence(machine, signal ? { signal } : {}, taskId ?? null, held);
+    const { check: fence, fence: count } = dispatchFence(machine, signal ? { signal } : {}, taskId ?? null, held);
     fence();
     const projectKind = kind === "shell" ? "project-shell" : "project-script";
     const job = await projectJob(machine, to.projectId, { id: jobId(projectKind), kind: projectKind, request });
-    // Named by its task there, so a stop of the task cancels it (jobs.stopFor).
+    // Named by its task there, so a stop of the task cancels it (jobs.stopFor), and one that came first refuses it.
     if (taskId) job.taskId = taskId;
+    if (taskId && count !== null) job.fence = count;
     const gate: SendGate = {
       before: () => Promise.resolve(fence()),
       check: fence,

@@ -1,6 +1,6 @@
 import {
   BRAND,
-  CarriedTaskBody,
+  StopTaskBody,
   GiveUpBody,
   CleanTaskRequest,
   CodeStateRequest,
@@ -276,10 +276,15 @@ export function registerFleetApiRoutes(
   app.post(
     `${FLEET_TASKS_PATH}/:id/stop`,
     handle(async (c) => {
-      const { carried } = await parseBody(c, CarriedTaskBody);
+      const { carried, fence } = await parseBody(c, StopTaskBody);
       const reason = "it was stopped from the board";
       return c.json(
-        (await integrations.runnerHost.stopper.stop(idParam(c), reason, carried.task.links)) satisfies StoppedWork,
+        (await integrations.runnerHost.stopper.stop(
+          idParam(c),
+          reason,
+          carried.task.links,
+          fence,
+        )) satisfies StoppedWork,
       );
     }),
   );
@@ -287,8 +292,8 @@ export function registerFleetApiRoutes(
   app.post(
     `${FLEET_TASKS_PATH}/:id/give-up`,
     handle(async (c) => {
-      const { carried, lostAt } = await parseBody(c, GiveUpBody);
-      return c.json((await integrations.runnerHost.release.giveUp(idParam(c), carried, lostAt)) satisfies GaveUp);
+      const { carried, fence, links } = await parseBody(c, GiveUpBody);
+      return c.json((await integrations.runnerHost.release.giveUp(idParam(c), carried, fence, links)) satisfies GaveUp);
     }),
   );
   // Cortex done with a task here (ADR 0042): the worktrees made for it that hold nothing to lose go.

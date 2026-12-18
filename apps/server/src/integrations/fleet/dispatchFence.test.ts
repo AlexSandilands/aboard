@@ -575,8 +575,9 @@ describe("a machine's project-run job", () => {
     const task = asOwner(() => board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN }));
     const host = runner.integrations.runnerHost;
     const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
-    await host.release.giveUp(task.id, carried, "2026-01-05T10:00:00.002Z");
-    const jobFor = (id: string, heldAt: string) => {
+    // Cortex numbers what it does to a task (task_fences): the loss was its second, so what it sent before is refused.
+    await host.release.giveUp(task.id, carried, 2);
+    const jobFor = (id: string, fence: number) => {
       const run = board.services.sail.start(
         board.services.sail.record({
           automation: "start_planned",
@@ -588,7 +589,7 @@ describe("a machine's project-run job", () => {
         id: run.id,
         kind: "project-run",
         taskId: task.id,
-        heldAt,
+        fence,
         project: { id: project.id, title: project.title, folder, remote: null, remoteUrl: null },
         params: {
           request: {
@@ -606,12 +607,77 @@ describe("a machine's project-run job", () => {
       await vi.waitFor(async () => expect((await host.work.read(id, 0, 0)).state).not.toBe("running"));
       return host.work.read(id, 0, 0);
     };
-    const stale = await ended(jobFor("stale", "2026-01-05T10:00:00.001Z"));
+    const stale = await ended(jobFor("stale", 1));
     expect(stale).toMatchObject({ state: "failed", error: { name: "RunAbandonedError" } });
     expect(starts).toBe(0);
-    // Handed to it again since: a run under the new hold starts.
-    expect(await ended(jobFor("fresh", "2026-01-05T10:00:00.003Z"))).toMatchObject({ state: "done" });
+    // Handed to it again since: a run under the new hold starts, whatever the clocks said.
+    expect(await ended(jobFor("fresh", 3))).toMatchObject({ state: "done" });
     expect(starts).toBe(1);
+    // A stop that reaches the machine before the run it overtook is refused it too.
+    await host.stopper.stop(task.id, "requested", [], 5);
+    expect(await ended(jobFor("overtaken", 4))).toMatchObject({
+      state: "failed",
+      error: { name: "RunAbandonedError" },
+    });
+    expect(starts).toBe(1);
+  });
+
+  it("is refused after a restart when the loss came before it", async () => {
+    const pair = await createBoardAndRunner({ runner: { log: { warn() {}, info() {} } } });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const folder = mkdtempSync(join(tmpdir(), "dispatch-fence-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }),
+    );
+    const task = asOwner(() => board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN }));
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    await runner.integrations.runnerHost.release.giveUp(task.id, carried, 7);
+    // What the machine was told outlives its process: the services read it from its database.
+    expect(runner.services.holds.revoked(task.id, 6)).toBe(true);
+    expect(runner.services.holds.revoked(task.id, 7)).toBe(false);
+  });
+
+  it("gives up each loss of the task in turn, each with a stop of its own", async () => {
+    const pair = await createBoardAndRunner({ runner: { log: { warn() {}, info() {} } } });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const folder = mkdtempSync(join(tmpdir(), "dispatch-fence-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }),
+    );
+    const task = asOwner(() => board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN }));
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    const host = runner.integrations.runnerHost;
+    const stop = host.stopper.stop.bind(host.stopper);
+    const held = gate();
+    let calls = 0;
+    vi.spyOn(host.stopper, "stop").mockImplementation(async (...args) => {
+      const out = await stop(...args);
+      // The first give-up has stopped what it found, and is still pushing.
+      if (++calls === 1) await held.promise;
+      return out;
+    });
+    const first = host.release.giveUp(task.id, carried, 2);
+    await vi.waitFor(() => expect(calls).toBe(1));
+    // Handed back to it and started there meanwhile, then lost again.
+    let aborted = false;
+    const work = host.stopper.guard(
+      task.id,
+      "Start planned",
+      (signal) =>
+        new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => ((aborted = true), resolve()), { once: true }),
+        ),
+    );
+    work.catch(() => {});
+    const second = host.release.giveUp(task.id, carried, 4);
+    held.open();
+    await Promise.all([first, second]);
+    expect(calls).toBe(2);
+    expect(aborted).toBe(true);
   });
 
   it("doesn't start the agent when its task is stopped while the job readies its branch", async () => {

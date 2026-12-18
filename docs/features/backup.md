@@ -74,7 +74,10 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
   copy of a task, so there is nothing of it to back up there. Restored, a task runs on no machine: restoring the whole
   board from Settings drops every hold, lost hold and pick (`restoreBoardLive`). A machine that held one of the backup's
   tasks, or was still to be told to give one up, gets a lost hold for it, so the next hand-back pass tells it to stop
-  and push, as when a task is taken back. A task the backup lacks is gone, as if deleted, and nothing is sent for it. The counters are in the dump, so the highest number each machine's prefix reached
+  and push, as when a task is taken back. A task the backup lacks is gone, as if deleted: its machine is still told to
+  stop it, by its id (`gone_holds`), and nothing is pushed. Either way the task's links as they were before the restore
+  go with it, so a session the backup's copy doesn't name is stopped too. The fence counts (`task_fences`,
+  [Fleet](fleet.md#the-dispatch-fence)) aren't in the dump and stay, so what was sent before is still refused. The counters are in the dump, so the highest number each machine's prefix reached
   (`machine_task_number:<prefix>`, from older data: machines no longer number tasks) survives a restore.
 - **Each project's folder on each machine** (`project_folders`, [Fleet](fleet.md#projects-on-a-machine)) is what the
   machines last reported, so it stays out: they report it again. Restoring the whole board from Settings drops the rows

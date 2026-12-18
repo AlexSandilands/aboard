@@ -5,7 +5,7 @@ import {
   CleanedTask,
   fleetTaskCleanPath,
   type CarriedTask,
-  type CarriedTaskBody,
+  type StopTaskBody,
   type GiveUpBody,
   type CleanTaskRequest,
   type KeptWorktree,
@@ -160,14 +160,15 @@ export interface FleetSync {
   reassign(taskId: string, machineId: string, actor: string): Promise<TaskDetail>;
   /**
    * Stops what works on a task on the machine holding it (fleet.md#stopping-a-running-task); null for a task the board
-   * holds. The task stays there. Throws CONFLICT for a machine that can't be reached, or is too old for it.
+   * holds. The task stays there. Throws CONFLICT for a machine that can't be reached, or is too old for it. `fence`: the
+   * stop's fence count (`holds.stopped`), which the machine refuses what was sent before by.
    */
-  stopHeld(taskId: string): Promise<StoppedWork | null>;
+  stopHeld(taskId: string, fence?: number): Promise<StoppedWork | null>;
   /**
    * Stops what works on a task on one machine, which needn't hold it: an agent Cortex sent there for a task no machine
    * holds (`sentTo`). Throws as `stopHeld`.
    */
-  stopOn(taskId: string, machineId: string): Promise<StoppedWork>;
+  stopOn(taskId: string, machineId: string, fence?: number): Promise<StoppedWork>;
   /**
    * One round with a machine: reads its log (holding the read open up to `wait` ms), applies it and answers what it
    * asked. Throws when the machine can't be reached.
@@ -475,8 +476,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    */
   function giveUpThere(machineId: string, taskId: string): Promise<boolean> {
     // By the loss it answers: a reply to an earlier one, late, leaves the next loss of the task to its own give-up.
-    const lostAt = services().holds.lostAt(taskId, machineId);
-    const key = `${machineId}:${taskId}:${lostAt ?? ""}`;
+    const loss = services().holds.loss(taskId, machineId);
+    const seq = loss?.seq ?? null;
+    const key = `${machineId}:${taskId}:${seq ?? ""}`;
     const going = givingUp.get(key);
     if (going) return going;
     const next = (async () => {
@@ -491,8 +493,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           fleetTaskGiveUpPath(taskId),
           json({
             ...(here ? { carried: await carriedTo(taskId, machineId) } : {}),
-            // A run sent there under the hold it lost, its request late or retried, is refused there.
-            ...(lostAt ? { lostAt } : {}),
+            // What was sent there before the loss, its request late or retried, is refused there.
+            ...(seq !== null ? { fence: seq } : {}),
+            // What a restore replaced: a session the restored task doesn't name still runs there.
+            ...(loss?.links.length ? { links: loss.links } : {}),
           } satisfies GiveUpBody),
           { timeoutMs: GIVE_UP_TIMEOUT_MS },
         );
@@ -505,16 +509,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         if (!here) {
           const stopped = report.stopped.length ? report.stopped.join(", ") : "nothing";
           logInfo(log, "fleet", `${name} stopped a task no longer on the board (${taskId}): ${stopped}`);
-          services().holds.gaveUp(
-            taskId,
-            machineId,
-            { ...report, stopped: [], left: [], pushed: [], kept: [] },
-            lostAt,
-          );
+          services().holds.gaveUp(taskId, machineId, { ...report, stopped: [], left: [], pushed: [], kept: [] }, seq);
           giveUpRefusedAt.delete(`${machineId}:${taskId}`);
           return true;
         }
-        services().holds.gaveUp(taskId, machineId, report, lostAt);
+        services().holds.gaveUp(taskId, machineId, report, seq);
         // What it pushed is safe: what is left there of the task is only in the way. Not again if this fails.
         const task = services().tasks.summary(taskId);
         if (services().holds.get(taskId)?.machineId !== machineId) {
@@ -793,17 +792,21 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     }
   }
 
-  async function stopHeld(taskId: string): Promise<StoppedWork | null> {
+  async function stopHeld(taskId: string, fence?: number): Promise<StoppedWork | null> {
     const hold = services().holds.get(taskId);
-    return hold ? stopOn(taskId, hold.machineId) : null;
+    return hold ? stopOn(taskId, hold.machineId, fence) : null;
   }
 
-  async function stopOn(taskId: string, machineId: string): Promise<StoppedWork> {
+  async function stopOn(taskId: string, machineId: string, fence?: number): Promise<StoppedWork> {
     const machine = services().fleet.get(machineId);
     let res: Response;
     try {
-      // The machine has no copy of the task: it goes with the stop (ADR 0042).
-      const body: CarriedTaskBody = { carried: await carriedTo(taskId, machine.id) };
+      // The machine has no copy of the task: it goes with the stop (ADR 0042). With the stop's fence count, so what was
+      // sent before it and comes after is refused there.
+      const body: StopTaskBody = {
+        carried: await carriedTo(taskId, machine.id),
+        ...(fence !== undefined ? { fence } : {}),
+      };
       res = await deps.fleet.request(machine.id, fleetTaskStopPath(taskId), json(body), { timeoutMs: STOP_TIMEOUT_MS });
     } catch (error) {
       throw new AppError("CONFLICT", `${machine.name} can't be reached, so nothing was stopped: ${messageOf(error)}`);

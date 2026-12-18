@@ -14,6 +14,9 @@ import {
   type TaskBundle,
 } from "@repo/contracts";
 import { migrate, migrationNames, openDatabase, transaction, type Db } from "../../db/database.ts";
+import { createHoldsRepo } from "../../db/repos/holds.ts";
+import { toLink, type LinkRow } from "../../db/repos/links.ts";
+import { createSql } from "../../db/repos/sql.ts";
 import { AppError } from "../../errors.ts";
 import { currentRequester } from "../requester.ts";
 import { EXPORTED_SETTINGS, RETIRED_EXPORTED_SETTINGS, SERVER_COPY_KEY } from "../settings.ts";
@@ -400,11 +403,6 @@ export function restoreBoard(dbPath: string, dump: BoardDump, options: RestoreOp
 
 export interface LiveRestoreResult {
   counts: Record<string, number>;
-  /**
-   * Tasks a machine held or was still to give up that the backup lacks: gone from the board, their machines are still
-   * told to stop (holds.markGone).
-   */
-  gone: Array<{ taskId: string; machineId: string }>;
   /** The board as it was before, beside the database file; null for an in-memory database. */
   safetyCopy: string | null;
 }
@@ -426,11 +424,17 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
   const kept = (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[]).filter(
     (r) => !EXPORTED_SETTINGS.has(String(r.key)) && !RETIRED_EXPORTED_SETTINGS.has(String(r.key)),
   );
-  const gone: LiveRestoreResult["gone"] = [];
-  // What machines had of the board being replaced, read before loadDump wipes the tables it fills.
+  // What machines had of the board being replaced, read before loadDump wipes the tables it fills, with the links of
+  // each such task as they are now: the backup's copy may lack a session that still runs there, which is stopped too.
   const had = db
     .prepare("SELECT task_id, machine_id FROM task_holds UNION SELECT task_id, machine_id FROM lost_holds")
     .all() as Array<{ task_id: string; machine_id: string }>;
+  const linksBefore = new Map(
+    [...new Set(had.map((h) => h.task_id))].map((taskId) => [
+      taskId,
+      (db.prepare("SELECT * FROM task_links WHERE task_id = ?").all(taskId) as unknown as LinkRow[]).map(toLink),
+    ]),
+  );
   // Off outside the transaction (SQLite ignores it inside one): see loadDump.
   db.exec("PRAGMA foreign_keys = OFF");
   try {
@@ -454,23 +458,23 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
     // the machines' reflogs say them again; a project's go with it.
     db.exec(`DELETE FROM activity_watermarks;
       DELETE FROM machine_commits WHERE project_id NOT IN (SELECT id FROM projects)`);
-    const lose = db.prepare(
-      `INSERT OR IGNORE INTO lost_holds (task_id, machine_id, lost_at)
-       SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ?) AND EXISTS (SELECT 1 FROM fleet WHERE id = ?)`,
-    );
-    const at = now.toISOString();
-    for (const { task_id, machine_id } of had) lose.run(task_id, machine_id, at, task_id, machine_id);
+    // Each under a fence count of its own (task_fences, which no restore touches): what was sent there before is refused.
+    const holds = createHoldsRepo(createSql(db));
     const exists = db.prepare(
       "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?) AS task, EXISTS (SELECT 1 FROM fleet WHERE id = ?) AS machine",
     );
-    for (const { task_id, machine_id } of had) {
-      const found = exists.get(task_id, machine_id) as { task: number; machine: number };
-      if (!found.task && found.machine) gone.push({ taskId: task_id, machineId: machine_id });
+    const at = now.toISOString();
+    for (const { task_id: taskId, machine_id: machineId } of had) {
+      const found = exists.get(taskId, machineId) as { task: number; machine: number };
+      if (!found.machine) continue;
+      const links = linksBefore.get(taskId) ?? [];
+      if (found.task) holds.setLost({ taskId, machineId, lostAt: at }, links);
+      else holds.setGone(taskId, machineId, links);
     }
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
   }
-  return { counts: current.manifest.counts, safetyCopy, gone };
+  return { counts: current.manifest.counts, safetyCopy };
 }
 
 /**

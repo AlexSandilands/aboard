@@ -307,8 +307,6 @@ export function createRunnerWork(deps: {
   ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
   /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
   stopper?: Pick<TaskStopper, "guard" | "stops">;
-  /** Whether Cortex took the task from this machine after the hold a run was sent under (runnerRelease.ts). */
-  lostSince?: (taskId: string, heldAt: string) => boolean;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -452,16 +450,15 @@ export function createRunnerWork(deps: {
         const sent = RunParams.parse(job.params).request as unknown as RunnerRequest;
         // The task Cortex sent with the run, in this machine's project for it: there is no copy of it here.
         const task = sent.carriedTask ? { ...sent.carriedTask, projectId: project.id } : null;
-        // The dispatch fence's side here (fleet.md#the-dispatch-fence): a run sent under a hold this machine was told it
-        // lost since, its request late or retried, never starts; nor one whose task is stopped before its agent does.
-        if (task && job.heldAt && deps.lostSince?.(task.id, job.heldAt)) {
-          throw new RunAbandonedError(`${taskLabel(task)} was taken from ${machineName()} after this was sent`);
-        }
+        // The dispatch fence's side here (fleet.md#the-dispatch-fence): one overtaken when it came is refused by the
+        // handler (`overtaken`); nor does its agent start once the task is stopped or taken from here while it readies.
         const stopsAtArrival = task ? (deps.stopper?.stops(task.id) ?? 0) : 0;
         const stoppedSince = () => {
-          if (task && (deps.stopper?.stops(task.id) ?? 0) !== stopsAtArrival) {
+          if (!task) return;
+          if ((deps.stopper?.stops(task.id) ?? 0) !== stopsAtArrival) {
             throw new RunAbandonedError(`${taskLabel(task)} was stopped before its agent started`);
           }
+          overtaken(job);
         };
         const checkoutPath = project.workspaceRoot;
         // The server's run, kept here so this machine counts it, can tell how it ended and cleans up its worktree.
@@ -538,6 +535,15 @@ export function createRunnerWork(deps: {
     };
   };
 
+  /**
+   * Refuses a task's job that Cortex sent before it took the task from this machine or stopped it (its fence count is
+   * below what this machine was told since), however late its request came or however often it was retried.
+   */
+  const overtaken = (job: MachineProjectJobRequest): void => {
+    if (!job.taskId || job.fence === undefined || !deps.services().holds.revoked(job.taskId, job.fence)) return;
+    throw new RunAbandonedError(`its task was taken from ${machineName()} or stopped after this was sent`);
+  };
+
   const startInProject = (raw: unknown): MachineJobState => {
     const request = MachineProjectJobRequest.parse(raw);
     // A run this machine already took, whose job it forgot (a restart, or one read and deleted) while the board's
@@ -546,8 +552,10 @@ export function createRunnerWork(deps: {
       return fromRecord(request.id, 0);
     }
     const project = sentProject(request.project);
-    const handler: JobHandler<MachineProjectJobRequest> = (job, update, signal) =>
-      projectHandlers(project)[request.kind](job, update, signal);
+    const handler: JobHandler<MachineProjectJobRequest> = (job, update, signal) => {
+      overtaken(job);
+      return projectHandlers(project)[request.kind](job, update, signal);
+    };
     const { title } = project;
     return deps.jobs.start(request, logged(`${request.kind} job ${request.id} in ${title}`, handler));
   };

@@ -253,36 +253,36 @@ protocol versions still say to each other, so that the older one can be updated
 
 Every call but the descriptor comes over the connection the runner opened ([below](#a-machine-that-connects-by-itself)):
 
-| Route                           | What it does                                                                                                          |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `GET /machine/descriptor`       | Who this server is. The only one the runner's listener answers                                                        |
-| `GET /fleet/session`            | Which board the call came from, since when, and the descriptor                                                        |
-| `DELETE /fleet/session`         | Cortex letting go of the machine: it stops connecting                                                                 |
-| `GET /fleet/status`             | Version, platform, runs in flight, logins, readiness, checkouts, and where an update is ([below](#status-and-logins)) |
-| `POST /machine/update`          | Cortex asking the runner to update to a version ([below](#updates))                                                   |
-| `GET /fleet/changes`            | Cortex's read of the machine's log ([below](#the-change-log))                                                         |
-| `POST /fleet/jobs`              | Cortex starting work: a run, a command, a script, or an operation with no task ([below](#work-on-the-machine))        |
-| `GET /fleet/jobs/:id`           | Cortex reading a job until it ends; `DELETE` once it has the outcome, which also cancels a task-less job still going  |
-| `POST /fleet/tasks/:id/code`    | What the task's code has there ([choosing the machine](#choosing-the-machine), `machine_status`)                      |
-| `POST /fleet/tasks/:id/stop`    | Ends what works on the task there ([below](#stopping-a-running-task))                                                 |
-| `POST /fleet/tasks/:id/give-up` | The task has left the machine: stop, push what is left, say what was done ([below](#the-old-machine-gives-up))        |
-| `POST /fleet/tasks/:id/clean`   | A finished task: remove its worktrees that hold nothing to lose ([below](#handing-a-finished-task-back))              |
-| `POST /fleet/links/status`      | How the sessions and T3 Code threads started there are doing                                                          |
-| `PUT /fleet/settings`           | Cortex's settings the machine works by, the providers in use and their CLI paths there ([ready for](#ready-for))      |
+| Route                           | What it does                                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET /machine/descriptor`       | Who this server is. The only one the runner's listener answers                                                            |
+| `GET /fleet/session`            | Which board the call came from, since when, and the descriptor                                                            |
+| `DELETE /fleet/session`         | Cortex letting go of the machine: it stops connecting                                                                     |
+| `GET /fleet/status`             | Version, platform, runs in flight, logins, readiness, checkouts, and where an update is ([below](#status-and-logins))     |
+| `POST /machine/update`          | Cortex asking the runner to update to a version ([below](#updates))                                                       |
+| `GET /fleet/changes`            | Cortex's read of the machine's log ([below](#the-change-log))                                                             |
+| `POST /fleet/jobs`              | Cortex starting work: a run, a command, a script, or an operation with no task ([below](#work-on-the-machine))            |
+| `GET /fleet/jobs/:id`           | Cortex reading a job until it ends; `DELETE` once it has the outcome, which also cancels a task-less job still going      |
+| `POST /fleet/tasks/:id/code`    | What the task's code has there ([choosing the machine](#choosing-the-machine), `machine_status`)                          |
+| `POST /fleet/tasks/:id/stop`    | Ends what works on the task there ([below](#stopping-a-running-task))                                                     |
+| `POST /fleet/tasks/:id/give-up` | The task has left the machine: stop, push what is left, say what was done ([below](#the-old-machine-gives-up))            |
+| `POST /fleet/tasks/:id/clean`   | A finished task: remove its worktrees that hold nothing to lose ([below](#handing-a-finished-task-back))                  |
+| `POST /fleet/links/status`      | How the sessions and T3 Code threads started there are doing                                                              |
+| `PUT /fleet/settings`           | Cortex's settings the machine works by, the providers in use and their CLI paths there ([ready for](#ready-for))          |
 | `POST /fleet/providers`         | Its agent CLIs, their models, plan limits and the user's MCP servers ([plan limits](plan-limits.md#each-machines-report)) |
-| `PUT /fleet/sail`               | Cortex's Sail settings and the machine's limits ([below](#sail-on-the-machine))                                       |
-| `POST /fleet/transcript`        | A page of the transcript of a session that ran on the machine                                                         |
-| `PUT /fleet/attachments/:id`    | An image pasted into a launch, for the session there ([images](#images))                                              |
-| `POST /fleet/t3`                | Cortex acting in the machine's T3 Code for a task ([below](#t3-code-on-the-machine))                                  |
-| `POST /fleet/t3/connect`        | Connecting the machine's own T3 Code with a pairing link or token ([below](#connecting-it-from-the-board))            |
-| `POST /fleet/sessions`          | A CLI session the machine starts in tmux for a task ([below](#terminals-on-the-machine))                              |
-| `POST /fleet/sessions/detached` | The launch dialog's options there, and opening such a session again                                                   |
-| `GET /fleet/projects`           | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine))                  |
-| `PUT /fleet/projects/:id`       | Check a folder for a project's checkout there, and record it unless a dry run                                         |
-| `DELETE /fleet/projects/:id`    | Forget a project the board no longer has ([below](#projects-on-a-machine))                                            |
-| `GET /fleet/projects/:id/t3`    | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)); `POST` adds it                     |
-| `DELETE /fleet/stores/:boardId` | A board the server deleted: its store there goes ([several boards](#a-machine-for-several-boards))                    |
-| `POST /fleet/server-moved`      | Cortex moved to another address ([below](#when-the-server-moves))                                                     |
+| `PUT /fleet/sail`               | Cortex's Sail settings and the machine's limits ([below](#sail-on-the-machine))                                           |
+| `POST /fleet/transcript`        | A page of the transcript of a session that ran on the machine                                                             |
+| `PUT /fleet/attachments/:id`    | An image pasted into a launch, for the session there ([images](#images))                                                  |
+| `POST /fleet/t3`                | Cortex acting in the machine's T3 Code for a task ([below](#t3-code-on-the-machine))                                      |
+| `POST /fleet/t3/connect`        | Connecting the machine's own T3 Code with a pairing link or token ([below](#connecting-it-from-the-board))                |
+| `POST /fleet/sessions`          | A CLI session the machine starts in tmux for a task ([below](#terminals-on-the-machine))                                  |
+| `POST /fleet/sessions/detached` | The launch dialog's options there, and opening such a session again                                                       |
+| `GET /fleet/projects`           | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine))                      |
+| `PUT /fleet/projects/:id`       | Check a folder for a project's checkout there, and record it unless a dry run                                             |
+| `DELETE /fleet/projects/:id`    | Forget a project the board no longer has ([below](#projects-on-a-machine))                                                |
+| `GET /fleet/projects/:id/t3`    | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)); `POST` adds it                         |
+| `DELETE /fleet/stores/:boardId` | A board the server deleted: its store there goes ([several boards](#a-machine-for-several-boards))                        |
+| `POST /fleet/server-moved`      | Cortex moved to another address ([below](#when-the-server-moves))                                                         |
 
 Every call about a task carries it (`CarriedTask`, `packages/contracts/src/carriedTask.ts`: the task's summary and its
 project as the machine finds its folder), since the machine keeps no copy
@@ -1372,11 +1372,14 @@ machine pushed ([above](#reassigning-a-task)), and the Logbook's `branch_forked`
 A machine that loses a task (taken back, pulled back, reassigned, or deleted meanwhile) is told with
 `POST /fleet/tasks/:id/give-up`, carrying the task: at once when it is connected, else in the hand-back pass after
 Cortex next reads its log (`holds.toGiveUp`). Asked twice it answers the same (`GaveUp`, by its id), so a lost answer
-costs nothing. A machine that refuses is asked again after `HAND_BACK_RETRY_MS`. Each give-up answers one loss
-(`lostAt`): a late reply to an earlier one leaves a later loss of the same task waiting for its own. A task no longer on
-the board (deleted, or gone with a whole-board restore, `holds.markGone`, kept in memory) is given up by its id alone:
-what works on it there stops, and nothing is pushed. A task restored on its own replaces the one its machine held, which
-is told the same way as a take-back.
+costs nothing. A machine that refuses is asked again after `HAND_BACK_RETRY_MS`. Each give-up answers one loss, by its
+fence count (`fence`, [the dispatch fence](#the-dispatch-fence)): a late reply to an earlier one leaves a later loss of
+the same task waiting for its own, and on the machine a later loss waits for the one being given up, then stops again,
+as what started since is its to stop. A task no longer on the board (deleted, or gone with a whole-board restore,
+`gone_holds`, kept in the database until it answers) is given up by its id alone: what works on it there stops, and
+nothing is pushed. A task restored on its own replaces the one its machine held, which is told the same way as a
+take-back. After a restore the give-up also carries the task's links from before it (`links`), which the machine stops
+beside the task's own: the backup's copy may not name a session that runs there.
 
 1. **What is going is [stopped](#stopping-a-running-task)** there.
 2. **What wasn't pushed is** (`integrations/fleet/leftovers.ts`): in each worktree made for the task, uncommitted work is
@@ -1399,7 +1402,9 @@ that machine meanwhile.
 (`StoppedWork`). A give-up uses it, and `POST /fleet/tasks/:id/stop` alone, which leaves the task held
 (`fleetSync.stopHeld` on Cortex). On Cortex a stop also ends a start still on its way to a machine
 ([the dispatch fence](#the-dispatch-fence)), and each machine Sail sent an agent to for the task while no machine held it
-(`fleetSync.stopOn`, by the run's `sentTo` or `ranOn`) is asked too. The machine cancels the task's commands and scripts,
+(`fleetSync.stopOn`, by the run's `sentTo` or `ranOn`) is asked too. The stop moves the task's fence count on first and
+carries it, so what was sent before and reaches a machine after is refused there. A holder that can't be reached is
+named in what was left when something else stopped; with nothing stopped, the stop is refused as before. The machine cancels the task's commands and scripts,
 which carry its id, and a review of it, whose reviewer process the stop ends too. The connected app's `stop_task` calls it, once it has turned Sail off for the task
 ([cortex.md](cortex.md#what-the-app-is-offered)); no button does yet.
 
@@ -1452,11 +1457,11 @@ project's go with it, and stay behind on a [project move](project-moves.md) (the
 folder project's key is written as its machine's row on the other board, `loadInto`). The map
 is in no backup, as the machines say it again ([Backup](backup.md)).
 
-| State        | Means                                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------- |
-| `ready`      | The folder the user chose is there                                                          |
-| `missing`    | It was chosen and isn't there any more                                                      |
-| `not-set-up` | None was chosen, including a project the runner cloned by itself before ADR 0019            |
+| State        | Means                                                                                         |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| `ready`      | The folder the user chose is there                                                            |
+| `missing`    | It was chosen and isn't there any more                                                        |
+| `not-set-up` | None was chosen, including a project the runner cloned by itself before ADR 0019              |
 | `unknown`    | Cortex's only: no report from the machine nor row in the map, or a runner without `checkouts` |
 
 **Setting one up** (`integrations/fleet/projects.ts` on Cortex, `projectFolders.ts` on the runner):
@@ -1782,15 +1787,23 @@ Anything that changes meanwhile ends the start, on both sides:
   - its task was approved when it set out and needs approval now;
   - its task's title, description, plan or project changed since it set out (`approvals.contentNow`), approved again
     or not: what it carries is the task as it was, which nobody approved;
+  - the task was stopped since, here or by another process on the same database (`holds.stoppedFence`);
   - for a run sent to the task's holder, the task isn't held there under the same hold any more: taken back, pulled
-    back, reassigned or handed over again (`holds.generation`, which every hold placed or ended moves on).
+    back, reassigned or handed over again (`holds.generation` and the fence count, which every hold placed or ended
+    moves on).
 - **Settings first.** A machine that answers `PUT /fleet/settings` with a refusal (anything but a 404, from a version
   that takes none) gets no run: the run fails saying so, rather than starting on the settings it had. A machine not
   reached with them is a failed try, asked again like the POST: no start goes before its settings have.
-- **The runner** refuses a `project-run` sent under a hold it was told it lost since: the job carries when Cortex placed
-  that hold (`heldAt`), and the give-up when Cortex took the task (`lostAt`). It registers the job's preparation with
-  its stopper (`guard`), so a stop or give-up while it fetches the integration branch ends it, and compares the task's
-  stop count right before the agent starts with what it was when the job arrived.
+- **Fence counts.** Cortex keeps a count per task (`task_fences`) that every hold placed or ended and every stop moves
+  on (`holds.fence`, `holds.stopped`); it outlives restarts, the task itself and restores, so it never goes back and
+  never ties, as clocks can. A task's job carries the count when it set out (`fence`); a give-up carries the count at
+  the loss, and a stop the count at the stop.
+- **The runner** keeps the highest count it was told for each task (`revoked_fences`, `holds.revoke`), before it does
+  anything else with the give-up or stop, and refuses a job of the task with a lower one (`overtaken` in
+  `runnerWork.ts`): when it arrives, however late or often it was sent, also when the stop got there first, and again
+  right before a run's agent starts. It registers a run's preparation with its stopper (`guard`), so a stop or give-up
+  while it fetches the integration branch ends it, and compares the task's stop count right before the agent starts
+  with what it was when the job arrived.
 
 A reassigned task goes on from what the old machine pushed: with the fence, the old machine can't start what was on its
 way to it, and the give-up stops what had started there.
@@ -2473,7 +2486,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/fleet/fixes.ts`                                               | On Cortex: starting fixes, following them, checking they are offered                                                                               |
 | `apps/server/src/integrations/fleet/checkScript.ts`, `readiness.ts`                         | The one check script and its reading; the runner's check of tmux, the CLIs in use, the OS and sudo                                                 |
 | `apps/server/src/integrations/fleet/providersInUse.ts`                                      | The providers in use, from the settings and Sail                                                                                                   |
-| `apps/server/src/integrations/fleet/machineProviders.ts`                                    | On Cortex: reading, keeping and merging each machine's CLIs, models and plan limits; CLI paths per machine; the settings Ask |
+| `apps/server/src/integrations/fleet/machineProviders.ts`                                    | On Cortex: reading, keeping and merging each machine's CLIs, models and plan limits; CLI paths per machine; the settings Ask                       |
 | `apps/server/src/integrations/fleet/settingsAskOperation.ts`                                | On a runner: the settings Ask as a task-less operation                                                                                             |
 | `apps/server/src/integrations/fleet/selfUpdate.ts`                                          | The runner updating itself                                                                                                                         |
 | `apps/server/src/http/routes/fleet.ts`                                                      | `/api/fleet`                                                                                                                                       |

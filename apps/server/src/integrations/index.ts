@@ -1070,7 +1070,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       jobs,
       runner: machineStarts,
       stopper,
-      lostSince: (taskId, heldAt) => release.lostSince(taskId, heldAt),
       linker: carriedLinker,
       ensureEpicBranch: ensureEpicBranchOf,
       // The session's state follows its run, which ended without the harness's files changing.
@@ -1194,6 +1193,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // All at once: what is on its way to a machine stops here, what has started stops on the machine that holds the
       // task, and on each machine an agent was sent to for it while no machine held it.
       const s = deps.services();
+      // First, and kept: what is on its way to a machine for the task, sent before now, goes nowhere there or here
+      // (fleet.md#the-dispatch-fence), however the stops below fare.
+      const fence = s.holds.stopped(taskId);
       const holder = s.holds.get(taskId)?.machineId ?? null;
       const sentTo = isRunner
         ? []
@@ -1215,12 +1217,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const names = new Map([...new Set(sentTo)].map((machineId) => [machineId, nameOf(machineId)]));
       const [here, heldOut, ...others] = await Promise.all([
         stopper.stop(taskId, reason),
-        fleetSync.stopHeld(taskId).then(
+        fleetSync.stopHeld(taskId, fence).then(
           (held) => ({ held }),
           (error: unknown) => ({ error }),
         ),
         ...[...names].map(([machineId, name]) =>
-          fleetSync.stopOn(taskId, machineId).catch((error: unknown): StoppedWork => ({
+          fleetSync.stopOn(taskId, machineId, fence).catch((error: unknown): StoppedWork => ({
             stopped: [],
             left: [`what runs on ${name} (${messageOf(error)})`],
           })),

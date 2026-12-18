@@ -10,10 +10,10 @@ import {
   type TaskNumberValue,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
+import { toLink } from "../../db/repos/links.ts";
 import { pointerOf, pointersById } from "../../projectMoves/pointers.ts";
 import type { ApprovalsService } from "../approvals.ts";
 import type { Core } from "../core.ts";
-import type { HoldsService } from "../holds.ts";
 import { isOwner } from "../requester.ts";
 import { syncEpicStatus } from "../tasks.ts";
 import { dumpBoard } from "./dump.ts";
@@ -76,7 +76,7 @@ export interface BackupService extends TransferService {
    * Replaces the whole live board with the dump (see restoreBoardLive), copies its pasted images back from
    * `attachmentsFrom`, and publishes board.reset.
    */
-  restoreBoard(dump: BoardDump, options: { attachmentsFrom: string | null }): Omit<LiveRestoreResult, "gone">;
+  restoreBoard(dump: BoardDump, options: { attachmentsFrom: string | null }): LiveRestoreResult;
 }
 
 export function createBackupService(
@@ -88,8 +88,6 @@ export function createBackupService(
     /** In the cloud, where a project is named by its repository and has no folder. */
     byRepository?: boolean;
     approvals: Pick<ApprovalsService, "restored">;
-    /** Told of the held tasks a whole-board restore took off the board, whose machines must still stop them. */
-    holds?: () => Pick<HoldsService, "markGone">;
   },
 ): BackupService {
   const { db, repos } = core;
@@ -139,9 +137,8 @@ export function createBackupService(
     },
     restoreBoard(dump, { attachmentsFrom }) {
       if (deps.byRepository) assertCloudDump(dump);
-      const { gone, ...result } = restoreBoardLive(db, dump, core.now());
+      const result = restoreBoardLive(db, dump, core.now());
       deps.approvals.restored();
-      deps.holds?.().markGone(gone);
       copyAttachmentFiles(
         dump.tasks.flatMap((b) => b.task_attachments),
         attachmentsFrom,
@@ -182,6 +179,8 @@ export function createBackupService(
         // stop and push, as for a task taken back (docs/features/fleet.md#the-old-machine-gives-up).
         const holder = repos.holds.get(taskId)?.machineId;
         const toTell = [...new Set([...(holder ? [holder] : []), ...repos.holds.lostOf(taskId)])];
+        // Its links as they are now, which they are told to stop: the backup's copy may lack a session going there.
+        const linksBefore = toTell.length > 0 ? repos.links.forTasks([taskId]).map(toLink) : [];
         if (repos.tasks.get(taskId)) {
           if (!force) throw new AppError("CONFLICT", `Task #${number} is still on the board. Use force to replace it.`);
           closedAgainst = repos.tasks.resolvedBy([taskId]).map((t) => t.id);
@@ -258,7 +257,7 @@ export function createBackupService(
         }
         const lostAt = core.now().toISOString();
         for (const machineId of toTell) {
-          if (repos.fleet.get(machineId)) repos.holds.setLost({ taskId, machineId, lostAt });
+          if (repos.fleet.get(machineId)) repos.holds.setLost({ taskId, machineId, lostAt }, linksBefore);
         }
         fx.log(taskId, actor, "restored", { backupNumber: number });
         // A restored epic, or the epic a task came back into, takes its status from its tasks as they are now.
