@@ -11,7 +11,8 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { resolve, sep, join } from "node:path";
+import { resolve, join } from "node:path";
+import { canonicalPath, isInside } from "../sail/worktrees.ts";
 import type { Readable } from "node:stream";
 import {
   BroughtBoards,
@@ -107,12 +108,21 @@ export interface BoardBringing {
  * either: those are in use, and Remove the old folder would delete them. A data dir set with `HOME` on an old install is
  * the service's runner's too.
  */
-export function oldBoardDirOf(config: Pick<Config, "oldBoardHome" | "homeDir" | "localRunner">): string | null {
+export function oldBoardDirOf(
+  config: Pick<Config, "oldBoardHome" | "homeDir" | "localRunner">,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
   const dir = config.oldBoardHome ? resolve(config.oldBoardHome) : null;
   if (!dir) return null;
-  const inUse = [config.homeDir, config.localRunner?.homeDir].flatMap((home) => (home ? [resolve(home)] : []));
-  const overlaps = (own: string) => dir === own || own.startsWith(dir + sep) || dir.startsWith(own + sep);
-  return inUse.some(overlaps) ? null : dir;
+  // As the file system names them, so a symlink, a short name or a root compares as what it is; Windows and macOS
+  // also take any case of a name for the same folder.
+  const named = (path: string) => {
+    const real = canonicalPath(path);
+    return platform === "win32" || platform === "darwin" ? real.toLowerCase() : real;
+  };
+  const old = named(dir);
+  const inUse = [config.homeDir, config.localRunner?.homeDir].flatMap((home) => (home ? [named(home)] : []));
+  return inUse.some((own) => isInside(own, old) || isInside(old, own)) ? null : dir;
 }
 
 export function createBoardBringing(

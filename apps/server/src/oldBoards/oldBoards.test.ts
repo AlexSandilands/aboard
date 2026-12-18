@@ -8,12 +8,13 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   truncateSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   BOARD_FILES_PATH,
@@ -30,7 +31,7 @@ import {
   type OldBoardsView,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { serviceConfigs } from "../config.ts";
+import { loadConfig, serviceConfigs } from "../config.ts";
 import { openDatabase, migrationNames } from "../db/database.ts";
 import { defaultRunGit } from "../integrations/backup.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
@@ -341,7 +342,60 @@ describe("the old folder Cortex offers", () => {
       // Nor a folder that holds either, or is inside one.
       expect(oldBoardDirOf({ ...elsewhere, oldBoardHome: base })).toBeNull();
       expect(oldBoardDirOf({ ...config, oldBoardHome: join(custom, "boards") })).toBeNull();
+      // Nor another name for one of them: a link to it, a root, or another case where names have none.
+      const real = join(base, "real");
+      mkdirSync(real);
+      const link = join(base, "link");
+      symlinkSync(real, link, process.platform === "win32" ? "junction" : "dir");
+      expect(
+        oldBoardDirOf({
+          homeDir: join(base, "cortex"),
+          localRunner: { ...config.localRunner!, homeDir: link },
+          oldBoardHome: real,
+        }),
+      ).toBeNull();
+      expect(oldBoardDirOf({ ...elsewhere, oldBoardHome: parse(base).root })).toBeNull();
+      expect(oldBoardDirOf({ ...elsewhere, oldBoardHome: join(base, "CORTEX") }, "darwin")).toBeNull();
     } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("gives the service's runner a folder of its own when the old install's HOME holds the old board", () => {
+    const base = mkdtempSync(join(tmpdir(), `${BRAND.id}-homes-`));
+    // The default homes are under the user's: here, the test's.
+    vi.stubEnv("HOME", base);
+    vi.stubEnv("USERPROFILE", base);
+    try {
+      const custom = join(base, "custom");
+      mkdirSync(custom);
+      const db = openDatabase(join(custom, "data.sqlite"), { migrateTo: "069_sail_fleet_logbook_values" });
+      const at = new Date().toISOString();
+      db.prepare(
+        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'App', 'a', ?, ?)",
+      ).run(at, at);
+      db.prepare(
+        `INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at, status_changed_at)
+         VALUES ('t', 1, 'p', 'Old work', 'backlog', 'a', 'user', ?, ?, ?)`,
+      ).run(at, at, at);
+      db.close();
+      const before = readFileSync(join(custom, "data.sqlite"));
+      const env = {
+        [brandEnv("HOME")]: custom,
+        [brandEnv("CORTEX_HOME")]: join(base, "cortex"),
+        [brandEnv("WEB_DIST")]: join(base, "web"),
+      };
+      const { runner, cortex } = serviceConfigs(env);
+      const config = cortex();
+      expect(runner.homeDir).toBe(join(base, `.${BRAND.id}-runner`));
+      expect(config.localRunner?.homeDir).toBe(runner.homeDir);
+      // Now Cortex offers it, and nothing opened it.
+      expect(oldBoardDirOf(config)).toBe(custom);
+      expect(readFileSync(join(custom, "data.sqlite")).equals(before)).toBe(true);
+      // A runner started on it by hand refuses.
+      expect(() => loadConfig(env, ["--runner"])).toThrow(/holds the board server's data from before Cortex/);
+    } finally {
+      vi.unstubAllEnvs();
       rmSync(base, { recursive: true, force: true });
     }
   });

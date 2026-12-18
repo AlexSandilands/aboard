@@ -11,6 +11,7 @@ import {
   brandEnv,
   localCortexEnv,
 } from "@repo/contracts";
+import { holdsOldBoard } from "./boards/legacyFolder.ts";
 import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
 import { signInFileEnv } from "./serverMoves/signInFile.ts";
@@ -181,6 +182,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
   }
   // Set but empty is unset: an empty folder would be wherever the server was started from.
   const homeDir = env[brandEnv("HOME")]?.trim() || defaultHomeDir(role);
+  // A runner's store is a board database it upgrades: on the old board server's folder it would upgrade that board in
+  // place, which Cortex only ever reads to bring its boards in.
+  if (role === "runner" && holdsOldBoard(homeDir)) {
+    throw new Error(
+      `${homeDir} holds the board server's data from before Cortex, so a runner won't run there. Unset ` +
+        `${brandEnv("HOME")} to run it in its own folder, and bring those boards into Cortex.`,
+    );
+  }
   const cloud = role === "cortex" ? loadCloud(env, bindEnv, homeDir) : {};
   const localRunner = role === "cortex" ? loadLocalRunner(env, cloud.signIn!) : undefined;
   mkdirSync(homeDir, { recursive: true });
@@ -315,7 +324,14 @@ export function serviceConfigs(env: NodeJS.ProcessEnv = process.env): {
   runner: Config;
   cortex: () => Config;
 } {
-  const { [brandEnv("ROLE")]: _role, ...shared } = env;
+  const { [brandEnv("ROLE")]: _role, ...given } = env;
+  // `HOME` naming the old board server's folder (it was that server's) is where Cortex reads the old boards from, and
+  // the runner gets a folder of its own.
+  const home = given[brandEnv("HOME")]?.trim();
+  const shared =
+    home && holdsOldBoard(home)
+      ? { ...given, [brandEnv("HOME")]: undefined, [brandEnv("BOARD_HOME")]: given[brandEnv("BOARD_HOME")] || home }
+      : given;
   const runner = loadConfig(shared, ["--runner"]);
   return {
     runner,
