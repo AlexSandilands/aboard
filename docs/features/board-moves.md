@@ -15,6 +15,10 @@ Nothing of the old server runs for it: Cortex reads its data folder, or a board 
 ([ADR 0045](../decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)). There is no yes on the
 other side, no key and no old copy to turn off.
 
+The first start of this version, `pnpm dev` or `pnpm start` included, opens its own data dir (`~/.<id>-cortex`), never
+the old folder: the old folder is only copied to be read, so it stays at the schema it had. While its boards aren't
+here, each start logs where it is and where to bring them in (`BoardBringing.notice`).
+
 ### From the owner's side
 
 - **Cortex on the same computer.** Cortex's **Settings › Integrations › Boards › Boards from before Cortex** shows what

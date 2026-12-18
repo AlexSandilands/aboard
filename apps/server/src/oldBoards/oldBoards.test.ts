@@ -481,6 +481,38 @@ describe("reading an old board server's folder", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it("a first start of this version leaves an old folder it never migrated as it was, and says what to do", async () => {
+    const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-old-`));
+    try {
+      const names = migrationNames();
+      const olderThanCortex = names.indexOf("087_no_pairing.sql");
+      openDatabase(join(dir, "data.sqlite"), { migrateTo: names[olderThanCortex]! }).close();
+      const files = () =>
+        Object.fromEntries(
+          readdirSync(dir, { recursive: true, withFileTypes: true })
+            .filter((e) => e.isFile())
+            .map((e) => {
+              const path = join(e.parentPath, e.name);
+              return [path, createHash("sha256").update(readFileSync(path)).digest("hex")];
+            }),
+        );
+      const before = files();
+      const warned: string[] = [];
+      const cloud = await cortexOn(dir, { log: { warn: (line: string) => warned.push(line), info: () => {} } });
+      expect(warned).toContainEqual(expect.stringContaining(`${dir} has boards that aren't here`));
+      const view = await cloud.host.bringing!.old();
+      expect(view.found && view.report.boards.map((b) => b.name)).toEqual(["Main"]);
+      // Started, read and offered: not a byte of the old folder changed, and its schema is the one it had.
+      expect(files()).toEqual(before);
+      const still = new DatabaseSync(join(dir, "data.sqlite"), { readOnly: true });
+      const { name } = still.prepare("SELECT max(name) AS name FROM migrations").get() as { name: string };
+      still.close();
+      expect(name).toBe(names[olderThanCortex]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("names what the owner asked of a held task, which the next version's migration drops", async () => {
     const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-old-`));
     try {

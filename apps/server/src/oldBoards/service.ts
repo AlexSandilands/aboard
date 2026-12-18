@@ -95,6 +95,11 @@ export interface BoardBringing {
   sweep(): Promise<void>;
   /** At the start: takes off the list again the boards of a bring or import a stop cut short, so it is all or nothing. */
   undoBroken(): Promise<void>;
+  /**
+   * At the start: what to do about an old board server's folder whose boards aren't here yet, or null. This version
+   * never opens that folder in place, so a first start leaves it as it was, and the owner brings its boards in.
+   */
+  notice(): string | null;
 }
 
 /**
@@ -569,6 +574,12 @@ export function createBoardBringing(
           `undid a bring of ${broken.boards.length} board(s) that was cut short: bring them again`,
         );
       }),
+
+    notice() {
+      const dir = oldDir();
+      if (!dir || !hasOldData(dir) || broughtFrom(dir)) return null;
+      return `The old board server's folder ${dir} has boards that aren't here, and nothing in it is changed: bring them in from Settings › Integrations › Boards › Boards from before Cortex.`;
+    },
 
     async sweep() {
       if (existsSync(uploadsRoot)) {
