@@ -20,6 +20,7 @@ import { dailyCapHold, machineAgentHold } from "../sail/limits.ts";
 import { asOwner } from "../test/signIn.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import type { BoardHost } from "./host.ts";
+import { askedBoard, type MachineBoard } from "./machines.ts";
 import { openServerStore } from "./store.ts";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 
@@ -84,6 +85,22 @@ const storeOf = (runner: RunningServer, boardId: string | null): AppContext =>
   runner.contexts().find((ctx) => (ctx.config.basePath ?? "") === (boardId ? `/b/${boardId}` : ""))!;
 
 const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+
+describe("what a machine asks", () => {
+  // `ctx` is all it is read for: the board's instance id.
+  const board = (id: string, instanceId: string) => ({ id, ctx: { instanceId } }) as unknown as MachineBoard;
+  const [main, side] = [board("main", "i-main"), board("side", "i-side")];
+
+  it("goes to a board that runs, never to one archived while the server moves away", () => {
+    const own = { boardId: null, knownAs: "i-side", own: null };
+    expect(askedBoard([main, side], own)?.id).toBe("side");
+    expect(askedBoard([main, side], { ...own, knownAs: "i-gone", own: side })?.id).toBe("side");
+    expect(askedBoard([main, side], { ...own, knownAs: null })?.id).toBe("main");
+    expect(askedBoard([main], { ...own, boardId: "side" })).toBeNull();
+    // Every board archived (a server move): nothing, where the connection itself still goes through one of them.
+    expect(askedBoard([], { ...own, own: side })).toBeNull();
+  });
+});
 
 describe("a machine of a server with several boards", { timeout: 30_000 }, () => {
   it("keeps a board whose store on a machine has a worktree with changes that aren't committed", async () => {

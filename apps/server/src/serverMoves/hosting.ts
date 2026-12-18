@@ -83,7 +83,11 @@ export async function tailnetNameOfThisMachine(): Promise<string | null> {
 }
 
 /** Whether `homeDir` holds a server that moved away, and by which move, as its own database says. */
-function movedAway(homeDir: string, now: Date): { id: string; keptUntil: string | null }[] {
+/**
+ * The moves that left the server here, each by the ids it goes by: its own, and the one the new Cortex made for it when
+ * the owner allowed it there (`remoteId`), which the new Cortex asks by.
+ */
+function movedAway(homeDir: string, now: Date): { ids: string[]; keptUntil: string | null }[] {
   const path = join(homeDir, SERVER_DB_FILE);
   if (!existsSync(path)) return [];
   let db: DatabaseSync | null = null;
@@ -93,8 +97,11 @@ function movedAway(homeDir: string, now: Date): { id: string; keptUntil: string 
       .prepare("SELECT id, data_json FROM server_moves WHERE side = 'from' AND state = 'done'")
       .all() as Array<{ id: string; data_json: string }>;
     return rows.map((row) => {
-      const data = JSON.parse(row.data_json) as { keptUntil?: string | null; updatedAt?: string };
-      return { id: row.id, keptUntil: data.keptUntil ?? new Date(now.getTime() + SERVER_MOVE_KEEP_MS).toISOString() };
+      const data = JSON.parse(row.data_json) as { keptUntil?: string | null; remoteId?: string };
+      return {
+        ids: data.remoteId ? [row.id, data.remoteId] : [row.id],
+        keptUntil: data.keptUntil ?? new Date(now.getTime() + SERVER_MOVE_KEEP_MS).toISOString(),
+      };
     });
   } catch {
     // A database from before server moves, or none that opens: nothing moved away from it.
@@ -300,7 +307,7 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       if (hosted || (await runningServer(config.homeDir)) || deps.cortexHere?.()) {
         throw new AppError("CONFLICT", "A Cortex runs on that data now");
       }
-      const left = movedAway(config.homeDir, deps.now()).find((m) => m.id === moveId);
+      const left = movedAway(config.homeDir, deps.now()).find((m) => m.ids.includes(moveId));
       if (!left) throw new AppError("NOT_FOUND", "No copy of that move is here");
       if (left.keptUntil && Date.parse(left.keptUntil) > deps.now().getTime()) {
         throw new AppError("CONFLICT", "Its week isn't over: Move back may still need it");

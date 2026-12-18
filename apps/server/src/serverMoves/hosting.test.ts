@@ -27,12 +27,12 @@ afterEach(() => {
 const quiet = { info: () => {}, warn: () => {} };
 
 /** A Cortex data dir the server moved away from at `at`, as its own database records it. */
-function movedAwayAt(homeDir: string, at: number): void {
+function movedAwayAt(homeDir: string, at: number, remoteId?: string): void {
   const db = new DatabaseSync(join(homeDir, SERVER_DB_FILE));
   db.exec("CREATE TABLE server_moves (id TEXT PRIMARY KEY, side TEXT, state TEXT, data_json TEXT)");
   db.prepare("INSERT INTO server_moves VALUES (?, 'from', 'done', ?)").run(
     "abcdefgh12345678",
-    JSON.stringify({ stage: "done", keptUntil: new Date(at + SERVER_MOVE_KEEP_MS).toISOString() }),
+    JSON.stringify({ stage: "done", keptUntil: new Date(at + SERVER_MOVE_KEEP_MS).toISOString(), remoteId }),
   );
   db.close();
   writeFileSync(join(homeDir, "instance-id"), "x");
@@ -87,6 +87,19 @@ describe("the copy a server left when it moved away", () => {
     expect(existsSync(join(home, SERVER_DB_FILE))).toBe(false);
     expect(existsSync(join(home, "instance-id"))).toBe(false);
     expect((await machine.info()).dataDir).toBe("empty");
+  });
+});
+
+describe("the copy a server left when it moved to an address", () => {
+  // The new Cortex made its own id for the move when the owner allowed it there, which the old one kept as `remoteId`:
+  // that is the id the new Cortex asks to delete by.
+  it("is deleted by the new Cortex's id for the move", async () => {
+    const home = temp("cortex");
+    const at = Date.now();
+    movedAwayAt(home, at, "newhostmoveid123");
+    const machine = hosting(home, () => at + SERVER_MOVE_KEEP_MS + 60_000);
+    await machine.deleteOld("newhostmoveid123");
+    expect(existsSync(join(home, SERVER_DB_FILE))).toBe(false);
   });
 });
 

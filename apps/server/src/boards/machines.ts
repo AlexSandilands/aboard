@@ -123,6 +123,21 @@ export interface SharedMachinesDeps {
 const sameShared = (a: SharedMachineFields, b: SharedMachineFields): boolean =>
   JSON.stringify(sharedFieldsOf(a)) === JSON.stringify(sharedFieldsOf(b));
 
+/**
+ * The board a machine's ask is for, among those that run: the one it names, or for null the board it knows the server
+ * by, else the one its credential was made on, else any. Never an archived one, as the connection's other uses may
+ * fall back to while the server moves away: an agent's call there would be refused, or read a copy that no longer runs.
+ */
+export function askedBoard<B extends MachineBoard>(
+  running: readonly B[],
+  { boardId, knownAs, own }: { boardId: string | null; knownAs: string | null; own: MachineBoard | null },
+): B | null {
+  if (boardId !== null) return running.find((b) => b.id === boardId) ?? null;
+  return (
+    running.find((b) => b.ctx.instanceId === knownAs) ?? running.find((b) => b.id === own?.id) ?? running[0] ?? null
+  );
+}
+
 export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
   const log = deps.log ?? console;
   const { store } = deps;
@@ -162,13 +177,18 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     ...(deps.asks
       ? {
           ask: async ({ device, instanceId }, boardId, method, params) => {
-            // Null is the board the machine knows the server by: its first store's.
-            const knownAs = repo.byInstance(instanceId)?.knownAs;
-            const board =
-              boardId === null
-                ? (deps.running().find((b) => b.ctx.instanceId === knownAs) ?? anyBoard(device.id))
-                : deps.running().find((b) => b.id === boardId);
-            if (!board) throw new Error(`There is no board ${boardId} on this server that runs now`);
+            const board = askedBoard(deps.running(), {
+              boardId,
+              knownAs: repo.byInstance(instanceId)?.knownAs ?? null,
+              own: deps.boardOfDevice(device.id),
+            });
+            if (!board) {
+              throw new Error(
+                boardId === null
+                  ? "No board on this server runs now: it may be moving to another host. Ask again once it runs"
+                  : `There is no board ${boardId} on this server that runs now`,
+              );
+            }
             const machine = board.ctx.services.fleet.byInstance(instanceId);
             if (!machine) throw new Error(`${deps.nameOf(board.id)} doesn't have ${device.name} as a machine`);
             return board.ctx.integrations.fleetSync.ask(machine.id, method, params);
