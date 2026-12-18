@@ -12,7 +12,14 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { BRAND, parseTaskNumberRef, taskNumberValue, type BoardDump, type TaskNumberValue } from "@repo/contracts";
+import {
+  BRAND,
+  brandEnv,
+  parseTaskNumberRef,
+  taskNumberValue,
+  type BoardDump,
+  type TaskNumberValue,
+} from "@repo/contracts";
 import { boardConfig } from "./boards/folders.ts";
 import { boardsOnDisk } from "./boards/onDisk.ts";
 import { loadConfig, type Config } from "./config.ts";
@@ -32,6 +39,16 @@ const USAGE = `Usage:
 
 Each takes --board <name or id>, for another board than the first one.
 A backup repo with several machines needs --machine: the machine's folder or name.`;
+
+/**
+ * The server's env as this command reads it: only where the data is matters, as the command serves nothing. A cloud
+ * host's sign-in needs variables only the server has (and its address, or a proxy, would refuse a sign-in that lets
+ * anyone in), so the command stands in for it, on this computer only.
+ */
+function offline(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { [brandEnv("BIND")]: _bind, [brandEnv("PROXY")]: _proxy, ...rest } = env;
+  return { ...rest, [brandEnv("SIGN_IN")]: "stand-in" };
+}
 
 /** The board a command is about, and its own config. */
 interface Target {
@@ -198,7 +215,7 @@ async function main(): Promise<void> {
     console.log(USAGE);
     return;
   }
-  const config = loadConfig();
+  const config = loadConfig(offline(process.env));
   const target = targetOf(config, values.board);
   switch (command) {
     case "export":

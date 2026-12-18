@@ -27,8 +27,8 @@ function backup(...args: string[]): Promise<{ code: number | null; out: string }
     env: {
       ...Object.fromEntries(kept),
       [brandEnv("ROLE")]: "cortex",
+      // No SIGN_IN: a cloud host's sign-in is the server's business, and the command serves nothing.
       [brandEnv("HOME")]: home,
-      [brandEnv("SIGN_IN")]: "stand-in",
     },
     stdio: "pipe",
   });

@@ -136,7 +136,8 @@ loaded into an in-memory database, migrated and dumped again, so its rows fit th
 Sail, Fleet and the Logbook had their names has its tables and stored values renamed on the way in (`renamedDump`,
 [ADR 0024](../decisions/0024-sail-fleet-logbook.md)). The CLI writes the database directly, so it refuses while
 the server runs on the data dir: the server's `POST /api/backup/restore-task` takes a device's credential at its public
-address only, and the CLI has neither. Stop the server first, or restore the task from Settings (below).
+address only, and the CLI has neither. Stop the server first, or restore the task from Settings (below). The CLI reads
+only where the data is from the server's env: it needs none of its sign-in variables (`offline` in `backupCli.ts`).
 
 Pasted images are copied next to the JSON and copied back by a restore; see [attachments.md](attachments.md).
 
