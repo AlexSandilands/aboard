@@ -357,6 +357,9 @@ describe("the old folder Cortex offers", () => {
       ).toBeNull();
       expect(oldBoardDirOf({ ...elsewhere, oldBoardHome: parse(base).root })).toBeNull();
       expect(oldBoardDirOf({ ...elsewhere, oldBoardHome: join(base, "CORTEX") }, "darwin")).toBeNull();
+      // A folder inside it whose name starts with two dots is inside it all the same.
+      const dotted = { ...elsewhere, homeDir: join(base, "old", "..cortex") };
+      expect(oldBoardDirOf({ ...dotted, oldBoardHome: join(base, "old") })).toBeNull();
     } finally {
       rmSync(base, { recursive: true, force: true });
     }

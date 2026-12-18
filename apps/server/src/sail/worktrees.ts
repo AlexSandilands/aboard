@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { LEGACY_SAIL_BRANCH_PREFIX, type TaskLink } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup.ts";
 import { installPushGuard, type PushGuard } from "./pushGuard.ts";
@@ -48,10 +48,10 @@ export interface Worktree {
   noOrigin?: true;
 }
 
-/** Whether `child` is `parent` or inside it. */
+/** Whether `child` is `parent` or inside it. By whole names: a folder named `..b` is inside like any other. */
 export function isInside(child: string, parent: string): boolean {
   const rel = relative(resolve(parent), resolve(child));
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /**

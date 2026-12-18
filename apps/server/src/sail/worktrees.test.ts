@@ -458,6 +458,10 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(isInside("a", "a")).toBe(true);
     expect(isInside("ab", "a")).toBe(false);
     expect(isInside("a", join("a", "b"))).toBe(false);
+    // A name that only starts with two dots is a folder inside like any other.
+    expect(isInside(join("a", "..b"), "a")).toBe(true);
+    expect(isInside(join("a", "..", "b"), "a")).toBe(false);
+    expect(isInside(join("a", "..b", "c"), join("a", "..b"))).toBe(true);
   });
 
   it("names a folder the way the file system does, keeping the part that doesn't exist yet", () => {
