@@ -153,6 +153,37 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await until(() => expect(inbox(other)).toEqual(["Side board's run failed"]));
   });
 
+  it("is online on the Devices list of every board, an archived one too, by the one connection they share", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    const made = await credential(server);
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: made.token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const machine = await until(() => {
+      const [found] = machinesOn(boardCtx(server, side));
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    await server.boards!.archive(side);
+    // Its own view of the machine stops with it; the server's connection doesn't.
+    const listed = async (at: string) => {
+      const res = await fetch(`${server.url}${at}${DEVICES_PATH}`, { headers: { origin: server.url } });
+      expect(res.status).toBe(200);
+      const { devices } = (await res.json()) as { devices: Array<{ id: string; machine: unknown }> };
+      return devices.find((d) => d.id === made.device.id)?.machine;
+    };
+    for (const at of ["", `/b/${home}`, `/b/${side}`]) {
+      expect(await listed(at)).toMatchObject({ id: machine.id, name: machine.name, online: true });
+    }
+    await runner.close();
+    await until(async () => expect(await listed(`/b/${side}`)).toMatchObject({ online: false }));
+  });
+
   it("is removed from every board when one removes it, which gives its tasks back there too", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
