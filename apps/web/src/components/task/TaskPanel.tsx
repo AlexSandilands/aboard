@@ -1,11 +1,4 @@
-import {
-  movedAwayMessage,
-  MovedAwayDetails,
-  storageKey,
-  type MovedAwayNow,
-  type Project,
-  type TaskDetail,
-} from "@repo/contracts";
+import { movedAwayMessage, storageKey, type MovedAwayNow, type Project, type TaskDetail } from "@repo/contracts";
 import { ArrowRightLeftIcon, FileQuestionIcon, Maximize2Icon, XIcon } from "lucide-react";
 import {
   useEffect,
@@ -23,7 +16,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Skeleton } from "~/components/ui/skeleton";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth, type ResizableWidthHandlers } from "~/hooks/useResizableWidth";
-import { ApiError } from "~/lib/api";
+import { taskGone } from "./taskGone.logic";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
 import { useReadOnly } from "~/state/connection";
@@ -262,10 +255,11 @@ export function TaskPanelContent({
   // Offline it may never ask at all: a query waits for the browser's network.
   const neverOpened = readOnly && !detail.data;
   if (detail.isPending && !neverOpened) return <PanelSkeleton layout={layout} onClose={onClose} />;
-  if (!detail.data) {
-    const notFound = detail.error instanceof ApiError && detail.error.code === "NOT_FOUND";
-    const moved = notFound ? MovedAwayDetails.safeParse((detail.error as ApiError).details) : null;
-    if (moved?.success) return <MovedAwayNotice moved={moved.data.movedAway} onClose={onClose} />;
+  // A definite NOT_FOUND wins over a cached detail: the task moved to another board or was deleted.
+  const gone = taskGone(detail.error);
+  if (gone?.kind === "moved") return <MovedAwayNotice moved={gone.moved} onClose={onClose} />;
+  if (!detail.data || gone) {
+    const notFound = gone !== null;
     return (
       <Empty>
         <EmptyHeader>
