@@ -26,6 +26,10 @@ CREATE TABLE gone_holds (
 );
 CREATE INDEX gone_holds_machine ON gone_holds (machine_id);
 
+-- On a machine, the task's count a run Cortex sent here went with (`sail.adopt`): a late give-up of an earlier loss
+-- leaves the run's worktree and branch alone once its job is forgotten. Null for every other run.
+ALTER TABLE sail_runs ADD COLUMN fence INTEGER;
+
 -- On a machine, per task, the highest count Cortex took it or stopped it at: nothing sent with a lower one starts.
 CREATE TABLE revoked_fences (
   task_id TEXT PRIMARY KEY,

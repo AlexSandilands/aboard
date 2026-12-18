@@ -365,6 +365,13 @@ export function createSailRunsRepo(sql: Sql) {
         )
         .map(toRun);
     },
+    /** On a machine: the task's count an adopted run was sent with (migration 103). Not part of SailRun either. */
+    setFence(id: string, fence: number): void {
+      sql.run("UPDATE sail_runs SET fence = ? WHERE id = ?", fence, id);
+    },
+    fenceOf(id: string): number | null {
+      return sql.get<{ fence: number | null }>("SELECT fence FROM sail_runs WHERE id = ?", id)?.fence ?? null;
+    },
     /** The machine `setRanOn` recorded, or null. */
     ranOn(id: string): string | null {
       return (

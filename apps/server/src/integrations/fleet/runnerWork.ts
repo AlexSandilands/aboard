@@ -469,7 +469,8 @@ export function createRunnerWork(deps: {
         // The server's run, kept here so this machine counts it, can tell how it ended and cleans up its worktree.
         // No copy of the task here, so no task on the row: it names the task by id instead (`adoptedForTask`), for the
         // give-up, the code state and the cleanup to find its worktree.
-        const adopted = s.sail.adopt({ ...sent.run, taskId: null, checkoutPath }, project.id, task?.id);
+        // With the count it was sent under, which a late give-up of an earlier loss leaves alone (runnerRelease).
+        const adopted = s.sail.adopt({ ...sent.run, taskId: null, checkoutPath }, project.id, task?.id, job.fence);
         if (adopted.status !== "running") throw new RunAbandonedError("it ran on this machine already");
         const record = (patch: RunPatch) => {
           try {

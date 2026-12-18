@@ -904,6 +904,49 @@ describe("one agent and one stop per task on a machine", () => {
     expect([...accounted]).toEqual([worktree]);
   });
 
+  it("leaves a run sent since a loss alone when that loss's give-up comes late, after its job was forgotten", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "adopted-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+    const trees = join(folder, "worktrees");
+    const root = join(folder, "repo");
+    mkdirSync(root);
+    git(root, "init", "-q", "-b", "main");
+    git(root, "config", "user.name", "T");
+    git(root, "config", "user.email", "t@example.invalid");
+    git(root, "commit", "--allow-empty", "-qm", "init");
+    const pair = await createBoardAndRunner({
+      runnerWorktreesDir: trees,
+      runner: { log: { info() {}, warn() {} }, sailGit: defaultRunGit },
+    });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const s = board.services;
+    const project = asOwner(() =>
+      s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: root } }),
+    );
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    const here = runner.services.workingCopies.folderProject(carried.project);
+    const worktree = join(trees, "newer");
+    git(root, "worktree", "add", "-q", "-b", "newer", worktree);
+    writeFileSync(join(worktree, "new.txt"), "new work");
+    const recorded = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: task.id, summary: "Edit", taskId: task.id, projectId: project.id },
+      dryRun: false,
+    });
+    const run = s.sail.start(recorded!.id);
+    // Sent under the task's count 4, after the loss at 2 whose give-up is late; its job is long forgotten.
+    runner.services.sail.adopt({ ...run, taskId: null }, here.id, task.id, 4);
+    runner.services.sail.settle(run.id, "succeeded", { worktreePath: worktree });
+    const gave = await runner.integrations.runnerHost.release.giveUp(task.id, carried, 2);
+    const accounted = [...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w));
+    expect(accounted).not.toContain(worktree);
+    expect(git(worktree, "status", "--porcelain")).toContain("new.txt");
+  });
+
   it("counts a run's job once in what is in flight", async () => {
     const { board, runner, machine, did, runOn, automation, later, hold } = await setup();
     runOn(machine.id);

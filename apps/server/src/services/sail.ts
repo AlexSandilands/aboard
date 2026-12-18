@@ -430,7 +430,9 @@ export interface SailService {
    * nothing here logs it on the task, flags it or notifies anyone, since the board does when it ends. Kept so the
    * runner counts it as in flight, finds its session, and cleans up its worktree later.
    */
-  adopt(run: SailRun, projectId: string | null, forTask?: string): SailRun;
+  adopt(run: SailRun, projectId: string | null, forTask?: string, fence?: number): SailRun;
+  /** On a runner: the task's count an adopted run was sent with (`adopt`'s `fence`); null when it had none. */
+  adoptedFence(runId: string): number | null;
   /** On a runner: the runs its board sent here for a task it has no row of (`adopt`'s `forTask`). */
   adoptedForTask(taskId: string): SailRun[];
   /** On a runner: a run its board sent here (see `adopt`), by the board's id; null when it never came. */
@@ -1830,7 +1832,7 @@ export function createSailService(
       });
       if (kept?.newlyFailed) autoPauseAfter(kept.next);
     },
-    adopt(run, projectId, forTask) {
+    adopt(run, projectId, forTask, fence) {
       const at = nowIso();
       const adopted: SailRun = {
         ...run,
@@ -1854,11 +1856,13 @@ export function createSailService(
         if (known && !SAIL_ACTIVE_STATUSES.includes(known.status)) return known;
         if (known) repos.sailRuns.update(adopted);
         else repos.sailRuns.insert(adopted);
+        if (fence !== undefined) repos.sailRuns.setFence(run.id, fence);
         fx.sail();
         return adopted;
       });
     },
     adoptedForTask: (taskId) => repos.sailRuns.adoptedForTask(`${ADOPTED_TASK_MARK}${taskId}`),
+    adoptedFence: (runId) => repos.sailRuns.fenceOf(runId),
 
     adopted(runId) {
       const run = repos.sailRuns.get(runId);

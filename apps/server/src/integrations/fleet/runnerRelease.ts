@@ -186,13 +186,29 @@ export function createRunnerRelease(deps: {
     if (!root) return nothing;
     const defaultBranch = await defaultBranchOf(deps.runGit, root).catch(() => null);
     const found = await taskBranches({ task, root, defaultBranch, runGit: deps.runGit });
-    // Nor are the worktrees of runs sent since pushed under them.
-    const newer = new Set(
-      (fence === undefined ? [] : deps.jobs.sentSince(task.id, fence)).flatMap((id) => {
-        const path = s.sail.adopted(id)?.worktreePath;
-        return path ? [canonicalPath(path)] : [];
-      }),
-    );
+    // Nor are the worktrees of runs sent since pushed under them: by their jobs while known, and by the count each run
+    // was kept with once its job is forgotten.
+    const sinceIds =
+      fence === undefined
+        ? []
+        : [
+            ...deps.jobs.sentSince(task.id, fence),
+            ...s.sail
+              .adoptedForTask(task.id)
+              .filter((run) => (s.sail.adoptedFence(run.id) ?? -1) >= fence)
+              .map((run) => run.id),
+          ];
+    const newerRuns = sinceIds.flatMap((id) => {
+      const run = s.sail.adopted(id);
+      return run ? [run] : [];
+    });
+    const newer = new Set(newerRuns.flatMap((run) => (run.worktreePath ? [canonicalPath(run.worktreePath)] : [])));
+    // And their branches, which another worktree of the task's must not be pushed to either.
+    const newerBranches = new Set<string>();
+    for (const path of newer) {
+      const head = await deps.runGit(["rev-parse", "--abbrev-ref", "HEAD"], path).catch(() => null);
+      if (head?.code === 0 && head.stdout.trim() !== "HEAD") newerBranches.add(head.stdout.trim());
+    }
     const worktrees = new Set(worktreesOf(s, task, true).filter((path) => !newer.has(canonicalPath(path))));
     for (const link of task.links) {
       if (link.kind !== "t3_thread") continue;
@@ -205,7 +221,7 @@ export function createRunnerRelease(deps: {
       runGit: deps.runGit,
       worktrees: [...worktrees],
       root,
-      branches: found.filter((b) => !b.inactive).map((b) => b.name),
+      branches: found.filter((b) => !b.inactive && !newerBranches.has(b.name)).map((b) => b.name),
       never: [defaultBranch, task.integrationBranch].filter((name): name is string => !!name),
       mergedHeads: mergedHeadsOf(task.links),
       // No task number: GitHub would link it to an issue of its own.

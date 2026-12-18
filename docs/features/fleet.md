@@ -1812,7 +1812,8 @@ Anything that changes meanwhile ends the start, on both sides:
 - **Only older work.** A stop or give-up at a count ends only what was sent below it, and work with no count (the
   machine's own): a run, command or script sent at that count or later is a newer placement's (the task handed back
   meanwhile), and goes on. While such work is there, a late give-up stops only the links it carried, not the ones Cortex
-  has now, and doesn't push the newer runs' worktrees (`jobs.sentSince`).
+  has now, and doesn't push the newer runs' worktrees or their branches: by their jobs while known (`jobs.sentSince`), and
+  by the count each run Cortex sent was kept with (`sail.adopt`'s `fence`, `sail_runs.fence`) once its job is forgotten.
 - **Catching up.** A board whose counts went back (a new file, an import onto one) would send counts a machine already
   refuses. So before a start of a task goes to a machine, Cortex reads what that machine refuses below (`GET
   /fleet/fences`, `FenceFloors`, once per machine per process) and raises that task's counts, and no other's, to at
