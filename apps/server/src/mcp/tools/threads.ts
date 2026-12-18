@@ -231,7 +231,15 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
               `start_task_thread("${taskLabel(task)}"), or leave the session an add_note on the task instead.`,
           );
         }
-        assertMayDirect(thread.ref.machine ?? null);
+        if (ctx.config.role === "cortex") {
+          // A link names its machine by the runner's instance id; the message goes to the machine holding the task.
+          // Both must be the caller's own.
+          const there = thread.ref.machine;
+          const known = there ? services.fleet.byInstance(there.id) : null;
+          assertMayDirect(known ? { id: known.id, name: known.name } : there ? { id: "", name: there.name } : null);
+          const hold = services.holds.get(task.id);
+          if (hold) assertMayDirect({ id: hold.machineId, name: services.fleet.get(hold.machineId).name });
+        }
         // T3 shows it as the user's own message, so say who really sent it.
         const text = `From an orchestrating agent (sent through the board):\n\n${args.text}`;
         await ctx.integrations.messageT3Thread(thread, text);

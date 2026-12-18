@@ -199,33 +199,63 @@ describe("start_task_thread on Cortex", () => {
   });
 
   it("refuses an app added by hand, a machine at Ask, and an agent of another machine (M3)", async () => {
-    const { board, machine, heldTask, asClient, call, launches } = await setup();
+    const { board, machine, heldTask, asClient, call, launches, t3 } = await setup();
     const task = await heldTask();
     const byClient = await asClient("start_task_thread", { task: taskLabel(task) });
     expect(byClient.isError).toBe(true);
     expect(byClient.text).toContain("not an app added by hand");
-    const message = await asClient("message_task_thread", { task: taskLabel(task), text: "rm -rf" });
-    expect(message.isError).toBe(true);
 
     board.services.machineTrust.set(machine.id, "ask");
     const atAsk = await call("start_task_thread", { task: taskLabel(task) });
     expect(atAsk.isError).toBe(true);
     expect(atAsk.text).toContain("is at Ask");
     expect(launches()).toEqual([]);
+
+    // A real thread on engine, which the client and an agent at Ask may not message.
+    board.services.machineTrust.set(machine.id, "full");
+    expect((await call("start_task_thread", { task: taskLabel(task) })).isError).toBe(false);
+    const frames = t3.socket.sent.length;
+    const message = await asClient("message_task_thread", { task: taskLabel(task), text: "rm -rf" });
+    expect(message.isError).toBe(true);
+    expect(message.text).toContain("not an app added by hand");
+    board.services.machineTrust.set(machine.id, "ask");
+    const messageAtAsk = await call("message_task_thread", { task: taskLabel(task), text: "rm -rf" });
+    expect(messageAtAsk.isError).toBe(true);
+    expect(messageAtAsk.text).toContain("is at Ask");
+    expect(t3.socket.sent.length).toBe(frames);
   });
 
   it("lets an agent message a thread only on its own machine (M3)", async () => {
-    const { board, laptop, heldTask, call } = await setup();
+    const { board, laptop, heldTask, call, t3 } = await setup();
     const task = await heldTask();
     expect((await call("start_task_thread", { task: taskLabel(task) })).isError).toBe(false);
-    // The same thread, as if on laptop: engine's agent may not reach into it.
+    // Its own thread, on the machine that holds the task: the message goes.
+    const frames = t3.socket.sent.length;
+    const sent = await call("message_task_thread", { task: taskLabel(task), text: "hi" });
+    expect(sent.text).toContain("Sent to");
+    expect(sent.isError).toBe(false);
+    expect(t3.socket.sent.length).toBeGreaterThan(frames);
+
+    // The same thread, as if in laptop's T3 Code (a link names a machine by its runner's instance id): engine's
+    // agent may not reach into it.
     const thread = board.services.tasks.detail(task.id).links.find((l) => l.kind === "t3_thread");
     board.db
       .prepare("UPDATE task_links SET ref_json = json_set(ref_json, '$.machine', json(?)) WHERE id = ?")
-      .run(JSON.stringify({ id: laptop.id, name: "laptop" }), thread!.id);
+      .run(JSON.stringify({ id: laptop.instanceId, name: "laptop" }), thread!.id);
     const refused = await call("message_task_thread", { task: taskLabel(task), text: "hi" });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("That thread is on laptop, not engine");
+  });
+
+  it("refuses a message that would go to another machine holding the task (M3)", async () => {
+    const { board, laptop, heldTask, call } = await setup();
+    const task = await heldTask();
+    expect((await call("start_task_thread", { task: taskLabel(task) })).isError).toBe(false);
+    // The thread is engine's, but the message goes to whichever machine holds the task.
+    board.db.prepare("UPDATE task_holds SET machine_id = ? WHERE task_id = ?").run(laptop.id, task.id);
+    const refused = await call("message_task_thread", { task: taskLabel(task), text: "hi" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("laptop, not engine");
   });
 
   it("refuses a task the owner hasn't approved", async () => {
