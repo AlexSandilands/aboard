@@ -4,6 +4,7 @@ import { authorizeQuery, testMetadata } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { testBrowser } from "../test/signIn.ts";
 import type { SignInConfig } from "../signInConfig.ts";
+import { createTailscaleProvider } from "../integrations/signIn/tailscale.ts";
 
 // Signing in behind `tailscale serve` (docs/features/cortex.md#tailscale): the login it names is the owner, or nobody.
 
@@ -32,17 +33,32 @@ const serve = (login?: string): Record<string, string> => ({
   ...(login === undefined ? {} : { "tailscale-user-login": login, "tailscale-user-name": "Alex" }),
 });
 
+/**
+ * tailscaled's map of the local connections `serve` opened for tailnet peers, which `whois` reads: a connection from a
+ * port that isn't in it is some other program's.
+ */
+const served = new Map<string, string | null>();
+let nextPort = 40_000;
+
 const tailnet = () =>
   createTestHarness({
     role: "cortex",
     proxy: "tailscale",
     signIn: TAILSCALE_SIGN_IN,
     readClientMetadata: testMetadata,
+    integrations: {
+      signInProvider: createTailscaleProvider(async (address) =>
+        served.has(address) ? { login: served.get(address)! } : null,
+      ),
+    },
   });
 
 /** A browser on a tailnet device, signed in to Tailscale as `login`, reaching the server through `tailscale serve`. */
-const deviceAs = (h: ReturnType<typeof tailnet>, login?: string, peer = "127.0.0.1") =>
-  testBrowser(h, { origin: ORIGIN, headers: serve(login), peer });
+const deviceAs = (h: ReturnType<typeof tailnet>, login?: string, peer = "127.0.0.1") => {
+  const peerPort = nextPort++;
+  served.set(`${peer}:${peerPort}`, login ?? null);
+  return testBrowser(h, { origin: ORIGIN, headers: serve(login), peer, peerPort });
+};
 
 describe("signing in with Tailscale", () => {
   it("says who Tailscale names, and signs the owner's login in with one click", async () => {
@@ -91,7 +107,7 @@ describe("signing in with Tailscale", () => {
     // The same browser, now as someone else on the tailnet.
     const browser = deviceAs(h, OWNER);
     const again = await browser.request(SIGN_IN_PATH);
-    const asGuest = testBrowser(h, { origin: ORIGIN, headers: serve("guest@example.com"), peer: "127.0.0.1" });
+    const asGuest = deviceAs(h, "guest@example.com");
     for (const [name, value] of browser.cookies) asGuest.cookies.set(name, value);
     expect((await asGuest.request(again.headers.get("location")!)).status).toBe(403);
   });
@@ -114,6 +130,15 @@ describe("signing in with Tailscale", () => {
     const res = await bare.request(SIGN_IN_PATH);
     expect(res.status).toBe(403);
     expect(bare.cookies.size).toBe(0);
+  });
+
+  it("believes tailscaled, not the header: a program on this computer that sends serve's headers is nobody (M2)", async () => {
+    const h = tailnet();
+    // Every header `serve` sets, over loopback, from a connection tailscaled never opened.
+    const forged = testBrowser(h, { origin: ORIGIN, headers: serve(OWNER), peer: "127.0.0.1", peerPort: 1 });
+    for (const path of [SIGN_IN_PAGE_PATH, SIGN_IN_PATH]) expect((await forged.request(path)).status).toBe(403);
+    expect(forged.cookies.size).toBe(0);
+    expect(h.services.devices.list().filter((d) => d.kind === "browser")).toEqual([]);
   });
 
   it("refuses a login header on a server Tailscale doesn't stand before", async () => {

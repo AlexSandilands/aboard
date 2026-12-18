@@ -208,7 +208,7 @@ export function createSignInFlow({
       case "none":
         return c.redirect("/");
       case "header": {
-        const account = provider.identify(c);
+        const account = await provider.identify(c);
         if (!account) return nobodyNamed(c);
         if (!isOwner(account, signIn.ownerEmail)) return notTheTailnetOwner(c, account.email);
         // Finished on the way back, as a redirect's is: an app's connecting cookie, set in this response, is only
@@ -307,7 +307,7 @@ export function registerAuthRoutes(
     const href = escapeHtml(`${SIGN_IN_PATH}${query}`);
     if (provider.kind === "header") {
       // Nothing to ask for: Tailscale has said who this is, so the page says it too, before anything is signed in.
-      const account = provider.identify(c);
+      const account = await provider.identify(c);
       if (!account) return nobodyNamed(c);
       if (!isOwner(account, signIn.ownerEmail)) return notTheTailnetOwner(c, account.email);
       return page(
@@ -346,7 +346,7 @@ export function registerAuthRoutes(
     }
     if (provider.kind === "header") {
       // Asked again: the request that set out is gone, and this one has to be the owner's too.
-      const account = provider.identify(c);
+      const account = await provider.identify(c);
       if (!account) return nobodyNamed(c);
       if (!isOwner(account, signIn.ownerEmail)) return notTheTailnetOwner(c, account.email);
       return flow.finish(c, account, pending);

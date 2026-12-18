@@ -25,9 +25,9 @@ const machine = (name: string, why: string | null): ServerMoveMachine => ({
 });
 
 describe("defaultSignIn", () => {
-  it("picks Tailscale at the machine's tailnet name when it has one", () => {
+  it("picks a passkey at the machine's tailnet name when it has one, never Tailscale sign-in: agents run there", () => {
     expect(defaultSignIn({ tailnetName: "engine.tail1.ts.net" })).toMatchObject({
-      kind: "tailscale",
+      kind: "passkey",
       publicUrl: "https://engine.tail1.ts.net",
     });
   });

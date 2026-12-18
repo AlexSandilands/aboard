@@ -36,13 +36,14 @@ export interface SignInForm {
 }
 
 /**
- * Where the wizard starts for a machine: Tailscale at its tailnet name when it is on the owner's tailnet, which needs no
- * address or proxy of the owner's own; a passkey otherwise.
+ * Where the wizard starts for a machine: a passkey, at its tailnet name when it is on the owner's tailnet, which needs no
+ * address or proxy of the owner's own. Never Tailscale sign-in by itself: the machine runs agents, and a passkey is the
+ * one sign-in that rests on nothing else running there.
  */
 export function defaultSignIn(host: Pick<ServerMoveHostInfo, "tailnetName"> | null): SignInForm {
   const tailnet = host?.tailnetName ?? null;
   return {
-    kind: tailnet ? "tailscale" : "passkey",
+    kind: "passkey",
     publicUrl: tailnet ? `https://${tailnet}` : "",
     ownerEmail: "",
     oidcIssuer: "",

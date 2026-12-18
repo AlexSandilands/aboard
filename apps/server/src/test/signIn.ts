@@ -11,6 +11,8 @@ interface Via {
   headers: Record<string, string>;
   /** The address the proxy connects from. */
   peer: string;
+  /** The port it connects from, which tailscaled's `whois` looks up. */
+  peerPort?: number;
 }
 
 /** A browser on a test's cloud server: it keeps its cookies and follows nothing by itself. */
@@ -33,7 +35,7 @@ export function testBrowser({ app }: Harness, via?: Via) {
     const res = await app.request(
       path,
       { ...init, headers, ...(json === undefined ? {} : { body: JSON.stringify(json) }) },
-      via && { incoming: { socket: { remoteAddress: via.peer } } },
+      via && { incoming: { socket: { remoteAddress: via.peer, remotePort: via.peerPort } } },
     );
     for (const line of res.headers.getSetCookie()) {
       const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
