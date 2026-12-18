@@ -933,10 +933,6 @@ export const stepLimit = (current: number, by: 1 | -1): number =>
   Math.min(MACHINE_LIMIT_MAX, Math.max(1, current + by));
 export const MACHINE_LIMIT_MAX = 10;
 
-/** "a", "a and b", "a, b and c". */
-export const listText = (items: readonly string[]) =>
-  items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
-
 /** The PR flags a machine can fix and the server can't. */
 const STUCK_PR_FLAGS: ReadonlySet<string> = new Set(["pr_conflict", "pr_checks_failing"]);
 
