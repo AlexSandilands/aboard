@@ -1259,7 +1259,9 @@ A finished task a machine holds is let go by itself, so it doesn't sit held for 
   is connected. First it tells the machine of tasks it lost while it was away ([the old machine gives
   up](#the-old-machine-gives-up)), then reads its sessions' and threads' status ([tasks on a machine](#tasks-on-a-machine-of-cortex)), 500 to
   a request until every one was asked about: when that fails, nothing is judged that pass. An answer for a task taken
-  back or moved while it was asked brings nothing back.
+  back or moved while it was asked brings nothing back, and neither does one for a task that gained an agent link on
+  that machine since: a session started while the status was read, or while the machine cleaned up, keeps the hold until
+  a later pass reads it too.
 - **Which tasks.** Each task the machine holds that is archived, Done (`handBack: "done"`) or Done as won't do
   (`"wont_do"`), and that nothing still works on: no busy agent link (`agentAtWorkOn`), no Cortex run queued or going,
   and no run [given up on while the machine was away](#a-machine-that-couldnt-be-reached) still to be corrected.

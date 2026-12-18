@@ -635,6 +635,45 @@ describe("late replies while a task comes back", () => {
     expect(current()).toBe("unknown");
   });
 
+  /** Every session asked about is idle, and `added` runs once as the machine answers `path`. */
+  const idleWhile = (pair: Awaited<ReturnType<typeof setup>>, path: string, added: () => void) => {
+    vi.spyOn(pair.runner.integrations, "linkStatus").mockImplementation((request) =>
+      Promise.resolve({
+        threads: [],
+        sessions: request.sessions.map(({ sessionId }) => ({
+          sessionId,
+          snapshot: { status: "idle" as const, inApp: false },
+        })),
+      }),
+    );
+    let once = false;
+    pair.net.answering = async (asked) => {
+      if (asked === path && !once) {
+        once = true;
+        added();
+      }
+    };
+  };
+
+  it("keeps a finished task whose machine started a session while its sessions were read", async () => {
+    const pair = await setup();
+    addSession(pair);
+    idleWhile(pair, "/fleet/links/status", () => addSession(pair));
+    finish(pair);
+    await pair.handBack();
+    // The new session was never asked about: nothing says it is idle.
+    expect(pair.board.services.tasks.summary(pair.task.id).hold).not.toBeNull();
+  });
+
+  it("keeps a finished task whose machine started a session while it cleaned up", async () => {
+    const pair = await setup();
+    addSession(pair);
+    idleWhile(pair, `/fleet/tasks/${pair.task.id}/clean`, () => addSession(pair));
+    finish(pair);
+    await pair.handBack();
+    expect(pair.board.services.tasks.summary(pair.task.id).hold).not.toBeNull();
+  });
+
   it("asks about every held session, past 500, before it cleans up", async () => {
     const pair = await setup();
     const { board, runner, task } = pair;
