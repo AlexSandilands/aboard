@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // The migrations before 069 are checked at the schema they left, with the names it had.
 import { SCHEMA_BEFORE_SAIL } from "../test/boardBeforeSail.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { migrationNames, openDatabase, schemaVersion } from "./database.ts";
+import { migrationNames, openDatabase, schemaVersion, unknownMigrations } from "./database.ts";
 
 describe("migrations", () => {
   let dir: string | null = null;
@@ -16,6 +16,28 @@ describe("migrations", () => {
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = null;
     vi.restoreAllMocks();
+  });
+
+  it("gives each migration file a number of its own", () => {
+    // A code migration shares its number with the file it goes with.
+    const files = readdirSync(fileURLToPath(new URL("./migrations/", import.meta.url)));
+    const numbers = files.map((name) => name.slice(0, 3));
+    // But 036, whose two shipped long ago: databases know them by those names.
+    expect(numbers.filter((n, i) => numbers.indexOf(n) !== i)).toEqual(["036"]);
+  });
+
+  it("knows a migration a database applied under the name it had before it was renumbered", () => {
+    dir = mkdtempSync(join(tmpdir(), "migrations-"));
+    const path = join(dir, "data.sqlite");
+    openDatabase(path).close();
+    const raw = new DatabaseSync(path);
+    raw.prepare("UPDATE migrations SET name = '086_sail_run_ran_on.sql' WHERE name = '102_sail_run_ran_on.sql'").run();
+    raw.close();
+    expect(unknownMigrations(path)).toEqual([]);
+    // Not run again, which would add its column twice.
+    const db = openDatabase(path);
+    expect(schemaVersion(db)).toBe(migrationNames().at(-1));
+    db.close();
   });
 
   it("closes a file that is no database, which Windows would keep from being replaced", () => {

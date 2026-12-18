@@ -67,6 +67,12 @@ export function configure(db: Db): void {
   );
 }
 
+/**
+ * Migrations given another number since a database may have applied them, by the name they had: the same migration.
+ * `086_sail_run_ran_on.sql` shared its number with `086_project_folder_remote.sql`.
+ */
+const RENUMBERED: Record<string, string> = { "086_sail_run_ran_on.sql": "102_sail_run_ran_on.sql" };
+
 let migrationFiles: string[] | undefined;
 const migrationSql = new Map<string, string>();
 
@@ -106,7 +112,7 @@ export function unknownMigrations(path: string): string[] {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'migrations'").get()) return [];
     const known = new Set(migrationNames());
     const applied = db.prepare("SELECT name FROM migrations").all() as Array<{ name: string }>;
-    return applied.map((row) => row.name).filter((name) => !known.has(name));
+    return applied.map((row) => row.name).filter((name) => !known.has(name) && !(name in RENUMBERED));
   } finally {
     db.close();
   }
@@ -120,6 +126,12 @@ export function migrate(db: Db, upTo?: string): void {
   const applied = new Set(
     (db.prepare("SELECT name FROM migrations").all() as Array<{ name: string }>).map((r) => r.name),
   );
+  for (const [before, now] of Object.entries(RENUMBERED)) {
+    if (!applied.has(before)) continue;
+    db.prepare("UPDATE migrations SET name = ? WHERE name = ?").run(now, before);
+    applied.delete(before);
+    applied.add(now);
+  }
   for (const file of files) {
     if (upTo !== undefined && file > upTo) break;
     if (applied.has(file)) continue;

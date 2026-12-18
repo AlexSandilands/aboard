@@ -275,7 +275,7 @@ leave them out.
   count it against its limits.
 - A run the server sent to a machine (work without a task) has `sentTo` set (`sent_to_id`); the run history and the
   Sail section name that machine too, "sent there by the board" on hover and in the run's details (`runMachineOf`).
-- A run of a task's agent that went to a machine with its task has `ran_on_id` set (migration 086, not part of
+- A run of a task's agent that went to a machine with its task has `ran_on_id` set (migration 102, not part of
   `SailRun`): it counts toward that machine's daily caps, not the board's own, after the task has left it too
   ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)).
 - Every change to a run publishes `sail.changed` with the pause state and the runs in flight; the board
