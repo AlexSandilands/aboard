@@ -103,6 +103,21 @@ export interface SenderData {
 
 /** The new Cortex can't be reached, or failed for a while: the step is tried again later. */
 class Unreachable extends Error {}
+/** The new Cortex refused a call, with the status it answered. */
+class Refused extends AppError {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super("CONFLICT", message);
+  }
+}
+/**
+ * The new Cortex knows neither this move nor its credential (401, 404): rebuilt empty, say. While rolling back, that is
+ * as good as gone, so the owner can end it here.
+ */
+const forgotMove = (error: unknown): boolean =>
+  error instanceof Refused && (error.status === 401 || error.status === 404);
 
 /** Whether the calls to the new Cortex go through its machine's runner after the switch too. */
 const viaRunner = (data: SenderData): boolean =>
@@ -305,7 +320,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     init?: { json?: unknown; bytes?: Uint8Array; direct?: boolean },
   ): Promise<unknown> {
     const res = await call(move, method, path, init);
-    if (!res.ok) throw new AppError("CONFLICT", await errorText(res));
+    if (!res.ok) throw new Refused(res.status, await errorText(res));
     return res.status === 204 ? null : await res.json();
   }
 
@@ -740,7 +755,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       try {
         status = await receiverStatus(move, true);
       } catch (error) {
-        if (!(error instanceof Unreachable)) throw error;
+        if (!(error instanceof Unreachable) && !(rollingBack && forgotMove(error))) throw error;
         status = null;
       }
       if (rollingBack && status) {
@@ -780,6 +795,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       await json(move, "POST", remotePath(move, "/rollback"), { json: {}, direct: true });
     } catch (error) {
       if (error instanceof Unreachable) throw error;
+      // Kept rolling back, retried, until the owner ends it here (`takeBack`).
+      if (forgotMove(error)) throw new Unreachable(`The new Cortex no longer knows this move: ${messageOf(error)}`);
       // It refused, say for work under way there: the move stays as it was, and the owner deals with that.
       save(id, { stage: "verifying", error: `The new Cortex can't roll back now: ${messageOf(error)}` });
       return;

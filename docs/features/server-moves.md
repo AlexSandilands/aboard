@@ -132,7 +132,9 @@ again on the old copy (`backFrom`).
   says so.
 - **A roll back the new host never answers can be ended here.** It retries while the new host doesn't answer, and
   **Stop and run here** (the same `cancel`, `takeBack` in `sender.ts`) turns the boards on here and ends the move as
-  failed, saying to stop the new host. Only while the new host doesn't answer: if it does, the roll back goes on.
+  failed, saying to stop the new host. Only while the new host doesn't answer: if it does, the roll back goes on. A new
+  host that answers 401 or 404 knows neither the move nor its credential (rebuilt empty, say), which counts as not
+  answering here.
 - **A Cortex with a bucket switches by stopping.** Litestream runs above the server and watches the files the copy
   replaces, so the new host exits with the restart code instead of starting again in-process. The host starts the
   container again, and the image's entrypoint puts the copy in before Litestream opens anything. Litestream's state of

@@ -426,6 +426,41 @@ describe("moving the whole server to another Cortex", () => {
     dead = false;
   }, 45_000);
 
+  // Rebuilt empty, the new host answers, but knows neither the move nor its credential.
+  it.each([401, 404])(
+    "ends a roll back the owner asked for once the new host answers %i, as it no longer knows the move",
+    async (code) => {
+      let wiped = false;
+      const moveFetch: typeof fetch = async (input, init) => {
+        if (wiped) return Response.json({ error: { code: "GONE", message: "No such move" } }, { status: code });
+        return fetch(input, init);
+      };
+      const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+      await seed(old.now());
+      const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+      const started = await startMove(atOld, atNew, fresh.now().server.url);
+      await until(atOld, "verifying");
+      await fresh.restarted();
+      const post = (what: string) =>
+        atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/${what}`, { method: "POST", json: {} });
+
+      wiped = true;
+      expect((await post("rollback")).status).toBe(200);
+      await until(atOld, "rolling-back");
+      const ended = await post("cancel");
+      expect(ended.status).toBe(200);
+      const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+      expect(move).toMatchObject({ stage: "failed" });
+      expect(
+        old
+          .now()
+          .host.list()
+          .every((b) => b.state === "open"),
+      ).toBe(true);
+    },
+    45_000,
+  );
+
   it("doesn't end a roll back while the new host answers", async () => {
     let refuse = false;
     // The new host answers, but refuses the roll back for now.
