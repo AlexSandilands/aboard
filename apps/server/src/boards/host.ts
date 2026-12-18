@@ -22,7 +22,7 @@ import { createContext } from "../context.ts";
 import { openDatabase, type Db } from "../db/database.ts";
 import type { BoardRecord, DeletedBoard } from "../db/repos/boards.ts";
 import { AppError, notFound } from "../errors.ts";
-import { machinesOf } from "../http/routes/devices.ts";
+import { machinesOf, serverMachines } from "../http/routes/devices.ts";
 import { CLOUD_MACHINE_NAME } from "../integrations/cloudBackup.ts";
 import { defaultRunGit } from "../integrations/backup.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
@@ -756,12 +756,14 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         changed();
       }),
 
-    machines: () =>
-      new Map(
-        [...runtimes.values()].flatMap(({ id, ctx }) =>
-          ctx ? [...machinesOf(ctx.integrations)].map(([device, machine]) => [device, { ...machine, board: id }]) : [],
-        ),
-      ),
+    machines: () => {
+      const live = running().map(({ ctx }) => ctx);
+      const rest = [...runtimes.values()].flatMap(({ ctx }) => (ctx && !live.includes(ctx) ? [ctx] : []));
+      return serverMachines(
+        [...live, ...rest].map((ctx) => machinesOf(ctx.integrations)),
+        (device) => machines.connections.connected(device),
+      );
+    },
     credentialRevoked: (deviceId) => {
       for (const { ctx } of runtimes.values()) {
         ctx?.integrations.fleet.credentialRevoked(deviceId);

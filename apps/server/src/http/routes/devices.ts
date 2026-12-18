@@ -61,6 +61,30 @@ export const machinesOf = (integrations: Pick<Integrations, "fleet">): Map<strin
   );
 
 /**
+ * The server's machines for Devices, from every board's list: each board keeps a row of its own for a machine, and
+ * the row of a board that last heard of it earlier, or is archived, is stale. Whether one is online is the shared
+ * connection's, never a board's row; it was last seen when any board last heard from it. `boards` lists the boards
+ * that run first, so their name for it wins over an archived one's.
+ */
+export const serverMachines = (
+  boards: ReadonlyArray<Map<string, DeviceMachine>>,
+  connected: (deviceId: string) => boolean,
+): Map<string, DeviceMachine> => {
+  const merged = new Map<string, DeviceMachine>();
+  for (const board of boards) {
+    for (const [device, machine] of board) {
+      const seen = merged.get(device);
+      const lastSeenAt =
+        seen?.lastSeenAt && (!machine.lastSeenAt || seen.lastSeenAt > machine.lastSeenAt)
+          ? seen.lastSeenAt
+          : machine.lastSeenAt;
+      merged.set(device, { ...(seen ?? machine), lastSeenAt, online: connected(device) });
+    }
+  }
+  return merged;
+};
+
+/**
  * The credentials Cortex has handed out. No tool gives one, and only its signed-in owner manages them. Registered only
  * on Cortex: a runner hands out none.
  */
