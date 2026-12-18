@@ -39,6 +39,8 @@ export interface DeviceRoutes {
   passkeys: PasskeysService;
   /** Why a change to them is refused now: the server moves away, or moved (`ServerMoves.devicesRefusal`). */
   refusal?: (change?: DevicesChange) => string | null;
+  /** A device or passkey was revoked (`ServerMoves.revoked`). */
+  revoked?: () => void;
 }
 
 /** The host of an app's callback, or its scheme for one of an app's own. */
@@ -67,13 +69,16 @@ export const machinesOf = (integrations: Pick<Integrations, "fleet">): Map<strin
  */
 export function registerDeviceRoutes(
   app: Hono,
-  { config, devices, machines, credentialRevoked, trustOf, redirectOf, passkeys, refusal }: DeviceRoutes,
+  { config, devices, machines, credentialRevoked, trustOf, redirectOf, passkeys, refusal, revoked }: DeviceRoutes,
 ): void {
   // Reading them is fine; a change would be lost, or a revoked credential would stay good where the server runs.
   const unchanged: MiddlewareHandler = async (c, next) => {
     const change = c.req.method === "DELETE" ? "revoke" : "other";
     const why = c.req.method === "GET" || c.req.method === "HEAD" ? null : (refusal?.(change) ?? null);
-    return why ? errorResponse(c, new AppError("CONFLICT", why)) : next();
+    if (why) return errorResponse(c, new AppError("CONFLICT", why));
+    await next();
+    // Only one that was made counts: a revoke refused (no such device, say) changed nothing.
+    if (change === "revoke" && c.res.status < 300) revoked?.();
   };
 
   app.get(

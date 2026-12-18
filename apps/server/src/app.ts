@@ -206,6 +206,7 @@ export function createApp(ctx: AppContext): Hono {
       redirectOf: (id) => ctx.services.connectorAccess.redirectOf(id),
       passkeys: ctx.services.passkeys,
       refusal: (change) => ctx.server?.serverMoves()?.devicesRefusal(change) ?? null,
+      revoked: () => ctx.server?.serverMoves()?.revoked(),
     });
     registerFleetConnectRoute(app, ctx);
     registerFleetJoinRoutes(app, ctx);

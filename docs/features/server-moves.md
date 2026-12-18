@@ -149,9 +149,12 @@ again on the old copy (`backFrom`).
   while `leaving()` holds (the move, its week after Finish, a rollback's week) the device and passkey routes answer a
   CONFLICT saying where to make the change (`devicesRefusal` in `serverMoves/index.ts`); reading them still works. Join
   codes need an open board, which the archived boards aren't. While the owner rolls back, a revoke goes through: the
-  server is coming back here, and a lost laptop has to be shut out of it. The move keeps that (`revokedHere`): a new host
-  that refuses the roll back then doesn't send the move back to going on there, which would keep the credential working
-  where the server runs; the roll back tries again until the new host lets it, or the owner ends it once it doesn't answer.
+  server is coming back here, and a lost laptop has to be shut out of it. The move keeps that (`revokedHere`, set only
+  once a revoke was made, `ServerMoves.revoked`): a new host that refuses the roll back then doesn't send the move back
+  to going on there, which would keep the credential working where the server runs; the roll back tries again until the
+  new host lets it, or the owner ends it once it doesn't answer. The revoke is this host's alone: the new host, which
+  has the copy from before it, takes the credential until it has rolled back and stopped serving the copy. Nothing
+  sends a revoke to it, as a new host still running is the one the owner is leaving.
 - **Moving back to a machine's own Cortex, its runner stays until Finish.** That Cortex answers at no https address of
   its own, so verify and Roll back reach it only through its runner, which the move re-points only at Finish
   (`viaRunner` in `sender.ts`). The machine finds the copy it keeps by the return key, not the move's id, which differs

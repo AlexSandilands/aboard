@@ -482,12 +482,17 @@ describe("moving the whole server to another Cortex", () => {
     const post = (what: string) =>
       atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/${what}`, { method: "POST", json: {} });
 
-    // Refused with nothing revoked: the move goes on at the new host, as before.
-    expect((await post("rollback")).status).toBe(200);
+    // Refused with nothing revoked, a revoke of no device asked meanwhile: the move goes on at the new host, as before.
+    let answer: () => void = () => {};
+    gate = new Promise((resolve) => (answer = resolve));
+    const first = post("rollback");
+    await until(atOld, "rolling-back");
+    expect((await atOld.request(`${DEVICES_PATH}/nosuchdevice00000`, { method: "DELETE", json: {} })).status).toBe(404);
+    answer();
+    expect((await first).status).toBe(200);
     await until(atOld, "verifying");
 
     // Refused once a device was revoked here: it stays rolling back, and does once the new host lets it.
-    let answer: () => void = () => {};
     gate = new Promise((resolve) => (answer = resolve));
     const asked = post("rollback");
     await until(atOld, "rolling-back");
