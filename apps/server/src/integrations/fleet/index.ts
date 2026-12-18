@@ -250,6 +250,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const readings = new Map<string, { reading: MachineLoad; at: number }>();
   const demoReports = new Map<string, DemoMachineReport>();
   let started = false;
+  /** Stopped for good: nothing connects to a machine again until it is started again. */
+  let ended = false;
   // A board run from source has version 0.0.0, which no release carries.
   const releaseAvailable =
     deps.releaseUrl !== null || (BRAND.version !== "0.0.0" && serverReleaseBaseUrl("0") !== null);
@@ -486,6 +488,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const shapeOf = (machine: MachineRecord): string => JSON.stringify([machine.routes, machine.name]);
 
   function startLink(machine: MachineRecord): void {
+    // Stopped (the board archived or closing): a round of a machine's log still on its way mustn't connect again.
+    if (ended) return;
     closeLink(live.get(machine.id));
     const entry: Live = {
       shape: shapeOf(machine),
@@ -509,7 +513,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const entryOf = (id: string): { machine: MachineRecord; entry: Live } => {
     const machine = fleet().get(id);
     if (!live.has(id)) startLink(machine);
-    return { machine, entry: live.get(id)! };
+    const entry = live.get(id);
+    if (!entry) throw new AppError("CONFLICT", `This board has stopped, so it doesn't reach ${machine.name} any more.`);
+    return { machine, entry };
   };
 
   const reachableUrl = (machine: MachineRecord, entry: Live): string => {
@@ -938,11 +944,13 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     start() {
       if (started) return;
       started = true;
+      ended = false;
       for (const machine of fleet().list()) if (!live.has(machine.id)) startLink(machine);
     },
 
     stop() {
       started = false;
+      ended = true;
       for (const entry of live.values()) closeLink(entry);
       live.clear();
       if (deps.ownsConnections !== false) deps.connections.close();

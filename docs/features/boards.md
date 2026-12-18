@@ -37,6 +37,8 @@ read-only, and the agents at work for the other boards. A runner, and a test of 
 
 - **Archived**: opened with `PRAGMA query_only`, its services refuse every write, its timers aren't started and its routes
   refuse anything but a read. Pages can still read it. On Cortex only its images go on to the bucket (`startArchived`).
+  Its machine links end with the runtime it had, for good: a round of a machine's log still on its way when it was
+  archived finds no link and connects none again.
 - **Failed**: its address answers why it couldn't be opened, and still lists the boards (`createClosedApp`). **Try again**
   opens it again. The server doesn't start when no board can be opened.
 - **Deleted**: its folder goes at once, or at the next start if a file is in use. Its machines' credentials are revoked.
