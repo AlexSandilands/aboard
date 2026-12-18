@@ -327,6 +327,23 @@ function machineSettings(path: string): BackupRow[] {
   }
 }
 
+/**
+ * The fence counts of the board being replaced (fleet.md#the-dispatch-fence), for every task it counted, in the dump
+ * or not: a machine keeps the counts it was told to refuse below, so the new file must not count from 0 again. None
+ * from a board from before them (migration 103).
+ */
+function fenceCounts(path: string): BackupRow[] {
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(path, { readOnly: true });
+    return db.prepare("SELECT task_id, seq, stopped_seq FROM task_fences ORDER BY task_id").all() as BackupRow[];
+  } catch {
+    return [];
+  } finally {
+    db?.close();
+  }
+}
+
 const SQLITE_SIDE_FILES = ["", "-wal", "-shm"];
 
 /** Where the board a restore replaces is kept: `<db>.before-restore-<time>`. */
@@ -363,6 +380,7 @@ export function restoreBoard(dbPath: string, dump: BoardDump, options: RestoreOp
     throw new AppError("CONFLICT", `${dbPath} already holds a board. Restore with --force to replace it.`);
   }
   const kept = exists ? machineSettings(dbPath) : [];
+  const fences = exists ? fenceCounts(dbPath) : [];
 
   const tmpPath = `${dbPath}.restoring`;
   const removeTmp = () => {
@@ -373,7 +391,10 @@ export function restoreBoard(dbPath: string, dump: BoardDump, options: RestoreOp
   try {
     loadDump(db, dump, [], options.extras ?? null);
     migrate(db);
-    transaction(db, () => insertRows(db, "settings", kept));
+    transaction(db, () => {
+      insertRows(db, "settings", kept);
+      insertRows(db, "task_fences", fences);
+    });
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   } catch (error) {
     db.close();
