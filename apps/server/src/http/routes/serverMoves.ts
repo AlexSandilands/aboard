@@ -13,7 +13,6 @@ import {
   ServerMoveBackRequest,
   ServerMoveConfirm,
   ServerMoveManifest,
-  ServerMoveRollback,
   ServerMoveSecrets,
   StartServerMoveInput,
   type Device,
@@ -311,10 +310,7 @@ function registerNewSide(
   );
   app.post(
     `${SERVER_MOVES_PATH}/:id/rollback`,
-    handle(async (c) => {
-      const { revoked } = await parseBody(c, ServerMoveRollback);
-      return c.json(await receiver().rollback(moveOf(c), revoked));
-    }),
+    handle(async (c) => c.json(await receiver().rollback(moveOf(c)))),
   );
   app.post(
     `${SERVER_MOVES_PATH}/:id/cancel`,
