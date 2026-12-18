@@ -1778,7 +1778,10 @@ CLI and folder, and a Rescan reads them again.
 
 Between deciding a run and the agent starting there is time: Cortex sends the settings, then POSTs the job, which it
 tries again for up to 15 minutes while the machine can't be reached, and the machine readies the task's branch first.
-Anything that changes meanwhile ends the start, on both sides:
+The start is checked at set points on both sides, not continuously: on Cortex before each try and last as each try's
+request is written; on the machine when the job arrives, when its handler starts, and once more right before the run is
+handed to the machine's runner. A change that comes after the last of those (or that the machine hasn't heard of yet,
+below) doesn't end it:
 
 - **Cortex** (`dispatchFence` in `remoteWork.ts`) checks the start on each try of the POST, the first and every
   retry: before it, after sending the settings, and last as the request is written (`beforeWrite`, through
@@ -1805,10 +1808,12 @@ Anything that changes meanwhile ends the start, on both sides:
   the loss, and a stop the count at the stop.
 - **The runner** keeps the highest count it was told for each task (`revoked_fences`, `holds.revoke`), before it does
   anything else with the give-up or stop, and refuses a job of the task with a lower one (`overtaken` in
-  `runnerWork.ts`): when it arrives, however late or often it was sent, also when the stop got there first, and again
-  right before a run's agent starts. It registers a run's preparation with its stopper (`guard`), so a stop or give-up
-  while it fetches the integration branch ends it, and compares the task's stop count right before the agent starts
-  with what it was when the job arrived (a job with a count goes by its count instead).
+  `runnerWork.ts`): when it arrives, however late or often it was sent, also when the stop got there first; when its
+  handler starts; and, for a run, right before it is handed to the machine's runner (`runner.start`), with nothing
+  awaited between that check and the call. What the runner does after that (picking T3 Code or headless, starting the
+  process or thread) isn't checked again: a stop then stops the run that started. It registers a run's preparation with
+  its stopper (`guard`), so a stop or give-up while it fetches the integration branch ends it, and at that last check
+  compares the task's stop count with what it was when the job arrived (a job with a count goes by its count instead).
 - **Only older work.** A stop or give-up at a count ends only what was sent below it, and work with no count (the
   machine's own): a run, command or script sent at that count or later is a newer placement's (the task handed back
   meanwhile), and goes on. While such work is there, a late give-up stops only the links it carried, not the ones Cortex
@@ -1818,9 +1823,16 @@ Anything that changes meanwhile ends the start, on both sides:
   refuses. So before a start of a task goes to a machine, Cortex reads what that machine refuses below (`GET
   /fleet/fences`, `FenceFloors`, once per machine per process) and raises that task's counts, and no other's, to at
   least that (`holds.catchUp`), the stop count too: what was sent under a lower count is as good as stopped there. A
-  machine that can't be read yet is read again before each try; one from before the counts (a 404) refuses nothing by
-  them. A count above `FENCE_LIMIT` (2³¹) is no count a board sent: it is passed over and logged, and changes nothing.
-  Counts never go above it (they stop there), and one above it from before is brought back to it as the board opens.
+  machine that can't be read yet is read again before each try, and the job is built on each try after that read, so
+  what is written carries the count it was checked against. One from before the counts (a 404) refuses nothing by
+  them. The raise and what it is compared with happen in one transaction: when the task's count or stop count had moved
+  on from the start's own while the machine was asked (a stop, a hold placed or ended), the raise still happens but the
+  start doesn't take it, and ends at its next check. A machine's count above `FENCE_LIMIT` (2³¹) is no count a board
+  sent: it is passed over and logged, and changes nothing. Counts taken from machines stop there; the board's own
+  stops and placements count on from it, one at a time, so they never tie. A count above it from before (taken from a
+  machine) is brought back to it as the board opens. Past `FENCE_COUNT_MAX` (the largest whole number the database and
+  JavaScript both count exactly) the board moves no count on: a stop there stops what it can without one, and a start of
+  the task is sent nowhere.
 - **Bound before it waits.** A start binds what it is checked against (approval, content, holder and hold, the stop
   count) before anything is awaited, the read above included, and a review before it reads the task to send. The only
   thing that may move its count afterwards is the catch-up's raise of its own task (`reconcile`); anything else that
@@ -1832,7 +1844,11 @@ to it once it has been told, and the give-up stops what had started there.
 
 **Not covered yet: a machine that isn't told.** A count refuses only what the machine heard of. A job that reached a
 machine just before its link went (held up readying its branch, say) can still start there after Cortex moved the task
-on, until the give-up reaches it; so can one the machine was still readying when it was removed. Closing that takes a
+on, until the give-up reaches it; so can one the machine was still readying when it was removed. Even on a healthy
+connection there is a window: between Cortex recording the new hold and the give-up arriving on the old machine, a job
+already there passes its checks. A half-open link (one side still sees it up, the other doesn't) widens that window
+until the connection's pings end it, and after a reconnect the machine runs what it already had until Cortex's next
+pass for it has told it every loss it missed (`holds.toGiveUp`, sent by the sync pass without waiting). Closing that takes a
 lease scoped to each connection and placement, with the move waiting for the old machine's answer or for its last grant
 to run out, and a check right before the agent's process or thread starts. That is its own piece of work, not this one.
 
