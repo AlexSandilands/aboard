@@ -178,7 +178,7 @@ describe("machineLimits", () => {
     expect(offline).toMatchObject({
       tone: "muted",
       label: "Offline",
-      line: "Offline since 25 h ago. Limits as of 26 h ago.",
+      line: "Since 25 h ago. Limits as of 26 h ago.",
       message: null,
     });
     // Its last limits still show, not nothing.
