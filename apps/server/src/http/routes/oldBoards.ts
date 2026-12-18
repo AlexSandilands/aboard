@@ -1,5 +1,6 @@
 import {
   BOARD_FILES_PATH,
+  BOARD_FILE_LEFT_OUT_HEADER,
   MOVE_PART_BYTES,
   OLD_BOARDS_PATH,
   RemoveOldFolderInput,
@@ -65,6 +66,9 @@ export function registerOldBoardRoutes(app: Hono, ctx: AppContext): void {
         "content-length": String(file.bytes),
         "content-disposition": `attachment; filename="${file.fileName}"`,
         "cache-control": "no-store",
+        ...(file.leftOut.length > 0
+          ? { [BOARD_FILE_LEFT_OUT_HEADER]: encodeURIComponent(JSON.stringify(file.leftOut)) }
+          : {}),
       });
     }),
   );

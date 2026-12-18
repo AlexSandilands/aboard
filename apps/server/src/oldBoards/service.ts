@@ -85,7 +85,8 @@ export interface BoardBringing {
    */
   removeOld(input: RemoveOldFolderInput): Promise<void>;
   /** A file of one board here, or of every one. */
-  export(boardId: string | null): { fileName: string; bytes: number; stream: Readable };
+  /** `leftOut`: the boards that couldn't be read, so aren't in a file of every one. */
+  export(boardId: string | null): { fileName: string; bytes: number; stream: Readable; leftOut: string[] };
   startUpload(input: StartBoardUpload): BoardUpload;
   part(id: string, index: number, bytes: Uint8Array): BoardUpload;
   /** Reads an uploaded file and builds its boards here. */
@@ -392,22 +393,25 @@ export function createBoardBringing(
       const listed = host.list().filter((b) => (boardId ? b.id === boardId : true));
       if (boardId && listed.length === 0) throw new AppError("NOT_FOUND", "There is no such board");
       const boards: FileBoard[] = [];
+      const leftOut: string[] = [];
       for (const board of listed) {
         const ctx = host.moving.contextOf(board.id);
         if (!ctx) {
           if (boardId) throw new AppError("CONFLICT", `${board.name} can't be read, so it can't be exported`);
+          leftOut.push(board.name);
           continue;
         }
-        const dump = ctx.services.backup.dump();
         const attachmentsDir = host.moving.attachmentsDirOf(board.id);
         boards.push({
           name: board.name,
           color: board.color,
           archived: board.state !== "open",
-          dump,
-          // Its history; this server's own settings stay here.
-          extras: dumpMigrationExtras(ctx.db, []),
-          images: boardImages(dump, attachmentsDir).images,
+          // Read as the file is written, one board at a time.
+          load: () => {
+            const dump = ctx.services.backup.dump();
+            // Its history; this server's own settings stay here.
+            return { dump, extras: dumpMigrationExtras(ctx.db, []), images: boardImages(dump, attachmentsDir).images };
+          },
           attachmentsDir,
           folders: [],
           held: [],
@@ -424,6 +428,7 @@ export function createBoardBringing(
         now: at,
       });
       logInfo(log, "boards", `exported ${boards.length} board(s) to a file`);
+      if (leftOut.length > 0) log.warn(`[boards] the export left out what couldn't be read: ${leftOut.join(", ")}`);
       return {
         fileName: boardFileName(
           boards.map((b) => b.name),
@@ -431,6 +436,7 @@ export function createBoardBringing(
         ),
         bytes: file.bytes,
         stream: file.stream,
+        leftOut,
       };
     },
 

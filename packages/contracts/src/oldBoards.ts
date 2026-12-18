@@ -16,6 +16,11 @@ export const OLD_BOARDS_PATH = "/api/old-boards";
  * (`StartBoardUpload`), `PUT …/<id>/parts/<n>` sends each part of `MOVE_PART_BYTES`, `POST …/<id>/import` builds it.
  */
 export const BOARD_FILES_PATH = "/api/board-files";
+/**
+ * On the answer to `GET BOARD_FILES_PATH/export` of every board: the names of those that couldn't be read, so aren't in
+ * the file, as JSON, URI-encoded. Absent when every board is in it.
+ */
+export const BOARD_FILE_LEFT_OUT_HEADER = "x-boards-left-out";
 
 // --- The old data folder ---
 

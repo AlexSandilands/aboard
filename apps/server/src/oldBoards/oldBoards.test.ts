@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   BOARD_FILES_PATH,
+  BOARD_FILE_LEFT_OUT_HEADER,
   BOARD_FILE_MAX_BYTES,
   BRAND,
   MOVE_PART_BYTES,
@@ -770,8 +771,25 @@ describe("board files", () => {
 
       // Every board at once.
       const all = await owner.request(`${BOARD_FILES_PATH}/export`);
+      expect(all.headers.get(BOARD_FILE_LEFT_OUT_HEADER)).toBeNull();
       writeFileSync(path, Buffer.from(await all.arrayBuffer()));
       expect((await readBoardFile(path, join(work, "all"))).boards).toHaveLength(3);
+
+      // One that can't be read is left out, and the answer says which.
+      const moving = first.host.moving;
+      const contextOf = moving.contextOf.bind(moving);
+      moving.contextOf = (id) => (id === side.id ? null : contextOf(id));
+      try {
+        const partial = await owner.request(`${BOARD_FILES_PATH}/export`);
+        expect(partial.status).toBe(200);
+        expect(JSON.parse(decodeURIComponent(partial.headers.get(BOARD_FILE_LEFT_OUT_HEADER)!))).toEqual(["Side"]);
+        writeFileSync(path, Buffer.from(await partial.arrayBuffer()));
+        expect((await readBoardFile(path, join(work, "partial"))).boards.map((b) => b.entry.name)).not.toContain(
+          "Side",
+        );
+      } finally {
+        moving.contextOf = contextOf;
+      }
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

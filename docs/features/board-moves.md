@@ -94,7 +94,9 @@ checkout of the repository, say) is named in the result, to choose again on Cort
 Board task: #410. **Settings › Integrations › Boards › Board files**, on Cortex, owner only:
 
 - **Export** downloads every board, or one, as a `.boards` file (`GET /api/board-files/export?board=`), with all its
-  history and images. A board that can't be read is left out of a file of every board.
+  history and images. A board that can't be read is left out of a file of every board: the response names them in
+  `x-boards-left-out` and the row says so before the download. Each board's dump is spooled to a private temp file
+  while the file streams, so one large board is never held in memory whole.
 - **Import a board file** uploads one in parts of `MOVE_PART_BYTES` (`POST /api/board-files`, then
   `PUT /api/board-files/<id>/parts/<n>`, each tried up to three times), then builds its boards
   (`POST /api/board-files/<id>/import`) as a bring from the folder does, except that a Cortex's file keeps every
