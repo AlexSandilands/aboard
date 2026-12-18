@@ -384,6 +384,12 @@ export const GiveUpBody = z.object({
 });
 export type GiveUpBody = z.infer<typeof GiveUpBody>;
 
+/**
+ * The highest fence count a board takes from a machine (fleet.md#the-dispatch-fence): far more than any task is moved
+ * or stopped, and far below where its arithmetic stops being exact. One above is passed over, never counted on.
+ */
+export const FENCE_LIMIT = 2 ** 31;
+
 /** `FLEET_FENCES_PATH`'s answer. */
 export const FenceFloors = z.object({
   fences: z.array(z.object({ taskId: z.string(), below: z.number().int().nonnegative() })),

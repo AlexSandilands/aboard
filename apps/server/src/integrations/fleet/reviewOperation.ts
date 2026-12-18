@@ -94,7 +94,7 @@ export function reviewTaskOperation(deps: {
  * task's images, under the round's job id so it runs once however often it is sent.
  */
 export const reviewOnMachine =
-  (remote: Pick<RemoteWork, "carried" | "taskless">) =>
+  (remote: Pick<RemoteWork, "carried" | "taskless" | "bindTask">) =>
   async (
     machineId: string,
     task: TaskSummary,
@@ -103,6 +103,8 @@ export const reviewOnMachine =
     /** Cortex's stop of the task (its stopper), which ends the review wherever it is. */
     signal?: AbortSignal,
   ): Promise<HeadlessReview> => {
+    // Bound before the task is read for sending: a take-back, stop or change of it from here on ends the review.
+    const bound = remote.bindTask(machineId, task.id, signal);
     const carried = await remote.carried(task.id, machineId);
     const answer = await remote.taskless(
       machineId,
@@ -116,7 +118,7 @@ export const reviewOnMachine =
       { carried, ...job, images: round.images },
       // Sent again after a restart of Cortex, it joins the review the machine is running. Fenced as a run of the task:
       // a stop or move of it while the review is on its way sends nothing more, and the machine refuses it.
-      { jobId: reviewJobId(round.id), taskId: task.id, ...(signal ? { signal } : {}) },
+      { jobId: reviewJobId(round.id), taskId: task.id, bound, ...(signal ? { signal } : {}) },
     );
     return MachineReview.parse(answer);
   };

@@ -127,6 +127,61 @@ describe("a board review of a task on a machine", () => {
     expect(started).toBe(0);
   });
 
+  it("isn't sent to a machine the task was taken back from while the board read what that machine refuses", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "review-take-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    let started = 0;
+    const runHeadless = () => {
+      started++;
+      return Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1, usage: [] });
+    };
+    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
+    stops.push(pair.stop);
+    const { board, runner, machine, net } = pair;
+    const s = board.services;
+    const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    s.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: randomUUID(),
+          cwd: folder,
+          machine: { id: runner.instanceId, name: "engine" },
+        },
+      },
+      "claude",
+    );
+    s.tasks.move(task.id, { status: "review" }, "user");
+    // The board's first read of what the machine refuses is held; the task is taken back meanwhile.
+    let open!: () => void;
+    const late = new Promise<void>((resolve) => (open = resolve));
+    const held = { at: false };
+    net.arriving = async (path) => {
+      if (path === "/fleet/fences" && !held.at) {
+        held.at = true;
+        await late;
+      }
+    };
+    const outcome = reviewOnMachine(board.integrations.remoteWork)(
+      machine.id,
+      s.tasks.summary(task.id),
+      { provider: "claude-code", budgetUsd: 1, model: null, effort: null, prompt: "Review" },
+      { id: "round1", images: [] },
+    ).then(
+      () => "reviewed",
+      (error: unknown) => String(error),
+    );
+    await vi.waitFor(() => expect(held.at).toBe(true));
+    await asOwner(() => board.integrations.fleetSync.pullBack(task.id, {}, "user"));
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).toEqual([]));
+    open();
+    expect(await outcome).not.toBe("reviewed");
+    expect(started).toBe(0);
+  });
+
   it("isn't sent again once the task was stopped while its machine couldn't be reached", async () => {
     const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
     stops.push(() => rmSync(folder, { recursive: true, force: true }));

@@ -1814,10 +1814,17 @@ Anything that changes meanwhile ends the start, on both sides:
   meanwhile), and goes on. While such work is there, a late give-up stops only the links it carried, not the ones Cortex
   has now, and doesn't push the newer runs' worktrees (`jobs.sentSince`).
 - **Catching up.** A board whose counts went back (a new file, an import onto one) would send counts a machine already
-  refuses. So before the first start a process sends to a machine, Cortex reads what it refuses below
-  (`GET /fleet/fences`, `FenceFloors`) and raises each task's counts to at least that (`holds.catchUp`), the stop count
-  too: what was sent under a lower count is as good as stopped there. A machine that can't be read yet is read again
-  before each try; one from before the counts (a 404) refuses nothing by them.
+  refuses. So before a start of a task goes to a machine, Cortex reads what that machine refuses below (`GET
+  /fleet/fences`, `FenceFloors`, once per machine per process) and raises that task's counts, and no other's, to at
+  least that (`holds.catchUp`), the stop count too: what was sent under a lower count is as good as stopped there. A
+  machine that can't be read yet is read again before each try; one from before the counts (a 404) refuses nothing by
+  them. A count above `FENCE_LIMIT` (2³¹) is no count a board sent: it is passed over and logged, and changes nothing.
+  Counts never go above it (they stop there), and one above it from before is brought back to it as the board opens.
+- **Bound before it waits.** A start binds what it is checked against (approval, content, holder and hold, the stop
+  count) before anything is awaited, the read above included, and a review before it reads the task to send. The only
+  thing that may move its count afterwards is the catch-up's raise of its own task (`reconcile`); anything else that
+  changed meanwhile ends it at the next check.
+- **Stop always runs.** A stop whose count can't be moved on still stops what it can, here and on the machines.
 
 A reassigned task goes on from what the old machine pushed: with the fence, the old machine can't start what was on its
 way to it, and the give-up stops what had started there.

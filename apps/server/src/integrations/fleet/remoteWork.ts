@@ -47,6 +47,7 @@ import {
   taskLabel,
   skillHarnesses,
   type CarriedSkills,
+  FENCE_LIMIT,
   FenceFloors,
   FLEET_FENCES_PATH,
 } from "@repo/contracts";
@@ -234,6 +235,11 @@ export interface RemoteWork {
    */
   clisCurrent(machineId: string): boolean;
   /**
+   * Binds the dispatch fence of work for a task to a machine as it is now, for a caller that builds what it sends
+   * before sending it (a review): pass it as `TasklessOptions.bound`.
+   */
+  bindTask(machineId: string, taskId: string, signal?: AbortSignal): TaskBinding;
+  /**
    * What a machine says, with its log, it has of the board's settings: the revision it last took (null for none), or
    * undefined from a version that doesn't say. One that has another is sent them again.
    */
@@ -257,6 +263,18 @@ export interface TasklessOptions {
    * and on the machine, so a stop or a move of the task while it is on its way sends nothing more.
    */
   taskId?: string;
+  /**
+   * The task's dispatch fence, bound by the caller (`RemoteWork.bindTask`) before it built what it sends: what changed
+   * since (a take-back, a stop, the task's content) ends the job rather than being taken as how it set out.
+   */
+  bound?: TaskBinding;
+}
+
+/** A task's dispatch fence as a start of it set out (`RemoteWork.bindTask`); opaque to callers. */
+export interface TaskBinding {
+  check: () => void;
+  readonly fence: number | null;
+  reconcile: (raised: number | null) => void;
 }
 
 /** How a job the board re-attached to ended (`RemoteWork.reattach`). */
@@ -691,10 +709,9 @@ export function createRemoteWork(deps: {
     }
     opts.signal?.throwIfAborted();
     const taskId = opts.taskId ?? null;
-    if (taskId) await catchUpFirst(machine);
-    const fenced = taskId
-      ? dispatchFence(machine, opts.signal ? { signal: opts.signal } : {}, taskId, holderOf(taskId)?.id === machineId)
-      : null;
+    // Bound by the caller before it built what it sends (a review's task), else here: before anything is awaited.
+    const fenced = taskId ? (opts.bound ?? bindTask(machineId, taskId, opts.signal)) : null;
+    fenced?.reconcile(await catchUpFirst(machine, taskId));
     fenced?.check();
     const job: MachineOperationRequest = {
       id: opts.jobId ? `${MACHINE_OPERATION_KIND}-${opts.jobId}` : jobId(MACHINE_OPERATION_KIND),
@@ -709,8 +726,9 @@ export function createRemoteWork(deps: {
       ? {
           async before() {
             fenced.check();
-            await catchUpWith(machine);
+            if (taskId) fenced.reconcile(await catchUpWith(machine, taskId));
             fenced.check();
+            if (fenced.fence !== null) job.fence = fenced.fence;
           },
           check: fenced.check,
           ...(opts.signal ? { signal: opts.signal } : {}),
@@ -925,36 +943,48 @@ export function createRemoteWork(deps: {
     return skill && harnesses.length > 0 ? { carriedSkills: { skills: [skill], harnesses } } : {};
   };
 
-  /** Per machine, this process's read of what it refuses below, once it succeeded (`catchUpWith`). */
-  const caughtUp = new Map<string, Promise<void>>();
-  /**
-   * Raises this board's fence counts to what the machine refuses below (fleet.md#the-dispatch-fence), read once per
-   * machine before the first start this process sends there, and again after a read that failed. A board whose counts
-   * went back (a new file) would otherwise send counts the machine refuses, until it counted past them.
-   */
-  const catchUpWith = (machine: { id: string; name: string }): Promise<void> => {
-    let pending = caughtUp.get(machine.id);
+  /** Per machine, this process's read of what it refuses below, once it succeeded (`floorsOf`). */
+  const floorsRead = new Map<string, Promise<FenceFloors["fences"]>>();
+  /** What the machine refuses below, read once per machine by this process, and again after a read that failed. */
+  const floorsOf = (machine: { id: string; name: string }): Promise<FenceFloors["fences"]> => {
+    let pending = floorsRead.get(machine.id);
     if (!pending) {
       pending = (async () => {
         const res = await deps.fleet.request(machine.id, FLEET_FENCES_PATH);
         // A machine from before the counts refuses nothing by them.
-        if (res.status === 404) return;
+        if (res.status === 404) return [];
         if (!res.ok) throw new Error(await refusal(res, machine.name, "say which counts it refuses"));
-        const raised = services().holds.catchUp(FenceFloors.parse(await res.json()).fences);
-        if (raised > 0) logInfo(log, "fleet", `caught up with ${machine.name}'s fence counts for ${raised} tasks`);
+        return FenceFloors.parse(await res.json()).fences;
       })();
-      pending.catch(() => caughtUp.delete(machine.id));
-      caughtUp.set(machine.id, pending);
+      pending.catch(() => floorsRead.delete(machine.id));
+      floorsRead.set(machine.id, pending);
     }
     return pending;
+  };
+  /**
+   * Raises the task's fence counts to what the machine refuses below (fleet.md#the-dispatch-fence), before a start of
+   * it goes there. A board whose counts went back (a new file) would otherwise send counts the machine refuses. Only
+   * this task's, and only a count the board could have sent (`FENCE_LIMIT`): one above is passed over and said, and
+   * changes nothing here. Answers the count it raised them to, or null.
+   */
+  const catchUpWith = async (machine: { id: string; name: string }, taskId: string): Promise<number | null> => {
+    const floor = (await floorsOf(machine)).find((f) => f.taskId === taskId);
+    if (!floor) return null;
+    if (floor.below > FENCE_LIMIT) {
+      log.warn(`[fleet] ${machine.name} says it refuses a task's work below ${floor.below}, more than any board sends`);
+      return null;
+    }
+    const raised = services().holds.catchUp(taskId, floor.below);
+    if (raised !== null) logInfo(log, "fleet", `caught up with ${machine.name}'s fence count for a task: ${raised}`);
+    return raised;
   };
   /**
    * Before a start takes its count: catches up if it can, quietly (each try asks again until it has), and not with a
    * machine that runs no project jobs, which is refused before anything is sent.
    */
-  const catchUpFirst = async (machine: { id: string; name: string }) => {
-    if (deps.fleet.can(machine.id, "projectWork") === false) return;
-    await catchUpWith(machine).catch(() => {});
+  const catchUpFirst = async (machine: { id: string; name: string }, taskId: string | null): Promise<number | null> => {
+    if (!taskId || deps.fleet.can(machine.id, "projectWork") === false) return null;
+    return catchUpWith(machine, taskId).catch(() => null);
   };
 
   /**
@@ -976,7 +1006,7 @@ export function createRemoteWork(deps: {
     // What the start carries: a change since, approved again or not, is a start the owner never approved.
     const content = taskId ? s.approvals.contentNow(taskId) : null;
     const generation = taskId && held ? s.holds.generation(taskId) : null;
-    const fence = taskId ? s.holds.fence(taskId) : null;
+    let fence = taskId ? s.holds.fence(taskId) : null;
     const check = () => {
       if (request.signal?.aborted) {
         const reason: unknown = request.signal.reason;
@@ -1010,8 +1040,29 @@ export function createRemoteWork(deps: {
         throw new RunAbandonedError(`${taskLabel(current)} isn't held by ${machine.name} any more`);
       }
     };
-    return { check, fence };
+    return {
+      check,
+      get fence() {
+        return fence;
+      },
+      /**
+       * Takes the count a catch-up raised the task's to (`catchUpWith`) as this start's own: the only way its count moves.
+       * Anything else that moved it since (a hold placed or ended, a stop) still ends the start at the next check.
+       */
+      reconcile(raised: number | null) {
+        if (raised === null || fence === null || raised <= fence || !taskId) return;
+        if (services().holds.fence(taskId) === raised) fence = raised;
+      },
+    };
   };
+  type DispatchFence = ReturnType<typeof dispatchFence>;
+  const bindTask = (machineId: string, taskId: string, signal?: AbortSignal): DispatchFence =>
+    dispatchFence(
+      { id: machineId, name: services().fleet.get(machineId).name },
+      signal ? { signal } : {},
+      taskId,
+      holderOf(taskId)?.id === machineId,
+    );
 
   /**
    * Sends an agent run to a machine: the task's holder (`held`), or the machine it was recorded for when no machine holds
@@ -1025,9 +1076,12 @@ export function createRemoteWork(deps: {
   ) => {
     const s = services();
     const { run } = request;
-    await catchUpFirst(machine);
-    const { check: fence, fence: count } = dispatchFence(machine, request, run.taskId, held);
+    // Bound before anything is awaited: what changes meanwhile ends the start, rather than being taken as how it set out.
+    const fenced = dispatchFence(machine, request, run.taskId, held);
+    fenced.reconcile(await catchUpFirst(machine, run.taskId));
+    const fence = fenced.check;
     fence();
+    const count = fenced.fence;
     const { stillWanted: _stillWanted, signal: _signal, onSession: _onSession, ...sent } = request;
     if (!run.projectId) throw new Error("A run sent to a machine needs a project");
     const task = run.taskId ? s.tasks.summary(run.taskId) : null;
@@ -1059,9 +1113,9 @@ export function createRemoteWork(deps: {
     const gate: SendGate = {
       async before() {
         fence();
-        await catchUpWith(machine);
-        // A count raised by that is this start's own, overtaken: the fence ends it.
+        if (run.taskId) fenced.reconcile(await catchUpWith(machine, run.taskId));
         fence();
+        if (task && fenced.fence !== null) job.fence = fenced.fence;
         await syncSettings(machine.id);
       },
       check: fence,
@@ -1110,10 +1164,12 @@ export function createRemoteWork(deps: {
     stillWanted: (() => boolean) | undefined,
   ): Promise<T> => {
     const machine = { id: to.machineId, name: services().fleet.get(to.machineId).name };
-    await catchUpFirst(machine);
     const wanted = { ...(signal ? { signal } : {}), ...(stillWanted ? { stillWanted } : {}) };
-    const { check: fence, fence: count } = dispatchFence(machine, wanted, taskId ?? null, held);
+    const fenced = dispatchFence(machine, wanted, taskId ?? null, held);
+    fenced.reconcile(await catchUpFirst(machine, taskId ?? null));
+    const fence = fenced.check;
     fence();
+    const count = fenced.fence;
     const projectKind = kind === "shell" ? "project-shell" : "project-script";
     const job = await projectJob(machine, to.projectId, { id: jobId(projectKind), kind: projectKind, request });
     // Named by its task there, so a stop of the task cancels it (jobs.stopFor), and one that came first refuses it.
@@ -1122,8 +1178,9 @@ export function createRemoteWork(deps: {
     const gate: SendGate = {
       async before() {
         fence();
-        await catchUpWith(machine);
+        if (taskId) fenced.reconcile(await catchUpWith(machine, taskId));
         fence();
+        if (taskId && fenced.fence !== null) job.fence = fenced.fence;
       },
       check: fence,
       ...(signal ? { signal } : {}),
@@ -1383,6 +1440,7 @@ export function createRemoteWork(deps: {
 
     syncSettings,
     clisCurrent,
+    bindTask,
 
     observeSettings,
   };

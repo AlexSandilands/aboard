@@ -1200,7 +1200,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const s = deps.services();
       // First, and kept: what is on its way to a machine for the task, sent before now, goes nowhere there or here
       // (fleet.md#the-dispatch-fence), however the stops below fare.
-      const fence = s.holds.stopped(taskId);
+      // A count that can't be moved on (a database that refuses the write) still lets the stops below run.
+      let fence: number | undefined;
+      try {
+        fence = s.holds.stopped(taskId);
+      } catch (error) {
+        (overrides.log ?? console).warn(
+          `[fleet] couldn't count a stop of a task; stopping it anyway: ${messageOf(error)}`,
+        );
+      }
       const holder = s.holds.get(taskId)?.machineId ?? null;
       const sentTo = isRunner
         ? []

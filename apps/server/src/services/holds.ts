@@ -96,10 +96,11 @@ export interface HoldsService {
   /** On a machine: every task's count it refuses below, which Cortex catches up with (`catchUp`). */
   floors(): Array<{ taskId: string; below: number }>;
   /**
-   * On Cortex: raises each task's counts to at least what a machine refuses below, so a board whose counts went back (a
-   * new file) never sends a count the machine already refuses. Answers how many it raised.
+   * On Cortex: raises the task's counts to at least what a machine refuses below, so a board whose counts went back (a
+   * new file) never sends a count the machine already refuses. Answers the count it raised them to, or null when they
+   * were that high already. Only the task being sent there is raised: a machine moves no other task's count.
    */
-  catchUp(floors: ReadonlyArray<{ taskId: string; below: number }>): number;
+  catchUp(taskId: string, below: number): number | null;
   forMachine(machineId: string): HoldRecord[];
   /**
    * Hands a task to a machine (ADR 0042): records that the task runs there from now on, with nothing sent. With `from`,
@@ -173,6 +174,9 @@ export function createHoldsService(
 ): HoldsService {
   const { repos } = core;
   const holds = repos.holds;
+  // A count above what a board takes from a machine, from before it passed them over, would stop Stop and placement
+  // counting on: brought back to the limit as the board opens.
+  holds.capFences();
 
   const machineOf = (id: string): MachineRecord => {
     const machine = repos.fleet.get(id);
@@ -307,15 +311,11 @@ export function createHoldsService(
     revoke: (taskId, fence) => core.write(() => holds.revoke(taskId, fence)),
     revoked: (taskId, fence) => fence < holds.revokedBelow(taskId),
     floors: () => holds.revokedAll(),
-    catchUp: (floors) =>
+    catchUp: (taskId, below) =>
       core.write(() => {
-        let raised = 0;
-        for (const { taskId, below } of floors) {
-          if (holds.fence(taskId) >= below) continue;
-          holds.raiseFence(taskId, below);
-          raised++;
-        }
-        return raised;
+        if (holds.fence(taskId) >= below) return null;
+        holds.raiseFence(taskId, below);
+        return holds.fence(taskId);
       }),
     forMachine: (machineId) => holds.forMachine(machineId),
 

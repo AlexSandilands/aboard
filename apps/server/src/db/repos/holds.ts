@@ -1,4 +1,4 @@
-import type { TaskLink } from "@repo/contracts";
+import { FENCE_LIMIT, type TaskLink } from "@repo/contracts";
 import { parseJson } from "../database.ts";
 import { jsonList, type Sql } from "./sql.ts";
 
@@ -82,8 +82,8 @@ export function createHoldsRepo(sql: Sql) {
   const bumpFence = (taskId: string, stop = false): number =>
     sql.get<{ seq: number }>(
       `INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, 1, ?)
-       ON CONFLICT (task_id) DO UPDATE SET seq = seq + 1,
-         stopped_seq = CASE WHEN ? THEN seq + 1 ELSE stopped_seq END
+       ON CONFLICT (task_id) DO UPDATE SET seq = min(seq + 1, ${FENCE_LIMIT}),
+         stopped_seq = CASE WHEN ? THEN min(seq + 1, ${FENCE_LIMIT}) ELSE stopped_seq END
        RETURNING seq`,
       taskId,
       stop ? 1 : 0,
@@ -245,6 +245,18 @@ export function createHoldsRepo(sql: Sql) {
      * On Cortex: raises the task's counts to at least `floor`, a count a machine refuses below. Both: what was sent
      * under a lower count is as good as stopped there.
      */
+    /**
+     * Brings any count above `FENCE_LIMIT` (one a board took before it passed such counts over) back to it, so the task
+     * can be counted on again: Stop and placement move it on. Answers how many tasks it changed.
+     */
+    capFences(): number {
+      return Number(
+        sql.run(
+          `UPDATE task_fences SET seq = min(seq, ${FENCE_LIMIT}), stopped_seq = min(stopped_seq, ${FENCE_LIMIT})
+           WHERE seq > ${FENCE_LIMIT} OR stopped_seq > ${FENCE_LIMIT}`,
+        ).changes,
+      );
+    },
     raiseFence(taskId: string, floor: number): void {
       sql.run(
         `INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, ?, ?)

@@ -1,8 +1,15 @@
-import { CustomAction, customAutomationKey, SAIL_START_PLANNED, type CustomTrigger } from "@repo/contracts";
+import {
+  CustomAction,
+  customAutomationKey,
+  FENCE_LIMIT,
+  SAIL_START_PLANNED,
+  type CustomTrigger,
+} from "@repo/contracts";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createRepos } from "../../db/repos/index.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { asRequester } from "../../services/requester.ts";
@@ -696,6 +703,68 @@ describe("a board that counts lower than its machine", () => {
     await board.integrations.sailSettled();
     expect(agents).toHaveLength(1);
     expect(board.services.holds.fence(made.id)).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe("a start whose machine is asked what it refuses first", () => {
+  it("isn't sent with the task as it was before a change made while the board asked", async () => {
+    const { board, agents, automation, later, task, holdNext } = await setup();
+    automation("Tell", ON_PLANNED, CustomAction.parse({ kind: "agent", prompt: "Work on {{task.title}}" }));
+    later(1);
+    const fences = holdNext("/fleet/fences");
+    const made = task("Build it");
+    const going = board.integrations.sailSettled();
+    await vi.waitFor(() => expect(fences.state.waiting).toBe(true));
+    board.services.tasks.update(made.id, { title: "Do something else" }, "user");
+    fences.open();
+    await going;
+    expect(agents).toHaveLength(0);
+  });
+});
+
+describe("a count a machine says it refuses below", () => {
+  it("moves only the count of the task being sent, and never one too large to count on", async () => {
+    const { board, runner, agents, sailTask, task } = await setup();
+    const other = task("Something else");
+    const made = await sailTask();
+    runner.services.holds.revoke(other.id, Number.MAX_SAFE_INTEGER);
+    runner.services.holds.revoke(made.id, 12);
+    await board.integrations.sailSettled();
+    expect(agents).toHaveLength(1);
+    expect(board.services.holds.fence(made.id)).toBeGreaterThanOrEqual(12);
+    // Another task's count is the board's own, and Stop still counts on from it.
+    expect(board.services.holds.fence(other.id)).toBeLessThan(1000);
+    expect(() => board.services.holds.stopped(other.id)).not.toThrow();
+  });
+
+  it("brings a count taken before such counts were passed over back to where Stop counts on from it", async () => {
+    const { board, task } = await setup();
+    const made = task("Build it");
+    board.db
+      .prepare("INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, ?, ?)")
+      .run(made.id, 2 ** 40, 2 ** 40);
+    expect(createRepos(board.db).holds.capFences()).toBe(1);
+    expect(board.services.holds.stopped(made.id)).toBe(FENCE_LIMIT);
+  });
+
+  it("doesn't keep Stop from stopping the task when its count can't be moved on", async () => {
+    const { board, sailTask } = await setup();
+    const made = await sailTask();
+    vi.spyOn(board.services.holds, "stopped").mockImplementation(() => {
+      throw new RangeError("Value is too large to be represented as a JavaScript number");
+    });
+    const stopped = vi.spyOn(board.integrations.fleetSync, "stopHeld");
+    await board.integrations.stopTask(made.id, "requested");
+    expect(stopped).toHaveBeenCalledWith(made.id, undefined);
+  });
+
+  it("is passed over when it is too large to be one the board sent, and the start goes on", async () => {
+    const { board, runner, sailTask } = await setup();
+    const made = await sailTask();
+    runner.services.holds.revoke(made.id, Number.MAX_SAFE_INTEGER);
+    await board.integrations.sailSettled();
+    expect(board.services.holds.fence(made.id)).toBeLessThan(1000);
+    expect(() => board.services.holds.stopped(made.id)).not.toThrow();
   });
 });
 
