@@ -1,5 +1,4 @@
 import type { Project } from "@repo/contracts";
-import { FolderIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
@@ -12,7 +11,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
 import { useDeleteProject, useUpdateProject } from "~/state/mutations";
@@ -24,14 +22,7 @@ import { ProjectReviewSkillRow } from "../ReviewSettingsSection";
 import { MoveProjectDialog } from "../MoveProjectDialog";
 import { canMoveProject } from "../moveProject.logic";
 import { useSettingsScope } from "../SettingsScope";
-import {
-  SettingsGroup,
-  SettingsLink,
-  SettingsNote,
-  SettingsRow,
-  SettingsSection,
-  SettingsSubsection,
-} from "../settingsLayout";
+import { SettingsLink, SettingsNote, SettingsRow, SettingsSection, SettingsSubsection } from "../settingsLayout";
 import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
 import { useUnarchiveProject } from "../useArchivedProjects";
 import { ProjectChecklistSection } from "~/components/settings/ProjectChecklistSection";
@@ -49,7 +40,7 @@ const ProjectIconPickerDialog = lazy(() =>
 
 /**
  * Settings → Projects: the project chosen in the scope sentence, itself (name, icon, folder), the settings it sets over
- * the board's, and its danger zone. With All projects chosen it asks for one.
+ * the board's, and its danger zone. With none chosen, the first.
  */
 export function ProjectSettingsPage() {
   const board = useBoard();
@@ -66,26 +57,10 @@ export function ProjectSettingsPage() {
           <p className="px-3 text-sm text-muted-foreground sm:px-4">
             {board.error ? board.error.message : "Loading projects..."}
           </p>
-        ) : projects.length === 0 ? (
+        ) : !project || projects.length === 0 ? (
           <p className="px-3 text-sm text-muted-foreground sm:px-4">
             No projects yet. Add one from the board&apos;s sidebar or the command palette.
           </p>
-        ) : !project ? (
-          <SettingsGroup>
-            <Empty size="compact" className="min-h-0 gap-3 py-8">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <FolderIcon />
-                </EmptyMedia>
-                <EmptyTitle>Choose a project</EmptyTitle>
-                <EmptyDescription>
-                  Pick one in &ldquo;Settings for&rdquo; above to rename it, change its icon or folder, give it skills
-                  or a reviewer of its own, or archive it. Archived projects are under{" "}
-                  <SettingsLink to="board.data.archived-projects">Board › Data</SettingsLink>.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          </SettingsGroup>
         ) : (
           // Keyed so per-project drafts (the name field, the folder browser) start fresh on a switch.
           <EditingControls key={project.id} className="space-y-8">

@@ -206,8 +206,8 @@ const WRITTEN: ReadonlyArray<Draft> = [
   // Board › Time zone
   draft(
     "board.time-zone.zone",
-    "This board's time zone",
-    "The clock for automations' schedules, Orchestrate's checks, recurring tasks, muted pop-ups, this board's daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock.",
+    "Time zone, for every board",
+    "The clock of every board on this server: automations' schedules, Orchestrate's checks, recurring tasks, muted pop-ups, daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock.",
     ["timezone", "time zone", "clock", "utc", "gmt", "local time", "schedule", "hour", "travel", "summer time"],
   ),
   // Board › Desktop app (only in the desktop shell)
@@ -558,49 +558,39 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "The issue trackers whose keys and URLs become links, and whose tickets can be imported as tasks.",
     ["jira", "linear", "issue key", "ticket", "link template", "key pattern", "import tools", "preset"],
   ),
-  // Integrations › Fleet
-  draft(
-    "server.fleet.list",
-    "Fleet",
-    "Other computers this board runs tasks on. Each runs a runner that connects to the board, which keeps it on its own version.",
-    [
-      "machines",
-      "remote machine",
-      "runner",
-      "tailscale",
-      "add machine",
-      "join code",
-      "logins",
-      "update",
-      "works for",
-      "boards",
-      "limits per board",
-      "quiet hours",
-    ],
-  ),
-  draft(
-    "server.fleet.add",
-    "Add machine",
-    "Connect a server or a second computer to this board with a code the machine joins with. It then connects by itself.",
-    [
-      "join",
-      "join code",
-      "connect a machine",
-      "new machine",
-      "laptop",
-      "credential",
-      "wiped",
-      "reinstalled",
-      "replace",
-    ],
-  ),
+  // Server › Fleet
+  draft("server.fleet.list", "Fleet", "The computers the server runs tasks on, for every board.", [
+    "machines",
+    "remote machine",
+    "runner",
+    "tailscale",
+    "add machine",
+    "join code",
+    "logins",
+    "update",
+    "works for",
+    "boards",
+    "limits per board",
+    "quiet hours",
+  ]),
+  draft("server.fleet.add", "Add machine", "Join a computer to the server with a code.", [
+    "join",
+    "join code",
+    "connect a machine",
+    "new machine",
+    "laptop",
+    "credential",
+    "wiped",
+    "reinstalled",
+    "replace",
+  ]),
   draft(
     "server.fleet.this-computer",
     "Use this computer",
     "Let this board run tasks on the computer this app runs on, with its runner. The app asks you first.",
     ["desktop app", "this computer", "runner", "join", "cortex", "laptop"],
   ),
-  // Integrations › Devices
+  // Server › Devices
   draft(
     "server.devices.sign-in",
     "Sign-in",
@@ -610,13 +600,13 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "server.devices.list",
     "Devices",
-    "Everything that may use this board: the browsers you are signed in with, your agents and your machines. Rename one, or revoke its access.",
+    "The browsers you are signed in with and your agents. Rename one, or revoke its access. Machines are in the Fleet.",
     ["browsers", "apps", "agents", "machines", "credentials", "tokens", "revoke", "last used", "lost laptop", "stolen"],
   ),
   draft(
     "server.devices.add",
-    "Add a device",
-    "Connect an agent app to this board with a credential of its own, or add a machine.",
+    "Add an agent",
+    "Connect an agent app with a credential of its own, which opens every board on this server.",
     ["connect an agent", "claude code", "codex", "antigravity", "mcp", "token", "credential", "bearer"],
   ),
   draft(
@@ -625,7 +615,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Ends every other browser's session at once. Agents and machines stay connected.",
     ["log out", "sign out everywhere", "sessions", "signed in"],
   ),
-  // Integrations › Move server
+  // Server › Move server
   draft(
     "server.fleet.always-on",
     "Put your server on an always-on machine",
@@ -656,7 +646,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "On the server that moved: where it went, and how long this copy stays.",
     ["moved", "archived", "read-only", "new address"],
   ),
-  // Integrations › Boards
+  // Server › Boards
   draft(
     "server.boards.list",
     "Boards",

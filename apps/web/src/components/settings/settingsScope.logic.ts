@@ -26,6 +26,14 @@ export function scopeProject<P extends { id: string; archivedAt?: string | null 
   return projects.find((p) => p.id === requested && !p.archivedAt) ?? null;
 }
 
+/** The project the Projects page shows: the one asked for, else the first, so it never opens empty (U19). */
+export function pageProject<P extends { id: string; archivedAt?: string | null }>(
+  projects: ReadonlyArray<P>,
+  requested: string | null | undefined,
+): P | null {
+  return scopeProject(projects, requested) ?? projects[0] ?? null;
+}
+
 /** The projects the menu lists: live ones, in sidebar order. */
 export function scopeProjects<P extends { id: string; position: string; archivedAt?: string | null }>(
   projects: ReadonlyArray<P> | undefined,

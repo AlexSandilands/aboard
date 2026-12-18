@@ -17,20 +17,19 @@ export function RemoveMachineCallout({
   return (
     <Callout tone="error">
       <p>
-        <strong className="font-semibold">Remove {machine.name}?</strong> The board unpairs from it and forgets it. The
-        runner stays installed there; to remove that too, run{" "}
-        <code className="font-mono text-xs">{SERVER_LAUNCHER_NAME} service uninstall</code> on the machine.
+        <strong className="font-semibold">Remove {machine.name} from every board?</strong> The runner stays installed;
+        to remove it, run <code className="font-mono text-xs">{SERVER_LAUNCHER_NAME} service uninstall</code> there.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button
-          size="xs"
+          size="sm"
           variant="destructive"
           disabled={remove.isPending}
           onClick={() => remove.mutate(machine.id, { onSuccess: onRemoved })}
         >
           Remove {machine.name}
         </Button>
-        <Button size="xs" variant="ghost" onClick={onCancel}>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
       </div>
