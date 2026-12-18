@@ -149,9 +149,11 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
       code: secret,
       machine: { instanceId: instanceIdOf(config.homeDir), name },
       admit: requireSameBoard,
+      // Only to the address it is saved for: any address can answer with the board's instance id, which is public. At
+      // another one, the board refuses a join again while the credential works, and says to revoke it first.
       credential: (instanceId) => {
         const current = file.read();
-        return current?.board.instanceId === instanceId ? current.token : null;
+        return current?.board.instanceId === instanceId && current.url === boardAddress(url) ? current.token : null;
       },
     });
   } else {

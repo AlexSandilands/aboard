@@ -588,6 +588,42 @@ describe("the connect command", { timeout: 30_000 }, () => {
       });
     });
 
+    it("sends its credential to prove a join again only to the address it is saved for (R2)", async () => {
+      const board = await startCortex();
+      const runner = await start({ role: "runner" });
+      expect((await withCode(runner, [board.url, codeOf(board).code])).code).toBe(0);
+      await connected(board);
+      const { token } = createConnectionFile(homeOf(runner)).read()!;
+      // Another address, which answers as the same board (its instance id is public) and keeps what it is sent.
+      const seen: string[] = [];
+      const relay = createServer((req, res) => {
+        let body = "";
+        req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+        req.on("end", () => {
+          seen.push(body);
+          void (async () => {
+            const answer = await fetch(`${board.url}${req.url}`, {
+              method: req.method,
+              headers: { "content-type": req.headers["content-type"] ?? "application/json" },
+              ...(req.method === "GET" || req.method === "HEAD" ? {} : { body }),
+            });
+            res.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "text/plain" });
+            res.end(await answer.text());
+          })();
+        });
+      });
+      await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
+      try {
+        const elsewhere = `http://127.0.0.1:${(relay.address() as AddressInfo).port}`;
+        const refused = await withCode(runner, [elsewhere, codeOf(board).code]);
+        expect(refused.code).toBe(1);
+        expect(seen.join("\n")).not.toContain(token);
+      } finally {
+        relay.close();
+      }
+      expect(createConnectionFile(homeOf(runner)).read()).toMatchObject({ url: board.url, token });
+    });
+
     it("asks for the code when there is none, and takes it or a credential from standard input", async () => {
       const board = await start({});
       const runner = await start({ role: "runner" });

@@ -567,7 +567,8 @@ Left out, the code is asked for, or read from standard input. Case and the dash 
 
 **A machine is its install**: the instance id in its data dir, not its name. The id is no secret (`GET /api/fleet`, the
 runner's descriptor), so a code never takes the place of a machine whose credential still works unless the join shows
-that credential (`connect` sends the one it has), and never of [this computer's runner](cortex.md#this-computers-runner),
+that credential (`connect` sends the one it has, only to the address `connection.json` saved it for: any address
+can answer with the board's id), and never of [this computer's runner](cortex.md#this-computers-runner),
 which only Cortex's own in-process code joins as (`joinCodes.take`). That runner is the owner under `local` sign-in by
 the credential its `connection.json` names, not by its instance id (`services/machineTrust.ts`).
 
