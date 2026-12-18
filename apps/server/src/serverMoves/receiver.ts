@@ -213,15 +213,17 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
   };
   const dir = (move: ServerMoveRecord) => serverMoveDir(config.homeDir, move.id);
   /**
-   * The passkey setup link the old Cortex shows its owner. One that lapsed (30 minutes) before the owner signed in here
-   * is replaced, so a slow owner isn't left with no way in but a command on this machine (U-C1b).
+   * The passkey setup link the old Cortex shows its owner. One that lapsed (30 minutes) unused before the owner had a
+   * passkey here is replaced, so a slow owner isn't left with no way in but a command on this machine (U-C1b). Not one
+   * that was used, nor one a recovery code took the place of, nor once the owner has a passkey here, signed in or not:
+   * the move key's holder gets no new way to add one (R9).
    */
   const setupLinkNow = (move: ServerMoveRecord, data: ReceiverData, ownerSignedIn: boolean): string | null => {
     const link = data.setupLink ?? null;
     if (link === null || ownerSignedIn) return link;
     const passkeys = createPasskeysService({ server: store, now }, { rpName: BRAND.name });
     const code = link.slice(link.indexOf("#code=") + "#code=".length);
-    if (passkeys.setupCodeLive(code)) return link;
+    if (passkeys.count() > 0 || !passkeys.setupCodeLapsed(code)) return link;
     const freshLink = setupLinkOf(address(), passkeys.issueSetupCode());
     const current = fresh(move);
     save(current, { data: { ...dataOf(current), setupLink: freshLink } });

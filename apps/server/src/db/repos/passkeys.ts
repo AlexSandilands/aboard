@@ -94,6 +94,13 @@ export function createPasskeysRepo(sql: Sql) {
         hash,
         now,
       )!.n > 0,
+    /** Whether `hash` is the code there is, and it ran out at `now` unused: not taken, nor replaced by another. */
+    setupCodeLapsed: (hash: string, now: string): boolean =>
+      sql.get<{ n: number }>(
+        "SELECT count(*) AS n FROM passkey_setup_codes WHERE hash = ? AND expires_at <= ?",
+        hash,
+        now,
+      )!.n > 0,
     /** Whether a code is waiting, unexpired, for `now`. */
     setupCodeWaiting: (now: string): boolean =>
       sql.get<{ n: number }>("SELECT count(*) AS n FROM passkey_setup_codes WHERE expires_at > ?", now)!.n > 0,

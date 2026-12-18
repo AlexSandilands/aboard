@@ -34,8 +34,9 @@ once a second one has joined. A single board doesn't move between servers any mo
    server back here, once the new host hasn't answered for five minutes after the switch and hasn't come up on the copy.
 4. After the switch (**verifying**) it shows the new address, each machine (took the new address, connected there or
    not, or why it didn't), the command that connects a machine that didn't follow, and, moving to passkeys, **Add a
-   passkey there**, a one-time link good for 30 minutes; one that lapses before the owner signed in there is replaced
-   by a new one. It lists what is still to check (a machine not connected
+   passkey there**, a one-time link good for 30 minutes; one that lapses unused before the owner has a passkey there is
+   replaced by a new one. One that was used, or that a recovery code (`sign-in setup`) took the place of, is not, nor
+   is one after the owner has a passkey there, signed in or not: holding the move key gives no new way in. It lists what is still to check (a machine not connected
    there, the owner not signed in there yet), then **Finish the move** or **Roll back**.
 5. Finished, the old Cortex says where the server went and until when it keeps its copy. On the new host the section
    says **Moved here from …**, with **Move back…** until then; after the week, for a copy left on a joined machine,
