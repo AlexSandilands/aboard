@@ -868,27 +868,47 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }, VERIFY_EVERY_MS).unref();
   }
 
-  async function begin(target: ServerMoveTarget, own: string, replace: string | null): Promise<StartedServerMove> {
+  /** A move still waiting for its owner to allow it in the new Cortex, until that runs out (as `underway`). */
+  const waitingMoves = (): ServerMoveRecord[] =>
+    store.serverMoves
+      .all("from")
+      .filter((m) => dataOf(m).stage === "allowing" && Date.parse(m.createdAt) + ALLOW_MS > now().getTime());
+
+  /** Why a start can't go ahead now; checked on the way in, and again just before it is written. */
+  function startBlock(replace: string | null): void {
     const going = underway();
     if (going && dataOf(going).stage !== "allowing") {
       throw new AppError("CONFLICT", "The server is being moved already. Wait for that move to end.");
     }
-    // Checked here, in the same turn that cancels it below: of two windows that both read "no move", one wins.
-    const waiting = store.serverMoves.all("from").filter((m) => dataOf(m).stage === "allowing");
-    if (waiting.some((m) => m.id !== replace)) {
+    // Of two windows that both read "no move", one wins: the other names the move it replaces, or is refused.
+    if (waitingMoves().some((m) => m.id !== replace)) {
       throw new AppError(
         "CONFLICT",
         "A move is already waiting for its owner to allow it. Cancel it before starting another.",
       );
     }
+  }
+
+  // A start awaits the new Cortex's hello: a second one meanwhile is refused, so two can't both pass the checks.
+  let starting = false;
+
+  async function begin(target: ServerMoveTarget, own: string, replace: string | null): Promise<StartedServerMove> {
+    if (starting) throw new AppError("CONFLICT", "A move is being started already. Wait for it.");
+    starting = true;
+    try {
+      return await beginOnce(target, own, replace);
+    } finally {
+      starting = false;
+    }
+  }
+
+  async function beginOnce(target: ServerMoveTarget, own: string, replace: string | null): Promise<StartedServerMove> {
+    startBlock(replace);
     const found = refusals();
     if (found.length > 0) {
       throw new AppError("CONFLICT", found.map((r) => `${r.message} ${r.items.join("; ")}`).join(" "), {
         refusals: found,
       });
-    }
-    for (const asked of store.serverMoves.all("from").filter((m) => dataOf(m).stage === "allowing")) {
-      save(asked.id, { stage: "cancelled", secret: undefined, state: undefined });
     }
     const id = newServerMoveId();
     const at = now().toISOString();
@@ -925,7 +945,6 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         address,
         key: randomBytes(32).toString("base64url"),
       };
-      providerSecrets.set(id, { oidc: target.signIn.oidc, workos: target.signIn.workos });
     } else if (target.kind === "address") {
       const address = moveOrigin(target.url);
       if (!address) throw new AppError("VALIDATION", "That isn't an address: it starts with https://");
@@ -961,7 +980,21 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       createdAt: at,
       updatedAt: at,
     };
-    store.write(() => store.serverMoves.put(move));
+    // The target answered: only now does a move it replaces end, in the same write that adds this one.
+    startBlock(replace);
+    store.write(() => {
+      for (const asked of store.serverMoves.all("from").filter((m) => dataOf(m).stage === "allowing")) {
+        const ended = { ...dataOf(asked), stage: "cancelled" as const, secret: undefined, state: undefined };
+        store.serverMoves.put({
+          ...asked,
+          state: ended.stage,
+          data: ended,
+          updatedAt: at,
+        });
+      }
+      store.serverMoves.put(move);
+    });
+    if (target.kind === "machine") providerSecrets.set(id, { oidc: target.signIn.oidc, workos: target.signIn.workos });
     logInfo(log, "server-moves", `moving the server to ${data.to}`);
     if (data.stage !== "allowing") void drive(id);
     return { move: viewOf(recordOf(id)), allowUrl };

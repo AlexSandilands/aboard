@@ -583,6 +583,46 @@ describe("moving the whole server to another Cortex", () => {
     expect(now.id).not.toBe(waiting.id);
     expect(now.stage).toBe("allowing");
   }, 45_000);
+
+  it("starts one of two moves started at once, while the first still waits for the new Cortex's hello", async () => {
+    const [old, fresh, other] = await Promise.all([cortex(), cortex(), cortex()]);
+    await seed(old.now());
+    const atOld = await ownerBrowser(old.now());
+    const start = (url: string) =>
+      atOld.request(LOCAL_SERVER_MOVES_PATH, { method: "POST", json: { target: { kind: "address", url } } });
+    const statuses = (await Promise.all([start(fresh.now().server.url), start(other.now().server.url)])).map(
+      (res) => res.status,
+    );
+    expect(statuses.toSorted((a, b) => a - b)).toEqual([201, 409]);
+    // One move waits: replacing it by its id is enough, where a second waiting one would refuse that.
+    const waiting = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
+    expect(waiting.stage).toBe("allowing");
+    const again = await atOld.request(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "address", url: fresh.now().server.url }, replace: waiting.id },
+    });
+    expect(again.status).toBe(201);
+  }, 45_000);
+
+  it("keeps the waiting move when a start that would replace it fails", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const atOld = await ownerBrowser(old.now());
+    const start = (url: string, replace?: string) =>
+      atOld.request(LOCAL_SERVER_MOVES_PATH, {
+        method: "POST",
+        json: { target: { kind: "address", url }, ...(replace ? { replace } : {}) },
+      });
+    expect((await start(fresh.now().server.url)).status).toBe(201);
+    const waiting = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
+    // A typo, and an address where nothing answers.
+    expect((await start("cortex.example", waiting.id)).status).toBe(400);
+    expect((await start("http://127.0.0.1:1", waiting.id)).status).toBe(409);
+    expect((await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move).toMatchObject({
+      id: waiting.id,
+      stage: "allowing",
+    });
+  }, 45_000);
 });
 
 describe("moving back", () => {
