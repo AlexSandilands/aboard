@@ -54,8 +54,6 @@ interface Entry {
   deviceId: string | null;
   machine: JoinCodeStatus["machine"];
   thisComputer: boolean;
-  /** The credential the join proved the install has, which this one may take the place of; null for none. */
-  replaces: string | null;
 }
 
 export function createJoinCodesService(
@@ -96,7 +94,6 @@ export function createJoinCodesService(
         deviceId: null,
         machine: null,
         thisComputer: options?.thisComputer ?? false,
-        replaces: null,
       };
       entries.unshift(entry);
       entries.length = Math.min(entries.length, REMEMBERED);
@@ -153,17 +150,19 @@ export function createJoinCodesService(
         }
       }
       const name = known?.name ?? fleet.freeName(machine.name);
-      const added = devices.add({ kind: "runner", name, instanceId: machine.instanceId });
+      // With the credential, not only the code: a restart, or ten newer codes, forget the code (R6).
+      const added = devices.add({ kind: "runner", name, instanceId: machine.instanceId, replaces });
       entry.state = "taken";
       entry.deviceId = added.device.id;
-      entry.replaces = replaces;
       entry.machine = { name, id: null, again: known !== null };
       return added;
     },
 
     mayReplace(deviceId, active) {
       const entry = entries.find((e) => e.deviceId === deviceId && e.state === "taken");
-      return entry !== undefined && (entry.thisComputer || entry.replaces === active);
+      if (entry?.thisComputer) return true;
+      const replaces = devices.replacesOf(deviceId);
+      return replaces !== null && replaces === active;
     },
 
     joined(deviceId, { id, name }) {

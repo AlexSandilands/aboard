@@ -9,6 +9,8 @@ export interface DeviceRecord extends Device {
   boardId: string | null;
   /** A machine's credential's: how far the owner trusts its agents (ADR 0046). `ask` for every other kind. */
   trust: MachineTrust;
+  /** A machine's credential a join code gave: the one the join proved the install has, which this may replace. */
+  replaces: string | null;
 }
 
 interface DeviceRow {
@@ -23,6 +25,7 @@ interface DeviceRow {
   /** Only in the server's table (db/serverDatabase.ts). */
   board_id?: string | null;
   trust: string;
+  replaces: string | null;
 }
 
 const recordOf = (r: DeviceRow): DeviceRecord => ({
@@ -37,6 +40,7 @@ const recordOf = (r: DeviceRow): DeviceRecord => ({
   boardId: r.board_id ?? null,
   // Read as `ask` unless it is one this version knows: a level it can't read gives nothing.
   trust: MachineTrust.safeParse(r.trust).data ?? "ask",
+  replaces: r.replaces,
 });
 
 /**
@@ -63,6 +67,7 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
         expires_at: d.expiresAt,
         instance_id: d.instanceId,
         trust: d.trust,
+        replaces: d.replaces,
         ...(inServer ? { board_id: d.boardId } : {}),
       });
     },

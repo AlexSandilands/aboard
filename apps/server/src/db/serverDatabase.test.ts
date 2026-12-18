@@ -27,7 +27,7 @@ describe("the server database", () => {
     // As the version before the drop wrote it: the columns there, and that migration and the one after it not yet run.
     const db = openServerDatabase(path);
     db.exec("ALTER TABLE machines ADD COLUMN boards_json TEXT; ALTER TABLE machines ADD COLUMN boards_at TEXT;");
-    db.exec("DROP TABLE trust_lowerings");
+    db.exec("DROP TABLE trust_lowerings; ALTER TABLE devices DROP COLUMN replaces;");
     db.exec(`PRAGMA user_version = ${SERVER_SCHEMA_VERSION - 2}`);
     db.close();
 

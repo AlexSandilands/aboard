@@ -3,6 +3,7 @@ import { MACHINE_PROTOCOL_VERSION, type MachineDescriptor } from "@repo/contract
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
+import { createJoinCodesService } from "../../services/joinCodes.ts";
 
 // What a credential made by a join code lets a machine do once it connects (ADR 0031), without a socket: the same calls
 // connections.ts makes. Over real sockets, outward.test.ts.
@@ -107,6 +108,28 @@ describe("a machine that joined with a code", () => {
     expect(connect(again.device, engine).id).toBe(machine.id);
     expect(devices.active(first.device.id)).toBe(false);
     expect(h.services.fleet.list()).toHaveLength(1);
+  });
+
+  it("still takes its own credential's place after ten newer codes, or a restart, between the join and connecting (R6)", () => {
+    const { h, connect, joinCodes, devices } = setup();
+    const engine = randomUUID();
+    const first = joinCodes.take(
+      { code: joinCodes.create().code, machine: { instanceId: engine, name: "engine" } },
+      null,
+    );
+    const machine = connect(first.device, engine);
+    const again = joinCodes.take(
+      { code: joinCodes.create().code, machine: { instanceId: engine, name: "engine" }, credential: first.token },
+      null,
+    );
+    // Ten more codes push the join out of the list the board remembers.
+    for (let i = 0; i < 10; i++) joinCodes.create();
+    // A restart forgets every code: a new list, on the same credentials.
+    const restarted = createJoinCodesService({ now: () => new Date() }, { devices, fleet: h.services.fleet });
+    expect(restarted.mayReplace(again.device.id, first.device.id)).toBe(true);
+    expect(restarted.mayReplace(again.device.id, randomUUID())).toBe(false);
+    expect(connect(again.device, engine).id).toBe(machine.id);
+    expect(devices.active(first.device.id)).toBe(false);
   });
 
   it("starts over at Ask when it joins again: trust is on the credential, not the machine (ADR 0046)", () => {

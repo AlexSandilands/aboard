@@ -233,6 +233,7 @@ const MIGRATIONS: readonly string[] = [
     at TEXT NOT NULL
   ) STRICT;
   CREATE INDEX trust_lowerings_device ON trust_lowerings (device_id, seq);
+  ALTER TABLE devices ADD COLUMN replaces TEXT;
   `,
 ];
 

@@ -19,7 +19,7 @@ export interface DevicesService {
    * Issues a credential. `token` is returned this once. A browser's expires; the others do too until `keep` says they
    * are in use, unless `inUse` says it already is. With an `instanceId`, only that install can connect with it (ADR 0031).
    */
-  add(input: { kind: DeviceKind; name: string; instanceId?: string; inUse?: boolean }): {
+  add(input: { kind: DeviceKind; name: string; instanceId?: string; inUse?: boolean; replaces?: string | null }): {
     device: Device;
     token: string;
   };
@@ -37,6 +37,8 @@ export interface DevicesService {
   ofAnotherBoard(id: string): boolean;
   /** The install a machine's credential was made for; null for one made by hand. */
   madeFor(id: string): string | null;
+  /** The machine's credential a join proved the install has, which this one may take the place of; null for none. */
+  replacesOf(id: string): string | null;
   /** The credentials this board made for that install, oldest first. */
   ofInstance(instanceId: string): Device[];
   rename(id: string, name: string): Device;
@@ -93,7 +95,7 @@ export function createDevicesService(
     record !== null && (record.expiresAt === null || record.expiresAt > core.now().toISOString());
 
   return {
-    add({ kind, name, instanceId, inUse = false }) {
+    add({ kind, name, instanceId, inUse = false, replaces = null }) {
       const now = core.now();
       const { id, token, secretHash } = newCredential();
       const record: DeviceRecord = {
@@ -110,6 +112,7 @@ export function createDevicesService(
         instanceId: instanceId ?? null,
         boardId: kind === "runner" ? boardId : null,
         trust: "ask",
+        replaces,
       };
       write(() => {
         repo.deleteExpired(now.toISOString());
@@ -148,6 +151,7 @@ export function createDevicesService(
       return made !== null && made !== boardId && !machinesShared();
     },
     madeFor: (id) => repo.get(id)?.instanceId ?? null,
+    replacesOf: (id) => repo.get(id)?.replaces ?? null,
     ofInstance: (instanceId) =>
       repo
         .list()
