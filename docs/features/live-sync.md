@@ -49,7 +49,8 @@ board counts that machine as disconnected; a change in either is a `task.upserte
   `ready` after a reconnect, however short, it invalidates `RECONNECT_REFETCHES`: the board, the settings, every task
   query and every query an event refetches. There's no replay ([ADR 0005](../decisions/0005-sse-without-replay.md)).
 - **Before the first snapshot:** an event that arrives while the first `GET /api/board` is in flight can't be applied,
-  so the hook reads the board again.
+  so the hook reads the board again (`rereadMissedBoard`). It cancels the read in flight first: invalidating a query
+  that has no data yet joins that read rather than starting another, and the stale snapshot would land.
 - **A task gone:** a `NOT_FOUND` for an open task wins over its cached detail, so the panel says it moved or was
   deleted instead of showing a task nothing can save.
 - **Offline:** see [below](#offline).

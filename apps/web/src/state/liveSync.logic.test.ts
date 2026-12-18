@@ -1,6 +1,7 @@
 import type { BoardEvent, BoardSnapshot } from "@repo/contracts";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { EVENT_REFETCHES, RECONNECT_REFETCHES, boardAfterEvent } from "./liveSync.logic";
+import { EVENT_REFETCHES, RECONNECT_REFETCHES, boardAfterEvent, rereadMissedBoard } from "./liveSync.logic";
 import { queryKeys } from "./queryKeys";
 
 const covered = (key: ReadonlyArray<unknown>) =>
@@ -42,5 +43,29 @@ describe("boardAfterEvent", () => {
   it("applies the event once there is a snapshot", () => {
     const board = { projects: [], tasks: [] } as unknown as BoardSnapshot;
     expect(boardAfterEvent(board, event).missed).toBe(false);
+  });
+});
+
+describe("rereadMissedBoard", () => {
+  // code-web-astra R2: invalidating a query with no data yet joins the read in flight instead of starting a new one,
+  // so the stale first snapshot landed and the event was lost.
+  it("drops the first read in flight and reads the board again", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const reads: Array<(value: string) => void> = [];
+    const observer = new QueryObserver<string>(client, {
+      queryKey: queryKeys.board,
+      queryFn: () => new Promise<string>((resolve) => reads.push(resolve)),
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    expect(reads).toHaveLength(1);
+
+    await rereadMissedBoard(client);
+    expect(reads).toHaveLength(2);
+    reads[0]!("before the event");
+    reads[1]!("after the event");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(client.getQueryData(queryKeys.board)).toBe("after the event");
+    unsubscribe();
+    client.clear();
   });
 });

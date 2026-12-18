@@ -53,7 +53,7 @@ import { ApiError, api, eventsUrl } from "~/lib/api";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { eventMovesCards } from "./boardReducer";
-import { EVENT_REFETCHES, RECONNECT_REFETCHES, boardAfterEvent } from "./liveSync.logic";
+import { EVENT_REFETCHES, RECONNECT_REFETCHES, boardAfterEvent, rereadMissedBoard } from "./liveSync.logic";
 import { isOffline, useConnection } from "./connection";
 import { OFFLINE_GRACE_MS, SILENCE_MS, reconnectDelay } from "./connection.logic";
 import { withPendingSettingsWrites } from "./settingsWrites";
@@ -744,8 +744,7 @@ export function useBoardEvents() {
         missed = next.missed;
         return next.board;
       });
-      // The first snapshot may have been read before this event: read it again (this cancels the read in flight).
-      if (missed) void queryClient.invalidateQueries({ queryKey: queryKeys.board });
+      if (missed) void rereadMissedBoard(queryClient);
       for (const queryKey of EVENT_REFETCHES[event.type] ?? []) void queryClient.invalidateQueries({ queryKey });
       // The server pairs every task.upserted with a task.detail_changed, so detail only listens to the latter.
       if (event.type === "task.detail_changed") {

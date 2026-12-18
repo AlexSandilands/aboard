@@ -1,5 +1,5 @@
 import type { BoardEvent, BoardSnapshot } from "@repo/contracts";
-import type { QueryKey } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { applyBoardEvent } from "./boardReducer";
 import { queryKeys } from "./queryKeys";
 
@@ -83,4 +83,13 @@ export function boardAfterEvent(
   event: BoardEvent,
 ): { board: BoardSnapshot | undefined; missed: boolean } {
   return board ? { board: applyBoardEvent(board, event), missed: false } : { board, missed: true };
+}
+
+/**
+ * Reads the board again after an event came before its first snapshot. Invalidating alone isn't enough: a query with
+ * no data yet joins the read in flight, which may have started before the event, so that read is cancelled first.
+ */
+export async function rereadMissedBoard(queryClient: QueryClient): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: queryKeys.board });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.board });
 }
