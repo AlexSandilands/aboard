@@ -924,8 +924,6 @@ export function withMoveT3Branch(
 const whoseChoice = (source: RunOnSource | undefined): string =>
   source === "epic" ? ", as its epic says" : source === "project" ? ", as its project says" : "";
 
-/** The machines that dropped out before starting the task, so the board picked again. */
-
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** A machine's tasks at once after one press of − or +, held to what the board takes (SailLimits.maxConcurrent). */

@@ -112,8 +112,6 @@ export interface HoldsService {
    * forgets them.
    */
   markGone(pairs: ReadonlyArray<{ taskId: string; machineId: string }>): void;
-  /** Whether the task is one `markGone` named for the machine, still to be told. */
-  isGone(taskId: string, machineId: string): boolean;
   /** When the machine lost the task, while it is still to be told (`toGiveUp`). */
   lostAt(taskId: string, machineId: string): string | null;
   /**
@@ -330,7 +328,6 @@ export function createHoldsService(
     markGone(pairs) {
       for (const { taskId, machineId } of pairs) gone.set(machineId, new Set(gone.get(machineId)).add(taskId));
     },
-    isGone: (taskId, machineId) => gone.get(machineId)?.has(taskId) ?? false,
     lostAt: (taskId, machineId) => holds.lost(taskId, machineId)?.lostAt ?? null,
 
     comeBackReplaced(machineId, actor) {

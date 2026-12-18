@@ -511,6 +511,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
             { ...report, stopped: [], left: [], pushed: [], kept: [] },
             lostAt,
           );
+          giveUpRefusedAt.delete(`${machineId}:${taskId}`);
           return true;
         }
         services().holds.gaveUp(taskId, machineId, report, lostAt);
