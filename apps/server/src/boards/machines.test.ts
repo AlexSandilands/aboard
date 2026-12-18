@@ -440,6 +440,41 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await expect(server.boards!.archive(spare)).rejects.toThrow(`${machine.name} holds tasks of "Spare"`);
   });
 
+  it("goes on routing its agents' calls to the other boards once the board it first joined is archived", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const other = boardCtx(server, side);
+    await until(() => expect(machinesOn(other)[0]?.connection).toBe("connected"));
+    await until(() => expect(storeOf(runner, side)).toBeDefined());
+    const project = other.services.projects.create({ title: "Errands" });
+    const task = asOwner(() => other.services.tasks.create({ projectId: project.id, title: "Side task", plan }));
+    const tool = async (name: string, args: Record<string, unknown>) => {
+      const res = await fetch(`${runner.url}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } }),
+      });
+      return JSON.stringify(await res.json());
+    };
+    await server.boards!.archive(home);
+    for (const ref of [task.id, `#${task.number}`]) {
+      const got = await tool("get_task", { task: ref });
+      expect(got).not.toContain("CONFLICT");
+      expect(got).toContain("Side task");
+    }
+    // A call that names nothing is the first store's, whose board is archived: refused, never filed on another board.
+    const unnamed = await tool("add_to_backlog", { title: "Meant for the first board", general: true });
+    expect(unnamed).toContain("isError");
+    expect(other.services.tasks.summaries({}).map((t) => t.title)).toEqual(["Side task"]);
+  });
+
   it("works for the board it was paired with only while it runs a version from before stores, and says so elsewhere", async () => {
     // A runner from before ADR 0038 doesn't say `boards`.
     const at = CAPABILITIES.indexOf("boards");

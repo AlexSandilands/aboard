@@ -158,10 +158,19 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
           ask: async ({ device, instanceId }, boardId, method, params) => {
             // Null is the board the machine knows the server by: its first store's.
             const knownAs = repo.byInstance(instanceId)?.knownAs;
-            const board =
-              boardId === null
-                ? (deps.running().find((b) => b.ctx.instanceId === knownAs) ?? anyBoard(device.id))
-                : deps.running().find((b) => b.id === boardId);
+            const firstBoard = () => {
+              if (!knownAs) return anyBoard(device.id);
+              const known = deps.running().find((b) => b.ctx.instanceId === knownAs);
+              if (known) return known;
+              // Archived: never another board in its place, which would answer for the first store as its own and
+              // make every task of that board look like one of two boards'. It has no tasks to find.
+              if (method === "findTask") return "none" as const;
+              throw new Error(
+                "The board this machine first joined is archived: name a task, project or folder of another board",
+              );
+            };
+            const board = boardId === null ? firstBoard() : deps.running().find((b) => b.id === boardId);
+            if (board === "none") return null;
             if (!board) throw new Error(`There is no board ${boardId} on this server that runs now`);
             const machine = board.ctx.services.fleet.byInstance(instanceId);
             if (!machine) throw new Error(`${deps.nameOf(board.id)} doesn't have ${device.name} as a machine`);

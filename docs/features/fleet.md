@@ -481,7 +481,8 @@ session's transcript and a pasted image, stay far below it.
   `ask {id, board, method}` with the params as its body; Cortex answers `answer {id, ok, error?}` with the result as the
   body, in any order. Cortex answers only on the connection in place, after `welcome`, with the credential still active,
   and only for a board that lists the machine (`boards/machines.ts`, `fleetSync.ask`); board `null` is the one the
-  machine knows the server by. The methods are `callTool` ([tools on a machine](#tools-on-a-machine)), `attachment` (a
+  machine knows the server by. Once that board is archived, no other answers in its place: `findTask` finds nothing
+  there, so a task of another board is still that board's alone, and anything else for it is refused. The methods are `callTool` ([tools on a machine](#tools-on-a-machine)), `attachment` (a
   task's image, for an agent there), `findTask` (which task a reference names, for
   [routing among boards](#a-machine-for-several-boards)), `taskLinks` (a task's links now, for
   [stopping](#stopping-a-running-task) it), and `callRunTool` and `findRunPr` for a run Cortex sent
