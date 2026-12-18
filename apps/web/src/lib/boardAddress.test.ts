@@ -21,6 +21,20 @@ describe("the board of a page", () => {
     expect(page.boardStorageKey("board-view")).toBe(storageKey("board-view"));
   });
 
+  it("is named in requests from an address without one once the server has said which it is", async () => {
+    // code-web-astra F1: archiving the board moved the server's default, and the page's next write went to another.
+    const page = await at("/settings/integrations");
+    expect(page.boardKnown()).toBe(false);
+    expect(page.toBoard("/api/settings")).toBe("/api/settings");
+    expect(page.pinBoard("aaaaaaaa")).toBe("aaaaaaaa");
+    expect(page.toBoard("/api/settings")).toBe("/b/aaaaaaaa/api/settings");
+    // The first answer stands: a later one is about the server's new default, not this page.
+    expect(page.pinBoard("k3f9x2ab")).toBe("aaaaaaaa");
+    expect(page.toBoard("/events")).toBe("/b/aaaaaaaa/events");
+    // Pages keep their address.
+    expect(page.onBoard("/settings")).toBe("/settings");
+  });
+
   it("is the one in the address, for requests, links and what the browser remembers", async () => {
     const page = await at("/b/k3f9x2ab/settings/agents");
     expect(page.onBoard("/events")).toBe("/b/k3f9x2ab/events");

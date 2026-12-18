@@ -1,7 +1,15 @@
-import { attachmentUrl, storageKey, type ApiErrorBody, type ApiErrorCode, type TaskAttachment } from "@repo/contracts";
+import {
+  attachmentUrl,
+  BOARDS_PATH,
+  storageKey,
+  type ApiErrorBody,
+  type ApiErrorCode,
+  type BoardList,
+  type TaskAttachment,
+} from "@repo/contracts";
 import { OFFLINE_MESSAGE } from "~/state/connection.logic";
 import { isOffline } from "~/state/connection";
-import { onBoard } from "./boardAddress";
+import { boardKnown, pinBoard, toBoard } from "./boardAddress";
 import { needsSignIn, signInUrl } from "./signIn.logic";
 
 export class ApiError extends Error {
@@ -37,13 +45,13 @@ function authToken(): string | null {
 /** The SSE stream URL; EventSource can't send headers, so the token rides in the query. */
 export function eventsUrl(): string {
   const token = authToken();
-  return onBoard(token ? `/events?token=${encodeURIComponent(token)}` : "/events");
+  return toBoard(token ? `/events?token=${encodeURIComponent(token)}` : "/events");
 }
 
 /** Where an `<img>` loads an attachment from; it can't send a header, so the token rides in the query. */
 export function attachmentSrc(id: string): string {
   const token = authToken();
-  return onBoard(token ? `${attachmentUrl(id)}?token=${encodeURIComponent(token)}` : attachmentUrl(id));
+  return toBoard(token ? `${attachmentUrl(id)}?token=${encodeURIComponent(token)}` : attachmentUrl(id));
 }
 
 /** Refuses an edit while the board is offline, rather than leave it to a request that can't arrive. */
@@ -61,7 +69,7 @@ export async function uploadAttachment(file: Blob, filename: string, taskId: str
   assertOnline();
   const token = authToken();
   const query = new URLSearchParams({ filename, ...(taskId ? { taskId } : {}) });
-  const res = await fetch(onBoard(`/api/attachments?${query}`), {
+  const res = await fetch(toBoard(`/api/attachments?${query}`), {
     method: "POST",
     headers: { "content-type": file.type, ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: file,
@@ -86,12 +94,16 @@ export async function api<T>(
   init?: { method?: string; body?: unknown; signal?: AbortSignal },
 ): Promise<T> {
   const method = init?.method ?? (init?.body === undefined ? "GET" : "POST");
-  if (method !== "GET") assertOnline();
+  if (method !== "GET") {
+    assertOnline();
+    // A write names its board, so it can't land on another one the server's default moved to.
+    if (!boardKnown()) await api<BoardList>(BOARDS_PATH).then((list) => pinBoard(list.current));
+  }
   const token = authToken();
   const headers: Record<string, string> = {};
   if (init?.body !== undefined) headers["content-type"] = "application/json";
   if (token) headers.authorization = `Bearer ${token}`;
-  const res = await fetch(onBoard(path), {
+  const res = await fetch(toBoard(path), {
     method,
     headers,
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),
@@ -120,7 +132,7 @@ export async function apiBytes<T>(
 ): Promise<T> {
   assertOnline();
   const token = authToken();
-  const res = await fetch(onBoard(path), {
+  const res = await fetch(toBoard(path), {
     method: init?.method ?? "PUT",
     headers: { "content-type": "application/octet-stream", ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body,
