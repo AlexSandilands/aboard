@@ -539,6 +539,47 @@ describe("a start without a hold", () => {
   });
 });
 
+describe("a job that reached its machine just before the machine went away", () => {
+  it("doesn't start there once its task was reassigned while the machine was away", async () => {
+    const { board, runner, machine, agents, automation, later, task, net, addRunner, setUpOn, sync } = await setup();
+    const elsewhere: RunnerRequest[] = [];
+    const other = await addRunner("laptop", { integrations: overridesFor(elsewhere) });
+    await setUpOn(other);
+    automation("Tell", ON_PLANNED);
+    later(1);
+    const made = task("Build it");
+    await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
+    await sync();
+    // The job arrives, and the machine is held up before it routes it; then its link drops.
+    const held = gate();
+    const arrived = { at: false };
+    net.arriving = async (path) => {
+      if (path === "/fleet/jobs" && !arrived.at) {
+        arrived.at = true;
+        await held.promise;
+      }
+    };
+    const going = board.integrations.sailSettled();
+    await vi.waitFor(() => expect(arrived.at).toBe(true));
+    net.up = false;
+    await board.integrations.fleet.check(machine.id).catch(() => {});
+    // Not yet: what reached the machine before it went may still start there until its grant runs out.
+    await expect(
+      asOwner(() => board.integrations.fleetSync.reassign(made.id, other.machine.id, "user")),
+    ).rejects.toThrow(/may still start/);
+    expect(board.services.holds.get(made.id)?.machineId).toBe(machine.id);
+    later(4);
+    await asOwner(() => board.integrations.fleetSync.reassign(made.id, other.machine.id, "user"));
+    expect(board.services.holds.get(made.id)?.machineId).toBe(other.machine.id);
+    // The machine routes the job it was holding, still cut off: its grant has run out, so nothing starts.
+    held.open();
+    await going;
+    await vi.waitFor(() => expect(runner.integrations.runnerHost.jobs.inFlight()).toBe(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(agents).toHaveLength(0);
+  });
+});
+
 describe("a start retried while its machine is away", () => {
   it("isn't sent to the old machine after a forced pull-back and give-up", async () => {
     let starts = 0;
@@ -589,6 +630,8 @@ describe("a start retried while its machine is away", () => {
       .catch((error: unknown) => error);
     await new Promise((resolve) => setTimeout(resolve, 80));
     s.disconnects.disconnected(machine.id);
+    // Once the machine's grant ran out (fleet.md#the-start-grant): what reached it before can't start there any more.
+    pair.clock.now = new Date(pair.clock.now.getTime() + 4 * 60_000);
     await asOwner(() => b.fleetSync.pullBack(t.id, { force: true }, "user"));
     await pair.link(true);
     await b.fleetSync.handBackFinished(machine.id);

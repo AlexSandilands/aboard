@@ -1348,9 +1348,10 @@ is **Reassign to <machine>…** in the held chip's popover, with one entry per o
 Run on menu) and a confirmation. Only the user does it: no tool and no automation, and Cortex holds everyone else to
 that with `NEEDS_APPROVAL` (`assertMayReassign`, [Approval](cortex.md#approval)).
 
-- **Refused**: a finished task, one no machine holds, the same machine, a hand-over already going, and a new machine
+- **Refused**: a finished task, one no machine holds, the same machine, a hand-over already going, a new machine
   that isn't connected or can't take the task (as for any hand-over: the project set up there, the machine working for
-  this board).
+  this board), and an old machine that can't be reached and may still start what it was sent before it went
+  ([the start grant](#the-start-grant)).
 - **The hold moves at once** (`holds.place` with `from`), logged `reassigned`, and the task runs on the new machine from
   then on. The old machine's loss is noted in the same write (`lost_holds`), and it is told to stop and push
   ([below](#the-old-machine-gives-up)): at once when it answers, which the reassign waits for, else once it is back.
@@ -1821,6 +1822,25 @@ Anything that changes meanwhile ends the start, on both sides:
 
 A reassigned task goes on from what the old machine pushed: with the fence, the old machine can't start what was on its
 way to it, and the give-up stops what had started there.
+
+#### The start grant
+
+A count refuses only what the machine was told about. A machine that can't be reached hears of no loss, so a job that
+reached it just before its link went (held up readying its branch, say) would still start after Cortex moved the task
+to another machine. A lease closes that:
+
+- **The machine** starts work Cortex sent for a task (a job or review with a count) only while it holds a grant: it has
+  heard something from Cortex, a frame or one of its pings every half minute, within `START_GRANT_MS` (2 minutes), by
+  `CortexLink.heardAt`. Checked with the counts in `overtaken`: when the job arrives, as its handler starts and right
+  before the agent starts. A connected machine always holds one; its own Sail's work, with no count, doesn't need one.
+- **Cortex** takes a task from a machine that isn't connected (reassign, take back, pull back) only once that
+  machine's grant has run out: from when Cortex first saw it gone (`fleet.grantEndsAt`, which is no earlier than the
+  last thing it wrote it), plus the grant and `START_GRANT_SLACK_MS` (a minute) for what may still have been on its way.
+  Before then it refuses, saying how long is left. Taken from a connected machine, the task moves at once and the
+  give-up's count does the rest.
+
+So taking a task from a machine that went away costs a wait of up to three minutes after it went, and nothing sent to
+it before starts once the task is elsewhere.
 
 **Commands and scripts.** A custom automation's shell or script action is a job: it runs in the machine's folder for
 the project, as the user the runner runs as, with the values in its environment. The run's summary ends in

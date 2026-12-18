@@ -231,7 +231,7 @@ describe("pulling a task back", () => {
 
 describe("pulling a task back by force", () => {
   it("doesn't wait for a run on a machine that can't be reached, and says a queued run is queued", async () => {
-    const { board, machine, task, link } = await setup();
+    const { board, machine, task, link, outlast } = await setup();
     asOwner(() => board.services.tasks.setRunOn(task.id, machine.id, "user"));
     await startThere(board, task.id);
     board.services.sail.record({
@@ -249,6 +249,11 @@ describe("pulling a task back by force", () => {
     // While the machine answers, force doesn't skip the run: the machine is asked to give the task back.
     await expect(board.integrations.fleetSync.pullBack(task.id, { force: true }, "user")).rejects.toThrow(/queued/);
     await link(false);
+    // Not before what it was sent may no longer start there (fleet.md#the-start-grant).
+    await expect(board.integrations.fleetSync.pullBack(task.id, { force: true }, "user")).rejects.toThrow(
+      /may still start/,
+    );
+    outlast();
     const detail = await board.integrations.fleetSync.pullBack(task.id, { force: true }, "user");
     expect(detail?.hold ?? null).toBeNull();
     expect(detail?.runOn).toBe(RUN_HERE);

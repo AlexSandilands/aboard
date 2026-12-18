@@ -38,6 +38,8 @@ import {
   type ProviderId,
   type UpdateMachineInput,
   type UpdateMachineRequest,
+  START_GRANT_MS,
+  START_GRANT_SLACK_MS,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
@@ -100,6 +102,12 @@ export interface FleetDeps {
 
 export interface FleetIntegration {
   list(): FleetResponse;
+  /**
+   * Until when the machine may still start work this board sent it for a task (fleet.md#the-start-grant): null while it
+   * is connected, which keeps its grant going; otherwise from when this board first saw it gone, the time by which it
+   * wrote it nothing more, plus `START_GRANT_MS` and its slack.
+   */
+  grantEndsAt(id: string): number | null;
   /** Takes over a WebSocket a machine opened with the credential of `device`, which the guard has checked. */
   acceptConnection(device: ConnectingDevice, socket: WebSocket): void;
   /** Throws the sentence to refuse a machine with that connects with a credential that isn't for it. */
@@ -252,6 +260,17 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const log = deps.log ?? console;
   const live = new Map<string, Live>();
   const clock = deps.now ?? Date.now;
+  /**
+   * Per machine, when this board first saw it not connected since it last saw it connected: no earlier than its
+   * connection ended, so no earlier than the last thing the board wrote it. Seen with every look at it (`compose`, and
+   * `grantEndsAt` itself).
+   */
+  const awaySince = new Map<string, number>();
+  /** By the connection itself, not the link's last look at it: one that closed since counts from now at the latest. */
+  const seeConnection = (record: MachineRecord): void => {
+    if (socketDevices(record.routes).some((device) => deps.connections.connected(device))) awaySince.delete(record.id);
+    else if (!awaySince.has(record.id)) awaySince.set(record.id, clock());
+  };
   /** Each machine's last load reading, when this board received it: in memory only, like its status. */
   const readings = new Map<string, { reading: MachineLoad; at: number }>();
   const demoReports = new Map<string, DemoMachineReport>();
@@ -310,6 +329,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     const order = record.version === null ? null : compareReleaseVersions(record.version, BRAND.version);
     // Connected, but not for this board, which needs a version that keeps a store for each.
     const tooOld = state.connection === "connected" ? notForThisBoard(record) : null;
+    seeConnection(record);
     return {
       id: record.id,
       instanceId: record.instanceId,
@@ -707,6 +727,11 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   }
 
   return {
+    grantEndsAt(id) {
+      seeConnection(fleet().get(id));
+      const since = awaySince.get(id);
+      return since === undefined ? null : since + START_GRANT_MS + START_GRANT_SLACK_MS;
+    },
     list: () => ({
       machines: fleet().list().map(compose),
       installCommand: runnerInstallCommand(BRAND.version, { baseUrl: deps.releaseUrl }),

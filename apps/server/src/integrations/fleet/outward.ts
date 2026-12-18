@@ -53,7 +53,7 @@ export interface Outward {
    * The Cortex this machine works for, as the server last said in its welcome; null when it connects to none, or to a
    * board on a computer, whose tasks it still holds copies of. With since when the connection has been down.
    */
-  cortex(): { url: string; board: PairedBoard; downSince: Date | null } | null;
+  cortex(): { url: string; board: PairedBoard; downSince: Date | null; heardAt: Date | null } | null;
   /**
    * Asks the server for `board` (null: the board it knows the server by), waiting up to `timeoutMs`. Rejects with
    * `CortexUnreachableError` while there is no connection to a server that takes asks, or it drops or doesn't answer in
@@ -120,6 +120,8 @@ export function createOutward(deps: OutwardDeps): Outward {
   let saidError: string | null = null;
   /** Since when no connection has been open: this runner's start, until its first one. */
   let downSince: Date | null = new Date();
+  /** When the open connection last brought anything from the server, a ping too: the start grant runs from it. */
+  let heardAt: Date | null = null;
   /** The open connection's asks, while it is to a server that takes them. */
   let asker: { ws: WebSocket; lastId: number; waiting: Map<number, Waiting> } | null = null;
 
@@ -219,7 +221,11 @@ export function createOutward(deps: OutwardDeps): Outward {
       ws.on("error", (cause) => {
         failure ??= new Error(`Nothing answers at ${origin}: ${messageOf(cause)}`);
       });
+      ws.on("ping", () => {
+        if (socket === ws) heardAt = new Date();
+      });
       ws.on("message", (data) => {
+        if (socket === ws) heardAt = new Date();
         const frame = decodeFrame(BoardFrame, bytesOf(data));
         if (!frame) return ws.terminate();
         const { head, body } = frame;
@@ -378,7 +384,7 @@ export function createOutward(deps: OutwardDeps): Outward {
       since,
     }),
     board: () => target?.board ?? null,
-    cortex: () => (target?.cortex ? { url: target.url, board: target.board, downSince } : null),
+    cortex: () => (target?.cortex ? { url: target.url, board: target.board, downSince, heardAt } : null),
     ask(board, method, params, timeoutMs) {
       const open = asker;
       if (!open || open.ws.readyState !== open.ws.OPEN) {

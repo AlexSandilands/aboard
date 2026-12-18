@@ -99,7 +99,7 @@ export type CallTool = (params: CallToolParams, machineId: string) => Promise<Ca
 
 export interface FleetSyncDeps {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "request" | "list"> & Partial<Pick<FleetIntegration, "waitFor">>;
+  fleet: Pick<FleetIntegration, "request" | "list"> & Partial<Pick<FleetIntegration, "waitFor" | "grantEndsAt">>;
   /** What a machine needs before it works on a task: the board's settings. */
   work?: Pick<RemoteWork, "syncSettings" | "observeSettings">;
   /** Sends a machine the board's Sail when it changed, so it runs the board's work without a task by it. */
@@ -639,6 +639,22 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   };
 
   /**
+   * Refuses to take a task from a machine that can't be reached while it may still start what it was sent for the task
+   * before it went (fleet.md#the-start-grant): it hears nothing of the loss until it is back, so only its grant running
+   * out keeps it from starting that. Once it has, the task can go elsewhere at once.
+   */
+  const assertGrantEnded = (task: TaskSummary, machine: { id: string; name: string }): void => {
+    const ends = deps.fleet.grantEndsAt?.(machine.id) ?? null;
+    const left = ends === null ? 0 : ends - now().getTime();
+    if (ends === null || left <= 0) return;
+    throw new AppError(
+      "CONFLICT",
+      `${machine.name} can't be reached, and may still start what it was sent for ${taskLabel(task)} before it went ` +
+        `for another ${elapsed(left)}. Try again then, or once it is back.`,
+    );
+  };
+
+  /**
    * Takes the task back: it no longer runs there, and its agents' calls came here all along (ADR 0042). `handBack`, for a
    * finished task, has the machine clean up its worktrees first, which it refuses (HandBackRefused) while something
    * works on the task there; otherwise the machine stops and pushes what it has (with its next read, when it is away).
@@ -652,6 +668,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     const task = services().tasks.summary(taskId);
     if (!hold) throw new AppError("VALIDATION", `${taskLabel(task)} isn't held by a machine`);
     const machine = services().fleet.get(hold.machineId);
+    if (!opts.handBack) assertGrantEnded(task, machine);
     const generation = services().holds.generation(taskId);
     const kept = opts.handBack ? await cleanThere(task, machine.id) : null;
     // While the machine cleaned up, the task may have been reopened, taken back or moved: its answer releases nothing
@@ -801,6 +818,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     actor: string,
   ): Promise<TaskDetail> {
     if (!connectedTo(to.id)) throw new AppError("CONFLICT", `${to.name} isn't connected`);
+    assertGrantEnded(task, from);
     place(task, to.id, actor, {}, from.id);
     logInfo(log, "fleet", `moved ${taskLabel(task)} from ${from.name} to ${to.name}`);
     // Away, it is told with its next read: until then the hold's loss keeps it out of the picks.

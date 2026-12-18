@@ -31,6 +31,11 @@ export interface CortexLink {
   /** Since when the connection has been down; null while it is up. */
   downSince(): Date | null;
   /**
+   * When this machine last heard anything from Cortex on its connection (a frame or a ping); null before the first. Its
+   * start grant runs from it (fleet.md#the-start-grant).
+   */
+  heardAt(): Date | null;
+  /**
    * Asks Cortex for this store's board. Resolves with its result; rejects with Cortex's refusal, or with
    * `CortexUnreachableError` while it can't be reached or doesn't answer in time.
    */
