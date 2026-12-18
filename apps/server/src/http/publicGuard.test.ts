@@ -21,6 +21,7 @@ import { signInBrowser, testBrowser } from "../test/signIn.ts";
 import { UNUSED_CREDENTIAL_MS } from "../services/devices.ts";
 import type { SignInConfig } from "../signInConfig.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
+import { asRequester } from "../services/requester.ts";
 
 const HOST = "board.example.com";
 const ORIGIN = `https://${HOST}`;
@@ -228,7 +229,6 @@ describe("a cloud server's guard", () => {
     expect([...open].toSorted()).toEqual([
       "POST /api/attachments",
       "POST /api/backup/import-tasks",
-      "POST /api/backup/restore-task",
       "POST /api/backup/restore-tasks",
       "POST /api/backup/run",
       "POST /api/integrations/t3/connect",
@@ -501,6 +501,41 @@ describe("a Cortex with local sign-in", () => {
     expect((await letIn(page)).status).toBe(303);
     // Its own work is the owner's as before: the board and MCP.
     expect((await ask("/api/board")).status).toBe(200);
+  });
+
+  it("doesn't take another site's request for a page of this server (m8)", async () => {
+    const { ask } = localCortex();
+    // A link or an image on another site: no Origin on a GET, and Sec-Fetch-Site says where it came from.
+    expect((await ask(DEVICES_PATH, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    for (const site of ["same-origin", "same-site", "none"]) {
+      expect([site, (await ask(DEVICES_PATH, { headers: { "sec-fetch-site": site } })).status]).toEqual([site, 200]);
+    }
+  });
+
+  it("lets a program on this computer approve a machine's task, as the owner (m6: #E8's decision, ADR 0046)", async () => {
+    const { h, ask } = localCortex();
+    const { device } = h.services.devices.add({ kind: "runner", name: "vm" });
+    const vm = h.services.fleet.add({
+      instanceId: crypto.randomUUID(),
+      name: "vm",
+      routes: [{ kind: "socket", deviceId: device.id }],
+    });
+    const project = h.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asRequester(h.services.machineTrust.requester(h.services.fleet.get(vm.id)), () =>
+      h.services.tasks.create({ projectId: project.id, title: "From an email", plan, status: "backlog" }),
+    );
+    const gate = h.services.tasks.summary(task.id).gate!;
+    expect(gate.needed).toBe(true);
+    // As curl sends it: this computer's Host, no Origin, no Sec-Fetch-Site and no credential. Under `local` every caller
+    // here is the owner; a page alone would be the browser-only reading, which the owner didn't choose.
+    const res = await ask(
+      `/api/tasks/${task.id}/move`,
+      { method: "POST", headers: { "content-type": "application/json" } },
+      JSON.stringify({ status: "planned", approving: gate.version }),
+    );
+    expect(res.status).toBe(200);
+    expect(h.services.tasks.summary(task.id).gate).toMatchObject({ needed: false, approval: { how: "planned" } });
   });
 
   it("holds this computer to the localhost guard's checks: its own Host and Origin, and no proxy's headers", async () => {

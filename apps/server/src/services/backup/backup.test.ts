@@ -821,7 +821,7 @@ describe("backup routes", () => {
     expect(tasks.status).toBe(400);
   });
 
-  it("serves the status, reports a run without a repository, and restores a task over HTTP", async () => {
+  it("serves the status and reports a run without a repository; restoring one task has no route (m9)", async () => {
     const { s, a, request } = seed();
     s.settings.update({ backupDir: "" });
     expect(await (await request("/api/backup/status")).json()).toMatchObject({ lastRunAt: null, running: false });
@@ -833,11 +833,9 @@ describe("backup routes", () => {
     s.tasks.update(a.id, { archived: true }, "user");
     s.tasks.delete([a.id], {}, "user");
     s.tasks.purge([a.id], "user");
+    // The CLI writes the database itself; over HTTP a non-owner credential could hand it a path on this computer.
     const res = await request("/api/backup/restore-task", { method: "POST", json: { dump, number: a.number } });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ taskId: a.id, number: a.number });
-    const again = await request("/api/backup/restore-task", { method: "POST", json: { dump, number: a.number } });
-    expect(again.status).toBe(409);
+    expect(res.status).toBe(404);
   });
 });
 

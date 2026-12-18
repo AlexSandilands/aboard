@@ -135,8 +135,8 @@ restored task comes back live (`deleted_at` cleared). A dump at an older schema 
 loaded into an in-memory database, migrated and dumped again, so its rows fit the current tables. One from before
 Sail, Fleet and the Logbook had their names has its tables and stored values renamed on the way in (`renamedDump`,
 [ADR 0024](../decisions/0024-sail-fleet-logbook.md)). The CLI writes the database directly, so it refuses while
-the server runs on the data dir: the server's `POST /api/backup/restore-task` takes a device's credential at its public
-address only, and the CLI has neither. Stop the server first, or restore the task from Settings (below).
+the server runs on the data dir, and the server has no route that takes a dump file. Stop the server first, or
+restore the task from Settings (below).
 
 Pasted images are copied next to the JSON and copied back by a restore; see [attachments.md](attachments.md).
 

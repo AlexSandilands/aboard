@@ -1061,9 +1061,9 @@ Backups match projects between boards by the same address, so a machine's tasks 
 other way round. A local review round still waiting for its reviewer is left behind, as it would hold the PR back for good. A whole board's backup is refused if its projects have folders or share a repository
 (`assertCloudDump`): they would come back in lanes no agent could name. Cortex restores its own backups.
 
-`pnpm backup restore-task` refuses while a Cortex runs on the data dir, as it has no credential to call it with: stop
-Cortex first. To put a task back while it runs, send the dump with a `client` credential to
-`POST /api/backup/restore-task` (`{dump, number}`).
+`pnpm backup restore-task` refuses while a Cortex runs on the data dir: stop Cortex first, or restore the task from
+Settings (Board → Data → Restore). No route takes a dump file: it would let a non-owner credential name a path on the
+host.
 
 The web app shows it in the project's settings, where it can be changed.
 
