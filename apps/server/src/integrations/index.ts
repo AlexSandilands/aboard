@@ -29,7 +29,6 @@ import {
   tmuxAttachCommand,
   type TaskSummary,
   type LinkStatusReply,
-  START_GRANT_MS,
 } from "@repo/contracts";
 import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
@@ -849,7 +848,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   const fleet: FleetIntegration = createFleetIntegration({
     services: deps.services,
-    ...(overrides.now ? { now: () => overrides.now!().getTime() } : {}),
     bus: deps.bus,
     connections,
     ownsConnections: !shared,
@@ -1076,14 +1074,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       jobs,
       runner: machineStarts,
       stopper,
-      ungranted: () => {
-        const link = deps.runner?.cortex();
-        // A board on a computer, which keeps copies of the tasks: none of this.
-        if (!link) return null;
-        const heard = link.heardAt();
-        if (heard !== null && Date.now() - heard.getTime() < START_GRANT_MS) return null;
-        return `${deps.services().settings.get().machineName} has heard nothing from ${link.url} for too long, which may have given the task to another machine meanwhile`;
-      },
       linker: carriedLinker,
       ensureEpicBranch: ensureEpicBranchOf,
       // The session's state follows its run, which ended without the harness's files changing.

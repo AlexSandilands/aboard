@@ -24,8 +24,6 @@ import {
   type BoardFrame,
   type Machine,
   type OutwardStatus,
-  START_GRANT_MS,
-  START_GRANT_SLACK_MS,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
@@ -52,7 +50,6 @@ import { ownerBrowserAt } from "../../test/moves.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
-  vi.useRealTimers();
   for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
 });
 
@@ -1170,9 +1167,6 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     const id = planned("Held", engine.id);
     await integrations.fleetSync.handOver(id, engine.id, "user");
     await engine.leave();
-    // Once what engine was sent may no longer start there (fleet.md#the-start-grant).
-    integrations.fleet.grantEndsAt(engine.id);
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + START_GRANT_MS + START_GRANT_SLACK_MS });
     await expect(agent(() => integrations.fleetSync.reassign(id, bridge.id, "user"))).rejects.toMatchObject({
       code: "NEEDS_APPROVAL",
       message: "Only the user moves #1 to another machine, signed in on the board",

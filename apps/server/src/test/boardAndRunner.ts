@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { CopiedProject, START_GRANT_MS, START_GRANT_SLACK_MS } from "@repo/contracts";
+import { CopiedProject } from "@repo/contracts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import type { SessionDirs } from "../integrations/agentSessions.ts";
 import type { GitResult } from "../integrations/backup.ts";
@@ -228,19 +228,11 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     others.push({ app, line: made });
     return { app, machine: await join(app, name, made), net: reach };
   };
-  /**
-   * Lets the start grant of a machine that can't be reached run out (fleet.md#the-start-grant): the board sees it gone,
-   * and its clock moves on past the grant, so a task can be taken from it.
-   */
-  const outlast = (machineId: string = machine.id) => {
-    if (board.integrations.fleet.grantEndsAt(machineId) === null) return;
-    clock.now = new Date(clock.now.getTime() + START_GRANT_MS + START_GRANT_SLACK_MS);
-  };
   const stop = () => {
     line.drop();
     for (const other of others) other.line.drop();
     board.integrations.fleet.stop();
     board.integrations.fleetSync.stop();
   };
-  return { board, runner, machine, net, clock, cloned, sync, link: setLink, stop, setUpFor, addRunner, outlast };
+  return { board, runner, machine, net, clock, cloned, sync, link: setLink, stop, setUpFor, addRunner };
 }

@@ -307,11 +307,6 @@ export function createRunnerWork(deps: {
   ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
   /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
   stopper?: Pick<TaskStopper, "guard" | "stops">;
-  /**
-   * Null while this machine holds a start grant from the Cortex it works for (fleet.md#the-start-grant), else why not:
-   * it has heard nothing from Cortex for too long, which may have given its tasks to another machine meanwhile.
-   */
-  ungranted?: () => string | null;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -554,14 +549,8 @@ export function createRunnerWork(deps: {
    * below what this machine was told since), however late its request came or however often it was retried.
    */
   const overtaken = (job: { taskId?: string; fence?: number }): void => {
-    if (!job.taskId || job.fence === undefined) return;
-    if (deps.services().holds.revoked(job.taskId, job.fence)) {
-      throw new RunAbandonedError(`its task was taken from ${machineName()} or stopped after this was sent`);
-    }
-    // A loss that hasn't reached it can't be refused by its count: Cortex moves a task off a machine it can't reach only
-    // once this has run out, so nothing sent before starts after.
-    const ungranted = deps.ungranted?.();
-    if (ungranted) throw new RunAbandonedError(ungranted);
+    if (!job.taskId || job.fence === undefined || !deps.services().holds.revoked(job.taskId, job.fence)) return;
+    throw new RunAbandonedError(`its task was taken from ${machineName()} or stopped after this was sent`);
   };
 
   const startInProject = (raw: unknown): MachineJobState => {

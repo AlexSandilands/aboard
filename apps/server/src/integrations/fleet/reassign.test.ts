@@ -98,11 +98,7 @@ async function setup() {
   board.services.tasks.move(task.id, { status: "in_progress" }, "claude");
 
   const onBoard = () => board.services.tasks.detail(task.id);
-  /** Once engine's start grant ran out, when it is away (fleet.md#the-start-grant): before, it is refused. */
-  const reassign = () => {
-    pair.outlast();
-    return asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
-  };
+  const reassign = () => asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
   /** The board's pass after a read of engine's log, which tells it of the task it lost, and waits for its answer. */
   const tellEngine = async () => {
     await board.integrations.fleetSync.handBackFinished(machine.id);
@@ -138,7 +134,7 @@ async function setup() {
 }
 
 describe("reassigning a task", { timeout: 30_000 }, () => {
-  it("moves it to the new machine once the old one away may start nothing more, and pushes nothing for it meanwhile", async () => {
+  it("moves it to the new machine at once, while the old one is away, and pushes nothing for it meanwhile", async () => {
     const t = await setup();
     t.commit("two.txt", "never pushed");
     await t.link(false);
@@ -334,9 +330,8 @@ describe("moving a Cortex task to another machine", () => {
   });
 
   it("tells an old machine that couldn't be reached to stop and push once it is", async () => {
-    const { board, laptop, machine, net, task, giveUps, link, outlast } = await cortexPair();
+    const { board, laptop, machine, net, task, giveUps, link } = await cortexPair();
     net.up = false;
-    outlast();
 
     await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
     expect(board.services.tasks.summary(task.id).hold?.machineId).toBe(laptop.machine.id);
@@ -380,9 +375,8 @@ describe("moving a Cortex task to another machine", () => {
   });
 
   it("goes back to an old machine that hasn't been told yet without telling it", async () => {
-    const { board, laptop, machine, net, task, giveUps, link, outlast } = await cortexPair();
+    const { board, laptop, machine, net, task, giveUps, link } = await cortexPair();
     net.up = false;
-    outlast();
     await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
     await link(true);
 

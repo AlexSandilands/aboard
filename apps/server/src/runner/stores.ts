@@ -152,7 +152,6 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         url: cortex.url,
         board: cortex.board,
         downSince: () => outward.cortex()?.downSince ?? null,
-        heardAt: () => outward.cortex()?.heardAt ?? null,
         ask: (method, params, timeoutMs = ASK_WITHIN_MS) => outward.ask(boardId, method, params, timeoutMs),
       };
     },

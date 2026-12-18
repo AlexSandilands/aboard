@@ -97,8 +97,6 @@ export function machineLine(
   /** As the machine keeps it in its connection file: who the board was, and whether it is a Cortex. */
   let last: { board: PairedBoard; asks: boolean } | null = null;
   let downSince: Date | null = new Date();
-  /** When a frame from the board last arrived, as `outward.ts` keeps it. */
-  let heardAt: Date | null = null;
   let lastAsk = 0;
   const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
 
@@ -163,7 +161,6 @@ export function machineLine(
       drop();
       return new Promise<void>((resolve, reject) => {
         const on: MemorySocket = new MemorySocket((bytes) => {
-          heardAt = new Date();
           const frame = decodeFrame(BoardFrame, bytes);
           if (!frame) return on.terminate();
           const { head, body } = frame;
@@ -204,7 +201,6 @@ export function machineLine(
         url: "https://cortex.test",
         board: last.board,
         downSince: () => downSince,
-        heardAt: () => heardAt,
         ask(method, params) {
           const on = socket;
           if (!on || !welcomed?.asks)

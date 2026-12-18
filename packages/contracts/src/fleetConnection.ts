@@ -64,18 +64,6 @@ export type BoardFrame = z.infer<typeof BoardFrame>;
 /** How often a connected machine says it is there and ready. */
 export const HEARTBEAT_EVERY_MS = 60_000;
 
-/**
- * How long after it last heard from Cortex a machine may still start work Cortex sent it for a task: its start grant
- * (fleet.md#the-start-grant). Cortex pings it every half minute, so a connected machine always holds one.
- */
-export const START_GRANT_MS = 2 * 60_000;
-
-/**
- * What Cortex adds to a machine's grant, counted from when it first saw the machine's connection gone: what it wrote
- * before may still have been on its way.
- */
-export const START_GRANT_SLACK_MS = 60_000;
-
 /** A board hears nothing from a machine for this long: it counts as disconnected, and its tasks need a decision. */
 export const DISCONNECT_AFTER_MS = 5 * 60_000;
 
