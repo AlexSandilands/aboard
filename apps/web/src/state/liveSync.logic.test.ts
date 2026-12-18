@@ -1,13 +1,7 @@
-import type { BoardEvent, BoardSnapshot } from "@repo/contracts";
+import type { BoardEvent } from "@repo/contracts";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import {
-  EVENT_REFETCHES,
-  RECONNECT_REFETCHES,
-  boardAfterEvent,
-  refetchAfterStreamClosed,
-  rereadMissedBoard,
-} from "./liveSync.logic";
+import { EVENT_REFETCHES, RECONNECT_REFETCHES, followBoardReads, refetchAfterStreamClosed } from "./liveSync.logic";
 import { queryKeys } from "./queryKeys";
 
 const covered = (key: ReadonlyArray<unknown>) =>
@@ -38,41 +32,75 @@ describe("RECONNECT_REFETCHES", () => {
   });
 });
 
-describe("boardAfterEvent", () => {
-  const event = { type: "notifications.changed" } as BoardEvent;
+describe("followBoardReads", () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const taskEvent = (title: string) => ({ type: "task.upserted", task: { id: "t1", title } }) as unknown as BoardEvent;
+  const quietEvent = { type: "notifications.changed" } as BoardEvent;
 
-  // code-web-astra F10: an event before the first snapshot was dropped and never replayed.
-  it("asks for the board again when an event comes before the first snapshot", () => {
-    expect(boardAfterEvent(undefined, event)).toEqual({ board: undefined, missed: true });
-  });
-
-  it("applies the event once there is a snapshot", () => {
-    const board = { projects: [], tasks: [] } as unknown as BoardSnapshot;
-    expect(boardAfterEvent(board, event).missed).toBe(false);
-  });
-});
-
-describe("rereadMissedBoard", () => {
-  // code-web-astra R2: invalidating a query with no data yet joins the read in flight instead of starting a new one,
-  // so the stale first snapshot landed and the event was lost.
-  it("drops the first read in flight and reads the board again", async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  /** A board query with an observer, as the page has, whose reads the test answers one by one. */
+  function board(initial?: string) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    if (initial !== undefined) client.setQueryData(queryKeys.board, initial);
     const reads: Array<(value: string) => void> = [];
     const observer = new QueryObserver<string>(client, {
       queryKey: queryKeys.board,
       queryFn: () => new Promise<string>((resolve) => reads.push(resolve)),
     });
     const unsubscribe = observer.subscribe(() => {});
-    expect(reads).toHaveLength(1);
+    const follow = followBoardReads(client);
+    const done = () => {
+      follow.stop();
+      unsubscribe();
+      client.clear();
+    };
+    return { client, reads, follow, done };
+  }
 
-    await rereadMissedBoard(client);
+  // code-web-astra r2 R2: cancelling the first read for each event starved it under steady traffic.
+  it("lets the first read finish under steady traffic, then reads once more", async () => {
+    const { client, reads, follow, done } = board();
+    expect(reads).toHaveLength(1);
+    for (let i = 0; i < 14; i++) {
+      follow.heard(i % 2 ? quietEvent : taskEvent(`edit ${i}`));
+      await settle();
+    }
+    expect(reads).toHaveLength(1);
+    reads[0]!("read before the edits");
+    await settle();
+    expect(client.getQueryData(queryKeys.board)).toBe("read before the edits");
     expect(reads).toHaveLength(2);
-    reads[0]!("before the event");
-    reads[1]!("after the event");
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(client.getQueryData(queryKeys.board)).toBe("after the event");
-    unsubscribe();
-    client.clear();
+    reads[1]!("read after the edits");
+    await settle();
+    expect(client.getQueryData(queryKeys.board)).toBe("read after the edits");
+    expect(reads).toHaveLength(2);
+    done();
+  });
+
+  it("reads nothing again for an event that doesn't change the board", async () => {
+    const { reads, follow, done } = board();
+    follow.heard(quietEvent);
+    reads[0]!("first");
+    await settle();
+    expect(reads).toHaveLength(1);
+    done();
+  });
+
+  // code-web-astra r2 R2: a reconnect's read, answered after a newer event, put the old title back for good.
+  it("reads again when a reconnect's read lands after a newer event", async () => {
+    const { client, reads, follow, done } = board("loaded");
+    expect(reads).toHaveLength(0);
+    void client.invalidateQueries({ queryKey: queryKeys.board });
+    await settle();
+    expect(reads).toHaveLength(1);
+    client.setQueryData(queryKeys.board, "new title");
+    follow.heard(taskEvent("new title"));
+    reads[0]!("old title");
+    await settle();
+    expect(reads).toHaveLength(2);
+    reads[1]!("new title");
+    await settle();
+    expect(client.getQueryData(queryKeys.board)).toBe("new title");
+    done();
   });
 });
 

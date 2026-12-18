@@ -1,6 +1,6 @@
-import type { BoardEvent, BoardSnapshot } from "@repo/contracts";
+import type { BoardEvent } from "@repo/contracts";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import { applyBoardEvent } from "./boardReducer";
+import { eventChangesBoard } from "./boardReducer";
 import { queryKeys } from "./queryKeys";
 
 type EventType = BoardEvent["type"];
@@ -75,23 +75,31 @@ export const RECONNECT_REFETCHES: ReadonlyArray<QueryKey> = coveringKeys([
 ]);
 
 /**
- * The board after an event. With no snapshot yet, the event can't be applied, and the snapshot in flight may have
- * been read before it: `missed` says to read the board again.
+ * Keeps the board snapshot in step with the events heard while it is read. A read is never cancelled: under steady
+ * traffic a cancelled read never finishes. Instead a board event heard during a read, which that read may have been
+ * answered before, marks it, and once it lands the board is read once more (one read for any number of events). An event
+ * with nothing read and no read under way asks for the board. Events that can't change the board are left out.
  */
-export function boardAfterEvent(
-  board: BoardSnapshot | undefined,
-  event: BoardEvent,
-): { board: BoardSnapshot | undefined; missed: boolean } {
-  return board ? { board: applyBoardEvent(board, event), missed: false } : { board, missed: true };
-}
-
-/**
- * Reads the board again after an event came before its first snapshot. Invalidating alone isn't enough: a query with
- * no data yet joins the read in flight, which may have started before the event, so that read is cancelled first.
- */
-export async function rereadMissedBoard(queryClient: QueryClient): Promise<void> {
-  await queryClient.cancelQueries({ queryKey: queryKeys.board });
-  void queryClient.invalidateQueries({ queryKey: queryKeys.board });
+export function followBoardReads(queryClient: QueryClient): { heard(event: BoardEvent): void; stop(): void } {
+  const key = JSON.stringify(queryKeys.board);
+  let missed = false;
+  const reread = () => void queryClient.invalidateQueries({ queryKey: queryKeys.board });
+  const stop = queryClient.getQueryCache().subscribe((change) => {
+    if (change.type !== "updated" || change.query.queryHash !== key || !missed) return;
+    if (change.query.state.fetchStatus !== "idle") return;
+    missed = false;
+    // A read that failed is the query's to retry; one that landed, or was called off, may be older than the events.
+    if (change.action.type !== "error") reread();
+  });
+  return {
+    heard(event) {
+      if (!eventChangesBoard(event)) return;
+      const state = queryClient.getQueryState(queryKeys.board);
+      if (state?.fetchStatus === "fetching") missed = true;
+      else if (state?.data === undefined) reread();
+    },
+    stop,
+  };
 }
 
 /** The stream closed: the board itself may be gone (deleted, archived), which only the boards list says. */

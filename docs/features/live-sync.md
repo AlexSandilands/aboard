@@ -48,9 +48,11 @@ board counts that machine as disconnected; a change in either is a `task.upserte
   doubling to 5 s) and refetches the boards list, so a page whose board was deleted or archived shows it closed. On a
   `ready` after a reconnect, however short, it invalidates `RECONNECT_REFETCHES`: the board, the settings, every task
   query and every query an event refetches. There's no replay ([ADR 0005](../decisions/0005-sse-without-replay.md)).
-- **Before the first snapshot:** an event that arrives while the first `GET /api/board` is in flight can't be applied,
-  so the hook reads the board again (`rereadMissedBoard`). It cancels the read in flight first: invalidating a query
-  that has no data yet joins that read rather than starting another, and the stale snapshot would land.
+- **Events during a read** (`followBoardReads`): a read of the board is never cancelled for an event, since under
+  steady traffic it would never finish. A board event heard while the board is read, the first time or after a
+  reconnect, may be older or newer than what the read returns, so once that read lands the board is read once more,
+  one read for any number of events. Events that can't change the board (`eventChangesBoard`) don't count. An event
+  with nothing read and no read under way asks for the board.
 - **A task gone:** a `NOT_FOUND` for an open task wins over its cached detail, so the panel says it moved or was
   deleted instead of showing a task nothing can save.
 - **Offline:** see [below](#offline).

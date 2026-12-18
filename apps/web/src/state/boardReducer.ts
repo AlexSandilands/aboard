@@ -59,6 +59,33 @@ export function applyBoardEvent(board: BoardSnapshot, event: BoardEvent): BoardS
   }
 }
 
+/** Whether the event can change the board snapshot at all: the others are other caches' (see applyBoardEvent). */
+export function eventChangesBoard(event: BoardEvent): boolean {
+  switch (event.type) {
+    case "project.upserted":
+    case "project.deleted":
+    case "task.upserted":
+    case "task.deleted":
+    case "integrations.changed":
+    case "labels.colors_changed":
+    case "sail.changed":
+      return true;
+    case "task.detail_changed":
+    case "notification.created":
+    case "notifications.changed":
+    case "suggestions.changed":
+    case "providers.changed":
+    case "time_zone.changed":
+    case "skills.changed":
+    case "fleet.changed":
+    case "machineProviders.changed":
+    case "boards.changed":
+    // useBoardEvents reads everything again for it.
+    case "board.reset":
+      return false;
+  }
+}
+
 /**
  * Whether applying the event can move, add or remove cards or resize them, so the board should
  * remember where cards are first. A task edit that changes nothing a card shows doesn't.

@@ -52,14 +52,8 @@ import { overridingProjects, type ProjectOverrideField } from "~/components/sett
 import { ApiError, api, eventsUrl } from "~/lib/api";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
-import { eventMovesCards } from "./boardReducer";
-import {
-  EVENT_REFETCHES,
-  RECONNECT_REFETCHES,
-  boardAfterEvent,
-  refetchAfterStreamClosed,
-  rereadMissedBoard,
-} from "./liveSync.logic";
+import { applyBoardEvent, eventMovesCards } from "./boardReducer";
+import { EVENT_REFETCHES, RECONNECT_REFETCHES, followBoardReads, refetchAfterStreamClosed } from "./liveSync.logic";
 import { isOffline, useConnection } from "./connection";
 import { OFFLINE_GRACE_MS, SILENCE_MS, reconnectDelay } from "./connection.logic";
 import { withPendingSettingsWrites } from "./settingsWrites";
@@ -712,6 +706,7 @@ export function useBoardEvents() {
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
     const connection = useConnection.getState();
+    const boardReads = followBoardReads(queryClient);
 
     const lost = () => {
       connection.send("lost");
@@ -744,13 +739,10 @@ export function useBoardEvents() {
       const event = JSON.parse(message.data as string) as BoardEvent;
       const current = queryClient.getQueryData<BoardSnapshot>(queryKeys.board);
       if (current && eventMovesCards(current, event)) snapshotCardRects();
-      let missed = false;
-      queryClient.setQueryData<BoardSnapshot>(queryKeys.board, (board) => {
-        const next = boardAfterEvent(board, event);
-        missed = next.missed;
-        return next.board;
-      });
-      if (missed) void rereadMissedBoard(queryClient);
+      queryClient.setQueryData<BoardSnapshot>(queryKeys.board, (board) =>
+        board ? applyBoardEvent(board, event) : board,
+      );
+      boardReads.heard(event);
       for (const queryKey of EVENT_REFETCHES[event.type] ?? []) void queryClient.invalidateQueries({ queryKey });
       // The server pairs every task.upserted with a task.detail_changed, so detail only listens to the latter.
       if (event.type === "task.detail_changed") {
@@ -824,6 +816,7 @@ export function useBoardEvents() {
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
     return () => {
+      boardReads.stop();
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       clearTimeout(retryTimer);
