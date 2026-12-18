@@ -434,8 +434,10 @@ calls back through it. It is the only way a machine is reached.
 `connect` (`connectCli.ts`) asks the board who it is, refuses when the machine already works for another, and writes
 `connection.json` (address, credential, the board's id and name) in the runner's data dir, readable by the user only
 (`privateFile.ts`: mode 0600, and on Windows an ACL with only the user's entry, set with `icacls` on a new file before
-it holds anything; the first time a process reads a file, it writes it again that way, so a grant somebody added to the
-old file goes with it. A failure there is logged, leaves the folder's own ACL, and is tried again on the next read). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
+it holds anything; a write that can't set it fails and leaves the old file. The first time a process reads a file, its
+ACL is taken back to the user's entry in place, and every other entry it lists, a grant somebody added by name too, is
+removed. The file isn't written again, so a read can't undo another process's write or `connect stop`. A failure there
+is logged, leaves the file as it was, and is tried again on the next read). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
 `connect stop` ends it and forgets the credential.
 
 **A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`, or **Make a credential by
