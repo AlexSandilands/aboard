@@ -865,7 +865,10 @@ describe("one agent and one stop per task on a machine", () => {
     const root = join(folder, "repo");
     mkdirSync(root);
     git(root, "init", "-q", "-b", "main");
-    git(root, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "init");
+    // Its own identity, so the give-up's commit doesn't depend on the computer's git config (CI has none).
+    git(root, "config", "user.name", "T");
+    git(root, "config", "user.email", "t@example.invalid");
+    git(root, "commit", "--allow-empty", "-qm", "init");
     const pair = await createBoardAndRunner({
       runnerWorktreesDir: trees,
       runner: { log: { info() {}, warn() {} }, sailGit: defaultRunGit },
@@ -897,7 +900,8 @@ describe("one agent and one stop per task on a machine", () => {
     const state = await board.integrations.remoteWork.codeState(task.id);
     expect(state.kind === "answered" ? state.state.dirty : null).toHaveLength(1);
     const gave = await runner.integrations.runnerHost.release.giveUp(task.id, carried);
-    expect([...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w))).toHaveLength(1);
+    const accounted = new Set([...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w)));
+    expect([...accounted]).toEqual([worktree]);
   });
 
   it("counts a run's job once in what is in flight", async () => {
