@@ -94,6 +94,10 @@ describe("the first run", () => {
       ["choose-elsewhere", false],
     ]);
     expect(content.choices![0]!.text).toContain("/home/u/.board");
+    // code-web-astra R8: one click runs the server and opens Settings; the owner brings the boards in there.
+    expect(content.choices![0]!.text).not.toMatch(/opens the boards/);
+    expect(content.choices![0]!.text).toContain("Settings");
+    expect(content.choices![1]!.title).toBe("This computer");
     expect(content.buttons.map((b) => b.action)).toEqual(["export-old-boards"]);
     expect(html(firstRun({ oldBoard: "/home/u/.board" }))).toContain(`href="${SHELL_ACTION_ORIGIN}/bring-old-boards"`);
   });

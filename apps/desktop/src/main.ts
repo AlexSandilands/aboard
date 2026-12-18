@@ -639,7 +639,10 @@ const firstRunPage = (): Extract<ShellPage, { kind: "first-run" }> => ({
   back: chosenSetup() !== null,
 });
 
-/** Set by the first run's Bring in my old boards, until the board it chose has opened. */
+/**
+ * Set by the first run's Bring in my old boards once This computer is taken, until its board opens. Every choice
+ * clears it first, so one cancelled or failed doesn't send a later one to Settings.
+ */
 let openOldBoards = false;
 
 /** A choice under way: a second click while it runs would start the server twice and lose the app's hold on one. */
@@ -648,6 +651,7 @@ let choosing = false;
 async function oneChoice(choose: () => Promise<void>): Promise<void> {
   if (choosing) return;
   choosing = true;
+  openOldBoards = false;
   try {
     await choose();
   } finally {
@@ -658,12 +662,11 @@ async function oneChoice(choose: () => Promise<void>): Promise<void> {
 async function runShellAction(action: ShellAction, url: string): Promise<void> {
   switch (action) {
     case "choose-this-computer":
-      return oneChoice(chooseThisComputer);
+      return oneChoice(() => chooseThisComputer());
     case "bring-old-boards":
       // This computer, opened at the row that brings the old boards in: the owner's click there brings them, as only
       // the owner at a page may (#409, #410).
-      openOldBoards = true;
-      return oneChoice(chooseThisComputer);
+      return oneChoice(() => chooseThisComputer({ oldBoards: true }));
     case "choose-cloud":
     case "choose-elsewhere":
       return showShellPage({
@@ -874,10 +877,11 @@ async function handOverService(setup: DesktopSetup): Promise<void> {
 }
 
 /** This computer: start its Cortex, with this computer's runner inside it, and open it with no more questions. */
-async function chooseThisComputer(): Promise<void> {
+async function chooseThisComputer({ oldBoards = false } = {}): Promise<void> {
   const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
   const elsewhere = await ownRunner.worksElsewhere(leaving);
   if (elsewhere && !(await takeRunnerBack(elsewhere))) return;
+  openOldBoards = oldBoards;
   await switchTo("this-computer", localCortexUrl(process.env));
   forgetBoardSignals();
   showShellPage({ kind: "cortex-starting" });

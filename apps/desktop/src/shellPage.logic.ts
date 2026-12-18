@@ -211,14 +211,14 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
             {
               action: "bring-old-boards",
               title: "Bring in my old boards",
-              text: `Runs here and opens the boards in ${page.oldBoard}.${whileOpen}`,
+              text: `Runs here, then Settings brings in ${page.oldBoard}.${whileOpen}`,
               recommended: true,
             } as const,
           ]
         : []),
       {
         action: "choose-this-computer",
-        title: page.oldBoard ? "This computer, starting empty" : "This computer",
+        title: "This computer",
         text: `Nothing to set up.${whileOpen}`,
         recommended: !page.oldBoard,
       },

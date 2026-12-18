@@ -37,10 +37,11 @@ versions before Cortex was the only server, reads as no choice, so the first run
   one board. Use this computer on that Cortex's page goes through the same code, so its dialog says to stop by removing
   the machine on Cortex.
 - **Boards from before Cortex.** When this computer's old board server left its data (`data.sqlite` in
-  `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), the first run leads with **Bring in my old boards** (recommended), and
-  **This computer** reads **This computer, starting empty**. Both start this computer's Cortex with that folder as its
-  `BOARD_HOME` (`localCortexEnv`); Bring in my old boards then opens it at Settings › Integrations › Boards' Bring them
-  in row (`OLD_BOARDS_SETTINGS_PATH` in contracts), where the owner's click brings them in
+  `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), the first run leads with **Bring in my old boards** (recommended)
+  above **This computer**. Both start this computer's Cortex with that folder as its `BOARD_HOME` (`localCortexEnv`);
+  Bring in my old boards then opens it at Settings › Integrations › Boards' Bring them in row
+  (`OLD_BOARDS_SETTINGS_PATH` in contracts), only once that choice has taken this computer: every choice clears it
+  first, so a cancelled one doesn't carry over. The owner's click there brings them in
   ([Migrating into Cortex](board-moves.md#migrating-into-cortex)). Bringing boards in is for the owner at a page
   (`ownerOnlyTo`), so the app doesn't ask for it itself.
   **Export the old boards to a file…** is for a Cortex in the cloud or elsewhere: it asks where to save, runs
