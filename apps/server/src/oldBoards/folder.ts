@@ -238,6 +238,41 @@ function heldTasks(db: Db): string[] {
   });
 }
 
+/** What an owner's request on a held task was, as the line naming it says it. */
+const REQUESTED: Record<string, string> = {
+  archive: "archive it",
+  delete: "delete it",
+  move_project: "move it to another project",
+  archive_project: "archive its project",
+  delete_project: "delete its project",
+};
+
+/**
+ * What the owner asked of a task while a machine held it, which waited for the task to come back, each in a sentence. Read
+ * before the copy is upgraded: this version keeps no such requests (088_no_held_copies.sql), so the task comes as it
+ * was, and the owner does it again on Cortex.
+ */
+function heldRequests(path: string): string[] {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    if (!tables(db).has("held_intents")) return [];
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT t.number, t.number_prefix, t.title, i.action
+           FROM held_intents i JOIN tasks t ON t.id = i.target_id
+          ORDER BY i.seq`,
+      )
+      .all() as Array<{ number: number; number_prefix: string | null; title: string; action: string }>;
+    return rows.map((row) => {
+      const label = taskLabel({ number: row.number, numberPrefix: row.number_prefix ?? "" });
+      const asked = REQUESTED[row.action] ?? row.action.replaceAll("_", " ");
+      return `${label} ${row.title}: you asked to ${asked} while a machine held it, which waited for it to come back. It comes as it was: ${asked} again here.`;
+    });
+  } finally {
+    db.close();
+  }
+}
+
 const generalOf = (db: Db): string | null => {
   const row = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(GENERAL_PROJECT_KEY) as
     | { value_json: string }
@@ -412,9 +447,11 @@ export async function readOldFolder(dir: string, options: ReadOldFolderOptions):
       const copy = join(work, `${board.id}.sqlite`);
       copyDatabase(path, copy);
       let db: Db;
+      let requests: string[];
       try {
         // Inside: a board whose database can't be read is left out, and the rest still come.
         if (unknownMigrations(copy).length > 0) return empty(newer(dir));
+        requests = heldRequests(copy);
         db = openDatabase(copy);
       } catch (error) {
         unreadable.push(`${board.name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -449,7 +486,7 @@ export async function readOldFolder(dir: string, options: ReadOldFolderOptions):
           },
           missingImages: images.missing,
           projects: projectFates(dump, general),
-          held: heldTasks(db),
+          held: [...heldTasks(db), ...requests],
         },
         dump,
         extras,

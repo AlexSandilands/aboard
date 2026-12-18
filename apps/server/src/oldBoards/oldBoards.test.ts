@@ -481,6 +481,29 @@ describe("reading an old board server's folder", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it("names what the owner asked of a held task, which the next version's migration drops", async () => {
+    const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-old-`));
+    try {
+      const db = openDatabase(join(dir, "data.sqlite"), { migrateTo: "087_no_pairing.sql" });
+      const at = "2026-11-01T00:00:00.000Z";
+      db.prepare(
+        "INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'App', 'a', ?, ?)",
+      ).run(at, at);
+      db.prepare(
+        `INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at, status_changed_at)
+         VALUES ('t', 12, 'p', 'Old work', 'backlog', 'a', 'user', ?, ?, ?)`,
+      ).run(at, at, at);
+      db.prepare(
+        `INSERT INTO held_intents (id, group_id, task_id, target_id, action, actor, requested_at)
+         VALUES ('i', 'g', 't', 't', 'delete', 'user', ?)`,
+      ).run(at);
+      db.close();
+      const read = await readOldFolder(dir, { runGit: defaultRunGit, cortexUrl: null, ownRunners: [] });
+      expect(read.boards[0]!.preview.held).toEqual([expect.stringMatching(/#12 Old work: .*delete it.*again here/)]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("bringing the old folder's boards into a Cortex on this computer", () => {
