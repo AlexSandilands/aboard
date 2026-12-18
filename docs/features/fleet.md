@@ -173,7 +173,8 @@ and prints the `sudo` command. On macOS it boots out any loaded agent and bootst
 `<data dir>/logs/runner.log` on macOS.
 
 Install refuses, changing nothing, when a runner started by hand already answers on the data dir (the service
-would fail to start behind it, while the wait found the other one), and on a Mac where the user has no desktop
+would fail to start behind it, while the wait found the other one), or, with the local Cortex switched on, a Cortex
+started by hand answers on its port, and on a Mac where the user has no desktop
 session: an SSH login alone has no `gui/<uid>` domain to load a LaunchAgent into, so log in at the Mac, or turn
 on automatic login, first. If `systemctl` or `launchctl` fails, install undoes what it did: a first install
 disables the unit and removes the file, a reinstall puts the previous file back and starts that service again.

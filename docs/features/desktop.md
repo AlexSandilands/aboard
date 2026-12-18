@@ -231,7 +231,8 @@ reliable on Linux ([ADR 0036](../decisions/0036-the-desktop-app-signs-in-through
 2. The browser signs in as usual if it isn't, then asks **Let the desktop app on this computer sign in?**
 3. On yes, Cortex sends the browser to `http://127.0.0.1:<port>/` with a code good for a minute, once. The listener
    checks the state, answers the browser with a page saying it can close, and trades the code and the secret at
-   `/auth/app/token` for a session cookie, which it sets in the app's own window (`session.cookies.set`).
+   `/auth/app/token` for a session cookie, which it sets in the app's own window (`session.cookies.set`). It trades one code
+   at a time: a second answer meanwhile (a reload, a second tab) gets a page saying it is signing in already.
 
 While it waits the app shows its own page, Continue in your browser, with Open the browser again and Cancel; it
 gives up after ten minutes (The sign-in took too long). Cancelled in the browser, it says so. The session is a device
