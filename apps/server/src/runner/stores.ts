@@ -172,7 +172,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   const open = (boardId: string, make: boolean): Store | null => {
     const known = stores.get(boardId);
     if (known) return known;
-    if (closed) return null;
+    if (closed || dropping.has(boardId)) return null;
     const folder = folderOf(boardId);
     const dbPath = inMemory ? ":memory:" : join(folder, BOARD_DB_FILE);
     const made = inMemory || !existsSync(dbPath);
@@ -218,24 +218,48 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
    * with changes that aren't committed, which are nowhere else (ADR 0038). Clean worktrees go by git first, so their
    * repositories don't list folders that are gone; their branches stay.
    */
+  /** Boards whose store is being removed: none is opened again meanwhile. */
+  const dropping = new Set<string>();
+
   async function drop(boardId: string): Promise<string | null> {
     if (!BOARD_ID_PATTERN.test(boardId)) return `"${boardId}" isn't a board id, so nothing was removed`;
+    if (dropping.has(boardId)) return "That board's store is being removed already";
+    dropping.add(boardId);
+    try {
+      return await dropNow(boardId);
+    } finally {
+      dropping.delete(boardId);
+    }
+  }
+
+  async function dropNow(boardId: string): Promise<string | null> {
     const busy = () =>
       (stores.get(boardId)?.ctx.integrations.runnerHost.workInFlight() ?? 0) > 0
         ? "Work for that board is still going on here"
         : null;
     if (busy()) return busy();
     const runGit = overrides?.runGit ?? defaultRunGit;
-    const worktrees = inMemory ? [] : worktreesUnder(join(folderOf(boardId), "worktrees"));
+    const worktreesDir = join(folderOf(boardId), "worktrees");
+    const worktrees = inMemory ? [] : worktreesUnder(worktreesDir);
+    const unsavedLine = (unsaved: readonly string[]) =>
+      `${unsaved.length === 1 ? "A worktree of that board here has" : `${unsaved.length} worktrees of that board here have`} ` +
+      `changes that aren't committed, or can't be read: ${unsaved.join(", ")}. Commit them or remove the folder first`;
     const unsaved = await uncommittedWork(runGit, worktrees);
-    if (unsaved.length > 0) {
-      return (
-        `${unsaved.length === 1 ? "A worktree of that board here has" : `${unsaved.length} worktrees of that board here have`} ` +
-        `changes that aren't committed, or can't be read: ${unsaved.join(", ")}. Commit them or remove the folder first`
-      );
-    }
+    if (unsaved.length > 0) return unsavedLine(unsaved);
     // A run may have started while git was asked.
     if (busy()) return busy();
+    // Each removed by git, which looks again: one changed since the look above stays, and so does the store.
+    const kept: string[] = [];
+    for (const path of worktrees) {
+      try {
+        if ((await removeWorktree(runGit, path, { branchPrefixes: [] })) === "dirty") kept.push(path);
+      } catch (error) {
+        log.warn(`[runner] couldn't remove the worktree ${path}: ${messageOf(error)}`);
+        kept.push(path);
+      }
+    }
+    if (!inMemory) kept.push(...worktreesUnder(worktreesDir).filter((path) => !kept.includes(path)));
+    if (kept.length > 0) return unsavedLine(kept);
     const store = stores.get(boardId);
     if (store) {
       store.stop?.();
@@ -245,11 +269,6 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     }
     failures.delete(boardId);
     if (inMemory) return null;
-    for (const path of worktrees) {
-      await removeWorktree(runGit, path, { branchPrefixes: [] }).catch((error: unknown) =>
-        log.warn(`[runner] git still lists the worktree ${path}: ${messageOf(error)}`),
-      );
-    }
     try {
       rmSync(folderOf(boardId), { recursive: true, force: true });
       logInfo(log, "runner", `removed the store of the deleted board ${boardId}`);

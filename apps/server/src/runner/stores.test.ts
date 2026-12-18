@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,6 +19,7 @@ import { CONNECTION_PAIRING_ID } from "../integrations/fleet/outward.ts";
 import { agentHold } from "../sail/limits.ts";
 import type { Services } from "../services/types.ts";
 import { SAIL_MACHINE_TOTALS_KEY } from "../services/sailKeys.ts";
+import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { git } from "../test/gitRepo.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import type { StoreContext } from "./stores.ts";
@@ -34,9 +35,12 @@ afterEach(async () => {
 const quiet = { warn: () => {}, info: () => {} };
 const SERVER = { instanceId: "6f1c2a3e-1b2c-4d5e-8f90-123456789abc", name: "desk" };
 
-async function runner(config: Partial<Config> = {}): Promise<RunningServer & { config: Config }> {
+async function runner(
+  config: Partial<Config> = {},
+  overrides: { runGit?: RunGit } = {},
+): Promise<RunningServer & { config: Config }> {
   const full = serverConfig({ role: "runner", ...config });
-  const server = await startServer(full, withoutProcesses({ log: quiet }));
+  const server = await startServer(full, withoutProcesses({ log: quiet, ...overrides }));
   cleanups.push(async () => {
     await server.close();
     if (!config.homeDir) rmSync(full.homeDir, { recursive: true, force: true });
@@ -154,6 +158,33 @@ describe("a runner's stores", () => {
     // Git was told, so the checkout lists no worktree that is gone; their branches stay.
     expect(git(repo, "worktree", "list", "--porcelain")).not.toMatch(/prunable/);
     expect(git(repo, "branch", "--list")).toMatch(/dirty/);
+  });
+
+  it("keeps a deleted board's store when a worktree gets changes while it is being removed", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "runner-late-"));
+    cleanups.push(() => rmSync(parent, { recursive: true, force: true }));
+    mkdirSync(join(parent, "home"));
+    const worktrees = join(parent, "home", "boards", "work1234", "worktrees");
+    const late = join(worktrees, "sessions", "checkout", "late");
+    let looks = 0;
+    // An editor writes just after the first look: git sees the change only at the second.
+    const runGit: RunGit = async (args, cwd, env) => {
+      if (args[0] === "status" && cwd === late && ++looks === 2) writeFileSync(join(late, "wip.txt"), "late");
+      return defaultRunGit(args, cwd, env);
+    };
+    const server = await runner({ homeDir: join(parent, "home") }, { runGit });
+    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER);
+    const repo = join(parent, "checkout");
+    mkdirSync(repo);
+    git(repo, "init", "-q");
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "init");
+    git(repo, "worktree", "add", "-q", "-b", "late", late);
+
+    const refused = await call(server, `${FLEET_STORES_PATH}/work1234`, FROM_SERVER, { method: "DELETE" });
+    expect(refused.status).toBe(409);
+    expect(readFileSync(join(late, "wip.txt"), "utf8")).toBe("late");
+    // The store still answers: nothing of it was closed.
+    expect((await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER)).status).toBe(200);
   });
 
   it("opens the stores it has at its next start, and the others when one can't be opened", async () => {
