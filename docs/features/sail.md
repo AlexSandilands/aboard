@@ -207,8 +207,9 @@ so they need no hook of their own. Events published while the engine itself writ
    isn't held: it starts no agent, so the caps and quiet hours don't apply to it, and it counts toward neither the daily run cap nor the concurrency count.
    Before any of that, a candidate the server can't place is dropped (`sail/placement.ts`, `cloudPlacement`). The
    server runs no agent itself: it runs every automation of a task and sends each agent run to the task's machine as a
-   job carrying the task ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)), and sends each run of what has no task to a
-   machine as a job ([Cortex](cortex.md#work-without-a-task)). A runner starts no engine of its own
+   job carrying the task ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)), and sends each run of what has no task that needs a
+   machine to one as a job ([Cortex](cortex.md#work-without-a-task)); what only acts on the board (Recurring tasks) runs
+   on the server. A runner starts no engine of its own
    (`runnerPlacement` would act on none). Work whose machine can't take it now is held like this, not recorded.
 7. Records a `queued` run, marks it `running`, and calls the action. Agent actions, and automations marked
    `background` (custom shell commands and scripts), go on in the background; other board-only actions are awaited, one

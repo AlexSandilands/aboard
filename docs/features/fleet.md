@@ -326,8 +326,8 @@ project as the machine finds its folder), since the machine keeps no copy
 ```
 
 `name` is the machine name from Settings (the hostname unless changed). `protocolVersion` is
-`MACHINE_PROTOCOL_VERSION`: Cortex and a runner exchange anything beyond the descriptor only when
-`machineProtocolCompatible` says so, whatever their app versions. Raise it when a change would make an older peer
+`MACHINE_PROTOCOL_VERSION`: Cortex and a runner exchange anything beyond the descriptor and the update request only
+when `machineProtocolCompatible` says so, whatever their app versions. Raise it when a change would make an older peer
 misread a newer one: 3 came with runners that run no Sail engine, whose `MachineSailConfig` a runner of 2 refuses, so
 such a runner is told to update instead of syncing nothing. `capabilities` lists what the runner can do (`CAPABILITIES` in `http/routes/fleetApi.ts`); Cortex
 drops the ones it doesn't know, and checks one before a call a runner from before it would refuse. `paired` says the
@@ -2129,10 +2129,11 @@ inside the `review.task` operation instead ([local review](local-review.md#a-tas
 
 Cortex runs every automation of every task ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md))
 and decides every run of work without a task
-([ADR 0044](../decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)); each run goes to its machine as a
-job. `runsSail` is false for every machine, and a runner starts no engine of its own, and
-`cloudPlacement` (`sail/placement.ts`) says where each run is sent (`sendsTo`) and which machine it counts on
-(`countsOn`).
+([ADR 0044](../decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)); each run that needs a machine goes
+to it as a job, and what only acts on the board (Recurring tasks making a task) runs on Cortex. A runner starts no
+engine of its own. `runsSail` says only that a machine takes Cortex's Sail settings (it lists the `sail` capability,
+which every current runner does); one that doesn't needs an update. `cloudPlacement` (`sail/placement.ts`) says where
+each run is sent (`sendsTo`) and which machine it counts on (`countsOn`).
 
 A runner runs no Sail of its own: its engine is never started, and `runnerPlacement` gives it nothing to act on.
 Cortex sends it only what holds the runs it sends there (`PUT /fleet/sail`, `MachineSailConfig`,
@@ -2144,7 +2145,10 @@ it (a script's environment, say). Its limits are what its heartbeat's free slots
 so it counts toward those slots and the day's caps whatever automation sent it: the runner knows none of the board's
 custom automations by name. Each config is named by a `revision` (a hash of it), sent when it differs from what the
 machine has, which every answer to the log read says (`ChangesResponse.sail`). Work without a task a machine still held
-from before ADR 0044 (`sail_work`) is released once the machine has the current config (`sailSync.settled`).
+from before ADR 0044 (`sail_work`, legacy ownership, apart from the machines picked now in `sail_machines`) is
+released once a log read ends without error or more pages with the machine on the current revision
+(`sailSync.settled`), and then only work with no taskless run of it still queued or running there
+(`workPlaces.release`).
 
 **Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's
 (`SailLimits`, `machines.sail_limits_json`; none set means the board's own), by the machine's clock. The machine's
@@ -2634,7 +2638,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/fleet/operations.ts`                                          | The operations a task-less job may name, and the `exec` they run programs with                                                                     |
 | `apps/server/src/integrations/fleet/reviewOperation.ts`                                     | The board reviewer's run for a task's round, on its machine                                                                                        |
 | `packages/contracts/src/machineSail.ts`                                                     | What Cortex sends a machine of its Sail, limits, the settings page's view of each machine                                                          |
-| `apps/server/src/sail/placement.ts`                                                         | Which runs Cortex starts, where it sends each, and that a runner's engine (never started) acts on nothing                                         |
+| `apps/server/src/sail/placement.ts`                                                         | Which runs Cortex starts, where it sends each that needs a machine, and that a runner's engine (never started) acts on nothing                    |
 | `apps/server/src/integrations/fleet/sailSync.ts`                                            | Cortex sending its Sail settings to each machine, and what each has taken                                                                          |
 | `apps/server/src/services/runnerSail.ts`                                                    | A runner taking Cortex's Sail settings                                                                                                             |
 | `apps/server/src/http/routes/tasks.ts`                                                      | `POST` and `DELETE /api/tasks/:id/hold`, `POST …/pull-back`, `POST …/reassign`, `PUT …/run-on`                                                     |

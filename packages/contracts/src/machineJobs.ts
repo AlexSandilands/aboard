@@ -146,8 +146,9 @@ export type MachineTranscriptRequest = z.infer<typeof MachineTranscriptRequest>;
 const carried = CarriedTask.optional();
 
 /**
- * `POST /fleet/t3`: Cortex acting in the machine's own T3 Code for a task the machine holds
- * (docs/features/fleet.md#t3-code-on-the-machine). The machine answers the thread it started, which Cortex links.
+ * `POST /fleet/t3`: Cortex acting in the machine's own T3 Code (docs/features/fleet.md#t3-code-on-the-machine): the
+ * launch dialog's project options, asked before any hand-over with the project (a folder project's folder too), and a
+ * start for a task the machine holds, answered with the thread it started, which Cortex links.
  */
 export const FLEET_T3_PATH = "/fleet/t3";
 export const MachineT3Request = z.discriminatedUnion("op", [
@@ -219,7 +220,7 @@ export type MachineT3Request = z.infer<typeof MachineT3Request>;
 
 /**
  * `POST /fleet/sessions`: Cortex starting a CLI session on the machine. The machine makes the session's folder (a
- * worktree, or its checkout of the project) and, with `start`, starts the CLI itself in a detached tmux session
+ * worktree, or its checkout of the project, or a folder project's own folder where it isn't a git repository) and, with `start`, starts the CLI itself in a detached tmux session
  * (`detachedSessions`, docs/features/agent-sessions.md#on-a-machine).
  */
 export const FLEET_SESSIONS_PATH = "/fleet/sessions";

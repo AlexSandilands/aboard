@@ -48,9 +48,10 @@ import {
 } from "./detachedSessions.ts";
 import type { CarriedLinker } from "./carriedLinks.ts";
 
-// Interactive work Cortex starts on a task this runner holds (docs/features/fleet.md#interactive-work):
-// threads in this machine's own T3 Code, and CLI sessions started here in a detached tmux session
-// (detachedSessions.ts). Both answer at once, unlike a job: the board's dialog is waiting.
+// Interactive work Cortex starts on this runner (docs/features/fleet.md#interactive-work): threads in this machine's
+// own T3 Code, and CLI sessions started here in a detached tmux session (detachedSessions.ts), for a task it holds. The
+// launch dialogs' project options are asked before any hand-over, with the project (and a folder project's folder) sent.
+// Both answer at once, unlike a job: the board's dialog is waiting.
 
 export interface RunnerInteractive {
   t3(request: unknown): Promise<unknown>;

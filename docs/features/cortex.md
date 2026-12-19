@@ -963,10 +963,12 @@ machine that ran it by itself hasn't let go yet, or the machine is offline, outd
 needs the machine to be there and set up. It is asked before a run is recorded, so waiting fails nothing. However many slots of a
 schedule were missed, the latest runs once when a machine can take it, and Orchestrate looks once at the newest slot.
 
-**No lists.** A machine's config carries no work without a task and no automation (`MachineSailConfig` has only its limits, Pause and
-the approval gate), and a runner starts no engine. `sail_work` only drains: a machine that ran some by itself before ADR 0044 keeps a row until it has answered with
-the revision of a config without it and the server has read its log to the end (`workPlaces.release`, called by `sailSync.ts`). Until
-then that work waits, so a slot never runs twice. Removing a machine frees what it had. Nothing writes a row any more.
+**No lists.** A machine's config carries no work without a task and no automation (`MachineSailConfig`: its `revision`, the engine
+settings with the machine's limits laid in, the totals on a server with several boards, Pause and the approval gate), and a runner
+starts no engine. `sail_work` is legacy ownership, apart from the machines picked now (`sail_machines`), and only drains: a machine
+that ran some by itself before ADR 0044 keeps a row until a read of its log ends without error or more pages with the machine on the
+current revision, and no taskless run of that work is still queued or running there (`workPlaces.release`, called by `sailSync.ts`).
+Until then that work waits, so a slot never runs twice. Removing a machine frees what it had. Nothing writes a row any more.
 
 **A run sent to a machine** (`integrations/fleet/remoteWork.ts`) is fixed to one machine as it is recorded (`sail_runs.sent_to_id`),
 which the run's row on the Sail page names. An agent goes there as a job the machine builds itself from the run's id (`runnerWork.ts`),

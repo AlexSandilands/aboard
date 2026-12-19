@@ -17,9 +17,11 @@ import { improveMachineOf } from "./automations/improveAutomations.ts";
 import type { Automation, Candidate } from "./types.ts";
 
 // Which server's Sail acts on what (docs/features/fleet.md#sail-on-the-machine). Cortex decides every run, of a task
-// (ADR 0042) or of work without one (ADR 0044), and sends it to a machine; a runner runs no Sail engine at all, and
-// work given out before ADR 0044 is released once the machine has Cortex's config (sailSync.ts). Each candidate has
-// exactly one server that acts on it, so nothing runs twice.
+// (ADR 0042) or of work without one (ADR 0044), and sends each that needs a machine to one; what only acts on the board
+// (Recurring tasks) it runs itself. A runner runs no Sail engine at all. Work a machine took on before ADR 0044
+// (`sail_work`) waits until it is released: the machine on Cortex's current config at the end of a full log read, and no
+// run of that work still going there (sailSync.ts, workPlaces.release). Each candidate has exactly one server that acts
+// on it, so nothing runs twice.
 
 /** The built-in automations whose runs work on a task's code, which Cortex sends to the task's machine. */
 export const RUNNER_AUTOMATIONS: ReadonlySet<string> = new Set([
