@@ -13,7 +13,8 @@ export const registerStopTools: ToolRegistrar = (server, { services, ctx, actor 
     {
       title: "Stop what is working on a task",
       description:
-        "Stop the agents working on a task, on the machine that holds it, when the user asks you to: it ends Sail's " +
+        "Stop the agents working on a task, on the machine that holds it or that Sail sent an agent to for it, when the " +
+        "user asks you to: it ends Sail's " +
         "runs and the agent sessions in the worktrees made for the task, and interrupts its T3 Code thread, which can " +
         "be resumed later. The branch and files stay, uncommitted changes included, and sessions the user started " +
         "themselves are left alone. Sail is turned off for the task first, so it doesn't start again; the user turns it " +
@@ -33,9 +34,10 @@ export const registerStopTools: ToolRegistrar = (server, { services, ctx, actor 
           ? `Sail was already off for ${label}.`
           : `Sail is now off for ${label}, so it won't start again by itself.`;
 
+        // Asked even when no machine holds it: Sail may have sent an agent for it to a machine (fleet.md#stopping-a-running-task).
         const hold = services.holds.get(id);
-        if (!hold) return textResult(`Nothing is running ${label} ${task.title}: no machine holds it. ${sail}`);
-        const machine = services.fleet.get(hold.machineId).name;
+        const machine = hold ? services.fleet.get(hold.machineId).name : null;
+        const on = machine ? ` on ${machine}` : "";
         let stopped: string[];
         let left: string[];
         try {
@@ -47,14 +49,14 @@ export const registerStopTools: ToolRegistrar = (server, { services, ctx, actor 
             isError: true,
           };
         }
-        const where = `Its work stays on ${machine}, in the worktrees made for it, uncommitted changes included.`;
+        const where = `Its work stays on ${machine ?? "the machine it ran on"}, in the worktrees made for it, uncommitted changes included.`;
         const lines = [
           stopped.length > 0
-            ? `Stopped on ${machine} for ${label} ${task.title}: ${stopped.join("; ")}.`
-            : `Nothing was running ${label} ${task.title} on ${machine}.`,
+            ? `Stopped${on} for ${label} ${task.title}: ${stopped.join("; ")}.`
+            : `Nothing was running ${label} ${task.title}${on}.`,
           ...(left.length > 0 ? [`Left running: ${left.join("; ")}.`] : []),
           sail,
-          where,
+          ...(stopped.length > 0 || machine ? [where] : []),
         ];
         return textResult(lines.join(" "));
       }),

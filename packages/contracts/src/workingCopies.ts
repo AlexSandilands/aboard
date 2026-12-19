@@ -13,6 +13,11 @@ import { PrRef, T3ThreadSnapshot, TaskLink } from "./schemas.ts";
 // copy of the board's tasks: each call about one carries the task (`CarriedTask`).
 
 export const FLEET_TASKS_PATH = "/fleet/tasks";
+/**
+ * `GET`: each task's fence count the machine refuses below (fleet.md#the-dispatch-fence), a `FenceFloors`. A board
+ * reads it before it first sends a start there, and raises its own counts to them.
+ */
+export const FLEET_FENCES_PATH = "/fleet/fences";
 export const FLEET_CHANGES_PATH = "/fleet/changes";
 export const fleetTaskPath = (taskId: string): string => `${FLEET_TASKS_PATH}/${encodeURIComponent(taskId)}`;
 
@@ -358,6 +363,45 @@ export type ReleaseInput = z.infer<typeof ReleaseInput>;
  * the machine has no copy of.
  */
 export const CarriedTaskBody = z.object({ carried: CarriedTask });
+
+/**
+ * A stop (`/fleet/tasks/:id/stop`): the carried task, and the task's fence count at the stop, below which nothing sent
+ * for it starts there any more, however late it comes (fleet.md#the-dispatch-fence).
+ */
+export const StopTaskBody = CarriedTaskBody.extend({ fence: z.number().int().nonnegative().optional() });
+export type StopTaskBody = z.infer<typeof StopTaskBody>;
+
+/**
+ * A give-up (`fleetTaskGiveUpPath`): the carried task, and the task's fence count when Cortex took it from the machine,
+ * which then refuses what was sent for the task before (fleet.md#the-dispatch-fence). With no task, one no longer on the
+ * board (deleted, or gone with a restore): the machine stops what works on it by its id, and pushes nothing. `links`:
+ * what to stop there beside the task's own, as they were before a restore replaced them.
+ */
+export const GiveUpBody = z.object({
+  carried: CarriedTask.optional(),
+  fence: z.number().int().nonnegative().optional(),
+  links: z.array(TaskLink).optional(),
+});
+export type GiveUpBody = z.infer<typeof GiveUpBody>;
+
+/**
+ * The highest fence count a board takes from a machine (fleet.md#the-dispatch-fence): far more than any task is moved
+ * or stopped, and far below where its arithmetic stops being exact. One above is passed over, never counted on.
+ */
+export const FENCE_LIMIT = 2 ** 31;
+
+/**
+ * The highest count a board counts to by itself: past it a stop or a loss can't be a count of its own (its arithmetic
+ * stops being exact), so the board refuses to move it on, and sends nothing under it. From `FENCE_LIMIT` there are
+ * some 9e15 steps of room, which no task uses.
+ */
+export const FENCE_COUNT_MAX = Number.MAX_SAFE_INTEGER - 1;
+
+/** `FLEET_FENCES_PATH`'s answer. */
+export const FenceFloors = z.object({
+  fences: z.array(z.object({ taskId: z.string(), below: z.number().int().nonnegative() })),
+});
+export type FenceFloors = z.infer<typeof FenceFloors>;
 export type CarriedTaskBody = z.infer<typeof CarriedTaskBody>;
 
 /**

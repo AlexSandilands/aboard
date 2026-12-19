@@ -35,7 +35,7 @@ class FakeSocket extends EventEmitter {
   refusal = () => this.frames.find((f) => f.type === "refused")?.message ?? null;
 }
 
-function setup(pingEveryMs?: number) {
+function setup(pingEveryMs?: number, handshakeTimeoutMs?: number) {
   let now = new Date("2026-01-01T00:00:00.000Z");
   const h = createTestHarness({ integrations: { now: () => now } });
   const { devices } = h.services;
@@ -53,6 +53,7 @@ function setup(pingEveryMs?: number) {
     joined: (device, descriptor) => fleet.joined(device, descriptor),
     log: { warn: () => {}, info: () => {} },
     ...(pingEveryMs === undefined ? {} : { pingEveryMs }),
+    ...(handshakeTimeoutMs === undefined ? {} : { handshakeTimeoutMs }),
   });
   const { device, token } = devices.add({ kind: "runner", name: "engine" });
   const open = () => {
@@ -97,5 +98,16 @@ describe("a connection made with a credential nobody has used yet", () => {
     await vi.waitFor(() => expect(socket.readyState).not.toBe(socket.OPEN));
     expect(socket.refusal()).toContain("ran out");
     await accepted;
+  });
+});
+
+describe("a machine slow to say who it is", () => {
+  it("has its connection closed, not refused, so it tries again on its usual wait rather than its longest", async () => {
+    const { open, h } = setup(undefined, 20);
+    const { socket, accepted } = open();
+    await accepted;
+    expect(socket.readyState).not.toBe(socket.OPEN);
+    expect(socket.refusal()).toBeNull();
+    expect(h.services.fleet.list()).toEqual([]);
   });
 });

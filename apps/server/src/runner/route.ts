@@ -1,6 +1,7 @@
 import { dirname, isAbsolute } from "node:path";
-import { taskLabel } from "@repo/contracts";
+import { parseTaskNumberRef, taskLabel } from "@repo/contracts";
 import type { CallNames } from "../http/toolCall.ts";
+import { messageOf } from "../integrations/util.ts";
 import { canonicalPath, isInside } from "../sail/worktrees.ts";
 import type { Services } from "../services/types.ts";
 
@@ -57,9 +58,10 @@ const localTask = (store: RoutedStore, ref: string): FoundTask | null => {
   }
 };
 
-const taskIn = async (store: RoutedStore, ref: string): Promise<FoundTask | null> => {
+/** The task, null for none, or why the store's board couldn't say: it is then unknown, never "not here". */
+const taskIn = async (store: RoutedStore, ref: string): Promise<FoundTask | null | { unknown: string }> => {
   if (!store.findTask) return localTask(store, ref);
-  return store.findTask(ref).catch(() => null);
+  return store.findTask(ref).catch((error: unknown) => ({ unknown: messageOf(error) }));
 };
 
 /** Whether the project is one of the store's: its own id, or the id of the board's project it set up here. */
@@ -78,9 +80,20 @@ export async function routeAmongStores(names: CallNames, stores: readonly Routed
 
   const byTasks = new Set<RoutedStore>();
   for (const ref of names.tasks) {
-    const found = (await Promise.all(stores.map(async (store) => ({ store, task: await taskIn(store, ref) })))).flatMap(
-      ({ store, task }) => (task ? [{ store, task }] : []),
+    const asked = await Promise.all(stores.map(async (store) => ({ store, answer: await taskIn(store, ref) })));
+    const found = asked.flatMap(({ store, answer }) =>
+      answer && !("unknown" in answer) ? [{ store, task: answer }] : [],
     );
+    const unknown = asked.flatMap(({ store, answer }) => (answer && "unknown" in answer ? [{ store, ...answer }] : []));
+    // A number may be a task of a board that didn't answer too; an id is one task, wherever it is found.
+    const isNumber = parseTaskNumberRef(ref).length > 0;
+    if (unknown.length > 0 && found.length < 2 && (isNumber || found.length === 0)) {
+      const which = unknown.map((u) => `${storeName(u.store)} (${u.unknown})`).join(", ");
+      return {
+        to: "ambiguous",
+        message: `CONFLICT: couldn't ask every board on this machine which task ${ref} is, so the call went nowhere: ${which}. Call again once it answers, or name the task by its id.`,
+      };
+    }
     if (found.length > 1) {
       const which = found.map(({ store, task }) => `"${task.title}" for ${storeName(store)} (id ${task.id})`);
       const { label } = found[0]!.task;

@@ -368,7 +368,7 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
   });
 
   it("files a task from a folder with no git remote in that folder's project on this machine, not General", async () => {
-    const { cortex, services, machine, agent, home } = await working();
+    const { cortex, runner, services, machine, agent, home } = await working();
     services.projects.ensureGeneral();
     const notes = join(home, "notes");
     mkdirSync(join(notes, "drafts"), { recursive: true });
@@ -428,6 +428,24 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
       "Still here",
       "Keyed",
     ]);
+
+    // A folder project this machine has run a task of (so it maps the folder to the board's project) still reports the
+    // remote it gains.
+    const mapped = join(home, "mapped");
+    mkdirSync(mapped);
+    git(mapped, "init", "--quiet");
+    expect((await agent.call("add_to_backlog", { workspacePath: mapped, title: "Mapped" })).isError).toBe(false);
+    const ofFolder = services.projects.list().find((p) => p.title === "mapped")!;
+    runner.ctx.services.workingCopies.folderProject({
+      id: ofFolder.id,
+      title: ofFolder.title,
+      remote: null,
+      remoteUrl: null,
+      folder: mapped,
+    });
+    git(mapped, "remote", "add", "origin", "git@github.com:acme/mapped.git");
+    expect((await agent.call("list_tasks", { workspacePath: mapped })).isError).toBe(false);
+    expect(services.projects.get(ofFolder.id).onMachine?.remote).toBe("github.com/acme/mapped");
 
     // Straight to Cortex, a folder names nothing: there is no machine to say where it is.
     const direct = cortex.ctx.services.projects.knows({ workspacePath: notes });

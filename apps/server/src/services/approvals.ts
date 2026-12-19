@@ -155,6 +155,12 @@ export interface ApprovalsService {
    */
   assertApproved(taskId: string): void;
   /**
+   * What an approval of the task covers as it is now (`contentOf`, and its project), on any board: a start built from the
+   * task compares it before it is sent, so one built before a change goes nowhere, approved again or not. Throws
+   * NOT_FOUND.
+   */
+  contentNow(taskId: string): string;
+  /**
    * The owner, signed in, turned Sail on for the task or moved it to Planned, inside the write that did, having seen
    * `seen`: that approves it (ADR 0046), and gives a Trusted machine's task its go. Nothing happens for anyone else, for a task that is approved, or for one that
    * changed since they saw it, which keeps waiting. Returns whether it approved.
@@ -421,6 +427,11 @@ export function createApprovalsService(
     assertMayReassign(taskId) {
       if (!inCloud || isOwner()) return;
       throw ownersOnly(`moves ${taskLabel(taskOf(taskId))} to another machine`);
+    },
+
+    contentNow(taskId) {
+      const task = taskOf(taskId);
+      return `${contentOf(repos, task)}.${task.projectId}`;
     },
 
     assertApproved(taskId) {

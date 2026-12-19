@@ -41,8 +41,6 @@ export interface PickCandidate {
    * projects it has, it hasn't let go of the task since it lost it).
    */
   wait: Pick<MachineWait, "detail"> | null;
-  /** Whether it asks for the go-ahead before a first start: one too old to is never picked. */
-  asksGoAhead: boolean;
   /** How many more tasks the board may give it now (its room across every board, and what it said itself). */
   freeSlots: number;
   /** Its last reading, and how old it is; null when it has sent none. */
@@ -52,7 +50,7 @@ export interface PickCandidate {
 }
 
 /** Why a machine wasn't picked. */
-export type PickSkip = "wait" | "outdated" | "full" | "busy" | "memory";
+export type PickSkip = "wait" | "full" | "busy" | "memory";
 
 export type MachinePick =
   | {
@@ -83,7 +81,6 @@ const freshOf = (c: PickCandidate): MachineLoad | null =>
 /** Why `c` can't be picked, or null when it can. */
 function skipOf(c: PickCandidate): { skip: PickSkip; detail: string } | null {
   if (c.wait) return { skip: "wait", detail: c.wait.detail };
-  if (!c.asksGoAhead) return { skip: "outdated", detail: `${c.name} needs an update to run tasks on Any machine` };
   if (c.freeSlots <= 0) return { skip: "full", detail: `${c.name} has no free slot` };
   // Only a fresh reading skips: an old one may no longer hold, and a machine shouldn't be left out for it.
   const load = freshOf(c);
@@ -143,8 +140,7 @@ function noneReason(skipped: Array<{ name: string; detail: string }>): string {
 }
 
 /**
- * Picks the machine for a task on Any machine. Skips one that can't take a task now (`wait`), is too old to ask for the
- * go-ahead, has no free slot, or whose fresh reading says its processor is 95% busy or more or 5% of its memory or less
+ * Picks the machine for a task on Any machine. Skips one that can't take a task now (`wait`), has no free slot, or whose fresh reading says its processor is 95% busy or more or 5% of its memory or less
  * is free. Of the rest: always on first, then the most free slots, then a fresh reading before a stale or missing one,
  * then the most spare processor and memory, then the name.
  */

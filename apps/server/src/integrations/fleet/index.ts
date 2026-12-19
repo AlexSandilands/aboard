@@ -138,7 +138,13 @@ export interface FleetIntegration {
    * A request to a connected machine's API, over the route in use. Throws CONFLICT unless the machine is connected:
    * nothing is exchanged with one that is unreachable, revoked or on another protocol version.
    */
-  request(id: string, path: string, init?: RequestInit, options?: { timeoutMs?: number }): Promise<Response>;
+  request(
+    id: string,
+    path: string,
+    init?: RequestInit,
+    /** `beforeWrite`: see MachineRequestOptions; what it throws is thrown as it was, never as the machine unreachable. */
+    options?: { timeoutMs?: number; beforeWrite?: () => void },
+  ): Promise<Response>;
   /**
    * Whether the machine said it can do `capability`, when it last answered. Null while that isn't known (not reached
    * since the board started), so a caller can leave the machine itself to refuse.
@@ -251,6 +257,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const readings = new Map<string, { reading: MachineLoad; at: number }>();
   const demoReports = new Map<string, DemoMachineReport>();
   let started = false;
+  /** Stopped for good: nothing connects to a machine again until it is started again. */
+  let ended = false;
   // A board run from source has version 0.0.0, which no release carries.
   const releaseAvailable =
     deps.releaseUrl !== null || (BRAND.version !== "0.0.0" && serverReleaseBaseUrl("0") !== null);
@@ -487,6 +495,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const shapeOf = (machine: MachineRecord): string => JSON.stringify([machine.routes, machine.name]);
 
   function startLink(machine: MachineRecord): void {
+    // Stopped (the board archived or closing): a round of a machine's log still on its way mustn't connect again.
+    if (ended) return;
     closeLink(live.get(machine.id));
     const entry: Live = {
       shape: shapeOf(machine),
@@ -510,7 +520,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const entryOf = (id: string): { machine: MachineRecord; entry: Live } => {
     const machine = fleet().get(id);
     if (!live.has(id)) startLink(machine);
-    return { machine, entry: live.get(id)! };
+    const entry = live.get(id);
+    if (!entry) throw new AppError("CONFLICT", `This board has stopped, so it doesn't reach ${machine.name} any more.`);
+    return { machine, entry };
   };
 
   const reachableUrl = (machine: MachineRecord, entry: Live): string => {
@@ -949,11 +961,13 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     start() {
       if (started) return;
       started = true;
+      ended = false;
       for (const machine of fleet().list()) if (!live.has(machine.id)) startLink(machine);
     },
 
     stop() {
       started = false;
+      ended = true;
       for (const entry of live.values()) closeLink(entry);
       live.clear();
       if (deps.ownsConnections !== false) deps.connections.close();

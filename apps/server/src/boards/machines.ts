@@ -125,17 +125,24 @@ const sameShared = (a: SharedMachineFields, b: SharedMachineFields): boolean =>
 
 /**
  * The board a machine's ask is for, among those that run: the one it names, or for null the board it knows the server
- * by, else the one its credential was made on, else any. Never an archived one, as the connection's other uses may
- * fall back to while the server moves away: an agent's call there would be refused, or read a copy that no longer runs.
+ * by; one that knows it by no board goes to the one its credential was made on, else any. Never an archived one, as the
+ * connection's other uses may fall back to while the server moves away: an agent's call there would be refused, or read
+ * a copy that no longer runs. "archived" when the board it knows the server by doesn't run while others do: never
+ * another in its place, which would answer for the machine's first store as its own and make every task of that board
+ * look like one of two boards'. Null when nothing runs that it could be for.
  */
 export function askedBoard<B extends MachineBoard>(
   running: readonly B[],
   { boardId, knownAs, own }: { boardId: string | null; knownAs: string | null; own: MachineBoard | null },
-): B | null {
+): B | "archived" | null {
   if (boardId !== null) return running.find((b) => b.id === boardId) ?? null;
-  return (
-    running.find((b) => b.ctx.instanceId === knownAs) ?? running.find((b) => b.id === own?.id) ?? running[0] ?? null
-  );
+  if (knownAs !== null) {
+    const known = running.find((b) => b.ctx.instanceId === knownAs);
+    if (known) return known;
+    // While no board runs (the server moving away), it is said as that instead.
+    return running.length > 0 ? "archived" : null;
+  }
+  return running.find((b) => b.id === own?.id) ?? running[0] ?? null;
 }
 
 export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
@@ -182,7 +189,18 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
               knownAs: repo.byInstance(instanceId)?.knownAs ?? null,
               own: deps.boardOfDevice(device.id),
             });
+            if (board === "archived") {
+              // The board it first joined has no tasks to find.
+              if (method === "findTask") return null;
+              throw new Error(
+                "The board this machine first joined is archived: name a task, project or folder of another board",
+              );
+            }
             if (!board) {
+              // An archived or deleted board's store stays on the machine until it is told; it has no tasks to find. One
+              // that couldn't be opened might, so it stays a refusal and a number is never guessed past it.
+              const record = boardId === null ? undefined : deps.store.boards.get(boardId);
+              if (boardId !== null && method === "findTask" && (!record || record.archivedAt !== null)) return null;
               throw new Error(
                 boardId === null
                   ? "No board on this server runs now: it may be moving to another host. Ask again once it runs"
@@ -287,7 +305,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
         if (holds.forMachine(freshId).length > 0) {
           throw new AppError("CONFLICT", `${fresh.name} has tasks of the board ${where}. Take them back to it first.`);
         }
-        if (sail.status().active.some((r) => r.machine?.id === freshId)) {
+        if (sail.hasRunsOn(freshId)) {
           throw new AppError(
             "CONFLICT",
             `${fresh.name} has a Sail run going for the board ${where}. Wait until it has finished.`,

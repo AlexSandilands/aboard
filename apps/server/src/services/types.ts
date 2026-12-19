@@ -155,7 +155,7 @@ export interface Services {
   mergeClaims: MergeClaims;
   /** What follows when a machine isn't heard from any more, and when it is again. */
   disconnects: DisconnectsService;
-  /** A cloud board's picks of a machine for tasks on Any machine, and their go-ahead (ADR 0039). */
+  /** A cloud board's picks of a machine for tasks on Any machine (ADR 0039). */
   machinePicks: MachinePicksService;
   /** A new install in a wiped machine's place. */
   replacements: ReplacementsService;

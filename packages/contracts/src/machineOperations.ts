@@ -44,6 +44,11 @@ export const MachineOperationRequest = z.object({
   args: z.record(z.string(), z.unknown()).default({}),
   /** When the machine stops it, killing everything it started. */
   timeoutMs: z.number().int().positive().max(MAX_OPERATION_TIMEOUT_MS),
+  /**
+   * For an operation that carries a task (its review): the task's fence count Cortex sent it under. The machine refuses
+   * it once told of a stop or loss of the task at a higher count (fleet.md#the-dispatch-fence).
+   */
+  fence: z.number().int().nonnegative().optional(),
 });
 export type MachineOperationRequest = z.infer<typeof MachineOperationRequest>;
 

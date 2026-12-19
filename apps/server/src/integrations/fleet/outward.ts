@@ -229,6 +229,13 @@ export function createOutward(deps: OutwardDeps): Outward {
           settleAsk(ws, head, body);
         } else if (head.type === "welcome") {
           if (mine !== generation) return ws.terminate();
+          // `connect stop` (or a new credential) since this was opened, before the next look at the file: the welcome
+          // is the old connection's, and taking it would write back the file that was just removed.
+          const now = read();
+          if (now?.url !== to.url || now?.token !== to.token) {
+            ws.terminate();
+            return checkFile();
+          }
           pairing = pairingWith(head.board);
           welcomed(to, head.board, head.protocolVersion, head.asks === true);
           if (head.asks === true) asker = { ws, lastId: 0, waiting: new Map() };

@@ -43,7 +43,6 @@ export function pickCandidates(
       id,
       name,
       wait: waitOf(services, fleet, taskId, id, name, project, lettingGo) ?? held,
-      asksGoAhead: fleet.can(id, "goAhead") === true,
       freeSlots: Math.max(0, Math.min(room, saidFree(load, base.pending + Math.max(0, base.room - room)))),
       load,
       alwaysOn: services.fleet.alwaysOn(id, now),
@@ -79,7 +78,7 @@ function waitOf(
     return { detail: `${name} hasn't said yet which projects it has` };
   }
   // It lost the task and still has its copy: it gets it back once it has let go.
-  if (lettingGo.has(machineId) || services.machinePicks.stillHasCopy(taskId, machineId)) {
+  if (lettingGo.has(machineId)) {
     return { detail: `${name} hasn't let go of this task yet` };
   }
   return null;

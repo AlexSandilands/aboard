@@ -221,6 +221,12 @@ export function t3WorkspaceNote(branch: string | null, defaultBranch: string | n
 }
 
 export function createSailRunner(deps: {
+  /**
+   * The folders with no git repository a run is working in now (normalizeWorkspaceKey). A runner that works for several
+   * boards has a Sail runner per board, which share one (runner/stores.ts): one folder is still one folder. Its own when
+   * not given.
+   */
+  plainFolders?: Set<string>;
   services: () => Services;
   t3: Pick<
     T3Integration,
@@ -282,8 +288,7 @@ export function createSailRunner(deps: {
   const probeHooks = deps.probeHooks ?? probeHooksWithGit;
   /** Tasks a Cortex sent with their run (`carriedTask`): this machine has no card of theirs to note on. */
   const carried = new WeakSet<TaskSummary>();
-  /** The folders with no git repository a run is working in now (normalizeWorkspaceKey). */
-  const inPlainFolders = new Set<string>();
+  const inPlainFolders = deps.plainFolders ?? new Set<string>();
 
   /**
    * Something in the worktree wrote over the push guard (a hook installer the agent ran writes into the folder guard),

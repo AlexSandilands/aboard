@@ -392,7 +392,8 @@ describe("a job the board reads on a machine", async () => {
         },
       },
     });
-    link.down = 2;
+    // The read of what it refuses below (FLEET_FENCES_PATH), then two tries.
+    link.down = 3;
     const result = await remote.script(script(task.id));
     expect(result).toMatchObject({ exitCode: 0, output: "hi\n" });
     expect(waits).toEqual([2_000, 4_000]);

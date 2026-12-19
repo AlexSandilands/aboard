@@ -176,6 +176,8 @@ export interface HeadlessJob {
   effort?: CliEffort | null;
   /** Extra folders the reviewer may read, as `--add-dir` takes them. */
   addDirs?: readonly string[];
+  /** Ends the reviewer's process and what it started. */
+  signal?: AbortSignal;
 }
 
 export type RunHeadless = (job: HeadlessJob) => Promise<HeadlessReview>;
@@ -188,7 +190,7 @@ export type RunHeadless = (job: HeadlessJob) => Promise<HeadlessReview>;
  */
 export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): RunHeadless {
   const exec = asHeadlessExecutor(executor);
-  return async ({ provider = "claude-code", cli, cwd, prompt, budgetUsd, model, effort, addDirs }) => {
+  return async ({ provider = "claude-code", cli, cwd, prompt, budgetUsd, model, effort, addDirs, signal }) => {
     const { output, costUsd, usage } = await runStructured({
       executor: exec,
       driver: exec.driverFor(provider),
@@ -197,6 +199,7 @@ export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): 
       ...(addDirs?.length ? { readDirs: addDirs } : {}),
       prompt,
       timeoutMs: REVIEW_TIMEOUT_MS,
+      ...(signal ? { signal } : {}),
       input: {
         ...requestLockdown("boardReviewer"),
         ephemeral: true,

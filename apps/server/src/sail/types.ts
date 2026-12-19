@@ -141,6 +141,11 @@ export interface ActionContext<C> {
   actor: string;
   /** Records runner details on the run while the action is still going. */
   update(patch: RunPatch): void;
+  /**
+   * Whether the run is still wanted: its automation still on where it was recorded, not paused or put in Preview. Work
+   * the action sends elsewhere asks it before each try (fleet.md#the-dispatch-fence).
+   */
+  stillWanted?: () => boolean;
 }
 
 export interface ActionResult extends RunPatch {
@@ -362,6 +367,11 @@ export interface RunnerRequest {
    * (its session's or thread's link, a note) goes to `onSession`, `onThread` and the run's detail instead.
    */
   carriedTask?: TaskSummary;
+  /**
+   * On a machine: the task's fence count Cortex sent the run under (fleet.md#the-dispatch-fence). A stop or give-up at a
+   * higher count ends it; one at this count or lower is older than its placement and leaves it alone.
+   */
+  fence?: number;
   /**
    * The skill the agent is told to use (a custom automation's). Sent to a machine, the run carries the board's copy of
    * it as that machine should have it (`carriedSkills`), which the machine installs before the agent starts.

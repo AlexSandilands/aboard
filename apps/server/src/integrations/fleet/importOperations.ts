@@ -42,16 +42,18 @@ export interface ImportOperationDeps {
 export function importOperations(deps: ImportOperationDeps): MachineOperation[] {
   const log = deps.log ?? console;
   const listClaude = deps.listClaudeMcp ?? listConnectedMcpServers;
-  let listing: { at: number; list: Promise<ClaudeMcpListing> } | null = null;
+  /** Kept by the CLI it came from: one set since lists its own servers. */
+  let listing: { at: number; cli: string | null; list: Promise<ClaudeMcpListing> } | null = null;
 
   /**
    * Claude Code's MCP servers, every one it lists and the connected ones, or none when the CLI can't list them. Imports
    * that start together share one listing, and a failed or empty one isn't kept, so the next import asks again.
    */
   const claudeServers = (cli: string | null): Promise<ClaudeMcpListing> => {
-    if (listing && Date.now() - listing.at < SERVERS_TTL_MS) return listing.list;
+    if (listing?.cli === cli && Date.now() - listing.at < SERVERS_TTL_MS) return listing.list;
     const entry = {
       at: Date.now(),
+      cli,
       list: listClaude(cli, tmpdir())
         .then((list): ClaudeMcpListing => (Array.isArray(list) ? { all: list, connected: list } : list))
         .catch((error: unknown): ClaudeMcpListing => {

@@ -161,7 +161,14 @@ export function createSailEngine(deps: {
     logInfo(log, "sail", `${runLabel(s, run)} ${run.status} after ${elapsed(Date.now() - startedAt)}${tail}`);
   };
 
-  const act = async (automation: Automation, run: SailRun, candidate: Candidate, config: AutomationConfig) => {
+  const act = async (
+    automation: Automation,
+    run: SailRun,
+    candidate: Candidate,
+    config: AutomationConfig,
+    /** Whether the automation is still on where the run was recorded: asked before its agent is sent or started. */
+    stillOn: () => boolean,
+  ) => {
     const s = deps.services();
     const startedAt = Date.now();
     try {
@@ -175,7 +182,14 @@ export function createSailEngine(deps: {
       const perform = () =>
         automation.act(candidate, {
           services: s,
-          runner: { start: (request) => runner.start(request, update) },
+          // Turned off, paused or put in Preview meanwhile: an agent still on its way doesn't start
+          // (fleet.md#the-dispatch-fence), whatever the automation asks itself.
+          runner: {
+            start: (request) => {
+              const stillWanted = () => stillOn() && (request.stillWanted?.() ?? true);
+              return runner.start({ ...request, stillWanted }, update);
+            },
+          },
           gitHosts,
           baseMergeCheck: deps.baseMergeCheck ?? NO_BASE_MERGE_CHECK,
           engine: s.sail.engine(),
@@ -184,6 +198,7 @@ export function createSailEngine(deps: {
           run: started,
           actor: SAIL_ACTOR,
           update,
+          stillWanted: stillOn,
         });
       const result = await self(() => asRequester(requester, perform));
       const finished = self(() => s.sail.finish(run.id, result));
@@ -248,10 +263,16 @@ export function createSailEngine(deps: {
   };
 
   /** Starts the action without waiting for it; agent runs are long. */
-  const launch = (automation: Automation, run: SailRun, candidate: Candidate, config: AutomationConfig) => {
+  const launch = (
+    automation: Automation,
+    run: SailRun,
+    candidate: Candidate,
+    config: AutomationConfig,
+    stillOn: () => boolean,
+  ) => {
     const counted = Boolean(automation.background) && !automation.needsAgent;
     if (counted) background += 1;
-    const done = act(automation, run, candidate, config).finally(() => {
+    const done = act(automation, run, candidate, config, stillOn).finally(() => {
       inFlight.delete(done);
       if (counted) background -= 1;
       // A finished agent run or background action frees a slot that held candidates are waiting for.
@@ -411,7 +432,14 @@ export function createSailEngine(deps: {
       if (automation.background && !automation.needsAgent && background >= SAIL_BACKGROUND_MAX) continue;
       const run = self(() => s.sail.record({ automation: automation.key, candidate, dryRun: false, sentTo, ranOn }));
       if (!run) continue;
-      const done = launch(automation, run, candidate, config);
+      const stillOn = () => {
+        const current = deps.services();
+        if (current.sail.status().paused || current.sail.engine().dryRun) return false;
+        if (projectId && current.sail.isAutoPaused(automation.key, projectId)) return false;
+        const resolvedNow = current.sail.resolve(automation, projectId, epicId);
+        return resolvedNow.enabled && !resolvedNow.preview;
+      };
+      const done = launch(automation, run, candidate, config, stillOn);
       // Quick board changes run one after another; agent runs and slow actions (shell commands, scripts) go on in
       // the background.
       if (!automation.needsAgent && !automation.background) await done;

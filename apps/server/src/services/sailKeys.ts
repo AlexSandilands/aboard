@@ -10,3 +10,5 @@ export const SAIL_MACHINE_TOTALS_KEY = "sailMachineTotals";
 
 /** The dedupe key of a run a runner keeps for its board (`SailService.adopt`), before the run's id. */
 export const ADOPTED_PREFIX = "machine:";
+/** After an adopted run's id in its key: the task Cortex sent it for, which the machine has no row of. */
+export const ADOPTED_TASK_MARK = "/task:";

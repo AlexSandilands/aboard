@@ -22,7 +22,7 @@ import {
 import type { MachineRecord } from "../../db/repos/fleet.ts";
 import type { Services } from "../../services/types.ts";
 import { messageOf, type Logger } from "../util.ts";
-import type { MachineProviderAnswer, RemoteWork } from "./remoteWork.ts";
+import { SettingsRefusedError, type MachineProviderAnswer, type RemoteWork } from "./remoteWork.ts";
 
 // Each connected machine's agent CLIs, their models and their plan limits, for a server with no CLIs of its own
 // (docs/features/plan-limits.md): asked of the machines, kept per machine and part, and served from what is kept while
@@ -70,7 +70,7 @@ export interface MachineProvidersIntegration {
 
 export function createMachineProviders(deps: {
   services: () => Services;
-  remoteWork: Pick<RemoteWork, "providerReport" | "syncSettings" | "taskless">;
+  remoteWork: Pick<RemoteWork, "providerReport" | "syncSettings" | "clisCurrent" | "taskless">;
   publish: (event: BoardEvent) => void;
   now?: () => number;
   log?: Logger;
@@ -92,20 +92,49 @@ export function createMachineProviders(deps: {
    * the providers on now is fresh for its window whatever it lists: a machine that can't list one (its settings didn't
    * take, or its limits are a demo's) isn't asked again at every read.
    */
-  const askedWith = new Map<string, string>();
-  const enabledNow = () => limitProviders(deps.services().settings.get()).join(",");
+  const askedWith = new Map<string, { enabled: string; clis: string }>();
+  /** Asks numbered as they start, and per `machine|part` the number of the one whose answer is kept. */
+  let asks = 0;
+  const storedBy = new Map<string, number>();
+  /**
+   * What a part is read for: the providers switched on, and the CLI paths set for the machine, so one read from another
+   * executable (its models, limits and MCP servers) is stale once the path changes.
+   */
+  const askedFor = (machineId: string) => ({
+    enabled: limitProviders(deps.services().settings.get()).join(","),
+    clis: JSON.stringify(fleet().cliPaths(machineId)),
+  });
 
   const ask = (machineId: string, parts: ProviderReportPart[], refresh: boolean): Promise<MachineProviderAnswer> => {
-    const key = `${machineId}|${parts.join(",")}|${refresh ? 1 : 0}`;
+    const enabled = askedFor(machineId);
+    // By what it is read for too: a read for the CLI paths set before can't answer for the ones set now.
+    const key = `${machineId}|${parts.join(",")}|${refresh ? 1 : 0}|${enabled.enabled}|${enabled.clis}`;
     const running = inFlight.get(key);
     if (running) return running;
-    const asking = (async () => {
-      const enabled = enabledNow();
-      await sendSettings(machineId);
+    const asking = (async (): Promise<MachineProviderAnswer> => {
+      const asked = ++asks;
+      const failed = await sendSettings(machineId);
+      // What it reads is what it runs by: unless it is known to have the CLI paths set now (one source of that, the
+      // settings' sender), its answer may be other CLIs'. Refused, it isn't asked; not sure, what it answers isn't kept,
+      // nor when they changed while it read.
+      const uncertain = (): string | null =>
+        deps.remoteWork.clisCurrent(machineId)
+          ? null
+          : (failed?.error ?? "its settings changed while it was read; ask again");
+      const before = uncertain();
+      if (before !== null && failed?.refused) return { kind: "unanswered", error: before };
       const answer = await deps.remoteWork.providerReport(machineId, { parts, refresh });
+      const after = before ?? uncertain();
+      if (after !== null && answer.kind === "answered") return { kind: "unanswered", error: after };
       if (answer.kind === "answered") {
-        for (const part of parts) askedWith.set(`${machineId}|${part}`, enabled);
-        fleet().storeReport(machineId, receivedNow(answer.report));
+        // Only the parts no later ask has stored: a read that answers after a Rescan asked since is older than it.
+        const newer = parts.filter((part) => (storedBy.get(`${machineId}|${part}`) ?? 0) < asked);
+        for (const part of newer) {
+          askedWith.set(`${machineId}|${part}`, enabled);
+          storedBy.set(`${machineId}|${part}`, asked);
+        }
+        const report = receivedNow(answer.report);
+        fleet().storeReport(machineId, pick(report, newer));
         deps.publish({ type: "machineProviders.changed", machineId });
       }
       return answer;
@@ -116,12 +145,17 @@ export function createMachineProviders(deps: {
 
   /**
    * The board's settings, before the machine is asked anything: it reads its limits and MCP servers, and runs the Ask,
-   * for the providers they switch on. Nothing is sent when it already has them; one it can't take yet still answers.
+   * for the providers and CLIs they set. Nothing is sent when it already has them, and a version that takes none (a 404)
+   * answers by its own. Answers why when they didn't reach it or it refused them, and null once it has them.
    */
-  const sendSettings = (machineId: string): Promise<void> =>
-    deps.remoteWork.syncSettings(machineId).catch((error: unknown) => {
-      log.warn(`[fleet] couldn't send a machine the board's settings before asking it: ${messageOf(error)}`);
-    });
+  const sendSettings = (machineId: string): Promise<{ error: string; refused: boolean } | null> =>
+    deps.remoteWork.syncSettings(machineId).then(
+      () => null,
+      (error: unknown) => {
+        log.warn(`[fleet] couldn't send a machine the board's settings before asking it: ${messageOf(error)}`);
+        return { error: messageOf(error), refused: error instanceof SettingsRefusedError };
+      },
+    );
 
   /**
    * Each part stamped with when this server got it, not when the machine says it read it: freshness is judged by this
@@ -140,7 +174,11 @@ export function createMachineProviders(deps: {
    * started) listing each of them. One switched on since it was read makes it stale, once.
    */
   const covers = (machineId: string, report: MachineProviderReport, part: ProviderReportPart): boolean => {
-    if (askedWith.get(`${machineId}|${part}`) === enabledNow()) return true;
+    const asked = askedWith.get(`${machineId}|${part}`);
+    const current = askedFor(machineId);
+    // Read from another CLI than the one set now.
+    if (asked && asked.clis !== current.clis) return false;
+    if (asked?.enabled === current.enabled) return true;
     const enabled = () => limitProviders(deps.services().settings.get());
     if (part === "limits" && report.limits?.ok) {
       const listed = new Set(report.limits.value.providers.map((p) => p.provider));
@@ -312,8 +350,15 @@ export function createMachineProviders(deps: {
             .find((m) => m.replacedAt === null && m.disconnectedAt === null);
       if (!machine) return { ok: false, error: "Ask runs on one of your machines, and none is connected." };
       if (machine.disconnectedAt !== null) return { ok: false, error: `${machine.name} isn't connected.` };
-      // Its CLIs and the Ask's model as the board has them now, not as they were at the machine's last sync.
-      await sendSettings(machine.id);
+      // Its CLIs and the Ask's model as the board has them now, not as they were at the machine's last sync: never
+      // run by the ones it had.
+      const failed = await sendSettings(machine.id);
+      if (!deps.remoteWork.clisCurrent(machine.id)) {
+        return {
+          ok: false,
+          error: failed?.error ?? `${machine.name} may not have the board's settings yet; ask again`,
+        };
+      }
       try {
         const answer = await deps.remoteWork.taskless(
           machine.id,

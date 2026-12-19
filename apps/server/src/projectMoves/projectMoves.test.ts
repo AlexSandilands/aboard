@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
 import type { Db } from "../db/database.ts";
 import { openDatabase } from "../db/database.ts";
+import { createRepos } from "../db/repos/index.ts";
 import { dumpBoard } from "../services/backup/dump.ts";
 import { readDumpDir, writeDumpDir } from "../services/backup/files.ts";
 import { loadDump } from "../services/backup/restore.ts";
@@ -701,6 +702,196 @@ describe("moving a project to another board", () => {
     },
     TIMEOUT.timeout,
   );
+});
+
+describe("a moved task a machine is still to be told it lost", () => {
+  /**
+   * A task Main took from engine whose give-up didn't get there: the loss is Main's to tell, through Main's store on the
+   * machine, which has the work, the sessions and the revocations. `engine` says how engine is now; laptop, connected,
+   * holds another task of the project.
+   */
+  const lostOnMain = async (engine: "answers" | "fails" | "hangs" | "away") => {
+    const s = await cortexHere({ ...quiet, projectMoveSettleMs: 200 });
+    const main = s.host.defaultId();
+    const personal = (await s.add("Personal")).id;
+    const A = ctxOf(s, main);
+    const B = ctxOf(s, personal);
+    const { project, task } = seed(A);
+    const other = A.services.tasks.create({ projectId: project.id, title: "On the laptop" });
+    const machine = A.services.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d" }],
+    });
+    const laptop = A.services.fleet.add({
+      instanceId: "laptop-1",
+      name: "laptop",
+      routes: [{ kind: "socket", deviceId: "l" }],
+    });
+    createRepos(A.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: now() });
+    A.services.holds.unplace(task.id, "user", { forced: true });
+    createRepos(A.db).holds.insert({ taskId: other.id, machineId: laptop.id, heldAt: now() });
+    expect(A.services.holds.loss(task.id, machine.id)).not.toBeNull();
+    const sent: { board: string; machine: string; path: string }[] = [];
+    const never = new Promise<Response>(() => {});
+    for (const [board, ctx] of [
+      [main, A],
+      [personal, B],
+    ] as const) {
+      vi.spyOn(ctx.integrations.fleet, "list").mockReturnValue({
+        machines: [
+          { ...machine, connection: engine === "away" ? "disconnected" : "connected" },
+          { ...laptop, connection: "connected" },
+        ],
+      } as never);
+      vi.spyOn(ctx.integrations.fleet, "request").mockImplementation(async (id, path) => {
+        sent.push({ board, machine: id === machine.id ? "engine" : "laptop", path });
+        if (id === machine.id && engine === "fails") throw new Error("engine didn't answer");
+        if (id === machine.id && engine === "hangs" && path.endsWith("/give-up")) return never;
+        return path.endsWith("/give-up")
+          ? Response.json({ id: "g", stopped: [], left: [], pushed: [], branches: [], kept: [] })
+          : Response.json({ kept: [] });
+      });
+    }
+    return { s, main, personal, A, B, project, task, other, machine, laptop, sent };
+  };
+
+  it(
+    "is told by the board it leaves, through that board's store on the machine, before the move ends",
+    async () => {
+      const { s, main, personal, A, B, project, task, machine, sent } = await lostOnMain("answers");
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(sent.filter((r) => r.machine === "engine" && r.path.endsWith("/give-up"))).toEqual([
+        { board: main, machine: "engine", path: `/fleet/tasks/${task.id}/give-up` },
+      ]);
+      expect(A.services.holds.loss(task.id, machine.id)).toBeNull();
+      // Nothing left for the new board to send through its own store, which never had the work.
+      expect(B.services.holds.loss(task.id, machine.id)).toBeNull();
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "keeps the project where it is, and every task where it is, while the machine can't be told",
+    async () => {
+      const { s, main, personal, A, B, project, task, other, machine, laptop, sent } = await lostOnMain("fails");
+      const res = await move(s, main, { projectId: project.id, to: { board: personal } });
+      expect(res.status).toBe(409);
+      expect(JSON.stringify(await res.json())).toContain("engine");
+      expect(A.services.projects.get(project.id).title).toBe("App");
+      expect(A.services.holds.loss(task.id, machine.id)).not.toBeNull();
+      expect(B.services.holds.loss(task.id, machine.id)).toBeNull();
+      // Nothing taken from the laptop for a move that couldn't happen.
+      expect(A.services.holds.get(other.id)?.machineId).toBe(laptop.id);
+      expect(sent.filter((r) => r.machine === "laptop" && r.path.startsWith("/fleet/tasks/"))).toEqual([]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "says so before the move when the machine is away, and takes nothing from a machine that holds a task",
+    async () => {
+      const { s, main, personal, A, project, other, laptop, sent } = await lostOnMain("away");
+      const said = await preview(s, main, { projectId: project.id, board: personal });
+      expect(JSON.stringify(said)).toContain("engine");
+      expect(JSON.stringify(said)).toContain("Settings → Fleet");
+      const res = await move(s, main, { projectId: project.id, to: { board: personal } });
+      expect(res.status).toBe(409);
+      expect(A.services.holds.get(other.id)?.machineId).toBe(laptop.id);
+      expect(sent.filter((r) => r.machine === "laptop" && r.path.startsWith("/fleet/tasks/"))).toEqual([]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "names the machine when the task it lost is in the trash",
+    async () => {
+      const { s, main, personal, A, project, task } = await lostOnMain("away");
+      A.services.tasks.delete([task.id], {}, "user");
+      const res = await move(s, main, { projectId: project.id, to: { board: personal } });
+      expect(res.status).toBe(409);
+      expect(JSON.stringify(await res.json())).toContain("engine");
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "doesn't hold up another project's move while a machine is slow to answer",
+    async () => {
+      const { s, main, personal, A, project } = await lostOnMain("hangs");
+      const empty = A.services.projects.create({ title: "Empty" });
+      const first = move(s, main, { projectId: project.id, to: { board: personal } });
+      const second = move(s, main, { projectId: empty.id, to: { board: personal } });
+      const [a, b] = await Promise.all([first, second]);
+      expect([a.status, b.status]).toEqual([409, 200]);
+    },
+    TIMEOUT.timeout,
+  );
+});
+
+describe("a moved task's fence counts", () => {
+  const counts = (ctx: AppContext, taskId: string) => [
+    ctx.services.holds.fence(taskId),
+    ctx.services.holds.stoppedFence(taskId),
+  ];
+
+  it(
+    "go along, and come back as the highest each board reached, there and back again",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const { project, task } = seed(A);
+      A.services.holds.stopped(task.id);
+      expect(counts(A, task.id)).toEqual([1, 1]);
+
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(counts(B, task.id)).toEqual([1, 1]);
+      B.services.holds.stopped(task.id);
+      B.services.holds.stopped(task.id);
+      expect(counts(B, task.id)).toEqual([3, 3]);
+
+      await moved(s, personal, { projectId: project.id, to: { board: main } });
+      expect(counts(A, task.id)).toEqual([3, 3]);
+      A.services.holds.stopped(task.id);
+      expect(counts(A, task.id)).toEqual([4, 4]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  for (const [point, ends] of [
+    ["started", "undone"],
+    ["loaded", "finished"],
+  ] as const) {
+    it(
+      `are kept where the project ends up when a move stopped at ${point} is ${ends}`,
+      async () => {
+        const s = await cortexHere({
+          ...quiet,
+          projectMoveCrash: (at: MovePoint) => {
+            if (at === point) throw new SimulatedCrash(at);
+          },
+        });
+        const main = s.host.defaultId();
+        const personal = (await s.add("Personal")).id;
+        const { project, task } = seed(ctxOf(s, main));
+        // It was on Personal once, stopped there, and has been stopped more often here since.
+        ctxOf(s, personal).services.holds.stopped(task.id);
+        for (let i = 0; i < 3; i++) ctxOf(s, main).services.holds.stopped(task.id);
+        const res = await move(s, main, { projectId: project.id, to: { board: personal } });
+        expect(res.status).toBe(500);
+
+        const again = await s.restart(quiet);
+        const where = ctxOf(again, ends === "undone" ? main : personal);
+        expect(counts(where, task.id)).toEqual([3, 3]);
+        where.services.holds.stopped(task.id);
+        expect(where.services.holds.fence(task.id)).toBe(4);
+      },
+      TIMEOUT.timeout,
+    );
+  }
 });
 
 describe("a moved folder project", () => {

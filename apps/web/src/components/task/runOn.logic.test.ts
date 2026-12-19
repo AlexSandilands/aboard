@@ -140,8 +140,6 @@ describe("Any machine (ADR 0039)", () => {
     machineName: machineId ?? "",
     reason: "the most free slots",
     at: "2026-12-15T10:00:00.000Z",
-    goAheadAt: null,
-    lost: [],
   });
 
   it("follows the task, then its epic, then its project, and waits for the pick on a cloud board", () => {
@@ -185,12 +183,6 @@ describe("Any machine (ADR 0039)", () => {
       "engine runs this task: its work goes there, and every change to it is made here. The board picked it on " +
         "Any machine: the most free slots.",
     );
-    // Until the machine is told it may start, a disconnect gives the task back to be picked again.
-    expect(held).toMatchObject({ beforeGoAhead: true });
-    const started = { ...pick("engine"), goAheadAt: "2026-01-01T00:00:00.000Z" };
-    expect(
-      placementOf(task({ runOn: "any", hold: hold(), machinePick: started }), project, machines),
-    ).not.toHaveProperty("beforeGoAhead");
   });
 
   it("reads as Any machine on the chip, with no letter on the card and no wait of its own", () => {
@@ -243,23 +235,11 @@ describe("Any machine (ADR 0039)", () => {
     );
   });
 
-  it("says why the board picked the machine, which machines dropped out, and whose choice a machine is", () => {
-    const repicked = placementOf(
-      task({ runOn: "any", machinePick: { ...pick("engine"), lost: ["studio"] } }),
-      project,
-      machines,
+  it("says why the board picked the machine, and whose choice a machine is", () => {
+    const picked = placementOf(task({ runOn: "any", machinePick: pick("engine") }), project, machines);
+    expect(placementTitle(picked)).toBe(
+      "Going to engine: the board picked it to run this task (the most free slots), and hands it over now.",
     );
-    expect(placementTitle(repicked)).toBe(
-      "Going to engine: the board picked it to run this task (the most free slots), and hands it over now. studio " +
-        "dropped out before starting it, so the board picked again.",
-    );
-    // Dropped, and nothing picked yet: it says so on the Any machine chip too.
-    const again = placementOf(
-      task({ runOn: "any", machinePick: { ...pick(null), lost: ["engine"] } }),
-      project,
-      machines,
-    );
-    expect(placementTitle(again)).toMatch(/engine dropped out before starting it, so the board picked again\.$/);
     const fromEpic = placementOf(task({ epicRunOn: "engine" }), project, machines);
     expect(placementTitle(fromEpic)).toMatch(/^Runs on engine, as its epic says: it goes there/);
     expect(placementTitle(placementOf(task({ runOn: "engine" }), project, machines))).toMatch(

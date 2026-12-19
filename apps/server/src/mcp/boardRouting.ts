@@ -12,7 +12,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import type { Boards, BoardSummary, ReadableBoard } from "../boards/types.ts";
-import { toolCallOf, type ToolCall } from "../http/toolCall.ts";
+import { taskRefsOf, toolCallOf, type ToolCall } from "../http/toolCall.ts";
 import { AppError } from "../errors.ts";
 import type { ProjectRef } from "../services/types.ts";
 import { isConnector, run, textResult } from "./shared.ts";
@@ -48,20 +48,8 @@ const strings = (value: unknown): string[] =>
 
 type Args = Record<string, unknown>;
 
-/** Every task a call names, whatever it is to it: they are all on one board. */
-const TASK_ARGS = [
-  "task",
-  "tasks",
-  "epic",
-  "byTask",
-  "beforeTask",
-  "afterTask",
-  "blockedBy",
-  "addBlockedBy",
-  "removeBlockedBy",
-];
-
-const taskRefs = (args: Args): string[] => [...new Set(TASK_ARGS.flatMap((name) => strings(args[name])))];
+/** Every task a call names, whatever it is to it: they are all on one board. Shared with a runner's router. */
+const taskRefs = taskRefsOf;
 
 /** The projects a call names, each in its own words. */
 function placesOf(args: Args): ProjectRef[] {

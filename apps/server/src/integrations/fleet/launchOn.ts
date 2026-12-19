@@ -335,29 +335,6 @@ export function createLaunchHandOver(deps: {
     return result(left, state.branch);
   };
 
-  /**
-   * A session started on a task its picked machine holds and hasn't started yet: the user's start is the go-ahead,
-   * given here before the launch is sent, so the board can't also take the task back and pick again once the session
-   * is going (ADR 0039). Refused when the board already took it back, and while the machine can't be reached: given
-   * then, a launch that never got there would leave the task counted as started, and a drop-out would flag it instead of
-   * picking again.
-   */
-  const goAheadForHolder = (taskId: string): void => {
-    const s = deps.services();
-    const holder = s.holds.get(taskId)?.machineId;
-    if (!holder || !s.machinePicks.mustAsk(taskId, holder)) return;
-    if (liveMachine(holder)?.connection !== "connected") {
-      const label = taskLabel(s.tasks.summary(taskId));
-      throw new AppError(
-        "CONFLICT",
-        `${s.fleet.get(holder).name} can't be reached, so ${label} can't start there now. ` +
-          "If it stays away, the board takes the task back and picks another machine",
-      );
-    }
-    const said = s.machinePicks.goAhead(taskId, holder);
-    if (!said.given) throw new AppError("CONFLICT", said.why);
-  };
-
   /** Takes the task back after a launch there failed: asked first, by force when the machine doesn't answer. */
   const takeBack = async (taskId: string, machineName: string, actor: string): Promise<boolean> => {
     try {
@@ -414,22 +391,19 @@ export function createLaunchHandOver(deps: {
       const picked = pickNow(taskId);
       assertPicked(taskId, picked);
       const machine = picked?.machineId ? { id: picked.machineId, name: picked.name } : target(taskId);
-      if (!machine) {
-        goAheadForHolder(taskId);
-        return launch();
-      }
+      if (!machine) return launch();
       // Marked first: a check that waits must not let a second launch past the guard above.
       launching.set(taskId, "launch");
       try {
         await validate?.();
         checkMachine(deps.services().tasks.summary(taskId), machine, kind);
-        // The user's own start: the machine needs no go-ahead for it. Recorded only once this launch is the one handing
-        // the task over, so one that lost the race to Sail leaves Sail's pick as it is.
+        // Recorded only once this launch is the one handing the task over, so one that lost the race to Sail leaves
+        // Sail's pick as it is.
         let recorded = false;
         const reason = picked?.machineId ? picked.reason : null;
         const owned = () => {
           if (reason === null) return;
-          deps.services().machinePicks.picked(taskId, machine, reason, { goAhead: true, actor });
+          deps.services().machinePicks.picked(taskId, machine, reason, { actor });
           recorded = true;
         };
         await deps
