@@ -41,7 +41,7 @@ export function mergeBusy(
   }
   const hold = services.holds.get(taskId);
   const machine = hold ? services.fleet.list().find((m) => m.id === hold.machineId) : undefined;
-  // Only where the code is now: a session left on a machine the task moved from (#234) isn't refreshed, so its last
+  // Only where the code is now: a session left on a machine the task moved from isn't refreshed, so its last
   // "busy" could stand for ever.
   const codeAt = hold ? (machine?.instanceId ?? hold.machineId) : null;
   const self = new Set((options.self ?? []).map((id) => id.trim().toLowerCase()));

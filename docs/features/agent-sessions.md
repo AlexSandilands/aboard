@@ -241,8 +241,8 @@ setting opens.
 
 ### The terminal
 
-Cortex has no terminal: `GET /api/terminal` answers `NEEDS_RUNNER`, and the Terminal settings section was removed in
-#401. The launcher stays in `integrations/terminal.ts`, with the `terminal` setting (machine-only, not in backups) that
+Cortex has no terminal: `GET /api/terminal` answers `NEEDS_RUNNER`, and the Terminal settings section went with the
+board role. The launcher stays in `integrations/terminal.ts`, with the `terminal` setting (machine-only, not in backups) that
 picks where sessions open:
 
 | Setting                            | Runs                                                                                                                                                               |

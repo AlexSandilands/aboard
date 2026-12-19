@@ -69,7 +69,7 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
   const multiThread =
     threads.length > 1 ? { firstId: threads[0]!.id, showModel: threadModelsDiffer(threads) } : undefined;
   const { shown, hidden } = previewRows(sessionRows, showAll);
-  // A started task that moved to another machine since a session ran (#234): opening it would write code where the
+  // A started task that moved to another machine since a session ran: opening it would write code where the
   // task no longer is. Unknown while the machines load, so nothing is turned off on a guess.
   const machines = useFleet().data?.machines;
   const holder = task.hold ? machines?.find((m) => m.id === task.hold!.machineId) : undefined;
@@ -297,7 +297,7 @@ function SessionRow({
 }: {
   taskId: string;
   link: SessionLink;
-  /** Why it can't be opened again: the task has moved to another machine since it ran (#234); null when it can. */
+  /** Why it can't be opened again: the task has moved to another machine since it ran; null when it can. */
   movedFrom: string | null;
   onRemove: () => void;
 }) {

@@ -311,7 +311,7 @@ function operationModels(db: Db): void {
 }
 
 /**
- * Orchestrate loses May merge, and Merge ready PRs (merge_epic_prs) gains Into main (#127). Wherever Orchestrate was
+ * Orchestrate loses May merge, and Merge ready PRs (merge_epic_prs) gains Into main. Wherever Orchestrate was
  * on with May merge (on unless switched off), Merge ready PRs is switched on with Into main at that scope, so tasks
  * flagged for auto-merge keep landing there. A project with a setting of its own where Orchestrate didn't merge
  * (switched off there, or May merge off), under a board that gets Into main, gets Into main off. An explicit Off for

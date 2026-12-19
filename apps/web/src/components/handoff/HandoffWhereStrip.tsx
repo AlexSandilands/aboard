@@ -17,7 +17,7 @@ type StripTask = Parameters<typeof RunOnStripControl>[0]["task"];
  * the task, so outlined), then the folder and the branch (this launch only, so plain). The line under the row shows
  * only for a warning or an error, or while the board checks whether a started task can move. For a session that
  * writes code on a started task, `move` makes the machine chip pick where this session runs, which moves the task
- * there at launch (#234). `info` sits behind an info button at the end of the row: how the launch opens, which
+ * there at launch. `info` sits behind an info button at the end of the row: how the launch opens, which
  * matters once and would otherwise take a line under every window.
  */
 export function HandoffWhereStrip({

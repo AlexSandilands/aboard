@@ -5,7 +5,8 @@ run of work without a task, schedules and other people's pull requests included,
 picks a machine for each run; the ownership lists and their hand-off go. The standby its consequences name went with
 held tasks in #401.
 
-Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. A board on a computer is unchanged.
+Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. Every server is a Cortex since [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md), on this computer
+too, so it applies to every board.
 
 Amends [0018](0018-run-tools-may-ask-the-board.md) (a run's board tools may be asked for from a machine),
 [0029](0029-a-cloud-boards-pick-only-says-where.md) (where work without a task runs) and

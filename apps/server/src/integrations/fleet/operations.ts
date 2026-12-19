@@ -182,7 +182,7 @@ export function operationExec(cwd: string, signal: AbortSignal, deadline: number
   };
 }
 
-// --- A project's checks (#228, docs/features/fleet.md#a-projects-checklist) ---
+// --- A project's checks (docs/features/fleet.md#a-projects-checklist) ---
 
 /** What a project's checks need of the machine: where a session finds programs, and how this OS runs them. */
 export interface CheckHost {

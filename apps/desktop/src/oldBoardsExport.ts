@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-// Writing the old board server's boards to the file the owner chose (#410), with the server's `old-boards export`.
+// Writing the old board server's boards to the file the owner chose, with the server's `old-boards export`.
 
 /**
  * Runs `run`, which writes a board file at the path it is given, and puts what it wrote in place of `file` only once it

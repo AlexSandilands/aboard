@@ -40,7 +40,7 @@ import { AppError } from "../errors.ts";
 import { sha256 } from "./build.ts";
 import { parseDump } from "../services/backup/files.ts";
 
-// The board file (#410, docs/features/board-moves.md#board-files): one header line of JSON, then each board's dump and
+// The board file (docs/features/board-moves.md#board-files): one header line of JSON, then each board's dump and
 // its images, every piece with its length and SHA-256 in the header (`BoardFileHeader` in contracts). Written as a
 // stream from the boards' databases and images, and read as one, piece by piece, into a folder of the reader's.
 

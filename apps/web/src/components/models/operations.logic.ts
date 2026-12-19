@@ -1,5 +1,5 @@
 // The Operations list on the Models page: its groups, each operation's description, and the rows its picker offers at
-// board level. Which model an operation runs on is #74's resolver (packages/contracts/src/operations.ts).
+// board level. Which model an operation runs on is the operation resolver (packages/contracts/src/operations.ts).
 import {
   INHERIT,
   OPERATIONS,

@@ -161,7 +161,7 @@ export interface NotYet {
 
 /**
  * The pairs an offered provider can't run yet, each with the task that removes it. A developer's list, not something a
- * user accepts: epic #282 emptied it (#285 the last, the requests with the user's own MCP servers), and it stays empty.
+ * user accepts: it was emptied (the last were the requests with the user's own MCP servers), and it stays empty.
  * An entry whose pair runs fails the proof test.
  */
 export const NOT_YET: readonly NotYet[] = [];

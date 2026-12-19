@@ -55,7 +55,7 @@ import { runnerEvidence } from "../boards/legacyFolder.ts";
 import { boardImages } from "./build.ts";
 import { isConnected } from "../serverMoves/runners.ts";
 
-// Cortex's side of bringing boards in and of board files (#410, docs/features/board-moves.md#migrating-into-cortex): the
+// Cortex's side of bringing boards in and of board files (docs/features/board-moves.md#migrating-into-cortex): the
 // old board server's folder on this computer, read and built here; a board file exported, or uploaded in parts and built
 // here. One of these runs at a time.
 

@@ -36,9 +36,10 @@ export interface Config {
   port: number;
   /**
    * Where the server listens. `loopback`: 127.0.0.1 only. `private`: every interface, serving only peers on this
-   * machine, a LAN or the tailnet. It lets a board elsewhere reach a runner's machine API (ADR 0015), machines
-   * elsewhere connect to a board, which shows them nothing else (ADR 0027), and other computers reach a Cortex with a
-   * credential (ADR 0041). `public`: every interface, behind a host's proxy; a cloud server's option only (ADR 0026).
+   * machine, a LAN or the tailnet: machines elsewhere join and connect to Cortex, and other computers reach it with a
+   * credential (ADR 0041). A runner's machine API answers only its descriptor on the listener; Cortex calls the rest
+   * over the connection the runner opened (ADR 0027). `public`: every interface, behind a host's proxy; Cortex's
+   * option only (ADR 0026).
    */
   bind: ServerBind;
   /** The Vite dev server's port. It proxies browser requests with its own Origin, which the guard allows. */
@@ -82,10 +83,7 @@ export interface Config {
   pagePath?: () => string;
   /** With `basePath`: how a prompt names this board; null while the server has no other (withBoardNote). */
   boardRef?: () => BoardRef | null;
-  /**
-   * A Cortex's: where this computer's old board server kept its data (`brandEnv("BOARD_HOME")`, else `~/.<id>`), which
-   * it reads to bring those boards in (#410). Never written to until the owner removes it.
-   */
+  /** A Cortex's: this computer's old board server's folder (oldBoardHomeOf). */
   oldBoardHome?: string;
   /** A cloud server's, which doesn't start without it: who may sign in, and through what (ADR 0026). */
   signIn?: SignInConfig;
@@ -147,7 +145,7 @@ export function defaultHomeDir(role: ServerRole, home = homedir()): string {
 
 /**
  * Where this computer's old board server kept its data (`brandEnv("BOARD_HOME")`, else `~/.<id>`), from before Cortex
- * served every board: read to bring its boards in (#410), never written to.
+ * served every board: read to bring its boards in, never written to.
  */
 export const oldBoardHomeOf = (env: NodeJS.ProcessEnv = process.env, home = homedir()): string =>
   env[brandEnv("BOARD_HOME")] || join(home, `.${BRAND.id}`);

@@ -1,8 +1,11 @@
 # 0016 A machine that holds a task orders its changes, and its log holds states
 
-Status: Accepted. What a machine logs for a task it no longer holds is amended by
+Status: Superseded by [0042](0042-runners-pass-every-call-through-to-cortex.md) and [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md) (below). What a machine logs for a task it no longer holds is amended by
 [0028](0028-a-lost-machines-tasks-are-reassigned-by-hand.md). Superseded by [0042](0042-runners-pass-every-call-through-to-cortex.md) (#405) for a machine of a Cortex, and retired with the board role by [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md): no machine keeps a copy
-of a task, on any server, and held edits, the change log and its replay were removed in #401. What stays is a number with a machine's
+of a task, on any server, and held edits and the replay of task states were removed in #401. A slim change log stays, which Cortex still
+long-polls over the machine's connection, with entries of three kinds (`run`, `notice`, `repo_pr`) and the settings
+revision beside them
+([0038](0038-a-machine-works-for-every-board-of-one-server.md)). What stays is a number with a machine's
 prefix (`#E7`) on a task a machine numbered before, read with `parseTaskNumberRef` and printed with `taskLabel`
 
 Builds on [0001](0001-service-layer.md) and [0005](0005-sse-without-replay.md), which stay as they are.

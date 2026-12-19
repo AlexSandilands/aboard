@@ -1,6 +1,6 @@
 // The shared picker for a ModelChoice (an operation's model, a reviewer override, an automation's Model) and for one
 // CLI's model (a tier's cell, the launch dialogs): its tabs and rows, what a pick saves, the effort column, and the
-// line saying what a choice resolves to. The resolver is #74's (packages/contracts/src/operations.ts).
+// line saying what a choice resolves to. The resolver is the operations one (packages/contracts/src/operations.ts).
 import {
   AGENT_HARNESSES,
   AgentHarness,

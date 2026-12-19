@@ -1,13 +1,13 @@
-// Whether the board's copy of a machine's held tasks can be judged yet (docs/features/fleet.md#after-a-wake).
-// After the board boots or wakes from suspend, what it has of a held task is what the machine last logged before
-// then: the agent there may have carried on all night. Anything that judges a held task from that copy (a quiet-task
+// Whether what Cortex has of a machine's held tasks can be judged yet (docs/features/fleet.md#after-a-wake).
+// After Cortex boots or wakes from suspend, what it has of a held task is what the machine last logged before
+// then: the agent there may have carried on all night. Anything that judges a held task from that (a quiet-task
 // reminder, Orchestrate's look over a project) waits until the machine's log has been read through since, or the
 // machine has stayed out of reach for OFFLINE_AFTER_MS, in which case the last-known state is all there is and it is
 // judged on that.
 
 /**
  * How long every round since the wake must have failed before the machine counts as offline. Right after a resume
- * the network is usually still coming back and an ssh route's tunnel has to be opened again (the link retries at 2s,
+ * the network is usually still coming back and the machine's connection has to be opened again (it retries at 2s,
  * 4s, 8s, …), so the first rounds fail for a machine that answers moments later with its night's work.
  */
 export const OFFLINE_AFTER_MS = 2 * 60_000;

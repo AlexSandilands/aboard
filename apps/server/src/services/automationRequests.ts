@@ -283,7 +283,6 @@ export function createAutomationRequestsService(
 
     approve(id, version) {
       const by = currentRequester();
-      // A board on a computer is only ever its user's. It has such automations after restoring a cloud board's backup.
       if (deps.inCloud && by?.kind !== "owner" && by?.kind !== "connector") {
         throw new AppError(
           "NEEDS_APPROVAL",

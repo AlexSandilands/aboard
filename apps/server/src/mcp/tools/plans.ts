@@ -4,7 +4,9 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import { batchedCompletionHint } from "../format.ts";
 import {
+  NO_IMAGE_PATHS_ON_CORTEX,
   actorField,
+  directOnCortex,
   planFromArgs,
   planInputFields,
   run,
@@ -41,7 +43,9 @@ function storeImages(
   return services.attachments.uploadFiles(taskId, files);
 }
 
-export const registerPlanTools: ToolRegistrar = (server, { services, ctx, actor, passedOn }) => {
+export const registerPlanTools: ToolRegistrar = (server, tc) => {
+  const { services, ctx, actor, passedOn } = tc;
+  const direct = directOnCortex(tc);
   server.registerTool(
     "set_plan",
     {
@@ -251,9 +255,12 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
         "the end of a phase. If steps can only be verified together, still mark each in_progress as you start it and " +
         "done once it is written, with testing as its own step. `notes` replaces the step's notes; `appendNotes` " +
         "adds a paragraph (findings, commands run, file paths). To change several steps at once use update_plan, " +
-        "never set_plan. `images` attaches screenshots: absolute paths of PNG, JPEG, WebP or GIF files on this " +
-        "machine (each up to 5 MB, so save captures as JPEG or WebP at a sensible width). The board stores them " +
-        "with the task and shows them under the step; a bad path attaches nothing.",
+        "never set_plan. " +
+        (direct
+          ? NO_IMAGE_PATHS_ON_CORTEX
+          : "`images` attaches screenshots: absolute paths of PNG, JPEG, WebP or GIF files on this " +
+            "machine (each up to 5 MB, so save captures as JPEG or WebP at a sensible width). The board stores them " +
+            "with the task and shows them under the step; a bad path attaches nothing."),
       inputSchema: {
         task: taskField,
         step: stepField,
@@ -266,7 +273,9 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
           .max(MAX_LAUNCH_IMAGES)
           .optional()
           .describe(
-            "Absolute paths of image files (screenshots) to attach to the task and show under this step. Up to 10, each up to 5 MB.",
+            direct
+              ? NO_IMAGE_PATHS_ON_CORTEX
+              : "Absolute paths of image files (screenshots) to attach to the task and show under this step. Up to 10, each up to 5 MB.",
           ),
         actor: actorField,
       },

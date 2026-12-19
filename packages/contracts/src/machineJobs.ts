@@ -139,16 +139,15 @@ export const MachineTranscriptRequest = z.object({
 export type MachineTranscriptRequest = z.infer<typeof MachineTranscriptRequest>;
 
 /**
- * `POST /fleet/t3`: the board acting in the machine's own T3 Code for a task the machine holds
- * (docs/features/fleet.md#t3-code-on-the-machine). The machine finds its T3 as a board finds its own, and
- * links a thread it starts to its copy of the task, which reaches the board through the change log.
- */
-/**
  * From a Cortex, whose tasks a machine keeps no copy of (ADR 0042): the task the request is for. The machine reads it
  * from this, and answers the thread or session it started for Cortex to link (`CarriedThread`, `session`).
  */
 const carried = CarriedTask.optional();
 
+/**
+ * `POST /fleet/t3`: Cortex acting in the machine's own T3 Code for a task the machine holds
+ * (docs/features/fleet.md#t3-code-on-the-machine). The machine answers the thread it started, which Cortex links.
+ */
 export const FLEET_T3_PATH = "/fleet/t3";
 export const MachineT3Request = z.discriminatedUnion("op", [
   /** The launch dialog's models, projects and branches, from the machine's T3. */
@@ -213,10 +212,9 @@ export const MachineT3Request = z.discriminatedUnion("op", [
 export type MachineT3Request = z.infer<typeof MachineT3Request>;
 
 /**
- * `POST /fleet/sessions`: the board starting a CLI session in a terminal of its own that reaches the machine over
- * SSH. The machine makes the session's folder (a worktree, or its checkout of the project) and links the session to
- * its copy of the task; the board then opens `ssh` and tmux there (docs/features/agent-sessions.md#on-a-machine).
- * With `start`, a cloud board's, the machine starts the CLI itself in a detached tmux session (`detachedSessions`).
+ * `POST /fleet/sessions`: Cortex starting a CLI session on the machine. The machine makes the session's folder (a
+ * worktree, or its checkout of the project) and, with `start`, starts the CLI itself in a detached tmux session
+ * (`detachedSessions`, docs/features/agent-sessions.md#on-a-machine).
  */
 export const FLEET_SESSIONS_PATH = "/fleet/sessions";
 export const MachineSessionRequest = z.object({

@@ -30,7 +30,7 @@ export const ServicePart = z.enum(["runner", "cortex"]);
 export type ServicePart = z.infer<typeof ServicePart>;
 
 // A file from before the board server was gone may still name its part, `server`: the switch is dropped with the other
-// unknown keys, and its part from `now` here. Its boards are read by this computer's Cortex (#410), which it doesn't
+// unknown keys, and its part from `now` here. Its boards are read by this computer's Cortex, which it doesn't
 // switch on: that is the user's choice, and the runner it ran beside goes on as it was.
 const knownParts = (parts: string[]): ServicePart[] =>
   parts.filter((part): part is ServicePart => ServicePart.safeParse(part).success);
@@ -72,7 +72,7 @@ export function localCortexEnv(env: Env, runner: { home: string; port: number })
     [brandEnv("BIND")]: named("BIND"),
     [brandEnv("RUNNER_HOME")]: runner.home,
     [brandEnv("RUNNER_PORT")]: String(runner.port),
-    // The old board server's data dir, which the Cortex reads to bring its boards in (#410): where `HOME` put it.
+    // The old board server's data dir, which the Cortex reads to bring its boards in: where `HOME` put it.
     [brandEnv("BOARD_HOME")]: env[brandEnv("BOARD_HOME")] || env[brandEnv("HOME")],
   };
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BackupRow } from "./backup.ts";
 
-// What a board travels as when it is brought into Cortex (#410, docs/features/board-moves.md): its dump, its images by
+// What a board travels as when it is brought into Cortex (docs/features/board-moves.md): its dump, its images by
 // their hashes and, from an old board server, its history beside the dump.
 
 /** An upload travels in pieces of at most this, so a proxy's limit on a body isn't met and a failed one is sent again. */
