@@ -90,12 +90,12 @@ export interface WorkingCopiesService {
   onAppended(listener: () => void): void;
   /**
    * Logs a run of this machine's own Sail as it now stands, inside the write that changed it, under the board's
-   * id for its project. Nothing on a board.
+   * id for its project. Nothing on Cortex.
    */
   logRun(run: SailRun): void;
-  /** Logs what this runner's Sail did on another person's PR, with the board's id for its project. Nothing on a board. */
+  /** Logs what this runner's Sail did on another person's PR, with the board's id for its project. Nothing on Cortex. */
   logRepoPr(reviewed: RepoPrReviewed): void;
-  /** Logs a notification raised here, for the board's inbox. Nothing on a board. */
+  /** Logs a notification raised here, for the board's inbox. Nothing on Cortex. */
   logNotice(input: NotifyInput): void;
   /**
    * Logs a resolve made here, so the board marks the same notifications read. Only one that marked something read
@@ -112,7 +112,7 @@ export function createWorkingCopiesService(
     projects: ProjectsService;
     /** The service layer, for the machine's name; read lazily, since this is part of it. */
     services: () => Services;
-    /** A runner logs; a board has nothing to log. */
+    /** A runner logs; Cortex has nothing to log. */
     logs: boolean;
     /** The home folder, and the runner's own folders (its data dir, its worktrees): never a project's folder. */
     folders?: { home: string; own: readonly string[] };

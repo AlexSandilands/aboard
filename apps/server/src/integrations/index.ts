@@ -312,13 +312,12 @@ export interface IntegrationOverrides {
   acpTempDir?: string | null;
 }
 
-/** Builds the git hosts (GitHub: GraphQL with a gh token) and T3 Code integrations, the review watchdog, backup and Sail. */
 /** How long a stop waits for Cortex to say a carried task's links before it goes by what it has. */
 const CURRENT_LINKS_WITHIN_MS = 10_000;
 
+/** Builds the git hosts and T3 Code integrations, the review watchdog, backup and Sail. */
 export function createIntegrations(deps: IntegrationDeps, overrides: IntegrationOverrides = {}): Integrations {
-  // A cloud server reaches GitHub through its own app, shared by every board on it; a board elsewhere through gh
-  // (ADR 0034).
+  // Cortex reaches GitHub through its own app, shared by every board on it; a runner through gh (ADR 0034).
   const githubApp =
     deps.config.role === "cortex"
       ? createGithubApp({
@@ -401,7 +400,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         }
       : {}),
   });
-  // On a board, the threads of a task a machine holds are in that machine's T3 Code: everything here reaches them
+  // On Cortex, the threads of a task a machine holds are in that machine's T3 Code: everything here reaches them
   // through it. Built before the machines are (below), and only called after.
   const t3 = isRunner
     ? ownT3
@@ -513,12 +512,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   };
   const bringImage = async (id: string) => bucket?.bringImage(id);
   /**
-   * A moved thread's options (#234): the task's branches as its links name them, each on origin's refs so the new
+   * A moved thread's options: the task's branches as its links name them, each on origin's refs so the new
    * worktree starts from what was pushed (the machine fetches first), and no worktree a machine kept from before.
    */
   const movedT3Options = (taskId: string, options: T3LaunchOptions): T3LaunchOptions =>
     withMovedT3Branches(deps.services().tasks.summary(taskId), options);
-  /** Why a started task's session can't be opened again: the task has moved to another machine since (#234). */
+  /** Why a started task's session can't be opened again: the task has moved to another machine since. */
   const sessionMovedAway = (link: Extract<TaskLink, { kind: "agent_session" }>): string | null => {
     if (!link.taskId) return null;
     const s = deps.services();
@@ -1470,7 +1469,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const choice = handoffId ? customHandoffs.get(handoffId).model : undefined;
       // The task's branches come from git, beside T3's options; a git failure only leaves the pinned group out.
       // A Backlog task handed to a machine when the thread starts: that machine's T3 Code, and none of the branches here.
-      // A started task moved there for this thread (#234): the branches its links name, which that machine fetches.
+      // A started task moved there for this thread: the branches its links name, which that machine fetches.
       // Moved, here or there, the thread starts from what is pushed: the branches the links name, from origin.
       const moving = moveTo ? launchOn.move(taskId, moveTo) : null;
       if (launchOn.target(taskId, moveTo)) {

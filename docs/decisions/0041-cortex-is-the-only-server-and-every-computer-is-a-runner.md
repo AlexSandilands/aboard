@@ -3,6 +3,13 @@
 Status: Accepted. Built (#E8, #394-#399, #401, #405, #410); working offline (#400) is later work. Corrected by
 [0046](0046-machine-trust-is-a-property-of-its-credential.md): a call this computer's runner passes on was a machine's,
 not the owner's; with `local` sign-in it is the owner's now, and every other machine has the trust the owner gives it.
+Amended by #421 for Tailscale: the rule under "What each provider may face" that the login is believed from loopback
+with serve's forwarding headers no longer holds. With `tailscale` sign-in the server also listens on a Unix socket,
+`<data dir>/serve/tailscale.sock` (0600 in a 0700 folder), and `tailscale serve` points at it. The login header is
+believed on that socket alone, where the guard checks `X-Forwarded-Host` against the server's hosts instead of `Host`;
+over TCP it names nobody. Tailscale sign-in is refused on Windows, which has no such socket to restrict. Recorded by #425:
+Windows has no background service for Cortex (#397): there, this computer's Cortex runs in the desktop app or as
+`<id>-server --cortex`.
 
 Supersedes "Local boards stay" in [0025](0025-cortex-cloud-server.md#one-server-one-protocol), and with it the local
 board's guard of [0003](0003-localhost-guard.md) for the server: 0003 stays the guard of a runner. Retires
@@ -66,7 +73,7 @@ server over one protocol, and each board lives on exactly one server.
   proves who is there.
 - **What each provider may face.** `local` and `stand-in` refuse any exposed address. `tailscale` starts only with
   `PROXY=tailscale` and no `BIND`, so `tailscale serve` is the one way in, and the login it names is believed only from
-  it: from loopback, with serve's forwarding headers. A `Tailscale-User-*` header anywhere else is refused, like another
+  it: from loopback, with serve's forwarding headers (amended: from serve's Unix socket only; see Status). A `Tailscale-User-*` header anywhere else is refused, like another
   proxy's header. `passkey`, `oidc` and `workos` prove who is there, so they work at any address.
 - **Passkeys are the server's own, and a shell on its computer is the way back in.** The first passkey is added with a
   one-time setup link that `<id>-server sign-in setup` prints on the server's computer (in the image, its entrypoint's

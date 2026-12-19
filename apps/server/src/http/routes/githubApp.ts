@@ -19,8 +19,8 @@ const Return = z.object({
 /**
  * Connecting a cloud server's GitHub App (ADR 0034, docs/features/cortex.md#github): the owner's alone, at a signed-in
  * browser, as devices are. GitHub sends the browser back to `…/callback` with the code and the state, and after the app
- * is installed to `…/installed`; both answer with a redirect to Settings. Only in the cortex role: a board elsewhere
- * reaches GitHub with `gh`.
+ * is installed to `…/installed`; both answer with a redirect to Settings. Only in the cortex role: a runner reaches
+ * GitHub with `gh`.
  */
 export function registerGithubAppRoutes(app: Hono, { config, integrations, server }: AppContext): void {
   const githubApp = integrations.githubApp;

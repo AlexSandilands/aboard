@@ -50,7 +50,7 @@ export type TaskOrigin = z.infer<typeof TaskOrigin>;
  * - `start`: the owner started a thread on it from the board.
  * - `spoken`: the owner said yes to the connector, which called approve_task.
  * - `before_gate`: the task is older than the gate.
- * - `moved`: the owner brought the board it is on into Cortex, signed in (#410), or moved it here before (ADR 0037).
+ * - `moved`: the owner brought the board it is on into Cortex, signed in, or moved it here before (ADR 0037).
  * - `trusted`: an agent on a machine the owner trusts made it (ADR 0046); `TaskApproval.trust` says which, and how far.
  * - `sail`: the owner turned Sail on for it, signed in.
  * - `planned`: the owner moved it to Planned, signed in.

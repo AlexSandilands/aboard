@@ -160,7 +160,7 @@ export function dumpBoard(db: Db): BoardDump {
 }
 
 /**
- * What a migration carries beside the dump (#399): the rows of `MIGRATION_TABLES` this schema has, and the settings
+ * What a migration carries beside the dump: the rows of `MIGRATION_TABLES` this schema has, and the settings
  * named by `settings`, read in one transaction.
  */
 export function dumpMigrationExtras(db: Db, settings: readonly string[]): MigrationExtras {

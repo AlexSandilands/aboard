@@ -18,7 +18,7 @@ import { deviceOf } from "../caller.ts";
 import { ownerOnlyTo } from "../publicGuard.ts";
 import { errorResponse, handle, noContent, parseBody, parseQuery } from "../respond.ts";
 
-// Cortex's routes for bringing boards in (#410, docs/features/board-moves.md#migrating-into-cortex): the old board
+// Cortex's routes for bringing boards in (docs/features/board-moves.md#migrating-into-cortex): the old board
 // server's folder on its computer, and board files out and in. Only the owner at a browser uses them: a file holds every
 // board's history, and bringing one in makes boards.
 

@@ -8,7 +8,7 @@ import { createSql } from "../db/repos/sql.ts";
 
 /**
  * What a backup leaves out because it is this computer's, which a new board on this computer wants, and which a
- * migration into the Cortex this computer runs tasks for carries (#399).
+ * migration into the Cortex this computer runs tasks for carries.
  */
 export const THIS_COMPUTERS = ["t3Token", "t3Access", "terminal", "terminalOpenIn", "socialNetwork"];
 /** Not a new board's: what names a project, and the views, which filter by them. */

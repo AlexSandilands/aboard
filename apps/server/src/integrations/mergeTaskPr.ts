@@ -44,7 +44,7 @@ const CANT_MERGE = "the signed-in account can't merge it";
 
 /**
  * `canMerge`, when given, is the host's own answer to whether it may merge (GitHost.mergeAllowed) and stands in for the
- * snapshot's: a held task's snapshot is the machine's reading, with the machine's account, not the server's app.
+ * snapshot's: the snapshot may be older than the app's current grant, which is what counts.
  */
 export function autoMergeVerdict(
   services: Services,

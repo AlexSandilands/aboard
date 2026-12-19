@@ -627,7 +627,7 @@ export function createAgentSessionsIntegration(deps: {
    */
   machineId?: string;
   /**
-   * Why a session can't be opened again because its task has moved to another machine since (#234); null when it can.
+   * Why a session can't be opened again because its task has moved to another machine since; null when it can.
    * A board's: a runner holds only the tasks it was given.
    */
   movedAway?: (link: SessionLink) => string | null;

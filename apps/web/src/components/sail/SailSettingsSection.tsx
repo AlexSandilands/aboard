@@ -178,7 +178,7 @@ function LimitsSection({ engine }: { engine: SailEngineSettings }) {
   const saveLimits = (input: UpdateSailEngineInput) => updateBoard.mutate(input);
   const clockNote = " (each machine's local time)";
   const capInfo =
-    "Each machine counts its own runs, from midnight on its own clock. Work this board does itself counts from midnight in its time zone.";
+    "A machine's runs count from midnight on its own clock. Work this board does itself counts from midnight in its time zone.";
   return (
     <SettingsSection
       id="sail.limits.spending"

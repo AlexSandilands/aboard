@@ -15,7 +15,7 @@ export function createSignInProvider({ provider }: Pick<SignInConfig, "provider"
     case "tailscale":
       return createTailscaleProvider();
     case "passkey":
-      // The server's own pages (http/routes/passkeys.ts).
+      // The server's own pages (http/routes/passkey.ts).
       return { kind: "ceremony" };
     case "local":
       return createLocalProvider();

@@ -40,10 +40,9 @@ import { boardImages } from "./build.ts";
 import { dumpBoard, dumpMigrationExtras } from "../services/backup/dump.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 
-// The reader of an old board server's data folder (#410, docs/features/board-moves.md#migrating-into-cortex). The board
-// role is gone from this version's future, so nothing of it runs: its databases are copied into a folder of our own and
-// opened there with this version's migrations, which upgrades an older schema on the copy. The old folder is never
-// written to; its images are read where they are.
+// The reader of an old board server's data folder (docs/features/board-moves.md#migrating-into-cortex). Its databases
+// are copied into a folder of our own and migrated there, so an older schema upgrades on the copy and the old folder
+// is never written to; its images are read where they are.
 
 /** The old board server's data folder on this computer: `BOARD_HOME`, else `~/.<id>`. */
 export const oldDataDirOf = (env: NodeJS.ProcessEnv = process.env): string => oldBoardHomeOf(env);

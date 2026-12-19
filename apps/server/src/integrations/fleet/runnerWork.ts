@@ -272,8 +272,8 @@ const toolsHere = (tools: RunToolScope, projectId: string): RunToolScope => ({
 
 export interface RunnerWork {
   /**
-   * Starts a job the board sent: work on a held task, or an operation without one. Throws VALIDATION for one this
-   * version can't do (or arguments it can't take), CONFLICT for a task not held here or a project with no checkout.
+   * Starts a job Cortex sent: work in a project (a task's comes with its project), or an operation without one. Throws
+   * VALIDATION for one this version can't do (or arguments it can't take), CONFLICT for a project with no checkout.
    */
   start(request: unknown): MachineJobState;
   /**

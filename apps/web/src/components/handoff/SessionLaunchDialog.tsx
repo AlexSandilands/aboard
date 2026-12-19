@@ -135,7 +135,7 @@ function SessionLaunch({
   preset: CustomHandoff | null;
   onDone: () => void;
 }) {
-  // Whether the session writes code, which decides whether the strip can move a started task for it (#234). The
+  // Whether the session writes code, which decides whether the strip can move a started task for it. The
   // composer owns Plan with me and reports it here, where the launch options are read for wherever the pick is.
   const [planning, setPlanning] = useState(() => !fixLinkId && !preset && defaultHandoffMode(task) === "plan");
   const kind = fixLinkId
@@ -219,7 +219,7 @@ function Composer({
   fix: PrFixInfo | null;
   /** The custom hand-off the dialog opens on: its prompt, and its model and workspace picked. */
   preset: CustomHandoff | null;
-  /** Where this session runs when it moves a started task (#234). */
+  /** Where this session runs when it moves a started task. */
   move: MovePick;
   onPlanChange: (plan: boolean) => void;
   onDone: () => void;
@@ -256,7 +256,7 @@ function Composer({
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
   // A follow-up starts where the code is: the epic's branch while it's only there, else the default branch.
-  // A session moving the task to another machine starts from the task's branch, from origin (#234).
+  // A session moving the task to another machine starts from the task's branch, from origin.
   // The move check's branch first: it reads the machine with the code, so it knows a CLI session's branch too.
   const check = useMoveCheck(move.moveTo ? task : null, move.moveTo, "session");
   // Once checked, its answer stands, none included: that machine names only a branch origin has.
@@ -302,7 +302,7 @@ function Composer({
   // Where the session runs (fleet.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
   const { placement } = useRunOn(task);
-  // A session that writes code on a started task runs where the strip's pick is, moving the task there (#234).
+  // A session that writes code on a started task runs where the strip's pick is, moving the task there.
   const moveLine = move.moveTo
     ? moveStatus(
         { data: check.data, pending: check.isPending, error: check.error?.message ?? null },

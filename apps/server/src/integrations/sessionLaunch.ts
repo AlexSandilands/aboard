@@ -74,11 +74,11 @@ export function createSessionLaunch(deps: {
   /** The machine holding a task, which makes a session's folder and link there; Cortex's only. */
   remote?: () => Pick<RemoteWork, "holder" | "prepareSession" | "sessionOptions">;
   /**
-   * The machine a session on a task it doesn't hold would be handed to first (ADR 0020, machines/launchOn.ts): its
+   * The machine a session on a task it doesn't hold would be handed to first (ADR 0020, fleet/launchOn.ts): its
    * options are that machine's, as for a held task. The start goes through the hand-over, wrapped by the caller.
    */
   launchTarget?: (taskId: string, moveTo?: string | null) => { id: string; name: string } | null;
-  /** Whether a session that writes code started with `moveTo` moves the task (machines/launchOn.ts `move`, #234). */
+  /** Whether a session that writes code started with `moveTo` moves the task (fleet/launchOn.ts `move`). */
   moves?: (taskId: string, moveTo: string) => boolean;
 }): SessionLaunchIntegration {
   /**
@@ -186,7 +186,7 @@ export function createSessionLaunch(deps: {
       const cliEffort = (harness: AgentHarness) =>
         typed(harness) ? cliEffortFor(harness, typed(harness)?.effort) : profileCliEffort(profile, harness);
       // A task a machine holds runs its session there, and so does a Backlog task handed over when it starts. A started
-      // task moved for this session (#234): where it goes.
+      // task moved for this session: where it goes.
       const moved = moveTo !== undefined && (deps.moves?.(task.id, moveTo) ?? false);
       const holder = moved
         ? (deps.launchTarget?.(task.id, moveTo) ?? null)
@@ -248,7 +248,7 @@ export function createSessionLaunch(deps: {
 /**
  * The refs a moved session can start from, with each of the task's branches as `origin/<name>`: the destination
  * fetches origin before it makes the worktree, so a branch the machine with the code pushed is there to start from
- * even when this checkout hasn't fetched it yet (#234).
+ * even when this checkout hasn't fetched it yet.
  */
 export function withOriginBranches(branches: readonly string[], task: readonly TaskBranch[]): string[] {
   const extra = task.map((b) => `origin/${b.name}`).filter((ref) => !branches.includes(ref));
@@ -256,7 +256,7 @@ export function withOriginBranches(branches: readonly string[], task: readonly T
 }
 
 /**
- * A moved thread's options (#234): the task's branches as its links name them, each on origin's refs so the new
+ * A moved thread's options: the task's branches as its links name them, each on origin's refs so the new
  * worktree starts from what was pushed (the machine fetches first), and no worktree a machine kept from before.
  */
 export function withMovedT3Branches(

@@ -207,7 +207,7 @@ an epic, when the provider is added and on in Settings → Agents → Providers 
 
 Each of these entries can be left out of the menus by the `handoffMenus` setting (T3 Code, Claude Code, Copilot; each
 switch merges in, like notification kinds). Its **Show in hand-off menus** switches were on the Providers page, removed
-in #401 and not on Cortex yet ([provider settings](sail.md#provider-settings)), so `PATCH /api/settings` sets it. Turning
+with the board role and not on Cortex ([provider settings](sail.md#provider-settings)), so `PATCH /api/settings` sets it. Turning
 one off takes it out of the hand-off, Plan tasks and Fix PR menus (`canStartT3Thread`,
 `handoffClis`), for someone who has the tool but doesn't want it offered. Sessions and threads already linked still open.
 

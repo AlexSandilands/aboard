@@ -96,7 +96,7 @@ export interface BoardScope extends ServerData {
   projectMoves: () => ProjectMoves;
   /** A Cortex's moves of the whole server to or from another host (ADR 0043); null on any other server. */
   serverMoves: () => ServerMoves | null;
-  /** A Cortex's: the old board server's folder and board files (#410). */
+  /** A Cortex's: the old board server's folder and board files. */
   bringing: () => BoardBringing | null;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;

@@ -34,7 +34,7 @@ export function signInFileEnv(runnerHome: string): Record<string, string> {
 }
 
 export function signInEnv(signIn: StoredSignIn): Record<string, string> {
-  // With the secret the copy's secrets were sealed under: `local` makes one at every start otherwise.
+  // With the secret the copy's secrets were sealed under, so this host doesn't fall back to the one it keeps itself.
   if (signIn.kind === "local") {
     return { [brandEnv("SIGN_IN")]: "local", [brandEnv("COOKIE_SECRET")]: signIn.cookieSecret };
   }

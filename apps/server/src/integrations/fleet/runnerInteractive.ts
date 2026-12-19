@@ -48,10 +48,9 @@ import {
 } from "./detachedSessions.ts";
 import type { CarriedLinker } from "./carriedLinks.ts";
 
-// Interactive work a board starts on a task this runner holds (docs/features/fleet.md#interactive-work):
-// threads in this machine's own T3 Code, and the folder and link of a CLI session the board then opens over SSH, or,
-// for a cloud board, which has no terminal, starts here in a detached tmux session (detachedSessions.ts).
-// Both answer at once, unlike a job: the board's dialog is waiting.
+// Interactive work Cortex starts on a task this runner holds (docs/features/fleet.md#interactive-work):
+// threads in this machine's own T3 Code, and CLI sessions started here in a detached tmux session
+// (detachedSessions.ts). Both answer at once, unlike a job: the board's dialog is waiting.
 
 export interface RunnerInteractive {
   t3(request: unknown): Promise<unknown>;
@@ -236,7 +235,7 @@ export function createRunnerInteractive(deps: {
             ...(request.choice ? { choice: request.choice } : {}),
           });
         case "start": {
-          // A thread from origin's copy of a branch (a task moved here, #234): fetched first, as a worktree the
+          // A thread from origin's copy of a branch (a task moved here): fetched first, as a worktree the
           // board's sessions make here is, so it starts from what the machine it came from pushed.
           const workspace = request.input.workspace;
           if (workspace.mode === "new_worktree" && workspace.baseRef?.startsWith("origin/")) {

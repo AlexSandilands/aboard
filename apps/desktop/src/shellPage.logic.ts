@@ -78,7 +78,7 @@ export type ShellPage =
   /** The address of a Cortex elsewhere, as typed, and why it wasn't taken; `cloud` came from In the cloud. */
   | { kind: "cortex-address"; cloud: boolean; address: string; error: string | null; checking: boolean }
   /**
-   * The old board server's boards written to a file for a Cortex elsewhere (#410): under way, written, or why not.
+   * The old board server's boards written to a file for a Cortex elsewhere: under way, written, or why not.
    * `lines` are what the command said: where the file is, how to import it, the machines to connect again.
    */
   | { kind: "old-boards-export"; status: "writing" | "written" | "failed"; file: string; lines: string }
@@ -204,7 +204,7 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
     notice: page.refused ? `${page.refused} Nothing was changed.` : null,
     choices: [
       // The boards from before: This computer, opened where they are brought in, read from their folder and never
-      // changed (#409).
+      // changed.
       ...(page.oldBoard
         ? [
             {

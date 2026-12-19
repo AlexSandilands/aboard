@@ -49,7 +49,7 @@ export interface HeaderSignIn {
   identify(c: Context): SignedInAccount | null;
 }
 
-/** The server's own pages ask the browser for the owner's passkey (http/routes/passkeys.ts). */
+/** The server's own pages ask the browser for the owner's passkey (http/routes/passkey.ts). */
 export interface CeremonySignIn {
   kind: "ceremony";
 }

@@ -4,9 +4,9 @@ import { LabelHue } from "./labels.ts";
 import { MigrationProject, MoveImage, MOVE_MAX_DUMP_BYTES, Sha256Hex } from "./moves.ts";
 import { SERVER_LAUNCHER_NAME } from "./runnerInstall.ts";
 
-// Bringing boards into a Cortex without the server they ran on (#410, docs/features/board-moves.md#migrating-into-cortex):
+// Bringing boards into a Cortex without the server they ran on (docs/features/board-moves.md#migrating-into-cortex):
 // a Cortex on this computer reads the old board server's data folder itself, read-only; any Cortex takes a board file,
-// written from that folder or exported from another Cortex. Both build the boards as #399's migration did: with all their
+// written from that folder or exported from another Cortex. Both build the boards as the first migration into Cortex did: with all their
 // history, projects of one repository combined, machines' numbers made the board's.
 
 /** Cortex: the old board server's data folder on its computer. `GET`: what is there. `POST …/bring`: build it here. */

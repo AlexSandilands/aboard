@@ -1,6 +1,13 @@
 # 0047 Machines say what happened in their checkouts, and Cortex keeps what it hands them
 
-Status: Accepted
+Status: Accepted. Recorded by #425, from decisions made on tasks:
+- **A machine's provider report is kept per board** (`machine_reports`, a board table; #E12): a machine answers each
+  board from that board's own store, whose settings say which providers are on and where each CLI is
+  ([plan limits](../features/plan-limits.md#each-machines-report)).
+- **Only the machine's owner can keep its session history to itself** (#E17): beside the board's Share session history
+  switch, the machine has one of its own that only `<id>-server share-sessions` on that machine sets. Cortex can't turn
+  it on, even with several people on it.
+- **Two features didn't come back through a machine** (#E15): the Digest and the Demo director were dropped, not moved.
 
 Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. Follows
 [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md) (Cortex is the only server) and

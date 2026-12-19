@@ -45,7 +45,7 @@ export interface SetupDeps {
   setSwitches: (switches: ServiceSwitches) => void;
   /** The data dir of the board server this computer ran before Cortex (`oldBoardHomeOf`), when it has one. */
   oldBoard: () => string | null;
-  /** `<id>-server old-boards export`: the old boards written to a file for a Cortex elsewhere (#410). */
+  /** `<id>-server old-boards export`: the old boards written to a file for a Cortex elsewhere. */
   exportOld: () => Promise<number>;
   /** The board or Cortex this machine's runner connects to (its connection file), if any. */
   connectedTo: () => { name: string; url: string } | null;
@@ -147,7 +147,7 @@ async function elsewhere(choice: SetupChoice, given: string | undefined, code: s
 }
 
 /**
- * The boards of the board server this computer ran before Cortex (#410), whose folder nothing changes: this machine's
+ * The boards of the board server this computer ran before Cortex, whose folder nothing changes: this machine's
  * Cortex reads it and brings them in from its Settings; a Cortex elsewhere imports them from a file written here.
  */
 async function offerOldBoards(choice: SetupChoice, old: string, deps: SetupDeps): Promise<void> {

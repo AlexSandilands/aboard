@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 
-// The codes a person reads off one screen and types on another: to pair a runner (fleetAuth.ts) and to let a machine
-// join (joinCodes.ts). Each works once and not for long.
+// The codes a person reads off one screen and types on another, to let a machine join (joinCodes.ts). Each works
+// once and not for long.
 
 // No 0/O or 1/I/L, so a code read aloud or retyped can't be got wrong. Each symbol is just under 5 bits.
 const ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";

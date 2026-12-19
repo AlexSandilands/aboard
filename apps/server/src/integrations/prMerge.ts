@@ -239,7 +239,7 @@ export function createPrMerges(deps: {
       if (task.status !== "review") throw new AppError("VALIDATION", "Only a task in Review can merge its PR");
       const snapshot = link.snapshot;
       if (!snapshot) throw new AppError("VALIDATION", "Refresh the PR before merging it");
-      // A held task's snapshot is the machine's reading, with the machine's account; the app's grant is what counts here.
+      // The snapshot may be older than the app's current grant, which is what counts here.
       const known = hosts.forHost(link.ref.host);
       const canMerge = known?.mergeAllowed ? await known.mergeAllowed(link.ref) : snapshot.canMerge;
       if (!canMerge) {
