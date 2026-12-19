@@ -7,10 +7,12 @@ import {
   type BoardSnapshot,
   type DeviceList,
 } from "@repo/contracts";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AppContext } from "../app.ts";
 import { joinBoard } from "../integrations/fleet/join.ts";
 import { agentHold } from "../sail/limits.ts";
+import { openServerStore } from "./store.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
 import { testBrowser } from "../test/signIn.ts";
@@ -61,6 +63,21 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     expect(returnTo).toBe(`/b/${id}/settings?task=1`);
     const other = await signIn(s, returnTo);
     expect(other.back.headers.get("location")).toBe(`${s.server.url}/b/${id}/settings?task=1`);
+  });
+
+  // Not an older version's state: the server writes its own list first and copies it to the board a moment later, so
+  // a crash between the two leaves this.
+  it("keeps a device added just before the server was cut off", async () => {
+    const first = await boardsServer(CLOUD);
+    await signIn(first);
+    await first.stop();
+    // In the server's list, and the copy never heard of it.
+    const store = openServerStore(join(first.config.homeDir, "server.sqlite"));
+    const [known] = store.devices.list();
+    store.devices.add({ ...known!, id: "late", name: "late" });
+    store.close();
+    const s = await boardsServer(first.config);
+    expect(s.host.store.devices.get("late")).not.toBeNull();
   });
 
   it("lets the owner alone change boards, and every agent see them", async () => {
