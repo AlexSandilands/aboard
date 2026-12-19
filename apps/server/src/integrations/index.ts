@@ -41,6 +41,7 @@ import type { RunScript } from "./scriptRunner.ts";
 import type { EventBus } from "../bus.ts";
 import { boardLabel } from "../boards/label.ts";
 import type { BoardScope } from "../boards/types.ts";
+import type { ServerMoveTiming } from "../serverMoves/sender.ts";
 import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
 import type { SignInProvider } from "./signIn/types.ts";
 import type { Services } from "../services/types.ts";
@@ -230,6 +231,8 @@ export interface IntegrationOverrides {
   backupFetch?: typeof fetch;
   /** Reaches the other Cortex of a move of the whole server (ADR 0043). */
   moveFetch?: typeof fetch;
+  /** Tests: a move of the whole server's tries and checks, spaced out over seconds on a real one. */
+  serverMoveTiming?: ServerMoveTiming;
   /** A Cortex's own runner, which tests have none of otherwise. */
   cortexOwnRunner?: () => string | null;
   /** The id of the credential that runner connects with: `self` follows it, not the instance id (M1). */
@@ -238,6 +241,8 @@ export interface IntegrationOverrides {
   tailnetName?: () => Promise<string | null>;
   /** Tests: stops a move of a project between boards at a point, as if the server died there (ADR 0040). */
   projectMoveCrash?: (point: "started" | "images" | "loaded" | "removed") => void;
+  /** Tests: how long Sail waits after a change for more before it passes over the board (1s). */
+  sailDebounceMs?: number;
   /** Tests: how long a project move waits for machines to say they stopped work on tasks they lost. */
   projectMoveSettleMs?: number;
   /** Tests: stops a bring of old boards after its `n`th board is listed, as if the server died there. */
@@ -289,6 +294,10 @@ export interface IntegrationOverrides {
   fleet?: {
     /** How long a machine may be quiet before it counts as disconnected, and how often that is looked at. */
     contact?: { disconnectAfterMs?: number; lookEveryMs?: number };
+    /** The first wait before a machine that didn't answer is asked again, which doubles from there (2s). */
+    retryMs?: number;
+    /** How long one read of a machine's log is held open while it has nothing to say (8s). */
+    pollWaitMs?: number;
   };
   /** A runner's own checks and update: the programs it probes for logins, and what an update downloads and runs. */
   runnerHost?: {
@@ -767,6 +776,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     bus: deps.bus,
     runner,
+    ...(overrides.sailDebounceMs !== undefined ? { debounceMs: overrides.sailDebounceMs } : {}),
     baseMergeCheck: createBaseMergeChecks({
       services: deps.services,
       fleet: () => fleet,
@@ -897,6 +907,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     fleet,
     bringImage,
     runGit: overrides.runGit ?? defaultRunGit,
+    ...(overrides.fleet?.retryMs !== undefined ? { retryMs: overrides.fleet.retryMs } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const machineProviders: MachineProvidersIntegration = createMachineProviders({
@@ -967,6 +978,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     bringImage,
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
+    ...(overrides.fleet?.retryMs !== undefined ? { retryMs: overrides.fleet.retryMs } : {}),
+    ...(overrides.fleet?.pollWaitMs !== undefined ? { pollWaitMs: overrides.fleet.pollWaitMs } : {}),
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });

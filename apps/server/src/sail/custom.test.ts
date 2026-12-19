@@ -20,6 +20,7 @@ import { asOwner, signInBrowser } from "../test/signIn.ts";
 import { SAIL_BACKGROUND_MAX, createSailEngine, type SailEngine } from "./engine.ts";
 import { cloudPlacement } from "./placement.ts";
 import type { RunnerRequest, RunnerResult } from "./types.ts";
+import { SERVER_WAIT } from "../test/timeouts.ts";
 
 const plan: PlanInput = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const HOUR = 3_600_000;
@@ -172,7 +173,7 @@ async function setup(
         last = seen;
         expect(still && jobs("DELETE") >= ended).toBe(true);
       },
-      { interval: 20 },
+      { ...SERVER_WAIT, interval: 20 },
     );
     await tick();
   };
@@ -1651,7 +1652,7 @@ describe("custom automations: an agent with a check script", () => {
     vi.setSystemTime(Date.now() + SLOT);
     engine.start();
     // The start's pass runs the check; its end asks for another, which starts the agent.
-    await vi.waitFor(() => expect(agentRuns).toHaveLength(1));
+    await vi.waitFor(() => expect(agentRuns).toHaveLength(1), SERVER_WAIT);
     expect(scriptRuns).toHaveLength(1);
     expect(s.sail.runsForProject(project.id)).toHaveLength(1);
     await engine.idle();

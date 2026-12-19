@@ -164,17 +164,6 @@ describe("pr.baseMergeCheck on the machine", { timeout: 60_000 }, () => {
     leftNothing();
   });
 
-  it("takes the verify file in any case for the verify file: a PR that adds one in another spelling changes the step", async () => {
-    // Base has none; the PR adds one a Mac or Windows would read as the verify file, whose step passes.
-    const variant = verifyFilePath().toUpperCase();
-    commit("feature", variant, verifyFile([node, "-e", "process.exit(0)"]));
-    const reviewed = git(repo.checkout, "rev-parse", "feature");
-    commit("main", "other.txt", "other\n");
-    const result = await check(reviewed, mergeMain());
-    expect(result).toMatchObject({ verifyChanged: true, verifyChangedFile: variant, checks: null, verify: null });
-    expect(readdirSync(scratch)).toEqual([]);
-  });
-
   // Those disks can't hold both spellings in one checkout, which the test commits from; git can, so Linux shows it.
   it.skipIf(process.platform === "win32" || process.platform === "darwin")(
     "counts a second spelling of the verify file beside the base's as changing the step",

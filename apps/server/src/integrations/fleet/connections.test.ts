@@ -60,7 +60,15 @@ function setup(pingEveryMs?: number, handshakeTimeoutMs?: number) {
     const socket = new FakeSocket();
     return { socket, accepted: connections.accept(device, socket as unknown as WebSocket) };
   };
-  return { h, devices, device, token, open, advance: (ms: number) => (now = new Date(now.getTime() + ms)) };
+  return {
+    h,
+    devices,
+    device,
+    token,
+    open,
+    connections,
+    advance: (ms: number) => (now = new Date(now.getTime() + ms)),
+  };
 }
 
 describe("a connection made with a credential nobody has used yet", () => {
@@ -109,5 +117,37 @@ describe("a machine slow to say who it is", () => {
     expect(socket.readyState).not.toBe(socket.OPEN);
     expect(socket.refusal()).toBeNull();
     expect(h.services.fleet.list()).toEqual([]);
+  });
+});
+
+describe("a machine that connects again while the board still holds its old connection", () => {
+  it("is reached over the new one, and the old one's end later takes nothing away", async () => {
+    const { open, connections, device } = setup();
+    const first = open();
+    first.socket.answer();
+    await first.accepted;
+    expect(connections.connected(device.id)).toBe(true);
+
+    // The machine lost the first connection without the board hearing of it, and opened another.
+    const second = open();
+    second.socket.answer();
+    await second.accepted;
+    expect(first.socket.readyState).not.toBe(first.socket.OPEN);
+    expect(second.socket.readyState).toBe(second.socket.OPEN);
+    expect(connections.connected(device.id)).toBe(true);
+
+    // A request goes over the new connection only.
+    const before = { first: first.socket.frames.length, second: second.socket.frames.length };
+    void connections.request(device.id, "/fleet/settings", {}, 1_000).catch(() => {});
+    expect(first.socket.frames.length).toBe(before.first);
+    await vi.waitFor(() => expect(second.socket.frames.length).toBe(before.second + 1));
+    expect(second.socket.frames.at(-1)).toMatchObject({ type: "request", path: "/fleet/settings" });
+
+    // The old one's close, heard late, leaves the machine connected by the new one.
+    first.socket.terminate();
+    await Promise.resolve();
+    expect(connections.connected(device.id)).toBe(true);
+    second.socket.terminate();
+    await vi.waitFor(() => expect(connections.connected(device.id)).toBe(false));
   });
 });

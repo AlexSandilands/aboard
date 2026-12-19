@@ -10,6 +10,7 @@ import { boardInBucket } from "../bucketConfig.ts";
 import { createFakeBucket, TEST_BUCKET } from "../test/fakeBucket.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { serverConfig } from "../test/serverConfig.ts";
+import { SERVER_WAIT } from "../test/timeouts.ts";
 
 // What a cloud server's bucket holds of its boards (docs/features/cortex.md#several-boards), and for how long. The
 // databases' copies are Litestream's, which the image's own test runs.
@@ -64,8 +65,8 @@ describe("a board's images in the bucket", () => {
     const [first, second] = [paste(main), paste(work)];
     // Archived before its next look for images, so this one is the archived board's to copy.
     await host.archive(work.id);
-    await vi.waitFor(() => expect(keys()).toContain(`cortex-boards/${work.id}/images/${second.id}.png`));
-    await vi.waitFor(() => expect(keys()).toContain(`cortex-images/${first.id}.png`), { timeout: 10_000 });
+    await vi.waitFor(() => expect(keys()).toContain(`cortex-boards/${work.id}/images/${second.id}.png`), SERVER_WAIT);
+    await vi.waitFor(() => expect(keys()).toContain(`cortex-images/${first.id}.png`), SERVER_WAIT);
     expect(keys()).toHaveLength(2);
   }, 15_000);
 

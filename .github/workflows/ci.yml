@@ -41,12 +41,11 @@ jobs:
   test-ubuntu:
     name: test (ubuntu-latest, ${{ matrix.suite }})
     runs-on: ubuntu-latest
-    strategy: &test-strategy
+    strategy:
       fail-fast: false
       matrix:
-        # The server suite is most of the time, so it runs in shards; the packages job also builds the desktop app. With
-        # three, the two heaviest files on Windows (pushGuard and the git backup tests) shared a shard that ran ~220s
-        # against ~130s for the others.
+        # The server suite is most of the time, so it runs in shards; the packages job also builds the desktop app. The
+        # shards are split by each file's time (apps/server/src/test/shardSequencer.ts).
         suite: [packages, server 1/4, server 2/4, server 3/4, server 4/4]
     steps: &test-steps
       - name: Keep Defender off the checkout and temp folders
@@ -76,7 +75,12 @@ jobs:
   test-windows:
     name: test (windows-latest, ${{ matrix.suite }})
     runs-on: windows-latest
-    strategy: *test-strategy
+    strategy:
+      fail-fast: false
+      matrix:
+        # The same server suite takes about three times as long on Windows, where starting servers, git and node costs
+        # more, so it has six shards: with four, the slowest set the time to green at ~4.5 minutes.
+        suite: [packages, server 1/6, server 2/6, server 3/6, server 4/6, server 5/6, server 6/6]
     steps: *test-steps
 
   check-ubuntu:

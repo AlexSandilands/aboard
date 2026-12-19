@@ -6,7 +6,7 @@ import { CLONE_PROJECT_OPERATION, fleetProjectT3Path } from "@repo/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
-import { PROCESS_WAIT } from "../../test/timeouts.ts";
+import { PROCESS_WAIT, SERVER_WAIT } from "../../test/timeouts.ts";
 import { fakeMachineT3 } from "../../test/fakeT3Socket.ts";
 import type { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
@@ -262,11 +262,13 @@ describe("a project's folder on a machine", () => {
     });
     const { machine, project, projects } = await setup({}, failing);
     projects.clone(machine.id, project.id, { path: "~/denied/app", url: "git@github.com:acme/app.git" });
-    await vi.waitFor(async () =>
-      expect((await projects.view(machine.id)).projects[0]?.clone).toMatchObject({
-        state: "failed",
-        error: "Couldn't clone git@github.com:acme/app.git: Permission denied",
-      }),
+    await vi.waitFor(
+      async () =>
+        expect((await projects.view(machine.id)).projects[0]?.clone).toMatchObject({
+          state: "failed",
+          error: "Couldn't clone git@github.com:acme/app.git: Permission denied",
+        }),
+      SERVER_WAIT,
     );
     projects.dismissClone(machine.id, project.id);
     expect((await projects.view(machine.id)).projects[0]?.clone).toBeNull();
@@ -287,18 +289,20 @@ describe("a project's folder on a machine", () => {
     });
     const { machine, project, projects } = await setup({}, slow);
     projects.clone(machine.id, project.id, { path: "~/slow/app", url: "git@github.com:acme/app.git" });
-    await vi.waitFor(async () =>
-      expect((await projects.view(machine.id)).projects[0]?.clone).toMatchObject({
-        state: "running",
-        progress: "Receiving objects:  10% (1/10)",
-      }),
+    await vi.waitFor(
+      async () =>
+        expect((await projects.view(machine.id)).projects[0]?.clone).toMatchObject({
+          state: "running",
+          progress: "Receiving objects:  10% (1/10)",
+        }),
+      SERVER_WAIT,
     );
     expect(() =>
       projects.clone(machine.id, project.id, { path: "~/slow/again", url: "git@github.com:acme/app.git" }),
     ).toThrow("That project is being cloned there already");
     projects.dismissClone(machine.id, project.id);
-    await vi.waitFor(() => expect(stopped.value).toBe(true));
-    await vi.waitFor(async () => expect((await projects.view(machine.id)).projects[0]?.clone).toBeNull());
+    await vi.waitFor(() => expect(stopped.value).toBe(true), SERVER_WAIT);
+    await vi.waitFor(async () => expect((await projects.view(machine.id)).projects[0]?.clone).toBeNull(), SERVER_WAIT);
   });
 
   it("makes a project of its own for a clone inside a folder another of the runner's projects is rooted at", async () => {
@@ -596,7 +600,7 @@ describe("forgetting a project's folder on a machine", () => {
     await projects.set(machine.id, project.id, "~/Projects/app");
 
     board.services.projects.delete(project.id);
-    await vi.waitFor(() => expect(rootedAt(runner)).toEqual([]));
+    await vi.waitFor(() => expect(rootedAt(runner)).toEqual([]), SERVER_WAIT);
     expect(runner.services.workingCopies.checkouts()).toEqual([]);
     expect(projects.state(machine.id, project.id)).toBe("not-set-up");
   });
@@ -616,7 +620,7 @@ describe("forgetting a project's folder on a machine", () => {
 
     clock.now = new Date(clock.now.getTime() + 11 * 60_000);
     await board.integrations.fleet.refresh(machine.id);
-    await vi.waitFor(() => expect(rootedAt(runner)).toEqual([]));
+    await vi.waitFor(() => expect(rootedAt(runner)).toEqual([]), SERVER_WAIT);
     expect(runner.services.workingCopies.checkouts()).toEqual([]);
   });
 
