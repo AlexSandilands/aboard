@@ -1120,13 +1120,18 @@ so its Folder row and placement read it as they read any project's folder there.
   that machine whatever was picked (`workPlaces.placeOf`). The folder is sent only to that machine (`folderFor`), which
   adopts it as its project there (`workingCopies.folderProject`) rather than cloning: a project of its own at exactly
   that folder, even inside another project's folder (`/notes/drafts` beside `/notes`). The folder is kept as Cortex
-  spells it and judged by its real path, so a link to it or a trailing slash names the same folder: one of the board's
-  projects can't take another's folder by a link to it, and an agent's project there is adopted whatever the spelling. Each job Cortex sends there
+  spells it and known by one key (`folderKey`: the real path the file system gives the spelling as typed, so `..` after
+  a link goes where the link leads, lowercased for a Windows drive or share). Judging it, finding its project, checking
+  who owns it and the one-run lock below all use that key, so a link to it, `..` after one, a trailing slash or another
+  case names the same folder: one of the board's projects can't take another's folder by any of them, even by a link
+  it already had that has since been pointed at the other's folder, and an agent's project there is adopted whatever
+  the spelling. Each job Cortex sends there
   adopts the folder as it starts, so a run after the folder or machine is changed works in the new one, with no task
   handed over first, and it refuses work while the folder is gone. In a folder inside no git repository (`isPlainFolder`, which looks above it too, so a project at
   `<repo>/apps/web` still gets worktrees) there is no worktree to make: a session asked
   for a new worktree works in the folder itself, and so does a task's headless Sail run, which records no worktree, so
-  cleanup never removes the folder (`startHeadless`). One such run works in a folder at a time, by its real path across every board on the machine; the next is skipped with the reason and starts on a later pass (`MachineWaitError`, which a machine's job carries back to Cortex). In a git repository with no `origin` the run gets a worktree as usual, from `main`, `master` or else the branch the folder is on, and is told to commit on its branch, since there is nothing to push. Auto runs it headless rather than in T3 Code, which always makes a
+  cleanup never removes the folder (`startHeadless`). One such run works in a folder at a time, by its key across every board on the machine, and works in the folder
+  that key names; the next is skipped with the reason and starts on a later pass (`MachineWaitError`, which a machine's job carries back to Cortex). In a git repository with no `origin` the run gets a worktree as usual, from `main`, `master` or else the branch the folder is on, and is told to commit on its branch, since there is nothing to push. Auto runs it headless rather than in T3 Code, which always makes a
   worktree; an automation that runs only in T3 Code says why it can't. Making such a project of a folder through REST
   (`POST /api/projects` with `onMachine`) is the owner's at a browser; an agent names its folder through its machine.
 - **A removed machine** leaves its projects, with nothing running for them: Sail says `MACHINE_REMOVED`, and the

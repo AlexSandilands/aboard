@@ -8,7 +8,7 @@ import {
   type CustomTrigger,
 } from "@repo/contracts";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1190,6 +1190,61 @@ describe("a folder project's folder on its machine", () => {
     mkdirSync(drafts);
     const agents = runner.services.projects.create({ title: "Drafts", workspaceRoot: drafts });
     expect(mapped("p-3", `${drafts}/`).id).toBe(agents.id);
+  });
+
+  // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
+  it.skipIf(process.platform === "win32")(
+    "judges, finds and keys a folder as the file system reads it: a link, then `..`",
+    async () => {
+      const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "folder-dotdot-")));
+      stops.push(() => rmSync(dir, { recursive: true, force: true }));
+      const trees = join(dir, "trees");
+      const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: trees });
+      stops.push(pair.stop);
+      const { runner } = pair;
+      const notes = join(dir, "notes");
+      mkdirSync(join(notes, "child"), { recursive: true });
+      const alias = join(dir, "alias");
+      symlinkSync(join(notes, "child"), alias);
+      const mapped = (id: string, folder: string) =>
+        runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
+      const first = mapped("p-1", notes);
+      // `alias/..` is `notes`, not `dir`: another project can't take it that way, and the same one is found by it.
+      expect(() => mapped("p-2", `${alias}/..`)).toThrow(/already another project's folder/);
+      expect(mapped("p-1", `${alias}/..`).id).toBe(first.id);
+      // A link inside the runner's own folder that leads out with `..` is judged where it leads, and finds no project
+      // of the runner's rooted at its own folder.
+      mkdirSync(join(trees, "own"), { recursive: true });
+      const own = runner.services.projects.create({ title: "Own", workspaceRoot: trees });
+      const ok = join(dir, "ok");
+      mkdirSync(join(ok, "child"), { recursive: true });
+      symlinkSync(join(ok, "child"), join(trees, "out"));
+      const out = mapped("p-3", `${join(trees, "out")}/..`);
+      expect(out.id).not.toBe(own.id);
+    },
+  );
+
+  it("doesn't let a link retargeted at another project's folder carry its project there", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "folder-retarget-"));
+    stops.push(() => rmSync(dir, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: join(dir, "trees") });
+    stops.push(pair.stop);
+    const { runner } = pair;
+    const ok = join(dir, "ok");
+    const other = join(dir, "other");
+    mkdirSync(ok);
+    mkdirSync(other);
+    const link = join(dir, "link");
+    symlinkSync(other, link, "junction");
+    const mapped = (id: string, folder: string) =>
+      runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
+    mapped("p-1", ok);
+    const second = mapped("p-2", link);
+    expect(mapped("p-2", link).id).toBe(second.id);
+    // The link now leads to p-1's folder: p-2, named by the same link, can't follow it there.
+    unlinkSync(link);
+    symlinkSync(ok, link, "junction");
+    expect(() => mapped("p-2", link)).toThrow(/already another project's folder/);
   });
 
   it("is still sent to the launch dialogs once it has gained a git remote the owner hasn't keyed it by", async () => {

@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { AppError } from "../errors.ts";
 import { isFullPath, projectFolderRefusal } from "../integrations/fleet/projectFolders.ts";
-import { canonicalPath } from "../sail/worktrees.ts";
+import { folderKey } from "../sail/worktrees.ts";
 import type { Core } from "./core.ts";
 import type { ResolveMatch } from "./notifications.ts";
 import type { ProjectsService, Services } from "./types.ts";
@@ -175,14 +175,19 @@ export function createWorkingCopiesService(
   };
 
   /**
-   * The runner's project rooted at `folder`, if it has one (not one whose folder merely holds it), by the real folder:
-   * a link to it or a trailing slash names the same one.
+   * The runner's projects rooted at `folder` (not one whose folder merely holds it), by its key (`folderKey`): a link to
+   * it, `..` after one, a trailing slash or another case names the same folder. Each project's root is read again,
+   * so a link retargeted since it was chosen counts where it leads now.
    */
-  const projectAt = (folder: string): Project | null => {
-    const real = canonicalPath(folder);
-    return (
-      deps.projects.list().find((p) => p.workspaceRoot !== null && canonicalPath(p.workspaceRoot) === real) ?? null
-    );
+  const projectsAt = (folder: string): Project[] => {
+    const key = folderKey(folder);
+    return deps.projects.list().filter((p) => p.workspaceRoot !== null && folderKey(p.workspaceRoot) === key);
+  };
+
+  /** Whether `p` is another board project's than `boardProjectId`'s. */
+  const ownedElsewhere = (p: Project, boardProjectId: string) => {
+    const owner = copies.project(p.id)?.boardId;
+    return Boolean(owner) && owner !== boardProjectId;
   };
 
   const service: WorkingCopiesService = {
@@ -245,16 +250,19 @@ export function createWorkingCopiesService(
         machineName,
       });
       if (refusal) throw new AppError("CONFLICT", `${project.title} can't use that folder: ${refusal}`);
-      // Kept as Cortex spells it, judged by the real folder: a link to it, or a trailing slash, is the same folder.
-      if (known?.workspaceRoot && canonicalPath(known.workspaceRoot) === canonicalPath(folder)) return known;
+      // Kept as Cortex spells it, judged by its key. Another board project's folder is refused even to a project that
+      // already has it by name: a link retargeted since would otherwise carry it into the other's folder.
+      const at = projectsAt(folder);
+      if (at.some((p) => p.id !== known?.id && ownedElsewhere(p, project.id))) {
+        throw new AppError("CONFLICT", `${folder} is already another project's folder on ${machineName()}`);
+      }
+      if (known && at.some((p) => p.id === known.id)) return known;
       return core.write(() => {
         // The runner's project at exactly that folder, never one whose folder merely holds it: resolving `/notes/drafts`
         // would find `/notes`, another of the board's projects, and the two would take turns with its folder.
-        const existing = projectAt(folder);
-        const owner = existing ? copies.project(existing.id) : null;
-        if (owner?.boardId && owner.boardId !== project.id) {
-          const machine = deps.services().settings.get().machineName;
-          throw new AppError("CONFLICT", `${folder} is already another project's folder on ${machine}`);
+        const existing = projectsAt(folder).find((p) => p.id !== known?.id) ?? null;
+        if (existing && ownedElsewhere(existing, project.id)) {
+          throw new AppError("CONFLICT", `${folder} is already another project's folder on ${machineName()}`);
         }
         const mapped = { boardId: project.id, remote: project.remote, remoteUrl: project.remoteUrl };
         if (known && !existing) {
@@ -295,11 +303,11 @@ export function createWorkingCopiesService(
         const mapping = ownMapping(project);
         const machine = machineName || deps.services().settings.get().machineName;
         // A project of this runner's already at that folder: one an agent made there, or another of the board's.
-        const existing = projectAt(folder);
-        const owner = existing ? copies.project(existing.id) : null;
-        if (owner?.boardId && owner.boardId !== project.id) {
+        const at = projectsAt(folder);
+        if (at.some((p) => ownedElsewhere(p, project.id))) {
           throw new AppError("CONFLICT", `That folder is already the checkout of another project on ${machine}`);
         }
+        const existing = at.find((p) => p.id !== mapping?.projectId) ?? at[0] ?? null;
         if (mapping) {
           const running = repos.sailRuns
             .withStatus(SAIL_ACTIVE_STATUSES)

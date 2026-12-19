@@ -3,6 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { MachineCheckoutCheck } from "@repo/contracts";
 import type { RunGit } from "../backup.ts";
+import { canonicalPath } from "../../sail/worktrees.ts";
 import { remoteIdentity } from "./checkouts.ts";
 
 // The folders a runner checks before one becomes a project's checkout there (ADR 0019,
@@ -218,12 +219,9 @@ export function projectFolderRefusal(
   rules: Pick<FolderRules, "home" | "forbidden" | "machineName">,
 ): string | null {
   if (!isFullPath(folder)) return `${folder} isn't a full path; choose the folder again`;
-  let real: string;
-  try {
-    real = realPath(folder);
-  } catch {
-    return `${folder} isn't there on ${rules.machineName()} any more`;
-  }
+  if (!existsSync(folder)) return `${folder} isn't there on ${rules.machineName()} any more`;
+  // As its project is found and its one run is keyed (folderKey).
+  const real = canonicalPath(folder);
   if (!statSync(real).isDirectory()) return `${shortenHome(real, rules.home)} is a file, not a folder`;
   return forbiddenReason(real, rules);
 }

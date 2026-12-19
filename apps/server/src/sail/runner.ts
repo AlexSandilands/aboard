@@ -21,7 +21,6 @@ import {
   runModelRecord,
   runNeeds,
   userMcpServers,
-  normalizeWorkspaceKey,
   type RunShape,
   type T3ModelBinding,
   type AgentHarness,
@@ -79,7 +78,14 @@ import {
   type RunnerResult,
   type RunPatch,
 } from "./types.ts";
-import { canonicalPath, createWorktree, defaultBranchOf, removeWorktree, type Worktree } from "./worktrees.ts";
+import {
+  canonicalPath,
+  createWorktree,
+  defaultBranchOf,
+  folderKey,
+  removeWorktree,
+  type Worktree,
+} from "./worktrees.ts";
 
 // Carries out Sail's agent actions (docs/features/sail.md#runners): a new T3 Code thread, a nudge into
 // the task's live thread, or `claude -p` (or another CLI's headless mode) in a worktree of its own.
@@ -222,7 +228,7 @@ export function t3WorkspaceNote(branch: string | null, defaultBranch: string | n
 
 export function createSailRunner(deps: {
   /**
-   * The folders with no git repository a run is working in now (normalizeWorkspaceKey). A runner that works for several
+   * The folders with no git repository a run is working in now, by `folderKey`. A runner that works for several
    * boards has a Sail runner per board, which share one (runner/stores.ts): one folder is still one folder. Its own when
    * not given.
    */
@@ -768,12 +774,14 @@ export function createSailRunner(deps: {
     if (!project.workspaceRoot) throw new Error(`${project.title} has no workspace folder to make a worktree from`);
     // A folder with no git repository (a Cortex project known by its machine and folder) has no worktree to make: the
     // run works in the folder itself, and records no worktree, so cleanup never removes the user's folder.
-    if (isPlainFolder(project.workspaceRoot)) {
-      const folder = project.workspaceRoot;
+    // Where its spelling leads (a link, `..` after one), as its project was judged and found (folderKey).
+    const root = canonicalPath(project.workspaceRoot);
+    if (isPlainFolder(root)) {
+      const folder = root;
       // One run at a time there: two agents editing the same files, with no git to tell their changes apart, would
       // undo each other's. The next one waits for a later pass (MachineWaitError), as for a machine that is busy. By
-      // the real folder: two boards may name it two ways (a link to it, a trailing slash).
-      const key = normalizeWorkspaceKey(canonicalPath(folder));
+      // its key: two boards may name it two ways (a link to it, `..` after one, a trailing slash, another case).
+      const key = folderKey(folder);
       if (inPlainFolders.has(key)) {
         throw new MachineWaitError(`another of Sail's runs is working in ${folder}, which isn't a git repository`);
       }

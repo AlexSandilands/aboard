@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
@@ -340,6 +349,46 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       rmSync(folder, { recursive: true, force: true });
     }
   });
+
+  // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
+  it.skipIf(process.platform === "win32")(
+    "keys a plain folder's one run, and runs it, where a link and the `..` after it lead",
+    async () => {
+      const folder = realpathSync(join(repo.worktrees, ".."));
+      const plain = join(folder, `plain-${randomUUID().slice(0, 8)}`);
+      mkdirSync(join(plain, "child"), { recursive: true });
+      const alias = `${plain}-alias`;
+      symlinkSync(join(plain, "child"), alias);
+      let finish!: () => void;
+      const first = new Promise<void>((resolve) => (finish = resolve));
+      const plainFolders = new Set<string>();
+      const one = setup({
+        plainFolders,
+        agent: async () => {
+          await first;
+          return result({ result: "Done", session_id: SESSION });
+        },
+      });
+      const two = setup({ plainFolders });
+      one.h.services.projects.update(one.project.id, { workspaceRoot: plain });
+      // `alias/..` is the same folder, though its spelling reads as the folder that holds it.
+      two.h.services.projects.update(two.project.id, { workspaceRoot: `${alias}/..` });
+      const running = one.start({ options: { runner: "headless" } });
+      try {
+        await vi.waitFor(() => expect(one.jobs).toHaveLength(1));
+        await expect(two.start({ options: { runner: "headless" } })).rejects.toThrow(MachineWaitError);
+        expect(two.jobs).toEqual([]);
+      } finally {
+        finish();
+        await running;
+      }
+      // And once it is free, the run works in the folder the spelling leads to.
+      await two.start({ options: { runner: "headless" } });
+      expect(two.jobs.map((job) => job.cwd)).toEqual([plain]);
+      rmSync(alias, { force: true });
+      rmSync(plain, { recursive: true, force: true });
+    },
+  );
 
   it("runs in a project folder that isn't a git repository itself, recording no worktree; T3 only can't", async () => {
     const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
