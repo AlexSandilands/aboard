@@ -1,25 +1,28 @@
 import { typedBoardName, type BoardList, type BoardMove, type ListedBoard } from "@repo/contracts";
-import { PencilIcon, PlusIcon } from "lucide-react";
+import { InfoIcon, PencilIcon, PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { BoardDot } from "~/components/boards/BoardDot";
 import {
   boardActions,
+  boardDates,
   boardFacts,
   boardGroups,
   boardPlace,
   deleteText,
   movedRestoreWarning,
   nameProblem,
+  nextRowAction,
 } from "~/components/boards/boards.logic";
 import { HueSwatches } from "~/components/labels/HueSwatches";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { useNow } from "~/hooks/useNow";
+import { clearSettledError } from "~/lib/request.logic";
 import { cn } from "~/lib/utils";
 import { useArchiveBoard, useBoards, useDeleteBoard, useRestoreBoard, useUpdateBoard } from "~/state/boards";
 import { useCloudBackups } from "~/state/queries";
-import { Callout, Part, ToneBadge } from "../fleet/parts";
+import { Callout, ToneBadge } from "../fleet/parts";
 import { CopyButton, SettingsGroup, SettingsNote, SettingsSectionHeader } from "../settingsLayout";
 import { NewBoardDialog } from "./NewBoardDialog";
 
@@ -72,7 +75,7 @@ function ColorButton({ board }: { board: ListedBoard }) {
       <PopoverTrigger
         aria-label={`Colour of ${board.name}`}
         title="Change colour"
-        className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-10"
       >
         <BoardDot color={board.color} />
       </PopoverTrigger>
@@ -83,20 +86,25 @@ function ColorButton({ board }: { board: ListedBoard }) {
   );
 }
 
-function ArchiveCallout({ board, onDone }: { board: ListedBoard; onDone: () => void }) {
-  const archive = useArchiveBoard();
+type Archive = ReturnType<typeof useArchiveBoard>;
+type Remove = ReturnType<typeof useDeleteBoard>;
+type Restore = ReturnType<typeof useRestoreBoard>;
+
+// The row owns each request, not its confirmation: closed while it runs, the confirmation would lose its answer and
+// could be opened again to send a second one (`nextRowAction`).
+
+function ArchiveCallout({ board, archive, onDone }: { board: ListedBoard; archive: Archive; onDone: () => void }) {
   return (
     <Callout tone="warning">
       <p>
-        <strong className="font-semibold">Archive {board.name}?</strong> It stays here and you can still read it, but
-        nothing runs on it and nothing can be changed. Its machines disconnect. You can restore it at any time.
+        <strong className="font-semibold">Archive {board.name}?</strong> It becomes read-only until you restore it.
       </p>
       <Refusal error={archive.error} />
       <div className="flex flex-wrap gap-2">
-        <Button size="xs" disabled={archive.isPending} onClick={() => archive.mutate(board.id, { onSuccess: onDone })}>
+        <Button size="sm" disabled={archive.isPending} onClick={() => archive.mutate(board.id, { onSuccess: onDone })}>
           Archive
         </Button>
-        <Button size="xs" variant="ghost" onClick={onDone}>
+        <Button size="sm" variant="ghost" disabled={archive.isPending} onClick={onDone}>
           Cancel
         </Button>
       </div>
@@ -104,8 +112,7 @@ function ArchiveCallout({ board, onDone }: { board: ListedBoard; onDone: () => v
   );
 }
 
-function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => void }) {
-  const remove = useDeleteBoard();
+function DeleteCallout({ board, remove, onDone }: { board: ListedBoard; remove: Remove; onDone: () => void }) {
   const bucket = useCloudBackups().data?.bucket != null;
   const [typed, setTyped] = useState("");
   const fieldId = useId();
@@ -127,9 +134,11 @@ function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => vo
           autoComplete="off"
           className="max-w-72"
           value={typed}
+          // Locked while it deletes: an edit then would send a second delete.
+          disabled={remove.isPending}
           onChange={(e) => {
             setTyped(e.target.value);
-            remove.reset();
+            clearSettledError(remove);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") submit();
@@ -142,10 +151,10 @@ function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => vo
       </div>
       <Refusal error={remove.error} />
       <div className="flex flex-wrap gap-2">
-        <Button size="xs" variant="destructive" disabled={!matches || remove.isPending} onClick={submit}>
+        <Button size="sm" variant="destructive" disabled={!matches || remove.isPending} onClick={submit}>
           Delete for good
         </Button>
-        <Button size="xs" variant="ghost" onClick={onDone}>
+        <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={onDone}>
           Cancel
         </Button>
       </div>
@@ -154,8 +163,17 @@ function DeleteCallout({ board, onDone }: { board: ListedBoard; onDone: () => vo
 }
 
 /** A board a move archived goes its own way once it is turned back on, so that is asked first. */
-function TurnBackOnCallout({ board, moved, onDone }: { board: ListedBoard; moved: BoardMove; onDone: () => void }) {
-  const restore = useRestoreBoard();
+function TurnBackOnCallout({
+  board,
+  moved,
+  restore,
+  onDone,
+}: {
+  board: ListedBoard;
+  moved: BoardMove;
+  restore: Restore;
+  onDone: () => void;
+}) {
   return (
     <Callout tone="warning">
       <p>
@@ -163,10 +181,10 @@ function TurnBackOnCallout({ board, moved, onDone }: { board: ListedBoard; moved
       </p>
       <Refusal error={restore.error} />
       <div className="flex flex-wrap gap-2">
-        <Button size="xs" disabled={restore.isPending} onClick={() => restore.mutate(board.id, { onSuccess: onDone })}>
+        <Button size="sm" disabled={restore.isPending} onClick={() => restore.mutate(board.id, { onSuccess: onDone })}>
           Turn it back on
         </Button>
-        <Button size="xs" variant="ghost" onClick={onDone}>
+        <Button size="sm" variant="ghost" disabled={restore.isPending} onClick={onDone}>
           Cancel
         </Button>
       </div>
@@ -181,15 +199,43 @@ const Refusal = ({ error }: { error: Error | null }) =>
     </p>
   ) : null;
 
+/** What a row leaves out, one click deeper: why it couldn't be opened, its dates and where its file is. */
+function BoardDetails({ board }: { board: ListedBoard }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={<Button size="icon-xs" variant="ghost" className="pointer-coarse:size-10" />}
+        aria-label={`About ${board.name}`}
+      >
+        <InfoIcon />
+      </PopoverTrigger>
+      <PopoverPopup align="end" width="md" padding="compact">
+        <div className="flex flex-col gap-1.5 text-xs">
+          {board.error ? <p className="break-words text-destructive-foreground">{board.error}</p> : null}
+          <p className="text-muted-foreground">{boardDates(board).join(" · ")}</p>
+          <p className="text-muted-foreground">{boardPlace(window.location.host)}</p>
+          <p className="flex min-w-0 items-center gap-1">
+            <span className="min-w-0 font-mono break-all">{board.folder}</span>
+            <CopyButton text={board.folder} label="Copy the folder's path" />
+          </p>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
 function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
   const [doing, setDoing] = useState<"rename" | "archive" | "delete" | "turn-on" | null>(null);
   const restore = useRestoreBoard();
+  const archive = useArchiveBoard();
+  const remove = useDeleteBoard();
+  const busy = restore.isPending || archive.isPending || remove.isPending;
   const can = boardActions(board, list);
-  const done = () => setDoing(null);
-  const toggle = (what: "archive" | "delete" | "turn-on") => setDoing(doing === what ? null : what);
+  const done = () => setDoing(nextRowAction(doing, null, busy));
+  const toggle = (what: "rename" | "archive" | "delete" | "turn-on") => setDoing(nextRowAction(doing, what, busy));
   const archived = board.state === "archived";
   return (
-    <li className="flex flex-col gap-2 py-1.5">
+    <li className="flex flex-col gap-2 px-3 py-2.5 sm:px-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         {/* Grayed out, but not what can be done with it. */}
         <div className={cn("min-w-0 flex-1 basis-64", archived && "opacity-60 grayscale")}>
@@ -205,13 +251,17 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
                     <BoardDot color={board.color} />
                   </span>
                 )}
-                <span className="min-w-0 text-sm font-medium break-words">{board.name}</span>
+                <span className="min-w-0 truncate text-sm font-medium" title={board.name}>
+                  {board.name}
+                </span>
                 {list.canManage ? (
                   <Button
                     size="icon-micro"
                     variant="ghost-muted"
+                    className="pointer-coarse:size-10"
                     aria-label={`Rename ${board.name}`}
-                    onClick={() => setDoing("rename")}
+                    disabled={busy}
+                    onClick={() => toggle("rename")}
                   >
                     <PencilIcon className="size-3" />
                   </Button>
@@ -222,24 +272,19 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
             </span>
           )}
           <p className="ps-6.5 text-xs text-muted-foreground tabular-nums">{boardFacts(board).join(" · ")}</p>
-          <p className="flex min-w-0 items-center gap-1 ps-6.5 text-xs text-muted-foreground">
-            <span className="min-w-0">
-              {boardPlace(window.location.host)} <span className="font-mono break-all">{board.folder}</span>
-            </span>
-            <CopyButton text={board.folder} label="Copy the folder's path" />
-          </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          <BoardDetails board={board} />
           {can.open ? (
-            <Button size="xs" variant="ghost" render={<a href={board.path} aria-label={`Open ${board.name}`} />}>
+            <Button size="sm" variant="outline" render={<a href={board.path} aria-label={`Open ${board.name}`} />}>
               Open
             </Button>
           ) : null}
           {can.restore || can.retry ? (
             <Button
-              size="xs"
+              size="sm"
               variant="outline"
-              disabled={restore.isPending}
+              disabled={busy}
               aria-expanded={board.moved && can.restore ? doing === "turn-on" : undefined}
               onClick={() => (board.moved && can.restore ? toggle("turn-on") : restore.mutate(board.id))}
             >
@@ -248,10 +293,11 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
           ) : null}
           {can.archive ? (
             <Button
-              size="xs"
+              size="sm"
               variant="outline"
               aria-label={`Archive ${board.name}`}
               aria-expanded={doing === "archive"}
+              disabled={busy}
               onClick={() => toggle("archive")}
             >
               Archive…
@@ -259,10 +305,11 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
           ) : null}
           {can.delete ? (
             <Button
-              size="xs"
+              size="sm"
               variant="outline"
               aria-label={`Delete ${board.name}`}
               aria-expanded={doing === "delete"}
+              disabled={busy}
               onClick={() => toggle("delete")}
             >
               Delete…
@@ -270,16 +317,16 @@ function BoardRow({ board, list }: { board: ListedBoard; list: BoardList }) {
           ) : null}
         </div>
       </div>
-      {board.error || restore.error ? (
+      {restore.error ? (
         <Callout tone="error">
-          <p className="break-words">{restore.error?.message ?? board.error}</p>
+          <p className="break-words">{restore.error.message}</p>
         </Callout>
       ) : null}
       {doing === "turn-on" && can.restore && board.moved ? (
-        <TurnBackOnCallout board={board} moved={board.moved} onDone={done} />
+        <TurnBackOnCallout board={board} moved={board.moved} restore={restore} onDone={done} />
       ) : null}
-      {doing === "archive" && can.archive ? <ArchiveCallout board={board} onDone={done} /> : null}
-      {doing === "delete" && can.delete ? <DeleteCallout board={board} onDone={done} /> : null}
+      {doing === "archive" && can.archive ? <ArchiveCallout board={board} archive={archive} onDone={done} /> : null}
+      {doing === "delete" && can.delete ? <DeleteCallout board={board} remove={remove} onDone={done} /> : null}
     </li>
   );
 }
@@ -289,37 +336,36 @@ function BoardsCard({ list }: { list: BoardList }) {
   useNow(30_000);
   const { active, archived } = boardGroups(list);
   const rows = (boards: ListedBoard[]) => (
-    <ul className="flex flex-col">
+    <ul className="flex flex-col divide-y divide-border/50">
       {boards.map((board) => (
         <BoardRow key={board.id} board={board} list={list} />
       ))}
     </ul>
   );
   return (
-    <SettingsGroup>
-      <Part title={archived.length > 0 ? "Active" : "On this server"}>{rows(active)}</Part>
-      {archived.length > 0 ? <Part title="Archived">{rows(archived)}</Part> : null}
-      {list.boards.length === 1 ? (
-        <SettingsNote>
-          Make another board to keep things apart, such as one for personal projects beside this one. Each has its own
-          projects, tasks, settings and Sail.
-        </SettingsNote>
+    <>
+      <SettingsGroup>{rows(active)}</SettingsGroup>
+      {archived.length > 0 ? (
+        <div className="space-y-2.5 pt-4">
+          <SettingsSectionHeader title="Archived" />
+          <SettingsGroup>{rows(archived)}</SettingsGroup>
+        </div>
       ) : null}
-    </SettingsGroup>
+    </>
   );
 }
 
-/** Settings › Integrations › Boards: the boards of this server (docs/features/boards.md#the-boards-page). */
+/** Settings › Server › Boards: the boards of this server (docs/features/boards.md#the-boards-page). */
 export function BoardsSection() {
   const boards = useBoards();
   const [making, setMaking] = useState(false);
   return (
-    <section id="integrations.boards.list" className="scroll-mt-4 space-y-2.5">
+    <section id="server.boards.list" className="scroll-mt-4 space-y-2.5">
       <SettingsSectionHeader
         title="Boards"
         headerAction={
           boards.data?.canManage ? (
-            <Button id="integrations.boards.new" size="xs" variant="outline" onClick={() => setMaking(true)}>
+            <Button id="server.boards.new" size="xs" variant="outline" onClick={() => setMaking(true)}>
               <PlusIcon /> New board…
             </Button>
           ) : null
@@ -334,7 +380,7 @@ export function BoardsSection() {
               <p role="alert" className="min-w-0 flex-1 text-xs text-muted-foreground">
                 Couldn&apos;t load the boards. {boards.error.message}
               </p>
-              <Button size="xs" variant="outline" disabled={boards.isFetching} onClick={() => void boards.refetch()}>
+              <Button size="sm" variant="outline" disabled={boards.isFetching} onClick={() => void boards.refetch()}>
                 {boards.isFetching ? "Trying…" : "Try again"}
               </Button>
             </div>

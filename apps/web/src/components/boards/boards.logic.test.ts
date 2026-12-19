@@ -2,7 +2,9 @@ import type { BoardList, ListedBoard } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SUGGESTED_HUES } from "../labels/labels.logic";
 import {
+  nextRowAction,
   boardActions,
+  boardDates,
   boardFacts,
   boardGroups,
   boardPlace,
@@ -98,16 +100,13 @@ describe("the Boards page", () => {
   });
 
   it("says what is known of a board", () => {
-    expect(boardFacts(main, "en-GB")).toEqual(["3 tasks", "Created 10 Dec 2026", "Not used yet"]);
-    expect(boardFacts({ ...old, taskCount: 1, lastUsedAt: NOON_ON_THE_10TH }, "en-GB")).toEqual([
-      "1 task",
-      "Created 10 Dec 2026",
-      "Last used 2h ago",
-      "Archived 10 Dec 2026",
-    ]);
+    expect(boardFacts(main, "en-GB")).toEqual(["3 tasks"]);
+    expect(boardFacts({ ...old, taskCount: 1 }, "en-GB")).toEqual(["1 task", "Archived 10 Dec 2026"]);
     expect(boardFacts({ ...main, taskCount: 0 }, "en-GB")[0]).toBe("No tasks");
     // One that can't be read has no count.
-    expect(boardFacts(broken, "en-GB")[0]).toBe("Created 10 Dec 2026");
+    expect(boardFacts(broken, "en-GB")).toEqual([]);
+    expect(boardDates(main, "en-GB")).toEqual(["Created 10 Dec 2026", "Not used yet"]);
+    expect(boardDates({ ...old, lastUsedAt: NOON_ON_THE_10TH }, "en-GB")[1]).toBe("Last used 2h ago");
   });
 
   it("names the server a board is stored on", () => {
@@ -201,5 +200,22 @@ describe("the Boards page", () => {
     }
     expect(boards.map(({ color }) => color).toSorted((a, b) => a - b)).toEqual(SUGGESTED_HUES);
     expect(SUGGESTED_HUES).toContain(newBoardColor({ boards }));
+  });
+});
+
+describe("nextRowAction", () => {
+  it("opens one confirmation at a time, and closes it when asked again", () => {
+    expect(nextRowAction(null, "delete", false)).toBe("delete");
+    expect(nextRowAction("delete", "archive", false)).toBe("archive");
+    expect(nextRowAction("delete", "delete", false)).toBeNull();
+    expect(nextRowAction("delete", null, false)).toBeNull();
+  });
+
+  it("keeps the confirmation whose request is running, so it can't be sent again or lose its answer", () => {
+    expect(nextRowAction("delete", null, true)).toBe("delete");
+    expect(nextRowAction("delete", "delete", true)).toBe("delete");
+    expect(nextRowAction("delete", "archive", true)).toBe("delete");
+    // Rename goes through here too: opening its field mid-delete would hide the delete and its refusal.
+    expect(nextRowAction<"rename" | "delete">("delete", "rename", true)).toBe("delete");
   });
 });

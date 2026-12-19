@@ -49,7 +49,7 @@ export interface Boards {
   restore(id: string): Promise<ListedBoard>;
   /** For good. `typed` has to be its name, and it has to be archived, or not to open at all. */
   delete(id: string, typed: string): Promise<void>;
-  /** The machine each `runner` credential belongs to, on whichever board it joined. */
+  /** The machine each `runner` credential belongs to, online as its one connection is. */
   machines: () => Map<string, DeviceMachine & { board: string }>;
   /**
    * A credential was revoked: whatever is connected with it is cut off, and the approvals a machine's trust gave are

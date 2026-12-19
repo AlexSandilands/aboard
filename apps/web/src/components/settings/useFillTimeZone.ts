@@ -33,7 +33,7 @@ export function useFillTimeZone(): void {
     const toastId = toastManager.add({
       type: "info",
       title: `Time zone set to ${settings.timeZone}`,
-      description: "Taken from this browser, for automations' schedules and recurring tasks.",
+      description: "Taken from this browser, for every board's schedules and recurring tasks.",
       actionProps: {
         children: "Change",
         onClick: () => {

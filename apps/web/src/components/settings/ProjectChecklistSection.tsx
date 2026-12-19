@@ -317,7 +317,8 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
       <SettingsRow
         id="project.checks.enabled"
         title="Run the checks"
-        description="What this project needs on a machine beyond the machine's own tools. An agent proposes them from a machine's checkout of the repository; the board runs the accepted checks on each machine it's set up on every 10 minutes, with no shell, and never installs anything."
+        description="What this project needs on a machine beyond its own tools."
+        info="An agent proposes them from a machine's checkout of the repository; the board runs the accepted checks on each machine it's set up on every 10 minutes, with no shell, and never installs anything."
         status={
           generating ? (
             <span className="inline-flex items-center gap-1.5">
@@ -370,13 +371,13 @@ function ChecklistBody({ project, view }: { project: Project; view: ProjectCheck
         title="Checks"
         description={
           !listed
-            ? "None yet. An agent proposes them the first time the project is set up on a machine, or now with Propose checks."
+            ? "None yet."
             : !listed.enabled
               ? "Off: no check runs, and machine cards show none of this project's."
               : drafts > 0
                 ? `${drafts} proposed by the agent from the repository. Nothing runs until you accept it.`
                 : view.machines.length === 0
-                  ? "Set the project up on a machine (its Projects part under Settings › Fleet) for them to run there."
+                  ? "Set the project up on a machine (its Providers tab under Server › Fleet) for them to run there."
                   : `Last run: ${checksRan}.`
         }
         control={

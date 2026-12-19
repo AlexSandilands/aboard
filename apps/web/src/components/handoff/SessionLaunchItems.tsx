@@ -36,7 +36,7 @@ export function SessionLaunchItems({
   const openSettings = useOpenSettings();
   const openCard = (machineId: string) => {
     useMachineFocus.getState().focus(machineId);
-    openSettings("integrations.fleet.list");
+    openSettings("server.fleet.list");
   };
   return (
     <>

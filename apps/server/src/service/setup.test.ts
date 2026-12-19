@@ -106,7 +106,7 @@ describe("setup", () => {
     expect(await runSetupCommand(["this-machine"], deps)).toBe(0);
     expect(lines.at(-1)).toContain("in /home/u/.board, left as they are");
     expect(lines.at(-1)).toContain("http://127.0.0.1:4319");
-    expect(lines.at(-1)).toContain("Settings › Integrations › Boards");
+    expect(lines.at(-1)).toContain("Settings › Server › Boards");
     expect(ran).not.toContain("old-boards export");
   });
 

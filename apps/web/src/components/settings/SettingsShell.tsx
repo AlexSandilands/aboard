@@ -5,6 +5,7 @@ import { desktopBridge } from "~/lib/desktopBridge";
 import { Outlet, useLocation } from "@tanstack/react-router";
 import {
   BlocksIcon,
+  ServerIcon,
   BotIcon,
   FolderIcon,
   KeyboardIcon,
@@ -61,6 +62,7 @@ const GROUP_ICONS: Record<SettingsGroupId, LucideIcon> = {
   agents: BotIcon,
   sail: SailIcon,
   integrations: BlocksIcon,
+  server: ServerIcon,
   project: FolderIcon,
 };
 

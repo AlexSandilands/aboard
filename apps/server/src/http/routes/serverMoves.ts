@@ -89,12 +89,12 @@ function registerOwnersSide(app: Hono, server: BoardScope, moves: () => ServerMo
   app.post(
     LOCAL_SERVER_MOVES_PATH,
     handle(async (c) => {
-      const { target } = await parseBody(c, StartServerMoveInput);
-      return c.json(await sender().start(target, origin()), 201);
+      const { target, replace } = await parseBody(c, StartServerMoveInput);
+      return c.json(await sender().start(target, origin(), replace ?? null), 201);
     }),
   );
   app.get(SERVER_MOVE_ALLOWED_PATH, async (c) => {
-    const back = `<a class="button primary" href="${escapeHtml(`${server.pagePath()}/settings/integrations#integrations.server`)}">Back to Settings</a>`;
+    const back = `<a class="button primary" href="${escapeHtml(`${server.pagePath()}/settings/server#server.moves`)}">Back to Settings</a>`;
     try {
       const move = await sender().allowed(c.req.query());
       if (!move) return page(c, 400, "This move isn't waiting", "Start it again in Settings, under Move server.", back);

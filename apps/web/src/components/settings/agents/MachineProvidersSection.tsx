@@ -65,7 +65,7 @@ export function MachineProvidersSection({ providers }: { providers: AppSettings[
               title={anyConnected ? "Ask every connected machine again" : "No machine is connected"}
               onClick={() => rescanAll.mutate({})}
             >
-              <RefreshCwIcon className={cn(rescanAll.isPending && "animate-spin")} />
+              <RefreshCwIcon className={cn(rescanAll.isPending && "motion-safe:visible-animate-spin")} />
               <span className="hidden sm:inline">{rescanAll.isPending ? "Rescanning…" : "Rescan all"}</span>
             </Button>
           ) : null
@@ -81,9 +81,7 @@ export function MachineProvidersSection({ providers }: { providers: AppSettings[
         </SettingsGroup>
       ) : machines.length === 0 ? (
         <SettingsGroup>
-          <SettingsNote>
-            No machine works for this board yet. Add one under Integrations › Fleet: each says here which agents it has.
-          </SettingsNote>
+          <SettingsNote>No machine yet: add one under Server › Fleet.</SettingsNote>
         </SettingsGroup>
       ) : (
         machines.map((entry, index) => (
@@ -167,7 +165,7 @@ function MachineCard({
               title={state.rescanBlocked ?? `Ask ${name} again`}
               onClick={() => rescan.mutate({ machineId: entry.machine.id })}
             >
-              <RefreshCwIcon className={cn(busy && "animate-spin")} />
+              <RefreshCwIcon className={cn(busy && "motion-safe:visible-animate-spin")} />
               {busy ? "Rescanning…" : "Rescan"}
             </Button>
           </>
@@ -220,25 +218,33 @@ function ProviderOnMachine({
       {row.label}
     </span>
   );
+  // One verdict; what the machine found (path, version, MCP, models) is behind Details.
   const status = (
-    <span className="flex flex-col gap-1">
-      <span className="flex items-start gap-1.5">
-        <StatusDot tone={row.dot.tone} label={row.dot.label} className="mt-1" />
-        <span>{row.dot.label}</span>
-      </span>
-      {row.status ? <Found id={row.id} status={row.status} ownMcp={row.ownMcp} /> : null}
+    <span className="flex items-start gap-1.5">
+      <StatusDot tone={row.dot.tone} label={row.dot.label} className="mt-1" />
+      <span>{row.dot.label}</span>
     </span>
   );
-  if (!info.cli) return <SettingsRow title={title} status={status} />;
+  const found = row.status ? (
+    <details className="mt-1 text-xs text-muted-foreground">
+      <summary className="cursor-pointer select-none">Details</summary>
+      <span className="mt-1 flex flex-col gap-1">
+        <Found id={row.id} status={row.status} ownMcp={row.ownMcp} />
+      </span>
+    </details>
+  ) : null;
+  if (!info.cli)
+    return (
+      <SettingsRow title={title} status={status}>
+        {found}
+      </SettingsRow>
+    );
   // The command shows only while the MCP server isn't registered there: once it is, it is noise.
   const command =
     row.status?.cli?.found && row.status.mcp && !row.status.mcp.registered && mcpUrl
       ? info.mcpCommand?.(LOCAL_MCP_NAME, mcpUrl)
       : undefined;
   const label = `${info.label} CLI path on ${machineName}`;
-  const description = row.cliPathSet
-    ? `Empty runs ${info.cli} from the PATH there.`
-    : `${machineName} keeps its own path until one is set here.`;
   const control = (
     <BlurInput
       aria-label={label}
@@ -251,20 +257,19 @@ function ProviderOnMachine({
       onSave={(next) => setPath.mutate({ machineId, provider: row.id, path: next.trim() || null })}
     />
   );
-  const children = command ? (
-    <div className="mt-2 space-y-1">
-      <p className="text-xs text-muted-foreground">Register the board's MCP server there:</p>
-      <CommandSnippet command={command} />
-    </div>
-  ) : null;
+  const children = (
+    <>
+      {found}
+      {command ? (
+        <div className="mt-2 space-y-1">
+          <p className="text-xs text-muted-foreground">Register the board's MCP server there:</p>
+          <CommandSnippet command={command} />
+        </div>
+      ) : null}
+    </>
+  );
   return (
-    <SettingsRow
-      id={cliPathRowId(row.id, machineId, primary)}
-      title={title}
-      description={description}
-      status={status}
-      control={control}
-    >
+    <SettingsRow id={cliPathRowId(row.id, machineId, primary)} title={title} status={status} control={control}>
       {children}
     </SettingsRow>
   );

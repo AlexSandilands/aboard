@@ -54,7 +54,7 @@ function CloudBackupRows({ settings, backups }: { settings: AppSettings; backups
         <SettingsRow
           id="board.data.backup-none"
           title={<span className="text-warning-foreground">This board has no backup</span>}
-          description="It is only on the server's own disk, and gone if that is lost. Connect a GitHub repository here, or set up a bucket where the server is hosted."
+          description="It is only on the server's disk."
         />
       )}
       <SettingsRow
@@ -63,11 +63,10 @@ function CloudBackupRows({ settings, backups }: { settings: AppSettings; backups
         description={
           bucket ? (
             <>
-              The database and pasted images are copied to <span className="font-mono">{bucket.name}</span> as they
-              change. An empty server starts again from there.
+              Copied to <span className="font-mono">{bucket.name}</span> as it changes.
             </>
           ) : (
-            "Not set up. A bucket is set where the server is hosted, and copies the board as it changes."
+            "Set where the server is hosted."
           )
         }
         status={
@@ -89,7 +88,7 @@ function CloudBackupRows({ settings, backups }: { settings: AppSettings; backups
         description={
           repository ? (
             <>
-              Backs up to{" "}
+              To{" "}
               <a
                 className="break-all underline underline-offset-2 hover:text-foreground"
                 href={repository.url}
@@ -98,10 +97,9 @@ function CloudBackupRows({ settings, backups }: { settings: AppSettings; backups
               >
                 {repository.name}
               </a>
-              , signing in with a deploy key.
             </>
           ) : (
-            "Backs the board up to a private repository of yours, with a history to restore from."
+            "A private repository of yours, with a history to restore from."
           )
         }
         control={

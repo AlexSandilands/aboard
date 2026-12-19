@@ -22,7 +22,7 @@ import { createContext } from "../context.ts";
 import { openDatabase, type Db } from "../db/database.ts";
 import type { BoardRecord, DeletedBoard } from "../db/repos/boards.ts";
 import { AppError, notFound } from "../errors.ts";
-import { machinesOf } from "../http/routes/devices.ts";
+import { machinesOf, serverMachines } from "../http/routes/devices.ts";
 import { CLOUD_MACHINE_NAME } from "../integrations/cloudBackup.ts";
 import { defaultRunGit } from "../integrations/backup.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
@@ -897,14 +897,20 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         changed();
       }),
 
-    machines: () =>
-      new Map(
-        [...runtimes.values()].flatMap(({ id, ctx }) =>
-          ctx && !held.has(id)
-            ? [...machinesOf(ctx.integrations)].map(([device, machine]) => [device, { ...machine, board: id }])
-            : [],
+    machines: () => {
+      // running() leaves out a board being brought in (held), and so does the rest.
+      const live = running().map(({ record, ctx }) => ({ id: record.id, ctx }));
+      const rest = [...runtimes.values()].flatMap(({ id, ctx }) =>
+        ctx && !held.has(id) && !live.some((b) => b.id === id) ? [{ id, ctx }] : [],
+      );
+      return serverMachines(
+        [...live, ...rest].map(
+          ({ id, ctx }) =>
+            new Map([...machinesOf(ctx.integrations)].map(([device, machine]) => [device, { ...machine, board: id }])),
         ),
-      ),
+        (device) => machines.connections.connected(device),
+      );
+    },
     credentialRevoked: (deviceId) => {
       // Its connections end on every board; its approvals are withdrawn as a lowered level's are.
       for (const { ctx } of runtimes.values()) ctx?.integrations.fleet.credentialRevoked(deviceId);

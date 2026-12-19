@@ -45,13 +45,13 @@ export function machineMode(sync: MachineSkillSync, name: string): { mode: Machi
   return choice ? { mode: choice.mode, body: choice.body } : { mode: "default", body: null };
 }
 
-/** One line for a machine's skills: its dot and words. */
-export function syncLine(sync: MachineSkillSync): { tone: StatusTone; label: string } {
+/** One line for a machine's skills: its dot and words. `connected` is whether the machine is connected now. */
+export function syncLine(sync: MachineSkillSync, connected: boolean): { tone: StatusTone; label: string } {
   switch (sync.state) {
     case "unsupported":
       return { tone: "muted", label: "Runs a version from before skill sync: update it" };
     case "never":
-      return { tone: "muted", label: "Not synced yet: it is once it connects" };
+      return { tone: "muted", label: connected ? "Not synced yet" : "Syncs when it connects" };
     case "syncing":
       return { tone: "muted", label: "Syncing…" };
     case "failed":

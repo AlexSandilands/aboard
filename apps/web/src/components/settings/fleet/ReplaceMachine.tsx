@@ -85,7 +85,7 @@ export function ReplaceMachineCallout({
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
-          size="xs"
+          size="sm"
           variant="destructive"
           disabled={!gone || old.refusal !== null || replace.isPending}
           onClick={() =>
@@ -97,7 +97,7 @@ export function ReplaceMachineCallout({
         >
           {replace.isPending ? "Replacing…" : `Replace the old ${old.name}`}
         </Button>
-        <Button size="xs" variant="ghost" onClick={onCancel}>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
       </div>

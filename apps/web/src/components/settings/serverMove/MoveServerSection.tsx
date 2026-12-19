@@ -6,7 +6,7 @@ import type {
   ServerMoveView,
 } from "@repo/contracts";
 import { CopyIcon, ExternalLinkIcon, ServerIcon, Undo2Icon } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -21,6 +21,7 @@ import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { clearSettledError, readState } from "~/lib/request.logic";
 import { openHref } from "~/lib/t3Links";
 import { cn } from "~/lib/utils";
 import { useBoards } from "~/state/boards";
@@ -34,7 +35,7 @@ import {
 } from "~/state/serverMoves";
 import { Callout, Hint } from "../fleet/parts";
 import { useOpenSettings } from "../settingsNavigation";
-import { SettingsGroup, SettingsNote, SettingsRow, SettingsSection } from "../settingsLayout";
+import { SettingsGroup, SettingsRow, SettingsSection } from "../settingsLayout";
 import {
   beforeTheMove,
   dayOf,
@@ -49,6 +50,9 @@ import {
   platformName,
   runnerLine,
   serverCounts,
+  startBlock,
+  startChecked,
+  startGate,
   SIGN_IN_LABELS,
   signInOf,
   stageLine,
@@ -57,7 +61,7 @@ import {
   type SignInForm,
 } from "./serverMove.logic";
 
-// Settings › Integrations › Move server (docs/features/server-moves.md#from-the-owners-side): the whole Cortex, every board
+// Settings › Server › Move server (docs/features/server-moves.md#from-the-owners-side): the whole Cortex, every board
 // with its devices and machines, to a joined machine or to an empty Cortex at its address, with a week to move back.
 // The server's, so it works while every board is archived for the move.
 
@@ -73,13 +77,18 @@ const Refusals = ({ refusals }: { refusals: BoardMoveRefusal[] }) =>
     <Callout key={refusal.kind} tone="error">
       <p className="font-medium">{refusal.message}</p>
       {refusal.items.length > 0 ? (
-        <ul className="list-disc ps-5 text-xs">
-          {refusal.items.map((item) => (
-            <li key={item} className="break-words">
-              {item}
-            </li>
-          ))}
-        </ul>
+        <details className="text-xs">
+          <summary className="cursor-pointer">
+            {refusal.items.length === 1 ? "1 item" : `${refusal.items.length} items`}
+          </summary>
+          <ul className="list-disc ps-5">
+            {refusal.items.map((item) => (
+              <li key={item} className="break-words">
+                {item}
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
     </Callout>
   ));
@@ -107,12 +116,7 @@ function MachinePicker({
   onPick: (machine: ServerMoveMachine) => void;
 }) {
   if (machines.length === 0) {
-    return (
-      <Hint>
-        No other machine has joined this server. Join one under Fleet with a code, then come back, or move to a Cortex
-        you installed, at its address.
-      </Hint>
-    );
+    return <Hint>No other machine has joined. Add one under Fleet, or move to a Cortex you installed.</Hint>;
   }
   return (
     <div role="radiogroup" aria-label="Machine" className="flex flex-col gap-1.5">
@@ -188,15 +192,14 @@ function SignInFields({
             </Toggle>
           ))}
         </ToggleGroup>
-        <Hint>
-          {form.kind === "tailscale"
-            ? "Anyone signed in to your tailnet as you gets in, and so does any program running as the server's user there: don't run agents as that user. Nothing to set up beyond Tailscale."
-            : form.kind === "passkey"
-              ? "Passkeys belong to an address, so yours here don't work there: the move gives a one-time link that adds one."
-              : form.kind === "oidc"
-                ? "Your own identity provider, with a client for the new address."
-                : "WorkOS AuthKit, with a client for the new address."}
-        </Hint>
+        {form.kind === "tailscale" ? (
+          <Hint>
+            Anyone signed in to your tailnet as you gets in, and so does any program running as the server&apos;s user
+            there: don&apos;t run agents as that user.
+          </Hint>
+        ) : form.kind === "passkey" ? (
+          <Hint>Your passkeys here don&apos;t work there: the move gives a one-time link that adds one.</Hint>
+        ) : null}
       </div>
       <Field label="Its address" hint={<BeforeTheMove {...beforeTheMove(form.kind, machine.host, form.publicUrl)} />}>
         {(id) => (
@@ -306,6 +309,7 @@ function MoveServerDialog({
   onStarted: (allowUrl: string | null) => void;
 }) {
   const preview = useServerMovePreview();
+  const current = useCurrentServerMove();
   const start = useStartServerMove();
   const machines = preview.data ? machineChoices(preview.data) : [];
   const [where, setWhere] = useState<Where>("machine");
@@ -319,8 +323,25 @@ function MoveServerDialog({
   const signIn = picked ? (form ?? defaultSignIn(picked.host)) : null;
   const checked =
     where === "machine" ? (signIn ? signInOf(signIn, picked?.host ?? null) : null) : httpsAddress(typedUrl);
-  const blocked = !preview.data || preview.data.refusals.length > 0;
-  const ready = !blocked && checked !== null && !("problem" in checked) && !start.isPending;
+  const block = startBlock(preview, current);
+  // Asking again where a move stands, just before starting: both buttons wait for it.
+  const [checking, setChecking] = useState(false);
+  // While it starts, nothing in the dialog moves: not its fields, Cancel, Escape or a second press.
+  const busy = checking || start.isPending;
+  const [gate] = useState(startGate);
+  // A start whose read is still out when the dialog goes away posts nothing.
+  useEffect(() => gate.drop, [gate]);
+  // What it would start changed: an attempt still out is dropped, and an old refusal goes.
+  const edited = () => {
+    gate.drop();
+    clearSettledError(start);
+  };
+  const close = () => {
+    if (busy) return;
+    gate.drop();
+    onClose();
+  };
+  const ready = block === null && !busy && checked !== null && !("problem" in checked);
   const submit = () => {
     if (!ready) return;
     const target =
@@ -330,123 +351,145 @@ function MoveServerDialog({
           ? { kind: "address" as const, url: checked.url }
           : null;
     if (!target) return;
-    start.mutate(
-      { target },
-      {
-        onSuccess: ({ allowUrl }) => {
-          if (allowUrl) openHref(allowUrl);
-          onStarted(allowUrl);
-        },
-      },
-    );
+    setChecking(true);
+    void startChecked(
+      () => current.refetch(),
+      () =>
+        start.mutate(
+          { target },
+          {
+            onSuccess: ({ allowUrl }) => {
+              if (allowUrl) openHref(allowUrl);
+              onStarted(allowUrl);
+            },
+          },
+        ),
+      gate.next(),
+    ).finally(() => setChecking(false));
   };
   const problem = checked && "problem" in checked && (where === "address" ? typedUrl : typed) ? checked.problem : null;
   return (
-    <Dialog open onOpenChange={(next) => !next && !start.isPending && onClose()}>
+    <Dialog open onOpenChange={(next) => !next && close()}>
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Move this server</DialogTitle>
           <DialogDescription>
-            Every board, with its devices and machines, is copied whole to the new host, then this one is archived. For
-            a week it stays here, read-only, and you can move back.
+            Every board, device and machine goes to the new host. Boards are read-only while it moves, and you can move
+            back for a week.
           </DialogDescription>
         </DialogHeader>
-        <DialogPanel className="flex flex-col gap-4 text-sm">
-          <ToggleGroup
-            aria-label="Where to"
-            value={[where]}
-            onValueChange={(next) => {
-              if (next[0] === "machine" || next[0] === "address") setWhere(next[0]);
-              start.reset();
-            }}
-          >
-            <Toggle value="machine">A joined machine</Toggle>
-            <Toggle value="address">A Cortex you installed</Toggle>
-          </ToggleGroup>
-          {preview.data ? (
-            <p>
-              <span className="font-medium">Moves:</span> {serverCounts(preview.data)}.
-            </p>
-          ) : preview.error ? (
-            <p role="alert" className="text-destructive-foreground">
-              Couldn&apos;t read the server. {preview.error.message}
-            </p>
-          ) : (
-            <p className="flex items-center gap-2 text-muted-foreground">
-              <Spinner className="size-3.5" /> Asking the machines…
-            </p>
-          )}
-          {where === "machine" ? (
-            preview.data ? (
-              <>
-                <MachinePicker
-                  machines={machines}
-                  picked={picked?.id ?? null}
-                  onPick={(machine) => {
-                    setPickedId(machine.id);
-                    setForm(null);
-                    setTyped(false);
-                    start.reset();
+        <DialogPanel className="text-sm">
+          {/* Locked while it starts: an edit then would lose the reply's permission link, or start a second move. */}
+          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
+            <ToggleGroup
+              aria-label="Where to"
+              value={[where]}
+              onValueChange={(next) => {
+                if (next[0] === "machine" || next[0] === "address") setWhere(next[0]);
+                edited();
+              }}
+            >
+              <Toggle value="machine">A joined machine</Toggle>
+              <Toggle value="address">A Cortex you installed</Toggle>
+            </ToggleGroup>
+            {preview.error || current.error ? (
+              // A failure comes first: the counts read before it may no longer stand.
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 text-destructive-foreground"
+              >
+                <span className="min-w-0">
+                  Couldn&apos;t read the server. {(preview.error ?? current.error)?.message}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={preview.isFetching || current.isFetching}
+                  onClick={() => {
+                    // Both: a move may have started in another window since the dialog read it.
+                    void preview.refetch();
+                    void current.refetch();
                   }}
-                />
-                {picked && signIn ? (
-                  <SignInFields
-                    form={signIn}
-                    machine={picked}
-                    onChange={(next) => {
-                      if (next.kind === signIn.kind) setTyped(true);
-                      setForm(next);
-                      start.reset();
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : block === "moving" ? (
+              <p role="alert">A move is already under way.</p>
+            ) : preview.data && !preview.isFetching ? (
+              <p>
+                <span className="font-medium">Moves:</span> {serverCounts(preview.data)}.
+              </p>
+            ) : (
+              <p className="flex items-center gap-2 text-muted-foreground">
+                <Spinner className="size-3.5" /> Asking the machines…
+              </p>
+            )}
+            {where === "machine" ? (
+              preview.data ? (
+                <>
+                  <MachinePicker
+                    machines={machines}
+                    picked={picked?.id ?? null}
+                    onPick={(machine) => {
+                      setPickedId(machine.id);
+                      setForm(null);
+                      setTyped(false);
+                      edited();
                     }}
                   />
-                ) : null}
-              </>
-            ) : null
-          ) : (
-            <Field
-              label="The new Cortex's address"
-              hint="Install Cortex there and sign in as its owner first. It has to be empty: you allow the move on it."
-            >
-              {(id) => (
-                <Input
-                  id={id}
-                  size="sm"
-                  inputMode="url"
-                  autoComplete="url"
-                  placeholder="https://cortex.example.com"
-                  value={typedUrl}
-                  aria-invalid={problem !== null}
-                  onChange={(e) => {
-                    setTypedUrl(e.target.value);
-                    start.reset();
-                  }}
-                  onKeyDown={(e) => e.key === "Enter" && submit()}
-                />
-              )}
-            </Field>
-          )}
-          {problem ? (
-            <p role="alert" className="text-xs text-destructive-foreground">
-              {problem}
-            </p>
-          ) : null}
-          {preview.data ? <Refusals refusals={preview.data.refusals} /> : null}
-          <Hint>
-            While it moves, every board here is archived: agents can read but not change anything, and Sail waits. Your
-            machines and the desktop app follow the server to its new address.
-          </Hint>
-          {start.error ? (
-            <p role="alert" className="font-medium text-destructive-foreground">
-              {start.error.message}
-            </p>
-          ) : null}
+                  {picked && signIn ? (
+                    <SignInFields
+                      form={signIn}
+                      machine={picked}
+                      onChange={(next) => {
+                        if (next.kind === signIn.kind) setTyped(true);
+                        setForm(next);
+                        edited();
+                      }}
+                    />
+                  ) : null}
+                </>
+              ) : null
+            ) : (
+              <Field label="The new Cortex's address" hint="An empty Cortex you've signed in to as its owner.">
+                {(id) => (
+                  <Input
+                    id={id}
+                    size="sm"
+                    inputMode="url"
+                    autoComplete="url"
+                    placeholder="https://cortex.example.com"
+                    value={typedUrl}
+                    aria-invalid={problem !== null}
+                    onChange={(e) => {
+                      setTypedUrl(e.target.value);
+                      edited();
+                    }}
+                    onKeyDown={(e) => e.key === "Enter" && submit()}
+                  />
+                )}
+              </Field>
+            )}
+            {problem ? (
+              <p role="alert" className="text-xs text-destructive-foreground">
+                {problem}
+              </p>
+            ) : null}
+            {preview.data && block !== "preview" ? <Refusals refusals={preview.data.refusals} /> : null}
+            {start.error ? (
+              <p role="alert" className="font-medium text-destructive-foreground">
+                {start.error.message}
+              </p>
+            ) : null}
+          </fieldset>
         </DialogPanel>
         <DialogFooter>
-          <Button size="sm" variant="outline" disabled={start.isPending} onClick={onClose}>
+          <Button size="sm" variant="outline" disabled={busy} onClick={close}>
             Cancel
           </Button>
           <Button size="sm" disabled={!ready} onClick={submit}>
-            {start.isPending
+            {busy
               ? "Starting…"
               : where === "machine"
                 ? `Move to ${picked?.name ?? "the machine"}`
@@ -514,7 +557,7 @@ function MoveProgress({ move, allowUrl }: { move: ServerMoveView; allowUrl: stri
   const problems = move.stage === "verifying" ? verifyProblems(move) : [];
   return (
     <SettingsRow
-      id="integrations.server.progress"
+      id="server.moves.progress"
       title={<span className="break-all">The server to {move.to}</span>}
       description={
         <span role="status" className="flex items-center gap-1.5">
@@ -690,7 +733,7 @@ function Arrived({ arrived, onStarted }: { arrived: ArrivedServerView; onStarted
   const from = arrived.machine ?? arrived.from;
   return (
     <SettingsRow
-      id="integrations.server.arrived"
+      id="server.moves.arrived"
       title={<span className="break-all">Moved here from {from}</span>}
       description={
         arrived.canMoveBack
@@ -763,7 +806,7 @@ function Arrived({ arrived, onStarted }: { arrived: ArrivedServerView; onStarted
 function MovedAway({ movedTo }: { movedTo: NonNullable<CurrentServerMove["movedTo"]> }) {
   return (
     <SettingsRow
-      id="integrations.server.moved-away"
+      id="server.moves.moved-away"
       title={<span className="break-all">This server moved to {movedTo.address}</span>}
       description={`It stays here, archived and read-only, until ${dayOf(movedTo.until)}. Move back is on the new host.`}
       control={
@@ -785,35 +828,38 @@ export function MoveServerSection() {
   // The address the owner allows the move at, kept to open again while it waits.
   const [allowUrl, setAllowUrl] = useState<string | null>(null);
   if (!owner) return null;
+  const read = readState(current);
   const { move = null, arrived = null, movedTo = null } = current.data ?? {};
   const alwaysOn = preview.data ? offersAlwaysOn(preview.data) : false;
-  const showOffer = !move && !movedTo;
+  // Only once the server said no move is under way: a failed read is not "none", and a second start cancels one.
+  const showOffer = read === "known" && !move && !movedTo;
   return (
     <SettingsSection title="Move server">
+      {read === "failed" ? (
+        <SettingsRow
+          title="Couldn't read where a move stands"
+          description={current.error?.message}
+          control={
+            <Button size="sm" variant="outline" disabled={current.isFetching} onClick={() => void current.refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      ) : null}
       {movedTo && !move ? <MovedAway movedTo={movedTo} /> : null}
       {move ? <MoveProgress move={move} allowUrl={allowUrl} /> : null}
       {arrived && !move ? <Arrived arrived={arrived} onStarted={setAllowUrl} /> : null}
       {showOffer ? (
         <SettingsRow
-          id="integrations.server.move"
-          title={alwaysOn ? "Put your server on an always-on machine" : "Move this server"}
-          description={
-            alwaysOn
-              ? "It runs on this computer, so your boards stop when it sleeps. Move it, with every board, device and machine, to one that stays on."
-              : "Every board, with its devices and machines, to a machine that joined it or to an empty Cortex you installed. Your machines follow it."
-          }
+          id="server.moves.move"
+          title={alwaysOn ? "Put your server on an always-on machine" : "To another machine or Cortex"}
+          description={alwaysOn ? "Your boards stop when this computer sleeps." : undefined}
           control={
             <Button size="sm" variant={alwaysOn ? "default" : "outline"} onClick={() => setOpen(true)}>
               <ServerIcon /> Move…
             </Button>
           }
         />
-      ) : null}
-      {showOffer && preview.data?.signIn === "local" ? (
-        <SettingsNote>
-          You sign in here as this computer&apos;s own user. The new host needs a sign-in of its own: Tailscale, a
-          passkey, OpenID Connect or WorkOS.
-        </SettingsNote>
       ) : null}
       {open ? (
         <MoveServerDialog
@@ -844,15 +890,11 @@ export function AlwaysOnOffer() {
   return (
     <SettingsGroup>
       <SettingsRow
-        id="integrations.fleet.always-on"
+        id="server.fleet.always-on"
         title="Put your server on an always-on machine"
         description={`Your server runs on this computer, so your boards stop when it sleeps. ${namesOf(names, "disjunction")} can run it instead, with every board, device and machine.`}
         control={
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => openSettings("integrations.server.move", { highlight: true })}
-          >
+          <Button size="sm" variant="outline" onClick={() => openSettings("server.moves.move", { highlight: true })}>
             <ServerIcon /> Move server…
           </Button>
         }

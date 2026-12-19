@@ -10,11 +10,11 @@ the server's. With one board nothing shows that there could be more, apart from 
 
 ### Files
 
-| Where                                | What                                                                                  |
-| ------------------------------------ | ------------------------------------------------------------------------------------- |
-| `<data dir>/server.sqlite`           | The list of boards, devices, machines (ADR 0038), the server's settings (`SERVER_SETTINGS`) and the journal of [project moves](project-moves.md) |
-| `<data dir>/data.sqlite`, and beside it | The first board: the one the server had before it could hold several               |
-| `<data dir>/boards/<id>/`            | Every other board, with the same files                                                |
+| Where                                   | What                                                                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `<data dir>/server.sqlite`              | The list of boards, devices, machines (ADR 0038), the server's settings (`SERVER_SETTINGS`) and the journal of [project moves](project-moves.md) |
+| `<data dir>/data.sqlite`, and beside it | The first board: the one the server had before it could hold several                                                                             |
+| `<data dir>/boards/<id>/`               | Every other board, with the same files                                                                                                           |
 
 Each board is [backed up to GitHub](backup.md#several-boards) and to a cloud server's [bucket](cortex.md#several-boards)
 by itself.
@@ -88,8 +88,9 @@ one, as after archiving the first, it moves itself to `/b/<id>/`.
 
 ### The Boards page
 
-**Settings → Integrations → Boards** (`components/settings/boards/`), below Devices. Each row says where the
-board is stored, how many tasks it has, and when it was made, last used and archived. `boardActions` decides which
+**Settings → Server → Boards** (`components/settings/boards/`), below Devices. Each row says the
+board's name, its state and how many tasks it has (`boardFacts`); where it is stored, its folder, and when it was made
+and last used are behind its info (`BoardDetails`). `boardActions` decides which
 buttons a row has and the server checks again, so a refusal (agents at work, the last active board) shows in the
 row that asked. A delete is typed, and the question says what goes and which copies stay.
 
@@ -106,14 +107,14 @@ ways.
 
 ### The list's API
 
-| Route                            |                                                                                              |
-| -------------------------------- | -------------------------------------------------------------------------------------------- |
-| `GET /api/boards`                | Every board with its folder, task count, dates and state; `current` is the one asked         |
-| `POST /api/boards`               | Makes one with the settings of the board asked, Sail and the backup off                      |
-| `PATCH /api/boards/:id`          | Name and colour                                                                              |
-| `POST /api/boards/:id/archive`   | Refused for the last active board and while agents are at work for it, whoever started them  |
-| `POST /api/boards/:id/restore`   | Also tries a board again that couldn't be opened                                             |
-| `DELETE /api/boards/:id`         | With its name typed, when it is archived or can't be opened, and no worktree of it has uncommitted changes |
+| Route                          |                                                                                                            |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `GET /api/boards`              | Every board with its folder, task count, dates and state; `current` is the one asked                       |
+| `POST /api/boards`             | Makes one with the settings of the board asked, Sail and the backup off                                    |
+| `PATCH /api/boards/:id`        | Name and colour                                                                                            |
+| `POST /api/boards/:id/archive` | Refused for the last active board and while agents are at work for it, whoever started them                |
+| `POST /api/boards/:id/restore` | Also tries a board again that couldn't be opened                                                           |
+| `DELETE /api/boards/:id`       | With its name typed, when it is archived or can't be opened, and no worktree of it has uncommitted changes |
 
 All but the first are the owner's browser's (`ownerAtBrowser`): signed in, or with [`local`
 sign-in](cortex.md#local-sign-in) a page of the server's own. No MCP tool does any of it.

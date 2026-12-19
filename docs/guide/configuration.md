@@ -17,7 +17,7 @@ The board server from before Cortex kept its data in `~/.aboard/`. Cortex only r
 
 Cortex on this computer listens only on `127.0.0.1`, port 4319, and its runner on port 4318. Set `ABOARD_CORTEX_PORT`
 and `ABOARD_RUNNER_PORT` to move them (`ABOARD_PORT` when you run `aboard-server` by hand). All environment variables
-use the `ABOARD_` prefix. With `ABOARD_BIND=private` Cortex also listens on your network and tailnet, only for
+use the `ABOARD_` prefix. With `ABOARD_CORTEX_BIND=private` Cortex also listens on your network and tailnet, only for
 [machines that connect to it](fleet.md#a-machine-that-connects-by-itself): a caller from another computer needs a
 credential of its own, and the board's page opens on this computer alone. A [runner](fleet.md) on another machine
 listens on port 4318 by default: [which address agents use](connect-agents.md).

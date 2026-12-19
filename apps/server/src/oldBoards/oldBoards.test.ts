@@ -22,6 +22,7 @@ import {
   BOARD_FILE_LEFT_OUT_HEADER,
   BOARDS_PATH,
   BOARD_FILE_MAX_BYTES,
+  BOARDS_SETTINGS_PLACE,
   BRAND,
   MOVE_PART_BYTES,
   brandEnv,
@@ -573,6 +574,7 @@ describe("a runner's folder that a launcher names as the old board's", () => {
       expect(serviceConfigs(env(boardHome)).runner.homeDir).toBe(own);
       const cloud = await cortexOn(boardHome);
       expect(cloud.host.bringing!.notice()).toContain(`${boardHome} has boards that aren't here`);
+      expect(cloud.host.bringing!.notice()).toContain(`${BOARDS_SETTINGS_PLACE} › Boards from before Cortex`);
       const view = await cloud.host.bringing!.old();
       expect(view.found && view.report.refusal).toBeNull();
       expect(snapshot(boardHome)).toEqual(before);
