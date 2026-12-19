@@ -5,8 +5,10 @@ Status: Accepted. Since #401 a machine joins with a code and connects outward ([
 direct addresses, a board beside the runner, working copies and held tasks no longer applies. Managing the boards on a
 machine was removed with the board role in #401: a machine has no boards of its own to manage, so the section "Managing
 the boards on a machine" and the `manageBoards` capability are gone, and the title's last clause no longer holds. A slim
-change log stays on purpose: Cortex still reads it for the runs the machine's Sail engine ran, the notifications it
-raised and settings sync ([Fleet](../features/fleet.md#the-change-log))
+change log stays on purpose: Cortex still reads it for the notifications the machine raised and settings sync
+([Fleet](../features/fleet.md#the-change-log)). A runner runs no Sail engine of its own any more
+([0044](0044-cortex-decides-every-run-of-work-without-a-task.md)), so the runs and PR reviews it logs are only those
+from before that, still read until they drain
 
 Amends [0015](0015-machine-api-auth.md) and [0027](0027-runners-connect-outward.md) (one board per runner becomes one
 server per runner), [0017](0017-board-hosts-a-runner.md) (the hosted runner's one store, and the board it won't work for)

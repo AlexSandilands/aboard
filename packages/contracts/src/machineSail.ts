@@ -48,7 +48,10 @@ export const SailMachine = z.object({
   id: z.string(),
   name: z.string(),
   connection: MachineConnection,
-  /** Whether it runs Sail for the tasks it holds; false for a runner from before that, null until it answers. */
+  /**
+   * Whether it takes the board's Sail settings (the `sail` capability, `PUT /fleet/sail`): every current runner does,
+   * though none runs an engine of its own. False for one that needs an update; null until it answers.
+   */
   runsSail: z.boolean().nullable(),
   limits: SailLimits,
   /** False while it goes by the board's own limits. */

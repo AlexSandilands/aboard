@@ -90,7 +90,8 @@ export interface WorkingCopiesService {
   onAppended(listener: () => void): void;
   /**
    * Logs a run of this machine's own Sail as it now stands, inside the write that changed it, under the board's
-   * id for its project. Nothing on Cortex.
+   * id for its project. Nothing on Cortex. A runner runs no engine of its own and the runs Cortex sends it (`machine:`
+   * keys) aren't logged, so this logs none now; the log's older entries are still read until they drain.
    */
   logRun(run: SailRun): void;
   /** Logs what this runner's Sail did on another person's PR, with the board's id for its project. Nothing on Cortex. */

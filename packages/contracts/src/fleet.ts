@@ -616,7 +616,10 @@ export const Machine = z.object({
   versionState: z.enum(["same", "older", "newer"]).nullable(),
   /** What the user says of the machine, for whoever picks one ("strong GPU"); null without. */
   note: z.string().nullable(),
-  /** Whether it starts tasks by itself (its own Sail); null until it has answered. */
+  /**
+   * Whether it takes the board's Sail settings (the `sail` capability): every current runner does, though none starts
+   * anything by itself; false means it needs an update. Null until it has answered.
+   */
   runsSail: z.boolean().nullable(),
   /** The board's projects it has a folder for (ADR 0019), as it last said; null when it hasn't said, or needs none. */
   projectsSetUp: z.array(z.string()).nullable(),
