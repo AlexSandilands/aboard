@@ -301,9 +301,12 @@ export function createRemoteWork(deps: {
   providersInUse?: () => ProviderId[];
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /** Tests: the first wait before a machine that didn't answer is asked again; it doubles from there. */
+  retryMs?: number;
   log?: Logger;
 }): RemoteWork {
   const log = deps.log ?? console;
+  const retryMinMs = deps.retryMs ?? RETRY_MIN_MS;
   const now = deps.now ?? Date.now;
   const sleep =
     deps.sleep ??
@@ -398,7 +401,7 @@ export function createRemoteWork(deps: {
    */
   const jobAsker = (machine: { id: string; name: string }, graceMs: number, label: string) => {
     const silence = createSilence({ graceMs, now });
-    let delay = RETRY_MIN_MS;
+    let delay = retryMinMs;
     let checked = false;
     /** Failed tries since the last answer: said on the first, and once it answers again. */
     let failures = 0;
@@ -447,7 +450,7 @@ export function createRemoteWork(deps: {
           delay = Math.min(delay * 2, RETRY_MAX_MS);
           continue;
         }
-        delay = RETRY_MIN_MS;
+        delay = retryMinMs;
         checked = false;
         silence.answered();
         if (failures > 0) {
@@ -743,7 +746,7 @@ export function createRemoteWork(deps: {
      * POST does (it then cancels nothing). The read that follows it sees it cancelled.
      */
     const cancel = async () => {
-      for (let delay = RETRY_MIN_MS; !call.settled; delay = Math.min(delay * 2, RETRY_MAX_MS)) {
+      for (let delay = retryMinMs; !call.settled; delay = Math.min(delay * 2, RETRY_MAX_MS)) {
         await deps.fleet.request(machine.id, fleetJobPath(job.id), { method: "DELETE" }).catch(() => {});
         if (!call.settled) await sleep(delay);
       }

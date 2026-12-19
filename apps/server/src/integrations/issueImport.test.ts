@@ -16,6 +16,7 @@ import { importOperations } from "./fleet/importOperations.ts";
 import type { ClaudeMcpListing, ImportOutcome } from "./headlessImport.ts";
 import { createIssueImporter, MAX_IMPORT_ATTEMPTS, RESENT_WAIT_MS, type IssueDetails } from "./issueImport.ts";
 import type { RunModelUsage } from "./runUsage.ts";
+import { SERVER_WAIT } from "../test/timeouts.ts";
 
 // The importer on Cortex sends each import's agent to a machine (docs/features/issue-import.md#on-a-machine). Here the
 // machine is the real pair of import operations, run in-process with a fake agent, so what the agent is given and what
@@ -662,8 +663,11 @@ describe("issue import", () => {
     });
     const task = create("PROJ-7");
     importer.start(task.id);
-    await vi.waitFor(() => expect(jobs).toHaveLength(1));
-    await vi.waitFor(() => expect(s.tasks.summary(task.id).import).toMatchObject({ machine: "engine", waiting: null }));
+    await vi.waitFor(() => expect(jobs).toHaveLength(1), SERVER_WAIT);
+    await vi.waitFor(
+      () => expect(s.tasks.summary(task.id).import).toMatchObject({ machine: "engine", waiting: null }),
+      SERVER_WAIT,
+    );
     gate.release();
     await importer.idle();
     expect(s.tasks.summary(task.id).import?.status).toBe("done");

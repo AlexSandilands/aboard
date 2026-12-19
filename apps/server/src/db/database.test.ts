@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 // The migrations before 069 are checked at the schema they left, with the names it had.
 import { SCHEMA_BEFORE_SAIL } from "../test/boardBeforeSail.ts";
-import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { DISK_TEST_TIMEOUT, PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { migrationNames, onRollback, openDatabase, readTransaction, schemaVersion, transaction } from "./database.ts";
 
 describe("migrations", () => {
@@ -57,7 +57,8 @@ describe("migrations", () => {
     expect(row.value).toBe(41);
   });
 
-  it("renames the idea status to backlog without losing child rows", () => {
+  // It runs every migration on a database file, which has taken over 15s on a busy Windows runner.
+  it("renames the idea status to backlog without losing child rows", { timeout: DISK_TEST_TIMEOUT }, () => {
     dir = mkdtempSync(join(tmpdir(), "board-db-"));
     const path = join(dir, "board.db");
     // Build the database as it stood before 006, the way an upgraded install has it.
@@ -811,6 +812,58 @@ describe("migrations", () => {
     db.close();
   });
 
+  it("drops pairing and the machines' copies of tasks, and keeps each hold and lost hold (087, 088)", () => {
+    dir = mkdtempSync(join(tmpdir(), "board-db-"));
+    const path = join(dir, "board.db");
+    const old = openDatabase(path, { migrateTo: "086_sail_run_ran_on.sql" });
+    const at = "2026-12-01T09:00:00.000Z";
+    old.exec(`
+      INSERT INTO fleet (id, instance_id, name, prefix, routes_json, created_at)
+        VALUES ('m1', 'i1', 'engine', 'E', '[]', '${at}');
+      INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'P', 'a0', '${at}', '${at}');
+      INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at, status_changed_at)
+        VALUES ('held', 1, 'p', 'Held', 'in_progress', 'a0', 'user', '${at}', '${at}', '${at}'),
+               ('lost', 2, 'p', 'Lost', 'in_progress', 'a1', 'user', '${at}', '${at}', '${at}');
+      INSERT INTO task_holds (task_id, machine_id, held_at, after_log_id, branch, base_json)
+        VALUES ('held', 'm1', '${at}', 7, 'feat/held', '{"title":"Held"}');
+      INSERT INTO lost_holds (task_id, machine_id, lost_at, state_json, branch, forked, report_id)
+        VALUES ('lost', 'm1', '${at}', '{"title":"Lost"}', 'feat/lost', 1, NULL);
+      INSERT INTO held_edits (id, task_id, machine_id, op, args_json, created_at)
+        VALUES ('e1', 'held', 'm1', 'add_note', '{"text":"hi"}', '${at}');
+      INSERT INTO working_copies (task_id, role, created_at) VALUES ('held', 'held', '${at}');
+      INSERT INTO fleet_tokens (id, secret_hash, board_instance_id, board_name, created_at)
+        VALUES ('k1', 'hash', 'b1', 'Board', '${at}');
+      INSERT INTO fleet_pairing_codes (code_hash, created_at, expires_at) VALUES ('c1', '${at}', '${at}');
+    `);
+    old.close();
+
+    const db = openDatabase(path);
+    const all = (sql: string) => db.prepare(sql).all();
+    const gone = [
+      "fleet_tokens",
+      "fleet_pairing_codes",
+      "held_edits",
+      "held_intents",
+      "replaced_holds",
+      "working_copies",
+    ];
+    expect(all(`SELECT name FROM sqlite_master WHERE name IN (${gone.map((n) => `'${n}'`).join(", ")})`)).toEqual([]);
+    expect(all("SELECT id, status FROM tasks ORDER BY number")).toEqual([
+      { id: "held", status: "in_progress" },
+      { id: "lost", status: "in_progress" },
+    ]);
+    expect(all("SELECT * FROM task_holds")).toEqual([
+      { task_id: "held", machine_id: "m1", held_at: at, after_log_id: 7 },
+    ]);
+    expect(all("SELECT task_id, machine_id, lost_at FROM lost_holds")).toEqual([
+      { task_id: "lost", machine_id: "m1", lost_at: at },
+    ]);
+    const lostColumns = (all("PRAGMA table_info(lost_holds)") as Array<{ name: string }>).map((c) => c.name);
+    expect(lostColumns).not.toContain("state_json");
+    expect(all("PRAGMA foreign_key_check")).toEqual([]);
+    db.close();
+  });
+
   it("drops the digest, its switches, runs, usage, inbox items and model choice, and keeps the rest (092)", () => {
     dir = mkdtempSync(join(tmpdir(), "board-db-"));
     const path = join(dir, "board.db");
@@ -998,6 +1051,7 @@ describe("undoing what a write changed beside the database", () => {
   it("runs every undo, latest first, when one throws, and throws the write's own error", () => {
     const db = memory();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     const ran: string[] = [];
     const failing = new Error("the write failed");
     expect(() =>
@@ -1012,6 +1066,83 @@ describe("undoing what a write changed beside the database", () => {
     ).toThrow(failing);
     expect(ran).toEqual(["last", "first"]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("an undo failed"));
+  });
+
+  it("runs the rest when an undo throws a value that can't be made a string (a row, with no prototype)", () => {
+    const db = memory();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const ran: string[] = [];
+    expect(() =>
+      transaction(db, () => {
+        onRollback(db, () => ran.push("first"));
+        onRollback(db, () => {
+          throw Object.create(null);
+        });
+        throw new Error("the write failed");
+      }),
+    ).toThrow("the write failed");
+    expect(ran).toEqual(["first"]);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("runs the rest when describing what an undo threw throws too", () => {
+    const db = memory();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const tricky = Object.defineProperty(Object.create(null), Symbol.toStringTag, {
+      get() {
+        throw new Error("tag");
+      },
+    });
+    const badMessage = Object.defineProperty(new Error("x"), "message", {
+      get() {
+        throw new Error("message");
+      },
+    });
+    const ran: string[] = [];
+    expect(() =>
+      transaction(db, () => {
+        onRollback(db, () => ran.push("first"));
+        onRollback(db, () => {
+          throw badMessage;
+        });
+        onRollback(db, () => {
+          throw tricky;
+        });
+        onRollback(db, () => {
+          throw Object.assign(new Error(), { message: Symbol("oops") });
+        });
+        onRollback(db, () => {
+          throw Object.assign(new Error(), { message: Object.create(null) });
+        });
+        throw new Error("the write failed");
+      }),
+    ).toThrow("the write failed");
+    expect(ran).toEqual(["first"]);
+    expect(warn).toHaveBeenCalledTimes(4);
+  });
+
+  it("runs the undos outside the write, so one that writes is a write of its own", () => {
+    const db = memory();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const insert = (v: string) => db.prepare("INSERT INTO t (v) VALUES (?)").run(v);
+    expect(() =>
+      transaction(db, () => {
+        onRollback(db, () => insert("undone"));
+        // An undo's own write that fails halfway is rolled back as a whole, as any write is.
+        onRollback(db, () =>
+          transaction(db, () => {
+            insert("half");
+            throw new Error("the undo failed");
+          }),
+        );
+        insert("rolled back");
+        throw new Error("the write failed");
+      }),
+    ).toThrow("the write failed");
+    expect(db.prepare("SELECT v FROM t").all()).toEqual([{ v: "undone" }]);
   });
 
   it("keeps nothing a read registered for a later write that fails", () => {

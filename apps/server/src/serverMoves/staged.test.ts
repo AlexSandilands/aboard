@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { SERVER_DB_FILE } from "../boards/onDisk.ts";
+import { BOARD_DB_FILE, SERVER_DB_FILE } from "../boards/onDisk.ts";
 import type { ServerMoveManifest } from "@repo/contracts";
 import { openServerStore } from "../boards/store.ts";
 import type { ServerMoveRecord } from "../db/repos/serverMoves.ts";
@@ -39,6 +39,64 @@ describe("switching to the copy", () => {
     expect(readFileSync(join(home, "server.log"), "utf8")).toBe("kept");
     // Once done, a start does nothing more.
     expect(applySwitch(home)).toBeNull();
+  });
+});
+
+describe("switching to the copy after a crash part way", () => {
+  const moveId = "abcdefgh12345678";
+  /** A data dir with a server and a board database in use, a copy of each staged, and the switch asked for. */
+  const asked = () => {
+    const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-switch-`));
+    dirs.push(home);
+    for (const file of [SERVER_DB_FILE, BOARD_DB_FILE]) {
+      writeFileSync(join(home, file), `${file} in use`);
+      mkdirSync(stagedDir(home, moveId), { recursive: true });
+      writeFileSync(join(stagedDir(home, moveId), file), `${file} copied`);
+    }
+    requestSwitch(home, moveId);
+    return home;
+  };
+  const marker = (home: string) => join(home, "server-move-switch.json");
+  /** What the data dir holds once the switch is done: the copies in use, the data that was in use put aside. */
+  const switched = (home: string) => {
+    for (const file of [SERVER_DB_FILE, BOARD_DB_FILE]) {
+      expect(readFileSync(join(home, file), "utf8")).toBe(`${file} copied`);
+      expect(readFileSync(join(replacedDir(home, moveId), file), "utf8")).toBe(`${file} in use`);
+    }
+    expect(existsSync(marker(home))).toBe(false);
+    expect(applySwitch(home)).toBeNull();
+  };
+
+  it("carries on after one database was put aside and the other wasn't", () => {
+    const home = asked();
+    // As far as the first rename of the step that puts the data aside.
+    mkdirSync(replacedDir(home, moveId), { recursive: true });
+    renameSync(join(home, SERVER_DB_FILE), join(replacedDir(home, moveId), SERVER_DB_FILE));
+    expect(applySwitch(home)).toBe(moveId);
+    switched(home);
+  });
+
+  it("carries on after the data was put aside and before the copy took its place", () => {
+    const home = asked();
+    mkdirSync(replacedDir(home, moveId), { recursive: true });
+    for (const file of [SERVER_DB_FILE, BOARD_DB_FILE]) {
+      renameSync(join(home, file), join(replacedDir(home, moveId), file));
+    }
+    writeFileSync(marker(home), JSON.stringify({ moveId, step: "in" }));
+    expect(applySwitch(home)).toBe(moveId);
+    switched(home);
+  });
+
+  it("carries on after one copy took its place, and never puts that copy aside as data in use", () => {
+    const home = asked();
+    mkdirSync(replacedDir(home, moveId), { recursive: true });
+    for (const file of [SERVER_DB_FILE, BOARD_DB_FILE]) {
+      renameSync(join(home, file), join(replacedDir(home, moveId), file));
+    }
+    writeFileSync(marker(home), JSON.stringify({ moveId, step: "in" }));
+    renameSync(join(stagedDir(home, moveId), SERVER_DB_FILE), join(home, SERVER_DB_FILE));
+    expect(applySwitch(home)).toBe(moveId);
+    switched(home);
   });
 });
 

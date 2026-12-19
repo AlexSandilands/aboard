@@ -14,6 +14,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { signInBrowser } from "../../test/signIn.ts";
+import { redact } from "../claudeTranscript.ts";
 import { iconCandidatesWithBytes } from "./folderOperations.ts";
 
 // The folder and icon pickers on Cortex, which has no disk of the user's: `fs.browse` lists a machine's folders and
@@ -108,7 +109,8 @@ describe("a machine's folders, from the board", () => {
     ]);
     await expect(board.integrations.machineProjects.browse(machine.id, "~/nope")).rejects.toMatchObject({
       code: "CONFLICT",
-      message: `Folder not found: ${join(home, "nope")}`,
+      // As the board reports it, redacted: a temp path's random folder names may look like a key.
+      message: redact(`Folder not found: ${join(home, "nope")}`),
     });
   });
 

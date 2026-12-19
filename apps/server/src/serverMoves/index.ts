@@ -1,7 +1,7 @@
 import type { BoardHost } from "../boards/host.ts";
 import type { Logger } from "../integrations/util.ts";
 import { createServerMoveReceiver, type ServerMoveReceiver } from "./receiver.ts";
-import { createServerMoveSender, type ServerMoveSender } from "./sender.ts";
+import { createServerMoveSender, type ServerMoveSender, type ServerMoveTiming } from "./sender.ts";
 
 // A whole Cortex moving to another host (ADR 0043, docs/features/server-moves.md): the old one's side, which drives
 // the move, and the new one's, which answers. A Cortex has both: the one it came by is how it moves back.
@@ -58,6 +58,7 @@ export function createServerMoves(
     fetch?: typeof fetch;
     /** The instance id of this Cortex's own runner (ADR 0041), when it has one. */
     ownRunner: () => string | null;
+    timing?: ServerMoveTiming;
   },
 ): ServerMoves {
   const { log, now } = deps;
@@ -67,9 +68,16 @@ export function createServerMoves(
     stopHere: () => undefined,
     stopsAfterMove: false,
   };
-  const receiver = createServerMoveReceiver({ host, relaunch: () => hooks.relaunch(), log, now });
+  const receiver = createServerMoveReceiver({
+    host,
+    relaunch: () => hooks.relaunch(),
+    log,
+    now,
+    ...(deps.timing ? { timing: deps.timing } : {}),
+  });
   const sender = createServerMoveSender({
     host,
+    ...(deps.timing ? { timing: deps.timing } : {}),
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
     ownMachine: () => {
       const instanceId = deps.ownRunner();
