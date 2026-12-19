@@ -11,6 +11,8 @@ export default defineConfig({
     // noRealClis refuses the real gh, ssh, claude and codex: they reach GitHub and the developer's own logins.
     // Setup files run again for every test file, so afterFile's hooks are per file.
     // fastCommits turns off the per-commit fsync that a real board keeps.
+    // tempRoot gives the run a temp folder of its own, with git kept from looking above it.
+    globalSetup: ["src/test/tempRoot.ts"],
     setupFiles: [
       "src/test/inheritedEnv.ts",
       "src/test/noRealClis.ts",
