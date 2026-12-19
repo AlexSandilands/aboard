@@ -211,6 +211,39 @@ describe("moving the whole server to another Cortex", () => {
     expect(current.movedTo?.address).toBe(now.server.url);
   }, 30_000);
 
+  it("goes on from where it was when the Cortex that sends is restarted part way through the copy", async () => {
+    // The first part of the copy is held, and never answered: the process that sent it is gone.
+    let hold = true;
+    let held = false;
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (hold && init?.method === "PUT" && /\/server-moves\/[a-z0-9]+\/files\//.test(url)) {
+        held = true;
+        return new Promise<Response>(() => {});
+      }
+      return fetch(input, init);
+    };
+    const fresh = await cortex();
+    const sending = await boardsServer(
+      { role: "cortex", signIn: TEST_SIGN_IN, port: await freePort() },
+      { serverMoveTiming: FAST_MOVES, moveFetch },
+    );
+    const { task } = await seed(sending);
+    const [atOld, atNew] = await Promise.all([ownerBrowser(sending), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await vi.waitFor(() => expect(held).toBe(true), { timeout: 10_000 });
+    expect(sending.host.store.serverMoves.get(started.id)?.data).toMatchObject({ stage: "copying" });
+
+    hold = false;
+    const again = await sending.restart({ serverMoveTiming: FAST_MOVES, moveFetch });
+    const verifying = await until(await ownerBrowser(again), "verifying");
+    await fresh.restarted();
+    expect(verifying.id).toBe(started.id);
+    const first = fresh.now().host.moving.contextOf(fresh.now().host.defaultId())!;
+    expect(first.services.tasks.detail(task.id).title).toBe("Do it");
+    expect(again.host.list().every((b) => b.state === "archived")).toBe(true);
+  }, 30_000);
+
   it("rolls back: the new one stands down and the old one's boards run again", async () => {
     const [old, fresh] = await Promise.all([cortex(), cortex()]);
     await seed(old.now());
