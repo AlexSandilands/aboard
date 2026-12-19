@@ -1176,6 +1176,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }),
   };
   let started = false;
+  /** Each epic's count of delivery switches asked for: a branch made for an earlier one sets nothing once it is done. */
+  const deliverySwitches = new Map<string, number>();
   let warmTimer: NodeJS.Timeout | null = null;
   // So the first page to ask doesn't wait for them. Only the added providers: a scan starts the CLI.
   const warmProviderCaches = () => {
@@ -1413,6 +1415,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const epic = s.tasks.summary(epicId);
       if (epic.kind !== "epic")
         throw new AppError("VALIDATION", `${taskLabel(epic)} isn't an epic; only epics have a delivery`);
+      // The latest switch wins: one made while a branch was still being made isn't undone when that ends.
+      const asked = (deliverySwitches.get(epicId) ?? 0) + 1;
+      deliverySwitches.set(epicId, asked);
+      const integrate = (branch: string) =>
+        deliverySwitches.get(epicId) === asked
+          ? s.tasks.setDelivery(epicId, "integration", branch, actor)
+          : s.tasks.detail(epicId);
       if (delivery === "main") return s.tasks.setDelivery(epicId, "main", null, actor);
       // Already on it: nothing to make. A branch kept from an earlier switch is used again.
       if (epic.delivery === "integration" && epic.integrationBranch) return s.tasks.detail(epicId);
@@ -1439,7 +1448,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         } catch (error) {
           throw failed(error);
         }
-        return s.tasks.setDelivery(epicId, "integration", branch, actor);
+        return integrate(branch);
       }
       if (!project.workspaceRoot) {
         throw new AppError(
@@ -1452,7 +1461,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       } catch (error) {
         throw new AppError("VALIDATION", `${couldnt}${messageOf(error)}`);
       }
-      return s.tasks.setDelivery(epicId, "integration", branch, actor);
+      return integrate(branch);
     },
     testT3: () => t3.test(),
     connectT3: (value) => t3.connect(value),

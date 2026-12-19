@@ -288,6 +288,16 @@ describe("an epic's integration branch on a cloud server", () => {
     expect(gh.branches.get("kay/board")!.get(branch)).toBe("moved-on");
   });
 
+  it("keeps a switch back to main made while the branch was still being made", async () => {
+    const { github, h, connect, epic, switchIt, delivery } = setUp();
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["board"] });
+    const making = switchIt();
+    await h.integrations.setEpicDelivery(epic.id, "main", "user");
+    await making;
+    expect(delivery().delivery).toBe("main");
+  });
+
   it("uses a branch already on GitHub as it is", async () => {
     const { gh, github, connect, epic, switchIt } = setUp();
     const branch = `epic/${epic.number}-checkout`;
