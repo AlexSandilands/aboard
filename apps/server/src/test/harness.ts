@@ -120,7 +120,7 @@ export function createTestHarness(
         workInFlight: () => ctx.integrations.runnerHost.workInFlight(),
         machine: null,
         stores: () => [{ boardId: null, services: ctx.services, seen: ctx.integrations.runnerHost.seenAgents }],
-        dropStore: () => null,
+        dropStore: async () => null,
         cortex,
         sessionSharing: createSessionSharingFile(mkdtempSync(join(tmpdir(), `${BRAND.id}-test-runner-`))),
       }

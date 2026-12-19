@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
+  BRAND,
   SERVER_MOVE_CODE_MS,
   SERVER_MOVE_COPY_MS,
   SERVER_MOVE_KEEP_MS,
@@ -20,6 +21,7 @@ import type { BoardHost } from "../boards/host.ts";
 import { migrationNames } from "../db/database.ts";
 import type { ServerMoveRecord } from "../db/repos/serverMoves.ts";
 import { SERVER_SCHEMA_VERSION } from "../db/serverDatabase.ts";
+import { createPasskeysService } from "../services/passkeys.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
@@ -27,7 +29,8 @@ import { writePrivateJson } from "../privateFile.ts";
 import { publicOrigin } from "../signInConfig.ts";
 import { machinesOf, repointMachines, type Repointed } from "./runners.ts";
 import { assemble, removeIncoming, serverMoveDir, stillMissing, writePart } from "./snapshot.ts";
-import { checkStaged, prepareStaged, requestSwitch, setupLinkOf, stagedDir } from "./staged.ts";
+import { checkStaged, prepareStaged, requestSwitch, setupLinkOf, stagedDir, type CopiedCredentials } from "./staged.ts";
+import { createDevicesService } from "../services/devices.ts";
 
 // The new Cortex's side of a server move (ADR 0043, docs/features/server-moves.md). It answers the old Cortex, which
 // makes every call with the key of this one move: it takes the copy in, builds and checks it apart, and switches to it
@@ -61,6 +64,8 @@ export interface ReceiverData {
   oldDeleted?: boolean;
   /** When the owner rolled back: for a week after, a machine that turns up here is sent back to `from`. */
   rolledBackAt?: string;
+  /** The credentials that came with the copy, which a roll back shuts out of it. */
+  copied?: CopiedCredentials;
 }
 
 interface PendingCode {
@@ -203,6 +208,76 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     };
     sendBackTimer = setTimeout(() => void again(), SEND_BACK_EVERY_MS).unref();
   };
+  /**
+   * Revokes the credentials that came with the copy (`ReceiverData.copied`), and every passkey setup code: only what was
+   * made on this host still opens it, and the owner signs in here again to read it. Straight from the tables, as the
+   * last passkey is no reason to keep one here.
+   */
+  function shutOut(copied: CopiedCredentials | undefined): void {
+    if (!copied) return;
+    const devices = createDevicesService({ server: store, now });
+    for (const id of copied.devices) {
+      try {
+        devices.revoke(id);
+      } catch (error) {
+        // Revoked here already.
+        if (!(error instanceof AppError && error.code === "NOT_FOUND")) throw error;
+      }
+      host.credentialRevoked(id);
+    }
+    store.write(() => {
+      for (const id of copied.passkeys) store.passkeys.remove(id);
+      store.passkeys.clearSetupCodes();
+    });
+    logInfo(
+      log,
+      "server-moves",
+      `shut ${copied.devices.length} device(s) and ${copied.passkeys.length} passkey(s) that came with the copy out of it`,
+    );
+  }
+
+  /**
+   * The rest of a roll back once its boards are archived (`rolling-back`): the machines sent back, the credentials that
+   * came with the copy shut out of it (`shutOut`), and `rolled-back` saved. Never refused from here: a failure is
+   * answered as one, so the old Cortex asks again, and a restart or the sweep finishes it too.
+   */
+  let finishing: Promise<ServerMoveRecord> | null = null;
+  function finishRollback(move: ServerMoveRecord): Promise<ServerMoveRecord> {
+    finishing ??= (async () => {
+      try {
+        const data = dataOf(move);
+        const moved = await repointMachines(host, data.from);
+        for (const machine of moved.filter((m) => m.state !== "moved")) {
+          log.warn(`[server-moves] ${machine.name} wasn't sent back to ${data.from}: ${machine.why}`);
+        }
+        for (const board of manifestOf(move).boards) host.moving.left(board.id, data.from);
+        // The copy stays here, archived, for the week: nothing that came with it opens it any more, so a credential the
+        // owner revokes where the server runs again needn't be revoked here too.
+        shutOut(data.copied);
+        serverSecrets()?.remove(RETURN_KEY_SECRET);
+        const back = save(fresh(move), {
+          state: "rolled-back",
+          data: { ...dataOf(fresh(move)), why: "Rolled back", rolledBackAt: now().toISOString() },
+        });
+        logInfo(log, "server-moves", `rolled back: the server is at ${data.from} again`);
+        // A machine that was still connecting here is sent back once it does; the sweep keeps at it for the week.
+        if (moved.some((m) => m.state === "unreached")) sendBackSoon(now().getTime() + SEND_BACK_FOR_MS);
+        return back;
+      } catch (error) {
+        throw new AppError("INTERNAL", `The roll back is under way here and finishes by itself: ${messageOf(error)}`);
+      } finally {
+        finishing = null;
+      }
+    })();
+    return finishing;
+  }
+  const finishRollbacks = () => {
+    for (const move of store.serverMoves.all("to")) {
+      if (move.state !== "rolling-back") continue;
+      finishRollback(move).catch((error: unknown) => log.warn(`[server-moves] ${messageOf(error)}`));
+    }
+  };
+
   const fresh = (move: ServerMoveRecord): ServerMoveRecord => store.serverMoves.get(move.id) ?? move;
   const save = (move: ServerMoveRecord, change: Partial<ServerMoveRecord> & { data?: ReceiverData }) => {
     const next = { ...move, ...change, updatedAt: now().toISOString() };
@@ -210,7 +285,29 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     return next;
   };
   const dir = (move: ServerMoveRecord) => serverMoveDir(config.homeDir, move.id);
+  /**
+   * The passkey setup link the old Cortex shows its owner. One that lapsed (30 minutes) unused before the owner had a
+   * passkey here is replaced, so a slow owner isn't left with no way in but a command on this machine (U-C1b). Not one
+   * that was used, nor one a recovery code took the place of, nor once the owner has a passkey here, signed in or not:
+   * the move key's holder gets no new way to add one (R9). Null for a link that no longer works, so the wizard doesn't
+   * offer it (R8), and once the owner is signed in here, who needs none.
+   */
+  const setupLinkNow = (move: ServerMoveRecord, data: ReceiverData, ownerSignedIn: boolean): string | null => {
+    const link = data.setupLink ?? null;
+    if (link === null || ownerSignedIn) return null;
+    const passkeys = createPasskeysService({ server: store, now }, { rpName: BRAND.name });
+    const code = link.slice(link.indexOf("#code=") + "#code=".length);
+    if (passkeys.setupCodeLive(code)) return link;
+    if (passkeys.count() > 0 || !passkeys.setupCodeLapsed(code)) return null;
+    const freshLink = setupLinkOf(address(), passkeys.issueSetupCode());
+    const current = fresh(move);
+    save(current, { data: { ...dataOf(current), setupLink: freshLink } });
+    logInfo(log, "server-moves", "the passkey setup link lapsed before the owner signed in here: made a new one");
+    return freshLink;
+  };
   const address = () => (config.signIn ? publicOrigin(config.signIn, config.port) : `http://127.0.0.1:${config.port}`);
+  /** The server's own secrets (`server.sqlite`), which any board's services reach, an archived one's too. */
+  const serverSecrets = () => host.contexts()[0]?.services.serverSecrets ?? null;
   const stateOf = (move: ServerMoveRecord) => move.state as ServerMoveReceiverState;
   const requireState = (move: ServerMoveRecord, ...states: ServerMoveReceiverState[]) => {
     if (states.includes(stateOf(move))) return;
@@ -406,7 +503,8 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
 
     status(move) {
       const data = dataOf(move);
-      const switched = ["arrived", "on", "rolled-back"].includes(move.state);
+      // Machines and sign-ins only while the move is verified: a roll back answered again needs no more than its state.
+      const switched = ["arrived", "on"].includes(move.state);
       const arrivedAt = data.arrivedAt ? Date.parse(data.arrivedAt) : Infinity;
       const connected = new Set<string>();
       if (switched) {
@@ -438,7 +536,7 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
         why: data.why ?? null,
         address: address(),
         signIn: config.signIn?.provider.kind ?? "none",
-        setupLink: move.state === "on" || move.state === "arrived" ? (data.setupLink ?? null) : null,
+        setupLink: move.state === "on" || move.state === "arrived" ? setupLinkNow(move, data, ownerSignedIn) : null,
         runners: switched
           ? machinesOf(host).map((m) => ({ id: m.id, name: m.name, connected: connected.has(m.id) }))
           : [],
@@ -518,15 +616,17 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       const switching = { ...data, switchedAt: at.toISOString() };
       // Into the copy: the row this Cortex has once it runs on it. Its own database stays as it is until the switch.
       prepareStaged(stagedDir(config.homeDir, move.id), manifest, {
-        move: (code) => ({
+        move: (code, copied) => ({
           ...move,
           state: "switching",
           updatedAt: at.toISOString(),
-          data: { ...switching, setupLink: code ? setupLinkOf(address(), code) : null } satisfies ReceiverData,
+          data: { ...switching, setupLink: code ? setupLinkOf(address(), code) : null, copied } satisfies ReceiverData,
         }),
         secrets,
         cookieSecret: config.signIn.cookieSecret,
         passkeySetup: config.signIn.provider.kind === "passkey",
+        from: data.from,
+        to: address(),
         now: at,
       });
       rmSync(secretsFile, { force: true });
@@ -541,56 +641,62 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     async confirm(move, { returnKey, fromMachine, fromStops }) {
       if (move.state === "on") {
         // A confirm again: the old Cortex lost the answer and made another return key, which is the one it keeps.
-        host.contexts()[0]?.services.serverSecrets.set(RETURN_KEY_SECRET, returnKey);
+        serverSecrets()?.set(RETURN_KEY_SECRET, returnKey);
         return receiver.status(move);
       }
       requireState(move, "arrived");
       const manifest = manifestOf(move);
       for (const board of manifest.boards.filter((b) => b.active)) await host.moving.stay(board.id);
-      const [ctx] = host.contexts();
-      ctx?.services.serverSecrets.set(RETURN_KEY_SECRET, returnKey);
+      serverSecrets()?.set(RETURN_KEY_SECRET, returnKey);
       const data = dataOf(fresh(move));
       const on = save(fresh(move), {
         state: "on",
         data: { ...data, confirmedAt: now().toISOString(), fromMachine, fromStops },
       });
-      ctx?.services.notifications.notify({
-        kind: "backup_notice",
-        title: "The server moved here",
-        body:
-          `Every board, device and machine came from ${data.from}, which keeps an archived copy for a week. Apps you ` +
-          `connected by signing in connect again at ${address()}/mcp.`,
-        dedupeKey: `server-move:${move.id}`,
-      });
+      // Told on a board that runs: the first may be archived, and nothing is written there. The boards run here from
+      // now on, so a notice that can't be written is only logged: the answer must say so, or the old host waits.
+      try {
+        host
+          .readable()
+          .find((b) => !b.archived)
+          ?.ctx.services.notifications.notify({
+            kind: "backup_notice",
+            title: "The server moved here",
+            body:
+              `Every board, device and machine came from ${data.from}, which keeps an archived copy for a week. Apps ` +
+              `you connected by signing in connect again at ${address()}/mcp.`,
+            dedupeKey: `server-move:${move.id}`,
+          });
+      } catch (error) {
+        log.warn(`[server-moves] the notice of the move couldn't be written: ${messageOf(error)}`);
+      }
       logInfo(log, "server-moves", `the move from ${data.from} is confirmed: the boards here run`);
       return receiver.status(on);
     },
 
     async rollback(move) {
       if (move.state === "rolled-back") return receiver.status(move);
-      requireState(move, "arrived", "on");
-      const data = dataOf(move);
-      const manifest = manifestOf(move);
-      // The machines first: they are told over their connections, which end once no board here runs.
-      const moved = await repointMachines(host, data.from);
-      for (const machine of moved.filter((m) => m.state !== "moved")) {
-        log.warn(`[server-moves] ${machine.name} wasn't sent back to ${data.from}: ${machine.why}`);
+      requireState(move, "arrived", "on", "rolling-back");
+      if (move.state !== "rolling-back") {
+        const data = dataOf(move);
+        // The one point it can still refuse: every board is checked, and either all are archived with the roll back
+        // recorded, or nothing changes (work under way, say), and the server goes on here as it was.
+        await host.moving.leaveAll(
+          manifestOf(move).boards.map((b) => b.id),
+          { to: data.from },
+          () => {
+            const current = fresh(move);
+            store.serverMoves.put({
+              ...current,
+              state: "rolling-back",
+              updatedAt: now().toISOString(),
+              data: { ...dataOf(current), why: "Rolling back" } satisfies ReceiverData,
+            });
+          },
+        );
+        logInfo(log, "server-moves", `rolling back to ${data.from}: the boards here are archived`);
       }
-      for (const board of manifest.boards) {
-        const record = store.boards.get(board.id);
-        if (!record) continue;
-        if (record.archivedAt === null) await host.moving.leave(board.id, { to: data.from });
-        host.moving.left(board.id, data.from);
-      }
-      host.contexts()[0]?.services.serverSecrets.remove(RETURN_KEY_SECRET);
-      const back = save(fresh(move), {
-        state: "rolled-back",
-        data: { ...dataOf(fresh(move)), why: "Rolled back", rolledBackAt: now().toISOString() },
-      });
-      logInfo(log, "server-moves", `rolled back: the server is at ${data.from} again`);
-      // A machine that was still connecting here is sent back once it does; the sweep keeps at it for the week.
-      if (moved.some((m) => m.state === "unreached")) sendBackSoon(now().getTime() + SEND_BACK_FOR_MS);
-      return receiver.status(back);
+      return receiver.status(await finishRollback(fresh(move)));
     },
 
     cancel(move, why) {
@@ -610,9 +716,12 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
         rmSync(join(dir(move), "before"), { recursive: true, force: true });
         logInfo(log, "server-moves", `running on the copy from ${dataOf(move).from}, read-only until it is confirmed`);
       }
+      // A roll back a stop cut short: its boards are archived already, and it finishes.
+      finishRollbacks();
     },
 
     sweep() {
+      finishRollbacks();
       const at = now().getTime();
       for (const move of store.serverMoves.all("to")) {
         const data = dataOf(move);
@@ -643,6 +752,8 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
       const at = now().getTime();
       return (
         store.serverMoves.all("to").find((m) => {
+          // Rolling back too: its machines are told over connections its archived boards keep open.
+          if (m.state === "rolling-back") return true;
           const since = dataOf(m).rolledBackAt;
           return m.state === "rolled-back" && since !== undefined && Date.parse(since) + SERVER_MOVE_KEEP_MS > at;
         }) ?? null

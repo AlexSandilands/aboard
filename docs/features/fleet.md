@@ -132,6 +132,20 @@ the user's, with no root needed.
 | `runner` | The runner, for a Cortex elsewhere                | `brandEnv("HOME")`, `brandEnv("PORT")`, `brandEnv("BIND")`                                                                        | on              |
 | `cortex` | This computer's Cortex, with the runner inside it | `brandEnv("CORTEX_HOME")`, `brandEnv("CORTEX_PORT")`, `brandEnv("CORTEX_BIND")`; by default `~/.<id>-cortex` and 4319 on loopback | off             |
 
+- **The runner's folder** is `HOME` only when it is a runner's, or empty while the default folder isn't a runner's;
+  otherwise it is `~/.<id>-runner` (`serviceRunnerHome` in `config.ts`). A runner marks its folder as it opens its
+  stores (`runner-role.json`, `markRunnerFolder`), joined or not, and `folderKind` (`boards/legacyFolder.ts`) counts
+  that, its `service.json` or its connection as a runner's, but never over a board's: beside a list of boards, or a
+  database from before Cortex with a board's tasks or projects, they make the folder `unclear`. A folder from before
+  the mark is told by what a runner kept: a released runner gave each of its tasks a `working_copies` row and each
+  project it worked in a `copied_projects` row, which a board server never wrote, and a paired one kept a board's token.
+  Only the General project, which both made first, says neither: in `~/.<id>-runner` it is a runner's, in `~/.<id>` an
+  old board's, and anywhere else `unclear` unless the owner names it as the runner's folder (`HOME` of a runner they
+  start, or `RUNNER_HOME`). An `unclear` folder is left as it is: nothing opens it, a bring doesn't take it, and the
+  refusal says which setting names another folder. So an old install's `HOME`, the board server's folder from before
+  Cortex, is never opened as the runner's store, even a board with projects and no task yet, a released runner is never
+  taken for an old board, unpaired or not, and the runner stays in its folder once the old one is removed. A runner
+  refuses to run on an old board's folder or an unclear one, `RUNNER_HOME` included.
 - **Switching.** `<id>-server service runner|cortex on|off` writes `service.json` in the runner's data dir
   (`service/switches.ts`), which the service looks at every 2 seconds, so nothing restarts and the other part carries
   on. One switched off stops once its runs have ended; `--now` ends them. A file from before that names a `server` part
@@ -173,7 +187,8 @@ and prints the `sudo` command. On macOS it boots out any loaded agent and bootst
 `<data dir>/logs/runner.log` on macOS.
 
 Install refuses, changing nothing, when a runner started by hand already answers on the data dir (the service
-would fail to start behind it, while the wait found the other one), and on a Mac where the user has no desktop
+would fail to start behind it, while the wait found the other one), or, with the local Cortex switched on, a Cortex
+started by hand answers on its port, and on a Mac where the user has no desktop
 session: an SSH login alone has no `gui/<uid>` domain to load a LaunchAgent into, so log in at the Mac, or turn
 on automatic login, first. If `systemctl` or `launchctl` fails, install undoes what it did: a first install
 disables the unit and removes the file, a reinstall puts the previous file back and starts that service again.
@@ -367,22 +382,23 @@ has no install command, unless `brandEnv("RELEASE_URL")` names a folder or serve
 
 ### The Fleet page
 
-Settings → Integrations → Fleet (`components/settings/fleet/`) is `GET /api/fleet` drawn as one card: this computer's
+Settings → Server → Fleet (`components/settings/fleet/`) is `GET /api/fleet` drawn as one card: this computer's
 row in the desktop app (`ThisComputerRow.tsx`, **Use this computer**), an offer to move the server to an always-on
 machine when one has joined ([server moves](server-moves.md)), then a row per machine. The list is refetched on
 `fleet.changed`, which the server publishes on every change to a machine or its connection, so nothing on the page
 polls.
 
-- **A machine's row** is one line (`machineSummary`): a dot for its connection, name, prefix, its note and runs in
-  flight, then a badge for anything wrong (logins missing, a project it can't push, no CLI sessions, an update
-  waiting, running or failed), its trust when it isn't Ask (**Trusted**, **Full trust**, or **Always trusted** for this
-  computer's runner) and its version. It opens to a callout for a machine that isn't connected (or, the first
-  day, what it can do so far), then the machine it may replace, Note, Trust ([machine
-  trust](cortex.md#machine-trust): Ask, Trusted or Full trust, with a line saying what the chosen one does; raising it to
-  Full trust asks first; this computer's runner shows that it is always trusted), Tasks at once (or, with several boards, the
-  boards table), Version, Projects (each project's folder there, with Set up: [projects on a
-  machine](#projects-on-a-machine)), [Ready for](#ready-for), T3 Code on the machine, **Share session history**
-  ([transcripts](#sessions-usage-and-transcripts)), and Name and prefix with Remove.
+- **A machine's row** is its name and a dot for its state (`machineSummary`): its connection, amber when it is
+  connected with something wrong. It opens to one line (status, version and its trust when it isn't Ask), a badge for
+  anything wrong (logins missing, a project it can't push, no CLI sessions, an update waiting, running or failed), a
+  callout for a machine that isn't connected, then four tabs: **Providers** ([Ready for](#ready-for), Projects, each
+  project's folder there with Set up: [projects on a machine](#projects-on-a-machine), and T3 Code on the machine),
+  **Limits** (every limit of the machine, the one place they are edited, with **Use <default board>'s limits** once it has its
+  own; with several boards also the boards it works for and, behind **Limits per board**, each board's own), **Trust** ([machine trust](cortex.md#machine-trust): Ask, Trusted or Full trust, with a line saying
+  what the chosen one does; raising it to Full trust asks first; this computer's runner shows that it is always
+  trusted; then **Share session history with every board**: [transcripts](#sessions-usage-and-transcripts)) and
+  **Machine** (the machine it may replace, Note, Version, Identity with name and prefix, and **Remove from every
+  board…**, which doesn't offer to uninstall this computer's own runner: its service runs the server).
   Settings › Projects › General has the same row per machine, **Folder on <machine>**.
 - **A row opens by itself** when the machine needs the user: unreachable, needs updating, a login missing or an update
   that failed. Once the user opens or closes a row, that choice holds until the page is left.
@@ -432,8 +448,15 @@ calls back through it. It is the only way a machine is reached.
 [device](cortex.md#devices) of the kind `runner`.
 
 `connect` (`connectCli.ts`) asks the board who it is, refuses when the machine already works for another, and writes
-`connection.json` (address, credential, the board's id and name) in the runner's data dir, readable by the user only. The
-runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
+`connection.json` (address, credential, the board's id and name) in the runner's data dir, readable by the user only
+(`privateFile.ts`: mode 0600; on Windows a protected DACL with one entry, Full control for the SID of the user the
+process runs as, taken from its token rather than looked up by name, set in one update by Windows PowerShell and read
+back by SID. A new file gets it before it holds anything, and a write that can't set it fails and leaves the old file.
+The first time a process reads a file, its DACL is set the same way in place: no inherited entry or one granted by name
+survives, and the file isn't written again, so a read can't undo another process's write or `connect stop`. A failure
+there is logged and tried again on the next read; the DACL is never made wider, though one that failed only at the
+check read back may already be restricted. The runner keeps a connection it
+couldn't save what the board's welcome said in memory, and warns). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
 `connect stop` ends it and forgets the credential.
 
 **A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`, or **Make a credential by
@@ -502,13 +525,13 @@ whose credential is revoked carry on there, and their calls answer `UNAVAILABLE`
 #### A board on the user's network
 
 A Cortex with `local` sign-in listens on `127.0.0.1`, so a machine elsewhere can't connect to it.
-`brandEnv("BIND")=private` (`brandEnv("CORTEX_BIND")` for the service's) makes it listen on every interface, dropping a
+`brandEnv("CORTEX_BIND")=private` makes it listen (however it is started: `localCortexEnv` sets `BIND` from it) on every interface, dropping a
 connection unless both its ends are loopback, a private range or the tailnet (`acceptsPeer` in `http/addresses.ts`).
 Another computer then gets in only with a device's credential, or to `/fleet/join` (`http/publicGuard.ts`,
 [Cortex](cortex.md#local-sign-in)).
 
 A reverse proxy for https on Cortex's computer reaches it over loopback, so have it forward `/fleet/connect` and
-`/fleet/join` **only**. Cortex lets those two through under the proxy's name and headers (`http/publicGuard.ts`). It
+`/fleet/join` **only** (under the board's `/b/<id>`, which the window's hint adds: `proxyPaths` in `joinMachine.logic.ts`). Cortex lets those two through under the proxy's name and headers (`http/publicGuard.ts`). It
 refuses anything else a proxy forwards with its own Host or forwarding headers, but one that sends neither (nginx's
 plain `proxy_pass`) looks like this computer, whose callers are the owner ([Cortex](cortex.md#local-sign-in)).
 
@@ -567,20 +590,28 @@ Left out, the code is asked for, or read from standard input. Case and the dash 
 | `GET /fleet/join`                  | Open to anyone: the product, the instance id and the protocol version                                  |
 | `POST /fleet/join`                 | Open to anyone with a code, but never to a browser: an `Origin` is refused                             |
 
-**A machine is its install**: the instance id in its data dir, not its name.
+**A machine is its install**: the instance id in its data dir, not its name. The id is no secret (`GET /api/fleet`, the
+runner's descriptor), so a code never takes the place of a machine whose credential still works unless the join shows
+that credential (`connect` sends the one it has, only to the address `connection.json` saved it for: any address
+can answer with the board's id), and never of [this computer's runner](cortex.md#this-computers-runner),
+which only Cortex's own in-process code joins as (`joinCodes.take`). As it connects, a credential a code gave takes the
+place of one that still works only if its join proved that one (`joinCodes.mayReplace`, from the device's `replaces`,
+kept with the new credential so a restart or newer codes don't lose it): two codes swapped for one new
+install before either connected can't displace each other. That runner is the owner under `local` sign-in by
+the credential its `connection.json` names, not by its instance id (`services/machineTrust.ts`).
 
 | What joins                                 | What happens                                                                                                      |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| An install the board knows                 | It gets its place back, with its name, prefix and tasks. Its old credential works until the new one has connected |
+| An install the board knows                 | It gets its place back, with its name, prefix and tasks, once it shows the credential it has, or that one is revoked |
 | Another install, with a name the board has | A machine of its own, "engine 2", which may [replace the old one](#replacing-a-machine)                           |
 
 **The window** (`AddMachineDialog.tsx`, `JoinMachinePart.tsx`) makes the code as it opens and asks after it every 2
-seconds (`state/joinCodes.ts`). It shows two steps: the install command, unless the runner is there already, and the
-`connect` command with the code, its countdown, Copy and **New code**. Closing it cancels a code nobody used. Once
+seconds (`state/joinCodes.ts`). It leads with the code, its countdown and **New code**, then the `connect` command to
+run on the machine; the install command is behind **Not installed there yet?**. Closing it cancels a code nobody used. Once
 somebody has used the code it says who is connecting and then who joined, with Remove for the wrong machine and Replace
 for a new install of a lost one. It makes no code while other computers can't reach Cortex at the address
-([a board on the user's network](#a-board-on-the-users-network)). On the Devices page the same window also offers
-**Make a credential by hand**.
+([a board on the user's network](#a-board-on-the-users-network)); the variable that sets the address is behind an
+info. **Set it up with a script instead** makes a credential by hand.
 
 `joinBoard` (`integrations/fleet/join.ts`) is the machine's side without the command, for code to call: a Cortex joins
 its own runner with it ([Cortex](cortex.md#this-computers-runner)).
@@ -727,8 +758,10 @@ replace the `git` login, which until then is all there is, and a failing one put
 ### Ready for
 
 A machine runs three kinds of work, and each needs different things there. The card's **Ready for** part
-(`ReadinessPart.tsx`) checks them up front, so the first launch isn't where a missing piece shows: a tile per kind,
-then only what needs the user, each with the command that fixes it, and every check behind **Show all checks**.
+(`ReadinessPart.tsx`) checks them up front, so the first launch isn't where a missing piece shows: one verdict
+(`readinessVerdict`, from the providers switched on and the projects there) with **Check now**, then only what needs
+the user, each with the command that fixes it, and every check behind **Show all checks**. Each provider on the
+Agents page is one verdict too, with what the machine found (path, version, MCP, models) behind **Details**.
 
 | Kind            | Unlocked by                                                                         |
 | --------------- | ----------------------------------------------------------------------------------- |
@@ -861,10 +894,6 @@ shows:
   shows.
 - The Run on picker keeps the machine a choice, since its runs and threads still work, with "Connected · no CLI
   sessions until it's fixed"; the closed row badges it **No CLI sessions**.
-
-**When a machine first connects**, its row opens with what it can do so far (`ConnectSummary`): a line per kind,
-"Ready." or what it needs, with **See what's missing** and **Got it**. It shows for a day after the machine was added,
-until dismissed on that browser.
 
 In a sandbox, `PUT /api/demo/fleet/:id/report` lays a report over what a machine said (logins, pushes, T3 Code,
 OS, readiness, fixes), so each state can be seen without a machine in it; `null` clears it.
@@ -1103,7 +1132,7 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   `movedAway`).
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts: a menu of
   the project's (or epic's) default, **No machine** ("Stays on the board until you choose one"), **Any machine**, then
-  the machines under **Ready** with the project's folder there, **Needs setting up** ("Not set up · Set up…") and
+  the machines under **Ready** with the project's folder there, **Needs setting up** ("Set up…", with a reason only when there is one more specific) and
   **Can't be reached**, each with its note. Once held it is the hold ("On devbox", "devbox · offline") with Pull back
   and [Reassign](#reassigning-a-task) in its popover; the popover says whether a held task has started there
   (`heldSinceText`). The tooltip names the folder the task works in there: the project's checkout as the machine last
@@ -1133,10 +1162,14 @@ Cortex has no computer of its own, so every task of its board needs a machine: i
 project's. No machine owns a task before it starts; the pick only says where it will run
 ([ADR 0029](../decisions/0029-a-cloud-boards-pick-only-says-where.md)).
 
-- **No machine and no default** (`needsMachine`): the panel's chip and the card say "Choose a machine", and Start planned
-  leaves the task in Planned. With Sail on for the task (its effective flag), the task [approved](cortex.md#approval)
-  and a repository on the project, it is also in Needs attention (`choose_machine`, computed in
-  `services/summaries.ts`). With Sail off it isn't: nothing is waiting. Nothing ever picks a machine for the user.
+- **No machine and no default** (`needsMachine`): the card says "Choose a machine" and the panel's Run on chip is
+  unset; Start planned leaves the task in Planned. With Sail on for the task (its effective flag), the task
+  [approved](cortex.md#approval), a repository on the project and a real choice to make (no machine, or more than one),
+  it is also in Needs attention (`choose_machine`, computed in `services/summaries.ts`). With Sail off, or with one
+  machine on the board, it isn't: the card says it once. The first and second machines to join (or come in from the
+  server's list) publish the board's planned cards and their detail (`task.upserted`, `task.detail_changed`), an
+  archived lane's left out, so open pages and panels follow, as removing one does. Its sidebar row is the badge alone, and the panel's flags
+  strip leaves it to the Run on chip (`stripFlags`). Nothing ever picks a machine for the user.
 - **A chosen machine is the only one that may run it.** There is no fallback to another. To let Cortex pick, the user
   chooses [Any machine](#any-machine) instead, for the task, its epic or its project.
 - **Which automations run.** Start planned, Review PRs, Fix PRs, Merge ready PRs and Task sessions act on tasks a
@@ -1169,7 +1202,7 @@ task goes, instead of the user naming one
 
 - **Where it is set.** On a task, on an epic and on a project, in the same Run on menus (`runOnOptions`). The task's
   own choice wins, then its epic's, then its project's (`resolveRunOn(task, project, known, epic)` in contracts). An
-  epic's panel header has an **Its tasks run on** chip (`EpicRunOnChip` in `RunOn.tsx`), which takes a machine, Any
+  epic's panel header has a **Run on** chip (`EpicRunOnChip` in `RunOn.tsx`), which takes a machine, Any
   machine or none and never hands anything over. Changing it updates the cards of its tasks that haven't started, and is
   part of what the owner approves ([approval](cortex.md#approval)). An agent passes on `"any"` with `machine` only when
   the user says so ([Machines](mcp.md#machines)). A project keyed by a folder on a machine refuses it.
@@ -2101,9 +2134,9 @@ slots are counted by ([Any machine](#any-machine)). Each config is named by a `r
 differs from what the machine has, which every answer to the log read says (`ChangesResponse.sail`).
 
 **Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's
-(`SailLimits`, `machines.sail_limits_json`; none set means the board's own), by the machine's clock. Settings → Sail →
-Limits & safety edits them behind **Limits for**, which lists the machines, says whose limits apply and whether they
-have reached the machine (`GET /api/sail/fleet`). Cortex holds its runs to them (`machineAgentHold`,
+(`SailLimits`, `machines.sail_limits_json`; none set means the board's own), by the machine's clock. The machine's
+**Limits** tab in Settings › Server › Fleet is the one place they are edited, with **Use <default board>'s limits for every board** (a reset takes the default board's Sail limits, whichever board the page is on) once it
+has its own (`GET /api/sail/fleet`); Settings → Sail → Limits & safety keeps the board's and links there. Cortex holds its runs to them (`machineAgentHold`,
 [tasks on a machine](#tasks-on-a-machine-of-cortex)). Dry run, the agent defaults and worktree retention are shared.
 
 **Pause Sail** is part of the config. `pauseDelivered` is false while a machine hasn't taken Cortex's current pause
@@ -2353,8 +2386,13 @@ with (`known_as`): that board calls it as before, and every other board under `/
 front door gives to that board's store, `<runner data dir>/boards/<board id>/`, made by its first call. So a project's
 folder mapping and its worktrees are one board's alone. What is the machine's is done once: logins, T3 Code, its name,
 updates (which wait for every store's runs). A runner from before this (without `boards`) works for the board it joined
-only; every other board says it needs an update. A board that is deleted has each machine drop its store
-(`DELETE /fleet/stores/:boardId`); a machine offline then keeps it.
+only; every other board says it needs an update. Before a board is deleted, each machine drops its store
+(`DELETE /fleet/stores/:boardId`, `dropStores` in `boards/machines.ts`); a machine offline then keeps it. A machine
+refuses while work for the board goes on there, or while a worktree in the store has changes that aren't committed
+(`uncommittedWork`), and its refusal keeps the board, with the machine's reason. Git removes the clean worktrees first,
+so their branches stay. While the store is being removed it takes no call, the server's or an agent's (409, `answerBy` in
+`runner/stores.ts`); one it took before is waited for, and it looks again for work after git is done, before the store
+closes.
 
 **Which boards it works for.** Every board, a new one too, until the user switches one off on the machine's card
 (`PUT /api/fleet/:id/boards/:boardId {on}`, `machine_boards.off_at`). Off, it takes nothing new from that board (the

@@ -10,6 +10,7 @@ import {
   type ServerMoveRunnerView,
   type ServerMoveView,
 } from "@repo/contracts";
+import { currentAnswer } from "~/lib/request.logic";
 
 // The server move's words and choices (docs/features/server-moves.md#from-the-owners-side). Pure, so they're tested.
 
@@ -36,13 +37,14 @@ export interface SignInForm {
 }
 
 /**
- * Where the wizard starts for a machine: Tailscale at its tailnet name when it is on the owner's tailnet, which needs no
- * address or proxy of the owner's own; a passkey otherwise.
+ * Where the wizard starts for a machine: a passkey, at its tailnet name when it is on the owner's tailnet, which needs no
+ * address or proxy of the owner's own. Never Tailscale sign-in by itself: the machine runs agents, and a passkey is the
+ * one sign-in that rests on nothing else running there.
  */
 export function defaultSignIn(host: Pick<ServerMoveHostInfo, "tailnetName"> | null): SignInForm {
   const tailnet = host?.tailnetName ?? null;
   return {
-    kind: tailnet ? "tailscale" : "passkey",
+    kind: "passkey",
     publicUrl: tailnet ? `https://${tailnet}` : "",
     ownerEmail: "",
     oidcIssuer: "",
@@ -69,8 +71,22 @@ export function httpsAddress(typed: string): { url: string } | { problem: string
 
 const EMAIL = /^[^\s@]+@[^\s@]+$/;
 
-/** The sign-in to send, or the first thing missing from the form. */
-export function signInOf(form: SignInForm): { signIn: ServerMoveSignIn } | { problem: string } {
+const NO_TAILSCALE_ON_WINDOWS =
+  "Tailscale sign-in needs tailscale serve to reach the server on a socket, which it can't on Windows. Pick another sign-in.";
+
+/** Whether the machine can't have Tailscale sign-in: tailscale serve has no socket to point at on Windows. */
+export const noTailscaleOn = (host: Pick<ServerMoveHostInfo, "platform"> | null): boolean => host?.platform === "win32";
+
+/** One argument to a POSIX shell, quoted only when it has to be: a folder may have a space or a quote in it. */
+const shellArg = (text: string): string =>
+  /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
+
+/** The sign-in to send, or the first thing missing from the form, or why `host` can't have it. */
+export function signInOf(
+  form: SignInForm,
+  host: Pick<ServerMoveHostInfo, "platform"> | null = null,
+): { signIn: ServerMoveSignIn } | { problem: string } {
+  if (form.kind === "tailscale" && noTailscaleOn(host)) return { problem: NO_TAILSCALE_ON_WINDOWS };
   const address = httpsAddress(form.publicUrl);
   if ("problem" in address) return address;
   const email = form.ownerEmail.trim();
@@ -95,15 +111,28 @@ export function signInOf(form: SignInForm): { signIn: ServerMoveSignIn } | { pro
 }
 
 /**
- * What the owner has to do on the machine before the move, for the sign-in they picked: a command to run there, with
- * the words around it, or only words.
+ * What the owner has to do on the machine before the move, for the sign-in they picked and the address they gave: a
+ * command to run there, with the words around it, or only words. Tailscale sign-in believes the login serve names only
+ * on the new Cortex's own socket, so serve points there; any other sign-in at a tailnet address is served at its port.
  */
 export function beforeTheMove(
   kind: NewSignInKind,
-  host: Pick<ServerMoveHostInfo, "port"> | null,
+  host: Pick<ServerMoveHostInfo, "port" | "serveSocket" | "platform"> | null,
+  address: string,
 ): { before: string; command: string | null; after: string } {
   const port = host?.port ?? DEFAULT_CORTEX_PORT;
   if (kind === "tailscale") {
+    if (noTailscaleOn(host)) return { before: NO_TAILSCALE_ON_WINDOWS, command: null, after: "" };
+    // A runner from before it said where its socket is gets the path to fill in. The machine sends the path, so it goes
+    // in as one quoted argument: nothing in it runs when the owner pastes the command.
+    const socket = host?.serveSocket;
+    return {
+      before: "On that machine, run ",
+      command: `tailscale serve --bg ${socket ? shellArg(`unix:${socket}`) : "unix:<its Cortex data folder>/serve/tailscale.sock"}`,
+      after: " so your tailnet reaches it, and Tailscale says who you are.",
+    };
+  }
+  if (URL.parse(httpsAddressOrNull(address) ?? "")?.hostname.endsWith(".ts.net")) {
     return {
       before: "On that machine, run ",
       command: `tailscale serve --bg ${port}`,
@@ -116,6 +145,11 @@ export function beforeTheMove(
     after: "",
   };
 }
+
+const httpsAddressOrNull = (typed: string): string | null => {
+  const address = httpsAddress(typed);
+  return "url" in address ? address.url : null;
+};
 
 const PLATFORMS: Record<string, string> = { linux: "Linux", darwin: "macOS", win32: "Windows" };
 
@@ -213,7 +247,8 @@ const BEFORE_THE_SWITCH: ReadonlySet<ServerMoveStage> = new Set([
 export function moveActions(move: Pick<ServerMoveView, "stage">): ServerMoveActions {
   return {
     retry: move.stage === "waiting" || move.stage === "rolling-back",
-    cancel: BEFORE_THE_SWITCH.has(move.stage) || move.stage === "waiting",
+    // Rolling back, it ends here once the new host has stopped answering; the server refuses while it answers.
+    cancel: BEFORE_THE_SWITCH.has(move.stage) || move.stage === "waiting" || move.stage === "rolling-back",
     finish: move.stage === "verifying",
     rollback: move.stage === "verifying",
     dismiss: isServerMoveOver(move.stage) && move.stage !== "done",
@@ -250,4 +285,59 @@ export function verifyProblems(move: Pick<ServerMoveView, "runners" | "ownerSign
 /** "Wed 23 Dec", in the browser's own way of writing a date. */
 export function dayOf(iso: string, locale?: string): string {
   return new Date(iso).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" });
+}
+
+interface Read<T> {
+  data: T | undefined;
+  error: unknown;
+  isFetching: boolean;
+}
+
+/**
+ * Why a move can't start now, or null when it can: the preview and where a move stands must both be fresh answers, as
+ * a cached one outlives a failed read, and a second start cancels a move that is under way.
+ */
+export function startBlock(
+  preview: Read<{ refusals: readonly unknown[] }>,
+  current: Read<{ move: unknown; movedTo: unknown }>,
+): "preview" | "current" | "moving" | "refused" | null {
+  if (!currentAnswer(preview) || !preview.data) return "preview";
+  if (!currentAnswer(current) || !current.data) return "current";
+  if (current.data.move || current.data.movedTo) return "moving";
+  return preview.data.refusals.length > 0 ? "refused" : null;
+}
+
+/**
+ * Starts a move only once `check`, a fresh read of where a move stands, finds none. Idle isn't polled, so another
+ * window's move may have started since the dialog read it; a failed read isn't "none" either.
+ */
+export async function startChecked(
+  check: () => Promise<{ data: { move: unknown; movedTo: unknown } | undefined; error: unknown }>,
+  start: () => void,
+  live: () => boolean = () => true,
+): Promise<"started" | "moving" | "failed" | "dropped"> {
+  const fresh = await check();
+  // The dialog was closed, or what it would start changed, while the read was out: nothing is posted.
+  if (!live()) return "dropped";
+  if (fresh.error || !fresh.data) return "failed";
+  if (fresh.data.move || fresh.data.movedTo) return "moving";
+  start();
+  return "started";
+}
+
+/**
+ * The dialog's start attempts: `next` hands one out, live until another is handed out or `drop` (Cancel, Escape, an
+ * edit, the dialog going away) ends it.
+ */
+export function startGate(): { next: () => () => boolean; drop: () => void } {
+  let current = 0;
+  return {
+    next: () => {
+      const mine = ++current;
+      return () => mine === current;
+    },
+    drop: () => {
+      current += 1;
+    },
+  };
 }

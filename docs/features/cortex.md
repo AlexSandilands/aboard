@@ -44,13 +44,13 @@ devices, the desktop app, connecting an app and moving the server work the same 
 in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md) and, for the choice of providers,
 [ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md).
 
-| `SIGN_IN` | Kind | Who the owner is | Where it works |
-| --------- | ---- | ---------------- | -------------- |
-| [`local`](#local-sign-in) | none | Whatever calls from this computer | This computer only |
-| [`passkey`](#passkeys) | ceremony | Whoever holds one of the passkeys the server keeps | Anywhere |
-| [`tailscale`](#tailscale) | header | The tailnet login `OWNER_EMAIL` names, as `tailscale serve` says | The tailnet only |
-| [`oidc`](#openid-connect) | redirect | `OWNER_EMAIL`, verified by the OpenID Connect provider | Anywhere |
-| `workos` (unset) | redirect | `OWNER_EMAIL`, verified by WorkOS AuthKit | Anywhere |
+| `SIGN_IN`                 | Kind     | Who the owner is                                                 | Where it works     |
+| ------------------------- | -------- | ---------------------------------------------------------------- | ------------------ |
+| [`local`](#local-sign-in) | none     | Whatever calls from this computer                                | This computer only |
+| [`passkey`](#passkeys)    | ceremony | Whoever holds one of the passkeys the server keeps               | Anywhere           |
+| [`tailscale`](#tailscale) | header   | The tailnet login `OWNER_EMAIL` names, as `tailscale serve` says | The tailnet only   |
+| [`oidc`](#openid-connect) | redirect | `OWNER_EMAIL`, verified by the OpenID Connect provider           | Anywhere           |
+| `workos` (unset)          | redirect | `OWNER_EMAIL`, verified by WorkOS AuthKit                        | Anywhere           |
 
 `stand-in` is a fifth redirect provider for tests and the sandbox: a page with a button signs anyone in.
 
@@ -88,7 +88,7 @@ must forward those two paths and nothing else.
 
 Every caller on this computer is the owner, agents included: whatever an agent starts counts as
 [approved](#approval) by the owner. What only the owner does at a browser (`ownerOnly`, `OWNERS_WRITES`, boards, the
-desktop app's sign-in and a server move's allow page) takes a page of this server: a request with Origin or Sec-Fetch-Site (`ownerAtBrowser`, `fromPage` in `http/caller.ts`). An agent sends neither, so
+desktop app's sign-in and a server move's allow page) takes a page of this server: a request with Origin, or Sec-Fetch-Site `same-origin` or `none` (`ownerAtBrowser`, `fromPage` in `http/caller.ts`); `cross-site` and `same-site` (another port of this computer) are another site's. The GitHub App's two returns, a navigation back from GitHub, are the exception: the callback needs the one-time state a page set out with. An agent sends neither, so
 it can't make a device or join code, which would let another computer in with `BIND=private`. Loopback trust also can't see a reverse proxy on this computer that adds none of the forwarding headers
 (nginx's plain `proxy_pass` adds none), and behind one every caller would be the owner. So `local` is only ever chosen,
 never what an unset `SIGN_IN` means (that is `workos`, which won't start without its variables): choosing this
@@ -130,7 +130,7 @@ the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
 - **More passkeys** are added signed in, from **Add a passkey** on [the Devices page](#the-devices-page), which goes
   to the same page with no code. Each passkey is listed there with when it was added and last used; it is renamed and
   revoked there (`/api/passkeys`, owner only). The last one can't be revoked: nobody could sign in without a setup link.
-  Revoking a passkey signs no browser out; **Sign out all other browsers** does.
+  Revoking a passkey signs no browser out; **Sign out others** on the Devices page does.
 
 A passkey has to be made at the address it is used at, which is why there is no "register from this computer" way: behind
 a proxy the browser never reaches the server from loopback, and a passkey made at `127.0.0.1` would be no use at the
@@ -139,13 +139,24 @@ public address.
 #### Tailscale
 
 `SIGN_IN=tailscale` is for a Cortex on a computer of the user's that they open from their other devices over their
-tailnet, through `tailscale serve`. Serve passes on who is asking in `Tailscale-User-Login`, and the owner is the login
-`OWNER_EMAIL` names, without regard to case. It starts only with `PROXY=tailscale` and no `BIND`: serve then reaches it
-over loopback, and nothing else can.
+tailnet, through `tailscale serve`. The owner is the login `OWNER_EMAIL` names, without regard to case. It starts only
+with `PROXY=tailscale` and no `BIND`, and not on Windows.
 
-The login is believed only from `tailscale serve` on this computer: with `PROXY=tailscale`, from a loopback peer, with
-serve's forwarding headers (`tailnetLogin` in `http/proxy.ts`). Any `Tailscale-User-*` header on a server with another
-proxy or none is refused, like another proxy's headers. Funnel and tagged devices send no login, and are told so.
+serve names the login in `Tailscale-User-Login`, and removes any copy the client sent, but over loopback any program on
+this computer could send that header too. So serve reaches the server on a socket of its own: with Tailscale sign-in
+the server also listens on `<data dir>/serve/tailscale.sock`, in a folder only the server's user opens (0700, the socket
+0600), and the owner runs `tailscale serve --bg unix:<that path>`. tailscaled runs as root, so it can connect; another
+user's program can't. A program running as the server's own user can, and the socket can't tell it from serve: it is
+the owner then, as it already is by reading `server.sqlite` or the sign-in secret beside it. So the guide and the
+wizard say not to run agents as that user, and point to a passkey where they do. The login header is believed only on a request that came in on that socket
+(`http/serveSocket.ts`, `integrations/signIn/tailscale.ts`); over loopback or the network it names nobody. To a
+socket serve sends `Host: localhost` and the address the browser asked for in `X-Forwarded-Host`, so on the socket the
+guard checks that one, which has to be there. Machines connect through the socket too: it upgrades `/fleet/connect`
+as the port does. The request
+still needs serve's forwarding headers, and any `Tailscale-User-*` header on a server with another proxy or none is
+refused, like another proxy's headers. serve's HTTP proxy offers Unix sockets on Linux, macOS and BSD only, which is why
+Windows is refused. Funnel and tagged devices have no login, and are told so. On a machine that runs agents, a passkey
+is the safer sign-in: the server-move wizard starts at one there.
 
 The sign-in page says which login Tailscale named; another login is refused with a page that names it, so its holder can
 tell which account the device uses. **Sign in as …** goes through `/auth/callback` like a redirect provider, with a
@@ -182,7 +193,7 @@ Cortex reads these from its environment when it starts and names every one that 
 | `ABOARD_SIGN_IN` | `passkey`, `tailscale`, `oidc`, `workos` (unset), `local` or `stand-in`. `local` is never assumed: set it to run Cortex on this computer with no account |
 | `ABOARD_PUBLIC_URL` | `https://<address>`: where browsers open it, and the only address it answers to. Every way but `local` needs it; on Railway the image sets it |
 | `ABOARD_OWNER_EMAIL` | `tailscale`, `oidc`, `workos`: the owner's email address or tailnet login, the one account let in. Another one signs every browser out; revoke the old owner's `client` and `runner` devices yourself |
-| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. A new one signs every browser out |
+| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. A new one signs every browser out. With `local` or `stand-in` it is optional: unset, the server makes one at its first start and keeps it in `cookie-secret.json` in its data dir, readable by its user only |
 | `ABOARD_OIDC_ISSUER`, `ABOARD_OIDC_CLIENT_ID`, `ABOARD_OIDC_CLIENT_SECRET` | `oidc`: the provider's issuer URL, and the app's client ID and secret there |
 | `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` | `workos`: the WorkOS API key (`sk_…`) and client ID (`client_…`) |
 | `ABOARD_WORKOS_REDIRECT_URL` | `workos`, before `PUBLIC_URL`: `https://<address>/auth/callback`. Still read when `PUBLIC_URL` isn't set, and has to agree with it when both are |
@@ -204,21 +215,21 @@ button signs anyone in, so it is refused with `ABOARD_BIND=public` or `private`,
 
 Each credential belongs to one device and is revoked by itself. The server keeps only its hash.
 
-| Kind | Who holds it | How it is sent | What it opens |
-| ---- | ------------ | -------------- | ------------- |
-| `browser` | A browser the owner signed in with | The cookie | The board, and the owner's devices |
-| `client` | An app or an agent | `Authorization: Bearer` | The board: REST, `/events` and `/mcp`, but not [what a start is made of](#what-only-the-owner-changes) |
+| Kind        | Who holds it                                                                           | How it is sent                                            | What it opens                                                                                                                                                            |
+| ----------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `browser`   | A browser the owner signed in with                                                     | The cookie                                                | The board, and the owner's devices                                                                                                                                       |
+| `client`    | An app or an agent                                                                     | `Authorization: Bearer`                                   | The board: REST, `/events` and `/mcp`, but not [what a start is made of](#what-only-the-owner-changes)                                                                   |
 | `connector` | The assistant the owner talks to, an app [connected by signing in](#connecting-an-app) | `Authorization: Bearer`: an access key that renews itself | `/mcp` alone, with [its own tools](#what-the-app-is-offered): `approve_task`, which passes on the owner's spoken yes ([Approval](#approval)), and `stop_task` among them |
-| `runner` | A machine | `Authorization: Bearer` | `GET /fleet/connect`, where [the machine connects](#machines), and nothing else of the board |
+| `runner`    | A machine                                                                              | `Authorization: Bearer`                                   | `GET /fleet/connect`, where [the machine connects](#machines), and nothing else of the board                                                                             |
 
-| Route | What it does |
-| ----- | ------------ |
-| `GET /api/session` | Whose credential this is, and whether it is the owner's browser. Any kind may ask |
-| `GET /api/devices` | The devices, each machine's place in the Fleet, and which is this browser |
-| `POST /api/devices` `{kind, name}` | Adds a `client`, a `connector` or a `runner`. The answer is the only place its token is ever shown |
-| `PATCH /api/devices/:id` `{name}` | Renames it |
-| `DELETE /api/devices/:id` | Revokes it: its next request gets a 401, its live updates end before anything more is sent, and a machine's connection is dropped |
-| `POST /api/devices/sign-out-others` | Revokes every `browser` but the one asking |
+| Route                               | What it does                                                                                                                      |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/session`                  | Whose credential this is, and whether it is the owner's browser. Any kind may ask                                                 |
+| `GET /api/devices`                  | The devices, each machine's place in the Fleet, and which is this browser                                                         |
+| `POST /api/devices` `{kind, name}`  | Adds a `client`, a `connector` or a `runner`. The answer is the only place its token is ever shown                                |
+| `PATCH /api/devices/:id` `{name}`   | Renames it                                                                                                                        |
+| `DELETE /api/devices/:id`           | Revokes it: its next request gets a 401, its live updates end before anything more is sent, and a machine's connection is dropped |
+| `POST /api/devices/sign-out-others` | Revokes every `browser` but the one asking                                                                                        |
 
 `/api/devices` is for a signed-in browser only. A program's credential gets a 403, a connected app's included, and no
 MCP tool reaches it: an agent could otherwise be talked into adding a device by something it read.
@@ -237,26 +248,24 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 
 ##### The Devices page
 
-**Settings → Integrations → Devices**, right below Fleet. It starts with **Sign-in**, which says how the owner signs in
-(`signIn` in `/api/session`) and that changing it means setting `SIGN_IN` and starting the server again; with `passkey`,
-then **Passkeys** ([above](#passkeys)). Then three groups:
+**Settings → Server → Devices**, right below Fleet. It starts with **Sign-in**, one row, which says how the owner signs in
+(`signIn` in `/api/session`), with the `SIGN_IN` variable that changes it behind its info; with `passkey`, then
+**Passkeys** ([above](#passkeys)). Then the groups:
 
-| Group | Kinds | A row says | It can be |
-| ----- | ----- | ---------- | --------- |
-| Browsers and apps | `browser` | Last used, signed in until; **This browser** | Renamed, revoked |
-| Agents | `client`, `connector` | Last used, added; **Not used yet** with the time left | Renamed, revoked |
-| Machines | `runner` | The Fleet's name, online or not, last contact, its [trust](#machine-trust) when it isn't Ask; **Not joined yet** under the credential's own name | Opened in the Fleet, revoked |
+| Group                            | Kinds                                    | A row says                                            | It can be        |
+| -------------------------------- | ---------------------------------------- | ----------------------------------------------------- | ---------------- |
+| Browsers and apps                | `browser`                                | Last used, signed in until; **This browser**          | Renamed, revoked |
+| Agents                           | `client`, `connector`                    | Last used, added; **Not used yet** with the time left | Renamed, revoked |
+| Machine credentials not used yet | `runner` that no machine has joined with | **Not joined yet** under the credential's own name    | Revoked          |
 
-- **A machine's row goes by the Fleet** (`machine` in `GET /api/devices`), never by `lastUsedAt`, which is only when it last
-  connected. Renaming, replacing and removing it stay on its Fleet card.
-- **Revoking asks first** and says what it does. For this browser it is the sidebar's sign-out. A machine's agents carry on, and it and
-  its tasks stay in the Fleet. A trusted machine's question adds that its trust goes with the credential, and that the
-  tasks its trust approved that haven't started wait for the owner again.
-- **Sign out all other browsers** leaves agents and machines alone.
-- **Add → Agent** shows the credential once, in a command or config lines for each offered agent app (`mcpWithCredential` in
+- **A joined machine isn't on this page**: it, its credential and its state are on its [Fleet](fleet.md) row, whose
+  **Remove from every board…** revokes the credential. The group of machine credentials shows only while one waits.
+- **Revoking asks first** and says what it does. For this browser it is the sidebar's sign-out.
+- **Sign out others…** signs out every other browser and leaves agents and machines alone.
+- **Add agent** shows the credential once, in a command or config lines for each offered agent app (`mcpWithCredential` in
   `packages/contracts/src/providers.ts`, each tried against a real server) under the name `cortex` (`CLOUD_MCP_NAME`). The window counts down, says **Connected** at
-  the first use, and offers a new one when the time is up. **Add → Machine** is the Fleet's [code window](fleet.md#joining-with-a-code), with a link to make a
-  credential by hand for a script.
+  the first use, and offers a new one when the time is up. A machine joins with the Fleet's [code window](fleet.md#joining-with-a-code),
+  which links to making a credential by hand for a script.
 - **The credential is in that window's state and nowhere else**: `makeCredential` (`state/devices.ts`) goes round TanStack Query's
   mutations, which keep what they returned.
 - **No event announces a device**, so the list is read when the page opens, after each change, when the Fleet changes, and every 3 seconds while a
@@ -299,16 +308,18 @@ WorkOS only says who is at the browser. Why, and what each app needs, is in
 4. **The confirm page** (`/oauth/confirm`) names the app with "name given by the app, not checked", where it sends the owner back, that it can
    change every board on the server (or, at a board's own address, that board by name), approve tasks, start and stop work, switch Sail on and merge, that it stays until revoked on
    the Devices page, and that coding agents should get a credential from that page instead. It can't be framed; Allow and Cancel post
-   only from this page, with the cookie's nonce. Cancel answers `access_denied`.
+   only from this page, with the cookie's nonce. Cancel answers `access_denied`. A cookie gives one answer, within its ten
+   minutes as the answer is given (`useConnecting`, after the whole form has arrived), and only from the process that
+   set it: the answers given are remembered in memory, so after the server starts again the app starts again.
 5. **Allow** sends the app a code (two minutes, once), which it trades at `POST /oauth/token` with its PKCE verifier. Only then is
    the `connector` device made, named as the app named itself, with an access key (an hour) and a refresh token.
 
-| Store | What it keeps |
-| ----- | ------------- |
-| `oauth_clients` | Registered apps: name, callbacks, last used |
-| `oauth_codes` | A code's hash, for whom, the challenge and the resource, until traded or expired |
-| `connector_grants` | Per connection: the app, its callback and the address its keys open |
-| `connector_tokens` | The hashes of its access keys and refresh tokens, and which were replaced |
+| Store              | What it keeps                                                                    |
+| ------------------ | -------------------------------------------------------------------------------- |
+| `oauth_clients`    | Registered apps: name, callbacks, last used                                      |
+| `oauth_codes`      | A code's hash, for whom, the challenge and the resource, until traded or expired |
+| `connector_grants` | Per connection: the app, its callback and the address its keys open              |
+| `connector_tokens` | The hashes of its access keys and refresh tokens, and which were replaced        |
 
 Server-wide tables (`server.sqlite`, or the board's database on a server without one, migration 079). Only hashes are kept,
 and nothing logs a code or key.
@@ -354,11 +365,11 @@ elsewhere it signs in to through the owner's browser, where the passkey works, a
 approve tasks and change what only the owner changes
 ([ADR 0036](../decisions/0036-the-desktop-app-signs-in-through-the-browser.md)).
 
-| Route | What it does |
-| ----- | ------------ |
-| `GET /auth/app?challenge&port&state&computer` | Sends a browser that isn't signed in to sign in, then asks **Let the desktop app on this computer sign in?**, also when it was signed in already |
-| `POST /auth/app` | The owner's yes or no. Yes makes a code (`services/appSignIn.ts`), good for a minute and once, bound to the challenge, and sends the browser to `http://127.0.0.1:<port>/` with it and the state; no sends `error=cancelled` there |
-| `POST /auth/app/token` `{code, secret}` | Trades a code and the secret whose hash was the challenge for the session cookie, as the server would have set it, for the app to set in its own window |
+| Route                                         | What it does                                                                                                                                                                                                                       |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /auth/app?challenge&port&state&computer` | Sends a browser that isn't signed in to sign in, then asks **Let the desktop app on this computer sign in?**, also when it was signed in already                                                                                   |
+| `POST /auth/app`                              | The owner's yes or no. Yes makes a code (`services/appSignIn.ts`), good for a minute and once, bound to the challenge, and sends the browser to `http://127.0.0.1:<port>/` with it and the state; no sends `error=cancelled` there |
+| `POST /auth/app/token` `{code, secret}`       | Trades a code and the secret whose hash was the challenge for the session cookie, as the server would have set it, for the app to set in its own window                                                                            |
 
 - **Only a loopback address** is ever sent to: the port is all the request may choose, and the page's
   `Content-Security-Policy` allows no other form target.
@@ -405,10 +416,10 @@ named, they have to be what that proxy sets, which it sets anew whatever the cli
 `https` in `X-Forwarded-Proto` and, when it is there, the server's own address in `X-Forwarded-Host`. `Forwarded`, which
 none of them sets, is refused.
 
-| `brandEnv("PROXY")` | The client's address is in | |
-| -------------- | -------------------------- | - |
-| `railway` | `X-Real-IP` ([Railway](https://docs.railway.com/networking/public-networking/specs-and-limits)) | `X-Forwarded-For` is never read, since a client can start the list |
-| `caddy` (`reverse_proxy`), `tailscale` (`tailscale serve`) | `X-Forwarded-For` | A list is refused, and so is `X-Real-IP`, which only the client can have sent |
+| `brandEnv("PROXY")`                                        | The client's address is in                                                                      |                                                                               |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `railway`                                                  | `X-Real-IP` ([Railway](https://docs.railway.com/networking/public-networking/specs-and-limits)) | `X-Forwarded-For` is never read, since a client can start the list            |
+| `caddy` (`reverse_proxy`), `tailscale` (`tailscale serve`) | `X-Forwarded-For`                                                                               | A list is refused, and so is `X-Real-IP`, which only the client can have sent |
 
 Any other proxy works as `caddy` when it is set to send the same headers
 ([the guide](../guide/hosting.md#another-proxy) has nginx's). One that can't be needs its own entry in `http/proxy.ts`, and its
@@ -449,14 +460,16 @@ Litestream, which passes it on, waits for the server to close its database and s
 which Railway only gives when asked (`drainingSeconds`).
 
 `node /app/entrypoint.mjs health` is the image's health check. Railway asks `/api/health` itself, which needs no
-credential. `litestream <arguments>` as the container's command runs Litestream with the bucket's config.
+credential. `litestream <arguments>` as the container's command runs Litestream with the bucket's config, written to a temp
+file of its own so the server's Litestream keeps its config. A list of boards it can't read doesn't stop it, as that is
+what it is there to restore: the config then has the list and the first board, and it says so.
 
-| Variable | What it is |
-| -------- | ---------- |
-| `ABOARD_BUCKET`, `ABOARD_BUCKET_ACCESS_KEY_ID`, `ABOARD_BUCKET_SECRET_ACCESS_KEY` | The bucket and its key. All three or none |
-| `ABOARD_BUCKET_ENDPOINT`, `ABOARD_BUCKET_REGION` | Where it is, for anything but AWS |
-| `ABOARD_BUCKET_PATH` | The folder in it, `cortex` by default |
-| `ABOARD_BUCKET_PATH_STYLE` | Whether the bucket goes in the path. By default with any endpoint but Railway's |
+| Variable                                                                          | What it is                                                                      |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `ABOARD_BUCKET`, `ABOARD_BUCKET_ACCESS_KEY_ID`, `ABOARD_BUCKET_SECRET_ACCESS_KEY` | The bucket and its key. All three or none                                       |
+| `ABOARD_BUCKET_ENDPOINT`, `ABOARD_BUCKET_REGION`                                  | Where it is, for anything but AWS                                               |
+| `ABOARD_BUCKET_PATH`                                                              | The folder in it, `cortex` by default                                           |
+| `ABOARD_BUCKET_PATH_STYLE`                                                        | Whether the bucket goes in the path. By default with any endpoint but Railway's |
 
 Litestream copies the databases only; the server copies [pasted images](attachments.md#in-a-cloud-servers-bucket) itself.
 Both read the variables with `apps/server/src/bucketConfig.ts`, which also says what goes where.
@@ -465,11 +478,11 @@ Both read the variables with `apps/server/src/bucketConfig.ts`, which also says 
 
 A server with [several boards](boards.md) has each of them in the bucket, and the list that says which there are:
 
-| In the bucket                                        | What                                                                 |
-| ---------------------------------------------------- | -------------------------------------------------------------------- |
-| `<ABOARD_BUCKET_PATH>-server/`                       | `server.sqlite`: the list of boards, the devices, the server's settings |
-| `<ABOARD_BUCKET_PATH>/`, `<ABOARD_BUCKET_PATH>-images/` | The first board and its images, as before there could be several  |
-| `<ABOARD_BUCKET_PATH>-boards/<id>/data.sqlite/`, `…/images/` | Every other board and its images                              |
+| In the bucket                                                | What                                                                    |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `<ABOARD_BUCKET_PATH>-server/`                               | `server.sqlite`: the list of boards, the devices, the server's settings |
+| `<ABOARD_BUCKET_PATH>/`, `<ABOARD_BUCKET_PATH>-images/`      | The first board and its images, as before there could be several        |
+| `<ABOARD_BUCKET_PATH>-boards/<id>/data.sqlite/`, `…/images/` | Every other board and its images                                        |
 
 - **Copying.** Litestream watches the `boards` folder (`replicateConfig`), so a board made while the server runs is copied
   without a restart.
@@ -510,12 +523,12 @@ it is renamed.
 Settings → Board → Data → Backup sets it up (`CloudBackupDialog.tsx`), through `/api/backup/cloud`, which only the owner's
 browser may change:
 
-| Route | What it does |
-| ----- | ------------ |
-| `POST …/key` (`{repository}`) | Makes the next key, or returns the one still waiting for that repository |
-| `POST …/check` | Says whether that key can push: `ready`, `key_missing`, `read_only`, `not_found` or `error`, what the repository holds, and whether it is public |
-| `POST …/connect` (`{machineName}`) | Checks again, uses that key from now on and runs the first backup |
-| `DELETE …` | Stops backing up, and forgets the keys and the clone. The repository keeps its backups |
+| Route                              | What it does                                                                                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST …/key` (`{repository}`)      | Makes the next key, or returns the one still waiting for that repository                                                                         |
+| `POST …/check`                     | Says whether that key can push: `ready`, `key_missing`, `read_only`, `not_found` or `error`, what the repository holds, and whether it is public |
+| `POST …/connect` (`{machineName}`) | Checks again, uses that key from now on and runs the first backup                                                                                |
+| `DELETE …`                         | Stops backing up, and forgets the keys and the clone. The repository keeps its backups                                                           |
 
 - **The check** is a `git push --dry-run` to a branch that doesn't exist. GitHub refuses a read-only key before it looks at
   what is pushed, so nothing is written. GitHub doesn't tell a missing key from a wrong address, and the dialog says so.
@@ -535,7 +548,8 @@ from the bucket on an empty volume is then still the same board, and goes on in 
 A credential the server has to keep is in the `secrets` table, encrypted with AES-256-GCM under a key derived from the
 cookie secret (`services/secrets.ts`). The table comes back with the database from the bucket, and a copy of the database
 alone opens nothing. A secret isn't in a [backup](backup.md), an API answer or the log, which masks private keys. After the
-cookie secret changes it can't be read: Settings says so and offers a new key.
+cookie secret changes it can't be read: Settings says so and offers a new key. A Cortex on this computer keeps the secret it
+made in `cookie-secret.json` (`keepCookieSecret` in `signInConfig.ts`), so what it sealed outlasts a restart.
 
 ### GitHub
 
@@ -679,7 +693,7 @@ per repository.
 ### Moving the server
 
 The whole server [moves](server-moves.md) to a machine that has joined it or to an empty Cortex installed elsewhere,
-from **Settings › Integrations › Move server**: every board, `server.sqlite` and every image as one copy, so devices and
+from **Settings › Server › Move server**: every board, `server.sqlite` and every image as one copy, so devices and
 machines come along and every machine is told the new address. The new host signs in otherwise than `local`; moving to
 passkeys, it makes a one-time link that adds the owner's first passkey at its address. The old copy stays archived for a
 week, with Move back on the new host. While it runs on the owner's computer and a machine could take it, the Fleet
@@ -690,10 +704,10 @@ section offers it as **Put your server on an always-on machine**.
 Anything that uses the user's own computer answers `NEEDS_RUNNER` (HTTP 409), and the message names what was asked
 for: "Starting an agent session needs a runner. …". REST and MCP give the same answer, because it comes from below both:
 
-| Where | What it refuses |
-| ----- | --------------- |
-| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, planning sessions, terminals, a session's or a thread's live state, transcripts but of a session on a connected machine, and T3 Code (its projects, models and connection) but for a task's thread on a connected machine |
-| Services | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), attaching images by path (`update_step`), giving a project a folder of the server's own (`workspaceRoot`; a folder is a machine's, [below](#projects-by-machine-and-folder)), finding a project by a folder that names no machine |
+| Where                                                     | What it refuses                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Integrations (`CLOUD_STANDS` in `integrations/cortex.ts`) | Sessions but for a task's CLI session on a connected machine, planning sessions, terminals, a session's or a thread's live state, transcripts but of a session on a connected machine, and T3 Code (its projects, models and connection) but for a task's thread on a connected machine                                                                             |
+| Services                                                  | Local review rounds of a task that runs on no machine ([on a machine](local-review.md#a-task-a-machine-holds) Cortex keeps them), attaching images by path (`update_step`), giving a project a folder of the server's own (`workspaceRoot`; a folder is a machine's, [below](#projects-by-machine-and-folder)), finding a project by a folder that names no machine |
 
 Some of it is allowed in part (`PARTLY`). A task's CLI session starts, and opens again, on the machine that holds the
 task or that it is set to run on ([Agent sessions](agent-sessions.md#started-by-a-cloud-board)). A task's T3 Code thread, also by a custom hand-off, starts on the connected machine
@@ -748,9 +762,11 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
 - **Local review** shows only the rounds a task already has, with no way to start another.
 - **An epic's delivery** offers **Integration branch** once GitHub is connected, and says to connect it until then
   (`/api/integrations/status`, which any device may read).
-- **Run on** offers the machines and **No machine**. A task with no machine says **Choose a machine**, one whose
-  machine can't take it now **Waiting for <machine>**. The picker offers machines that are offline too, and shows each
-  one's note and how many tasks it runs at once ([Fleet](fleet.md#choosing-a-machine-on-cortex)).
+- **Run on** offers the project default, **No machine** (which holds even once the project has a default), Any machine
+  and the machines. A task with no machine says **Choose a machine** on its card, one whose machine can't take it now
+  **Waiting for <machine>**. The picker offers machines that are offline too, with each one's note and a dot: green
+  ready, amber to set up or waiting, grey away. How many tasks a machine runs at once is set on the machine only
+  ([Fleet](fleet.md#choosing-a-machine-on-cortex)).
 - **Providers** (Settings, Agents) is a switch for each provider: which ones the machines use for the board's tasks. The
   board sends them the list with its other settings, and each machine keeps its own CLI paths and logins. With none on,
   no task starts and each says so ([Fleet](fleet.md#waiting-for-a-machine)).
@@ -781,16 +797,16 @@ one part the maker says for itself, and it only ever makes a task wait.
 
 **Who approves.** `tasks.approval_json` keeps how, by which credential and when:
 
-| `how` | When |
-| ----- | ---- |
-| `own` | The owner made the task, signed in, and not from an email; or an agent made it through this computer's runner, with `local` sign-in |
-| `start` | The owner started it from the board: a T3 Code thread, a custom hand-off, or a hand-over to a machine (`POST /api/tasks/:id/hold`). It stands if the start itself then fails |
-| `sail` | The owner turned Sail on for it on the board (`PATCH /api/tasks/:id` with `sail: true` and `approving`) |
-| `planned` | The owner moved it to Planned on the board (`POST /api/tasks/:id/move` with `approving`) |
-| `trusted` | An agent on a [Trusted or Full trust](#machine-trust) machine made it; `trust` keeps the machine, its credential and the level |
-| `spoken` | The connector called `approve_task` |
-| `before_gate` | The task is older than the gate (migration 074) |
-| `moved` | The task was brought in from an old board's folder ([ADR 0045](../decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)) |
+| `how`         | When                                                                                                                                                                         |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `own`         | The owner made the task, signed in, and not from an email; or an agent made it through this computer's runner, with `local` sign-in                                          |
+| `start`       | The owner started it from the board: a T3 Code thread, a custom hand-off, or a hand-over to a machine (`POST /api/tasks/:id/hold`). It stands if the start itself then fails |
+| `sail`        | The owner turned Sail on for it on the board (`PATCH /api/tasks/:id` with `sail: true` and `approving`)                                                                      |
+| `planned`     | The owner moved it to Planned on the board (`POST /api/tasks/:id/move` with `approving`)                                                                                     |
+| `trusted`     | An agent on a [Trusted or Full trust](#machine-trust) machine made it; `trust` keeps the machine, its credential and the level                                               |
+| `spoken`      | The connector called `approve_task`                                                                                                                                          |
+| `before_gate` | The task is older than the gate (migration 074)                                                                                                                              |
+| `moved`       | The task was brought in from an old board's folder ([ADR 0045](../decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md))                           |
 
 Choosing a machine approves nothing, and neither does marking a plan step as started, as they start no agent. (The panel's
 **Up next** has no Start button while a task needs approval, so it isn't taken for one.)
@@ -863,7 +879,7 @@ from the signed-in browser's console works the same way, over `/mcp` alone, with
 
 Each machine has a trust level, kept on its device credential
 (`devices.trust`) and never on its name ([ADR 0046](../decisions/0046-machine-trust-is-a-property-of-its-credential.md)).
-The owner sets it on the machine's row in Settings › Integrations › Fleet (`PUT /api/fleet/:id/trust`, owner-only under
+The owner sets it on the machine's row in Settings › Server › Fleet (`PUT /api/fleet/:id/trust`, owner-only under
 `OWNERS_WRITES`); each change is logged.
 
 | Level | Its agents' tasks |
@@ -871,7 +887,7 @@ The owner sets it on the machine's row in Settings › Integrations › Fleet (`
 | Ask (the default) | Wait for the owner, as above |
 | Trusted | Approved as they are made (`how: "trusted"`), and land in Backlog. Only the owner moves one to Planned, on the board (`tasks.move` refuses anyone else, the connector too, whose instructions send the user to the board): their move is the go, recorded as `how: "planned"` (or their start, as `start`). Until then the task shows as approved, but `awaitsGo` keeps its `gate.version` set, so `isUnapproved` holds and `assertApproved` refuses, whatever its status |
 | Full trust | Approved as they are made, and land where they would. Sail starts one once it is flagged; nothing turns the flag on for them |
-| This computer's (`self`) | With `local` sign-in, this computer's runner is the owner: its calls count as the owner's, and its level can't be set. Known by its instance id (`ownRunner()`). With any other sign-in it is a machine like the rest |
+| This computer's (`self`) | With `local` sign-in, this computer's runner is the owner: its calls count as the owner's, and its level can't be set. Known by its credential, the one its `connection.json` names, together with its instance id (`ownRunner()`): the instance id alone is no secret. With any other sign-in it is a machine like the rest |
 
 `services/machineTrust.ts` reads the level for a machine (through its socket route's credential) and gives the
 requester of a call the machine passes on (`machineTrust.requester`). Joining again makes a new credential, which starts
@@ -879,7 +895,13 @@ at Ask. Lowering the level, or revoking the credential, cancels the trust approv
 started (`approvals.trustWithdrawn`, an `approval_cancelled` entry with the reason `trust` or `revoked`), on every board,
 whichever way the credential goes: revoked under Devices, the machine removed from the Fleet, joined again or replaced
 (the Fleet integration's `revoked`).
-Raising it approves nothing already waiting.
+Raising it approves nothing already waiting. The sweep after a change of level (`approvals.recheckTrust`) compares each
+trust approval with the lowest its credential has been since the approval: the level now, or a lowering the server's
+database keeps (`trust_lowerings`), so it doesn't depend on the level before, and raising the level again before a
+board is swept withdraws what the lowering did. Each board is swept on its own, an archived board as it is restored
+(every board is swept as it opens), and setting the same level again finishes a sweep that failed. Revoking a credential
+sweeps the same way: an archived board doesn't stop the others. A call let in before the change is held to the level
+at its write.
 
 ### Sail
 
@@ -907,12 +929,12 @@ requests belong to no task, so no machine holds them. The server decides every r
 ([ADR 0044](../decisions/0044-cortex-decides-every-run-of-work-without-a-task.md), amending
 [0032](../decisions/0032-work-without-a-task-runs-on-the-projects-machine.md)). A machine's own Sail runs none of it:
 
-| Work | Runs on |
-| ---- | ------- |
-| Orchestrate in a project | The machine picked for it there, else the project's **Runs on** |
-| A custom automation on a schedule | The machine picked for the automation, else the project's |
+| Work                                  | Runs on                                                           |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| Orchestrate in a project              | The machine picked for it there, else the project's **Runs on**   |
+| A custom automation on a schedule     | The machine picked for the automation, else the project's         |
 | A custom automation set off by a task | The task's Run on, else the machine it ran on, else the project's |
-| Other people's pull requests | The project's |
+| Other people's pull requests          | The project's                                                     |
 
 Any of those choices can be **Any machine**. `services/workPlaces.ts` says what was chosen; `integrations/fleet/workWait.ts`
 (`workMachine`, `taskWorkMachine`) says where a run goes now. Nothing picks a machine for the owner: without a choice nothing runs, no
@@ -1048,12 +1070,12 @@ The REST project routes take and return it, and the MCP tools take it as `reposi
 `update_task`). It is the key: a second project of one repository is a `CONFLICT`, and an archived one comes back
 instead. How a call finds its project:
 
-| Argument | |
-| - | - |
-| `projectId` | Wins |
-| `workspacePath` | From a machine's server, the folder project on that machine that holds the path, when the repository matches none. Sent straight here, alone it is `NEEDS_RUNNER`, saying what to pass |
-| `repository` | Finds the project |
-| Neither matches, on a write that may create | A project named after the repository, else from a machine's server the folder on that machine |
+| Argument                                    |                                                                                                                                                                                        |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `projectId`                                 | Wins                                                                                                                                                                                   |
+| `workspacePath`                             | From a machine's server, the folder project on that machine that holds the path, when the repository matches none. Sent straight here, alone it is `NEEDS_RUNNER`, saying what to pass |
+| `repository`                                | Finds the project                                                                                                                                                                      |
+| Neither matches, on a write that may create | A project named after the repository, else from a machine's server the folder on that machine                                                                                          |
 
 A project with no repository is [a folder on a machine](#projects-by-machine-and-folder). One with no key at all, such
 as General, works too.
@@ -1062,9 +1084,9 @@ Backups match projects between boards by the same address, so a machine's tasks 
 other way round. A local review round still waiting for its reviewer is left behind, as it would hold the PR back for good. A whole board's backup is refused if its projects have folders or share a repository
 (`assertCloudDump`): they would come back in lanes no agent could name. Cortex restores its own backups.
 
-`pnpm backup restore-task` refuses while a Cortex runs on the data dir, as it has no credential to call it with: stop
-Cortex first. To put a task back while it runs, send the dump with a `client` credential to
-`POST /api/backup/restore-task` (`{dump, number}`).
+`pnpm backup restore-task` refuses while a Cortex runs on the data dir: stop Cortex first, or restore the task from
+Settings (Board → Data → Restore). No route takes a dump file: it would let a non-owner credential name a path on the
+host.
 
 The web app shows it in the project's settings, where it can be changed.
 
@@ -1159,76 +1181,76 @@ so its Folder row and placement read it as they read any project's folder there.
 
 ## Alternatives considered
 
-| Option | Why not chosen |
-| ------ | -------------- |
-| Pass the time zone to everything that reads a local time | Slots, caps, quiet hours and Stats all use `Date`'s local methods; one missed would be wrong without a sign |
-| A time zone for each schedule | One owner, and one more thing to set for every rule |
-| A Litestream container beside the server's | Railway's volumes attach to one service, and everyone would have to set up a second one |
-| Trust any proxy's `X-Forwarded-For` | A client can start the list wherever the proxy adds to it. A short list of proxies known to replace it can be checked |
-| Check the role in each route and tool | Every new route would have to remember to, and a timer has no route |
-| Leave the local features in and let them fail | "git: not found" doesn't say what to do, and a script would run on the cloud host |
-| Match two checkouts by folder name | Forks and generic names (`app`, `web`) would merge projects that have nothing to do with each other |
+| Option                                                   | Why not chosen                                                                                                        |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Pass the time zone to everything that reads a local time | Slots, caps, quiet hours and Stats all use `Date`'s local methods; one missed would be wrong without a sign           |
+| A time zone for each schedule                            | One owner, and one more thing to set for every rule                                                                   |
+| A Litestream container beside the server's               | Railway's volumes attach to one service, and everyone would have to set up a second one                               |
+| Trust any proxy's `X-Forwarded-For`                      | A client can start the list wherever the proxy adds to it. A short list of proxies known to replace it can be checked |
+| Check the role in each route and tool                    | Every new route would have to remember to, and a timer has no route                                                   |
+| Leave the local features in and let them fail            | "git: not found" doesn't say what to do, and a script would run on the cloud host                                     |
+| Match two checkouts by folder name                       | Forks and generic names (`app`, `web`) would merge projects that have nothing to do with each other                   |
 
 ## Code map
 
-| File | What it does |
-| ---- | ------------ |
-| `apps/cortex/src/main.ts` | Starts the server in the role |
-| `apps/web/src/lib/signIn.logic.ts` | Going to sign in |
-| `apps/web/src/components/handoff/cloudRunner.logic.ts` | What the menus say is missing |
-| `apps/cortex/Dockerfile`, `scripts/bundle.ts` | The image and what is bundled into it |
-| `apps/cortex/src/entrypoint.ts`, `hosting.ts` | What the image runs, and what it makes of the host's environment |
-| `.railway/railway.ts` | The project on Railway |
-| `scripts/cortex-image.ts` | The image's name and the tags a release gives it |
-| `.github/scripts/cortex-image-test.sh` | Runs the image with a volume and a bucket |
-| `apps/server/src/run.ts` | `runServer`: what every entrypoint runs |
-| `apps/server/src/config.ts` | The role's port, data dir and `cloudHomes`; `loadLocalRunner`, `localRunnerConfig` |
-| `packages/contracts/src/machineService.ts` | `localCortexEnv`: this computer's Cortex, with `local` sign-in and its runner |
-| `apps/server/src/signInConfig.ts` | The sign-in variables and what is refused |
-| `apps/server/src/http/publicGuard.ts` | The guard, `ownerOnly`, `asInternal` |
-| `apps/server/src/http/caller.ts` | `deviceOf`: whose credential a request came with |
-| `apps/server/src/http/routes/fleetConnect.ts` | Where a machine connects |
-| `apps/server/src/bucketConfig.ts` | The bucket's variables and its folders, for the image and the server |
-| `apps/server/src/boards/onDisk.ts` | Where a server's databases are, for the image and the server |
-| `apps/server/src/boards/bucketCopies.ts` | How far the list's copy is, and deleting the copies of deleted boards |
-| `apps/server/src/integrations/bucket/` | The S3 client, the images' copies and how far the database's is |
-| `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts` | The backup's keys, its git, and setting it up |
-| `apps/server/src/services/secrets.ts` | The encrypted store |
-| `apps/server/src/integrations/githubApp.ts`, `http/routes/githubApp.ts` | The GitHub App: the manifest flow, tokens, status |
-| `apps/server/src/services/mergeClaims.ts`, `integrations/mergeBusy.ts` | One merge per task, and what else is at work on it |
-| `apps/web/src/components/settings/IntegrationsSections.tsx`, `githubApp.logic.ts` | GitHub in Settings (`GithubAppSection`) |
-| `apps/web/src/components/settings/CloudBackupSection.tsx`, `CloudBackupDialog.tsx` | Both backups in Settings; the wording is in `cloudBackup.logic.ts` |
-| `apps/server/src/http/proxy.ts` | Which forwarding headers are believed |
-| `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts` | Signing in and out, its pages and the two cookies |
-| `apps/server/src/http/routes/devices.ts` | `/api/session` and `/api/devices` |
-| `apps/server/src/http/routes/connect.ts`, `http/connectPaths.ts` | Connecting an app: metadata, authorize, confirm, token, register |
-| `apps/server/src/services/connectorAccess.ts`, `db/repos/connectorAccess.ts` | Its codes, keys, renewals and registrations |
-| `apps/server/src/integrations/clientMetadata.ts` | Reading an app's client metadata document, and checking callbacks |
-| `apps/server/src/mcp/connectorTools.ts`, `mcp/tools/stop.ts` | What the app is offered, and `stop_task` |
-| `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts` | The Devices page (what it says is `devices.logic.ts`, tested) |
-| `apps/server/src/integrations/signIn/` | `SignInProvider`: WorkOS, OpenID Connect, Tailscale, passkey, `local` and the stand-in |
-| `apps/server/src/http/routes/passkey.ts`, `http/passkeyScript.ts` | The passkey pages and their one script |
-| `apps/server/src/services/passkeys.ts`, `db/repos/passkeys.ts` | The owner's passkeys and the setup code |
-| `apps/server/src/signInCli.ts` | `<id>-server sign-in setup`: the setup link |
-| `apps/web/src/components/settings/devices/SignInPart.tsx`, `apps/web/src/state/passkeys.ts` | The sign-in line and the passkeys on the Devices page |
-| `apps/server/src/localRunner.ts` | [This computer's runner](#this-computers-runner): starting it and joining it to Cortex |
-| `packages/contracts/src/timeZone.ts`, `apps/server/src/services/timeZone.ts` | Time zone names, and switching the process to one |
-| `apps/web/src/lib/boardClock.logic.ts` | Which zone times show in, and when it is named |
-| `apps/server/src/services/devices.ts`, `services/credentials.ts` | Issuing, checking and revoking credentials |
-| `packages/contracts/src/devices.ts` | Devices, the session and their paths |
-| `apps/server/src/services/approvals.ts`, `services/requester.ts` | The approval gate, and who a change is made for |
-| `packages/contracts/src/approvals.ts` | Origins, approvals and how both are worded |
-| `apps/web/src/components/sail/gate.logic.ts` | What the Sail section says of them |
-| `apps/server/src/integrations/cortex.ts` | `CLOUD_STANDS`, `inTheCloud`, `withoutComputer` |
-| `apps/server/src/mcp/cortexTools.ts` | `CORTEX_INSTRUCTIONS` and the tools that refuse |
-| `packages/contracts/src/workPlace.ts`, `apps/server/src/services/workPlaces.ts` | Where work without a task runs, and which machine has it |
-| `apps/server/src/integrations/fleet/workWait.ts` | Why it doesn't run now, and `GET /api/sail/places` |
-| `apps/server/src/integrations/fleet/remoteWork.ts`, `runnerWork.ts` | Runs sent to a machine: the server's side and the machine's |
-| `apps/server/src/mcp/sentRunTools.ts` | The board tools of a run on a machine |
-| `apps/server/src/services/automationRequests.ts`, `mcp/tools/automations.ts` | What agents write, and the owner's yes |
-| `apps/server/src/services/repoPrReviews.ts` | Other people's pull requests, reviewed here or by a machine |
-| `apps/web/src/components/sail/PlacesSection.tsx`, `AutomationRequestReview.tsx` | The machines on the Sail page, and the review page of what an agent wrote |
-| `apps/server/src/errors.ts` | `needsRunner` |
-| `apps/server/src/services/projects.ts` | Finding a project by folder or repository |
-| `apps/server/src/services/backup/restore.ts` | `assertCloudDump`: which backups Cortex restores |
-| `packages/contracts/src/repository.ts` | `repositoryAddressOf`, `repositoryName`, `remoteRepo` |
+| File                                                                                        | What it does                                                                           |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `apps/cortex/src/main.ts`                                                                   | Starts the server in the role                                                          |
+| `apps/web/src/lib/signIn.logic.ts`                                                          | Going to sign in                                                                       |
+| `apps/web/src/components/handoff/cloudRunner.logic.ts`                                      | What the menus say is missing                                                          |
+| `apps/cortex/Dockerfile`, `scripts/bundle.ts`                                               | The image and what is bundled into it                                                  |
+| `apps/cortex/src/entrypoint.ts`, `hosting.ts`                                               | What the image runs, and what it makes of the host's environment                       |
+| `.railway/railway.ts`                                                                       | The project on Railway                                                                 |
+| `scripts/cortex-image.ts`                                                                   | The image's name and the tags a release gives it                                       |
+| `.github/scripts/cortex-image-test.sh`                                                      | Runs the image with a volume and a bucket                                              |
+| `apps/server/src/run.ts`                                                                    | `runServer`: what every entrypoint runs                                                |
+| `apps/server/src/config.ts`                                                                 | The role's port, data dir and `cloudHomes`; `loadLocalRunner`, `localRunnerConfig`     |
+| `packages/contracts/src/machineService.ts`                                                  | `localCortexEnv`: this computer's Cortex, with `local` sign-in and its runner          |
+| `apps/server/src/signInConfig.ts`                                                           | The sign-in variables and what is refused                                              |
+| `apps/server/src/http/publicGuard.ts`                                                       | The guard, `ownerOnly`, `asInternal`                                                   |
+| `apps/server/src/http/caller.ts`                                                            | `deviceOf`: whose credential a request came with                                       |
+| `apps/server/src/http/routes/fleetConnect.ts`                                               | Where a machine connects                                                               |
+| `apps/server/src/bucketConfig.ts`                                                           | The bucket's variables and its folders, for the image and the server                   |
+| `apps/server/src/boards/onDisk.ts`                                                          | Where a server's databases are, for the image and the server                           |
+| `apps/server/src/boards/bucketCopies.ts`                                                    | How far the list's copy is, and deleting the copies of deleted boards                  |
+| `apps/server/src/integrations/bucket/`                                                      | The S3 client, the images' copies and how far the database's is                        |
+| `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts`                               | The backup's keys, its git, and setting it up                                          |
+| `apps/server/src/services/secrets.ts`                                                       | The encrypted store                                                                    |
+| `apps/server/src/integrations/githubApp.ts`, `http/routes/githubApp.ts`                     | The GitHub App: the manifest flow, tokens, status                                      |
+| `apps/server/src/services/mergeClaims.ts`, `integrations/mergeBusy.ts`                      | One merge per task, and what else is at work on it                                     |
+| `apps/web/src/components/settings/IntegrationsSections.tsx`, `githubApp.logic.ts`           | GitHub in Settings (`GithubAppSection`)                                                |
+| `apps/web/src/components/settings/CloudBackupSection.tsx`, `CloudBackupDialog.tsx`          | Both backups in Settings; the wording is in `cloudBackup.logic.ts`                     |
+| `apps/server/src/http/proxy.ts`                                                             | Which forwarding headers are believed                                                  |
+| `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts`                                | Signing in and out, its pages and the two cookies                                      |
+| `apps/server/src/http/routes/devices.ts`                                                    | `/api/session` and `/api/devices`                                                      |
+| `apps/server/src/http/routes/connect.ts`, `http/connectPaths.ts`                            | Connecting an app: metadata, authorize, confirm, token, register                       |
+| `apps/server/src/services/connectorAccess.ts`, `db/repos/connectorAccess.ts`                | Its codes, keys, renewals and registrations                                            |
+| `apps/server/src/integrations/clientMetadata.ts`                                            | Reading an app's client metadata document, and checking callbacks                      |
+| `apps/server/src/mcp/connectorTools.ts`, `mcp/tools/stop.ts`                                | What the app is offered, and `stop_task`                                               |
+| `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts`                | The Devices page (what it says is `devices.logic.ts`, tested)                          |
+| `apps/server/src/integrations/signIn/`                                                      | `SignInProvider`: WorkOS, OpenID Connect, Tailscale, passkey, `local` and the stand-in |
+| `apps/server/src/http/routes/passkey.ts`, `http/passkeyScript.ts`                           | The passkey pages and their one script                                                 |
+| `apps/server/src/services/passkeys.ts`, `db/repos/passkeys.ts`                              | The owner's passkeys and the setup code                                                |
+| `apps/server/src/signInCli.ts`                                                              | `<id>-server sign-in setup`: the setup link                                            |
+| `apps/web/src/components/settings/devices/SignInPart.tsx`, `apps/web/src/state/passkeys.ts` | The sign-in line and the passkeys on the Devices page                                  |
+| `apps/server/src/localRunner.ts`                                                            | [This computer's runner](#this-computers-runner): starting it and joining it to Cortex |
+| `packages/contracts/src/timeZone.ts`, `apps/server/src/services/timeZone.ts`                | Time zone names, and switching the process to one                                      |
+| `apps/web/src/lib/boardClock.logic.ts`                                                      | Which zone times show in, and when it is named                                         |
+| `apps/server/src/services/devices.ts`, `services/credentials.ts`                            | Issuing, checking and revoking credentials                                             |
+| `packages/contracts/src/devices.ts`                                                         | Devices, the session and their paths                                                   |
+| `apps/server/src/services/approvals.ts`, `services/requester.ts`                            | The approval gate, and who a change is made for                                        |
+| `packages/contracts/src/approvals.ts`                                                       | Origins, approvals and how both are worded                                             |
+| `apps/web/src/components/sail/gate.logic.ts`                                                | What the Sail section says of them                                                     |
+| `apps/server/src/integrations/cortex.ts`                                                    | `CLOUD_STANDS`, `inTheCloud`, `withoutComputer`                                        |
+| `apps/server/src/mcp/cortexTools.ts`                                                        | `CORTEX_INSTRUCTIONS` and the tools that refuse                                        |
+| `packages/contracts/src/workPlace.ts`, `apps/server/src/services/workPlaces.ts`             | Where work without a task runs, and which machine has it                               |
+| `apps/server/src/integrations/fleet/workWait.ts`                                            | Why it doesn't run now, and `GET /api/sail/places`                                     |
+| `apps/server/src/integrations/fleet/remoteWork.ts`, `runnerWork.ts`                         | Runs sent to a machine: the server's side and the machine's                            |
+| `apps/server/src/mcp/sentRunTools.ts`                                                       | The board tools of a run on a machine                                                  |
+| `apps/server/src/services/automationRequests.ts`, `mcp/tools/automations.ts`                | What agents write, and the owner's yes                                                 |
+| `apps/server/src/services/repoPrReviews.ts`                                                 | Other people's pull requests, reviewed here or by a machine                            |
+| `apps/web/src/components/sail/PlacesSection.tsx`, `AutomationRequestReview.tsx`             | The machines on the Sail page, and the review page of what an agent wrote              |
+| `apps/server/src/errors.ts`                                                                 | `needsRunner`                                                                          |
+| `apps/server/src/services/projects.ts`                                                      | Finding a project by folder or repository                                              |
+| `apps/server/src/services/backup/restore.ts`                                                | `assertCloudDump`: which backups Cortex restores                                       |
+| `packages/contracts/src/repository.ts`                                                      | `repositoryAddressOf`, `repositoryName`, `remoteRepo`                                  |

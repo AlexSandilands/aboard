@@ -1,7 +1,11 @@
 import type { DeviceList, ListedDevice } from "@repo/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { pinBoard } from "~/lib/boardAddress";
 import { changeDevice, devicesKey, makeCredential } from "./devices";
+
+// A write first learns the page's board when the address doesn't name one: this page is on "main".
+pinBoard("main");
 
 const device = (id: string): ListedDevice => ({
   id,

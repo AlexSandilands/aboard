@@ -97,10 +97,6 @@ export function PlanLimitsSection({ providers }: { providers: ReadonlyArray<Agen
           <h2 id="stats.limits-title" className="text-base font-semibold">
             Plan limits
           </h2>
-          <p className="text-xs text-muted-foreground">
-            How much of each subscription's quota is used, read from the CLI logins on each of your machines. The
-            projects and period above don't change it.
-          </p>
         </div>
         <div className="flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground">
           {reading ? (
@@ -139,7 +135,7 @@ export function PlanLimitsSection({ providers }: { providers: ReadonlyArray<Agen
         <LimitsCard>
           <p className="px-2 py-2.5 text-xs text-muted-foreground">
             Plan limits are read from the CLIs on your machines, and none has joined this board yet. Add one under
-            Settings › Integrations › Fleet.
+            Settings › Server › Fleet.
           </p>
         </LimitsCard>
       ) : (
@@ -277,6 +273,12 @@ function ProviderRow({
         <Figure window={tightest} detail={`${windowName(tightest)} · ${windowDetail(tightest, now)}`} />
       </>
     );
+    // On a phone there is no room beside the bar: when it resets goes under it, as in the open rows.
+    const resetUnder = (
+      <span className="col-span-2 col-start-2 -mt-1.5 pb-1.5 text-left text-xs text-muted-foreground @md:hidden">
+        {windowDetail(tightest, now)}
+      </span>
+    );
     head = canExpand(limits) ? (
       <button
         type="button"
@@ -296,9 +298,13 @@ function ProviderRow({
             open && "rotate-180",
           )}
         />
+        {resetUnder}
       </button>
     ) : (
-      <div className={rowClass}>{cells}</div>
+      <div className={rowClass}>
+        {cells}
+        {resetUnder}
+      </div>
     );
   }
 

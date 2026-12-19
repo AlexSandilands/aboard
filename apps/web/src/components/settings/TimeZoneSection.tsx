@@ -17,7 +17,7 @@ import { useUpdateSettings } from "~/state/mutations";
 import { SETTINGS_TEXT_WIDTH, SettingsRow, SettingsSection } from "./settingsLayout";
 import { filterZones, optionFor, zoneOptions, type ZoneOption } from "./timeZone.logic";
 
-/** Settings → Board → Time zone: the zone its clock runs in. */
+/** Settings → Board → Time zone: the zone the server's clock runs in, for every board. */
 export function TimeZoneSection({ settings }: { settings: AppSettings }) {
   const update = useUpdateSettings("Couldn't save the time zone");
   const zone = settings.timeZone;
@@ -28,9 +28,10 @@ export function TimeZoneSection({ settings }: { settings: AppSettings }) {
     <SettingsSection id="board.time-zone.settings" title="Time zone">
       <SettingsRow
         id="board.time-zone.zone"
-        title="This board's time zone"
-        description="The clock for automations' schedules, Orchestrate's checks, recurring tasks, muted pop-ups, this board's daily limits and the days in Stats."
-        info="A machine's own quiet hours and caps go by its own clock. After a change, schedules carry on from that moment, and nothing runs a second time."
+        // The server's, which every board's schedules go by.
+        title="Time zone, for every board"
+        description="The clock for schedules, recurring tasks, daily limits and Stats."
+        info="It sets the clock of every board on this server: automations' schedules, Orchestrate's checks, recurring tasks, muted pop-ups, daily limits and the days in Stats. A machine's own quiet hours and caps go by its own clock. After a change, schedules carry on from that moment, and nothing runs a second time."
         status={
           elsewhere ? (
             <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">

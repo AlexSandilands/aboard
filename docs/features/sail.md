@@ -146,8 +146,8 @@ or quiet hours of its own under them; boards take turns when the machine is full
 ([fleet](fleet.md#a-machine-for-several-boards)).
 
 **On connected machines.** The server starts no agent itself, so its agent runs are held to the limits of the machine
-they go to. A machine has its own max concurrent, daily caps and quiet hours (`SailLimits`), set behind **Limits for**
-in Settings → Sail → Limits & safety; until set it goes by the board's. The engine asks `machineAgentHold`
+they go to. A machine has its own max concurrent, daily caps and quiet hours (`SailLimits`), set on its **Limits** tab in
+Settings › Server › Fleet; until set it goes by the board's, in Settings → Sail → Limits & safety. The engine asks `machineAgentHold`
 (`sail/limits.ts`) for the machine a run counts on, by that machine's clock, and a run counts toward the machine it ran
 on (`sail_runs.ran_on_id`). See [Fleet](fleet.md#tasks-on-a-machine-of-cortex).
 
@@ -275,7 +275,7 @@ leave them out.
   count it against its limits.
 - A run the server sent to a machine (work without a task) has `sentTo` set (`sent_to_id`); the run history and the
   Sail section name that machine too, "sent there by the board" on hover and in the run's details (`runMachineOf`).
-- A run of a task's agent that went to a machine with its task has `ran_on_id` set (migration 086, not part of
+- A run of a task's agent that went to a machine with its task has `ran_on_id` set (`086_sail_run_ran_on.sql`, not part of
   `SailRun`): it counts toward that machine's daily caps, not the board's own, after the task has left it too
   ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)).
 - Every change to a run publishes `sail.changed` with the pause state and the runs in flight; the board
@@ -661,7 +661,7 @@ approves, asks for changes or hands them to the user.
     at the merged head with the one on `origin/<base>`, in git, every spelling of its path that differs only in case
     included (by mode, blob id and spelling, a missing file included), and the files its command names directly (the
     program, or an argument that is a path in the repository) with the PR's own changes (`origin/<base>...<reviewed
-    head>`, ignoring case): when the file differs, or the PR touches a file it names, the PR changes its own gate, so
+head>`, ignoring case): when the file differs, or the PR touches a file it names, the PR changes its own gate, so
     it answers `verifyChanged` with that file and runs nothing. A file the step reaches only indirectly (a script
     another one calls, a package script, a Makefile recipe) isn't compared: the review being kept judged the PR's diff,
     and an edit in the merge always gets a fresh review. Otherwise it adds a throwaway worktree
@@ -1990,10 +1990,10 @@ service refuses with a reason otherwise, whoever calls it) and, like creating on
 runs, and a suggestion (which can only change an agent's prompt) leaves the check as it was. Dump, restore and
 the git backup keep the whole `action_json`, so a script comes back as written.
 
-| Route                             | Does                                                                                                                                                                                             |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Route                             | Does                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/sail/custom/:id/export` | The bundle (`automationBundle`): inputs' current values as defaults, slots empty, and the action's skill from the board's skills when it fits `BUNDLE_SKILL_BODY_MAX`; with `?machineId=` one the board doesn't hold is read from that machine (`skill.read`), for the owner at a browser only (`ownerAtBrowser`, as a machine's folders are) |
-| `POST /api/sail/custom/import`    | Body `{bundle, inputs, slots, projectIds, installSkill, confirmScript}`; 201 `{automation, skill}`                                                                                               |
+| `POST /api/sail/custom/import`    | Body `{bundle, inputs, slots, projectIds, installSkill, confirmScript}`; 201 `{automation, skill}`                                                                                                                                                                                                                                            |
 
 `customAutomations.importBundle` parses the file again (a body that isn't one is `VALIDATION`), fills the inputs and
 slots (`bundleToDefinition`; an input left out takes its default), starts it Only in `projectIds` when there are any (the
@@ -3315,7 +3315,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/db/migrations/057_machine_autopilot.sql`                                                                               | A run's machine, a machine's own limits, a scheduled automation's machine pin                                                                                                                            |
 | `apps/server/src/db/migrations/069_sail_fleet_logbook.sql`                                                                              | The names the tables above have now: the files before it say `autopilot_*`                                                                                                                               |
 | `apps/server/src/sail/placement.ts`                                                                                                     | Which candidates the server acts on and which machine each run goes to (`cloudPlacement`); a runner's engine acts on none (`runnerPlacement`)                                                            |
-| `apps/web/src/components/sail/fleet.logic.ts`                                                                                           | Limits for a machine, Pause Sail not yet delivered                                                                                                                                                       |
+| `apps/web/src/components/sail/fleet.logic.ts`                                                                                           | Pause Sail not yet delivered                                                                                                                                                                             |
 | `apps/server/src/services/sail.ts`                                                                                                      | Settings, pause, scopes, the run lifecycle and restart recovery                                                                                                                                          |
 | `apps/server/src/sail/types.ts`                                                                                                         | `Automation`, `Candidate`, `Runner`, `RunnerRequest`                                                                                                                                                     |
 | `apps/server/src/sail/runner.ts`                                                                                                        | The T3, nudge and headless runners and the runner choice                                                                                                                                                 |

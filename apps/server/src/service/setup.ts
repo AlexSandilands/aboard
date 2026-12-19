@@ -11,7 +11,7 @@ import {
   standaloneRunner,
   type ServiceSwitches,
 } from "@repo/contracts";
-import { defaultHomeDir, oldBoardHomeOf } from "../config.ts";
+import { oldBoardHomeOf, serviceRunnerHome } from "../config.ts";
 import { runConnectCommand } from "../connectCli.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { runServiceCommand } from "./cli.ts";
@@ -122,7 +122,7 @@ async function elsewhere(choice: SetupChoice, given: string | undefined, code: s
     deps.out(
       `Host Cortex first, as the guide says${HOSTING_GUIDE_URL ? `: ${HOSTING_GUIDE_URL}` : " (docs/guide/hosting.md)"}.`,
     );
-    deps.out("Then make a code for this machine on it, under Settings › Integrations › Fleet › Add machine.");
+    deps.out("Then make a code for this machine on it, under Settings › Server › Fleet › Add machine.");
   }
   const url = given ?? (await deps.ask!("Cortex's address: ")).trim();
   if (!url) throw new SetupError("No address given. Nothing was changed.");
@@ -188,7 +188,7 @@ export async function runSetupCommand(args: string[], deps: SetupDeps = defaultD
 
 function defaultDeps(): SetupDeps {
   const env = process.env;
-  const runnerHome = env[brandEnv("HOME")] ?? defaultHomeDir("runner");
+  const runnerHome = serviceRunnerHome(env);
   const boardHome = oldBoardHomeOf(env);
   return {
     platform: process.platform,

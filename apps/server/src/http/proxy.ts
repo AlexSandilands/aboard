@@ -1,8 +1,6 @@
 import type { Context } from "hono";
 import { isIP } from "node:net";
 import type { TrustedProxy } from "../signInConfig.ts";
-import { addressKind } from "./addresses.ts";
-import { peerAddress } from "./guard.ts";
 
 // The headers a reverse proxy adds for the client it forwards (ADR 0026). Anyone can send them, so they say something
 // only where the server was told which proxy stands before it, and only those that proxy is known to set itself.
@@ -76,16 +74,4 @@ export function readForwarding(c: Context, proxy: TrustedProxy, host: string): F
   const sent = foreign.find((name) => header(name) !== undefined);
   if (sent) return refused(`it sent ${sent}, which this proxy never does`);
   return { refused: null, clientAddress: client };
-}
-
-/**
- * The tailnet login `tailscale serve` named for this request, or null when it named nobody: a tagged device, or a
- * request through Funnel. Only behind Tailscale (`proxy`), from this computer, where it connects from, and only once
- * the guard has checked its other headers (`readForwarding`).
- */
-export function tailnetLogin(c: Context, proxy: TrustedProxy): string | null {
-  if (proxy !== "tailscale") return null;
-  const peer = peerAddress(c);
-  if (peer === null || addressKind(peer) !== "loopback") return null;
-  return c.req.header("tailscale-user-login")?.trim() || null;
 }

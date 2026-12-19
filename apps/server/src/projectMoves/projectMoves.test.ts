@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -1106,6 +1106,90 @@ describe("a moved project and the backup", () => {
     },
     TIMEOUT.timeout,
   );
+  it(
+    "restores a moved task that is on no board any more, through the stale pointer",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const { project, task } = seed(A);
+      const before = A.services.backup.dump();
+      const personalBefore = ctxOf(s, personal).services.backup.dump();
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+
+      // Personal goes back to before the move: the task is on no board, and Main's pointer names where it isn't.
+      ctxOf(s, personal).services.backup.restoreBoard(personalBefore, { attachmentsFrom: null });
+      expect(s.host.projectMoves.whereIs(main, task.id)?.now).toBeNull();
+      // Its project, on no board either, comes back from Main's backup with it, and open tabs are told of it.
+      expect(A.services.backup.diff(before).tasks.find((t) => t.taskId === task.id)?.movedAway).toBeNull();
+      const heard: string[] = [];
+      A.bus.subscribe((event) => heard.push(event.type === "project.upserted" ? event.project.id : event.type));
+      // A backup whose project had a folder of a computer: Cortex keeps neither it nor its key.
+      for (const row of before.projects.filter((p) => p.id === project.id)) {
+        Object.assign(row, { workspace_root: "/home/someone/app", workspace_key: "/home/someone/app" });
+      }
+      A.services.backup.restoreTask(before, task.number, { actor: "user" });
+      expect(heard).toContain(project.id);
+      expect(A.db.prepare("SELECT workspace_root, workspace_key FROM projects WHERE id = ?").get(project.id)).toEqual({
+        workspace_root: null,
+        workspace_key: null,
+      });
+      expect(A.services.tasks.resolveId(task.id)).toBe(task.id);
+      expect(A.services.projects.list().find((p) => p.id === project.id)?.title).toBe(project.title);
+      expect(count(A.db, "SELECT count(*) AS n FROM moved_tasks WHERE task_id = ?", task.id)).toBe(0);
+    },
+    TIMEOUT.timeout,
+  );
+  it(
+    "doesn't restore a task that moved on from a board restored from before it came: it is on the board it went on to",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const b = (await s.add("B")).id;
+      const c = (await s.add("C")).id;
+      const A = ctxOf(s, main);
+      const { project, task } = seed(A);
+      const before = A.services.backup.dump();
+      const bBefore = ctxOf(s, b).services.backup.dump();
+      await moved(s, main, { projectId: project.id, to: { board: b } });
+      await moved(s, b, { projectId: project.id, to: { board: c } });
+      // B goes back to before either move: Main's pointer names B, which no longer says the task went on to C.
+      ctxOf(s, b).services.backup.restoreBoard(bBefore, { attachmentsFrom: null });
+      expect(s.host.projectMoves.whereIs(main, task.id)?.now?.boardId).toBe(c);
+      expect(A.services.backup.diff(before).tasks.find((t) => t.taskId === task.id)?.movedAway?.board).toEqual({
+        id: c,
+        name: "C",
+      });
+      expect(() => A.services.backup.restoreTask(before, task.number, { actor: "user" })).toThrow(/"C"/);
+      expect(count(A.db, "SELECT count(*) AS n FROM tasks WHERE id = ?", task.id)).toBe(0);
+    },
+    TIMEOUT.timeout,
+  );
+  it(
+    "doesn't restore a moved task while the board it went to can't be read: it may be there",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const added = await s.add("Personal");
+      const A = ctxOf(s, main);
+      const { project, task } = seed(A);
+      const before = A.services.backup.dump();
+      await moved(s, main, { projectId: project.id, to: { board: added.id } });
+      // Personal's database is gone: it is on the list, and fails to open.
+      await s.stop();
+      rmSync(join(added.folder, "data.sqlite"), { force: true });
+      const broken = await boardsServer(s.config, quiet);
+      expect(broken.host.list().find((b) => b.id === added.id)?.state).toBe("failed");
+      expect(broken.host.projectMoves.whereIs(main, task.id)).toMatchObject({ now: null, unreadable: true });
+      const B = ctxOf(broken, main);
+      expect(() => B.services.backup.restoreTask(before, task.number, { actor: "user" })).toThrow(
+        /moved with its project/,
+      );
+      expect(count(B.db, "SELECT count(*) AS n FROM tasks WHERE id = ?", task.id)).toBe(0);
+    },
+    TIMEOUT.timeout,
+  );
 });
 
 /** A tool's answer over the server's `/mcp`; a refusal starts with "! ". */
@@ -1240,6 +1324,21 @@ describe("finding a task that moved", () => {
         expect(answer).toContain(epic.id);
         expect(answer).toContain(weed.id);
       }
+    },
+    TIMEOUT.timeout,
+  );
+  it(
+    "follows an old machine number whose prefix holds a digit, as #E27 may be E2's 7",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const A = ctxOf(s, main);
+      const project = A.services.projects.create({ title: "Demo" });
+      const task = A.services.tasks.create({ title: "Old machine task", projectId: project.id });
+      A.db.prepare("UPDATE tasks SET number_prefix = 'E2', number = 7 WHERE id = ?").run(task.id);
+      expect(A.services.tasks.resolveId("#E27")).toBe(task.id);
+      await moved(s, main, { projectId: project.id, to: { newBoard: { name: "New", color: 120 } } });
+      expect(s.host.projectMoves.whereIs(main, "#E27")?.now?.taskId).toBe(task.id);
     },
     TIMEOUT.timeout,
   );

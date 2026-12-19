@@ -16,6 +16,11 @@ export const OLD_BOARDS_PATH = "/api/old-boards";
  * (`StartBoardUpload`), `PUT …/<id>/parts/<n>` sends each part of `MOVE_PART_BYTES`, `POST …/<id>/import` builds it.
  */
 export const BOARD_FILES_PATH = "/api/board-files";
+/**
+ * On the answer to `GET BOARD_FILES_PATH/export` of every board: the names of those that couldn't be read, so aren't in
+ * the file, as JSON, URI-encoded. Absent when every board is in it.
+ */
+export const BOARD_FILE_LEFT_OUT_HEADER = "x-boards-left-out";
 
 // --- The old data folder ---
 
@@ -153,7 +158,10 @@ export function typedPathMatches(typed: string, dir: string): boolean {
 }
 
 /** Where Cortex brings boards in, exports and imports board files: what the terminal, the desktop app and errors name. */
-export const BOARDS_SETTINGS_PLACE = "Settings › Integrations › Boards";
+export const BOARDS_SETTINGS_PLACE = "Settings › Server › Boards";
+
+/** The settings row that brings in the old boards, as a path under a board's page: where the desktop's first run goes. */
+export const OLD_BOARDS_SETTINGS_PATH = "settings/server#server.boards.old-bring";
 
 /** The command a machine joins a Cortex with. */
 export const rejoinCommand = (cortexUrl: string | null): string =>

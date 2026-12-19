@@ -205,9 +205,10 @@ export interface FleetIntegration {
   setForBoard(id: string, boardId: string, input: MachineBoardInput): Machine;
   /**
    * Tells the machine the server deleted a board, so that it removes its store of it. Nothing for a machine from
-   * before stores, which has none. Throws CONFLICT when it can't be reached or refuses, with why.
+   * before stores, which has none. `unreachable` when it can't be told now, so it keeps the store; throws CONFLICT, with
+   * why, when it refuses.
    */
-  dropStore(id: string, boardId: string): Promise<void>;
+  dropStore(id: string, boardId: string): Promise<"dropped" | "unreachable">;
   start(): void;
   stop(): void;
 }
@@ -602,8 +603,12 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     const known = fleet().byInstance(descriptor.instanceId);
     if (!known || known.id === owner?.id) return;
     const devices = socketDevices(known.routes);
-    // One it got with a join code is for this very install, so it may take the place of the one before (ADR 0031).
-    if (madeFor === null && devices.some(activeDevice)) {
+    // One it got with a join code is for this very install, so it may take the place of the one before (ADR 0031): of
+    // one that still works only if the join proved the install has it. Two codes swapped for one install before either
+    // connected prove nothing of each other (R7).
+    const { joinCodes } = deps.services();
+    const working = devices.filter(activeDevice);
+    if (madeFor === null ? working.length > 0 : working.some((id) => !joinCodes.mayReplace(device.id, id))) {
       throw new Error(`This machine is ${known.name} on the board, with another credential. Revoke that one first.`);
     }
   }
@@ -780,8 +785,13 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
     async dropStore(id, boardId) {
       const { machine, entry } = entryOf(id);
-      if (entry.capabilities && !entry.capabilities.includes("boards")) return;
-      const res = await request(id, `${FLEET_STORES_PATH}/${boardId}`, { method: "DELETE" });
+      if (entry.capabilities && !entry.capabilities.includes("boards")) return "dropped";
+      let res: Response;
+      try {
+        res = await request(id, `${FLEET_STORES_PATH}/${boardId}`, { method: "DELETE" });
+      } catch {
+        return "unreachable";
+      }
       if (!res.ok) {
         const body = ApiErrorBody.safeParse(await res.json().catch(() => null));
         throw new AppError(
@@ -789,6 +799,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
           `${machine.name} kept its store of the board: ${body.success ? body.data.error.message : res.status}`,
         );
       }
+      return "dropped";
     },
 
     machinesChanged(id) {

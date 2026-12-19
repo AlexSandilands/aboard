@@ -108,7 +108,7 @@ export function ThisComputerRow({ data }: { data: FleetResponse }) {
   return (
     <SettingsGroup>
       <SettingsRow
-        id="integrations.fleet.this-computer"
+        id="server.fleet.this-computer"
         title={
           <span className="inline-flex items-center gap-1.5">
             <LaptopIcon className="size-3.5 text-muted-foreground" aria-hidden />

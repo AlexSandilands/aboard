@@ -36,7 +36,9 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "Link your own session or T3 Code thread with link as usual, or a thread with the task you create: the link records " +
   "that it is on this machine, so the board opens it here; set_plan and move_task to in_progress remind you how. A task's images that get_task lists are fetched to this " +
   "machine and named by their path here. start_task_thread starts a task's agent on the machine the task runs on, " +
-  "which may be another one. start_review works for a task that runs on this machine, where its " +
+  "and message_task_thread messages its thread there: Cortex lets an agent here do either only for this machine, and " +
+  "only while the user trusts it (not at Ask); where this machine is the computer Cortex runs on and the user signs in " +
+  "to it locally, an agent here acts as the user and may do either for any machine. start_review works for a task that runs on this machine, where its " +
   "reviewer reads the code. Once a task is finished (Done, Won't do or archived) and nothing works on it here, this " +
   "machine removes its worktrees that hold nothing unpushed, and if the user moves a task to another machine, this one " +
   "is told to stop and push: push your work as you go.\n" +

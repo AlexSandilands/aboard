@@ -2,7 +2,7 @@
 
 The board runs its tasks on your computers: this one, a server, a second desktop. Together they are your **Fleet**. On
 each machine in it runs a small background program called the **runner**, which runs a task's agents there. You manage
-them in **Settings → Integrations → Fleet**.
+them in **Settings → Server → Fleet**.
 
 This computer's runner is part of the board you run here, so it is in your Fleet from the start. Another machine needs
 Linux (x64 or arm64) or macOS (Apple silicon), with `curl` and `tar`. Nothing else has to be installed first: the runner
@@ -49,10 +49,11 @@ network.
 It listens only there, so machines elsewhere can't connect until you change that. The window says so, and never changes
 it for you. There are two ways:
 
-- **Over Tailscale:** start the board with `ABOARD_BIND=private`, or `ABOARD_CORTEX_BIND=private` if the
-  [background service](#a-board-on-a-machine-without-the-app) runs it. Other computers can then connect as machines and
+- **Over Tailscale:** start the board with `ABOARD_CORTEX_BIND=private`, however you start it (the app, `aboard-server
+--cortex` or the [background service](#a-board-on-a-machine-without-the-app)). Other computers can then connect as machines and
   do nothing else: the page and the API stay closed to them.
-- **Over https:** put a proxy in front of the board that forwards only `/fleet/connect` and `/fleet/join`, and enter
+- **Over https:** put a proxy in front of the board that forwards only `/fleet/connect` and `/fleet/join` (under the board's
+  address on a server with several boards, such as `/b/main/fleet/join`; the window names them), and enter
   its address in Add machine's address field, which the command then uses.
 
 Plain `http` is refused on an ordinary home network, since the machine's credential would travel in the open.
@@ -92,7 +93,7 @@ and the limits it sets for itself. See [Several boards](boards.md#machines).
 ### Projects
 
 A task runs on a machine in **that project's folder on the machine**, which you choose. The machine never clones a
-project by itself. Open the machine's row: **Projects on <machine>** lists each of this board's projects that has a
+project by itself. Open the machine's row: **Projects** lists each of this board's projects that has a
 git repository, with its folder there or **Not set up**. **Set up…** offers two ways:
 
 - **Use a folder** that is already a clone of the project there. Type its path (`~/code/app` works); the machine
@@ -111,8 +112,8 @@ is later moved or deleted, the row says **Folder missing**; set it up again.
 
 ### Ready for
 
-A machine's card has a **Ready for** part: a tile for each kind of work the board starts there, ticked when it can run
-and saying what's missing when it can't, then a list of just what needs you, each with the command that fixes it and a
+A machine's **Providers** tab starts with one line that says whether the machine can run the board's
+work, then a list of just what needs you, each with the command that fixes it and a
 button to copy it. **Show all checks** lists everything that was checked.
 
 - **Headless runs** (Sail and automations) need the machine's own logins, not this one's: `claude` and `codex`,
@@ -125,8 +126,7 @@ button to copy it. **Show all checks** lists everything that was checked.
   Google's own installer, `curl -fsSL https://antigravity.google/cli/install.sh | bash`).
 
 Only the providers something would run there are checked: one you added but don't use there (hidden from the hand-off
-menu and not used by any automation) is left out, and the card says so. When a machine is first connected, its card
-opens with what it can do so far.
+menu and not used by any automation) is left out, and the card says so.
 
 Where the board can help, a check has a **Fix** button, and its arrow lists every way to fix it, each saying what it
 does or why it can't:
@@ -193,7 +193,7 @@ when the app disconnects, and the badge then reads **Not running**; `t3 service 
 keeps one running.
 
 Threads go in the project T3 Code there has for the project's folder, so they sit with the threads you start yourself.
-Under each set-up folder in **Projects on <machine>**, a line says whether T3 Code there has it: **In T3 Code on
+Under each set-up folder in **Projects**, a line says whether T3 Code there has it: **In T3 Code on
 <machine>** (it finds the folder itself, or another clone of the same repository you already opened there), or **Not in
 T3 Code** with **Add**, which makes the project in T3 Code for you. Nothing is added without you. Until it is, the
 hand-off menu's **New T3 Code thread on <machine>** is off and says why.
@@ -258,16 +258,16 @@ its panel says where it is: **On devbox**.
   in your T3 app like any other, once T3 Code there is connected and has the project, and a CLI there has an MCP server
   pointing at the runner, on port 4318 ([which address to use](connect-agents.md)), so the agent can read its task.
   Until then the run goes headless, and its detail says why.
-- **Each machine has its own limits.** In **Settings → Sail → Limits & safety**, pick the machine under **Limits for**
-  to set how many runs it may have at once, its daily caps and its quiet hours. Until you do, it goes by the board's.
-  **Tasks at once** is also in the Run on menu and on the machine's card.
+- **Each machine has its own limits.** On the machine's card in **Settings → Server → Fleet**, the **Limits** tab sets
+  how many runs it may have at once, its daily caps and its quiet hours. Until you do, it goes by the board's, which
+  are in **Settings → Sail → Limits & safety**.
 - **Reviews happen there too.** The board's reviewer runs on the machine, by your review settings; the findings show
   in the task's panel as usual.
 - **A custom automation's command or script** runs on the machine, in the project's folder there, as the user the runner
   runs as. The run says "on devbox".
 - **Sessions and tokens** of work on the machine show on the task: a session's status, its tokens (marked "on devbox"
   in Usage) and, for agents, its transcript. Agents on your other machines can read that transcript too, to audit how
-  a task went. To keep a machine's sessions to itself, switch off **Share session history** on its card. Whoever
+  a task went. To keep a machine's sessions to itself, switch off **Share session history with every board** on its card's **Trust** tab. Whoever
   owns the machine can also keep them there whatever the board says: `aboard-server share-sessions off` on the machine
   (`on` shares them again, and with no argument it says how both switches are). Nothing on the board can turn that
   one back on, and its card then says it is off on the machine. Either switch stops its transcripts being read from

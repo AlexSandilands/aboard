@@ -9,7 +9,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { partRange } from "~/components/settings/boards/boardFiles.logic";
 import { api, ApiError, apiBytes } from "~/lib/api";
-import { onBoard } from "~/lib/boardAddress";
+import { toBoard } from "~/lib/boardAddress";
 import { queryKeys } from "./queries";
 
 // Bringing boards into Cortex (docs/features/board-moves.md#migrating-into-cortex): the old board server's folder on
@@ -47,7 +47,7 @@ export function useRemoveOldFolder() {
 
 /** Where a board file of one board, or of every board, downloads from. */
 export const exportHref = (boardId: string | null): string =>
-  onBoard(`${BOARD_FILES_PATH}/export${boardId ? `?board=${encodeURIComponent(boardId)}` : ""}`);
+  toBoard(`${BOARD_FILES_PATH}/export${boardId ? `?board=${encodeURIComponent(boardId)}` : ""}`);
 
 /** A part that fails on the way (not refused) is sent again this many times before the upload gives up. */
 const PART_TRIES = 3;

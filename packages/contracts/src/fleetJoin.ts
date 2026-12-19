@@ -59,6 +59,11 @@ export const JoinInput = z.object({
   code: z.string().trim().min(1).max(40),
   /** Which install asks, which the credential is then tied to, and what it calls itself. */
   machine: z.object({ instanceId: z.uuid(), name: DeviceName }),
+  /**
+   * The credential this install connects to the board with now, when it joins again: the proof that it is the machine
+   * the board knows, since anyone can send an instance id.
+   */
+  credential: z.string().min(1).max(200).optional(),
 });
 export type JoinInput = z.infer<typeof JoinInput>;
 

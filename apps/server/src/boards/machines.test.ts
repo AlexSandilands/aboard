@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { DEFAULT_SAIL_ENGINE, DEVICES_PATH, limitsOf, type AddDeviceResult, type Machine } from "@repo/contracts";
@@ -11,15 +12,18 @@ import { createSql } from "../db/repos/sql.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { CAPABILITIES } from "../http/routes/fleetApi.ts";
 import { startServer, type RunningServer } from "../server.ts";
+import { git } from "../test/gitRepo.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { machineRoom } from "../sail/automations/startPlanned.ts";
 import { dailyCapHold, machineAgentHold } from "../sail/limits.ts";
 import { asOwner } from "../test/signIn.ts";
+import { asRequester } from "../services/requester.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import type { BoardHost } from "./host.ts";
+import { askedBoard, type MachineBoard } from "./machines.ts";
 import { openServerStore } from "./store.ts";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 
 // The machines of a server with several boards (ADR 0038): one list, one connection, a store for each board there.
 
@@ -83,7 +87,56 @@ const storeOf = (runner: RunningServer, boardId: string | null): AppContext =>
 
 const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 
+describe("what a machine asks", () => {
+  // `ctx` is all it is read for: the board's instance id.
+  const board = (id: string, instanceId: string) => ({ id, ctx: { instanceId } }) as unknown as MachineBoard;
+  const [main, side] = [board("main", "i-main"), board("side", "i-side")];
+
+  it("goes to a board that runs, never to one archived while the server moves away", () => {
+    const own = { boardId: null, knownAs: "i-side", own: null };
+    expect(askedBoard([main, side], own)?.id).toBe("side");
+    expect(askedBoard([main, side], { ...own, knownAs: "i-gone", own: side })?.id).toBe("side");
+    expect(askedBoard([main, side], { ...own, knownAs: null })?.id).toBe("main");
+    expect(askedBoard([main], { ...own, boardId: "side" })).toBeNull();
+    // Every board archived (a server move): nothing, where the connection itself still goes through one of them.
+    expect(askedBoard([], { ...own, own: side })).toBeNull();
+  });
+});
+
 describe("a machine of a server with several boards", { timeout: 30_000 }, () => {
+  it("keeps a board whose store on a machine has a worktree with changes that aren't committed", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    const runnerHome = (runner.ctx.config as Config).homeDir;
+    createConnectionFile(runnerHome).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    await until(() => expect(machinesOn(boardCtx(server, side))[0]?.connection).toBe("connected"));
+    await until(() => expect(storeOf(runner, side)).toBeDefined());
+
+    const repo = mkdtempSync(join(tmpdir(), "dirty-checkout-"));
+    cleanups.push(() => rmSync(repo, { recursive: true, force: true }));
+    git(repo, "init", "-q");
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "init");
+    const worktree = join(runnerHome, "boards", side, "worktrees", "sessions", "repo", "wip");
+    git(repo, "worktree", "add", "-q", "-b", "wip", worktree);
+    writeFileSync(join(worktree, "wip.txt"), "uncommitted");
+
+    await server.boards!.archive(side);
+    await expect(server.boards!.delete(side, "Side")).rejects.toThrow(/kept its store of the board.*aren't committed/);
+    expect(existsSync(join(worktree, "wip.txt"))).toBe(true);
+    expect(server.boards!.list().map((b) => b.id)).toContain(side);
+
+    rmSync(join(worktree, "wip.txt"));
+    await server.boards!.delete(side, "Side");
+    expect(server.boards!.list().map((b) => b.id)).not.toContain(side);
+    expect(existsSync(join(runnerHome, "boards", side))).toBe(false);
+  });
+
   it("works for every board over one connection, each with a store of its own there", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();
@@ -151,6 +204,37 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     for (const ctx of [main, other]) await ctx.integrations.fleetSync.pump(machine.id);
     await until(() => expect(inbox(main)).toEqual(["Home board's run failed"]));
     await until(() => expect(inbox(other)).toEqual(["Side board's run failed"]));
+  });
+
+  it("is online on the Devices list of every board, an archived one too, by the one connection they share", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    const made = await credential(server);
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: made.token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const machine = await until(() => {
+      const [found] = machinesOn(boardCtx(server, side));
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    await server.boards!.archive(side);
+    // Its own view of the machine stops with it; the server's connection doesn't.
+    const listed = async (at: string) => {
+      const res = await fetch(`${server.url}${at}${DEVICES_PATH}`, { headers: { origin: server.url } });
+      expect(res.status).toBe(200);
+      const { devices } = (await res.json()) as { devices: Array<{ id: string; machine: unknown }> };
+      return devices.find((d) => d.id === made.device.id)?.machine;
+    };
+    for (const at of ["", `/b/${home}`, `/b/${side}`]) {
+      expect(await listed(at)).toMatchObject({ id: machine.id, name: machine.name, online: true });
+    }
+    await runner.close();
+    await until(async () => expect(await listed(`/b/${side}`)).toMatchObject({ online: false }));
   });
 
   it("is removed from every board when one removes it, which gives its tasks back there too", async () => {
@@ -819,5 +903,157 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(machineAgentHold(main, machine.id, at)).toBe("daily run cap");
     // As Orchestrate's own check of the caps finds, which a full slot doesn't hide.
     expect(dailyCapHold(main, main.sail.machineLimits(machine.id).here, at, machine.id)).toBe("daily run cap");
+  });
+});
+
+describe("a machine's trust lowered on a server with several boards (M40)", { timeout: 30_000 }, () => {
+  /** Two boards, Main and Side, each with an unstarted task a machine at Full approved by making it. */
+  async function twoBoards() {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    const added = await credential(server);
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: added.token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const main = boardCtx(server, home);
+    const other = boardCtx(server, side);
+    const machine = await until(() => {
+      const [found] = machinesOn(main);
+      expect(found?.connection).toBe("connected");
+      return found!;
+    });
+    await until(() => expect(machinesOn(other)[0]).toMatchObject({ id: machine.id, connection: "connected" }));
+
+    const put = (trust: string) =>
+      fetch(`${server.url}/b/${side}/api/fleet/${machine.id}/trust`, {
+        method: "PUT",
+        headers: { origin: server.url, "content-type": "application/json" },
+        body: JSON.stringify({ trust }),
+      });
+    expect((await put("full")).status).toBe(200);
+    const make = ({ services }: AppContext, title: string) => {
+      const project = services.projects.create({ title });
+      return asRequester(services.machineTrust.requester(services.fleet.get(machine.id)), () =>
+        services.tasks.create({ title, projectId: project.id, plan }),
+      );
+    };
+    const a = make(main, "A");
+    const b = make(other, "B");
+    expect(a.gate?.approval?.how).toBe("trusted");
+    const approved = (ctx: AppContext, id: string) => {
+      try {
+        ctx.services.approvals.assertApproved(id);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    return { server, home, side, main, other, put, make, a, b, approved, deviceId: added.device.id };
+  }
+
+  it("is withdrawn on every board, an archived one once it is restored, and setting it again sweeps again", async () => {
+    const { server, home, other, put, a, b, approved } = await twoBoards();
+    await server.boards!.archive(home);
+    expect((await put("ask")).status).toBe(200);
+    expect(approved(other, b.id)).toBe(false);
+    expect((await put("ask")).status).toBe(200);
+    await server.boards!.restore(home);
+    expect(approved(boardCtx(server, home), a.id)).toBe(false);
+  });
+
+  it("stays withdrawn on an archived board when the owner raises the level again before restoring it", async () => {
+    const { server, home, put, a } = await twoBoards();
+    await server.boards!.archive(home);
+    expect((await put("ask")).status).toBe(200);
+    expect((await put("full")).status).toBe(200);
+    await server.boards!.restore(home);
+    // ADR 0046: a lower level cancels the approval; raising it again approves nothing after the fact.
+    expect(() => boardCtx(server, home).services.approvals.assertApproved(a.id)).toThrow(/approv/i);
+  });
+
+  it("stays withdrawn on a task restored from the Trash, after a lowering or a revoke (R4)", async () => {
+    const { server, main, put, make, a, approved, deviceId } = await twoBoards();
+    const c = make(main, "C");
+    const actor = "user";
+    main.services.tasks.delete([a.id], {}, actor);
+    expect((await put("ask")).status).toBe(200);
+    expect((await put("full")).status).toBe(200);
+    main.services.tasks.restore([a.id], actor);
+    expect(approved(main, a.id)).toBe(false);
+
+    main.services.tasks.delete([c.id], {}, actor);
+    const res = await fetch(`${server.url}${DEVICES_PATH}/${deviceId}`, {
+      method: "DELETE",
+      headers: { origin: server.url },
+    });
+    expect(res.status).toBe(204);
+    main.services.tasks.restore([c.id], actor);
+    expect(approved(main, c.id)).toBe(false);
+  });
+
+  it.each(["lowered", "revoked"] as const)(
+    "stays withdrawn on a task or a board restored from a backup, after it was %s (R1)",
+    async (change) => {
+      const { server, main, put, make, approved, deviceId } = await twoBoards();
+      const task = make(main, "Kept");
+      const owners = asOwner(() => main.services.tasks.create({ title: "Mine", projectId: task.projectId, plan }));
+      const dump = main.services.backup.dump();
+      const revoke = () =>
+        fetch(`${server.url}${DEVICES_PATH}/${deviceId}`, { method: "DELETE", headers: { origin: server.url } });
+      const statuses =
+        change === "lowered" ? [(await put("ask")).status, (await put("full")).status] : [(await revoke()).status];
+      expect(statuses).toEqual(change === "lowered" ? [200, 200] : [204]);
+      expect(approved(main, task.id)).toBe(false);
+
+      // No sweep, nor a restart, in between: the restore checks it itself.
+      asOwner(() => main.services.backup.restoreTask(dump, task.number, { force: true, actor: "user" }));
+      expect(approved(main, task.id)).toBe(false);
+      asOwner(() => main.services.backup.restoreBoard(dump, { attachmentsFrom: null }));
+      expect(approved(main, task.id)).toBe(false);
+      // The owner's own approval is no machine's trust, and stays.
+      expect(approved(main, owners.id)).toBe(true);
+    },
+  );
+
+  it("orders lowerings and approvals as they happened, not by the clock: a tie, and a clock set back (R5)", async () => {
+    const { server, home, main, put, make, a, approved } = await twoBoards();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // The clock stands still: a lowering, a raise and a new approval in the same millisecond.
+      expect((await put("ask")).status).toBe(200);
+      expect((await put("full")).status).toBe(200);
+      const fresh = make(main, "Fresh");
+      expect((await put("full")).status).toBe(200);
+      expect(approved(main, fresh.id)).toBe(true);
+      expect(approved(main, a.id)).toBe(false);
+
+      // An approval, then the clock goes back a minute before the level is lowered and raised again.
+      const later = make(main, "Later");
+      await server.boards!.archive(home);
+      vi.setSystemTime(Date.now() - 60_000);
+      expect((await put("ask")).status).toBe(200);
+      expect((await put("full")).status).toBe(200);
+      await server.boards!.restore(home);
+      expect(approved(boardCtx(server, home), later.id)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is withdrawn on every board when its credential is revoked with an archived board first", async () => {
+    const { server, home, other, b, a, approved, deviceId } = await twoBoards();
+    await server.boards!.archive(home);
+    const res = await fetch(`${server.url}${DEVICES_PATH}/${deviceId}`, {
+      method: "DELETE",
+      headers: { origin: server.url },
+    });
+    expect(res.status).toBe(204);
+    expect(approved(other, b.id)).toBe(false);
+    await server.boards!.restore(home);
+    expect(approved(boardCtx(server, home), a.id)).toBe(false);
   });
 });

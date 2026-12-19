@@ -349,8 +349,8 @@ export function createSailRunsRepo(sql: Sql) {
       sql.update("sail_runs", toRow(run));
     },
     /**
-     * On a cloud server: the machine a run's agent went to (migration 086), whose caps it counts toward. Not part of
-     * SailRun, so a save of the run leaves it as it is.
+     * On a cloud server: the machine a run's agent went to (`086_sail_run_ran_on.sql`), whose caps it counts toward.
+     * Not part of SailRun, so a save of the run leaves it as it is.
      */
     setRanOn(id: string, machineId: string): void {
       sql.run("UPDATE sail_runs SET ran_on_id = ? WHERE id = ?", machineId, id);

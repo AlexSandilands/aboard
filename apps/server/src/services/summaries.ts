@@ -154,12 +154,14 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   // A cloud server's task that Sail may start, with no machine to start it on (fleet.md#choosing-a-machine-on-cortex).
   const flagged = repos.inCloud ? records.filter((r) => r.sail === true && r.approval && needsMachine(r, null)) : [];
   const known = new Set(flagged.length > 0 ? repos.fleet.all().map((m) => m.id) : []);
+  // With one machine the choice is plain, and the card says to make it: Needs attention is for a real choice (or none).
+  const choiceToMake = known.size !== 1;
   const projects = new Map([...new Set(flagged.map((r) => r.projectId))].map((id) => [id, repos.projects.get(id)]));
   const noMachineSince = new Map(
     flagged.flatMap((r) => {
       const project = projects.get(r.projectId);
       // Without a repository Sail doesn't start it anywhere, so a machine wouldn't help.
-      if (!project?.repository || holds.has(r.id)) return [];
+      if (!choiceToMake || !project?.repository || holds.has(r.id)) return [];
       const epicRunOn = r.parentId ? (epicRunOns.get(r.parentId) ?? null) : null;
       const { machineId, any } = resolveRunOn(r.runOn, project.runOn, (id) => known.has(id), epicRunOn);
       return machineId === null && !any ? [[r.id, r.statusChangedAt] as const] : [];

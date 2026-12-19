@@ -49,77 +49,23 @@ import { followupEpicBranch } from "~/components/handoff/handoff.logic";
 import { deliverNotification } from "~/components/notifications/delivery";
 import { withCreated } from "~/components/notifications/notifications.logic";
 import { overridingProjects, type ProjectOverrideField } from "~/components/settings/settingsScope.logic";
-import { ApiError, api, eventsUrl } from "~/lib/api";
+import { ApiError, api, boardReady, eventsUrl } from "~/lib/api";
+import { boardKnown } from "~/lib/boardAddress";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards } from "./boardReducer";
+import { EVENT_REFETCHES, RECONNECT_REFETCHES, followBoardReads, refetchAfterStreamClosed } from "./liveSync.logic";
 import { isOffline, useConnection } from "./connection";
 import { OFFLINE_GRACE_MS, SILENCE_MS, reconnectDelay } from "./connection.logic";
-import { SETTINGS_QUERY_KEY, withPendingSettingsWrites } from "./settingsWrites";
+import { withPendingSettingsWrites } from "./settingsWrites";
+import { queryKeys, type SailRunsScope } from "./queryKeys";
 
-export const queryKeys = {
-  board: ["board"] as const,
-  archivedTasks: ["archivedTasks"] as const,
-  movedTasks: ["movedTasks"] as const,
-  oldBoards: ["oldBoards"] as const,
-  trash: ["trash"] as const,
-  task: (id: string) => ["task", id] as const,
-  settings: SETTINGS_QUERY_KEY,
-  integrations: ["integrations"] as const,
-  backupStatus: ["backupStatus"] as const,
-  cloudBackups: ["cloudBackups"] as const,
-  notifications: ["notifications"] as const,
-  socialFeed: ["socialFeed"] as const,
-  stats: (weeks: StatsPeriod, projectIds: ReadonlyArray<string>) => ["stats", weeks, projectIds.join(",")] as const,
-  /** Keyed by the providers read, so switching one on or off reads again. */
-  iconCandidates: (projectId: string, machineId: string) => ["iconCandidates", projectId, machineId] as const,
-  fsBrowse: (machineId: string, path: string) => ["fsBrowse", machineId, path] as const,
-  t3LaunchOptions: (taskId: string) => ["t3LaunchOptions", taskId] as const,
-  t3Models: ["t3Models"] as const,
-  skills: (projectId: string | null) => ["skills", projectId] as const,
-  /** The board's skills, Settings › Agents › Skills (state/skills.ts). */
-  skillLibrary: ["skillLibrary"] as const,
-  sail: ["sail"] as const,
-  /** Every scope's query, for invalidation. */
-  sailScopeAll: ["sailScope"] as const,
-  /** The board scope when `projectId` is null. */
-  sailScope: (projectId: string | null) => ["sailScope", projectId] as const,
-  /** Every switch that is set at any scope; under the scope prefix so each sail change refreshes it. */
-  sailModes: ["sailScope", "modes"] as const,
-  /** An epic's scope, under its project's. */
-  sailEpicScope: (projectId: string, epicId: string) => ["sailScope", projectId, epicId] as const,
-  /** Every runs query, for invalidation. */
-  sailRunsAll: ["sailRuns"] as const,
-  sailOrchestrateAll: ["sailOrchestrate"] as const,
-  sailOrchestrate: (projectId: string) => ["sailOrchestrate", projectId] as const,
-  sailRuns: (scope: SailRunsScope) => ["sailRuns", scope] as const,
-  modelPrices: ["modelPrices"] as const,
-  /** The full detection; also the prefix of the CLI-only one, so invalidating it refreshes both. */
-  agentModels: ["agentModels"] as const,
-  userMcpServers: (provider: string) => ["providers", "mcpServers", provider] as const,
-  sessionLaunchOptions: (taskId: string) => ["sessionLaunchOptions", taskId] as const,
-  /** Where a task on Any machine would go if it started now (`["machinePick", taskId]`). */
-  machinePick: (taskId: string) => ["machinePick", taskId] as const,
-  prFix: (linkId: string, harness: string | null) => ["prFix", linkId, harness] as const,
-  mergeWarning: (linkId: string) => ["mergeWarning", linkId] as const,
-  templates: ["templates"] as const,
-  /** Prefix of every project's recurring rules query. */
-  recurring: ["recurring"] as const,
-  recurringRules: (projectId: string) => ["recurring", projectId] as const,
-  customAutomations: ["customAutomations"] as const,
-  suggestions: ["suggestions"] as const,
-  fleet: ["fleet"] as const,
-  /** Every machine's provider report, by the parts read (`["machineProviders", "providers,models"]`). */
-  machineProviders: ["machineProviders"] as const,
-  boards: ["boards"] as const,
-  serverMovePreview: ["serverMovePreview"] as const,
-  currentServerMove: ["currentServerMove"] as const,
-};
+export { queryKeys };
 
 /** Marks a Where it runs save in flight, so the event stream doesn't refetch the switches between its writes. */
 export const WHERE_MUTATION_KEY = ["sailWhere"] as const;
 
-export type SailRunsScope = { taskId: string } | { projectId: string };
+export type { SailRunsScope };
 
 /** Pause, engine limits and the automation catalogue. Re-read when a settings page or popover opens. */
 export function useSailOverview(enabled = true) {
@@ -221,12 +167,11 @@ export function useSkills(projectId: string | null, enabled = true) {
 
 /**
  * Whether the server let this browser in for being on its own computer (`local` sign-in, ADR 0041): there is then no
- * sign-in to leave. Undefined until it has answered.
+ * sign-in to leave. Undefined until it has answered, or when it couldn't be read.
  */
 export function useLetInLocally(): boolean | undefined {
-  const session = useSessionInfo();
-  if (session.isPending) return undefined;
-  return session.data?.local === true;
+  // Unknown while it hasn't answered, and when reading it failed: a failure is not "signed in elsewhere".
+  return useSessionInfo().data?.local;
 }
 
 /** What the server says of this browser's credential and how its owner signs in. */
@@ -757,10 +702,12 @@ export function useBoardEvents() {
     let source: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    let stopped = false;
     let connectedOnce = false;
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
     const connection = useConnection.getState();
+    const boardReads = followBoardReads(queryClient);
 
     const lost = () => {
       connection.send("lost");
@@ -780,22 +727,13 @@ export function useBoardEvents() {
       heard();
       if (wasOffline) {
         // Away for longer than a blink: anything may have changed, the lists no event covers included.
+        boardReads.resync();
         void queryClient.invalidateQueries();
       } else if (connectedOnce) {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.board });
-        // The stream ends when its board is archived, restored or deleted.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.boards });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.archivedTasks });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.trash });
-        void queryClient.invalidateQueries({ queryKey: ["task"] });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailRunsAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailOrchestrateAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sail });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
-        // The board's time zone may have changed, and with it every time shown.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
-        void queryClient.invalidateQueries({ queryKey: ["stats"] });
+        // Down for a blink: any event may have been missed, so everything an event keeps fresh is read again. The
+        // stream also ends when its board is archived, restored or deleted, which the boards list says.
+        boardReads.resync();
+        for (const queryKey of RECONNECT_REFETCHES) void queryClient.invalidateQueries({ queryKey });
       }
       connectedOnce = true;
     };
@@ -807,37 +745,18 @@ export function useBoardEvents() {
       queryClient.setQueryData<BoardSnapshot>(queryKeys.board, (board) =>
         board ? applyBoardEvent(board, event) : board,
       );
+      boardReads.heard(event);
+      for (const queryKey of EVENT_REFETCHES[event.type] ?? []) void queryClient.invalidateQueries({ queryKey });
       // The server pairs every task.upserted with a task.detail_changed, so detail only listens to the latter.
       if (event.type === "task.detail_changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.task(event.taskId) });
       }
       // Reset rather than invalidate: a failed refetch keeps stale data, and an open panel should show not found.
-      if (event.type === "task.deleted") {
-        void queryClient.resetQueries({ queryKey: queryKeys.task(event.taskId) });
-        // Its notifications went with it, read or not.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
-      }
-      // Inactive (Show archived off) queries are only marked stale, not refetched.
-      if (event.type === "task.upserted" || event.type === "task.deleted") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.archivedTasks });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.trash });
-        // A rule's "last task" line follows that task (done, archived).
-        void queryClient.invalidateQueries({ queryKey: queryKeys.recurring });
-        // Whether Orchestrate has anything to look at follows the project's tasks.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailOrchestrateAll });
-      }
-      // Also sent when a switch or config changes, so another window's edit refreshes the lanes' scopes.
-      if (event.type === "sail.changed") {
-        // Each write of a Where it runs edit publishes this; refetching the scopes between them would show the edit
-        // half done, and its config writes merge into the cached scope. The edit refetches them once every write is in.
-        if (queryClient.isMutating({ mutationKey: WHERE_MUTATION_KEY }) === 0) {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
-        }
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailRunsAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailOrchestrateAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sail });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.recurring });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.customAutomations });
+      if (event.type === "task.deleted") void queryClient.resetQueries({ queryKey: queryKeys.task(event.taskId) });
+      // Each write of a Where it runs edit publishes sail.changed; refetching the scopes between them would show the
+      // edit half done, and its config writes merge into the cached scope. The edit refetches them once every write is in.
+      if (event.type === "sail.changed" && queryClient.isMutating({ mutationKey: WHERE_MUTATION_KEY }) === 0) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
       }
       if (event.type === "notification.created") {
         if (queryClient.getQueryData(queryKeys.notifications)) {
@@ -849,51 +768,11 @@ export function useBoardEvents() {
         }
         deliverNotification(event.notification, event.popup);
       }
-      // Read elsewhere (another window, the REST API), or removed with their task.
-      if (event.type === "notifications.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
-      }
-      if (event.type === "integrations.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.integrations });
-      }
-      if (event.type === "suggestions.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.suggestions });
-      }
-      // A machine was added, changed or removed, or its connection or install moved on.
-      if (event.type === "fleet.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
-        // What a task on Any machine would pick follows the machines.
-        void queryClient.invalidateQueries({ queryKey: ["machinePick"] });
-        // A machine connecting or dropping changes what Sail settings say of it.
-        void queryClient.invalidateQueries({ queryKey: [...queryKeys.sail, "fleet"] });
-        // And whether its provider report is live or as it last said.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.machineProviders });
-      }
-      // A machine said again what its CLIs are, list and allow: every view built from the machines' reports follows.
-      if (event.type === "machineProviders.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.machineProviders });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.agentModels });
-        void queryClient.invalidateQueries({ queryKey: ["providers", "mcpServers"] });
-      }
-      // A skill or a machine's choice for one changed: the library, each machine's choices, and the skills pickers.
-      if (event.type === "skills.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.skillLibrary });
-        void queryClient.invalidateQueries({ queryKey: [...queryKeys.fleet, "skills"] });
-        void queryClient.invalidateQueries({ queryKey: ["skills"] });
-      }
-      // A board was made, renamed, archived, restored or deleted.
-      if (event.type === "boards.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.boards });
-      }
       // Added, removed or switched elsewhere (another window, a board brought in): the list follows.
       if (event.type === "providers.changed") {
         queryClient.setQueryData<AppSettings>(queryKeys.settings, (settings) =>
           settings ? withPendingSettingsWrites(queryClient, { ...settings, providers: event.providers }) : settings,
         );
-        void queryClient.invalidateQueries({ queryKey: queryKeys.agentModels });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.machineProviders });
-        // What a machine is ready for goes by the providers in use.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
       }
       // Set elsewhere, or filled in by another browser: every time on screen shows in the new zone, and the days and
       // weeks in Stats start at another hour.
@@ -901,7 +780,6 @@ export function useBoardEvents() {
         queryClient.setQueryData<AppSettings>(queryKeys.settings, (settings) =>
           settings ? withPendingSettingsWrites(queryClient, { ...settings, timeZone: event.timeZone }) : settings,
         );
-        void queryClient.invalidateQueries({ queryKey: ["stats"] });
       }
       // Restored from a backup: every cached task, setting and list may be another board's now.
       if (event.type === "board.reset") void queryClient.invalidateQueries();
@@ -911,8 +789,10 @@ export function useBoardEvents() {
     const onError = () => {
       lost();
       if (source?.readyState !== EventSource.CLOSED) return;
-      // An error response doesn't say which: a request does, and goes to sign in when the session is over.
+      // An error response doesn't say which: a request does, and goes to sign in when the session is over. The board
+      // itself may be gone (deleted, archived): the boards list says so, and the page then shows it closed.
       void api(SESSION_PATH).catch(() => {});
+      void refetchAfterStreamClosed(queryClient);
       clearTimeout(retryTimer);
       retryTimer = setTimeout(connect, reconnectDelay(failures));
       failures += 1;
@@ -926,7 +806,8 @@ export function useBoardEvents() {
     // Back on a network: don't wait out the browser's own delay. The stream may even have survived, and then a new one
     // costs nothing.
     const onOnline = () => reopen();
-    const connect = () => {
+    const open = () => {
+      if (stopped) return;
       source?.close();
       source = new EventSource(eventsUrl());
       source.addEventListener("ping", heard);
@@ -934,11 +815,25 @@ export function useBoardEvents() {
       source.addEventListener("message", onMessage);
       source.addEventListener("error", onError);
     };
+    // The stream names the page's board, as every request does (`boardReady`): opened on the server's default, it
+    // would reconnect to another board once this one is archived. Until the server says, try again as a lost stream does.
+    const connect = () => {
+      if (boardKnown()) return open();
+      void boardReady().then(open, () => {
+        if (stopped) return;
+        lost();
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(connect, reconnectDelay(failures));
+        failures += 1;
+      });
+    };
 
     connect();
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
     return () => {
+      stopped = true;
+      boardReads.stop();
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       clearTimeout(retryTimer);

@@ -120,8 +120,11 @@ export function CustomAutomationEditorPage() {
 /** Route component for `/settings/sail/custom/$customId/review`: what an agent asks for. */
 export function AutomationRequestPage() {
   const { customId } = useParams({ from: "/_app/settings/sail/custom/$customId/review" });
-  const custom = useCustomAutomations().data?.find((c) => c.id === customId);
+  const customs = useCustomAutomations();
+  const custom = customs.data?.find((c) => c.id === customId);
   const request = useAutomationRequest(customId);
+  // Either read failing, or the list without it, ends the wait: it would otherwise say Loading for good.
+  const failed = request.error ?? customs.error;
   const navigate = useNavigate();
   const leaveEditor = useLeaveEditor();
   const back = () => leaveEditor("sail");
@@ -138,9 +141,13 @@ export function AutomationRequestPage() {
             onRefused={() => void request.refetch()}
           />
         </EditingControls>
-      ) : request.error || request.data === null ? (
+      ) : failed || request.data === null || (customs.data && !custom) ? (
         <EditorMessage back={{ to: "sail.automations", label: "Back to automations" }}>
-          {request.error ? request.error.message : "Nothing here waits for you."}
+          {failed
+            ? failed.message
+            : request.data === null
+              ? "Nothing here waits for you."
+              : "This automation no longer exists."}
         </EditorMessage>
       ) : (
         <EditorMessage>Loading automation...</EditorMessage>

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,6 +19,8 @@ import { CONNECTION_PAIRING_ID } from "../integrations/fleet/outward.ts";
 import { agentHold } from "../sail/limits.ts";
 import type { Services } from "../services/types.ts";
 import { SAIL_MACHINE_TOTALS_KEY } from "../services/sailKeys.ts";
+import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
+import { git } from "../test/gitRepo.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import type { StoreContext } from "./stores.ts";
 import { serverConfig } from "../test/serverConfig.ts";
@@ -33,9 +35,12 @@ afterEach(async () => {
 const quiet = { warn: () => {}, info: () => {} };
 const SERVER = { instanceId: "6f1c2a3e-1b2c-4d5e-8f90-123456789abc", name: "desk" };
 
-async function runner(config: Partial<Config> = {}): Promise<RunningServer & { config: Config }> {
+async function runner(
+  config: Partial<Config> = {},
+  overrides: { runGit?: RunGit } = {},
+): Promise<RunningServer & { config: Config }> {
   const full = serverConfig({ role: "runner", ...config });
-  const server = await startServer(full, withoutProcesses({ log: quiet }));
+  const server = await startServer(full, withoutProcesses({ log: quiet, ...overrides }));
   cleanups.push(async () => {
     await server.close();
     if (!config.homeDir) rmSync(full.homeDir, { recursive: true, force: true });
@@ -118,6 +123,113 @@ describe("a runner's stores", () => {
     expect(existsSync(keep)).toBe(true);
     expect(existsSync(join(parent, "home", "boards", "work1234"))).toBe(true);
     expect((await remove("work1234")).status).toBe(204);
+    expect(existsSync(join(parent, "home", "boards", "work1234"))).toBe(false);
+  });
+
+  it("keeps a deleted board's store while a worktree in it has uncommitted changes, and removes clean ones by git", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "runner-dirty-"));
+    cleanups.push(() => rmSync(parent, { recursive: true, force: true }));
+    mkdirSync(join(parent, "home"));
+    const server = await runner({ homeDir: join(parent, "home") });
+    const token = FROM_SERVER;
+    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, token);
+    const worktrees = join(parent, "home", "boards", "work1234", "worktrees");
+    const repo = join(parent, "checkout");
+    mkdirSync(repo);
+    git(repo, "init", "-q");
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "init");
+    const clean = join(worktrees, "sessions", "checkout", "clean");
+    const dirty = join(worktrees, "sessions", "checkout", "dirty");
+    git(repo, "worktree", "add", "-q", "-b", "clean", clean);
+    git(repo, "worktree", "add", "-q", "-b", "dirty", dirty);
+    const unsaved = join(dirty, "wip.txt");
+    writeFileSync(unsaved, "uncommitted");
+    const remove = () => call(server, `${FLEET_STORES_PATH}/work1234`, token, { method: "DELETE" });
+
+    const refused = await remove();
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toMatch(/aren't committed/);
+    expect(existsSync(unsaved)).toBe(true);
+    expect(server.contexts()).toHaveLength(2);
+
+    rmSync(unsaved);
+    expect((await remove()).status).toBe(204);
+    expect(existsSync(join(parent, "home", "boards", "work1234"))).toBe(false);
+    // Git was told, so the checkout lists no worktree that is gone; their branches stay.
+    expect(git(repo, "worktree", "list", "--porcelain")).not.toMatch(/prunable/);
+    expect(git(repo, "branch", "--list")).toMatch(/dirty/);
+  });
+
+  it("keeps a deleted board's store when a worktree gets changes while it is being removed", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "runner-late-"));
+    cleanups.push(() => rmSync(parent, { recursive: true, force: true }));
+    mkdirSync(join(parent, "home"));
+    const worktrees = join(parent, "home", "boards", "work1234", "worktrees");
+    const late = join(worktrees, "sessions", "checkout", "late");
+    let looks = 0;
+    // An editor writes just after the first look: git sees the change only at the second.
+    const runGit: RunGit = async (args, cwd, env) => {
+      if (args[0] === "status" && cwd === late && ++looks === 2) writeFileSync(join(late, "wip.txt"), "late");
+      return defaultRunGit(args, cwd, env);
+    };
+    const server = await runner({ homeDir: join(parent, "home") }, { runGit });
+    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER);
+    const repo = join(parent, "checkout");
+    mkdirSync(repo);
+    git(repo, "init", "-q");
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "init");
+    git(repo, "worktree", "add", "-q", "-b", "late", late);
+
+    const refused = await call(server, `${FLEET_STORES_PATH}/work1234`, FROM_SERVER, { method: "DELETE" });
+    expect(refused.status).toBe(409);
+    expect(readFileSync(join(late, "wip.txt"), "utf8")).toBe("late");
+    // The store still answers: nothing of it was closed.
+    expect((await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER)).status).toBe(200);
+  });
+
+  it("takes no call for a board's store while it is being removed", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "runner-closing-"));
+    cleanups.push(() => rmSync(parent, { recursive: true, force: true }));
+    mkdirSync(join(parent, "home"));
+    const worktrees = join(parent, "home", "boards", "work1234", "worktrees");
+    const tree = join(worktrees, "sessions", "checkout", "tree");
+    let looking!: () => void;
+    const looked = new Promise<void>((resolve) => (looking = resolve));
+    let go!: () => void;
+    const gone = new Promise<void>((resolve) => (go = resolve));
+    // Git is slow to answer the first look, while the board's calls come in.
+    const runGit: RunGit = async (args, cwd, env) => {
+      if (args[0] === "status" && cwd === tree) {
+        looking();
+        await gone;
+      }
+      return defaultRunGit(args, cwd, env);
+    };
+    const server = await runner({ homeDir: join(parent, "home") }, { runGit });
+    await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER);
+    const store = server.contexts()[1]!;
+    const task = store.services.tasks.create({ title: "Theirs", projectId: store.services.projects.general().id });
+    const repo = join(parent, "checkout");
+    mkdirSync(repo);
+    git(repo, "init", "-q");
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "init");
+    git(repo, "worktree", "add", "-q", "-b", "tree", tree);
+
+    const removing = call(server, `${FLEET_STORES_PATH}/work1234`, FROM_SERVER, { method: "DELETE" });
+    await looked;
+    try {
+      const agent = await call(server, `/b/work1234/api/tasks/${task.id}`);
+      expect(agent.status).toBe(409);
+      expect(((await agent.json()) as { error: { message: string } }).error.message).toMatch(/being removed/);
+      const fromServer = await call(server, `/b/work1234${FLEET_STATUS_PATH}`, FROM_SERVER);
+      expect(fromServer.status).toBe(409);
+      // At the machine's one address too, by the task it names.
+      const routed = await call(server, `/api/tasks/${task.id}`);
+      expect(routed.status).toBe(409);
+    } finally {
+      go();
+    }
+    expect((await removing).status).toBe(204);
     expect(existsSync(join(parent, "home", "boards", "work1234"))).toBe(false);
   });
 

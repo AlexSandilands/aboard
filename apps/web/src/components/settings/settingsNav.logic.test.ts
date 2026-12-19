@@ -122,14 +122,14 @@ describe("providers in the list", () => {
   });
 
   it("shows Devices right below Fleet, then Boards, then Move server", () => {
-    const ids = visibleSections(settingsGroup("integrations"), undefined).map((s) => s.id);
+    const ids = visibleSections(settingsGroup("server"), undefined).map((s) => s.id);
     const after = (id: string) => ids[ids.indexOf(id) + 1];
-    expect([after("integrations.fleet"), after("integrations.devices"), after("integrations.boards")]).toEqual([
-      "integrations.devices",
-      "integrations.boards",
-      "integrations.server",
+    expect([after("server.fleet"), after("server.devices"), after("server.boards")]).toEqual([
+      "server.devices",
+      "server.boards",
+      "server.moves",
     ]);
-    expect(settingsPaletteEntries().map((e) => e.target)).toContain("integrations.devices");
+    expect(settingsPaletteEntries().map((e) => e.target)).toContain("server.devices");
   });
 
   it("shows a project's checks, which its machines run and propose", () => {
@@ -165,6 +165,7 @@ describe("settingsPaletteEntries", () => {
       "Settings: Agents",
       "Settings: Sail",
       "Settings: Integrations",
+      "Settings: Server",
       "Settings: Projects",
     ]);
     const review = entries.find((e) => e.target === "tasks.review");
@@ -217,11 +218,22 @@ describe("settingsPaletteEntries", () => {
   });
 });
 
+describe("the Server group", () => {
+  it("reads targets from when its sections were in Integrations", () => {
+    expect(parseSettingsTarget("integrations.fleet")).toEqual({ group: "server", anchor: "server.fleet" });
+    expect(redirectSettingsTarget("integrations.devices.add")).toBe("server.devices.add");
+    expect(redirectSettingsTarget("integrations.boards.files")).toBe("server.boards.files");
+    expect(redirectSettingsTarget("integrations.server.move")).toBe("server.moves.move");
+    expect(redirectSettingsTarget("integrations.terminal")).toBe("integrations");
+    expect(redirectSettingsTarget("integrations.github.app")).toBe("integrations.github.app");
+  });
+});
+
 describe("the Sail tabs", () => {
   it("doesn't read targets from before the rename (ADR 0024)", () => {
     expect(redirectSettingsTarget("autopilot.limits.quiet-hours")).toBe("autopilot.limits.quiet-hours");
     expect(parseSettingsTarget("autopilot.automations")).toBeNull();
-    expect(parseSettingsTarget("integrations.fleet")).toEqual({ group: "integrations", anchor: "integrations.fleet" });
+    expect(parseSettingsTarget("server.fleet")).toEqual({ group: "server", anchor: "server.fleet" });
   });
 
   it("knows which tab a target is on", () => {

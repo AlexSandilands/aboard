@@ -1,4 +1,4 @@
-import { trustRank, type CallerTrust, type MachineTrust, type Requester } from "@repo/contracts";
+import type { CallerTrust, MachineTrust, Requester } from "@repo/contracts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { AppError } from "../errors.ts";
 import type { ApprovalsService } from "./approvals.ts";
@@ -37,13 +37,21 @@ export function createMachineTrustService(deps: {
   fleet: FleetService;
   /** The instance id of this computer's runner inside a Cortex, when it has one. */
   ownRunner: () => string | null;
+  /**
+   * The id of the credential this computer's runner connects with: the one Cortex joined it with in-process and wrote
+   * to its data dir (localRunner.ts). Null when it has none.
+   */
+  ownRunnerDevice: () => string | null;
   /** Whether nobody signs in on this computer (`local`), where an agent here is the owner (ADR 0041). */
   localSignIn: boolean;
   approvals: () => ApprovalsService;
 }): MachineTrustService {
-  const isThisComputer = (machine: Pick<MachineRecord, "instanceId">): boolean => {
+  // By its credential as well as its instance id: the id is no secret (GET /api/fleet, the runner's descriptor), so a
+  // machine that joins with a code and names it must not become this computer (M1).
+  const isThisComputer = (machine: Pick<MachineRecord, "instanceId" | "routes">): boolean => {
     const own = deps.ownRunner();
-    return own !== null && machine.instanceId === own;
+    const device = deviceOfMachine(machine);
+    return own !== null && machine.instanceId === own && device !== null && device === deps.ownRunnerDevice();
   };
 
   const of: MachineTrustService["of"] = (machine) => {
@@ -78,6 +86,3 @@ export function createMachineTrustService(deps: {
     },
   };
 }
-
-/** Whether going from `before` to `after` takes back approvals: any step down. */
-export const lowers = (before: CallerTrust, after: CallerTrust): boolean => trustRank(after) < trustRank(before);

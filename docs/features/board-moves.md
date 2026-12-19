@@ -15,9 +15,13 @@ Nothing of the old server runs for it: Cortex reads its data folder, or a board 
 ([ADR 0045](../decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)). There is no yes on the
 other side, no key and no old copy to turn off.
 
+The first start of this version, `pnpm dev` or `pnpm start` included, opens its own data dir (`~/.<id>-cortex`), never
+the old folder: the old folder is only copied to be read, so it stays at the schema it had. While its boards aren't
+here, each start logs where it is and where to bring them in (`BoardBringing.notice`).
+
 ### From the owner's side
 
-- **Cortex on the same computer.** Cortex's **Settings › Integrations › Boards › Boards from before Cortex** shows what
+- **Cortex on the same computer.** Cortex's **Settings › Server › Boards › Boards from before Cortex** shows what
   the folder has (`GET /api/old-boards`): each board, what each of its projects becomes, held tasks, the machines and
   Sail's worktrees with work not committed. **Bring them in** builds them all (`POST /api/old-boards/bring`). The result
   links each board, with its counts, and says what became of its folders. **Remove the old folder…** deletes the folder
@@ -29,15 +33,35 @@ other side, no key and no old copy to turn off.
 - The folder is read in full (below) only until its boards are brought, and that read is kept while its databases'
   sizes and times stay the same (`oldDatabasesStamp`): it copies and migrates every database and hashes every image.
   Once they are brought, the section shows what was brought and reads no database.
+- That read can take a while, so **Bring them in**'s row (`#server.boards.old-bring`) is there from the start, reading
+  and then with the report or the read's error and Try again (`oldBoardsRow`). A link to it, such as the first run's,
+  lands on it however late the report comes, and the owner still confirms with **Bring them in**.
 - **Cortex elsewhere.** The desktop app's first run offers **Export the old boards to a file…**, and
   `<id>-server setup cloud` / `elsewhere` offers to write one; `<id>-server old-boards export [file]` does it at a
-  terminal. The owner imports the file on Cortex, under [Board files](#board-files).
+  terminal. The owner imports the file on Cortex, under [Board files](#board-files). The app writes beside the file
+  chosen and replaces it only once the new one is whole (`exportReplacing`), so a failed export keeps a file of that
+  name as it was, and its page shows why.
 
 `<id>-server old-boards` prints what the folder has, as the section shows it.
 
 The folder is `BOARD_HOME`, else `~/.<id>`. This computer's Cortex (`<id>-server --cortex`, the desktop app's and the
 background service's, `localCortexEnv`) passes the old board's `HOME` as `BOARD_HOME`; the sandbox passes a folder of
 its own, so a sandbox never reads the real one. A Cortex reads no folder of its own (`BOARD_HOME` is its `HOME`).
+Nor a runner's: the same `HOME` names the service's runner's folder when the service started there, so a folder with a
+runner's mark or what a released runner kept, or one that can't be told, is refused before it is read, brought or
+removed (`runnerEvidence`, in `oldFolderRefusal`), and the launcher's notice of boards to bring says nothing of it.
+Removal also refuses while a runner's folder is anywhere inside the old one, which a bring leaves alone: every folder
+it would delete is looked through, links not followed (`runnersInside`, in `oldRemovalRefusal`). A runner's folder is
+one a runner marked, or one with a runner's store: a database of this version, or one of a version before Cortex with
+a runner's `working_copies` or `copied_projects` rows or a board's token. Only a board the old folder's list
+(`server.sqlite`) names is let off, in its folder in `boards`, and then only of a token or this version: rows only a
+runner wrote say a runner's there too. When a folder can't be looked through, a database in it (or its write-ahead log)
+can't be copied or read, the list can't be read, or there are too many folders, it isn't removed from here either: a
+database that is there and unread is never taken for none. The old board's own runner, of its version (`runner`), goes
+with the folder, but what only it has is among the warnings to look at first: its changes to tasks it held that the
+board they are for hasn't had (`change_log`), and the tasks it holds (`hostedRunnerWarning`, read from a copy with its
+write-ahead log). A clean one goes with no word, and so does a link there (to a folder or a database), which removing
+the folder leaves, with what it points to. Removal checks all of it again, and that warning, just before it deletes.
 
 ### Reading the folder
 
@@ -60,15 +84,27 @@ its own, so a sandbox never reads the real one. A Cortex reads no folder of its 
 | Sail's run history and auto-pauses                                 | `MIGRATION_TABLES`, carried beside the dump as `MigrationExtras`, upgraded with it and checked by row count and foreign key on arrival. Machine ids in them are cleared, as Cortex's machines have their own.                                                                                                                                                                                                                                               |
 | Notifications, social posts, session requests, PR reviews, imports | The same                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | This computer's settings                                           | `THIS_COMPUTERS` (T3 Code token and access, terminal, social feed), from the old folder only; a board exported from a Cortex carries none                                                                                                                                                                                                                                                                                                                   |
-| Approvals                                                          | A task approved already keeps its approval (`keepApprovals: "approved"`); the rest are approved by the owner who brought them, as the old board had no gate. A file from another Cortex keeps every task's as it was, a task waiting for the owner included (`"exactly"`). A kept approval is sealed again as the board opens (`keptApproval`), as what it was sealed against names the other server's machines; one marked as changed since keeps its mark |
-| Held tasks                                                         | Come as the board last knew them. The machine isn't asked: each is named with the machine and since when, as what it changed since isn't brought                                                                                                                                                                                                                                                                                                            |
-| Projects of one repository                                         | Combined on arrival: the project kept is the unarchived one with the most tasks, then the oldest; the other's tasks, Sail scopes and references follow it. Tasks keep their numbers, as the board has one counter                                                                                                                                                                                                                |
+| Approvals                                                          | A task approved already keeps its approval (`keepApprovals: "approved"`); the rest are approved by the owner who brought them, as the old board had no gate. A file from another Cortex keeps every task's as it was, a task waiting for the owner included (`"exactly"`). A kept approval is sealed again as the board opens (`keptApproval`), as what it was sealed against names the other server's machines; one marked as changed since keeps its mark. A Trusted machine's approval is never kept: that machine isn't one of this server's, so no trust here could take it back. A file's `from` only says where it came from: it is the owner bringing it in who approves (`approvalsFor`), and anyone else would bring in only tasks waiting for the owner |
+| Held tasks                                                         | Come as the board last knew them. The machine isn't asked: each is named with the machine and since when, as what it changed since isn't brought. What the owner asked of a held task that waited for it to come back (archive, delete, move it, or its project; `held_intents`, which `088_no_held_copies.sql` drops) isn't done: it is read before the copy is upgraded and named, each request once for each task it is done to and with where a move went, the project and its epic (`heldRequests`), to do again on Cortex. A board file carries 1,000 of these lines of 500 characters at most: a cut line ends in "…", and the last says how many more were left out (`heldLines`)                                                                                                                                                                                                                                                                                                            |
+| Projects of one repository                                         | Combined on arrival: the project kept is the unarchived one with the most tasks, then the oldest; the other's tasks, Sail scopes and references follow it, and its own Sail switches go: the kept project's decide, or the board's it inherits. Tasks keep their numbers, as the board has one counter                                                                                                                                                                                                                |
 | Tasks a machine numbered (`#E7`)                                   | Get the board's next free numbers. `moved_from_json` keeps the old number with `sameBoard: true`, so `#E7` still finds the task in the API, MCP and links (`byNumberRefAny`), and the card says **was #E7**                                                                                                                                                                                                                                                 |
 | Folders                                                            | Each folder but the General project's goes to this computer's runner on Cortex. See [Folders](#folders)                                                                                                                                                                                                                                                                                                                                                     |
 | Sail                                                               | Paused on each board, so nothing starts before the owner has looked it over                                                                                                                                                                                                                                                                                                                                                                                 |
 
 The boards are built in turn, all or nothing (`bringBoards`): a board that fails takes those built before it off the
-list again. A board of a taken name gets the next free number (`Main 2`; `Main 3` when that is taken). The boards of a
+list again. Until the whole bring is done its boards are held (`held` in `boards/host.ts`): on the store's list, so
+their names and ids are taken, but on no list anything else reads (`records()`), counted as no board that runs, found by
+no lookup (`contextOf`, `readable`, machines), answering no request, starting no work, and refused to every change from
+outside (`recordOf`: archive, delete, rename, a project moved into it). Only the bring builds them: they are listed held
+(`listStaged`, archived already for a board that came archived), kept, then let go (`release`), and only then are their
+folders set, so nothing is done in a board that may go again. A stop part way can't take them off, so each board is
+recorded as its folder is made, before it is built or listed, and again with the name it was listed by
+(`boardsBringing` in `server.sqlite`'s settings, written before the first and gone in the same write as the result,
+which also keeps every folder as waiting until it is set): the next start opens those boards held and takes them off
+again (`undoBroken`, then `unlist`), as does the next bring or import before it starts, and the folder or file can be
+brought again. One that can't be taken off stays held, the log names it, and a bring is refused until a start takes it
+off. Nothing is brought in while the server moves away, checked before anything is written, and the server doesn't
+move while a bring is under way. A board of a taken name gets the next free number (`Main 2`; `Main 3` when that is taken). The boards of a
 folder are brought once: again only after those still on Cortex are deleted (`oldBoardsBrought` in `server.sqlite`'s
 settings). One bring or import runs at a time.
 
@@ -85,19 +121,25 @@ the folder uses this Cortex's own runner; a file from the old folder names the r
 A project with no repository gets the folder as it is built (`fitForCortex`); one with a repository gets it as its
 checkout once the board is on the list (`placeFolders`), when that runner is connected. Otherwise the folder waits
 (`broughtFolders`), and Cortex's sweep sets it once the runner is there. A folder the runner refuses (it isn't a
-checkout of the repository, say) is named in the result, to choose again on Cortex.
+checkout of the repository, say) is named in the result, to choose again on Cortex. An archived board is read-only
+and has no machines, so its folders wait until it runs again, and the sweep leaves them alone meanwhile. What the result
+says of each folder is kept with it (`oldBoardsBrought`), so Settings shows it after a reload too.
 
 ## Board files
 
-Board task: #410. **Settings › Integrations › Boards › Board files**, on Cortex, owner only:
+Board task: #410. **Settings › Server › Boards › Board files**, on Cortex, owner only:
 
 - **Export** downloads every board, or one, as a `.boards` file (`GET /api/board-files/export?board=`), with all its
-  history and images. A board that can't be read is left out of a file of every board.
+  history and images. A board that can't be read is left out of a file of every board: the response names them in
+  `x-boards-left-out` and the row says so before the download. Each board's dump is spooled to a private temp file
+  before the file streams, so the boards aren't all held in memory at once; one board's dump is still made whole, as a
+  string, while it is written to its spool.
 - **Import a board file** uploads one in parts of `MOVE_PART_BYTES` (`POST /api/board-files`, then
   `PUT /api/board-files/<id>/parts/<n>`, each tried up to three times), then builds its boards
   (`POST /api/board-files/<id>/import`) as a bring from the folder does, except that a Cortex's file keeps every
   approval as it was, and its projects' folders, which were on that server's machines, come with none: the result
-  names each, to choose again in Projects. An upload not imported is forgotten after a day. One file is imported once
+  names each, to choose again in Projects. An upload not imported is forgotten a day after its last part arrived,
+  unless an import of it has started. One file is imported once
   while its boards are here (`boardFilesImported`).
 
 The file is one header line of JSON (`BoardFileHeader`: format `boards`, version, id, where it came from, the computer

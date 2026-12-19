@@ -36,7 +36,7 @@ export interface WaitingFolder {
   runners: string[];
 }
 
-interface BringDeps {
+export interface BringDeps {
   by: Requester;
   now: () => Date;
   log: Logger;
@@ -47,6 +47,19 @@ interface BringDeps {
    * Cortex's keep their approvals as they were, a task waiting for the owner included.
    */
   from: BoardFileSource;
+  /**
+   * Called as each board's folder is made, before it is built or listed, and as one is taken off again: what the caller
+   * keeps of a bring under way, so one a stop cut short is undone at the next start (`undoBroken` in service.ts).
+   */
+  made?: (board: { id: string; name: string }) => void;
+  unmade?: (board: { id: string; name: string }) => void;
+  /**
+   * Once every board is built and listed, held: keeps what was brought (with every folder as waiting) and lets the boards
+   * go. A stop before it ends is undone; after it, nothing is.
+   */
+  commit: (result: { boards: BroughtBoard[]; waiting: WaitingFolder[] }) => Promise<void>;
+  /** Tests: stops after the `n`th board (from 0) is on the list, as if the server died there. */
+  crash?: (n: number) => void;
 }
 
 /**
@@ -63,6 +76,14 @@ const elsewhere = (dump: BoardDump, from: BoardFileSource): string[] =>
           : [],
       )
     : [];
+
+/**
+ * How a bring keeps approvals. The file's `from` is only what the file says: it decides nothing on its own. The owner
+ * bringing boards in approves them, as #399 did; a file that says it is a Cortex's is held to its approvals, which is
+ * stricter. Anyone else brings in only tasks that wait for the owner.
+ */
+export const approvalsFor = (deps: Pick<BringDeps, "by" | "from">): "approved" | "exactly" | "none" =>
+  deps.by.kind !== "owner" ? "none" : deps.from === "cortex" ? "exactly" : "approved";
 
 /** The id of a dump's General project, from its settings. */
 const generalOf = (dump: BoardDump): string | null => {
@@ -131,9 +152,15 @@ export async function placeFolders(
 export const waitingLine = (title: string, folder: string): string =>
   `${title}: ${folder} is set on this computer's runner once it is one of Cortex's machines and connected`;
 
+/** A sentence for a folder of an archived board, which is read-only and has no machines until it runs again. */
+const archivedLine = (title: string, folder: string): string =>
+  `${title}: ${folder} is set on this computer's runner once the board runs again`;
+
 /**
- * Builds each board here and puts it on the list, in order. All or nothing: a board that fails takes those built before
- * it off the list again (they are this call's alone), and throws. Returns each board's result and the folders that wait.
+ * Builds each board here and puts it on the list, held, in order. All or nothing: a board that fails takes those built
+ * before it off the list again (they are this call's alone), and throws. Once all are listed, `deps.commit` keeps what
+ * they are and lets them go, and only then are their folders set: nothing is done in a board before it is for good.
+ * Returns each board's result and the folders that wait.
  */
 export async function bringBoards(
   host: BoardHost,
@@ -141,9 +168,10 @@ export async function bringBoards(
   deps: BringDeps,
 ): Promise<{ boards: BroughtBoard[]; waiting: WaitingFolder[] }> {
   const brought: BroughtBoard[] = [];
-  const waiting: WaitingFolder[] = [];
   const made: Array<{ id: string; name: string }> = [];
   const machineId = folderMachineOf(host, deps.runners);
+  /** Each board's folders to set once it is let go, and the titles to name them by. */
+  const toPlace: Array<{ wanted: Array<{ projectId: string; folder: string }>; titles: Map<string, string> }> = [];
   try {
     for (const board of boards) {
       const at = deps.now().toISOString();
@@ -164,10 +192,12 @@ export async function bringBoards(
           folderMachine: machineId,
           by: deps.by,
           at,
-          keepApprovals: deps.from === "cortex" ? "exactly" : "approved",
+          keepApprovals: approvalsFor(deps),
         },
       );
       const staged = host.moving.stage();
+      made.push({ id: staged.id, name: board.name });
+      deps.made?.({ id: staged.id, name: board.name });
       try {
         buildBoard(dump, staged, { imagesFrom: board.imagesFrom, images: board.images, extras: fitted.extras });
         host.moving.checkStaged(staged.id);
@@ -175,31 +205,27 @@ export async function bringBoards(
         host.moving.dropStaged(staged.id);
         throw error;
       }
-      const listed = await host.moving.listStaged(staged.id, { name: board.name, color: board.color });
-      made.push({ id: listed.id, name: listed.name });
+      const listed = await host.moving.listStaged(staged.id, {
+        name: board.name,
+        color: board.color,
+        archived: board.archived,
+      });
+      // The name it got: one taken already gets the next free number.
+      made[made.length - 1] = { id: listed.id, name: listed.name };
+      deps.made?.({ id: listed.id, name: listed.name });
+      deps.crash?.(made.length - 1);
       // The folders of combined projects go to the project kept, whose own folder comes first.
       const wanted = [...board.folders]
         .map((f) => ({ ...f, projectId: into.get(f.projectId)?.id ?? f.projectId, own: !into.has(f.projectId) }))
         .sort((a, b) => Number(b.own) - Number(a.own))
         .map(({ projectId, folder }) => ({ projectId, folder }));
-      const placed = await placeFolders(host, listed.id, machineId, wanted, deps.log);
-      const titles = new Map(fates.map((p) => [p.id, p.title]));
-      for (const entry of placed.waiting) waiting.push({ boardId: listed.id, ...entry, runners: [...deps.runners] });
-      let archived = false;
-      if (board.archived) {
-        try {
-          await host.archive(listed.id);
-          archived = true;
-        } catch (error) {
-          logInfo(deps.log, "boards", `${listed.name} came from an archived board and runs here: ${messageOf(error)}`);
-        }
-      }
+      toPlace.push({ wanted, titles: new Map(fates.map((p) => [p.id, p.title])) });
       const live = upgraded.dump.tasks.filter((b) => b.task.deleted_at == null);
       brought.push({
         id: listed.id,
         name: listed.name,
         path: listed.path,
-        archived,
+        archived: board.archived,
         counts: {
           tasks: live.length,
           projects: upgraded.dump.projects.length,
@@ -212,32 +238,58 @@ export async function bringBoards(
         },
         projects: fates,
         held: [...board.held],
-        folders: [
-          ...elsewhere(upgraded.dump, deps.from),
-          ...placed.notes,
-          ...placed.waiting.map((w) => waitingLine(titles.get(w.projectId) ?? w.projectId, w.folder)),
-        ],
+        folders: elsewhere(upgraded.dump, deps.from),
       });
-      logInfo(deps.log, "boards", `brought the board ${listed.name} here, with its history`);
     }
+    // Still each on the list, as nothing else can take one off; a test of that, and of what is kept, before it is final.
+    for (const board of made) {
+      if (!host.store.boards.get(board.id))
+        throw new AppError("CONFLICT", `${board.name} went while it was brought in`);
+    }
+    // Until it is kept, every folder waits: a stop before they are set leaves them to the sweep.
+    const waiting: WaitingFolder[] = brought.flatMap((board, i) =>
+      toPlace[i]!.wanted.map((w) => ({ boardId: board.id, ...w, runners: [...deps.runners] })),
+    );
+    await deps.commit({ boards: brought, waiting });
   } catch (error) {
-    for (const board of made.reverse()) {
-      await removeMade(host, board).catch((cause: unknown) =>
-        deps.log.warn(`[boards] couldn't take ${board.name} off again: ${messageOf(cause)}`),
-      );
+    if (error instanceof BringCrash) throw error;
+    for (const board of made.toReversed()) {
+      try {
+        await undoMade(host, board);
+        deps.unmade?.(board);
+      } catch (cause) {
+        deps.log.warn(`[boards] couldn't take ${board.name} off again: ${messageOf(cause)}`);
+      }
     }
     throw error;
+  }
+  // Kept and let go: the folders are set now, and those that can't be yet wait.
+  const waiting: WaitingFolder[] = [];
+  for (const [i, board] of brought.entries()) {
+    const { wanted, titles } = toPlace[i]!;
+    // Archived, it takes no folder: they wait for it to run again (`placeWaiting`).
+    if (boards[i]!.archived) {
+      for (const w of wanted) waiting.push({ boardId: board.id, ...w, runners: [...deps.runners] });
+      board.folders.push(...wanted.map((w) => archivedLine(titles.get(w.projectId) ?? w.projectId, w.folder)));
+      logInfo(deps.log, "boards", `brought the board ${board.name} here, with its history`);
+      continue;
+    }
+    const placed = await placeFolders(host, board.id, machineId, wanted, deps.log);
+    for (const entry of placed.waiting) waiting.push({ boardId: board.id, ...entry, runners: [...deps.runners] });
+    board.folders.push(
+      ...placed.notes,
+      ...placed.waiting.map((w) => waitingLine(titles.get(w.projectId) ?? w.projectId, w.folder)),
+    );
+    logInfo(deps.log, "boards", `brought the board ${board.name} here, with its history`);
   }
   return { boards: brought, waiting };
 }
 
-/** Takes a board this bring made off the list again: archived first, as only an archived board is deleted. */
-async function removeMade(host: BoardHost, board: { id: string; name: string }): Promise<void> {
-  const record = host.store.boards.get(board.id);
-  if (!record) return;
-  if (record.archivedAt === null) {
-    // The last board that runs can't be archived: then it stays, and says so in the log.
-    await host.archive(board.id);
-  }
-  await host.delete(board.id, record.name);
+/** Tests: what `crash` throws, which nothing undoes, as nothing would after a real stop. */
+export class BringCrash extends Error {}
+
+/** Takes a board this bring made off the list again, with its files. One not listed yet is only a folder. */
+export async function undoMade(host: BoardHost, board: { id: string; name: string }): Promise<void> {
+  if (!host.store.boards.get(board.id)) return host.moving.dropStaged(board.id);
+  await host.moving.unlist(board.id);
 }

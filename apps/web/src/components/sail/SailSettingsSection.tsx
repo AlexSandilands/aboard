@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   RUNNER_CHOICES,
   offeredRunner,
@@ -8,7 +7,6 @@ import {
   type SailLimits as Limits,
   type UpdateSailEngineInput,
 } from "@repo/contracts";
-import { Button } from "~/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
@@ -20,19 +18,9 @@ import {
   SettingsSection,
   UnitInput,
 } from "~/components/settings/settingsLayout";
-import { cn } from "~/lib/utils";
-import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { useUpdateSailEngine } from "~/state/mutations";
 import { useSailOverview } from "~/state/queries";
 import { parseLimit } from "./sail.logic";
-import {
-  limitMachines,
-  machineLimitsNote,
-  targetMachine,
-  targetOf,
-  targetValue,
-  type LimitsTarget,
-} from "./fleet.logic";
 import { TimeInput } from "./TimeInput";
 import { VariablesSection } from "./VariablesSection";
 
@@ -181,67 +169,26 @@ function EngineSections({ engine }: { engine: SailEngineSettings }) {
 }
 
 /**
- * Spending & timing: Sail's limits on this board, or with "Limits for" on a connected machine whose Sail
- * runs the tasks it holds (fleet.md#sail-on-the-machine). Each machine counts only its own runs.
+ * Spending & timing: Sail's limits on this board. A machine's own are on its Fleet row, the one place they are edited
+ * (fleet.md#sail-on-the-machine). Each machine counts only its own runs, on its own clock.
  */
 function LimitsSection({ engine }: { engine: SailEngineSettings }) {
-  const machines = limitMachines(useSailMachines().data ?? []);
-  const [target, setTarget] = useState<LimitsTarget>("board");
-  const machine = targetMachine(target, machines);
   const updateBoard = useUpdateSailEngine();
-  const updateMachine = useUpdateMachineLimits(machine?.id ?? "");
-  const limits: Limits = machine ? machine.limits : engine;
-  const saveLimits = (input: UpdateSailEngineInput) => {
-    if (machine) updateMachine.mutate(input);
-    else updateBoard.mutate(input);
-  };
-  const note = machine ? machineLimitsNote(machine) : null;
-  // The server runs no agents itself: its limits are kept by each machine, on that machine's clock.
-  const ownClocks = !machine;
-  const clockNote = machine ? " (that machine's local time)" : " (each machine's local time)";
-  const capInfo = ownClocks
-    ? "Each machine counts its own runs, from midnight on its own clock. Work this board does itself counts from midnight in its time zone."
-    : undefined;
-  const options = [
-    { value: "board", label: "This board" },
-    ...machines.map((m) => ({
-      value: m.id,
-      label: m.connection === "connected" ? m.name : `${m.name} · offline`,
-    })),
-  ];
+  const limits: Limits = engine;
+  const saveLimits = (input: UpdateSailEngineInput) => updateBoard.mutate(input);
+  const clockNote = " (each machine's local time)";
+  const capInfo =
+    "Each machine counts its own runs, from midnight on its own clock. Work this board does itself counts from midnight in its time zone.";
   return (
     <SettingsSection
       id="sail.limits.spending"
       title="Spending & timing"
       headerAction={
-        machines.length > 0 ? (
-          <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground">
-            <span className="hidden sm:inline">Limits for</span>
-            <OptionSelect
-              label="Limits for"
-              options={options}
-              value={machine ? targetValue(target) : "board"}
-              onSave={(next) => setTarget(targetOf(next))}
-            />
-          </span>
-        ) : undefined
+        <span className="text-xs text-muted-foreground">
+          A machine&apos;s own: <SettingsLink to="server.fleet">Fleet</SettingsLink>
+        </span>
       }
     >
-      {machine && note ? (
-        <div
-          className={cn(
-            "flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2.5 text-xs sm:px-4",
-            note.tone === "warning" ? "bg-warning/8 text-warning-foreground" : "text-muted-foreground",
-          )}
-        >
-          <span className="min-w-0">{note.text}</span>
-          {machine.ownLimits ? (
-            <Button size="xs" variant="outline" onClick={() => updateMachine.mutate({ reset: true })}>
-              Use this board&apos;s
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
       <SettingsRow
         id="sail.limits.max-concurrent"
         title="Agent runs at once"
@@ -297,11 +244,7 @@ function LimitsSection({ engine }: { engine: SailEngineSettings }) {
         id="sail.limits.quiet-hours"
         title="Quiet hours"
         description={`No agent runs start in this window${clockNote}.`}
-        info={
-          ownClocks
-            ? "Agents on a machine follow that machine's clock. Pop-ups you mute in quiet hours follow this board's time zone. The window may cross midnight, and automations that only change the board still run."
-            : "The window may cross midnight. Automations that only change the board still run."
-        }
+        info="Agents on a machine follow that machine's clock. Pop-ups you mute in quiet hours follow this board's time zone. The window may cross midnight, and automations that only change the board still run."
         control={
           <>
             <TimeInput

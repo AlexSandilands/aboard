@@ -12,6 +12,8 @@ import { TaskPanel } from "~/components/task/TaskPanel";
 import { TaskWindow } from "~/components/task/TaskWindow";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { taskHomeIsPanel } from "~/lib/windowZoom";
+import { useBoards } from "~/state/boards";
+import { taskToMarkRead } from "~/state/connection.logic";
 import { useMarkTaskNotificationsRead } from "~/state/mutations";
 import { useSettingsNav, useTaskPanelPrefs } from "~/state/ui";
 
@@ -106,8 +108,10 @@ export function AppLayout() {
 function MarkNotificationsRead({ taskId }: { taskId: string | null }) {
   const markTaskRead = useMarkTaskNotificationsRead();
   const clearNotifications = useEffectEvent((id: string) => markTaskRead.mutate(id));
+  // An archived board refuses it: wait for the boards list to say this one is open.
+  const toMark = taskToMarkRead(taskId, useBoards().data);
   useEffect(() => {
-    if (taskId) clearNotifications(taskId);
-  }, [taskId]);
+    if (toMark) clearNotifications(toMark);
+  }, [toMark]);
   return null;
 }

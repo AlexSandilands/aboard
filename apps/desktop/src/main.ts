@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,7 @@ import {
   BRAND_REPOSITORY,
   HOSTING_GUIDE_URL,
   boardFileName,
+  OLD_BOARDS_SETTINGS_PATH,
   JOIN_CODES_PATH,
   NewJoinCode,
   brandEnv,
@@ -79,10 +80,14 @@ import {
   UPDATE_STATE_CHANNEL,
 } from "./ipc.ts";
 import { loginItem } from "./loginItem.ts";
+import { exportReplacing } from "./oldBoardsExport.ts";
 import { ServerStartError, connectServer, runBundleCommand, type BoardServer, type ServerOptions } from "./server.ts";
 import {
+  FOLLOWED_MOVE,
+  afterLocalStart,
   localCortexUrl,
   managedServer,
+  oldBoardPlace,
   runnerPlace,
   sandboxPlaceProblem,
   serviceHandover,
@@ -107,7 +112,10 @@ import {
   parseDesktopNotification,
   pendingWhatsNew,
   shouldClearCache,
+  takeoverDialog,
+  TRAY_TEXT,
   trayMcpItem,
+  trayToolTip as trayToolTipText,
   updateMenuItem,
   updateMode,
   updateNotification,
@@ -178,6 +186,11 @@ let ownsServer = false;
 let stopping: Promise<void> | null = null;
 /** The server restart in progress, if any; `server` is null meanwhile. */
 let restart: Promise<void> | null = null;
+/**
+ * A start of this computer's server under way (`startLocal`): `server` is null until it is done. Another start, a switch
+ * of where the server runs, an update install and a quit wait for it, so no two start on one port and data dir.
+ */
+let starting: Promise<unknown> | null = null;
 /** What the shell remembers about itself, read once the profile path is final. */
 let prefs = readPrefs(app.getPath("userData"));
 // A development shell shows the Cortex it attaches to, whatever its profile kept from before.
@@ -232,8 +245,9 @@ const canChoose = devUrl === null;
  */
 function findOldBoard(): string | null {
   if (devUrl !== null) return null;
-  const dir = process.env[brandEnv("HOME")] || join(homedir(), `.${BRAND.id}`);
-  return existsSync(join(dir, "data.sqlite")) ? dir : null;
+  const dir = oldBoardPlace(process.env, homedir());
+  // As the server's `hasOldData`: a folder whose first board was deleted has only the list of the others.
+  return existsSync(join(dir, "data.sqlite")) || existsSync(join(dir, "server.sqlite")) ? dir : null;
 }
 const oldBoard = findOldBoard();
 
@@ -596,7 +610,9 @@ async function loadShown(): Promise<void> {
     return;
   }
   shellPage = null;
-  void win.loadURL(boardPageUrl(pages, shown.board));
+  const page = boardPageUrl(pages, shown.board);
+  void win.loadURL(openOldBoards ? `${page}${OLD_BOARDS_SETTINGS_PATH}` : page);
+  openOldBoards = false;
   void refreshBoards();
 }
 
@@ -636,12 +652,19 @@ const firstRunPage = (): Extract<ShellPage, { kind: "first-run" }> => ({
   back: chosenSetup() !== null,
 });
 
+/**
+ * Set by the first run's Bring in my old boards once This computer is taken, until its board opens. Every choice
+ * clears it first, so one cancelled or failed doesn't send a later one to Settings.
+ */
+let openOldBoards = false;
+
 /** A choice under way: a second click while it runs would start the server twice and lose the app's hold on one. */
 let choosing = false;
 
 async function oneChoice(choose: () => Promise<void>): Promise<void> {
   if (choosing) return;
   choosing = true;
+  openOldBoards = false;
   try {
     await choose();
   } finally {
@@ -652,7 +675,11 @@ async function oneChoice(choose: () => Promise<void>): Promise<void> {
 async function runShellAction(action: ShellAction, url: string): Promise<void> {
   switch (action) {
     case "choose-this-computer":
-      return oneChoice(chooseThisComputer);
+      return oneChoice(() => chooseThisComputer());
+    case "bring-old-boards":
+      // This computer, opened at the row that brings the old boards in: the owner's click there brings them, as only
+      // the owner at a page may (#409, #410).
+      return oneChoice(() => chooseThisComputer({ oldBoards: true }));
     case "choose-cloud":
     case "choose-elsewhere":
       return showShellPage({
@@ -778,8 +805,9 @@ async function endCortexSession(cortexUrl: string): Promise<void> {
  * One the app only attached to (the service's, or `pnpm dev`'s) isn't the app's to stop, and stays.
  */
 async function leaveServer(next: DesktopSetup): Promise<void> {
-  // A restart or start-again under way has no `server` yet: let it finish, then leave what it started.
+  // A restart, start or start-again under way has no `server` yet: let it finish, then leave what it started.
   if (restart) await restart;
+  if (starting) await starting;
   if (!server || serverSetup === next) return;
   const old = server;
   server = null;
@@ -837,11 +865,7 @@ async function takeRunnerBack(url: string): Promise<boolean> {
   const options: Electron.MessageBoxOptions = {
     type: "question",
     title: productName,
-    message: "This computer runs tasks for another server",
-    detail:
-      `A computer runs tasks for one server. To run Cortex here, this computer stops working for ${url}; ` +
-      "remove it from that server's machines afterwards. Nothing on that server is deleted.",
-    buttons: ["Stop and run Cortex here", "Cancel"],
+    ...takeoverDialog(url),
     defaultId: 1,
     cancelId: 1,
     noLink: true,
@@ -863,15 +887,15 @@ async function handOverService(setup: DesktopSetup): Promise<void> {
 }
 
 /** This computer: start its Cortex, with this computer's runner inside it, and open it with no more questions. */
-async function chooseThisComputer(): Promise<void> {
+async function chooseThisComputer({ oldBoards = false } = {}): Promise<void> {
   const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
   const elsewhere = await ownRunner.worksElsewhere(leaving);
   if (elsewhere && !(await takeRunnerBack(elsewhere))) return;
+  openOldBoards = oldBoards;
   await switchTo("this-computer", localCortexUrl(process.env));
   forgetBoardSignals();
   showShellPage({ kind: "cortex-starting" });
-  await startLocal();
-  await loadShown();
+  if (afterLocalStart(await startLocal(), "this-computer") === "show") await loadShown();
 }
 
 /** A Cortex elsewhere: check the address, keep it, start this computer's runner and go on to sign in. */
@@ -882,7 +906,7 @@ async function chooseElsewhere(address: string): Promise<void> {
   const checked = await checkCortexAddress(address, plainFetch);
   let error = checked.ok ? null : checked.error;
   if (checked.ok && checked.url === localCortexUrl(process.env)) {
-    error = "That is this computer's own Cortex: choose This computer for it.";
+    error = "That is this computer's own server: choose This computer for it.";
   }
   if (!checked.ok || error) {
     showShellPage({ ...asked, error });
@@ -911,15 +935,17 @@ async function exportOldBoards(): Promise<void> {
   if (picked.canceled || !picked.filePath) return;
   const file = picked.filePath;
   showShellPage({ kind: "old-boards-export", status: "writing", file, lines: "" });
-  // A file of that name is refused, and the dialog has asked whether to replace it.
-  if (existsSync(file)) rmSync(file);
-  const { code, output } = await runBundleCommand(
-    bundle,
-    ["old-boards", "export", file],
-    { [brandEnv("BOARD_HOME")]: oldBoard, [brandEnv("RUNNER_HOME")]: runner.home },
-    EXPORT_TIMEOUT_MS,
+  const home = oldBoard;
+  // The dialog has asked whether to replace a file of that name: it is replaced once the new one is whole.
+  const { ok, lines } = await exportReplacing(file, (path) =>
+    runBundleCommand(
+      bundle,
+      ["old-boards", "export", path],
+      { [brandEnv("BOARD_HOME")]: home, [brandEnv("RUNNER_HOME")]: runner.home },
+      EXPORT_TIMEOUT_MS,
+    ),
   );
-  showShellPage({ kind: "old-boards-export", status: code === 0 ? "written" : "failed", file, lines: output });
+  showShellPage({ kind: "old-boards-export", status: ok ? "written" : "failed", file, lines });
 }
 
 let joining: Promise<void> = Promise.resolve();
@@ -1038,8 +1064,11 @@ function installUpdate(): void {
   void updater.install(
     async () => {
       if (restart) await restart;
+      if (starting) await starting;
       const owned = ownsServer ? server : null;
-      server = null;
+      // One the app only attached to (the service's) runs on through the install: the app keeps it, and finds it again
+      // if the install fails.
+      if (owned) server = null;
       refreshTrayMenu();
       stopping = owned ? owned.stop() : null;
       try {
@@ -1100,7 +1129,7 @@ function buildTrayMenu(): Menu {
   return Menu.buildFromTemplate([
     { label: `Open ${productName}`, icon: menuIcon("app-window", dark), click: showWindow },
     {
-      label: shownName(shown, boardList) ?? "Cortex",
+      label: shownName(shown, boardList) ?? TRAY_TEXT.boards,
       icon: menuIcon("layout-grid", dark),
       submenu: boardMenuItems(dark),
     },
@@ -1204,14 +1233,12 @@ function refreshTrayMenu(): void {
 
 /** The tray's tooltip: the app, the board on screen, and a server that isn't running. */
 function trayToolTip(): string {
-  const name = shownName(shown, boardList);
-  const where = name ? ` · ${name} (Cortex)` : "";
-  return `${productName}${where}${localProblem && !server ? " · this computer's server isn't running" : ""}`;
+  return trayToolTipText(productName, shownName(shown, boardList), !!localProblem && !server);
 }
 
 /** The tray's board list: Cortex's boards, or a line saying why there are none, with what to do about it. */
 function boardMenuItems(dark: boolean): MenuItemConstructorOptions[] {
-  const items: MenuItemConstructorOptions[] = [{ label: "Cortex", enabled: false }];
+  const items: MenuItemConstructorOptions[] = [{ label: TRAY_TEXT.boards, enabled: false }];
   for (const board of boardList.boards) {
     const on = shellPage === null && isShown(shown, board);
     items.push({
@@ -1237,7 +1264,7 @@ function boardMenuItems(dark: boolean): MenuItemConstructorOptions[] {
 function listMenuItem(list: DesktopBoardList, note: string, dark: boolean): MenuItemConstructorOptions {
   if (list.status !== "signed-out") return { label: note, enabled: false };
   return {
-    label: "Sign in to Cortex…",
+    label: TRAY_TEXT.signIn,
     icon: menuIcon("log-in", dark),
     click: () => {
       showWindow();
@@ -1377,22 +1404,41 @@ async function clearCacheAfterVersionChange(): Promise<void> {
   }
 }
 
-/** Starts this computer's server, or attaches to it. The error, when it didn't, is also kept as `localProblem`. */
-async function startLocal(): Promise<unknown> {
+/**
+ * Starts this computer's server, or attaches to it, after any start under way. The error, when it didn't, is also kept as
+ * `localProblem`.
+ */
+function startLocal({ follow = true }: { follow?: boolean } = {}): Promise<unknown> {
+  const run = (starting ?? Promise.resolve()).then(startLocalOnce);
+  const tracked = run.finally(() => {
+    if (starting === tracked) starting = null;
+  });
+  starting = tracked;
+  return tracked.then((result) => {
+    if (result !== FOLLOWS_MOVE) return result;
+    // After the start, which the follow's switch of where the server runs waits for. What called this goes on once the
+    // app shows the server where it went; a start-again can't wait, as the switch waits for it (`restart`).
+    // Either way the follow shows what comes next, so the caller doesn't.
+    const following = followServiceMove();
+    return follow ? following.then((followed) => (followed ? FOLLOWED_MOVE : null)) : FOLLOWED_MOVE;
+  });
+}
+
+/** What `startLocalOnce` answers when this computer's Cortex moved away: the app follows it instead of starting one. */
+const FOLLOWS_MOVE = Symbol("follows the move");
+
+async function startLocalOnce(): Promise<unknown> {
   const setup = chosenSetup();
   if (!setup) return null;
   // A development shell stays on the Cortex it attaches to: a move is the user's to follow, not a sandbox's.
-  if (setup === "this-computer" && canChoose && movedServer()) {
-    void followServiceMove();
-    return null;
-  }
+  if (setup === "this-computer" && canChoose && movedServer()) return FOLLOWS_MOVE;
   // Already running for this choice, as when the first run is answered again with the same: keep the handle the app
   // has, which knows whether the app owns it.
   if (server && serverSetup === setup) return null;
   try {
     const started = await connectServer(serverOptions(setup));
-    // Another choice was made while it started: it isn't the one wanted any more.
-    if (chosenSetup() !== setup) {
+    // Another choice was made while it started, or the app is quitting: it isn't wanted any more.
+    if (chosenSetup() !== setup || quitting) {
       if (started.owned) await started.stop();
       return null;
     }
@@ -1417,11 +1463,14 @@ function startLocalAgain(): Promise<void> {
   if (server || restart) return restart ?? Promise.resolve();
   restart = (async () => {
     refreshTrayMenu();
-    await startLocal();
+    const result = await startLocal({ follow: false });
     // Narrowed to null above, but startLocal has set it since.
     const started = server as BoardServer | null;
     if (quitting && started?.owned) await started.stop();
+    else if (afterLocalStart(result, chosenSetup()) === "nothing") return;
     else if (chosenSetup() === "this-computer") await loadShown();
+    // A runner alone started again joins the Cortex chosen, as at the first start.
+    else if (chosenSetup() === "elsewhere") void joinChosenCortex();
   })().finally(() => {
     restart = null;
     refreshTrayMenu();
@@ -1451,7 +1500,11 @@ async function start(): Promise<void> {
   // moves on once the process has started. Until the first choice nothing runs.
   const local = startLocal();
   openWindow();
-  void local.then(() => (chosenSetup() === "elsewhere" ? joinChosenCortex() : loadShown()));
+  void local.then((started) => {
+    const next = afterLocalStart(started, chosenSetup());
+    if (next === "join") return joinChosenCortex();
+    return next === "show" ? loadShown() : undefined;
+  });
   refreshTrayMenu();
   setInterval(() => void refreshBoards(), BOARDS_REFRESH_MS).unref();
   // Attached to the service's Cortex, nothing else says when a server move stops it.
@@ -1540,7 +1593,7 @@ if (app.requestSingleInstanceLock()) {
   ipcMain.handle(USE_THIS_COMPUTER_CHANNEL, (event, code: unknown) =>
     fromBoard(event)
       ? thisComputer.use(code)
-      : { outcome: "failed", error: "Only a Cortex page can ask to use this computer." },
+      : { outcome: "failed", error: "Only a page of the server can ask to use this computer." },
   );
   nativeTheme.on("updated", () => {
     // Hidden windows catch up on "show" (see createWindow).
@@ -1556,6 +1609,13 @@ if (app.requestSingleInstanceLock()) {
       event.preventDefault();
       window?.hide();
       void restart.finally(() => app.quit());
+      return;
+    }
+    // A start under way sees we're quitting and stops what it started: wait for that, then quit.
+    if (starting) {
+      event.preventDefault();
+      window?.hide();
+      void starting.finally(() => app.quit());
       return;
     }
     // A quit while an update install stops the server waits for that stop, like a restart.

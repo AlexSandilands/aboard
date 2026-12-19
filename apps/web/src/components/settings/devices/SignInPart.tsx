@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { usePasskeys, useRenamePasskey, useRevokePasskey } from "~/state/passkeys";
-import { Callout, Part } from "../fleet/parts";
+import { Callout } from "../fleet/parts";
+import { SettingsNote, SettingsSection, SettingsRow } from "../settingsLayout";
 import { passkeyFacts, signInView } from "./devices.logic";
 
 /**
@@ -14,16 +15,18 @@ import { passkeyFacts, signInView } from "./devices.logic";
 export function SignInPart({ kind }: { kind: SignInKind }) {
   const view = signInView(kind);
   return (
-    <Part id="integrations.devices.sign-in" title="Sign-in">
-      <p className="text-sm">
-        <strong className="font-medium">{view.title}.</strong>{" "}
-        <span className="text-muted-foreground">{view.text}</span>
-      </p>
-      <p className="text-xs text-muted-foreground">
-        To change it, set <code className="font-mono">{brandEnv("SIGN_IN")}</code> where the server is started (local,
-        passkey, tailscale, oidc or workos) and start it again. The hosting guide says what each one needs.
-      </p>
-    </Part>
+    <SettingsRow
+      id="server.devices.sign-in"
+      title={view.title}
+      description={view.text}
+      infoLabel="How to change it"
+      info={
+        <>
+          Set <code className="font-mono">{brandEnv("SIGN_IN")}</code> where the server starts (local, passkey,
+          tailscale, oidc or workos) and start it again. The hosting guide says what each needs.
+        </>
+      }
+    />
   );
 }
 
@@ -91,7 +94,7 @@ function PasskeyRow({ passkey, last }: { passkey: Passkey; last: boolean }) {
           <p className="text-xs text-muted-foreground tabular-nums">{passkeyFacts(passkey).join(" · ")}</p>
         </div>
         <Button
-          size="xs"
+          size="sm"
           variant="outline"
           aria-label={`Revoke ${passkey.name}`}
           aria-expanded={doing === "revoke"}
@@ -109,14 +112,14 @@ function PasskeyRow({ passkey, last }: { passkey: Passkey; last: boolean }) {
             </p>
           ) : (
             <p>
-              <strong className="font-semibold">Revoke “{passkey.name}”?</strong> It can&apos;t sign in to this board
-              any more. Browsers already signed in with it stay signed in; sign them out under Browsers and apps.
+              <strong className="font-semibold">Revoke “{passkey.name}”?</strong> Browsers signed in with it stay signed
+              in.
             </p>
           )}
           <div className="flex flex-wrap gap-2">
             {last ? null : (
               <Button
-                size="xs"
+                size="sm"
                 variant="destructive"
                 disabled={revoke.isPending}
                 onClick={() => revoke.mutate(passkey.id, { onSuccess: done })}
@@ -124,7 +127,7 @@ function PasskeyRow({ passkey, last }: { passkey: Passkey; last: boolean }) {
                 Revoke
               </Button>
             )}
-            <Button size="xs" variant="ghost" onClick={done}>
+            <Button size="sm" variant="ghost" onClick={done}>
               Cancel
             </Button>
           </div>
@@ -139,29 +142,27 @@ export function PasskeysPart() {
   const passkeys = usePasskeys(true);
   const list = passkeys.data?.passkeys;
   return (
-    <Part
+    <SettingsSection
       title="Passkeys"
-      action={
-        <Button size="xs" variant="ghost" render={<a href={addPasskeyHref()} aria-label="Add a passkey" />}>
-          <PlusIcon /> Add a passkey
+      headerAction={
+        <Button size="xs" variant="outline" render={<a href={addPasskeyHref()} aria-label="Add a passkey" />}>
+          <PlusIcon /> Add
         </Button>
       }
     >
       {passkeys.error ? (
-        <p role="alert" className="text-xs text-muted-foreground">
-          Couldn&apos;t load the passkeys. {passkeys.error.message}
-        </p>
+        <SettingsNote>Couldn&apos;t load the passkeys. {passkeys.error.message}</SettingsNote>
       ) : !list ? (
-        <p className="text-xs text-muted-foreground">Loading passkeys...</p>
+        <SettingsNote>Loading passkeys...</SettingsNote>
       ) : list.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No passkey yet.</p>
+        <SettingsNote>No passkey yet.</SettingsNote>
       ) : (
-        <ul className="flex flex-col">
+        <ul className="flex flex-col px-3 py-1.5 sm:px-4">
           {list.map((passkey) => (
             <PasskeyRow key={passkey.id} passkey={passkey} last={list.length === 1} />
           ))}
         </ul>
       )}
-    </Part>
+    </SettingsSection>
   );
 }

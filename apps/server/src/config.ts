@@ -11,11 +11,19 @@ import {
   brandEnv,
   localCortexEnv,
 } from "@repo/contracts";
+import { folderKind, runnerRefusal } from "./boards/legacyFolder.ts";
 import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agentSessions.ts";
 import { signInFileEnv } from "./serverMoves/signInFile.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
-import { PROXIES, loadProxy, loadSignIn, type SignInConfig, type TrustedProxy } from "./signInConfig.ts";
+import {
+  PROXIES,
+  keepCookieSecret,
+  loadProxy,
+  loadSignIn,
+  type SignInConfig,
+  type TrustedProxy,
+} from "./signInConfig.ts";
 
 export type ServerBind = "loopback" | "private" | "public";
 
@@ -172,15 +180,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
   if (bindEnv === "public" && role !== "cortex") {
     throw new Error(`${brandEnv("BIND")}=public is for a cloud server; a ${role} has no sign-in to put before it`);
   }
-  const cloud = role === "cortex" ? loadCloud(env, bindEnv) : {};
+  // Set but empty is unset: an empty folder would be wherever the server was started from.
+  const homeDir = env[brandEnv("HOME")]?.trim() || defaultHomeDir(role);
+  // A runner's store is a board database it upgrades: on the old board server's folder it would upgrade that board in
+  // place, which Cortex only ever reads to bring its boards in.
+  const refused =
+    role === "runner" ? runnerRefusal(homeDir, brandEnv("HOME"), Boolean(env[brandEnv("HOME")]?.trim())) : null;
+  if (refused) throw new Error(refused);
+  const cloud = role === "cortex" ? loadCloud(env, bindEnv, homeDir) : {};
   const localRunner = role === "cortex" ? loadLocalRunner(env, cloud.signIn!) : undefined;
-  const homeDir = env[brandEnv("HOME")] ?? defaultHomeDir(role);
   mkdirSync(homeDir, { recursive: true });
   const local = role === "cortex" ? cloudHomes(homeDir) : localHomes(env);
   return {
     role,
-    port: Number(env[brandEnv("PORT")] ?? DEFAULT_PORTS[role]),
-    webPort: Number(env[brandEnv("WEB_PORT")] ?? 5317),
+    port: portOf(env, "PORT", DEFAULT_PORTS[role]),
+    webPort: portOf(env, "WEB_PORT", 5317),
     host: "127.0.0.1",
     bind: bindEnv,
     homeDir,
@@ -200,8 +214,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: readonly 
   };
 }
 
+/**
+ * A port variable, or `fallback` when it is unset or empty. Anything else that isn't a port is an error: `Number("")` is 0,
+ * which listens on any free port, where no one would look for it.
+ */
+function portOf(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
+  const value = env[brandEnv(key)]?.trim();
+  if (!value) return fallback;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+    throw new Error(`${brandEnv(key)} must be a port number, not "${value}"`);
+  }
+  return port;
+}
+
 /** What only a cloud server reads: its sign-in, its proxy and its bucket. */
-function loadCloud(env: NodeJS.ProcessEnv, bind: ServerBind): Pick<Config, "signIn" | "proxy" | "bucket"> {
+function loadCloud(
+  env: NodeJS.ProcessEnv,
+  bind: ServerBind,
+  homeDir: string,
+): Pick<Config, "signIn" | "proxy" | "bucket"> {
   // One token for everything, which no one could revoke for one device; the guard would have to let it past sign-in.
   if (env[brandEnv("TOKEN")]) {
     throw new Error(`${brandEnv("TOKEN")} isn't for a cloud server, where each device has a credential of its own`);
@@ -214,7 +246,7 @@ function loadCloud(env: NodeJS.ProcessEnv, bind: ServerBind): Pick<Config, "sign
     );
   }
   return {
-    signIn: loadSignIn(env, { bind, proxy }),
+    signIn: loadSignIn(env, { bind, proxy, keptCookieSecret: () => keepCookieSecret(homeDir) }),
     proxy,
     bucket: loadBucket(env),
   };
@@ -226,9 +258,14 @@ function loadLocalRunner(env: NodeJS.ProcessEnv, signIn: SignInConfig): LocalRun
   const value = env[name]?.trim() || null;
   if (value !== null && value !== "on" && value !== "off") throw new Error(`${name} must be on or off, not "${value}"`);
   if ((value ?? (signIn.provider.kind === "local" ? "on" : "off")) === "off") return null;
+  const given = env[brandEnv("RUNNER_HOME")]?.trim();
+  const homeDir = given || defaultHomeDir("runner");
+  // Its runner's store is upgraded as the runner's own is (loadConfig).
+  const refused = runnerRefusal(homeDir, brandEnv("RUNNER_HOME"), Boolean(given));
+  if (refused) throw new Error(refused);
   return {
-    homeDir: env[brandEnv("RUNNER_HOME")] || defaultHomeDir("runner"),
-    port: Number(env[brandEnv("RUNNER_PORT")] || DEFAULT_RUNNER_PORT),
+    homeDir,
+    port: portOf(env, "RUNNER_PORT", DEFAULT_RUNNER_PORT),
     ...localHomes(env),
   };
 }
@@ -285,11 +322,39 @@ function cloudHomes(homeDir: string): LocalHomes {
  * this computer is what chooses `local`; and this computer's runner inside it, on the runner's own data dir and port, the
  * ones the service's runner would have.
  */
+/**
+ * The data dir of the background service's runner. `HOME` set by an install before Cortex named the board server's
+ * folder, so it is the runner's only while a runner's things are there, or for a runner yet to start there; a folder of
+ * its own otherwise, and from then on, as it keeps its connection and switches there: once the old folder is removed, it
+ * stays where it went (`folderKind`).
+ */
+export function serviceRunnerHome(env: NodeJS.ProcessEnv = process.env): string {
+  const home = env[brandEnv("HOME")]?.trim();
+  const own = defaultHomeDir("runner");
+  if (!home) return own;
+  const kind = folderKind(home);
+  if (kind === "runner") return home;
+  if (kind === "empty" && folderKind(own) !== "runner") return home;
+  return own;
+}
+
 export function serviceConfigs(env: NodeJS.ProcessEnv = process.env): {
   runner: Config;
   cortex: () => Config;
 } {
-  const { [brandEnv("ROLE")]: _role, ...shared } = env;
+  const { [brandEnv("ROLE")]: _role, ...given } = env;
+  // `HOME` that isn't the runner's (an old install's named the old board server's folder) is where Cortex reads the old
+  // boards from, and the runner has a folder of its own.
+  const home = given[brandEnv("HOME")]?.trim();
+  const runnerHome = serviceRunnerHome(given);
+  const shared =
+    home && runnerHome !== home
+      ? {
+          ...given,
+          [brandEnv("HOME")]: runnerHome,
+          [brandEnv("BOARD_HOME")]: given[brandEnv("BOARD_HOME")] || home,
+        }
+      : given;
   const runner = loadConfig(shared, ["--runner"]);
   return {
     runner,

@@ -43,11 +43,13 @@ describe("deviceGroups", () => {
       device({ id: "a1" }),
       device({ id: "b2", kind: "browser" }),
       device({ id: "r1", kind: "runner" }),
+      device({ id: "r2", kind: "runner", machine: engine }),
       device({ id: "c1", kind: "connector" }),
     ];
     const groups = deviceGroups({ devices, current: "b2" });
     expect(groups.browsers.map((d) => d.id)).toEqual(["b2", "b1"]);
     expect(groups.agents.map((d) => d.id)).toEqual(["a1", "c1"]);
+    // A machine that joined is in the Fleet alone.
     expect(groups.machines.map((d) => d.id)).toEqual(["r1"]);
   });
 
@@ -99,47 +101,11 @@ describe("deviceView", () => {
     expect(view({ ...used, kind: "connector" }).badge?.label).toBe("Can approve tasks");
   });
 
-  it("goes by the Fleet for a machine, not by when its credential was checked", () => {
-    const machine = { kind: "runner", name: "by hand", lastUsedAt: "2026-12-01T12:00:00.000Z" } as const;
-    expect(view({ ...machine, machine: engine })).toEqual({
-      name: "engine",
-      badge: null,
-      online: true,
-      facts: ["Online", "Last contact 2m ago"],
-    });
-    expect(view({ ...machine, machine: { ...engine, online: false, lastSeenAt: null } })).toMatchObject({
-      online: false,
-      facts: ["Offline"],
-    });
-  });
-
-  it("shows a joined machine's trust beside it, and nothing for Ask", () => {
-    const joined = {
-      kind: "runner",
-      name: "by hand",
-      machine: engine,
-    } as const;
-    expect(view({ ...joined, trust: "ask" }).badge).toBeNull();
-    expect(view({ ...joined, trust: "trusted" }).badge).toEqual({
-      tone: "info",
-      label: "Trusted",
-    });
-    expect(view({ ...joined, trust: "full" }).badge).toEqual({
-      tone: "info",
-      label: "Full trust",
-    });
-    expect(view({ ...joined, trust: "self" }).badge).toEqual({
-      tone: "info",
-      label: "Always trusted",
-    });
-  });
-
   it("shows a machine's credential by its own name until one joins with it", () => {
     const waiting = { kind: "runner", name: "by hand" } as const;
     expect(view({ ...waiting, expiresAt: IN_NINE })).toEqual({
       name: "by hand",
       badge: { tone: "warning", label: "Not joined yet" },
-      online: null,
       facts: ["Stops working in 9:00"],
     });
     // One that was checked and refused has been used, but nothing joined.
@@ -154,14 +120,6 @@ describe("revokeQuestion", () => {
     expect(ask({ kind: "browser", name: "Phone" }, "other").title).toBe("Sign Phone out?");
     expect(ask({}).text).toContain("from its next request");
     expect(ask({ kind: "runner" }).text).toContain("No machine has joined");
-    const machine = ask({ kind: "runner", machine: engine });
-    expect(machine.inFleet).toBe(true);
-    expect(machine.text).toContain("agents at work there carry on");
-    expect(machine.text).toContain("stay in the Fleet");
-    expect(machine.text).not.toContain("trust");
-    const trusted = ask({ kind: "runner", machine: engine, trust: "full" });
-    expect(trusted.text).toContain("if it joins again it starts at Ask");
-    expect(trusted.text).toContain("the tasks its trust approved that haven't started wait for your approval");
   });
 });
 

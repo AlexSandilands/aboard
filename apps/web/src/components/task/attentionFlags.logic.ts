@@ -2,10 +2,13 @@ import type { AttentionReason } from "@repo/contracts";
 
 import { SECTION_ATTENTION, SECTION_TITLES, type SectionId } from "./sections.logic";
 
-/** Reasons with a callout of their own above the flags, which says more than a row would and has their Dismiss. */
-const OWN_CALLOUT: ReadonlySet<AttentionReason["kind"]> = new Set(["agent_request", "import_failed"]);
+/**
+ * Reasons the strip leaves out: those with a callout of their own above the flags, which says more than a row would and
+ * has their Dismiss, and choosing a machine, which the header's Run on is for.
+ */
+const OWN_CALLOUT: ReadonlySet<AttentionReason["kind"]> = new Set(["agent_request", "import_failed", "choose_machine"]);
 
-/** The reasons the panel's flags strip lists: every one but those with their own callout. */
+/** The reasons the panel's flags strip lists: every one but those shown elsewhere in the panel. */
 export function stripFlags<T extends Pick<AttentionReason, "kind">>(reasons: ReadonlyArray<T>): T[] {
   return reasons.filter((r) => !OWN_CALLOUT.has(r.kind));
 }

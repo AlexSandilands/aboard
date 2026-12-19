@@ -66,7 +66,7 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
     <SettingsRow
       id="project.general.run-on"
       title="Runs on"
-      description="Where this project's tasks run unless an epic or a task picks another, and its automations unless Sail picks another for them. On Any machine, the board picks a ready machine with room as each task or run starts. Tasks that have started stay where they are."
+      info="Where this project's tasks run unless an epic or a task picks another, and its automations unless Sail picks another for them. On Any machine, the board picks a ready machine with room as each task or run starts. Tasks that have started stay where they are."
       control={
         <>
           <Menu>

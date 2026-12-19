@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  brandEnv,
   BRAND,
   rejoinCommand,
   repositoryAddressOf,
@@ -27,6 +28,7 @@ import {
   type OldWorktree,
 } from "@repo/contracts";
 import { THIS_COMPUTERS } from "../boards/copySettings.ts";
+import { FAILED, hostedRunnerOf, hostedRunnerWork, runnerEvidence, runnersInside } from "../boards/legacyFolder.ts";
 import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE } from "../boards/onDisk.ts";
 import { oldBoardHomeOf } from "../config.ts";
 import { openDatabase, unknownMigrations, type Db } from "../db/database.ts";
@@ -238,6 +240,90 @@ function heldTasks(db: Db): string[] {
   });
 }
 
+/** What an owner's request on a held task was, as the line naming it says it, with where to for a move. */
+const requested = (
+  action: string,
+  args: { projectId?: string; epicId?: string; withTasks?: boolean },
+  projects: Map<string, string>,
+  epics: Map<string, string>,
+) => {
+  switch (action) {
+    case "archive":
+      return "archive it";
+    case "delete":
+      return args.withTasks ? "delete it with its tasks" : "delete it";
+    case "move_project": {
+      const to = args.projectId ? projects.get(args.projectId) : undefined;
+      const project = to ? `move it to the project ${to}` : "move it to another project";
+      if (!args.epicId) return project;
+      const epic = epics.get(args.epicId);
+      return epic ? `${project}, into its epic ${epic}` : `${project}, into one of its epics`;
+    }
+    case "archive_project":
+      return "archive its project";
+    case "delete_project":
+      return "delete its project";
+    default:
+      return action.replaceAll("_", " ");
+  }
+};
+
+/**
+ * What the owner asked of a task while a machine held it, which waited for the task to come back, each in a sentence
+ * with what it needs to be done again (where a move went). Read before the copy is upgraded: this version keeps no such
+ * requests (088_no_held_copies.sql), so the task comes as it was, and the owner does it again on Cortex. One request is
+ * one line for each task it is done to, however many held tasks it waited for.
+ */
+function heldRequests(path: string): string[] {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    if (!tables(db).has("held_intents")) return [];
+    const projects = new Map(
+      (db.prepare("SELECT id, title FROM projects").all() as Array<{ id: string; title: string }>).map((p) => [
+        p.id,
+        p.title,
+      ]),
+    );
+    const epics = new Map(
+      (
+        db.prepare("SELECT id, number, number_prefix, title FROM tasks WHERE kind = 'epic'").all() as Array<{
+          id: string;
+          number: number;
+          number_prefix: string | null;
+          title: string;
+        }>
+      ).map((e) => [e.id, `${taskLabel({ number: e.number, numberPrefix: e.number_prefix ?? "" })} ${e.title}`]),
+    );
+    const rows = db
+      .prepare(
+        `SELECT t.number, t.number_prefix, t.title, i.action, i.args_json
+           FROM held_intents i JOIN tasks t ON t.id = i.target_id
+          GROUP BY i.group_id, i.target_id
+          ORDER BY min(i.seq)`,
+      )
+      .all() as Array<{
+      number: number;
+      number_prefix: string | null;
+      title: string;
+      action: string;
+      args_json: string;
+    }>;
+    return rows.map((row) => {
+      const label = taskLabel({ number: row.number, numberPrefix: row.number_prefix ?? "" });
+      let args: { projectId?: string; epicId?: string; withTasks?: boolean } = {};
+      try {
+        args = JSON.parse(row.args_json) as typeof args;
+      } catch {
+        // A request whose details can't be read is still named.
+      }
+      const asked = requested(row.action, args, projects, epics);
+      return `${label} ${row.title}: you asked to ${asked} while a machine held it, which waited for it to come back. It comes as it was: ${asked} again here.`;
+    });
+  } finally {
+    db.close();
+  }
+}
+
 const generalOf = (db: Db): string | null => {
   const row = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(GENERAL_PROJECT_KEY) as
     | { value_json: string }
@@ -352,11 +438,52 @@ async function origins(dump: BoardDump, runGit: RunGit): Promise<Map<string, str
 
 /** Why the old folder can't be read now, or null. Reads `server.json` and the schemas only. */
 export function oldFolderRefusal(dir: string, alive: (pid: number) => boolean = isAlive): string | null {
+  // Only an old board server's folder is read, brought and removed: a runner's (the service's, say, named by the same
+  // `HOME`) or one that can't be told is left as it is (`folderKind`).
+  const kind = runnerEvidence(dir);
+  if (kind === "runner") {
+    return `${dir} is a runner's folder, not the old board server's, so it is left as it is. If the old boards are in another folder, set ${brandEnv("BOARD_HOME")} to it.`;
+  }
+  if (kind === "unclear") {
+    return `${dir} holds what may be a runner's as well as a board's, so it is left as it is. If the old boards are in another folder, set ${brandEnv("BOARD_HOME")} to it.`;
+  }
   const live = liveServer(dir, alive);
   if (live) {
     return `The old board server is running on it (process ${live.pid}${live.url ? `, ${live.url}` : ""}). Stop it first: quit the app or the older service that runs it. If nothing runs it, its last run didn't end cleanly: remove ${join(dir, "server.json")} yourself.`;
   }
   return null;
+}
+
+/**
+ * What the old board's own runner still has that removing the old folder would delete without a word otherwise: its
+ * changes the boards they are for haven't had, and the tasks it holds (`hostedRunnerWork`). Null for none.
+ */
+export function hostedRunnerWarning(dir: string): string | null {
+  const work = hostedRunnerWork(dir);
+  // One that couldn't be read refuses removing the old folder instead (`oldRemovalRefusal`).
+  if (!work || work === FAILED) return null;
+  const what = [
+    work.unsent > 0
+      ? `${work.unsent === 1 ? "a change" : `${work.unsent} changes`} to tasks it held that the board they are for hasn't had`
+      : null,
+    work.held > 0 ? `${work.held === 1 ? "a task" : `${work.held} tasks`} it holds for a board` : null,
+  ].filter(Boolean);
+  return `${hostedRunnerOf(dir)}, the runner the old board hosted, has ${what.join(", and ")}: removing the old folder deletes them. Let that board take them back first, or copy the folder.`;
+}
+
+/**
+ * Why the old folder can't be removed now, or null: as it can't be read (`oldFolderRefusal`), or a runner's folder is
+ * inside it, which a bring leaves alone and removing it would delete (`runnersInside`).
+ */
+export function oldRemovalRefusal(dir: string, alive: (pid: number) => boolean = isAlive): string | null {
+  const refused = oldFolderRefusal(dir, alive);
+  if (refused) return refused;
+  const { runners, unread } = runnersInside(dir);
+  if (unread) {
+    return `Not everything in ${dir} could be looked through (${unread}), so nothing says a runner's folder isn't in it: it isn't removed from here. Look through it, and remove it yourself.`;
+  }
+  if (runners.length === 0) return null;
+  return `${runners.join(", ")} inside ${dir} ${runners.length === 1 ? "is a runner's folder" : "are runners' folders"}, which removing it would delete. Move ${runners.length === 1 ? "it" : "them"} out of ${dir} first, or remove the rest yourself.`;
 }
 
 const newer = (dir: string) =>
@@ -412,9 +539,11 @@ export async function readOldFolder(dir: string, options: ReadOldFolderOptions):
       const copy = join(work, `${board.id}.sqlite`);
       copyDatabase(path, copy);
       let db: Db;
+      let requests: string[];
       try {
         // Inside: a board whose database can't be read is left out, and the rest still come.
         if (unknownMigrations(copy).length > 0) return empty(newer(dir));
+        requests = heldRequests(copy);
         db = openDatabase(copy);
       } catch (error) {
         unreadable.push(`${board.name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -449,7 +578,7 @@ export async function readOldFolder(dir: string, options: ReadOldFolderOptions):
           },
           missingImages: images.missing,
           projects: projectFates(dump, general),
-          held: heldTasks(db),
+          held: [...heldTasks(db), ...requests],
         },
         dump,
         extras,

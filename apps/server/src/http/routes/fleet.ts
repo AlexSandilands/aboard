@@ -27,7 +27,6 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
-import { lowers } from "../../services/machineTrust.ts";
 import { ownerAtBrowser } from "../caller.ts";
 import { forbidden } from "../guard.ts";
 import { handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
@@ -47,11 +46,11 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
     handle(async (c) => {
       const id = idParam(c);
       const { trust } = await parseBody(c, SetMachineTrustInput);
-      const { before, deviceId } = services.machineTrust.set(id, trust);
-      if (lowers(before, trust)) {
-        if (ctx.server) ctx.server.boards.trustLowered(deviceId, trust);
-        else services.approvals.trustWithdrawn(deviceId, trust, "lowered");
-      }
+      const { before } = services.machineTrust.set(id, trust);
+      // Whatever the level was: a sweep a board failed last time is done again now, as setting the same level again
+      // is how the owner retries (M40). Each board is swept on its own, and an archived one when it is restored.
+      if (ctx.server) ctx.server.boards.trustLowered();
+      else services.approvals.recheckTrust();
       if (before !== trust) {
         console.info(`[fleet] ${services.fleet.get(id).name} is trusted ${trust} (was ${before})`);
         ctx.bus.publish({ type: "fleet.changed" });

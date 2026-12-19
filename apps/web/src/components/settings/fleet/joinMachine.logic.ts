@@ -1,6 +1,8 @@
 // What the Add machine window says while a machine joins with a code, and what replacing a wiped one means for its tasks
 // (docs/features/fleet.md#joining-with-a-code).
 import {
+  FLEET_CONNECT_PATH,
+  FLEET_JOIN_PATH,
   SERVER_LAUNCHER_NAME,
   type JoinAddress,
   type JoinCodeStatus,
@@ -79,4 +81,20 @@ export function replacedTasks<T extends Pick<TaskSummary, "hold" | "status">>(
   const held = tasks.filter((task) => task.hold?.machineId === machineId && task.status !== "done");
   const started = held.filter((task) => task.status === "in_progress" || task.status === "review");
   return { started, planned: held.filter((task) => !started.includes(task)) };
+}
+
+/** The paths an https proxy forwards to this server, and nothing else: the ones a machine calls, under `base`. */
+export const proxyPaths = (base: string): [string, string] => [
+  `${base}${FLEET_CONNECT_PATH}`,
+  `${base}${FLEET_JOIN_PATH}`,
+];
+
+/** The command to run on the machine: only with a code, at an address it can reach (`canJoinAt`). */
+export function joinCommand(
+  url: string | null,
+  address: JoinAddress,
+  code: { code: string } | null,
+  base: string,
+): string | null {
+  return code && canJoinAt(url, address) ? connectCommand(`${url}${base}`, code.code) : null;
 }

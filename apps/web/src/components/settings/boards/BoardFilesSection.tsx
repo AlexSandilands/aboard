@@ -6,6 +6,7 @@ import {
   oldWorktreeWork,
   type BroughtBoards,
   type OldBoard,
+  type OldBoardsView,
   type OldFolderReport,
   typedPathMatches,
 } from "@repo/contracts";
@@ -35,18 +36,20 @@ import {
 } from "~/state/boardFiles";
 import { Callout, Hint } from "../fleet/parts";
 import { CommandSnippet, SettingsRow, SettingsSection } from "../settingsLayout";
-import { fileProblem, sizeLine } from "./boardFiles.logic";
+import { fileProblem, leftOutLine, oldBoardsRow, sizeLine } from "./boardFiles.logic";
 
-// Settings › Integrations › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
+// Settings › Server › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
 // board server this computer ran before Cortex, brought in from its folder, and board files, exported from one Cortex or
 // that folder and imported into another.
 
 function BoardPlan({ board }: { board: OldBoard }) {
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-border p-3">
-      <p className="flex items-center gap-2 break-words">
+      <p className="flex min-w-0 items-center gap-2">
         <BoardDot color={board.color} />
-        <span>{broughtBoardLine(board)}</span>
+        <span className="truncate" title={broughtBoardLine(board)}>
+          {broughtBoardLine(board)}
+        </span>
       </p>
       <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground">
         {board.projects.map((project) => (
@@ -88,13 +91,12 @@ function Leftovers({ machines, worktrees }: Pick<OldFolderReport, "machines" | "
       {machines.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <p className="font-medium">Machines</p>
-          <p className="text-xs text-muted-foreground">
-            They were connected to the old board server. Connect each to Cortex: run this on it, with a code from Add
-            machine in Machines above.
-          </p>
+          <p className="text-xs text-muted-foreground">Run this on each, with a code from Fleet › Add machine.</p>
           {machines.map((machine) => (
             <div key={machine.name} className="flex flex-col gap-1">
-              <span className="text-xs break-words">{machine.name}</span>
+              <span className="truncate text-xs" title={machine.name}>
+                {machine.name}
+              </span>
               <CommandSnippet command={machine.command} />
             </div>
           ))}
@@ -126,10 +128,12 @@ function Brought({ brought }: { brought: BroughtBoards }) {
       <ul className="flex flex-col gap-2">
         {brought.boards.map((board) => (
           <li key={board.id} className="flex flex-col gap-1 rounded-lg border border-border p-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <span className="font-medium break-words">{broughtBoardLine(board)}</span>
-              <a className="text-xs underline" href={board.path}>
-                Open {board.name}
+            <div className="flex min-w-0 items-baseline justify-between gap-x-3">
+              <span className="truncate font-medium" title={broughtBoardLine(board)}>
+                {broughtBoardLine(board)}
+              </span>
+              <a className="shrink-0 text-xs underline" href={board.path} aria-label={`Open ${board.name}`}>
+                Open
               </a>
             </div>
             {board.projects.some((p) => p.fate === "combined") ? (
@@ -244,27 +248,92 @@ function RemoveFolderDialog({
   );
 }
 
-/** The old board server's folder on this computer: what it holds, Bring them in, then what came and Remove. */
+/**
+ * The old board server's folder on this computer: what it holds, Bring them in, then what came and Remove. Bring them
+ * in's row is there from the first frame, the same row while the folder is read, can't be, or is ready, so a link to it
+ * (the first run's) lands on it however late the report comes.
+ */
 function OldBoardsSection() {
   const view = useOldBoards();
   const bring = useBringOldBoards();
   const [removing, setRemoving] = useState(false);
-  const data = view.data;
-  if (!data?.found) return null;
-  const { report, brought, removed } = data;
-  const canBring = report.refusal === null && report.boards.length > 0 && !bring.isPending;
+  const row = oldBoardsRow(view);
+  if (row === null) return null;
+  const data = view.data?.found ? view.data : null;
   return (
-    <SettingsSection id="integrations.boards.old" title="Boards from before Cortex">
+    <SettingsSection id="server.boards.old" title="Boards from before Cortex">
+      {data ? <BroughtRow data={data} onRemove={() => setRemoving(true)} /> : null}
+      {/* Brought once, its boards are here: bringing them again is refused while they are. */}
+      {row === "brought" ? null : (
+        <SettingsRow
+          id="server.boards.old-bring"
+          title={
+            data ? (
+              <span className="break-all">The boards in {data.report.dataDir}</span>
+            ) : (
+              "The old board server's boards"
+            )
+          }
+          description={
+            data
+              ? // A refusal has a box of its own below.
+                `${data.report.refusal ? "" : `${oldFolderSummary(data.report)} `}The folder is only read, and each board comes with Sail paused.`
+              : row === "failed"
+                ? null
+                : "Reading its folder…"
+          }
+          control={
+            data ? (
+              <Button
+                size="sm"
+                disabled={data.report.refusal !== null || data.report.boards.length === 0 || bring.isPending}
+                onClick={() => bring.mutate()}
+              >
+                {bring.isPending ? <Spinner className="size-3.5" /> : <FolderInputIcon />}
+                {bring.isPending ? "Bringing them in…" : "Bring them in"}
+              </Button>
+            ) : row === "failed" ? (
+              <Button size="sm" variant="outline" disabled={view.isFetching} onClick={() => void view.refetch()}>
+                Try again
+              </Button>
+            ) : (
+              <Spinner className="size-4" />
+            )
+          }
+        >
+          {data ? (
+            <BringDetails report={data.report} error={bring.error} />
+          ) : view.error ? (
+            <p role="alert" className="mt-3 text-sm font-medium break-words text-destructive-foreground">
+              {view.error.message}
+            </p>
+          ) : null}
+        </SettingsRow>
+      )}
+      {removing && data ? (
+        <RemoveFolderDialog dir={data.report.dataDir} warnings={data.warnings} onClose={() => setRemoving(false)} />
+      ) : null}
+    </SettingsSection>
+  );
+}
+
+type FoundOldBoards = Extract<OldBoardsView, { found: true }>;
+
+/** What came from the old folder, and Remove the old folder while it is there. */
+function BroughtRow({ data, onRemove }: { data: FoundOldBoards; onRemove: () => void }) {
+  const { report, brought, removed } = data;
+  return (
+    <>
       {brought ? (
         <SettingsRow
-          id="integrations.boards.old-brought"
+          id="server.boards.old-brought"
           title="Brought in"
           description={`From ${report.dataDir} on ${new Date(brought.at).toLocaleString()}. ${
             removed ? "The old folder is gone." : "The old folder stays as it was until you remove it."
           }`}
           control={
             removed ? null : (
-              <Button size="sm" variant="destructive-outline" onClick={() => setRemoving(true)}>
+              <Button size="sm" variant="destructive-outline" onClick={onRemove}>
                 Remove the old folder…
               </Button>
             )
@@ -287,57 +356,44 @@ function OldBoardsSection() {
           </div>
         </SettingsRow>
       ) : null}
-      {/* Brought once, its boards are here: bringing them again is refused while they are. */}
-      {brought ? null : (
-        <SettingsRow
-          id="integrations.boards.old-bring"
-          title={<span className="break-all">The boards in {report.dataDir}</span>}
-          // A refusal has a box of its own below.
-          description={`${report.refusal ? "" : `${oldFolderSummary(report)} `}The folder is only read, and each board comes with Sail paused.`}
-          control={
-            <Button size="sm" disabled={!canBring} onClick={() => bring.mutate()}>
-              {bring.isPending ? <Spinner className="size-3.5" /> : <FolderInputIcon />}
-              {bring.isPending ? "Bringing them in…" : "Bring them in"}
-            </Button>
-          }
-        >
-          <div className="mt-3 flex flex-col gap-3 text-sm">
-            {report.refusal ? (
-              <Callout tone="error">
-                <p className="break-words">{report.refusal}</p>
-              </Callout>
-            ) : null}
-            {report.boards.map((board) => (
-              <BoardPlan key={board.id} board={board} />
-            ))}
-            {report.movedAlready.length > 0 ? (
-              <Hint>Already on a Cortex, so they stay out: {report.movedAlready.join(", ")}.</Hint>
-            ) : null}
-            {report.unreadable.length > 0 ? (
-              <Callout tone="warning">
-                <p>Couldn&apos;t be read, so they stay out:</p>
-                <ul className="list-disc ps-5 text-xs">
-                  {report.unreadable.map((line) => (
-                    <li key={line} className="break-words">
-                      {line}
-                    </li>
-                  ))}
-                </ul>
-              </Callout>
-            ) : null}
-            <Leftovers machines={report.machines} worktrees={report.worktrees} />
-            {bring.error ? (
-              <p role="alert" className="font-medium break-words text-destructive-foreground">
-                {bring.error.message}
-              </p>
-            ) : null}
-          </div>
-        </SettingsRow>
-      )}
-      {removing ? (
-        <RemoveFolderDialog dir={report.dataDir} warnings={data.warnings} onClose={() => setRemoving(false)} />
+    </>
+  );
+}
+
+/** What Bring them in would bring, what stays out, and why it was refused. */
+function BringDetails({ report, error }: { report: OldFolderReport; error: Error | null }) {
+  return (
+    <div className="mt-3 flex flex-col gap-3 text-sm">
+      {report.refusal ? (
+        <Callout tone="error">
+          <p className="break-words">{report.refusal}</p>
+        </Callout>
       ) : null}
-    </SettingsSection>
+      {report.boards.map((board) => (
+        <BoardPlan key={board.id} board={board} />
+      ))}
+      {report.movedAlready.length > 0 ? (
+        <Hint>Already on a Cortex, so they stay out: {report.movedAlready.join(", ")}.</Hint>
+      ) : null}
+      {report.unreadable.length > 0 ? (
+        <Callout tone="warning">
+          <p>Couldn&apos;t be read, so they stay out:</p>
+          <ul className="list-disc ps-5 text-xs">
+            {report.unreadable.map((line) => (
+              <li key={line} className="break-words">
+                {line}
+              </li>
+            ))}
+          </ul>
+        </Callout>
+      ) : null}
+      <Leftovers machines={report.machines} worktrees={report.worktrees} />
+      {error ? (
+        <p role="alert" className="font-medium break-words text-destructive-foreground">
+          {error.message}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -351,23 +407,25 @@ function ExportRow() {
     ...boards.map((b) => ({ value: b.id, label: b.archivedAt ? `${b.name} (archived)` : b.name, color: b.color })),
   ];
   const value = items.some((item) => item.value === chosen) ? chosen : EVERY_BOARD;
+  const leftOut = value === EVERY_BOARD ? leftOutLine(boards) : null;
   return (
     <SettingsRow
-      id="integrations.boards.export"
+      id="server.boards.export"
       title="Export"
-      description={`A ${BOARD_FILE_EXTENSION} file with the boards and all their history and images, to import into another Cortex. Anyone with the file can read every task on them: keep it private.`}
+      description={`A ${BOARD_FILE_EXTENSION} file for another Cortex. Anyone with it can read every task: keep it private.`}
+      status={leftOut}
       control={
         <>
           <Select items={items} value={value} onValueChange={(next) => next && setChosen(next)}>
-            <SelectTrigger size="sm" aria-label="Boards to export" className="min-w-36">
+            <SelectTrigger size="sm" aria-label="Boards to export" className="max-w-56 min-w-36">
               <SelectValue />
             </SelectTrigger>
-            <SelectPopup>
+            <SelectPopup className="max-w-[min(20rem,calc(100vw-2rem))]">
               {items.map((item) => (
                 <SelectItem key={item.value} value={item.value}>
-                  <span className="flex items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-2" title={item.label}>
                     {item.color === null ? null : <BoardDot color={item.color} />}
-                    {item.label}
+                    <span className="truncate">{item.label}</span>
                   </span>
                 </SelectItem>
               ))}
@@ -415,9 +473,9 @@ function ImportRow() {
   const uploading = importing.isPending && progress !== null && progress < 1;
   return (
     <SettingsRow
-      id="integrations.boards.import"
+      id="server.boards.import"
       title="Import a board file"
-      description={`Builds the boards of a ${BOARD_FILE_EXTENSION} file here, exported from another Cortex or from the board server you ran before. Sail is paused on each until you turn it on.`}
+      description={`A ${BOARD_FILE_EXTENSION} file from another Cortex or the board server you ran before. Sail starts paused.`}
       control={
         <>
           <input
@@ -488,7 +546,7 @@ export function BoardFilesSection() {
   return (
     <>
       <OldBoardsSection />
-      <SettingsSection id="integrations.boards.files" title="Board files">
+      <SettingsSection id="server.boards.files" title="Board files">
         <ExportRow />
         <ImportRow />
       </SettingsSection>

@@ -156,6 +156,7 @@ export type ServerMoveBack = z.infer<typeof ServerMoveBack>;
  * - `switching`: it is starting again on the copy.
  * - `arrived`: it runs on the copy, read-only, until the old Cortex confirms.
  * - `on`: confirmed: its boards run.
+ * - `rolling-back`: its boards are archived for a roll back, which it finishes, after a restart too.
  * - `rolled-back`: the owner went back to the old Cortex; this one is read-only again.
  * - `cancelled`: ended before the switch; the copy is gone.
  */
@@ -165,6 +166,7 @@ export const ServerMoveReceiverState = z.enum([
   "switching",
   "arrived",
   "on",
+  "rolling-back",
   "rolled-back",
   "cancelled",
 ]);
@@ -248,6 +250,11 @@ export const ServerMoveHostInfo = z.object({
   tailnetName: z.string().nullable(),
   /** The port the Cortex would listen on there. */
   port: z.number().int(),
+  /**
+   * The socket `tailscale serve` is pointed at for Tailscale sign-in (`tailscale serve --bg unix:<it>`); null where serve
+   * has none (Windows).
+   */
+  serveSocket: z.string().nullable().default(null),
   /** What its Cortex data dir holds: nothing, the archived copy of a server that moved away, or a server in use. */
   dataDir: z.enum(["empty", "moved-away", "in-use"]),
   /** Why it can't host the server now, in a sentence; null when it can. */
@@ -290,7 +297,14 @@ export const ServerMoveTarget = z.discriminatedUnion("kind", [
 export type ServerMoveTarget = z.infer<typeof ServerMoveTarget>;
 
 /** `POST LOCAL_SERVER_MOVES_PATH`. */
-export const StartServerMoveInput = z.object({ target: ServerMoveTarget });
+export const StartServerMoveInput = z.object({
+  target: ServerMoveTarget,
+  /**
+   * The id of a move waiting for its owner to allow it, which this start replaces. Without it a waiting move refuses
+   * the start: a window that hadn't seen it would otherwise cancel it.
+   */
+  replace: z.string().max(64).optional(),
+});
 export type StartServerMoveInput = z.infer<typeof StartServerMoveInput>;
 
 /** A joined machine as the wizard offers it. */

@@ -26,11 +26,18 @@ export const LOCAL_OWNER: Device = {
 export const isLocalOwner = (device: Device | null): boolean => device?.id === LOCAL_OWNER.id;
 
 /**
+ * What Sec-Fetch-Site says of a request a page of this server made, or the owner typed: not another site's (m8), nor
+ * `same-site`, a page of another port on this computer (another server's).
+ */
+const OUR_SITE = new Set(["same-origin", "none"]);
+
+/**
  * Whether a page in a browser sent the request: it sends Origin with every write, and Sec-Fetch-Site with every request.
- * curl and an agent send neither unless they set out to (the guard has checked an Origin is ours).
+ * curl and an agent send neither unless they set out to (the guard has checked an Origin is ours). A link or an image
+ * on another site sends `cross-site`, and no Origin on a GET: that is no page of this server's.
  */
 export const fromPage = (c: Context): boolean =>
-  c.req.header("origin") !== undefined || c.req.header("sec-fetch-site") !== undefined;
+  c.req.header("origin") !== undefined || OUR_SITE.has(c.req.header("sec-fetch-site") ?? "");
 
 /**
  * Whether the owner is at a browser: a signed-in browser's device, or with `local` sign-in a page of this server. An

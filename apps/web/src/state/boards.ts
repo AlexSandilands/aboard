@@ -11,7 +11,7 @@ import { useEffect } from "react";
 import { isClosed, pageBoard, pageTitle } from "~/components/boards/boards.logic";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { boardBase, pagePath, tellBoardsApart } from "~/lib/boardAddress";
+import { boardBase, pagePath, pinBoard, tellBoardsApart } from "~/lib/boardAddress";
 import { useConnection } from "./connection";
 import { queryKeys } from "./queries";
 
@@ -22,17 +22,14 @@ import { queryKeys } from "./queries";
 
 const CLOSED_EVERY_MS = 5_000;
 
-/** The board the server had for this page's address when it was opened; null until it has said. */
-let openedOn: string | null = null;
-
 export function useBoards() {
   return useQuery({
     queryKey: queryKeys.boards,
     queryFn: async ({ signal }) => {
       const list = await api<BoardList>(BOARDS_PATH, { signal });
-      openedOn ??= list.current;
-      // An address without a board can open another one by now, and everything here is about the page's own.
-      return { ...list, current: openedOn };
+      // An address without a board can open another one by now, and everything here is about the page's own: the
+      // board the server had for it when it was opened, which its requests name from then.
+      return { ...list, current: pinBoard(list.current) };
     },
     refetchInterval: ({ state }) =>
       state.data && isClosed(pageBoard(state.data, state.data.current, boardBase)) ? CLOSED_EVERY_MS : false,
