@@ -155,6 +155,19 @@ const FOREIGN_KEYS_OFF = "-- migrate: foreign_keys off";
  * (localRunner.ts), and a write to one must never think it is inside another's transaction.
  */
 const depths = new WeakMap<Db, number>();
+/** What to undo outside the database when the transaction open on it rolls back, in the order registered. */
+const undos = new WeakMap<Db, Array<() => void>>();
+
+/**
+ * Undoes `undo` if the transaction open on `db` rolls back: for state kept beside the database (in memory) that a write
+ * changes. Outside a transaction there is nothing to roll back, so it is never run.
+ */
+export function onRollback(db: Db, undo: () => void): void {
+  if ((depths.get(db) ?? 0) === 0) return;
+  const list = undos.get(db) ?? [];
+  list.push(undo);
+  undos.set(db, list);
+}
 
 /** Runs `fn` in a transaction. Nested calls join the outer transaction. */
 export function transaction<T>(db: Db, fn: () => T): T {
@@ -168,9 +181,12 @@ export function transaction<T>(db: Db, fn: () => T): T {
     return result;
   } catch (error) {
     db.exec("ROLLBACK");
+    // Latest first, so each puts back what was there before it.
+    for (const undo of (undos.get(db) ?? []).reverse()) undo();
     throw error;
   } finally {
     depths.delete(db);
+    undos.delete(db);
   }
 }
 

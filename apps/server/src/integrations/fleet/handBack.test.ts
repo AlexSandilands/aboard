@@ -753,6 +753,23 @@ describe("a held task put back from a backup", () => {
     expect(s.holds.generation(task.id)).toBe(before);
   });
 
+  it("leaves a start on its way to the machine going when a forced restore fails after it ended the hold", async () => {
+    const { board, machine, task } = await setup({ boardRole: "cortex" });
+    const s = board.services;
+    const bound = board.integrations.remoteWork.bindTask(machine.id, task.id);
+    bound.check();
+    const dump = s.backup.dump();
+    // A column the board doesn't have: refused only as the task's row goes back in, after its hold was ended.
+    const bundle = dump.tasks.find((b) => b.task.id === task.id)!;
+    bundle.task = { ...bundle.task, extra: "x" };
+    expect(() => asOwner(() => s.backup.restoreTask(dump, task.number, { force: true, actor: "user" }))).toThrow(
+      /unknown column tasks\.extra/,
+    );
+    expect(s.holds.get(task.id)?.machineId).toBe(machine.id);
+    // Rolled back with the write: the start still finds the hold it set out under.
+    expect(() => bound.check()).not.toThrow();
+  });
+
   it("has its machine told to stop a task the restored board lacks, by its id", async () => {
     const pair = await setup();
     const { board, machine, net, handBack, project } = pair;

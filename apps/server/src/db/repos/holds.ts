@@ -75,10 +75,15 @@ const toHold = (r: HoldRow): HoldRecord => ({
 export function createHoldsRepo(sql: Sql) {
   /**
    * Per task, how many times its hold was placed or ended in this process: a start sent under one hold compares it
-   * before each POST (fleet.md#the-dispatch-fence). In memory, as nothing sent outlives the process that sent it.
+   * before each POST (fleet.md#the-dispatch-fence). In memory, as nothing sent outlives the process that sent it, and
+   * put back if the write that moved it rolls back: a refused restore leaves a start on its way under the hold it kept.
    */
   const generations = new Map<string, number>();
-  const bump = (taskId: string) => generations.set(taskId, (generations.get(taskId) ?? 0) + 1);
+  const bump = (taskId: string) => {
+    const was = generations.get(taskId);
+    generations.set(taskId, (was ?? 0) + 1);
+    sql.onRollback(() => (was === undefined ? generations.delete(taskId) : generations.set(taskId, was)));
+  };
   /**
    * Moves the task's fence count on by one and returns it; a stop marks it as the last stop's too. Strictly: never a
    * tie with a count given before. Past `FENCE_COUNT_MAX` that can't be done exactly, so it throws instead (fail
