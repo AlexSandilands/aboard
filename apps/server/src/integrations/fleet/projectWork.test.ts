@@ -1228,6 +1228,11 @@ describe("a folder project's folder on its machine", () => {
       mkdirSync(lookalike);
       expect(() => mapped("p-4", lookalike)).toThrow(/already uses this workspace: Own inside/);
       expect(runner.services.workingCopies.boardProjectId(ownInside.id)).toBeNull();
+      // Archived, that project would be brought back by the same key: it is refused, and stays archived and unmapped.
+      runner.services.projects.update(ownInside.id, { archived: true });
+      expect(() => mapped("p-5", lookalike)).toThrow(/can't be told apart from/);
+      expect(runner.services.projects.get(ownInside.id).archivedAt).not.toBeNull();
+      expect(runner.services.workingCopies.boardProjectId(ownInside.id)).toBeNull();
     },
   );
 

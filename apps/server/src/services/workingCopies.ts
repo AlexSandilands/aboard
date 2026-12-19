@@ -280,6 +280,18 @@ export function createWorkingCopiesService(
         // one is left unmapped rather than two projects claiming one folder.
         if (known) copies.dropProject(known.id);
         const made = existing ?? deps.projects.create({ title: project.title, workspaceRoot: folder });
+        // The projects table finds a folder by a looser key (`a\b` and `a/b` alike), so an archived project it brings
+        // back may be another folder: refused, which undoes bringing it back, unless it is this folder and nobody else's.
+        if (
+          !made.workspaceRoot ||
+          folderKey(made.workspaceRoot) !== folderKey(folder) ||
+          ownedElsewhere(made, project.id)
+        ) {
+          throw new AppError(
+            "CONFLICT",
+            `${folder} can't be told apart from ${made.workspaceRoot ?? "another folder"} on ${machineName()}: choose another folder`,
+          );
+        }
         const named = made.title === project.title ? made : deps.projects.update(made.id, { title: project.title });
         copies.setProject({ projectId: named.id, ...mapped });
         return named;

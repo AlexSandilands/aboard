@@ -1126,7 +1126,9 @@ so its Folder row and placement read it as they read any project's folder there.
   who owns it and the one-run lock below all use that key, so a link to it, `..` after one, a trailing slash or another
   case names the same folder: one of the board's projects can't take another's folder by any of them, even by a link
   it already had that has since been pointed at the other's folder, and an agent's project there is adopted whatever
-  the spelling. Each job Cortex sends there
+  the spelling. The project it ends up with, made or brought back from the archive, must have that key and no other
+  owner, or it is refused and nothing is brought back: the runner's projects table keys folders more loosely
+  (`a\b` as `a/b` off Windows). Each job Cortex sends there
   adopts the folder as it starts, so a run after the folder or machine is changed works in the new one, with no task
   handed over first, and it refuses work while the folder is gone. In a folder inside no git repository (`isPlainFolder`, which looks above it too, so a project at
   `<repo>/apps/web` still gets worktrees) there is no worktree to make: a session asked
