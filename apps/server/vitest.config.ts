@@ -28,6 +28,9 @@ export default defineConfig({
     sequence: { sequencer: ShardSequencer },
     // The default 5s is too tight for a test that opens a database and runs every migration when the machine is busy.
     // Tests that run real processes set their own limit (src/test/timeouts.ts).
+    // The server logs as it works ([logins], [fleet], [sign-in]): thousands of lines a run. A failed test's log is
+    // still printed, with it.
+    silent: "passed-only",
     testTimeout: 15_000,
     hookTimeout: 30_000,
     ...(limitWorkers ? { maxWorkers: Math.max(1, availableParallelism() - 1) } : {}),
