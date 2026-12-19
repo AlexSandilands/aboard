@@ -46,7 +46,7 @@ jobs:
       matrix:
         # The server suite is most of the time, so it runs in shards; the packages job also builds the desktop app. With
         # three, the two heaviest files on Windows (pushGuard and the git backup tests) shared a shard that ran ~220s
-        # against ~130s for the others.
+        # against ~130s for the others. The shards are split by each file's time (apps/server/src/test/shardSequencer.ts).
         suite: [packages, server 1/4, server 2/4, server 3/4, server 4/4]
     steps: &test-steps
       - name: Keep Defender off the checkout and temp folders
