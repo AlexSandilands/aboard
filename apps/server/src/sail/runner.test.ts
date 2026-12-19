@@ -1,9 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, resolve as resolvePath } from "node:path";
+import { delimiter, join, relative, resolve as resolvePath } from "node:path";
 import {
   BRAND,
   EMPTY_MODEL_TIERS,
@@ -30,7 +39,9 @@ import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT, SERVER_WAIT } from "../test/timeout
 const BOARD_TOKEN = ["board", "test", "value"].join("-");
 const RUN_TOKEN = ["run", "test", "value"].join("-");
 import { GUARD_HOOK_NAME, GUARD_REPLACED_NOTE, type ProbeHooks } from "./pushGuard.ts";
+import { createMachineRunner } from "../integrations/fleet/runnerWork.ts";
 import { createSailRunner, headlessRun } from "./runner.ts";
+import { folderKey } from "./worktrees.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
 import { MachineWaitError, RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
 
@@ -94,6 +105,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       workspaces?: Array<Partial<ThreadWorkspace> | null>;
       /** Fails the request to prepare a workspace again. */
       retryFailure?: Error;
+      /** One failure per retry of T3's preparation, before `retryFailure`. */
+      retryFailures?: Error[];
       prepareMs?: number;
       agent?: (job: AgentJob) => Promise<string>;
       /** The plain folders in use, shared with another runner's, as a runner's boards share one. */
@@ -120,6 +133,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const nudgeFailures = [...(opts.nudgeFailures ?? [])];
     const workspaces = [...(opts.workspaces ?? [{}])];
     const retries: Array<{ runId: string; commandId: string }> = [];
+    const retryFailures = [...(opts.retryFailures ?? [])];
     const t3: Pick<
       T3Integration,
       "status" | "test" | "launchTaskThread" | "sendToThread" | "threadWorkspace" | "retryPreparation"
@@ -153,7 +167,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       },
       retryPreparation: async (_link, runId, commandId) => {
         retries.push({ runId, commandId });
-        if (opts.retryFailure) throw opts.retryFailure;
+        const failure = retryFailures.shift() ?? opts.retryFailure;
+        if (failure) throw failure;
       },
     };
     const runner = createSailRunner({
@@ -298,6 +313,23 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     );
   });
 
+  it("asks before a headless agent starts, and starts none it refuses, leaving no worktree or branch of its own", async () => {
+    const { jobs, start } = setup();
+    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
+    const before = { worktrees: git(repo.checkout, "worktree", "list"), branches: branches() };
+    const refused = new RunAbandonedError("its T3 Code thread may still be at work");
+    await expect(
+      start({
+        options: { runner: "headless" },
+        beforeLaunch: () => Promise.reject(refused),
+      }),
+    ).rejects.toBe(refused);
+    expect(jobs).toEqual([]);
+    // The run recorded no worktree, so cleanup would never find the one it made.
+    expect(git(repo.checkout, "worktree", "list")).toBe(before.worktrees);
+    expect(branches()).toBe(before.branches);
+  });
+
   it("lets one run at a time work in a plain folder, across the runners of every board on the machine", async () => {
     const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
     mkdirSync(folder, { recursive: true });
@@ -312,18 +344,63 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       },
     });
     const two = setup({ plainFolders });
-    for (const b of [one, two]) b.h.services.projects.update(b.project.id, { workspaceRoot: folder });
+    // The other board names it by a link to it: the same folder.
+    const link = `${folder}-link`;
+    symlinkSync(folder, link, "junction");
+    one.h.services.projects.update(one.project.id, { workspaceRoot: folder });
+    two.h.services.projects.update(two.project.id, { workspaceRoot: link });
     const running = one.start({ options: { runner: "headless" } });
     try {
       await vi.waitFor(() => expect(one.jobs).toHaveLength(1), SERVER_WAIT);
       await expect(two.start({ options: { runner: "headless" } })).rejects.toThrow(MachineWaitError);
-      expect(two.jobs.map((job) => job.cwd)).not.toContain(folder);
+      expect(two.jobs.map((job) => job.cwd)).toEqual([]);
     } finally {
       finish();
       await running;
+      rmSync(link, { force: true });
       rmSync(folder, { recursive: true, force: true });
     }
   });
+
+  // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
+  it.skipIf(process.platform === "win32")(
+    "keys a plain folder's one run, and runs it, where a link and the `..` after it lead",
+    async () => {
+      const folder = realpathSync(join(repo.worktrees, ".."));
+      const plain = join(folder, `plain-${randomUUID().slice(0, 8)}`);
+      mkdirSync(join(plain, "child"), { recursive: true });
+      const alias = `${plain}-alias`;
+      symlinkSync(join(plain, "child"), alias);
+      let finish!: () => void;
+      const first = new Promise<void>((resolve) => (finish = resolve));
+      const plainFolders = new Set<string>();
+      const one = setup({
+        plainFolders,
+        agent: async () => {
+          await first;
+          return result({ result: "Done", session_id: SESSION });
+        },
+      });
+      const two = setup({ plainFolders });
+      one.h.services.projects.update(one.project.id, { workspaceRoot: plain });
+      // `alias/..` is the same folder, though its spelling reads as the folder that holds it.
+      two.h.services.projects.update(two.project.id, { workspaceRoot: `${alias}/..` });
+      const running = one.start({ options: { runner: "headless" } });
+      try {
+        await vi.waitFor(() => expect(one.jobs).toHaveLength(1));
+        await expect(two.start({ options: { runner: "headless" } })).rejects.toThrow(MachineWaitError);
+        expect(two.jobs).toEqual([]);
+      } finally {
+        finish();
+        await running;
+      }
+      // And once it is free, the run works where that board's spelling leads: the same folder.
+      await two.start({ options: { runner: "headless" } });
+      expect(two.jobs.map((job) => job.cwd)).toEqual([plain]);
+      rmSync(alias, { force: true });
+      rmSync(plain, { recursive: true, force: true });
+    },
+  );
 
   it("runs in a project folder that isn't a git repository itself, recording no worktree; T3 only can't", async () => {
     const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
@@ -336,16 +413,209 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(out).toEqual({ runner: "headless", sessionId: SESSION, costUsd: 0.75, result: "Done" });
       expect(patches[0]).not.toHaveProperty("worktreePath");
       const job = jobs[0]!;
-      expect(job.cwd).toBe(folder);
+      // Where it leads (on Windows, the long name of an 8.3 temp folder), shown as the board spells it.
+      expect(folderKey(job.cwd)).toBe(folderKey(folder));
       expect(job.prompt).toContain(`in the project's folder (${folder}), which isn't a git repository`);
       expect(job.prompt).not.toContain("git push");
       const session = h.services.tasks.summary(task.id).links.find((l) => l.kind === "agent_session");
-      expect(session).toMatchObject({ ref: { sessionId: SESSION, cwd: folder } });
+      expect(session).toMatchObject({ ref: { sessionId: SESSION } });
+      expect(session?.kind === "agent_session" && folderKey(session.ref.cwd)).toBe(folderKey(folder));
 
       await expect(start({ options: { runner: "t3" } })).rejects.toThrow("isn't a git repository");
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+
+  describe("a project folder named through a link", () => {
+    /** A folder beside the fixture's checkout, removed after the test. */
+    const beside = (name: string) => {
+      const path = join(realpathSync(join(repo.worktrees, "..")), `${name}-${randomUUID().slice(0, 8)}`);
+      cleanups.push(() => rmSync(path, { recursive: true, force: true }));
+      return path;
+    };
+    /** A link at `path` to `target`: a junction on Windows, which needs no rights there. */
+    const link = (target: string, path: string) => {
+      symlinkSync(target, path, "junction");
+      cleanups.push(() => rmSync(path, { force: true }));
+    };
+    const cleanups: Array<() => void> = [];
+    afterEach(() => {
+      for (const cleanup of cleanups.splice(0).toReversed()) cleanup();
+    });
+
+    it("is a repository where the link leads into one: the run gets a worktree, never the checkout itself", async () => {
+      const inside = join(repo.checkout, `inside-${randomUUID().slice(0, 8)}`);
+      mkdirSync(inside);
+      cleanups.push(() => rmSync(inside, { recursive: true, force: true }));
+      const alias = beside("alias");
+      link(inside, alias);
+      const { h, project, jobs, start, patches } = setup();
+      h.services.projects.update(project.id, { workspaceRoot: alias });
+      const out = await start({ options: { runner: "headless" } });
+      expect(out.worktreePath).toBeTruthy();
+      expect(patches[0]).toHaveProperty("worktreePath", out.worktreePath);
+      expect(folderKey(jobs[0]!.cwd)).toBe(folderKey(out.worktreePath!));
+    });
+
+    // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
+    it.skipIf(process.platform === "win32")(
+      "is the repository `alias/..` leads to, where `alias` is inside it",
+      async () => {
+        const inside = join(repo.checkout, `inside-${randomUUID().slice(0, 8)}`);
+        mkdirSync(inside);
+        cleanups.push(() => rmSync(inside, { recursive: true, force: true }));
+        const alias = beside("alias");
+        link(inside, alias);
+        const { h, project, jobs, start, patches } = setup();
+        h.services.projects.update(project.id, { workspaceRoot: `${alias}/..` });
+        const out = await start({ options: { runner: "headless" } });
+        expect(out.worktreePath).toBeTruthy();
+        expect(patches[0]).toHaveProperty("worktreePath", out.worktreePath);
+        expect(jobs[0]!.cwd).toBe(out.worktreePath);
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "is a plain folder where `out/..` leads out of a repository to one, and runs there",
+      async () => {
+        const plain = beside("plain");
+        mkdirSync(join(plain, "child"), { recursive: true });
+        const out = join(repo.checkout, `out-${randomUUID().slice(0, 8)}`);
+        link(join(plain, "child"), out);
+        const { h, project, jobs, start, patches } = setup();
+        h.services.projects.update(project.id, { workspaceRoot: `${out}/..` });
+        const done = await start({ options: { runner: "headless" } });
+        expect(done.worktreePath).toBeUndefined();
+        expect(patches[0]).not.toHaveProperty("worktreePath");
+        expect(jobs[0]!.cwd).toBe(plain);
+      },
+    );
+
+    it("works in the folder it locked when the link is pointed elsewhere while it waits", async () => {
+      const notes = beside("notes");
+      mkdirSync(notes);
+      const alias = beside("alias");
+      link(notes, alias);
+      const { h, project, jobs, start, patches } = setup();
+      h.services.projects.update(project.id, { workspaceRoot: alias });
+      // Pointed at the user's checkout during the last ask before the launch.
+      const beforeLaunch = async () => {
+        rmSync(alias, { force: true });
+        symlinkSync(repo.checkout, alias, "junction");
+      };
+      await start({ options: { runner: "headless" }, beforeLaunch });
+      expect(jobs).toHaveLength(1);
+      expect(folderKey(jobs[0]!.cwd)).toBe(folderKey(notes));
+      expect(patches[0]).not.toHaveProperty("worktreePath");
+    });
+
+    describe("under GIT_CEILING_DIRECTORIES named through a link", () => {
+      /** In the checkout, `c/notes`, `link` leading to `c` and `c/out` to a folder beside it; the project is `link/notes`. */
+      const throughLink = () => {
+        const id = randomUUID().slice(0, 8);
+        const c = join(repo.checkout, `c-${id}`);
+        mkdirSync(join(c, "notes"), { recursive: true });
+        cleanups.push(() => rmSync(c, { recursive: true, force: true }));
+        const unrelated = beside("unrelated");
+        mkdirSync(join(unrelated, "child"), { recursive: true });
+        const linkToC = join(repo.checkout, `link-${id}`);
+        link(c, linkToC);
+        link(join(unrelated, "child"), join(c, "out"));
+        return { c, linkToC, project: join(linkToC, "notes") };
+      };
+      const ceilings = (entry: string) => {
+        vi.stubEnv("GIT_CEILING_DIRECTORIES", `${process.env.GIT_CEILING_DIRECTORIES ?? ""}${delimiter}${entry}`);
+        cleanups.push(() => vi.unstubAllEnvs());
+      };
+
+      // POSIX links, which git resolves as Node does; Windows takes `..` off before it looks.
+      it.skipIf(process.platform === "win32")(
+        "makes a worktree where the ceiling's `..` leads out of the checkout, as git finds the checkout",
+        async () => {
+          const { c, project: folder } = throughLink();
+          ceilings(`${c}/out/..`);
+          expect(git(folder, "rev-parse", "--show-toplevel")).toBe(realpathSync(repo.checkout));
+          const { h, project, jobs, start, patches } = setup();
+          h.services.projects.update(project.id, { workspaceRoot: folder });
+          const out = await start({ options: { runner: "headless" } });
+          expect(out.worktreePath).toBeTruthy();
+          expect(patches[0]).toHaveProperty("worktreePath", out.worktreePath);
+          expect(relative(out.worktreePath!, jobs[0]!.cwd).startsWith("..")).toBe(false);
+        },
+      );
+
+      it.skipIf(process.platform === "win32")(
+        "works in the folder itself where the ceiling is a link to a folder on the way, as git finds no checkout",
+        async () => {
+          const { c, linkToC, project: folder } = throughLink();
+          ceilings(linkToC);
+          expect(() => git(folder, "rev-parse", "--show-toplevel")).toThrow(/not a git repository/);
+          const { h, project, jobs, start, patches } = setup();
+          h.services.projects.update(project.id, { workspaceRoot: folder });
+          const out = await start({ options: { runner: "headless" } });
+          expect(out.worktreePath).toBeUndefined();
+          expect(patches[0]).not.toHaveProperty("worktreePath");
+          expect(jobs[0]!.cwd).toBe(realpathSync(join(c, "notes")));
+        },
+      );
+
+      // Git skips a ceiling that is relative, or whose real path can't be read: neither stops it finding the checkout.
+      for (const [what, ceiling] of [
+        ["leads nowhere (`link/gone/..`)", (paths: { linkToC: string }) => `${paths.linkToC}/gone/..`],
+        ["is relative", (paths: { c: string }) => relative(process.cwd(), paths.c)],
+      ] as const) {
+        it.skipIf(process.platform === "win32")(
+          `makes a guarded worktree where the ceiling ${what}, as git skips it and finds the checkout`,
+          async () => {
+            const paths = throughLink();
+            ceilings(ceiling(paths));
+            expect(git(paths.project, "rev-parse", "--show-toplevel")).toBe(realpathSync(repo.checkout));
+            const { h, project, jobs, start, patches } = setup();
+            h.services.projects.update(project.id, { workspaceRoot: paths.project });
+            const out = await start({ options: { runner: "headless" } });
+            expect(out.worktreePath).toBeTruthy();
+            expect(patches[0]).toHaveProperty("worktreePath", out.worktreePath);
+            expect(relative(out.worktreePath!, jobs[0]!.cwd).startsWith("..")).toBe(false);
+            expect(jobs[0]!.env?.GIT_CONFIG_PARAMETERS).toMatch(GUARDED);
+          },
+        );
+      }
+    });
+
+    // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
+    it.skipIf(process.platform === "win32")(
+      "refuses a folder whose link went away while it waited for T3 Code, never working in the folder above the link",
+      async () => {
+        const other = beside("other");
+        mkdirSync(other);
+        const notes = beside("notes");
+        mkdirSync(join(notes, "child"), { recursive: true });
+        const alias = join(other, "alias");
+        link(join(notes, "child"), alias);
+        const { h, project, task, jobs, runner, run } = setup();
+        h.services.projects.update(project.id, { workspaceRoot: `${alias}/..` });
+        const machine = createMachineRunner({
+          services: () => h.services,
+          local: runner,
+          // The link is removed while the machine waits to hear whether T3 Code can take the run.
+          t3Blocker: async () => {
+            rmSync(alias, { force: true });
+            return "T3 Code isn't connected";
+          },
+          ownThread: () => false,
+        });
+        await expect(
+          machine.start({
+            run: { ...run, taskId: task.id },
+            prompt: "Do the task",
+            operation: "taskRun",
+            options: { runner: "auto" },
+          }),
+        ).rejects.toThrow(`The project folder ${alias}/.. doesn't exist`);
+        expect(jobs).toHaveLength(0);
+      },
+    );
   });
 
   it("makes a worktree for a project rooted in a subfolder of a repository, which has no .git of its own", async () => {
@@ -1478,6 +1748,42 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           RunAbandonedError,
         );
         expect(launches).toHaveLength(2);
+      });
+
+      it("asks before the launch, after T3's waits, and launches nothing it refuses", async () => {
+        const { start, launches } = setup({
+          t3: T3_UP,
+          holdMs: 10_000,
+          launchFailures: [t3Unavailable("T3 Code is not running")],
+        });
+        const asked: number[] = [];
+        const refused = new RunAbandonedError("its T3 Code thread may still be at work");
+        const beforeLaunch = async () => {
+          asked.push(launches.length);
+          // The first launch went (and T3 wasn't there); the one after the wait is refused.
+          if (asked.length > 1) throw refused;
+        };
+        await expect(start({ options: { runner: "t3" }, beforeLaunch })).rejects.toBe(refused);
+        expect(asked).toEqual([0, 1]);
+        expect(launches).toHaveLength(1);
+      });
+
+      it("doesn't ask again on a retry after its thread is up: the thread is its own, not another agent", async () => {
+        const failedRun = { runStatus: "failed", worktreePath: null, latestRunId: "run-7", lastError: FETCH_FAILED };
+        const { start, launches } = setup({
+          t3: T3_UP,
+          holdMs: 10_000,
+          workspaces: [failedRun, failedRun, failedRun, { runStatus: "preparing", worktreePath: null }, {}],
+          retryFailures: [t3Unavailable("T3 Code is not running")],
+        });
+        const asked: number[] = [];
+        // Cortex would see the thread this run launched as linked to the task, and refuse.
+        const beforeLaunch = async () => {
+          asked.push(launches.length);
+          if (launches.length > 0) throw new RunAbandonedError("its T3 Code thread may still be at work");
+        };
+        expect((await start({ options: { runner: "t3" }, beforeLaunch })).runner).toBe("t3");
+        expect(asked).toEqual([0]);
       });
 
       it("shares one wait between looking for T3 and launching", async () => {

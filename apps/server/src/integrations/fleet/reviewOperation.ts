@@ -16,6 +16,7 @@ import {
   type HeadlessReview,
   type RunHeadless,
 } from "../headlessReview.ts";
+import { RunAbandonedError } from "../../sail/types.ts";
 import { machineWorktreeOf, type MachineReviewJob } from "../reviewFallbacks.ts";
 import { runAgentOperation, type AgentRunner } from "./agentOperation.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
@@ -120,5 +121,7 @@ export const reviewOnMachine =
       // a stop or move of it while the review is on its way sends nothing more, and the machine refuses it.
       { jobId: reviewJobId(round.id), taskId: task.id, bound, ...(signal ? { signal } : {}) },
     );
+    // Stopped while the machine answered, with nothing left there for the stop to end: the owner said no to this review.
+    if (bound.stopped()) throw new RunAbandonedError(`${taskLabel(task)} was stopped`);
     return MachineReview.parse(answer);
   };

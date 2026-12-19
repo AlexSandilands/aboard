@@ -391,6 +391,45 @@ describe("moving the whole server to another Cortex", () => {
     rmSync(runnerHome, { recursive: true, force: true });
   }, 60_000);
 
+  it("doesn't show a retry's error once the move is verifying, while it reads the new host again", async () => {
+    let committed = false;
+    let confirmed = false;
+    let failed = false;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      const status =
+        (init?.method ?? "GET") === "GET" && /^\/[^/]+$/.test(url.pathname.slice(SERVER_MOVES_PATH.length));
+      if (url.pathname.endsWith("/commit")) committed = true;
+      if (url.pathname.endsWith("/confirm")) {
+        const res = await fetch(input, init);
+        confirmed = true;
+        return res;
+      }
+      // The new host doesn't answer the first look after the commit (still starting), then answers; the look verify
+      // makes once the move is verifying is held, so the move is read in between.
+      if (status && committed && !failed) {
+        failed = true;
+        throw new TypeError("connect ECONNREFUSED");
+      }
+      if (status && confirmed) await held;
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    await startMove(atOld, atNew, fresh.now().server.url);
+    try {
+      const verifying = await until(atOld, "verifying");
+      expect(failed).toBe(true);
+      expect(verifying.error).toBeNull();
+    } finally {
+      release();
+      await fresh.restarted();
+    }
+  }, 45_000);
+
   it("lets the owner take the server back when the new host goes quiet after the confirm", async () => {
     let clock = Date.now();
     let quiet = false;

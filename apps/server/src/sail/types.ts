@@ -357,6 +357,12 @@ export interface RunnerRequest {
    */
   stillWanted?: () => boolean;
   /**
+   * Awaited right before the agent launches, after every wait (T3 Code coming up, the repository's gate, the worktree):
+   * throws a RunAbandonedError to launch nothing. A machine asks Cortex here whether a start it sent still may
+   * (`startCheck`, docs/features/sail.md (Start planned tasks)).
+   */
+  beforeLaunch?: () => Promise<void>;
+  /**
    * Headless only: ends the agent (and what it started) when aborted, failing the run with the signal's reason: the
    * task was stopped (integrations/stopTask.ts).
    */

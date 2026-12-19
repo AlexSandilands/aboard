@@ -309,7 +309,7 @@ project as the machine finds its folder), since the machine keeps no copy
   "instanceId": "bf549746-2379-4a1c-98c5-6cb10f70aafb",
   "name": "devbox",
   "version": "1.4.2",
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "role": "runner",
   "capabilities": [
     "status",
@@ -326,9 +326,10 @@ project as the machine finds its folder), since the machine keeps no copy
 ```
 
 `name` is the machine name from Settings (the hostname unless changed). `protocolVersion` is
-`MACHINE_PROTOCOL_VERSION`: Cortex and a runner exchange anything beyond the descriptor only when
-`machineProtocolCompatible` says so, whatever their app versions. Raise it when a change would make an older peer
-misread a newer one. `capabilities` lists what the runner can do (`CAPABILITIES` in `http/routes/fleetApi.ts`); Cortex
+`MACHINE_PROTOCOL_VERSION`: Cortex and a runner exchange anything beyond the descriptor and the update request only
+when `machineProtocolCompatible` says so, whatever their app versions. Raise it when a change would make an older peer
+misread a newer one: 3 came with runners that run no Sail engine, whose `MachineSailConfig` a runner of 2 refuses, so
+such a runner is told to update instead of syncing nothing. `capabilities` lists what the runner can do (`CAPABILITIES` in `http/routes/fleetApi.ts`); Cortex
 drops the ones it doesn't know, and checks one before a call a runner from before it would refuse. `paired` says the
 runner works for a board now. `updatesWithApp` is true for the runner inside a Cortex
 ([Cortex](cortex.md#this-computers-runner)), which nobody else updates; a runner from before it leaves it out, which
@@ -510,8 +511,10 @@ session's transcript and a pasted image, stay far below it.
   there, so a task of another board is still that board's alone, and anything else for it is refused. Any other archived or deleted board finds nothing either, so its store left on the machine never holds up a number; one that couldn't be opened is still asked, and refuses. The methods are `callTool` ([tools on a machine](#tools-on-a-machine)), `attachment` (a
   task's image, for an agent there), `findTask` (which task a reference names, for
   [routing among boards](#a-machine-for-several-boards)), `taskLinks` (a task's links now, for
-  [stopping](#stopping-a-running-task) it), and `callRunTool` and `findRunPr` for a run Cortex sent
-  ([asking the board](#asking-the-board)). The runner gives each ask a time limit (a minute, ten for the long tools) and
+  [stopping](#stopping-a-running-task) it), `callRunTool` and `findRunPr` for a run Cortex sent
+  ([asking the board](#asking-the-board)), and `startCheck`, which a Start planned run Cortex sent asks right before
+  its agent launches: Cortex answers with Start planned's own rule (`startRefusal`, no second agent beside one still
+  linked to the task and not known to be done, [Sail](sail.md)), and only for a run it sent that machine. The runner gives each ask a time limit (a minute, ten for the long tools) and
   fails every ask waiting on a socket that drops (`CortexUnreachableError`, `integrations/fleet/cortexLink.ts`), noting
   since when Cortex is out of reach.
 
@@ -939,8 +942,12 @@ and the install script's own check): `1.5.0-rc.2` before `1.5.0-rc.10`, and ever
 Cortex leaves Insiders, its runners stay on the rc with it until a normal release passes it, and then both move on.
 
 **Protocol mismatch.** A machine whose `protocolVersion` Cortex can't talk to (`machineProtocolCompatible`)
-keeps its connection and gets `needs-update`. Nothing is exchanged with it: its status isn't read and
-`fleet.request` refuses. The one request still sent is the update, which is how the mismatch ends, so
+keeps its connection and gets `needs-update`. Nothing is exchanged with it: its status isn't read,
+`fleet.request` refuses, and Cortex refuses every ask from it (`asksTaken` in `connections.ts`), as a runner asks
+nothing of a Cortex of another protocol (`outward.ts`). Its welcome still carries `asks`, which is also how a machine
+knows its server is Cortex (`cortex` in its connection file), and a machine never forgets that on a welcome of another
+protocol that leaves it out: so while it waits for its update it still keeps no task copies and tells its agents it
+needs an update, not that it isn't connected. The one request still sent is the update, which is how the mismatch ends, so
 **`UpdateMachineRequest` and `MachineUpdateState` must stay readable by every version**: add optional fields, never
 change or remove one.
 
@@ -1466,9 +1473,15 @@ Each of the board's projects has one folder on each machine, which the user choo
 ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)); a runner never clones on its own. A project
 with no repository is a folder on one machine instead ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)):
 Cortex sends that folder with the project to its machine only (`CopiedProject.folder`), which adopts it
-(`workingCopies.folderProject`), and no other machine is set up for it. A job without a task for it (its checks, a checklist proposal, an
+(`workingCopies.folderProject`), and no other machine is set up for it. The machine adopts it only as it would let the
+user choose it (`projectFolderRefusal`): a full path (on Windows with its drive or share, never `\notes` or `C:notes`)
+to a folder that is there, outside the runner's data dir, every board's store in it and its worktrees, and not a folder
+that holds them (a filesystem root included). A job without a task for it (its checks, a checklist proposal, an
 activity read, its icons, a review) carries that folder too (`folderTarget` in `fleet/repositoryOf.ts`), so a machine that
-has run none of its tasks adopts it first rather than refusing it as not set up. The runner records each folder in its mapping
+has run none of its tasks adopts it first rather than refusing it as not set up. So do the launch dialogs' requests
+(T3 Code's project options and a detached session's), where the folder Cortex sends wins over the machine's mapping,
+so a folder the owner moved is followed. A git remote the folder has gained (`onMachine.remote`) changes none of this
+until the owner keys the project by it. The runner records each folder in its mapping
 of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth. Cortex
 reads what the runner reports, `checkouts` in `/fleet/status` beside `pushes`, live in memory, and keeps a copy too.
 
@@ -1509,7 +1522,10 @@ is in no backup, as the machines say it again ([Backup](backup.md)).
   must be absolute once `~` is expanded, is resolved through symlinks, may not be inside the runner's data dir or
   worktrees nor hold them, and must be the top of a main checkout (not bare, not a linked worktree, not a folder
   inside a repository) whose `origin` (as configured, not as an `insteadOf` rewrite sends it) names the same
-  `host/owner/repo`. Each refusal is a sentence the dialog shows as it is.
+  `host/owner/repo`. The runner's project it records the folder on, made or brought back from the archive, must have
+  that folder's own key (`folderKey`) and no other board project, or it is refused and nothing is brought back: the
+  projects table keys folders more loosely (`a\b` as `a/b` off Windows). Each refusal is a sentence the dialog shows
+  as it is.
 - A clone is the task-less operation `project.clone` ([jobs without a task](#jobs-without-a-task)): into a folder
   that doesn't exist or is empty, outside the runner's own, from a URL that names the same repository over https,
   ssh or git (nothing git would read as an option or a command), with prompts off. git's progress lines reach
@@ -2121,19 +2137,26 @@ inside the `review.task` operation instead ([local review](local-review.md#a-tas
 
 Cortex runs every automation of every task ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md))
 and decides every run of work without a task
-([ADR 0044](../decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)); each run goes to its machine as a
-job. `runsSail` is false for every machine, so a machine's own engine is given no task's candidates, and
-`cloudPlacement` (`sail/placement.ts`) says where each run is sent (`sendsTo`) and which machine it counts on
-(`countsOn`).
+([ADR 0044](../decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)); each run that needs a machine goes
+to it as a job, and what only acts on the board (Recurring tasks making a task) runs on Cortex. A runner starts no
+engine of its own. `runsSail` says only that a machine takes Cortex's Sail settings (it lists the `sail` capability,
+which every current runner does); one that doesn't needs an update. `cloudPlacement` (`sail/placement.ts`) says where
+each run is sent (`sendsTo`) and which machine it counts on (`countsOn`).
 
-A runner still runs the same engine ([ADR 0008](../decisions/0008-autopilot-engine.md)) under `runnerPlacement`, and
-Cortex still sends it the Sail settings (`PUT /fleet/sail`, `MachineSailConfig`, `integrations/fleet/sailSync.ts`): every
-switch and its config by the board's project ids, the engine settings with the machine's limits laid in, the custom
-automations that aren't on a schedule, Pause Sail, where automations paused themselves, and the automation variables,
-with an empty `work` list (`cloudMachineConfig` in `services/sail.ts`). The machine holds no task
-and is given no work, so its engine starts nothing; what it uses of the config is its limits, which its heartbeat's free
-slots are counted by ([Any machine](#any-machine)). Each config is named by a `revision` (a hash of it), sent when it
-differs from what the machine has, which every answer to the log read says (`ChangesResponse.sail`).
+A runner runs no Sail of its own: its engine is never started, and `runnerPlacement` gives it nothing to act on.
+Cortex sends it only what holds the runs it sends there (`PUT /fleet/sail`, `MachineSailConfig`,
+`integrations/fleet/sailSync.ts`, `cloudMachineConfig` in `services/sail.ts`): the engine settings with the machine's
+limits laid in (and the totals on a server with several boards), Pause Sail and whether the approval gate is on. No
+switches, custom automations, auto-pauses or variables go: what a run needs of them, Cortex works out before it sends
+it (a script's environment, say). Its limits are what its heartbeat's free slots are counted by
+([Any machine](#any-machine)). Every run a runner keeps for its board (`sail.adopt`, a `machine:` key) is an agent's,
+so it counts toward those slots and the day's caps whatever automation sent it: the runner knows none of the board's
+custom automations by name. Each config is named by a `revision` (a hash of it), sent when it differs from what the
+machine has, which every answer to the log read says (`ChangesResponse.sail`). Work without a task a machine still held
+from before ADR 0044 (`sail_work`, legacy ownership, apart from the machines picked now in `sail_machines`) is
+released once a log read ends without error or more pages with the machine on the current revision
+(`sailSync.settled`), and then only work with no taskless run of it still queued or running there
+(`workPlaces.release`).
 
 **Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's
 (`SailLimits`, `machines.sail_limits_json`; none set means the board's own), by the machine's clock. The machine's
@@ -2623,7 +2646,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/fleet/operations.ts`                                          | The operations a task-less job may name, and the `exec` they run programs with                                                                     |
 | `apps/server/src/integrations/fleet/reviewOperation.ts`                                     | The board reviewer's run for a task's round, on its machine                                                                                        |
 | `packages/contracts/src/machineSail.ts`                                                     | What Cortex sends a machine of its Sail, limits, the settings page's view of each machine                                                          |
-| `apps/server/src/sail/placement.ts`                                                         | Which runs Cortex starts, where it sends each, and what a runner's engine may start                                                                |
+| `apps/server/src/sail/placement.ts`                                                         | Which runs Cortex starts, where it sends each that needs a machine, and that a runner's engine (never started) acts on nothing                    |
 | `apps/server/src/integrations/fleet/sailSync.ts`                                            | Cortex sending its Sail settings to each machine, and what each has taken                                                                          |
 | `apps/server/src/services/runnerSail.ts`                                                    | A runner taking Cortex's Sail settings                                                                                                             |
 | `apps/server/src/http/routes/tasks.ts`                                                      | `POST` and `DELETE /api/tasks/:id/hold`, `POST …/pull-back`, `POST …/reassign`, `PUT …/run-on`                                                     |

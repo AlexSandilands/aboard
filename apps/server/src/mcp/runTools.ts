@@ -364,14 +364,19 @@ export function machineStatusText(ref: string, status: MachineCodeState, now: nu
       : "Branch to carry on from: none on origin yet.",
   );
   const unpushed = new Map(state.unpushed.map((b) => [b.branch, b.commits]));
+  const uncounted = new Set(state.unreadUnpushed ?? []);
   const last = new Map((state.lastCommits ?? []).map((c) => [c.branch, c]));
-  const branches = [...new Set([...unpushed.keys(), ...last.keys()])];
+  const branches = [...new Set([...unpushed.keys(), ...uncounted, ...last.keys()])];
   if (branches.length === 0) lines.push(`Branches on ${name}: none of the task's.`);
   else {
     lines.push(`Branches on ${name}:`);
     for (const branch of branches) {
       const commits = unpushed.get(branch) ?? 0;
-      const pushed = commits > 0 ? `${commits} commit${commits === 1 ? "" : "s"} not pushed` : "all pushed";
+      const pushed = uncounted.has(branch)
+        ? "git couldn't count what isn't pushed: unknown"
+        : commits > 0
+          ? `${commits} commit${commits === 1 ? "" : "s"} not pushed`
+          : "all pushed";
       const commit = last.get(branch);
       const newest = commit
         ? `; last commit ${utcMinute(commit.at)} (${ago(commit.at, now)}): ${JSON.stringify(commit.subject)}`
@@ -379,12 +384,14 @@ export function machineStatusText(ref: string, status: MachineCodeState, now: nu
       lines.push(`- ${branch}: ${pushed}${newest}`);
     }
   }
-  if (state.dirty.length === 0) lines.push("Uncommitted changes: none.");
+  const unread = state.unreadDirty ?? [];
+  if (state.dirty.length === 0 && unread.length === 0) lines.push("Uncommitted changes: none.");
   else {
     lines.push("Uncommitted changes:");
     for (const d of state.dirty) {
       lines.push(`- ${d.files} file${d.files === 1 ? "" : "s"} in ${d.path}${d.branch ? ` (on ${d.branch})` : ""}`);
     }
+    for (const path of unread) lines.push(`- unknown in ${path}: git couldn't read its status`);
   }
   return lines.join("\n");
 }
@@ -405,7 +412,8 @@ function registerMachineStatus(server: McpServer, projectId: string, app: AppCon
         "worktrees with uncommitted changes. Use it on a task In Progress or in Review whose PR is missing, " +
         "stale, or behind what its thread or notes say, to tell work that is there but not pushed from work that " +
         "never happened. Read only, a few seconds at most; it starts nothing. When the machine is offline, " +
-        "doesn't answer, or the task runs on no machine, it says so. Refused for a task outside this project.",
+        "doesn't answer, or the task runs on no machine, it says so; what its git couldn't read is marked unknown, " +
+        "so never take it as pushed or clean. Refused for a task outside this project.",
       inputSchema: { task: taskField },
       annotations: {
         readOnlyHint: true,

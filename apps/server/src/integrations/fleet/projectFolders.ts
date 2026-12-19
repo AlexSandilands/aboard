@@ -3,6 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { MachineCheckoutCheck } from "@repo/contracts";
 import type { RunGit } from "../backup.ts";
+import { canonicalPath } from "../../sail/worktrees.ts";
 import { remoteIdentity } from "./checkouts.ts";
 
 // The folders a runner checks before one becomes a project's checkout there (ADR 0019,
@@ -43,10 +44,30 @@ const realPath = (path: string): string => realpathSync.native(path);
 const samePath = (a: string, b: string): boolean =>
   process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 
-const within = (path: string, folder: string): boolean => {
-  const [p, f] = process.platform === "win32" ? [path.toLowerCase(), folder.toLowerCase()] : [path, folder];
-  return p === f || p.startsWith(f + sep);
-};
+type PathStyle = "posix" | "win32";
+const STYLE: PathStyle = process.platform === "win32" ? "win32" : "posix";
+
+/**
+ * Whether resolved `folder` is `path` or holds it. A root (`/`, `C:\`, `\\server\share\`) ends in its separator
+ * already, and holds every folder on it. Windows paths ignore case and take either slash.
+ */
+export function contains(folder: string, path: string, style: PathStyle = STYLE): boolean {
+  const norm = (p: string) => (style === "win32" ? p.replaceAll("/", "\\").toLowerCase() : p);
+  const separator = style === "win32" ? "\\" : "/";
+  const [f, p] = [norm(folder), norm(path)];
+  return p === f || p.startsWith(f.endsWith(separator) ? f : f + separator);
+}
+
+const within = (path: string, folder: string): boolean => contains(folder, path);
+
+/**
+ * Whether `folder` is a full path. On Windows that names its drive (`C:\`) or share (`\\server\share`): `\notes` and
+ * `/notes` are relative to whichever drive the runner started on, and `C:notes` to that drive's current folder.
+ */
+export function isFullPath(folder: string, style: PathStyle = STYLE): boolean {
+  if (style === "posix") return folder.startsWith("/");
+  return /^[a-z]:[\\/]/i.test(folder) || /^[\\/]{2}[^\\/]+[\\/]+[^\\/]+/.test(folder);
+}
 
 /** A folder with its symlinks resolved, as far as it exists: a destination that doesn't yet keeps its last parts. */
 function realOrNearest(path: string): string {
@@ -66,7 +87,7 @@ function realOrNearest(path: string): string {
 }
 
 /** Why `path` is one of the runner's own folders, or holds one; null when it is neither. */
-function forbiddenReason(path: string, rules: FolderRules): string | null {
+function forbiddenReason(path: string, rules: Pick<FolderRules, "home" | "forbidden">): string | null {
   for (const own of rules.forbidden) {
     const real = realOrNearest(own);
     if (within(path, real))
@@ -187,6 +208,22 @@ export function checkCloneTarget(input: string, rules: FolderRules): { error: st
     if (readdirSync(folder).length > 0) return { error: `${shown} isn't empty; choose a new folder`, folder };
   }
   return { error: null, folder };
+}
+
+/**
+ * Why `folder` can't be a folder project's folder here (one with no repository), or null when it can: a full
+ * path to a folder that is there, outside the runner's own (judged with its symlinks resolved).
+ */
+export function projectFolderRefusal(
+  folder: string,
+  rules: Pick<FolderRules, "home" | "forbidden" | "machineName">,
+): string | null {
+  if (!isFullPath(folder)) return `${folder} isn't a full path; choose the folder again`;
+  if (!existsSync(folder)) return `${folder} isn't there on ${rules.machineName()} any more`;
+  // As its project is found and its one run is keyed (folderKey).
+  const real = canonicalPath(folder);
+  if (!statSync(real).isDirectory()) return `${shortenHome(real, rules.home)} is a file, not a folder`;
+  return forbiddenReason(real, rules);
 }
 
 /** How far the suggestion scan looks: deep enough for `~/code/acme/app`, short enough to answer while the user types. */

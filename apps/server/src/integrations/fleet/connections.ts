@@ -2,6 +2,7 @@ import type { WebSocket } from "ws";
 import {
   FLEET_DESCRIPTOR_PATH,
   MACHINE_PROTOCOL_VERSION,
+  machineProtocolCompatible,
   MAX_FLEET_BODY_BYTES,
   SERVER_LAUNCHER_NAME,
   MachineFrame,
@@ -214,6 +215,8 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
       sockets.add(socket);
       socket.once("close", () => sockets.delete(socket));
       let instanceId: string | null = null;
+      // A machine of another protocol is kept connected only to be told to update: it asks for nothing meanwhile.
+      let asksTaken = false;
       const answerAsk = async (head: Extract<MachineFrame, { type: "ask" }>, body: Uint8Array): Promise<void> => {
         let answer: { head: BoardFrame; body?: Uint8Array };
         try {
@@ -222,6 +225,8 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
           if (connected.get(device.id) !== connection || instanceId === null || !deps.active(device.id)) {
             throw new Error("This connection isn't let in");
           }
+          if (!asksTaken)
+            throw new Error("This machine needs an update before its agents can use the board through it");
           const params: unknown = body.length === 0 ? null : JSON.parse(new TextDecoder().decode(body));
           const result = await deps.ask({ device, instanceId }, head.board, head.method, params);
           const bytes = new TextEncoder().encode(JSON.stringify(result ?? null));
@@ -257,11 +262,15 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
         return;
       }
       if (socket.readyState !== socket.OPEN) return;
+      asksTaken =
+        deps.ask !== undefined && machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, descriptor.protocolVersion);
       socket.send(
         encodeFrame({
           type: "welcome",
           board: deps.board(device, descriptor),
           protocolVersion: MACHINE_PROTOCOL_VERSION,
+          // Says this is Cortex to every machine, which is how one knows its server (`cortex`), whatever its protocol:
+          // a machine of another protocol keeps knowing it while it waits for its update. Its asks are refused above.
           ...(deps.ask ? { asks: true } : {}),
         }),
       );

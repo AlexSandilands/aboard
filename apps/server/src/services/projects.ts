@@ -15,10 +15,11 @@ import {
 } from "@repo/contracts";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { nowIso } from "../db/database.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
+import { canonicalPath } from "../sail/worktrees.ts";
 import { approveDefaultMachine } from "./approvals.ts";
 import type { Core } from "./core.ts";
 import { isOwner } from "./requester.ts";
@@ -38,13 +39,37 @@ export function isWithinWorkspace(key: string, root: string): boolean {
 function parentToSearch(dir: string): string | null {
   const parent = dirname(dir);
   if (parent === dir) return null;
-  const ceilings = (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter).filter(Boolean);
+  const real = canonicalPath(parent);
   // Windows paths ignore case (`c:\users` is `C:\Users`), and git there compares them so.
   const same =
     process.platform === "win32"
       ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
       : (a: string, b: string) => a === b;
-  return ceilings.some((ceiling) => same(resolve(ceiling), parent)) ? null : parent;
+  return gitCeilings().some((ceiling) => same(ceiling, real)) ? null : parent;
+}
+
+/**
+ * GIT_CEILING_DIRECTORIES as git reads it (`setup.c`): a relative entry is skipped; an absolute one is its real path,
+ * so a ceiling named through a link stops the walk where it leads, and is skipped when that can't be read (a link
+ * gone, `gone/..`). Entries after an empty one are taken as written, unresolved, `..` and all, less a trailing slash.
+ */
+function gitCeilings(): string[] {
+  const trailingSlash = process.platform === "win32" ? /[\\/]$/ : /\/$/;
+  let asWritten = false;
+  const ceilings: string[] = [];
+  for (const entry of (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter)) {
+    if (!entry) asWritten = true;
+    else if (!isAbsolute(entry)) continue;
+    else if (asWritten) ceilings.push(entry.length > 1 && trailingSlash.test(entry) ? entry.slice(0, -1) : entry);
+    else {
+      try {
+        ceilings.push(realpathSync.native(entry));
+      } catch {
+        // Unreadable: git skips it.
+      }
+    }
+  }
+  return ceilings;
 }
 
 /**
@@ -66,10 +91,11 @@ export function repositoryRootOf(path: string): string {
 /**
  * Whether `path` is an existing folder outside any git repository: none in it or any folder above it. A project rooted
  * in a subfolder of a checkout (`<repo>/apps/web`) is in one, so Sail and sessions make worktrees of that repository.
+ * Judged where the path leads, not by its spelling: a link into a checkout, or `alias/..` that leads to one, is in it.
  */
 export function isPlainFolder(path: string): boolean {
   if (!existsSync(path)) return false;
-  return !existsSync(resolve(repositoryRootOf(path), ".git"));
+  return !existsSync(resolve(repositoryRootOf(canonicalPath(path)), ".git"));
 }
 
 /** Where a path inside a linked git worktree sits: the worktree's root, the main checkout's, and the same path there. */
@@ -273,6 +299,21 @@ export function createProjectsService(
       .map((p) => ({ p, folder: normalizeWorkspaceKey(p.onMachine!.folder) }))
       .filter(({ folder }) => (exact ? key === folder : isWithinWorkspace(key, folder)))
       .sort((a, b) => b.folder.length - a.folder.length)[0]?.p;
+  };
+
+  /**
+   * Whether two spellings name one folder on `machine`: on Windows whatever their case and slashes, as its file system
+   * reads them; elsewhere only as written, but for doubled and trailing slashes, since a backslash or a space is part of
+   * a name. A leading `//` is kept: POSIX leaves what it names to the system.
+   */
+  const sameFolderOn = (machine: { platform: string | null }, a: string, b: string): boolean => {
+    if (machine.platform?.startsWith("win32")) return normalizeWorkspaceKey(a) === normalizeWorkspaceKey(b);
+    const tidy = (path: string) => {
+      const head = /^\/\/(?!\/)/.test(path) ? "/" : "";
+      const body = path.slice(head.length).replace(/\/{2,}/g, "/");
+      return head + (body.length > 1 ? body.replace(/\/$/, "") : body);
+    };
+    return tidy(a) === tidy(b);
   };
 
   /** Checks a machine and folder a project is to be keyed by: a machine of this board's, and no other project's. */
@@ -513,7 +554,17 @@ export function createProjectsService(
             );
           }
           const archived = matchOnMachine(onMachine.machineId, onMachine.folder, true);
-          if (archived?.archivedAt) return service.update(archived.id, { archived: false });
+          if (archived?.archivedAt) {
+            // Found by the looser key (`a\b` as `a/b`), so brought back only when its machine names the same folder.
+            const machine = repos.fleet.get(onMachine.machineId);
+            if (machine && !sameFolderOn(machine, archived.onMachine!.folder, onMachine.folder)) {
+              throw new AppError(
+                "CONFLICT",
+                `${onMachine.folder} can't be told apart from ${archived.onMachine!.folder} on ${machine.name}: choose another folder`,
+              );
+            }
+            return service.update(archived.id, { archived: false });
+          }
           assertOnMachineFree(onMachine);
         }
         const title =

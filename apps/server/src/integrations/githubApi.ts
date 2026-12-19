@@ -252,9 +252,18 @@ export interface GraphqlError {
   path?: Array<string | number> | undefined;
 }
 
+/** For a write the caller may still call off. */
+export interface SendOptions {
+  /**
+   * Run after the token is in hand, immediately before each send (the first, and the retry after a cached token is
+   * refused): throws, as the caller's own error, to send nothing more.
+   */
+  beforeSend?: (() => void) | undefined;
+}
+
 export interface GithubApi {
   /** Sends one GraphQL document to the host and resolves its `data`. Throws GithubApiError. */
-  graphql(at: GithubAt, query: string, variables?: Record<string, unknown>): Promise<unknown>;
+  graphql(at: GithubAt, query: string, variables?: Record<string, unknown>, opts?: SendOptions): Promise<unknown>;
   /**
    * Like `graphql`, but a batch of aliased fields can partly fail: GitHub answers the rest in `data`
    * and lists the failures in `errors`. Throws only when nothing came back, or on a rate limit.
@@ -351,16 +360,20 @@ export function createGithubApi(deps: {
     body: string | null,
     restPath?: string,
     method?: "GET" | "POST",
+    beforeSend?: () => void,
   ): Promise<Response> => {
     const kind: GithubApiKind = restPath === undefined ? "graphql" : "rest";
     checkLimit(host, kind);
     let { token, cached } = await deps.tokens.get(host, repo);
+    beforeSend?.();
     let response = await send(host, token, body, restPath, method);
     limits?.record(host, kind, response.headers);
     // A cached token may have been revoked or switched since; ask once more before failing.
     if (response.status === 401 && cached) {
       deps.tokens.clear(host, repo);
       ({ token, cached } = await deps.tokens.get(host, repo));
+      // The token was awaited: the caller's word may have changed since the first send.
+      beforeSend?.();
       response = await send(host, token, body, restPath, method);
       limits?.record(host, kind, response.headers);
     }
@@ -376,9 +389,17 @@ export function createGithubApi(deps: {
     query: string,
     variables: Record<string, unknown>,
     partial: boolean,
+    beforeSend?: () => void,
   ): Promise<{ data: unknown; errors: GraphqlError[] }> => {
     const host = at.host.toLowerCase();
-    const response = await authorized(host, at.repo, JSON.stringify({ query, variables }));
+    const response = await authorized(
+      host,
+      at.repo,
+      JSON.stringify({ query, variables }),
+      undefined,
+      undefined,
+      beforeSend,
+    );
     const text = await response.text();
     return classified(host, "graphql", () =>
       classifyGraphqlResponse(host, response.status, response.headers, text, partial),
@@ -386,7 +407,8 @@ export function createGithubApi(deps: {
   };
 
   return {
-    graphql: async (at, query, variables = {}) => (await request(at, query, variables, false)).data,
+    graphql: async (at, query, variables = {}, opts = {}) =>
+      (await request(at, query, variables, false, opts.beforeSend)).data,
     graphqlBatch: (at, query, variables = {}) => request(at, query, variables, true),
     async rest(at, path, opts = {}) {
       const host = at.host.toLowerCase();

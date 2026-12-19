@@ -21,6 +21,9 @@ import {
 import { parseJson } from "../database.ts";
 import { jsonList, type Sql } from "./sql.ts";
 
+/** A run, with whether its automation started an agent when it was recorded: null for one from before that was kept. */
+export type AgentRun = SailRun & { startsAgent: boolean | null };
+
 interface RunRow {
   id: string;
   automation: string;
@@ -348,6 +351,10 @@ export function createSailRunsRepo(sql: Sql) {
     update(run: SailRun): void {
       sql.update("sail_runs", toRow(run));
     },
+    /** Records whether the run's automation started an agent as the run was recorded (migration 105). */
+    setStartsAgent(id: string, startsAgent: boolean): void {
+      sql.run("UPDATE sail_runs SET starts_agent = ? WHERE id = ?", startsAgent ? 1 : 0, id);
+    },
     /**
      * On a cloud server: the machine a run's agent went to (`086_sail_run_ran_on.sql`), whose caps it counts toward.
      * Not part of SailRun, so a save of the run leaves it as it is.
@@ -474,6 +481,20 @@ export function createSailRunsRepo(sql: Sql) {
         )
         .map(toRun);
     },
+    /**
+     * Every real run of a task that may have an agent at work, of any automation, newest first: queued or running, or
+     * one that launched or messaged a thread. No limit, so no later run hides an earlier one; a task has few.
+     */
+    agentRunsForTask(taskId: string): AgentRun[] {
+      return sql
+        .all<RunRow & { starts_agent: number | null }>(
+          `SELECT * FROM sail_runs WHERE task_id = ? AND dry_run = 0
+             AND (status IN ('queued', 'running') OR thread_url IS NOT NULL)
+           ORDER BY created_at DESC, rowid DESC`,
+          taskId,
+        )
+        .map((r) => ({ ...toRun(r), startsAgent: r.starts_agent === null ? null : r.starts_agent === 1 }));
+    },
     /** Newest first. */
     forProject(projectId: string, limit: number): SailRun[] {
       return sql
@@ -582,7 +603,13 @@ export function createSailRunsRepo(sql: Sql) {
      * `machineId` says: null for this server's own, a machine's id for the runs replayed from it, sent to it or, on a
      * cloud server, that ran there (`ran_on_id`).
      */
-    startedSince(automations: readonly string[], since: string, machineId: string | null = null): number {
+    /** `agentKeyPrefix`: a key prefix whose runs count whatever their automation (a runner's adopted runs). */
+    startedSince(
+      automations: readonly string[],
+      since: string,
+      machineId: string | null = null,
+      agentKeyPrefix: string | null = null,
+    ): number {
       // A retried run's key is `retried:<id>:<key>`, and an id has no colon.
       const noAgent = [
         FIX_GAVE_UP_KEY_PREFIX,
@@ -595,11 +622,12 @@ export function createSailRunsRepo(sql: Sql) {
         sql.get<{ n: number }>(
           `SELECT COUNT(*) AS n FROM sail_runs WHERE dry_run = 0 AND started_at >= ?
            AND COALESCE(machine_id, sent_to_id, ran_on_id) IS ?
-           AND automation IN (SELECT value FROM json_each(?))
+           AND (automation IN (SELECT value FROM json_each(?)) OR dedupe_key LIKE ?)
            ${noAgent.map(() => "AND dedupe_key NOT LIKE ?").join(" ")}`,
           since,
           machineId,
           jsonList(automations),
+          agentKeyPrefix === null ? null : `${agentKeyPrefix}%`,
           ...noAgent,
         )?.n ?? 0
       );

@@ -173,5 +173,9 @@ export const TaskCodeState = z.object({
    * task's links name, not checked on origin.
    */
   noCheckout: z.literal(true).optional(),
+  /** Worktrees where `git status` failed: whether they hold uncommitted changes is unknown, never "none". */
+  unreadDirty: z.array(z.string()).optional(),
+  /** Branches whose commits origin doesn't have couldn't be counted: whether they are pushed is unknown. */
+  unreadUnpushed: z.array(z.string()).optional(),
 });
 export type TaskCodeState = z.infer<typeof TaskCodeState>;

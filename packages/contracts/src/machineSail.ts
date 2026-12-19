@@ -1,13 +1,11 @@
 import { z } from "zod";
-import { SailEngineSettings, SailSetting } from "./sail.ts";
+import { SailEngineSettings } from "./sail.ts";
 import { SailLimits } from "./sailLimits.ts";
-import { AutomationVariables } from "./automationVariables.ts";
 import { MachineConnection } from "./fleet.ts";
-import { SailWork } from "./workPlace.ts";
 
-// Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine): a runner runs the same
-// engine over the tasks it holds, by the board's automations and switches, which the board sends it. Its limits are
-// its own, set on the board per machine.
+// Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine): Cortex decides every run (ADR 0044) and
+// sends it as a job, so a runner runs no Sail engine of its own. What it keeps of the board's Sail is what holds the runs
+// it is sent: this machine's limits, Pause Sail and whether the owner's approval gate is on.
 
 /** `PUT`: what the board's Sail is, for the machine to run by. */
 export const FLEET_SAIL_PATH = "/fleet/sail";
@@ -24,19 +22,9 @@ export const UpdateSailLimitsInput = SailLimits.extend({
 export type UpdateSailLimitsInput = z.infer<typeof UpdateSailLimitsInput>;
 
 /**
- * One of the board's custom automations as a machine gets it. `machineId` is the instance id of the machine a
- * scheduled automation is pinned to, so the runner can tell whether it is its own; null when it isn't pinned.
- */
-export const MachineCustomAutomation = z.looseObject({
-  id: z.string(),
-  machineId: z.string().nullable().optional(),
-});
-export type MachineCustomAutomation = z.infer<typeof MachineCustomAutomation>;
-
-/**
- * `PUT /fleet/sail`. The board's switches and config by its own project ids, which the runner maps to its
- * own; the engine settings with this machine's limits laid in; the custom automations; and Pause Sail. `revision`
- * names what was sent, and the runner answers with it once it has taken it, so the board can tell what has arrived.
+ * `PUT /fleet/sail`: the limits the machine holds the runs it is sent to (the engine settings with this machine's
+ * limits laid in, and on a server with several boards their totals), Pause Sail and the approval gate. `revision` names
+ * what was sent, and the runner answers with it once it has taken it, so the board can tell what has arrived.
  */
 export const MachineSailConfig = z.object({
   revision: z.string().min(1),
@@ -47,25 +35,6 @@ export const MachineSailConfig = z.object({
    * share. The runner holds its runs for all boards to these. Absent from a board that is the server's only one.
    */
   machineTotals: SailLimits.optional(),
-  settings: z.array(SailSetting),
-  custom: z.array(MachineCustomAutomation),
-  /**
-   * Where an automation paused itself after failing in a row, by the board's project id. The board counts the
-   * failures, the machine's replayed runs included, so the pause is lifted in one place.
-   */
-  autoPaused: z.array(z.object({ automation: z.string(), projectId: z.string() })).default([]),
-  /**
-   * The values custom automations read (`{{vars.<name>}}`): the board's, and each project's own by the board's id.
-   * Without them an automation that names one runs nowhere on the machine.
-   */
-  variables: z
-    .object({ board: AutomationVariables, projects: z.record(z.string(), AutomationVariables) })
-    .default({ board: [], projects: {} }),
-  /**
-   * The work without a task that is this machine's, by the board's project ids (ADR 0032). The machine acts on nothing
-   * else without a task, whatever an automation's `machineId` says. Absent for a machine without `projectWork`.
-   */
-  work: z.array(SailWork).optional(),
   /** The board has the approval gate (approvals.ts): the machine starts no task the owner hasn't approved. */
   approvals: z.boolean().default(false),
 });
@@ -79,12 +48,15 @@ export const SailMachine = z.object({
   id: z.string(),
   name: z.string(),
   connection: MachineConnection,
-  /** Whether it runs Sail for the tasks it holds; false for a runner from before that, null until it answers. */
+  /**
+   * Whether it takes the board's Sail settings (the `sail` capability, `PUT /fleet/sail`): every current runner does,
+   * though none runs an engine of its own. False for one that needs an update; null until it answers.
+   */
   runsSail: z.boolean().nullable(),
   limits: SailLimits,
   /** False while it goes by the board's own limits. */
   ownLimits: z.boolean(),
-  /** It has taken everything the board last changed: switches, automations, limits and Pause Sail. */
+  /** It has taken everything the board last changed of what it sends there: limits, Pause Sail, the approval gate. */
   synced: z.boolean(),
   /** Whether Pause Sail, as it stands on the board, has reached it; null until it has answered since the board started. */
   pauseDelivered: z.boolean().nullable(),

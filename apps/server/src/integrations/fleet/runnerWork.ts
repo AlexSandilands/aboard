@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import {
+  SAIL_START_PLANNED,
   taskLabel,
   CarriedSkills,
   SailRun,
@@ -11,6 +12,7 @@ import {
   BOARD_RESTARTED_ERROR,
   UpdateSettingsInput,
   BRAND,
+  customEnvName,
   implementingThread,
   type AppSettings,
   type AgentSessionRef,
@@ -307,6 +309,8 @@ export function createRunnerWork(deps: {
   ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
   /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
   stopper?: Pick<TaskStopper, "guard" | "stops">;
+  /** Asks Cortex whether a start it sent may still launch (`startCheck`): why not, or null. */
+  startCheck?: (runId: string) => Promise<string | null>;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -520,6 +524,16 @@ export function createRunnerWork(deps: {
                   }
                 : {}),
               // With its task, the machine's runner picks T3 Code or headless as for any task (createMachineRunner).
+              // A start of it asks Cortex once more right before its agent launches, after every wait here: an agent
+              // linked to the task may have gone back to work meanwhile (startRefusal).
+              ...(task && sent.run.automation === SAIL_START_PLANNED && deps.startCheck
+                ? {
+                    beforeLaunch: async () => {
+                      const refusal = await deps.startCheck!(sent.run.id);
+                      if (refusal) throw new RunAbandonedError(refusal);
+                    },
+                  }
+                : {}),
             },
             task !== null,
           );
@@ -536,13 +550,34 @@ export function createRunnerWork(deps: {
       },
       "project-shell": (job, _update, signal) => {
         const { request } = ShellParams.parse(job.params);
-        return deps.runShell({ ...request, cwd: folder(), signal });
+        const cwd = folder();
+        return deps.runShell({ ...request, env: envIn(request.env, cwd), cwd, signal });
       },
       "project-script": (job, _update, signal) => {
         const { request } = ScriptParams.parse(job.params);
-        return deps.runScript({ ...request, cwd: folder(), signal } as ScriptRequest);
+        const cwd = folder();
+        return deps.runScript({
+          ...request,
+          env: envIn(request.env, cwd),
+          context: contextIn(request.context, cwd),
+          cwd,
+          signal,
+        } as ScriptRequest);
       },
     };
+  };
+
+  /**
+   * What a command or script is told of its project's folder: the one it runs in here. Cortex has none for a folder
+   * project (no checkout it knows of) and only a `~` path for one under the home folder.
+   */
+  const projectPath = customEnvName("PROJECT_PATH");
+  const envIn = (env: Record<string, string>, cwd: string): Record<string, string> =>
+    projectPath in env ? { ...env, [projectPath]: cwd } : env;
+  const contextIn = (context: unknown, cwd: string): unknown => {
+    if (!context || typeof context !== "object" || !("project" in context)) return context;
+    const { project } = context;
+    return project && typeof project === "object" ? { ...context, project: { ...project, path: cwd } } : context;
   };
 
   /**

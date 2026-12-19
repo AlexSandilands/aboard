@@ -114,8 +114,6 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     if (!dir) return;
     mkdirSync(dir, { recursive: true });
     runner.services.workingCopies.setCheckout(project, dir);
-    // As the set-up route does: a project new on the runner gets the board's Sail switches.
-    runner.services.runnerSail.reapply();
   };
   const runner = createTestHarness({
     role: "runner",

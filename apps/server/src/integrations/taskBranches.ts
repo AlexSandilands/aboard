@@ -57,6 +57,8 @@ export async function taskBranches(input: {
   runGit: RunGit;
   /** Already listed by the caller, to save a second git call. */
   worktrees?: readonly GitWorktree[];
+  /** This machine's instance id: a session another machine ran names a folder there, not here. */
+  machineId?: string;
 }): Promise<TaskBranch[]> {
   const { task, root } = input;
   // Nothing to look up for a task with no links that name or imply a branch.
@@ -71,6 +73,7 @@ export async function taskBranches(input: {
   const main = (root ? worktreeAt(worktrees, root) : null) ?? worktrees[0] ?? null;
   const branches = linkBranches(task.links, {
     sessionBranch: (link) => {
+      if (input.machineId && link.ref.machine && link.ref.machine.id !== input.machineId) return null;
       const at = worktreeAt(worktrees, link.ref.cwd);
       // A session in the project's own folder says nothing about the task: the folder's branch is whatever the user
       // has checked out now, and planning sessions run there.

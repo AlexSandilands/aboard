@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { LEGACY_SAIL_BRANCH_PREFIX, type TaskLink } from "@repo/contracts";
+import { LEGACY_SAIL_BRANCH_PREFIX, normalizeWorkspaceKey, type TaskLink } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup.ts";
 import { installPushGuard, type PushGuard } from "./pushGuard.ts";
 
@@ -60,6 +60,13 @@ export function isInside(child: string, parent: string): boolean {
  * exist yet is kept as given.
  */
 export function canonicalPath(path: string): string {
+  // The spelling as given first, not tidied: a `..` after a link names the link target's parent, which only the file
+  // system knows (`alias/..` where `alias` leads to `notes/child` is `notes`). Windows takes `..` off before it looks.
+  try {
+    return realpathSync.native(isAbsolute(path) ? path : `${process.cwd()}${sep}${path}`);
+  } catch {
+    // Not there (yet): its nearest existing folder below.
+  }
   const full = resolve(path);
   let existing = full;
   while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
@@ -69,6 +76,18 @@ export function canonicalPath(path: string): string {
     return full;
   }
 }
+
+/**
+ * The one key a folder is known by on this machine: its real path, and on Windows also lowercased with its slashes
+ * one way. Judging a folder project's folder, finding its project, its ownership and the one-run lock in a plain
+ * folder all use it, so no spelling (a link, `..` after one, a trailing slash, another case on Windows) reads as two
+ * folders to one and one to another. Elsewhere the real path is used as it is: a backslash or a space is part of a name
+ * there, so `a\b` is another folder than `a/b`.
+ */
+export const folderKey = (path: string): string => {
+  const real = canonicalPath(path);
+  return process.platform === "win32" ? normalizeWorkspaceKey(real) : real;
+};
 
 const safeName = (name: string) => name.replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || "repo";
 

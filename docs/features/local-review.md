@@ -239,6 +239,15 @@ task's T3 thread there or its run's worktree, and answers `MachineReview`. A mac
 worktree for the task, fails the round with the reason. Cortex has no folder of its own to review in, so this is the
 only place a board review runs.
 
+- **A task that moved or stopped mid-review.** The board review records the task's hold generation and machine before
+  it sends the operation. If the task went to another machine, or was taken back, before the answer came (or the
+  previous machine gave the review up when told to stop it), the answer is dropped and the round goes back to pending
+  with "The task moved to another machine mid-review", so the watchdog reviews it where the task is now. A catch-up of
+  the task's fence count while the review is sent is no move. A stop of the task fails the round instead: the review
+  ends there, and an answer that came back after the stop is refused by `reviewOnMachine` (the fence's `stopped()`,
+  by the count the send set out with or was caught up to), so nothing of it is filed and it isn't sent again. Both are
+  read once more after the review's usage is recorded, the last wait before the round is filed: a move then puts the
+  round back as above, and a stop since the answer (the task's stop count moved) fails it.
 - **Images.** The task's images go with the operation, up to 32 MB together (`REVIEW_IMAGES_MAX_BYTES`), in the order
   they were added: pasted into its text, or attached to a step's notes with `update_step(images)`, which a machine's
   agent sends with the call. The prompt names each as `cortex-image:<id>`, and the machine writes them to a folder of the review's
@@ -246,7 +255,8 @@ only place a board review runs.
   removes it once the reviewer is done. The ones past the cap are left out, and the task text names them.
 - **One review per round.** The operation's job id is the round's (`reviewJobId`). A restart of Cortex mid-review puts
   the round back to pending and sends it again at once, without the watchdog's grace or nudge (`resumed` in
-  `reviewFallbacks.ts`); while the machine is still running that job it answers with it, so
+  `reviewFallbacks.ts`). Cortex starts the watchdog (`reviews.start()` in `integrations/index.ts`), or a round a
+  restart cut short would stay running for ever; a runner, which keeps no rounds, doesn't. While the machine is still running that job it answers with it, so
   Cortex reads the review going there to its end rather than paying for a second. A finished one isn't reused
   (`joinsRunningOnly` on the operation): a round that failed and was reopened is reviewed afresh, on the code as it is
   now. The cost: a review that finished on the machine while Cortex was down, before Cortex read it, runs a second

@@ -7,6 +7,7 @@ import {
   SCRIPT_LANGUAGES,
   scriptNeeds,
   scriptStarter,
+  testableProjects,
   testHeadline,
 } from "./scripts.logic";
 
@@ -87,5 +88,16 @@ describe("a test run's result", () => {
       /^2 items \(3 more/,
     );
     expect(itemsSummary({ problem: "Line 1 isn't JSON" })).toMatch(/fail and start no agent/);
+  });
+});
+
+describe("testableProjects", () => {
+  it("offers projects with a repository and folder projects, not a lane with neither", () => {
+    const projects = [
+      { id: "repo", repository: "github.com/acme/app", onMachine: null },
+      { id: "folder", repository: null, onMachine: { machineId: "m", folder: "/notes", remote: null } },
+      { id: "general", repository: null, onMachine: null },
+    ];
+    expect(testableProjects(projects).map((p) => p.id)).toEqual(["repo", "folder"]);
   });
 });

@@ -9,6 +9,8 @@ import {
   AgentHarness,
   SAIL_ACTIVE_STATUSES,
   type StoppedWork,
+  StartCheckReply,
+  type StartCheckParams,
   TaskLinksReply,
   harnessCliSetting,
   providerActive,
@@ -422,8 +424,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const reviews = createReviewFallbacks({
     services: deps.services,
     t3,
-    // A task on a machine is reviewed by Cortex, in the machine's worktree for it: the machine keeps no copy of the
-    // task to run rounds of its own (ADR 0042).
+    // Cortex runs a task's review rounds and sends the board review to the machine that holds the task, which runs it in
+    // its worktree there: the machine keeps no copy of the task to run rounds of its own (ADR 0042).
     // Stoppable here as well as there: a stop of the task ends it while it is still on its way.
     reviewOn: (machineId, task, job, round) =>
       stopper.guard(task.id, "a review", (signal) => reviewOnMachine(remoteWork)(machineId, task, job, round, signal)),
@@ -804,7 +806,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runEnded,
     boardUrl: () => boardUrlOf(deps.config),
     // Each candidate is one server's (fleet.md).
-    placement: isRunner ? runnerPlacement(deps.services) : cortexPlacement(),
+    placement: isRunner ? runnerPlacement() : cortexPlacement(),
     reminders: !isRunner,
     freshness: heldFreshness,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -1093,6 +1095,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runner: machineStarts,
       stopper,
       linker: carriedLinker,
+      startCheck: async (runId) =>
+        StartCheckReply.parse(await bridge.request("startCheck", { runId } satisfies StartCheckParams)).refusal,
       ensureEpicBranch: ensureEpicBranchOf,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,
@@ -1188,6 +1192,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }),
   };
   let started = false;
+  /** Each epic's count of delivery switches asked for: a branch made for an earlier one sets nothing once it is done. */
+  const deliverySwitches = new Map<string, number>();
   let warmTimer: NodeJS.Timeout | null = null;
   // So the first page to ask doesn't wait for them. Only the added providers: a scan starts the CLI.
   const warmProviderCaches = () => {
@@ -1311,12 +1317,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       hosts.start();
       poller.start();
       backup.start();
-      sail.start();
+      // A runner runs no Sail of its own: Cortex decides every run and sends it as a job (ADR 0044).
+      if (!isRunner) sail.start();
       modelPrices.start();
+      // Review rounds live on Cortex alone (ADR 0042): its watchdog nudges, reviews or stalls them, and puts back the
+      // ones a restart cut short. A runner keeps none.
+      if (!isRunner) reviews.start();
       // What these read and tidy is on the user's computer: T3 Code, sessions, worktrees, transcripts.
       if (!isCortex) {
         t3.start();
-        reviews.start();
         sessions.start();
         worktrees.start();
         usageSweep.start();
@@ -1423,6 +1432,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       const epic = s.tasks.summary(epicId);
       if (epic.kind !== "epic")
         throw new AppError("VALIDATION", `${taskLabel(epic)} isn't an epic; only epics have a delivery`);
+      // The latest switch wins: one made while a branch was still being made isn't undone when that ends.
+      const asked = (deliverySwitches.get(epicId) ?? 0) + 1;
+      deliverySwitches.set(epicId, asked);
+      const integrate = (branch: string) =>
+        deliverySwitches.get(epicId) === asked
+          ? s.tasks.setDelivery(epicId, "integration", branch, actor)
+          : s.tasks.detail(epicId);
       if (delivery === "main") return s.tasks.setDelivery(epicId, "main", null, actor);
       // Already on it: nothing to make. A branch kept from an earlier switch is used again.
       if (epic.delivery === "integration" && epic.integrationBranch) return s.tasks.detail(epicId);
@@ -1449,7 +1465,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         } catch (error) {
           throw failed(error);
         }
-        return s.tasks.setDelivery(epicId, "integration", branch, actor);
+        return integrate(branch);
       }
       if (!project.workspaceRoot) {
         throw new AppError(
@@ -1462,7 +1478,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       } catch (error) {
         throw new AppError("VALIDATION", `${couldnt}${messageOf(error)}`);
       }
-      return s.tasks.setDelivery(epicId, "integration", branch, actor);
+      return integrate(branch);
     },
     testT3: () => t3.test(),
     connectT3: (value) => t3.connect(value),
