@@ -16,7 +16,7 @@ import {
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
 import { nowIso } from "../db/database.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
 import { canonicalPath } from "../sail/worktrees.ts";
@@ -32,6 +32,23 @@ export function isWithinWorkspace(key: string, root: string): boolean {
 }
 
 /**
+ * The folder above `dir` to look in next for a repository, or null at the root of the disk or at one of
+ * GIT_CEILING_DIRECTORIES, which git itself never looks in from below. The test suite sets it to its temp folder, so a
+ * `.git` above that can't make a test's plain folder a checkout.
+ */
+function parentToSearch(dir: string): string | null {
+  const parent = dirname(dir);
+  if (parent === dir) return null;
+  const ceilings = (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter).filter(Boolean);
+  // Windows paths ignore case (`c:\users` is `C:\Users`), and git there compares them so.
+  const same =
+    process.platform === "win32"
+      ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+      : (a: string, b: string) => a === b;
+  return ceilings.some((ceiling) => same(resolve(ceiling), parent)) ? null : parent;
+}
+
+/**
  * The enclosing git repository root of `path` (nearest ancestor containing `.git`), or `path`
  * itself when it isn't inside a repository or doesn't exist on this machine. Agents often work
  * in a subfolder; auto-created projects should be the whole repo.
@@ -41,8 +58,8 @@ export function repositoryRootOf(path: string): string {
   if (!existsSync(dir)) return path;
   for (;;) {
     if (existsSync(resolve(dir, ".git"))) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) return path;
+    const parent = parentToSearch(dir);
+    if (parent === null) return path;
     dir = parent;
   }
 }
@@ -91,8 +108,8 @@ export function mainCheckoutOf(path: string): WorktreeLocation | null {
         if (main === root || !existsSync(main)) return null;
         return { worktree: root, main, path: join(main, relative(root, start)) };
       }
-      const parent = dirname(root);
-      if (parent === root) return null;
+      const parent = parentToSearch(root);
+      if (parent === null) return null;
       root = parent;
     }
   } catch {

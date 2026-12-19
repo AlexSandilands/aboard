@@ -57,15 +57,6 @@ describe("each offered provider runs every request the board makes", () => {
     });
   }
 
-  it("lists no pair twice, and names a task for each", () => {
-    const keys = NOT_YET.map((entry) => `${entry.harness}:${entry.shape}`);
-    expect(new Set(keys).size).toBe(keys.length);
-    for (const entry of NOT_YET) {
-      expect(entry.task).toMatch(/^#\d+$/);
-      expect(HEADLESS_HARNESSES).toContain(entry.harness);
-    }
-  });
-
   it("is empty: every offered provider runs every request", () => {
     expect(NOT_YET).toEqual([]);
   });

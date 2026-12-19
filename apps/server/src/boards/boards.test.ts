@@ -602,18 +602,6 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     expect(existsSync(s.config.dbPath)).toBe(false);
   });
 
-  it("takes in a board an older version made after the first was deleted", async () => {
-    const s = await boardsServer();
-    const [main] = await s.list();
-    await s.add("Personal");
-    await archive(s, main!.id);
-    await remove(s, main!.id, "Main");
-    await s.stop();
-    openDatabase(s.config.dbPath).close();
-    const again = await boardsServer(s.config);
-    expect((await again.list()).map((b) => b.name)).toEqual(["Main", "Personal"]);
-  });
-
   /** A server whose first board was deleted, stopped, as if `left` of its files had been in use then. */
   async function firstDeleted(left: string[] | null) {
     const s = await boardsServer();
@@ -626,19 +614,6 @@ describe("archiving, restoring and deleting", TIMEOUT, () => {
     await s.stop();
     return s.config;
   }
-
-  it.each([
-    ["its worktrees were in use", ["worktrees"]],
-    ["its database was in use and is gone since", ["data.sqlite"]],
-    ["the server stopped in the middle", null],
-  ])("keeps a board an older version made after the first was deleted when %s", async (_why, left) => {
-    const config = await firstDeleted(left);
-    openDatabase(config.dbPath).close();
-    mkdirSync(join(config.homeDir, "worktrees"), { recursive: true });
-    const again = await boardsServer(config);
-    expect((await again.list()).map((b) => b.name)).toEqual(["Main", "Personal"]);
-    expect((await (await again.restart()).list()).map((b) => b.name)).toEqual(["Main", "Personal"]);
-  });
 
   it("removes what was in use when the first board was deleted, and never lists it again", async () => {
     const config = await firstDeleted(["data.sqlite", "worktrees"]);

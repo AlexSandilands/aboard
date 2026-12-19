@@ -196,14 +196,27 @@ export interface SenderDeps {
   stopHere: (newAddress: string) => void;
   /** Marks, on the receiving side's record, that the old copy is gone. */
   oldDeleted: (moveId: string) => void;
+  timing?: ServerMoveTiming;
   log: Logger;
   now: () => Date;
+}
+
+/** Tests: how long a move waits between its tries and checks, which a real one spaces out over seconds to minutes. */
+export interface ServerMoveTiming {
+  /** The waits before each try again of a step that failed; the last one repeats. */
+  retryMs?: readonly number[];
+  /** How often the new host is checked while the owner verifies it. */
+  verifyEveryMs?: number;
+  /** How often a rolled-back receiver sends its machines back to the old Cortex. */
+  sendBackEveryMs?: number;
 }
 
 export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   const { host, log, now } = deps;
   const { store, config } = host;
   const doFetch = deps.fetch ?? fetch;
+  const retryMs = deps.timing?.retryMs ?? RETRY_MS;
+  const verifyEveryMs = deps.timing?.verifyEveryMs ?? VERIFY_EVERY_MS;
   const driving = new Map<string, Promise<void>>();
   const timers = new Map<string, NodeJS.Timeout>();
   const attempts = new Map<string, number>();
@@ -867,7 +880,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
             stage: stage === "rolling-back" ? stage : "waiting",
             error: `${error.message}. Trying again.`,
           });
-          const timer = setTimeout(() => void drive(id), RETRY_MS[Math.min(tries, RETRY_MS.length - 1)]).unref();
+          const timer = setTimeout(() => void drive(id), retryMs[Math.min(tries, retryMs.length - 1)]).unref();
           timers.set(id, timer);
           return;
         }
@@ -940,7 +953,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       verifyTimer = null;
       const move = store.serverMoves.all("from").find((m) => dataOf(m).stage === "verifying");
       if (move) void verify(move.id);
-    }, VERIFY_EVERY_MS).unref();
+    }, verifyEveryMs).unref();
   }
 
   /** A move still waiting for its owner to allow it in the new Cortex, until that runs out (as `underway`). */

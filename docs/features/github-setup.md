@@ -76,14 +76,17 @@ commitlint checks every commit in the PR, not only its title.
   - `static checks`: format, lint, typecheck, knip, doc links and `github:check`, once, on Ubuntu (none of them
     depends on the OS).
   - `test (<os>, packages)`: the contracts, desktop, web and scripts tests, then `pnpm desktop:build`.
-  - `test (<os>, server 1/4)` to `server 4/4`: the server suite, which is most of the time, in vitest shards
-    (`--shard`).
+  - `test (ubuntu-latest, server 1/4)` to `server 4/4`, and `test (windows-latest, server 1/6)` to `server 6/6`: the
+    server suite, which is most of the time, in vitest shards (`--shard`). Windows has six, since the same suite takes
+    about three times as long there. The shards are split by each file's time on Windows CI, heaviest first, with the table in
+    `apps/server/src/test/shardSequencer.ts`; a file it doesn't list counts as fast. Add a file there once it takes
+    seconds.
   - `check (ubuntu-latest)` and `check (windows-latest)`: the required checks. Each is a small job on Ubuntu that
     waits for the static checks and its OS's test jobs (`if: always()`) and passes only when all of them passed.
     Splitting or resharding the work behind them doesn't rename a required check, so the ruleset doesn't change.
 
-  Both OSes share one test matrix and one list of steps through YAML anchors (`&test-steps`, `*test-steps`; GitHub
-  doesn't support `<<:` merge keys). On Windows the first step excludes the checkout and temp folders from
+  Each OS has its own matrix (four server shards on Ubuntu, six on Windows), and both share one list of steps through
+  a YAML anchor (`&test-steps`, `*test-steps`; GitHub doesn't support `<<:` merge keys). On Windows the first step excludes the checkout and temp folders from
   Defender's real-time scan, which otherwise slows every file git, pnpm and the tests write. Steps run in bash on
   both OSes.
 - `.github/workflows/commitlint.yml` lints the PR's commits and its title: the `commitlint` check. The title is

@@ -20,6 +20,7 @@ import type { ShellRequest } from "../shellCommand.ts";
 import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import { sailPlace } from "./workWait.ts";
 import { defaultRunGit, type RunGit } from "../backup.ts";
+import { SERVER_WAIT } from "../../test/timeouts.ts";
 
 // Work without a task on a cloud server (ADRs 0032, 0044): the server decides every run and sends it to a machine, which
 // one, and that what no machine can do now waits rather than fails.
@@ -726,12 +727,12 @@ describe("a script of a cloud server's automation", () => {
     await vi.waitFor(async () => {
       await passes(board);
       expect(runs(key)).toHaveLength(1);
-    });
+    }, SERVER_WAIT);
     later(60);
     await vi.waitFor(async () => {
       await passes(board);
       expect(did.scripts).toHaveLength(2);
-    });
+    }, SERVER_WAIT);
     await passes(board, board, board);
     expect(did.scripts).toHaveLength(2);
     expect(did.scripts[0]!.cwd).toBe(runner.services.projects.list()[0]!.workspaceRoot);
@@ -803,7 +804,7 @@ describe("one agent and one stop per task on a machine", () => {
     net.answering = async (path) => {
       if (path !== "/fleet/jobs" || lostId) return;
       const job = spy.mock.calls.map(([j]) => j as { id: string; kind: string }).find((j) => j.kind === "project-run")!;
-      await vi.waitFor(() => expect(runner.services.sail.adopted(job.id)?.status).toBe("succeeded"));
+      await vi.waitFor(() => expect(runner.services.sail.adopted(job.id)?.status).toBe("succeeded"), SERVER_WAIT);
       runner.integrations.runnerHost.jobs.forget(job.id);
       lostId = job.id;
       net.loseAnswers = 1;
@@ -1038,7 +1039,7 @@ describe("one agent and one stop per task on a machine", () => {
     hold.agent = new Promise((resolve) => (release = resolve));
     const pass = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(did.agents).toHaveLength(1));
+      await vi.waitFor(() => expect(did.agents).toHaveLength(1), SERVER_WAIT);
       expect(runner.integrations.runnerHost.workInFlight()).toBe(1);
     } finally {
       release();
@@ -1059,7 +1060,7 @@ describe("one agent and one stop per task on a machine", () => {
     did.wait = new Promise((resolve) => (end = resolve));
     const pending = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(did.commands).toHaveLength(1));
+      await vi.waitFor(() => expect(did.commands).toHaveLength(1), SERVER_WAIT);
       await board.integrations.fleetSync.stopHeld(made.id);
       expect(did.commands[0]!.signal?.aborted).toBe(true);
     } finally {
@@ -1078,7 +1079,7 @@ describe("one agent and one stop per task on a machine", () => {
     hold.agent = new Promise((resolve) => (end = resolve));
     const going = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(did.agents).toHaveLength(1));
+      await vi.waitFor(() => expect(did.agents).toHaveLength(1), SERVER_WAIT);
       expect(board.services.holds.get(made.id)).toBeNull();
       expect(board.services.sail.runsForTask(made.id)[0]).toMatchObject({
         status: "running",

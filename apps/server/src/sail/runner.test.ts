@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve as resolvePath } from "node:path";
+import { join, relative, resolve as resolvePath } from "node:path";
 import {
   BRAND,
   EMPTY_MODEL_TIERS,
@@ -33,7 +33,7 @@ import { RUN_SERVER_NAME } from "../mcp/runTokens.ts";
 import { FAKE_SESSION_ID, startRunToolsServer, writeFakeAcpAgent } from "../test/fakeAcpAgent.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT } from "../test/timeouts.ts";
+import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT, SERVER_WAIT } from "../test/timeouts.ts";
 
 /** Built at runtime, so it reads as no credential to anything scanning the source. */
 const BOARD_TOKEN = ["board", "test", "value"].join("-");
@@ -240,6 +240,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       patches,
       looks,
       retries,
+      worktrees: repo.worktrees,
     };
   }
 
@@ -349,7 +350,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     two.h.services.projects.update(two.project.id, { workspaceRoot: link });
     const running = one.start({ options: { runner: "headless" } });
     try {
-      await vi.waitFor(() => expect(one.jobs).toHaveLength(1));
+      await vi.waitFor(() => expect(one.jobs).toHaveLength(1), SERVER_WAIT);
       await expect(two.start({ options: { runner: "headless" } })).rejects.toThrow(MachineWaitError);
       expect(two.jobs.map((job) => job.cwd)).toEqual([]);
     } finally {
@@ -540,7 +541,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       });
       h.services.projects.update(project.id, { workspaceRoot: folder });
       const running = start({ options: { runner: "headless" } });
-      await vi.waitFor(() => expect(jobs).toHaveLength(1));
+      await vi.waitFor(() => expect(jobs).toHaveLength(1), SERVER_WAIT);
       const second = start({ options: { runner: "headless" } });
       await expect(second).rejects.toBeInstanceOf(MachineWaitError);
       await expect(second).rejects.toThrow(`another of Sail's runs is working in ${folder}`);
@@ -1917,7 +1918,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     describe("a run with no task", () => {
       it("runs headless in an empty folder of its own that is gone afterwards, with no worktree or link", async () => {
-        const { h, task, run, jobs, start, patches } = setup({ t3: T3_UP });
+        const { h, task, run, jobs, start, patches, worktrees } = setup({ t3: T3_UP });
         const out = await start({
           run: { ...run, taskId: null },
           access: "none",
@@ -1935,7 +1936,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           { costUsd: 0.75 },
         ]);
         const job = jobs[0]!;
-        expect(job.cwd).not.toContain("worktrees");
+        // Not under the worktrees folder (the temp folder's own path may say "worktrees").
+        expect(relative(worktrees, job.cwd).startsWith("..")).toBe(true);
         expect(existsSync(job.cwd)).toBe(false);
         expect(job.prompt).toBe("Do the task");
         expect(job.args[job.args.indexOf("--name") + 1]).toBe("Sail session");

@@ -286,6 +286,30 @@ describe("signing in with a passkey", () => {
     expect(await res.text()).toContain("isn&#39;t one of this board&#39;s");
   });
 
+  it("refuses an address that keeps failing for a minute, even with the owner's passkey", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { h, authenticator } = await withPasskey();
+    const guesser = browserOf(h);
+    for (let i = 0; i < 10; i++) expect((await signIn(guesser, softAuthenticator())).status).toBe(403);
+    const refused = await signIn(guesser, authenticator);
+    expect(refused.status).toBe(429);
+    expect(await refused.text()).toContain("Too many tries");
+    // The setup link's options and a new passkey are refused alike, before any check of the code.
+    const options = await guesser.request(PASSKEY_NEW_OPTIONS_PATH, { method: "POST", json: { code: "guess" } });
+    expect(options.status).toBe(429);
+    expect((await guesser.request(PASSKEY_NEW_PATH, form({ response: "{}", code: "guess" }))).status).toBe(429);
+    vi.setSystemTime(Date.now() + 61_000);
+    expect((await signIn(guesser, authenticator)).status).toBe(302);
+  });
+
+  it("counts a setup link that is used, expired or not the board's as a failure", async () => {
+    const h = server();
+    const guesser = browserOf(h);
+    const ask = () => guesser.request(PASSKEY_NEW_OPTIONS_PATH, { method: "POST", json: { code: "guess" } });
+    for (let i = 0; i < 10; i++) expect((await ask()).status).toBe(403);
+    expect((await ask()).status).toBe(429);
+  });
+
   it("asks to start again without the signing-in cookie", async () => {
     const { h, authenticator } = await withPasskey();
     const browser = browserOf(h);

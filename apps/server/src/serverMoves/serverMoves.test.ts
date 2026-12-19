@@ -32,6 +32,7 @@ import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
 import { sha256 } from "../services/credentials.ts";
 import { RETURN_KEY_SECRET, keyHashOf } from "./receiver.ts";
 import { signInFileEnv } from "./signInFile.ts";
+import { SERVER_WAIT } from "../test/timeouts.ts";
 
 // Moving a whole Cortex to another one (ADR 0043), with both running for real and the owner's browser in between.
 
@@ -58,10 +59,14 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+/** A move's tries and checks, which a real one spaces out over seconds, a few tenths of a second apart. */
+const FAST_MOVES = { retryMs: [100, 200, 400], verifyEveryMs: 200, sendBackEveryMs: 200 };
+
 /** A Cortex that starts again, on the same port and data dir, when a move switches it to the copy. */
 async function cortex(
-  overrides: IntegrationOverrides = {},
+  given: IntegrationOverrides = {},
 ): Promise<{ now: () => BoardsServer; restarted: () => Promise<void> }> {
+  const overrides: IntegrationOverrides = { serverMoveTiming: FAST_MOVES, ...given };
   let current = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port: await freePort() }, overrides);
   let restarting: Promise<void> = Promise.resolve();
   const hook = (s: BoardsServer) =>
@@ -205,6 +210,39 @@ describe("moving the whole server to another Cortex", () => {
     expect(done.keptUntil).toBeTruthy();
     const current = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
     expect(current.movedTo?.address).toBe(now.server.url);
+  }, 30_000);
+
+  it("goes on from where it was when the Cortex that sends is restarted part way through the copy", async () => {
+    // The first part of the copy is held, and never answered: the process that sent it is gone.
+    let hold = true;
+    let held = false;
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (hold && init?.method === "PUT" && /\/server-moves\/[a-z0-9]+\/files\//.test(url)) {
+        held = true;
+        return new Promise<Response>(() => {});
+      }
+      return fetch(input, init);
+    };
+    const fresh = await cortex();
+    const sending = await boardsServer(
+      { role: "cortex", signIn: TEST_SIGN_IN, port: await freePort() },
+      { serverMoveTiming: FAST_MOVES, moveFetch },
+    );
+    const { task } = await seed(sending);
+    const [atOld, atNew] = await Promise.all([ownerBrowser(sending), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await vi.waitFor(() => expect(held).toBe(true), { timeout: 10_000 });
+    expect(sending.host.store.serverMoves.get(started.id)?.data).toMatchObject({ stage: "copying" });
+
+    hold = false;
+    const again = await sending.restart({ serverMoveTiming: FAST_MOVES, moveFetch });
+    const verifying = await until(await ownerBrowser(again), "verifying");
+    await fresh.restarted();
+    expect(verifying.id).toBe(started.id);
+    const first = fresh.now().host.moving.contextOf(fresh.now().host.defaultId())!;
+    expect(first.services.tasks.detail(task.id).title).toBe("Do it");
+    expect(again.host.list().every((b) => b.state === "archived")).toBe(true);
   }, 30_000);
 
   it("rolls back: the new one stands down and the old one's boards run again", async () => {
@@ -549,7 +587,7 @@ describe("moving the whole server to another Cortex", () => {
     await vi.waitFor(async () => {
       const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
       expect(move?.error).toBeTruthy();
-    });
+    }, SERVER_WAIT);
     const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
     expect(move).toMatchObject({ stage: "rolling-back" });
     expect(move?.error).toContain("revoked here");
@@ -723,7 +761,10 @@ describe("moving the whole server to another Cortex", () => {
     );
     there = await there.restart();
     // Started again, it finishes by itself: the copy is shut, and the old Cortex's roll back is answered as done.
-    await vi.waitFor(() => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]));
+    await vi.waitFor(
+      () => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]),
+      SERVER_WAIT,
+    );
     expect(await read()).toBe(401);
     expect((await post("rollback")).status).toBe(200);
     await until(atOld, "rolled-back");
@@ -1006,7 +1047,10 @@ describe("moving the whole server to another Cortex", () => {
     expect(there.host.serverMoves!.devicesRefusal("setup")).toMatch(/moved back to/);
     answer();
     expect((await rolling).status).toBe(200);
-    await vi.waitFor(() => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]));
+    await vi.waitFor(
+      () => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]),
+      SERVER_WAIT,
+    );
     expect(there.host.serverMoves!.devicesRefusal("setup")).toBeNull();
     // Rolled back, the owner may turn one on here, knowing a copy runs there.
     const restored = await atThere.request(`/api/boards/${shelved.id}/restore`, { method: "POST", json: {} });
@@ -1216,11 +1260,11 @@ describe("moving the whole server to another Cortex", () => {
       method: "POST",
       json: { target: { kind: "address", url: other.now().server.url }, replace: a.id },
     });
-    await vi.waitFor(() => expect(helloHeld).not.toBeNull());
+    await vi.waitFor(() => expect(helloHeld).not.toBeNull(), SERVER_WAIT);
     // A's yes comes back, its key exchange held.
     holdKey = true;
     const landed = atOld.request(`${back.pathname}${back.search}`);
-    await vi.waitFor(() => expect(keyHeld).not.toBeNull());
+    await vi.waitFor(() => expect(keyHeld).not.toBeNull(), SERVER_WAIT);
 
     helloHeld!();
     expect((await b).status).toBe(201);

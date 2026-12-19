@@ -121,6 +121,9 @@ export interface FleetSyncDeps {
   freshness?: HeldFreshness;
   /** Fetches an image this server keeps only in its bucket (one restored before its images came back). */
   bringImage?: (id: string) => Promise<void>;
+  /** Tests: how long a read of a machine's log is held open, and the first wait after a failed one. */
+  pollWaitMs?: number;
+  retryMs?: number;
   now?: () => Date;
   log?: Logger;
 }
@@ -200,6 +203,8 @@ export interface FleetSync {
 export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   const log = deps.log ?? console;
   const now = deps.now ?? (() => new Date());
+  const pollWaitMs = deps.pollWaitMs ?? POLL_WAIT_MS;
+  const retryMinMs = deps.retryMs ?? RETRY_MIN_MS;
   const services = () => deps.services();
   let callTool: CallTool | null = null;
   let callRun: RunCaller | null = null;
@@ -340,7 +345,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
   /** Reads one machine's log for as long as the board runs and still knows the machine. */
   async function loop(machineId: string): Promise<void> {
-    let delay = RETRY_MIN_MS;
+    let delay = retryMinMs;
     /** Since when the machine's log couldn't be read, and how many rounds failed: said once down, once back. */
     let down: { since: number; failures: number } | null = null;
     try {
@@ -353,11 +358,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         // Read here, with the check above: a failed round can end after the board's database has closed.
         const name = () => machine.name;
         try {
-          const result = await pump(machineId, { wait: POLL_WAIT_MS });
+          const result = await pump(machineId, { wait: pollWaitMs });
           // An entry this board can't read stays where it is, and the runner answers at once while it does: wait
           // as for a machine that can't be reached, rather than ask again straight away.
           if (result.error) throw new Error(result.error);
-          delay = RETRY_MIN_MS;
+          delay = retryMinMs;
           if (down) {
             const failures = down.failures;
             logInfo(

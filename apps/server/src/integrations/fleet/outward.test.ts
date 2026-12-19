@@ -70,6 +70,10 @@ async function start(config: Partial<Config>, overrides: IntegrationOverrides = 
     full,
     withoutProcesses({
       log: quiet,
+      // Sail's pass after a change, and the next try at a machine that didn't answer, come at once rather than after
+      // 1s and 2s: most of what this file waits for.
+      sailDebounceMs: 20,
+      fleet: { retryMs: 50 },
       runnerHost: {
         outward: {
           fileCheckMs: 50,
@@ -967,12 +971,24 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
    *  an agent signed in (`signedOut`: not). With `holdRuns` the machines' Sail runs start nothing and keep going until
    *  the test ends: one that fails frees its room, and a real one's processes keep the machine's folder, which Windows
    *  can't remove while they run. */
-  async function cloudWith(names: string[], without: string[] = [], signedOut: string[] = [], holdRuns = false) {
+  async function cloudWith(
+    names: string[],
+    without: string[] = [],
+    signedOut: string[] = [],
+    holdRuns: boolean | "until-failed" = false,
+  ) {
     let release!: () => void;
     const going = new Promise<void>((resolve) => (release = resolve));
+    // "until-failed": held until failRuns(), then each fails, as a run that won't start there does.
+    let failed!: () => void;
+    const failing = new Promise<void>((resolve) => (failed = resolve));
     const sailRunner: Runner | undefined = holdRuns
       ? {
           start: async () => {
+            if (holdRuns === "until-failed") {
+              await failing;
+              throw new Error("It won't start here");
+            }
             await going;
             return { runner: "headless", result: "Done" };
           },
@@ -1029,7 +1045,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
       machines[name] = { id, runner, leave };
     }
     // Before the servers close: cleanups run last first.
-    cleanups.push(() => release());
+    cleanups.push(() => (release(), failed()));
     services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" });
     const plan = {
       phases: [{ title: "Build", steps: [{ title: "Write it" }] }],
@@ -1063,6 +1079,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
       passes,
       holder,
       has,
+      failRuns: failed,
     };
   }
 
@@ -1101,6 +1118,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     expect(services.tasks.summary(nobody).attention).toEqual([]);
   });
 
+  // Sail's own pick, not a task already sent there: the picker's in-memory tests pass the machine in themselves.
   it("starts no more on a machine than its daily run cap, Cortex's own starts there counting toward it", async () => {
     const { services, machines, planned, passes, holder, has, integrations } = await cloudWith(
       ["engine"],
@@ -1118,7 +1136,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     await until(() => expect(has("engine", first)).toBe(true));
     // Its agent runs there, so the start is the machine's, not Cortex's own.
     expect(machineUsageToday(services, engine, new Date()).started).toBe(1);
-    expect(services.sail.usage(["start-planned"], new Date(0).toISOString()).started).toBe(0);
+    expect(services.sail.usage([SAIL_START_PLANNED], new Date(0).toISOString()).started).toBe(0);
 
     // The machine has room for more, but its cap for the day is spent: the next waits in Planned, its attempt unspent.
     const second = planned("Second", engine);
@@ -1384,14 +1402,21 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
   });
 
   it("frees a machine's room when a task it was handed won't start there", async () => {
-    const { services, machines, planned, passes, holder } = await cloudWith(["engine"]);
+    const { services, machines, planned, passes, holder, failRuns } = await cloudWith(
+      ["engine"],
+      [],
+      [],
+      "until-failed",
+    );
     services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 1 });
     const first = planned("First", machines.engine!.id);
     await until(() => expect(holder(first)).toBe("engine"));
     const second = planned("Second", machines.engine!.id);
     await passes();
     expect(holder(second)).toBeNull();
+    // Not tried again: the next one takes the room its failed start leaves.
     asOwner(() => services.tasks.update(first, { sail: false }, "user"));
+    failRuns();
     await until(() => expect(holder(second)).toBe("engine"));
   });
 
