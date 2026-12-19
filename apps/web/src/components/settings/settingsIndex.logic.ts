@@ -1,5 +1,5 @@
 // The settings index: every sub-section and row of the settings page with the words people search for it by, and
-// where it lives. Settings search matches over it, and the settings "Ask" (#122) puts it in its prompt, so it stays
+// where it lives. Settings search matches over it, and the settings "Ask" puts it in its prompt, so it stays
 // plain data. Sub-sections come from `SETTINGS_GROUPS` and the rows that are generated (notification kinds, model
 // tiers) from their contracts; the rest are listed here by hand, which `settingsIndex.logic.test.ts` checks against
 // the ids the components render, so a row added without an entry fails a test.

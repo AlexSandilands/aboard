@@ -639,10 +639,12 @@ describe("a run's board slice", () => {
       60_000,
     );
     const client = await connect(h, token);
+    // A run's agent works on a machine, so its text is what an agent there reads, not one calling Cortex itself.
+    const runner = createTestHarness({ role: "runner" });
     try {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual([...names].sort());
-      const onBoard = await boardTools();
+      const onBoard = await boardTools(runner);
       for (const name of ["get_task", "add_note"]) {
         expect(tools.find((t) => t.name === name)?.description).toBe(onBoard.find((t) => t.name === name)?.description);
       }
@@ -655,6 +657,7 @@ describe("a run's board slice", () => {
       }
     } finally {
       await client.close();
+      runner.db.close();
     }
   });
 

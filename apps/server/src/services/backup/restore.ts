@@ -203,7 +203,7 @@ export function loadDump(
     return false;
   });
   const restored = new Set<string>(tables.map(nameHere));
-  // A migration's rows of the tables a dump leaves out (#399), checked as strictly as the dump's own.
+  // A migration's rows of the tables a dump leaves out, checked as strictly as the dump's own.
   const extraTables = extras
     ? MIGRATION_TABLES.filter((table) => {
         if (existing.has(table)) return true;
@@ -362,7 +362,7 @@ export interface RestoreResult {
 
 export interface RestoreOptions {
   force?: boolean;
-  /** A migration's rows beside the dump (#399), at the dump's schema version. */
+  /** A migration's rows beside the dump, at the dump's schema version. */
   extras?: MigrationExtras | null;
   /** The backup folder the dump was read from, and the data dir's attachments folder to copy its images into. */
   attachments?: { from: string | null; to: string };

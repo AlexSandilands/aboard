@@ -4,9 +4,8 @@ import { shQuote } from "../terminal.ts";
 
 // The one script that says what a CLI session on a machine would find (docs/features/fleet.md#ready-for):
 // tmux, each CLI on a login shell's PATH, the OS and its package manager, and for a session about to open its folder
-// and tmux session. The runner runs it itself for the card; the board runs it over ssh just before a session opens
-// (remotePreflight). It is POSIX sh with no double quote, so it crosses cmd.exe on a Windows board and reads the same
-// whether the login shell ssh hands it to is a POSIX shell or fish (loginShellQuote).
+// and tmux session. The runner runs it itself, through the user's login shell (readiness.ts). It is POSIX sh with no
+// double quote, so it reads the same whether that shell is a POSIX shell or fish (loginShellQuote).
 
 /**
  * Where a login shell on the machine may not look but a CLI installer puts things. A non-interactive ssh command

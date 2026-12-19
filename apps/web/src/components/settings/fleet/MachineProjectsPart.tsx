@@ -17,7 +17,7 @@ import { SetUpCheckoutDialog } from "./SetUpCheckoutDialog";
 const reachable = (machine: Machine) => machine.connection === "connected";
 
 /**
- * The project's checks there (#228): how many pass in a badge, and every check behind Show checks. What fails is also
+ * The project's checks there: how many pass in a badge, and every check behind Show checks. What fails is also
  * in Ready for's Needs you, with its fix, so the rows here only say how each stands.
  */
 function ProjectChecks({ checks, machine }: { checks: MachineProjectChecks; machine: Machine }) {

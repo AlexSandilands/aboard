@@ -90,7 +90,7 @@ export function mainCandidates(services: Services, tasks: readonly TaskSummary[]
   if (all.length === 0) return [];
   const active = services.sail
     .status()
-    // A machine merges what it holds by itself; only this server's own merges hold a repository here.
+    // Cortex does every merge itself; a run recorded on a machine merges nothing, so it holds no repository here.
     .active.filter((r) => r.automation === SAIL_MERGE_EPIC_PRS && r.taskId !== null && !r.machine);
   const busy = new Set<string>();
   for (const run of active) {

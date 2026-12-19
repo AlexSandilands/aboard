@@ -645,8 +645,8 @@ models and hand-offs are each a row in a list, however many there are:
 - **Providers** (`agents.providers`, `agents/CloudProvidersSection.tsx`): a switch per offered provider, with its
   blurb and, once on, what it can't be held to (`providerNotes`): the agents the machines use for the board's tasks.
   The CLIs, their paths and logins are each machine's, on its card under Server › Fleet. The board's provider
-  editors (Add provider, a CLI path, the MCP entry and skill rows, Re-check) were removed in #401 and aren't on Cortex
-  yet; a follow-up brings them back through a runner. An `agents.providers.<id>.<row>` target still sets
+  editors (Add provider, a CLI path, the MCP entry and skill rows, Re-check) went with the board role and aren't on
+  Cortex: a machine's CLIs are set on its card. An `agents.providers.<id>.<row>` target still sets
   `?provider=<id>`, which nothing reads now. Until a provider is on the sidebar shows only Providers and Custom
   hand-offs (`visibleSections`).
 - **Models** (`agents.models`, `agents/ModelsSection.tsx`): the tiers, then the custom models, on the left

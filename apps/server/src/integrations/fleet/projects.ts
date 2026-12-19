@@ -86,7 +86,7 @@ export function createMachineProjects(deps: {
     "request" | "can" | "checkouts" | "clonesProjects" | "refresh" | "list" | "waitFor" | "reading"
   >;
   work: Pick<RemoteWork, "taskless">;
-  /** The project's checklist on the machine, shown on its row, and what a folder just set starts (#228). */
+  /** The project's checklist on the machine, shown on its row, and what a folder just set starts. */
   checks?: Pick<ProjectChecks, "forMachine" | "checkoutSet">;
   bus: EventBus;
   runGit: RunGit;
@@ -208,7 +208,7 @@ export function createMachineProjects(deps: {
 
   /**
    * The URLs to offer for a clone: the board's own `origin` and the same repository over the other transport, the
-   * one pushes already work over on the machine (#220's checks) first.
+   * one pushes already work over on the machine (its checks) first.
    */
   const cloneUrlsOf = (machineId: string, remoteUrl: string): MachineCloneUrl[] => {
     const repo = remoteRepo(remoteUrl);

@@ -1,6 +1,10 @@
 # 0035 Any MCP app may connect to a cloud server once the owner signs in and allows it, as one connector device
 
-Status: Accepted
+Status: Accepted. Amended where it says WorkOS: the owner now signs in with whichever way the server is set to
+(`SIGN_IN`: passkeys, Tailscale, any OpenID Connect provider or WorkOS, chosen in
+[0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)), and an app's confirm page follows that
+sign-in whichever it is. Every server is a Cortex, so "a board on a computer is unchanged" no longer applies: with
+`local` sign-in an app on this computer is the owner and needs no sign-in.
 
 Amends [0025](0025-cortex-cloud-server.md), which had WorkOS sign Claude's connector in, and
 [0026](0026-cortex-sign-in-and-devices.md), whose credentials were all handed over once, by the owner, and never

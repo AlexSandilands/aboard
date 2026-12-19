@@ -1,7 +1,8 @@
 # 0031 A machine joins with a short code, and a new install takes an old machine's place only when the user says so
 
 Status: Accepted. Since #401 no machine is reached over SSH or at an address: every one joins with a code, or with a
-credential piped to `connect`
+credential piped to `connect`. A replaced machine's started task goes on from what was pushed, with no forked branch
+(see [0028](0028-a-lost-machines-tasks-are-reassigned-by-hand.md)'s Status)
 
 Amends [0026](0026-cortex-sign-in-and-devices.md) (one more open path), [0027](0027-runners-connect-outward.md) (a
 credential made for one machine, and replacing one) and
@@ -53,8 +54,8 @@ The outline was decided on #368.
 - **The new install takes over the old machine's record**: name, number prefix, limits, note, project settings and the approvals
   given for it ([0030](0030-the-owner-approves-what-others-add.md)). The old install's credentials are revoked at once.
 - **What the old machine held comes back to the board, set to run on the replacement.** A task nobody had started goes
-  on as it was. One that had started has Sail turned off, is flagged, and goes to the new install only on a branch
-  forked from what was last pushed, as 0028 has it: the old disk may still exist, with an agent on it.
+  on as it was. One that had started has Sail turned off, is flagged, and goes to the new install, which starts from what was last pushed (a forked branch, as first decided here, is no longer
+  made: see Status). The old disk may still exist, with an agent on it.
 
 ## Consequences
 

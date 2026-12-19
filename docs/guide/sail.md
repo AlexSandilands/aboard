@@ -490,8 +490,8 @@ run, the section says why instead (idle with nothing to check, nothing changed s
 hours, today's cap reached). **▶ Run
 now** runs it for the project straight away, even when it's idle, unless it is already running, Sail is paused,
 it's quiet hours or a daily cap is reached; then a message says so. While it's on, the lane's pill shows the time to
-the next check too (`Sail · 12m`). Switch that off under **Settings → Appearance → Sail countdown on
-lanes**. **History** in the popover's card opens the run history filtered to that project.
+the next check too (`Sail · 12m`). Switch that off under **Settings → Board → Appearance → Sail
+countdown on lanes**. **History** in the popover's card opens the run history filtered to that project.
 
 A failed run on a task can also be retried by hand: **Retry** on the run in the task panel's Sail section.
 

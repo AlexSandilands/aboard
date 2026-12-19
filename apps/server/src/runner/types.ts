@@ -24,8 +24,8 @@ export interface RunnerScope {
    */
   dropStore(boardId: string): Promise<string | null>;
   /**
-   * How this store asks the Cortex it works for, whose tasks it keeps no copies of (ADR 0042); null when the runner
-   * connects to no Cortex (a board on a computer pairs with it, or it connects to one), which keeps copies as before.
+   * How this store asks the Cortex it works for, whose tasks it keeps no copies of (ADR 0042); null while the runner
+   * isn't connected to one.
    */
   cortex(): CortexLink | null;
   /**

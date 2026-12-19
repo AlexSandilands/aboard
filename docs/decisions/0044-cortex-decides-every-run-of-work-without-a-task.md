@@ -1,8 +1,12 @@
 # 0044 Cortex decides every run of work without a task, and Any machine picks one for each run
 
-Status: Accepted
+Status: Accepted. Recorded by #425: Orchestrate, which runs on one machine, reads another machine's work on a task with
+its run tool `machine_status(task)` (the task's branches, what isn't pushed, uncommitted changes), in place of a check
+agent on that machine (#411). The owner accepted that this may not be enough for every question Orchestrate asks; a
+follow-up would be a decision of its own.
 
-Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. A board on a computer is unchanged.
+Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. Every server is a Cortex since [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md), on this computer
+too, so it applies to every board.
 
 Amends [0032](0032-work-without-a-task-runs-on-the-projects-machine.md) (who decides a schedule and other people's pull
 requests, the ownership lists and their hand-off, whose clock a schedule goes by, who posts a review of someone else's

@@ -23,9 +23,9 @@ import { handle, idParam, noContent, parseBody } from "../respond.ts";
 const MAX_JOIN_BODY_BYTES = 4 * 1024;
 
 /**
- * Joining with a short code (docs/features/fleet.md#joining-with-a-code, ADR 0031). Making one is for whoever may manage
- * devices: the signed-in owner of a cloud server, or this computer on a board. No tool does. The swap is the one thing
- * a machine without a credential may ask, so both guards let its path through and everything it needs is checked here.
+ * Joining with a short code (docs/features/fleet.md#joining-with-a-code, ADR 0031). Making one is for the owner; no
+ * tool does. The swap is the one thing a machine without a credential may ask, so Cortex's guard (publicGuard.ts) lets
+ * its path through and everything it needs is checked here.
  *
  * Registered before `/api/fleet/:id`, which would take `join-codes` for a machine.
  */

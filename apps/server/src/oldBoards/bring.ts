@@ -8,7 +8,7 @@ import { assertCloudDump, upgradeMigration } from "../services/backup/restore.ts
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { projectFates } from "./folder.ts";
 
-// Building boards on Cortex from an old data folder or a board file (#410): each as #399's migration built it on arrival,
+// Building boards on Cortex from an old data folder or a board file: each as the first migration into Cortex built it on arrival,
 // with all its history (ADR 0045): projects of one repository combined, machines' numbers made the board's,
 // approvals kept, Sail paused. A folder on the computer it came from is set on that computer's runner here, now if that
 // runner is one of Cortex's machines and connected, else once it is (`placeWaiting`).
@@ -79,7 +79,7 @@ const elsewhere = (dump: BoardDump, from: BoardFileSource): string[] =>
 
 /**
  * How a bring keeps approvals. The file's `from` is only what the file says: it decides nothing on its own. The owner
- * bringing boards in approves them, as #399 did; a file that says it is a Cortex's is held to its approvals, which is
+ * bringing boards in approves them, as the first migration into Cortex did; a file that says it is a Cortex's is held to its approvals, which is
  * stricter. Anyone else brings in only tasks that wait for the owner.
  */
 export const approvalsFor = (deps: Pick<BringDeps, "by" | "from">): "approved" | "exactly" | "none" =>

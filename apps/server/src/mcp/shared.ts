@@ -354,6 +354,16 @@ export const t3ThreadField = z
       "id, which needs no environmentId and which the board checks.",
   );
 
+/** `t3ThreadField` for an agent calling Cortex itself, which can't tell its thread or look up a bare id: another thread. */
+export const t3ThreadFieldOnCortex = z
+  .object({
+    environmentId: z.string().min(1).describe("The T3 Code environment the thread is in."),
+    threadId: z.string().min(1).describe("The thread's id."),
+  })
+  .describe(
+    "A T3 Code thread to link, by its environment and id. Not your own: this server can't tell which is yours.",
+  );
+
 export const planPhasesField = z
   .array(
     z.object({
@@ -441,6 +451,23 @@ export function projectRef(args: ProjectRefArgs, caller?: CallerMachine): Projec
 
 /** The machine a call was passed on from, which says where its folders are. */
 export const callerMachine = (tc: Pick<ToolContext, "passedOn">): CallerMachine | undefined => tc.passedOn;
+
+/**
+ * Whether the agent reading a tool's text calls Cortex itself, not through its machine's runner (which lists its own
+ * tools) or a Sail run's slice. Cortex reads no files and can't tell which session is the caller's, so text that tells
+ * an agent to pass a path or link itself says what to do instead there.
+ */
+export const directOnCortex = (tc: Pick<ToolContext, "ctx" | "fromRun">): boolean =>
+  tc.ctx.config.role === "cortex" && !tc.fromRun;
+
+/** What a tool's text says in place of linking the agent's own session or thread, for an agent calling Cortex itself. */
+export const NO_SELF_LINK_ON_CORTEX =
+  "Don't link your own session or T3 thread here: this server can't tell which one is yours. Link it through the " +
+  "runner on your machine, if you have one.";
+
+/** What a tool's text says in place of attaching screenshots by path, for an agent calling Cortex itself. */
+export const NO_IMAGE_PATHS_ON_CORTEX =
+  "This server reads no files, so `images` answers NEEDS_RUNNER here: put screenshots in the PR's description instead.";
 
 /** What the caller named the project by, for a result that says there is none. */
 export const projectRefText = (args: ProjectRefArgs): string =>
