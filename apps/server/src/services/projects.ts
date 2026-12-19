@@ -285,6 +285,16 @@ export function createProjectsService(
       .sort((a, b) => b.folder.length - a.folder.length)[0]?.p;
   };
 
+  /**
+   * Whether two spellings name one folder on `machine`: on Windows whatever their case and slashes, as its file system
+   * reads them; elsewhere only as written, but for a trailing slash, since a backslash or a space is part of a name.
+   */
+  const sameFolderOn = (machine: { platform: string | null }, a: string, b: string): boolean => {
+    if (machine.platform?.startsWith("win32")) return normalizeWorkspaceKey(a) === normalizeWorkspaceKey(b);
+    const tidy = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
+    return tidy(a) === tidy(b);
+  };
+
   /** Checks a machine and folder a project is to be keyed by: a machine of this board's, and no other project's. */
   const assertOnMachineFree = (onMachine: ProjectOnMachine, selfId?: string) => {
     const machine = repos.fleet.get(onMachine.machineId);
@@ -523,7 +533,17 @@ export function createProjectsService(
             );
           }
           const archived = matchOnMachine(onMachine.machineId, onMachine.folder, true);
-          if (archived?.archivedAt) return service.update(archived.id, { archived: false });
+          if (archived?.archivedAt) {
+            // Found by the looser key (`a\b` as `a/b`), so brought back only when its machine names the same folder.
+            const machine = repos.fleet.get(onMachine.machineId);
+            if (machine && !sameFolderOn(machine, archived.onMachine!.folder, onMachine.folder)) {
+              throw new AppError(
+                "CONFLICT",
+                `${onMachine.folder} can't be told apart from ${archived.onMachine!.folder} on ${machine.name}: choose another folder`,
+              );
+            }
+            return service.update(archived.id, { archived: false });
+          }
           assertOnMachineFree(onMachine);
         }
         const title =

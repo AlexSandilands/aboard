@@ -202,6 +202,23 @@ describe("projects", () => {
       expect(s.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } }).id).toBe(one.id);
     });
 
+    it("brings an archived one back only for the same folder as its machine names folders", () => {
+      const { s, engine, bridge } = cloud();
+      s.fleet.observe(bridge, { version: "1.0.0", protocolVersion: 1, platform: "win32-x64" });
+      const inside = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside" } });
+      s.projects.update(inside.id, { archived: true });
+      // Off Windows a backslash is part of a name: another folder, which the looser key can't tell apart.
+      expect(() => s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo\\inside" } })).toThrow(
+        "/srv/repo\\inside can't be told apart from /srv/repo/inside on engine: choose another folder",
+      );
+      expect(s.projects.get(inside.id).archivedAt).not.toBeNull();
+      expect(s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside/" } }).id).toBe(inside.id);
+      // On Windows the same folder may be named in another case or with the other slash.
+      const app = s.projects.create({ onMachine: { machineId: bridge, folder: "C:\\Repo\\App" } });
+      s.projects.update(app.id, { archived: true });
+      expect(s.projects.create({ onMachine: { machineId: bridge, folder: "c:/repo/app" } }).id).toBe(app.id);
+    });
+
     it("runs only on its machine, and re-points or re-keys by its repository", () => {
       const { s, engine, bridge } = cloud();
       const site = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
