@@ -24,7 +24,7 @@ import { RUN_SERVER_NAME } from "../mcp/runTokens.ts";
 import { FAKE_SESSION_ID, startRunToolsServer, writeFakeAcpAgent } from "../test/fakeAcpAgent.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT } from "../test/timeouts.ts";
+import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT, SERVER_WAIT } from "../test/timeouts.ts";
 
 /** Built at runtime, so it reads as no credential to anything scanning the source. */
 const BOARD_TOKEN = ["board", "test", "value"].join("-");
@@ -315,7 +315,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     for (const b of [one, two]) b.h.services.projects.update(b.project.id, { workspaceRoot: folder });
     const running = one.start({ options: { runner: "headless" } });
     try {
-      await vi.waitFor(() => expect(one.jobs).toHaveLength(1));
+      await vi.waitFor(() => expect(one.jobs).toHaveLength(1), SERVER_WAIT);
       await expect(two.start({ options: { runner: "headless" } })).rejects.toThrow(MachineWaitError);
       expect(two.jobs.map((job) => job.cwd)).not.toContain(folder);
     } finally {
@@ -379,7 +379,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       });
       h.services.projects.update(project.id, { workspaceRoot: folder });
       const running = start({ options: { runner: "headless" } });
-      await vi.waitFor(() => expect(jobs).toHaveLength(1));
+      await vi.waitFor(() => expect(jobs).toHaveLength(1), SERVER_WAIT);
       const second = start({ options: { runner: "headless" } });
       await expect(second).rejects.toBeInstanceOf(MachineWaitError);
       await expect(second).rejects.toThrow(`another of Sail's runs is working in ${folder}`);

@@ -19,6 +19,7 @@ import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import type { ShellRequest } from "../shellCommand.ts";
 import { pickFor } from "./picking.ts";
 import { handOverAtStart } from "./startOn.ts";
+import { SERVER_WAIT } from "../../test/timeouts.ts";
 
 // The fence on dispatch to a machine (fleet.md#the-dispatch-fence): a start on its way to a machine is asked again,
 // right before each POST and each retry, whether it is still wanted, approved and held where it was sent; Stop and a
@@ -163,8 +164,10 @@ async function setup(opts: { start?: Runner["start"]; dbPath?: string } = {}) {
   const stopWhileHeld = async (taskId: string, held: { open: () => void }) => {
     const before = pair.net.sent.length;
     const stopping = board.integrations.stopTask(taskId, "requested");
-    await vi.waitFor(() =>
-      expect(pair.net.sent.slice(before).map((sent) => sent.path)).toContainEqual(expect.stringMatching(/\/stop$/)),
+    await vi.waitFor(
+      () =>
+        expect(pair.net.sent.slice(before).map((sent) => sent.path)).toContainEqual(expect.stringMatching(/\/stop$/)),
+      SERVER_WAIT,
     );
     held.open();
     await stopping;
@@ -192,7 +195,7 @@ describe("a start on its way to a machine", () => {
     const settings = holdSettings();
     const going = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true), SERVER_WAIT);
       asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
         board.services.tasks.update(made.id, { description: "Changed before start" }, "agent"),
       );
@@ -210,7 +213,7 @@ describe("a start on its way to a machine", () => {
     const settings = holdSettings();
     const going = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true), SERVER_WAIT);
       asOwner(() => board.services.tasks.update(made.id, { sail: false }, "user"));
       await stopWhileHeld(made.id, settings);
     } finally {
@@ -226,7 +229,7 @@ describe("a start on its way to a machine", () => {
     const settings = holdSettings();
     const going = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true), SERVER_WAIT);
       await stopWhileHeld(made.id, settings);
     } finally {
       settings.open();
@@ -248,7 +251,7 @@ describe("a start on its way to a machine", () => {
     const settings = holdSettings();
     const going = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true), SERVER_WAIT);
       await asOwner(() => board.integrations.fleetSync.reassign(made.id, other.machine.id, "user"));
       expect(board.services.holds.get(made.id)?.machineId).toBe(other.machine.id);
     } finally {
@@ -289,7 +292,7 @@ describe("a start on its way to a machine", () => {
     const settings = holdSettings();
     const going = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true), SERVER_WAIT);
       await stopWhileHeld(made.id, settings);
     } finally {
       settings.open();
@@ -309,7 +312,7 @@ describe("a start whose machine is checked again right before it is sent", () =>
     const check = holdNext("/machine/descriptor");
     const going = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(check.state.waiting).toBe(true));
+      await vi.waitFor(() => expect(check.state.waiting).toBe(true), SERVER_WAIT);
       asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
         board.services.tasks.update(made.id, { description: "Changed before start" }, "agent"),
       );
@@ -329,7 +332,7 @@ describe("a start whose machine is checked again right before it is sent", () =>
     const going = board.integrations.sailSettled();
     let stopping: Promise<unknown> = Promise.resolve();
     try {
-      await vi.waitFor(() => expect(check.state.waiting).toBe(true));
+      await vi.waitFor(() => expect(check.state.waiting).toBe(true), SERVER_WAIT);
       stopping = board.integrations.stopTask(made.id, "requested");
       await new Promise((resolve) => setTimeout(resolve, 20));
     } finally {
@@ -354,7 +357,7 @@ describe("a start whose machine is checked again right before it is sent", () =>
     const check = holdNext("/machine/descriptor");
     const going = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(check.state.waiting).toBe(true));
+      await vi.waitFor(() => expect(check.state.waiting).toBe(true), SERVER_WAIT);
       await asOwner(() => board.integrations.fleetSync.reassign(made.id, other.machine.id, "user"));
       expect(board.services.holds.get(made.id)?.machineId).toBe(other.machine.id);
     } finally {
@@ -372,7 +375,7 @@ describe("a start whose task was changed and approved again on its way", () => {
     const settings = holdSettings();
     const going = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true), SERVER_WAIT);
       asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
         board.services.tasks.update(made.id, { title: "Do something else" }, "agent"),
       );
@@ -426,7 +429,7 @@ describe("Stop while a start waits to try its machine again", () => {
       return request(id, path, ...rest);
     });
     const going = board.integrations.sailSettled();
-    await vi.waitFor(() => expect(tries).toBe(1));
+    await vi.waitFor(() => expect(tries).toBe(1), SERVER_WAIT);
     const at = performance.now();
     const stopped = await board.integrations.stopTask(made.id, "requested");
     // A retry waits two seconds and more; the stop doesn't wait for it.
@@ -455,7 +458,7 @@ describe("a task's command on its way to a machine", () => {
       return request(id, path, ...rest);
     });
     const going = board.integrations.sailSettled();
-    await vi.waitFor(() => expect(tries).toBe(1));
+    await vi.waitFor(() => expect(tries).toBe(1), SERVER_WAIT);
     await board.integrations.stopTask(made.id, "requested");
     await going;
     expect(commands).toHaveLength(0);
@@ -482,7 +485,7 @@ describe("a task's command on its way to a machine", () => {
     await sync();
     const lost = firstTryLost(board);
     const going = board.integrations.sailSettled();
-    await vi.waitFor(() => expect(lost.tries).toBe(1));
+    await vi.waitFor(() => expect(lost.tries).toBe(1), SERVER_WAIT);
     asOwner(() => board.services.sail.setScope("board", null, key, { mode: "off" }));
     await going;
     expect(commands).toHaveLength(0);
@@ -494,7 +497,7 @@ describe("a task's command on its way to a machine", () => {
     later(61);
     const lost = firstTryLost(board);
     const going = board.integrations.sailSettled();
-    await vi.waitFor(() => expect(lost.tries).toBe(1));
+    await vi.waitFor(() => expect(lost.tries).toBe(1), SERVER_WAIT);
     asOwner(() => board.services.sail.setScope("board", null, key, { mode: "preview" }));
     await going;
     expect(commands).toHaveLength(0);
@@ -507,8 +510,9 @@ describe("Stop while the task's machine can't be reached", () => {
     const made = await sailTask();
     net.up = false;
     const going = board.integrations.sailSettled();
-    await vi.waitFor(() =>
-      expect(board.services.sail.runsForTask(made.id, 5).some((r) => r.status === "running")).toBe(true),
+    await vi.waitFor(
+      () => expect(board.services.sail.runsForTask(made.id, 5).some((r) => r.status === "running")).toBe(true),
+      SERVER_WAIT,
     );
     const stopped = await board.integrations.stopTask(made.id, "requested");
     expect(stopped.stopped).toHaveLength(1);
@@ -539,7 +543,7 @@ describe("a run sent before its task was reassigned", () => {
     };
     const going = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(agents).toHaveLength(1));
+      await vi.waitFor(() => expect(agents).toHaveLength(1), SERVER_WAIT);
       expect(waiting).toBe(true);
       await asOwner(() => board.integrations.fleetSync.reassign(made.id, other.machine.id, "user"));
       const { run } = agents[0]!;
@@ -563,7 +567,7 @@ describe("a start without a hold", () => {
     const settings = holdSettings();
     const going = board.integrations.sailSettled();
     try {
-      await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true), SERVER_WAIT);
       asOwner(() => board.services.sail.setScope("board", null, key, { mode: "off" }));
     } finally {
       settings.open();
@@ -627,7 +631,7 @@ describe("a start retried while its machine is away", () => {
     await asOwner(() => b.fleetSync.pullBack(t.id, { force: true }, "user"));
     await pair.link(true);
     await b.fleetSync.handBackFinished(machine.id);
-    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(t.id));
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(t.id), SERVER_WAIT);
     await work;
     expect(net.sent.filter((x) => x.path === "/fleet/jobs")).toHaveLength(0);
     expect(starts).toBe(0);
@@ -680,12 +684,12 @@ describe("a give-up that comes late", () => {
       return after;
     });
     await asOwner(() => board.integrations.fleetSync.pullBack(held.id, {}, "user"));
-    await vi.waitFor(() => expect(came).toBe(1));
+    await vi.waitFor(() => expect(came).toBe(1), SERVER_WAIT);
     // Handed straight back, and its agent started there before the loss reached the machine.
     await asOwner(() => board.integrations.fleetSync.handOver(held.id, machine.id, "user"));
     await sync();
     void board.integrations.sailSettled();
-    await vi.waitFor(() => expect(agents).toHaveLength(1));
+    await vi.waitFor(() => expect(agents).toHaveLength(1), SERVER_WAIT);
     late.open();
     await Promise.all(gaveUp);
     expect(aborted).toEqual([false]);
@@ -706,14 +710,14 @@ describe("a give-up that comes late", () => {
       }
     };
     await asOwner(() => board.integrations.fleetSync.pullBack(held.id, {}, "user"));
-    await vi.waitFor(() => expect(answered.at).toBe(true));
+    await vi.waitFor(() => expect(answered.at).toBe(true), SERVER_WAIT);
     await asOwner(() => board.integrations.fleetSync.handOver(held.id, machine.id, "user"));
     await sync();
     void board.integrations.sailSettled();
-    await vi.waitFor(() => expect(agents).toHaveLength(1));
+    await vi.waitFor(() => expect(agents).toHaveLength(1), SERVER_WAIT);
     late.open();
     net.answering = null;
-    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]));
+    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]), SERVER_WAIT);
     expect(aborted).toEqual([false]);
     expect(board.services.holds.get(held.id)?.machineId).toBe(machine.id);
     await board.integrations.stopTask(held.id, "requested");
@@ -742,7 +746,7 @@ describe("a start whose machine is asked what it refuses first", () => {
     const fences = holdNext("/fleet/fences");
     const made = task("Build it");
     const going = board.integrations.sailSettled();
-    await vi.waitFor(() => expect(fences.state.waiting).toBe(true));
+    await vi.waitFor(() => expect(fences.state.waiting).toBe(true), SERVER_WAIT);
     board.services.tasks.update(made.id, { title: "Do something else" }, "user");
     fences.open();
     await going;
@@ -829,7 +833,7 @@ describe("a count a machine says it refuses below", () => {
       }
     };
     const going = board.integrations.sailSettled();
-    await vi.waitFor(() => expect(arrived.at).toBe(true));
+    await vi.waitFor(() => expect(arrived.at).toBe(true), SERVER_WAIT);
     // As Stop does from another process: counted, and told to the machine, with no signal here to end the start.
     const counted = [board.services.holds.stopped(made.id), board.services.holds.stopped(made.id)];
     expect(counted[1]).toBe(counted[0]! + 1);
@@ -902,7 +906,7 @@ describe("a stop made while the board reads what the machine refuses", () => {
     runner.services.holds.revoke(made.id, 10);
     const fences = holdNext("/fleet/fences");
     const going = board.integrations.sailSettled();
-    await vi.waitFor(() => expect(fences.state.waiting).toBe(true));
+    await vi.waitFor(() => expect(fences.state.waiting).toBe(true), SERVER_WAIT);
     // From another process: counted, and told to the machine, with no signal here to end the start.
     const n = board.services.holds.stopped(made.id);
     await board.integrations.fleetSync.stopHeld(made.id, n);
@@ -964,7 +968,7 @@ describe("a machine's project-run job", () => {
       return run.id;
     };
     const ended = async (id: string) => {
-      await vi.waitFor(async () => expect((await host.work.read(id, 0, 0)).state).not.toBe("running"));
+      await vi.waitFor(async () => expect((await host.work.read(id, 0, 0)).state).not.toBe("running"), SERVER_WAIT);
       return host.work.read(id, 0, 0);
     };
     const stale = await ended(jobFor("stale", 1));
@@ -1021,7 +1025,7 @@ describe("a machine's project-run job", () => {
       return out;
     });
     const first = host.release.giveUp(task.id, carried, 2);
-    await vi.waitFor(() => expect(calls).toBe(1));
+    await vi.waitFor(() => expect(calls).toBe(1), SERVER_WAIT);
     // Handed back to it and started there meanwhile, then lost again.
     let aborted = false;
     const work = host.stopper.guard(
@@ -1097,10 +1101,10 @@ describe("a machine's project-run job", () => {
         },
       },
     });
-    await vi.waitFor(() => expect(waiting).toBe(true));
+    await vi.waitFor(() => expect(waiting).toBe(true), SERVER_WAIT);
     await host.stopper.stop(task.id, "requested", []);
     fetching.open();
-    await vi.waitFor(async () => expect((await host.work.read(run.id, 0, 0)).state).not.toBe("running"));
+    await vi.waitFor(async () => expect((await host.work.read(run.id, 0, 0)).state).not.toBe("running"), SERVER_WAIT);
     expect(starts).toBe(0);
   });
 });

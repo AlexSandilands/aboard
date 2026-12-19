@@ -9,6 +9,7 @@ import { asOwner } from "../../test/signIn.ts";
 import { AppError } from "../../errors.ts";
 import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
 import { HAND_BACK_RETRY_MS } from "./sync.ts";
+import { SERVER_WAIT } from "../../test/timeouts.ts";
 
 // A finished task coming back from its machine by itself (docs/features/fleet.md#handing-a-finished-task-back).
 
@@ -723,8 +724,8 @@ describe("late replies while a task comes back", () => {
     resume.resolve();
     // The first reply clears only its own loss: the second is told, and its reply clears it.
     await handBack();
-    await vi.waitFor(() => expect(replies).toBe(2));
-    await vi.waitFor(() => expect(marked()).toBe(false));
+    await vi.waitFor(() => expect(replies).toBe(2), SERVER_WAIT);
+    await vi.waitFor(() => expect(marked()).toBe(false), SERVER_WAIT);
     expect(marked()).toBe(false);
   });
 });
@@ -738,7 +739,7 @@ describe("a held task put back from a backup", () => {
     await handBack();
     expect(s.holds.get(task.id)).toBeNull();
     // Told by the pass, not waited for there: once, and the loss is cleared by its answer.
-    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(task.id));
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(task.id), SERVER_WAIT);
     expect(net.sent.filter((r) => r.path.endsWith("/give-up") && r.path.includes(task.id))).toHaveLength(1);
   });
 
@@ -810,7 +811,7 @@ describe("a held task put back from a backup", () => {
     expect(s.holds.toGiveUp(machine.id)).toContain(later.id);
     const stopped = vi.spyOn(pair.runner.integrations.runnerHost.stopper, "stop");
     await handBack();
-    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(later.id));
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(later.id), SERVER_WAIT);
     expect(net.sent.filter((r) => r.path === `/fleet/tasks/${later.id}/give-up`)).toHaveLength(1);
     // Only what was sent before the loss, at its count.
     expect(stopped).toHaveBeenCalledWith(later.id, expect.any(String), [], expect.any(Number));
@@ -892,7 +893,7 @@ describe("a held task put back from a backup", () => {
     expect(board.db.prepare("SELECT task_id FROM gone_holds").all()).toEqual([{ task_id: later.id }]);
     const stopped = vi.spyOn(runner.integrations.runnerHost.stopper, "stop");
     await handBack();
-    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(later.id));
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(later.id), SERVER_WAIT);
     const links = stopped.mock.calls.find(([id]) => id === later.id)?.[2] ?? [];
     expect(links.map((l) => (l.kind === "agent_session" ? l.ref.sessionId : l.id))).toContain(SESSION);
   });
@@ -967,7 +968,7 @@ describe("a held task put back from a backup", () => {
     expect(ended).toEqual([]);
     await pair.link(true);
     await handBack();
-    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).toEqual([]));
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).toEqual([]), SERVER_WAIT);
     return ended;
   };
 
@@ -1005,7 +1006,7 @@ describe("a held task put back from a backup", () => {
     asOwner(() => s.backup.restoreTask(dump, task.number, { force: true, actor: "user" }));
     const stopped = vi.spyOn(runner.integrations.runnerHost.stopper, "stop");
     await handBack();
-    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(task.id));
+    await vi.waitFor(() => expect(s.holds.toGiveUp(machine.id)).not.toContain(task.id), SERVER_WAIT);
     const links = stopped.mock.calls.find(([id]) => id === task.id)?.[2] ?? [];
     expect(links.map((l) => (l.kind === "agent_session" ? l.ref.sessionId : l.id))).toContain(SESSION);
   });

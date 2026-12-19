@@ -32,6 +32,7 @@ import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
 import { sha256 } from "../services/credentials.ts";
 import { RETURN_KEY_SECRET, keyHashOf } from "./receiver.ts";
 import { signInFileEnv } from "./signInFile.ts";
+import { SERVER_WAIT } from "../test/timeouts.ts";
 
 // Moving a whole Cortex to another one (ADR 0043), with both running for real and the owner's browser in between.
 
@@ -547,7 +548,7 @@ describe("moving the whole server to another Cortex", () => {
     await vi.waitFor(async () => {
       const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
       expect(move?.error).toBeTruthy();
-    });
+    }, SERVER_WAIT);
     const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
     expect(move).toMatchObject({ stage: "rolling-back" });
     expect(move?.error).toContain("revoked here");
@@ -721,7 +722,10 @@ describe("moving the whole server to another Cortex", () => {
     );
     there = await there.restart();
     // Started again, it finishes by itself: the copy is shut, and the old Cortex's roll back is answered as done.
-    await vi.waitFor(() => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]));
+    await vi.waitFor(
+      () => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]),
+      SERVER_WAIT,
+    );
     expect(await read()).toBe(401);
     expect((await post("rollback")).status).toBe(200);
     await until(atOld, "rolled-back");
@@ -1004,7 +1008,10 @@ describe("moving the whole server to another Cortex", () => {
     expect(there.host.serverMoves!.devicesRefusal("setup")).toMatch(/moved back to/);
     answer();
     expect((await rolling).status).toBe(200);
-    await vi.waitFor(() => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]));
+    await vi.waitFor(
+      () => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]),
+      SERVER_WAIT,
+    );
     expect(there.host.serverMoves!.devicesRefusal("setup")).toBeNull();
     // Rolled back, the owner may turn one on here, knowing a copy runs there.
     const restored = await atThere.request(`/api/boards/${shelved.id}/restore`, { method: "POST", json: {} });
@@ -1214,11 +1221,11 @@ describe("moving the whole server to another Cortex", () => {
       method: "POST",
       json: { target: { kind: "address", url: other.now().server.url }, replace: a.id },
     });
-    await vi.waitFor(() => expect(helloHeld).not.toBeNull());
+    await vi.waitFor(() => expect(helloHeld).not.toBeNull(), SERVER_WAIT);
     // A's yes comes back, its key exchange held.
     holdKey = true;
     const landed = atOld.request(`${back.pathname}${back.search}`);
-    await vi.waitFor(() => expect(keyHeld).not.toBeNull());
+    await vi.waitFor(() => expect(keyHeld).not.toBeNull(), SERVER_WAIT);
 
     helloHeld!();
     expect((await b).status).toBe(201);

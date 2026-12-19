@@ -17,3 +17,10 @@ export const PROCESS_WAIT = { timeout: 15_000, interval: 100 } as const;
  * something hangs.
  */
 export const DISK_TEST_TIMEOUT = 60_000;
+
+/**
+ * Options for a `vi.waitFor` on what real servers, sockets or background work produce. On a busy Windows runner a step
+ * that takes milliseconds here has taken several seconds, past the default second (#319's held bring). Under the
+ * default test timeout, so the wait, not the test, says what never came.
+ */
+export const SERVER_WAIT = { timeout: 10_000, interval: 50 } as const;
