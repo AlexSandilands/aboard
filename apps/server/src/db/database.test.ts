@@ -1110,11 +1110,17 @@ describe("undoing what a write changed beside the database", () => {
         onRollback(db, () => {
           throw tricky;
         });
+        onRollback(db, () => {
+          throw Object.assign(new Error(), { message: Symbol("oops") });
+        });
+        onRollback(db, () => {
+          throw Object.assign(new Error(), { message: Object.create(null) });
+        });
         throw new Error("the write failed");
       }),
     ).toThrow("the write failed");
     expect(ran).toEqual(["first"]);
-    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(4);
   });
 
   it("runs the undos outside the write, so one that writes is a write of its own", () => {

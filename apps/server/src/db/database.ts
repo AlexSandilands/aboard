@@ -174,7 +174,7 @@ export function onRollback(db: Db, undo: () => void): void {
 function describeThrown(thrown: unknown): string {
   // Each way of reading it may run the thrower's code (a getter, a toString), which may throw again.
   try {
-    return thrown instanceof Error ? thrown.message : String(thrown);
+    return String(thrown instanceof Error ? (thrown.message as unknown) : thrown);
   } catch {
     return "a value that can't be described";
   }
