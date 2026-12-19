@@ -1,6 +1,12 @@
 # 0046 A machine's trust belongs to its credential, and the owner approves by flagging or planning a task
 
-Status: Accepted
+Status: Accepted. Amended by #421 and recorded by #425:
+- **`self` is known by its credential too**, not by its instance id alone, which is no secret: the runner whose
+  instance id is `ownRunner()` and whose credential is the one this Cortex's own `localRunner.join` made in its process
+  (`ownRunnerDevice()`). A code can't join as that runner.
+- **With `local` sign-in every caller on this computer that brings no credential is the owner** (#E8's decision, kept):
+  an agent's flag or move there approves as the owner's browser does. "Only the owner's own browser approves this way"
+  holds for every other sign-in.
 
 Amends [0030](0030-the-owner-approves-what-others-add.md): its rejected "approve a source once" now holds for a machine the owner
 picks, and turning Sail on or moving a task to Planned approves it as a start does. Corrects
@@ -42,12 +48,12 @@ and they know what runs on it.
   else's follows 0030. Lowering the level or revoking the credential cancels the trust approvals of that machine's tasks
   that haven't started. Raising it approves nothing already waiting.
 - **This computer's runner is the owner** on a Cortex with `local` sign-in: a call it passes on counts as the owner's
-  (`self`), as the same agent calling Cortex directly would. It is known by its instance id (`ownRunner()`), never by
-  its name, and its trust can't be set. With any other sign-in it is a machine like the rest.
+  (`self`), as the same agent calling Cortex directly would. It is known by its instance id (`ownRunner()`) and its
+  credential (amended: see Status), never by its name, and its trust can't be set. With any other sign-in it is a machine like the rest.
 - **The owner approves by turning Sail on for a task or moving it to Planned**, as well as by starting it. The board
   sends the version of the task it showed with the flag or the move (`approving`), which is approved as it was then.
   The flag or the move happens either way; a task that changed since keeps waiting, and says so. Only the owner's own
-  browser approves this way: an agent's flag or move doesn't, and the connector still has `approve_task`.
+  browser approves this way (amended for `local` sign-in: see Status): an agent's flag or move doesn't, and the connector still has `approve_task`.
 - **Still no Approve button.** Each way to approve is something the owner already does to say "do this".
 - **The runner introduces itself as `cortex`**, the name agents register it under, as Cortex's own `/mcp` does.
 

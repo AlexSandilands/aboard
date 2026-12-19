@@ -10,16 +10,23 @@ Amended by [0046](0046-machine-trust-is-a-property-of-its-credential.md): the ow
 its credential, which can approve its agents' tasks (approving a source once, turned down below, for a machine), and
 turning Sail on for a task or moving it to Planned approves it as a start does; there is still no Approve button.
 Amended by #421 and #425, recording decisions made on tasks:
-- **With `local` sign-in, every caller on this computer is the owner**, its agents too, as #E8 decided: their tasks are
-  approved and their calls count as the owner's. What decides what a task is started with (`OWNERS_WRITES`) is still
+- **With `local` sign-in, every caller on this computer that brings no credential is the owner**, its agents too, as
+  #E8 decided: their tasks are approved and their calls count as the owner's. A caller that sends a credential is held to
+  that credential. What decides what a task is started with (`OWNERS_WRITES`) is still
   written only from a page of the server.
 - **"Only the owner starts a thread" is narrowed to who may.** On Cortex, `start_task_thread` and `message_task_thread`
-  are open to the owner, Sail's runs and this computer's runner (`self`), and to a machine at Trusted or Full trust for a
-  thread on that machine only. A machine at Ask, a credential added by hand (`client`) and a connected app are refused
-  (`threadCallerRefusal`). Starting a planning or project thread from the board was removed (#E16).
-- **An owner's import approves every task in the file.** Bringing in a board file is the owner's alone, so it counts as
-  approval of each task, as moving a board did (`how: "moved"`). A file another server made keeps its own approvals,
-  never another server's Trusted-machine ones, which no setting here could take back.
+  pass three checks. The user must have let agents start threads (`agentT3Threads`, off by default; a Sail run's agent
+  needs no opt-in). The caller must be allowed (`threadCallerRefusal`): the owner, a Sail run, this computer's runner
+  (`self`), or a machine at Trusted or Full trust for a thread on that machine only; a machine at Ask, an agent of
+  another machine and a credential added by hand (`client`) are refused. And the task must be approved, as for any
+  start. A connected app is never offered either tool (`LEFT_OUT_OF_CONNECTOR`). Starting a planning or project thread
+  from the board was removed (#E16).
+- **What the owner brings in is approved as the owner brings it** (`approvalsFor`, `oldBoards/fit.ts`). Only the owner
+  can bring boards in, and anyone else would bring only tasks that wait. From an old board server's folder or file, a
+  task approved there keeps its approval and every other is approved by the owner who brought it (`how: "moved"`),
+  as the old board had no gate, except one made from an email, which waits. A file exported from another Cortex keeps
+  each task's approval as it was, a task waiting there waits here too. Either way an approval another server's Trusted
+  machine gave is dropped and the task waits: no trust setting here could take it back.
 
 Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. Every server is a Cortex since [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md), on this computer
 too, so it applies to every board.

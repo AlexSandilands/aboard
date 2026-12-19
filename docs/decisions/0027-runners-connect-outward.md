@@ -3,7 +3,8 @@
 Status: Accepted, amended by [0031](0031-a-machine-joins-with-a-short-code.md) for joining with a short code and replacing a machine,
 and by [0038](0038-a-machine-works-for-every-board-of-one-server.md): one server per runner, and its connection is shared by that server's boards, and by [0042](0042-runners-pass-every-call-through-to-cortex.md): a runner of a Cortex asks it over the connection.
 Since #401 the socket is the only route: the `ssh` and `direct` routes, pairing, a runner refusing a paired board's
-server, the board's long poll on a change log, and the hosted runner are gone; a server listening on the user's network
+server, and the hosted runner are gone, and Cortex's long poll on the runner's slim change log goes over the socket
+([0038](0038-a-machine-works-for-every-board-of-one-server.md)); a server listening on the user's network
 is Cortex's `BIND=private` ([0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)), and the service's parts are a runner and a Cortex. The connection, the runner's
 device credential, `connect`, reconnecting and one service per machine hold as written
 

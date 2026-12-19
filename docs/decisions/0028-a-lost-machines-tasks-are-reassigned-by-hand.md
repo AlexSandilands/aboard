@@ -6,7 +6,12 @@ hasn't started, and by [0042](0042-runners-pass-every-call-through-to-cortex.md)
 task is no longer refused. Since #401 that is so on every server. Its branch rule no longer holds: a machine keeps no
 copy, so a reassigned or replaced machine's task goes on from what the old machine pushed, on the same branches, with no
 fresh branch forked. #405 and #401 made it so; #420 recorded it as the decision, and stops the board sending the old
-machine anything more of a reassigned task. The rest holds as written
+machine anything more of a reassigned task. With it go the promises that rested on separate branches: the hold moves
+first and the old machine is told to stop and push afterwards (at once when connected, else when it is next heard
+from), so until it hears, its agent may still work and push on the same branches as the new one. The stop is best
+effort, and a machine that is never told can still start a job that reached it before; closing that is the start lease,
+not built yet ([Fleet](../features/fleet.md), "Not covered yet"). Decisions and consequences marked below no longer hold;
+the rest holds as written
 
 Builds on [0016](0016-held-tasks-single-writer.md) and [0027](0027-runners-connect-outward.md), which left open when a
 machine counts as disconnected. Amends 0016: what a machine logs for a task it no longer holds was skipped; it is now
@@ -33,24 +38,25 @@ The outline was decided on #347, with the same rules for a board at home and a c
 - **Each machine writes only to a branch of its own** (no longer holds: see Status). The new machine makes a fresh branch on origin at what was last
   pushed, and the pull request goes on from that one. The old branch is kept as a record. The same goes for a task taken
   back without its machine and handed to another while the first hasn't let go.
-- **The old machine, once it hears, stops the agent and pushes what it had left** to the branch that work was on. Nobody
+- **The old machine, once it hears, stops the agent and pushes what it had left** (it hears after the hold moved: see Status) to the branch that work was on. Nobody
   force-pushes: work that can't be pushed plainly stays on the machine, and the Logbook says where.
 - **A machine that answers goes through the same steps first**, before the task leaves it, so the new one starts from
-  everything.
+  everything (no longer holds: see Status).
 
 ## Consequences
 
 - Two agents may work on one task for a while, but never on one branch, so neither can lose the other's commits. What
-  the old one did after the fork has to be picked up from its branch by hand.
+  the old one did after the fork has to be picked up from its branch by hand (no longer holds: see Status).
 - A task taken back without its machine and worked on on the board's own computer stays on its branch, as the user may
   only want to close it. The machine may still push there until it hears; neither forces, so the second push is refused.
-- A task passed on leaves a branch, and often an open pull request, behind each time. The user closes them.
+- A task passed on leaves a branch, and often an open pull request, behind each time. The user closes them (no longer
+  holds: see Status).
 - The user's word is needed even when a machine is plainly gone. An automation that reassigns would have to be a
   decision of its own.
 - Anything else that stops work on a task on a machine goes through the same stop, which ends only what the server
   started or what runs in a worktree made for an agent.
-- The board keeps what a machine lost (`lost_holds`) until that machine has let go, and can't hand it that task again
-  before.
+- The board keeps what a machine lost (`lost_holds`) until that machine has let go. Only a new Any machine pick keeps off
+  it meanwhile; the user can still hand it the task again.
 
 ## Alternatives considered
 

@@ -4,7 +4,8 @@ Status: Accepted; amended for sessions on a connected machine (below). That amen
 reaches a machine over SSH, so a new session on a machine starts detached in tmux there, asked for over the machine's
 connection. The board no longer puts a prompt on a local command line: #E19 removed the local start, and #E20 its short
 prompt, `textArgument` and the window name it gave a new session; every new session starts detached on a machine.
-#E19 also removed Sail's terminal runner, which opened an interactive CLI in a terminal: Sail runs agents headless only.
+#E19 also removed Sail's terminal runner, which opened an interactive CLI in a terminal: a Sail run on a machine starts
+in that machine's T3 Code when the run or task picks it and it can, and headless otherwise.
 The terminal that reopens a linked session stays ([0009](0009-board-starts-local-processes.md)), and so does `t3.ts`'s
 path for a T3 Code on the server's own computer, kept for a T3 client on Cortex
 
