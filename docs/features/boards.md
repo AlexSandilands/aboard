@@ -99,8 +99,10 @@ A machine's card on the Fleet page has which boards it works for and each one's 
 `machineBoards.logic.ts`, [a machine for several boards](fleet.md#a-machine-for-several-boards), ADR 0038).
 
 A board a move of the whole server archived ([Moving the server](server-moves.md)) carries `moved` (`{state, to, at}`)
-on the list: its row says **Moving to** or **Moved to** in place of when it was archived, it can't be deleted while it
-moves, and **Turn back on…** warns that the two copies go their own ways.
+on the list: its row says **Moving to** or **Moved to** in place of when it was archived. While the server moves, no board
+can be turned on or made (`refuseWhileLeaving` in `boards/host.ts`): it would run here while the copy runs there.
+Cancelling or rolling back the move turns them on. Once moved, **Turn back on…** warns that the two copies go their own
+ways.
 
 ### The list's API
 
@@ -119,7 +121,9 @@ sign-in](cortex.md#local-sign-in) a page of the server's own. No MCP tool does a
 ### Deleting
 
 The board's whole folder goes, the worktrees its sessions ran in too, so one with changes that aren't committed is
-refused (`uncommittedWork`): a session can go on after its board was archived. Git removes the others, so their
+refused (`uncommittedWork`): a session can go on after its board was archived. Each machine's store of the board is
+checked the same way, and a machine's refusal keeps the board ([fleet](fleet.md#a-machine-for-several-boards)). Git
+removes the others, so their
 branches stay in the repository and can be checked out again. Files that are in use stay until the next
 start, which removes only those (`files_left` in `server.sqlite`). The first board's are in the data dir itself, where an
 older version makes a board of its own once the database is gone: that one is kept and taken onto the list, while the

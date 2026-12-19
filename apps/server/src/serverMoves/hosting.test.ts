@@ -26,16 +26,66 @@ afterEach(() => {
 
 const quiet = { info: () => {}, warn: () => {} };
 
-/** A Cortex data dir the server moved away from at `at`, as its own database records it. */
-function movedAwayAt(homeDir: string, at: number): void {
+/**
+ * A board of the copy: `moved` names where its mark says it went; `byMove` false for one that was archived before the
+ * move, which the move didn't archive.
+ */
+type BoardRow = { archived: boolean; moved: boolean | string; byMove?: boolean };
+
+const NEW_HOST = "https://new.example";
+
+/** A Cortex data dir the server moved away from at `at`, as its own database records it, with its boards. */
+function movedAwayAt(
+  homeDir: string,
+  at: number,
+  remoteId?: string,
+  boards: BoardRow[] = [{ archived: true, moved: true }],
+): void {
   const db = new DatabaseSync(join(homeDir, SERVER_DB_FILE));
-  db.exec("CREATE TABLE server_moves (id TEXT PRIMARY KEY, side TEXT, state TEXT, data_json TEXT)");
-  db.prepare("INSERT INTO server_moves VALUES (?, 'from', 'done', ?)").run(
+  db.exec("CREATE TABLE server_moves (id TEXT PRIMARY KEY, side TEXT, state TEXT, data_json TEXT, created_at TEXT)");
+  db.exec("CREATE TABLE boards (id TEXT PRIMARY KEY, archived_at TEXT, moved_json TEXT)");
+  for (const [i, board] of boards.entries()) {
+    const to = board.moved === true ? NEW_HOST : board.moved;
+    db.prepare("INSERT INTO boards VALUES (?, ?, ?)").run(
+      `board${i}`,
+      board.archived ? new Date(at).toISOString() : null,
+      to ? JSON.stringify({ state: "moved", to, at: new Date(at).toISOString() }) : null,
+    );
+  }
+  db.close();
+  movedAgainAt(
+    homeDir,
+    at,
     "abcdefgh12345678",
-    JSON.stringify({ stage: "done", keptUntil: new Date(at + SERVER_MOVE_KEEP_MS).toISOString() }),
+    NEW_HOST,
+    boards.flatMap((board, i) => (board.byMove === false ? [] : [`board${i}`])),
+    remoteId,
+  );
+  writeFileSync(join(homeDir, "instance-id"), "x");
+}
+
+/** Another move away from the same copy, at `at`, of the boards `archived`. */
+function movedAgainAt(
+  homeDir: string,
+  at: number,
+  id: string,
+  address: string,
+  archived: string[],
+  remoteId?: string,
+): void {
+  const db = new DatabaseSync(join(homeDir, SERVER_DB_FILE));
+  db.prepare("INSERT INTO server_moves VALUES (?, 'from', 'done', ?, ?)").run(
+    id,
+    JSON.stringify({
+      stage: "done",
+      keptUntil: new Date(at + SERVER_MOVE_KEEP_MS).toISOString(),
+      remoteId,
+      address,
+      archived,
+    }),
+    new Date(at).toISOString(),
   );
   db.close();
-  writeFileSync(join(homeDir, "instance-id"), "x");
 }
 
 function hosting(homeDir: string | null, now: () => number, tailnetName: string | null = null) {
@@ -87,6 +137,70 @@ describe("the copy a server left when it moved away", () => {
     expect(existsSync(join(home, SERVER_DB_FILE))).toBe(false);
     expect(existsSync(join(home, "instance-id"))).toBe(false);
     expect((await machine.info()).dataDir).toBe("empty");
+  });
+});
+
+describe("a copy that was turned on again after the move", () => {
+  // Restoring a board takes its moved mark off: what was done in it since is only here.
+  it.each([
+    ["a board runs again", { archived: false, moved: false }],
+    ["a board was restored, then archived again", { archived: true, moved: false }],
+  ])("isn't deleted when %s", async (_, restored) => {
+    const home = temp("cortex");
+    const at = Date.now();
+    movedAwayAt(home, at, "newhostmoveid123", [{ archived: true, moved: true }, restored]);
+    const machine = hosting(home, () => at + SERVER_MOVE_KEEP_MS + 60_000);
+    for (const id of ["abcdefgh12345678", "newhostmoveid123"]) {
+      await expect(machine.deleteOld(id)).rejects.toThrow("turned on again");
+    }
+    expect(existsSync(join(home, SERVER_DB_FILE))).toBe(true);
+  });
+
+  it("is deleted when a board was archived before the move, which the move left as it was", async () => {
+    const home = temp("cortex");
+    const at = Date.now();
+    movedAwayAt(home, at, "newhostmoveid123", [
+      { archived: true, moved: true },
+      { archived: true, moved: false, byMove: false },
+    ]);
+    await hosting(home, () => at + SERVER_MOVE_KEEP_MS + 60_000).deleteOld("newhostmoveid123");
+    expect(existsSync(join(home, SERVER_DB_FILE))).toBe(false);
+  });
+
+  it("isn't deleted by an older move once it moved again: that move's copy is the one here", async () => {
+    const home = temp("cortex");
+    const at = Date.now();
+    // Restored after the first move, worked in, then moved again elsewhere: the marks name the second move.
+    movedAwayAt(home, at, "newhostmoveid123", [{ archived: true, moved: "https://other.example" }]);
+    const later = at + 60_000;
+    movedAgainAt(home, later, "secondmove123456", "https://other.example", ["board0"]);
+    const machine = hosting(home, () => later + 2 * SERVER_MOVE_KEEP_MS);
+    for (const id of ["abcdefgh12345678", "newhostmoveid123"]) {
+      await expect(machine.deleteOld(id)).rejects.toThrow("moved again");
+    }
+    expect(existsSync(join(home, SERVER_DB_FILE))).toBe(true);
+    // Even one to the same address: the later move is the one to delete it by.
+    const same = temp("cortex");
+    movedAwayAt(same, at, "newhostmoveid123");
+    movedAgainAt(same, later, "secondmove123456", NEW_HOST, ["board0"]);
+    await expect(hosting(same, () => later + 2 * SERVER_MOVE_KEEP_MS).deleteOld("newhostmoveid123")).rejects.toThrow(
+      "moved again",
+    );
+    await hosting(same, () => later + 2 * SERVER_MOVE_KEEP_MS).deleteOld("secondmove123456");
+    expect(existsSync(join(same, SERVER_DB_FILE))).toBe(false);
+  });
+});
+
+describe("the copy a server left when it moved to an address", () => {
+  // The new Cortex made its own id for the move when the owner allowed it there, which the old one kept as `remoteId`:
+  // that is the id the new Cortex asks to delete by.
+  it("is deleted by the new Cortex's id for the move", async () => {
+    const home = temp("cortex");
+    const at = Date.now();
+    movedAwayAt(home, at, "newhostmoveid123");
+    const machine = hosting(home, () => at + SERVER_MOVE_KEEP_MS + 60_000);
+    await machine.deleteOld("newhostmoveid123");
+    expect(existsSync(join(home, SERVER_DB_FILE))).toBe(false);
   });
 });
 

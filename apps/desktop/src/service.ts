@@ -46,8 +46,9 @@ const read = (path: string): string | null => {
 export function serviceRuns(part: ServicePart, { env, home, platform }: ServiceFiles = here()): boolean {
   if (platform !== "linux") return false;
   const unit = read(join(env.XDG_CONFIG_HOME || join(home, ".config"), "systemd", "user", SYSTEMD_UNIT));
+  if (unit === null) return false;
   // One from before the service held both runs the runner alone, whatever the switches say.
-  if (!unit?.includes(SERVICE_FLAG)) return false;
+  if (!unit.includes(SERVICE_FLAG)) return part === "runner" && unit.includes('"--runner"');
   const text = read(join(runnerHome({ env, home, platform }), SERVICE_SWITCHES_FILE));
   try {
     const switches = ServiceSwitches.parse(JSON.parse(text ?? "{}"));

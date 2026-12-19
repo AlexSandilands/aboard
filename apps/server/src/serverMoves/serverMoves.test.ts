@@ -1,17 +1,22 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   BRAND,
   brandEnv,
   DEVICES_PATH,
   LOCAL_SERVER_MOVES_PATH,
+  PASSKEY_NEW_OPTIONS_PATH,
+  PASSKEY_NEW_PATH,
+  SERVER_MOVES_PATH,
   type CurrentServerMove,
   type ServerMovePreview,
   type ServerMoveView,
   type StartedServerMove,
 } from "@repo/contracts";
+import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardHost } from "../boards/host.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
@@ -21,6 +26,8 @@ import { loadSignIn } from "../signInConfig.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { ownerBrowser } from "../test/moves.ts";
+import { softAuthenticator } from "../test/softAuthenticator.ts";
+import { createPasskeysService } from "../services/passkeys.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
 import { sha256 } from "../services/credentials.ts";
 import { RETURN_KEY_SECRET, keyHashOf } from "./receiver.ts";
@@ -388,6 +395,417 @@ describe("moving the whole server to another Cortex", () => {
     ).toBe(true);
   }, 45_000);
 
+  it("ends a roll back the owner asked for once the new host died, and lets a lost device be revoked meanwhile", async () => {
+    let dead = false;
+    const moveFetch: typeof fetch = async (input, init) => {
+      if (dead) throw new TypeError("connect ECONNREFUSED");
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const lost = old.now().server.ctx.services.devices.add({ kind: "runner", name: "lost laptop" });
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    const post = (what: string) =>
+      atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/${what}`, { method: "POST", json: {} });
+
+    dead = true;
+    expect((await post("rollback")).status).toBe(200);
+    await until(atOld, "rolling-back");
+    // The server is coming back here, so a revoke here is the one that counts.
+    expect((await atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} })).status).toBe(204);
+
+    // The new host doesn't answer: the owner ends it here.
+    const ended = await post("cancel");
+    expect(ended.status).toBe(200);
+    const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(move).toMatchObject({ stage: "failed" });
+    expect(move?.error).toContain("stop it there");
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state === "open"),
+    ).toBe(true);
+    // And the server can be moved again.
+    expect(old.now().host.serverMoves?.leaving()).toBe(false);
+    dead = false;
+  }, 45_000);
+
+  // Rebuilt empty, the new host answers, but knows neither the move nor its credential.
+  it.each([401, 404])(
+    "ends a roll back the owner asked for once the new host answers %i, as it no longer knows the move",
+    async (code) => {
+      let wiped = false;
+      const moveFetch: typeof fetch = async (input, init) => {
+        if (wiped) return Response.json({ error: { code: "GONE", message: "No such move" } }, { status: code });
+        return fetch(input, init);
+      };
+      const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+      await seed(old.now());
+      const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+      const started = await startMove(atOld, atNew, fresh.now().server.url);
+      await until(atOld, "verifying");
+      await fresh.restarted();
+      const post = (what: string) =>
+        atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/${what}`, { method: "POST", json: {} });
+
+      wiped = true;
+      expect((await post("rollback")).status).toBe(200);
+      await until(atOld, "rolling-back");
+      const ended = await post("cancel");
+      expect(ended.status).toBe(200);
+      const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+      expect(move).toMatchObject({ stage: "failed" });
+      expect(
+        old
+          .now()
+          .host.list()
+          .every((b) => b.state === "open"),
+      ).toBe(true);
+    },
+    45_000,
+  );
+
+  it("keeps rolling back once a device was revoked here, rather than go on at the new host without the revoke", async () => {
+    let refuse = true;
+    let gate: Promise<void> = Promise.resolve();
+    // The new host answers, but refuses the roll back for now: work under way there, say.
+    const moveFetch: typeof fetch = async (input, init) => {
+      if (refuse && String(input instanceof Request ? input.url : input).endsWith("/rollback")) {
+        await gate;
+        return Response.json({ error: { code: "CONFLICT", message: "Agents are at work" } }, { status: 409 });
+      }
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const lost = old.now().server.ctx.services.devices.add({ kind: "runner", name: "lost laptop" });
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    const post = (what: string) =>
+      atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/${what}`, { method: "POST", json: {} });
+
+    // Refused with nothing revoked, a revoke of no device asked meanwhile: the move goes on at the new host, as before.
+    let answer: () => void = () => {};
+    gate = new Promise((resolve) => (answer = resolve));
+    const first = post("rollback");
+    await until(atOld, "rolling-back");
+    expect((await atOld.request(`${DEVICES_PATH}/nosuchdevice00000`, { method: "DELETE", json: {} })).status).toBe(404);
+    answer();
+    expect((await first).status).toBe(200);
+    await until(atOld, "verifying");
+
+    // Refused once a device was revoked here: it stays rolling back, and does once the new host lets it.
+    gate = new Promise((resolve) => (answer = resolve));
+    const asked = post("rollback");
+    await until(atOld, "rolling-back");
+    expect((await atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} })).status).toBe(204);
+    answer();
+    expect((await asked).status).toBe(200);
+    await vi.waitFor(async () => {
+      const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+      expect(move?.error).toBeTruthy();
+    });
+    const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(move).toMatchObject({ stage: "rolling-back" });
+    expect(move?.error).toContain("revoked here");
+    refuse = false;
+    old.now().host.serverMoves!.sender.retry(started.id);
+    await until(atOld, "rolled-back");
+  }, 45_000);
+
+  it("shuts every credential that came with the copy out of it at a roll back, on each host it rolled back from", async () => {
+    const [a, b, c] = await Promise.all([cortex(), cortex(), cortex()]);
+    await seed(a.now());
+    // An app the owner connected, which reads the board with its own credential, and the owner's only passkey.
+    const app = a.now().server.ctx.services.devices.add({ kind: "client", name: "lost phone" });
+    a.now().host.store.write(() =>
+      a.now().host.store.passkeys.insert({
+        id: "passkey-1",
+        credentialId: "credential-1",
+        publicKey: "key",
+        counter: 0,
+        transports: [],
+        name: "Laptop",
+        createdAt: new Date().toISOString(),
+        lastUsedAt: null,
+      }),
+    );
+    // A setup link made where the server ran, which came with the copy too.
+    const linkFromA = createPasskeysService(
+      { server: a.now().host.store, now: () => new Date() },
+      { rpName: BRAND.name },
+    ).issueSetupCode();
+    const atA = await ownerBrowser(a.now());
+    const read = async (url: string, token: string, board = "") =>
+      (await fetch(`${url}${board}/api/projects`, { headers: { authorization: `Bearer ${token}` } })).status;
+    const machines = [a.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" }).device.id];
+
+    const outOf = (id: string) => join(a.now().config.homeDir, "server-moves", id, "out");
+    const rollBackFrom = async (to: Awaited<ReturnType<typeof cortex>>) => {
+      const started = await startMove(atA, await ownerBrowser(to.now()), to.now().server.url);
+      await until(atA, "verifying");
+      await to.restarted();
+      // The copy sent has no move's key in it, though the move here still has one.
+      expect((a.now().host.store.serverMoves.get(started.id)!.data as { key?: string }).key).toBeTruthy();
+      const sent = new DatabaseSync(join(outOf(started.id), "server.sqlite"), { readOnly: true });
+      const keys = sent.prepare("SELECT json_extract(data_json, '$.key') AS key FROM server_moves").all();
+      sent.close();
+      expect(keys.length).toBeGreaterThan(0);
+      expect(keys.every((row) => row.key === null)).toBe(true);
+      // What came with the copy opens it until the roll back; the owner signs in there too, a device of its own.
+      const url = to.now().server.url;
+      expect(await read(url, app.token)).toBe(200);
+      const there = await ownerBrowser(to.now());
+      expect((await there.request("/api/projects")).status).toBe(200);
+      const asked = await atA.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, {
+        method: "POST",
+        json: {},
+      });
+      expect(asked.status).toBe(200);
+      await until(atA, "rolled-back");
+      // Nothing of the copy stays here, and the new host's answer to it again says no more than that it rolled back.
+      expect(existsSync(outOf(started.id))).toBe(false);
+      const receiving = to.now().host.store.serverMoves.all("to")[0]!;
+      expect(to.now().host.serverMoves!.receiver.status(receiving)).toMatchObject({
+        state: "rolled-back",
+        runners: [],
+        ownerSignedIn: false,
+      });
+      return { there, id: started.id };
+    };
+    const { there: atB, id: toB } = await rollBackFrom(b);
+    const { there: atC } = await rollBackFrom(c);
+    // A copy a stop left behind goes as the server starts again.
+    mkdirSync(outOf(toB), { recursive: true });
+    a.now().host.serverMoves!.sender.resume();
+    expect(existsSync(outOf(toB))).toBe(false);
+
+    const board = `/b/${a.now().host.defaultId()}`;
+    for (const host of [b, c]) {
+      const { url } = host.now().server;
+      // The archived copy refuses what came with it, at the server's address and the board's.
+      expect([await read(url, app.token), await read(url, app.token, board)]).toEqual([401, 401]);
+      const left = host.now().host.store;
+      // Only what was made there, and the machines' own, which a roll back sends back to the old host from here.
+      expect(left.devices.list().filter((d) => d.kind !== "runner" && d.id === app.device.id)).toEqual([]);
+      expect(machines.every((id) => left.devices.get(id) !== null)).toBe(true);
+      expect(left.passkeys.count()).toBe(0);
+      expect(
+        createPasskeysService({ server: left, now: () => new Date() }, { rpName: BRAND.name }).setupCodeLive(linkFromA),
+      ).toBe(false);
+    }
+    // Who signed in there before the roll back still reads it, and the owner signs in there again.
+    expect((await atB.request("/api/projects")).status).not.toBe(401);
+    expect((await atC.request("/api/projects")).status).not.toBe(401);
+    const again = await ownerBrowser(b.now());
+    expect((await again.request("/api/projects")).status).not.toBe(401);
+    // Where the server runs, the app works until it is revoked there, and nothing needs sending on.
+    expect(await read(a.now().server.url, app.token)).toBe(200);
+    expect((await atA.request(`${DEVICES_PATH}/${app.device.id}`, { method: "DELETE", json: {} })).status).toBe(204);
+    expect(await read(a.now().server.url, app.token)).toBe(401);
+  }, 90_000);
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "starts with a sent copy it can't remove, and removes it at a sweep",
+    async () => {
+      const [old, fresh] = await Promise.all([cortex(), cortex()]);
+      await seed(old.now());
+      const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+      const started = await startMove(atOld, atNew, fresh.now().server.url);
+      await until(atOld, "verifying");
+      await fresh.restarted();
+      await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST" });
+      await until(atOld, "rolled-back");
+      // A copy a stop left behind, in a folder that can't be emptied: logged, and the server starts.
+      const out = join(old.now().config.homeDir, "server-moves", started.id, "out");
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, "server.sqlite"), "");
+      chmodSync(out, 0o500);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const sender = old.now().host.serverMoves!.sender;
+      try {
+        expect(() => sender.resume()).not.toThrow();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(out));
+      } finally {
+        chmodSync(out, 0o700);
+      }
+      await sender.sweep();
+      expect(existsSync(out)).toBe(false);
+    },
+    60_000,
+  );
+
+  it("changes nothing on the new host when it refuses a roll back, and finishes one a stop cut short", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    const { task } = await seed(old.now());
+    const app = old.now().server.ctx.services.devices.add({ kind: "client", name: "phone" });
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    let there = fresh.now();
+    const url = there.server.url;
+    const read = async () =>
+      (await fetch(`${url}/api/projects`, { headers: { authorization: `Bearer ${app.token}` } })).status;
+    expect(await read()).toBe(200);
+    const passkeySetup = there.host.store.passkeys.setupCodeWaiting(new Date().toISOString());
+
+    // An agent at work on the new host: its receiver refuses, before it changes anything.
+    const ctx = there.host.moving.contextOf(there.host.defaultId())!;
+    const session = ctx.services.links.add(
+      task.id,
+      { agentSession: { harness: "claude-code", sessionId: "6f1c2a52-8a43-4d0e-9a35-0d4b5e2f7c11", cwd: "/work" } },
+      "claude-code",
+    );
+    const post = (what: string) =>
+      atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/${what}`, { method: "POST", json: {} });
+    expect((await post("rollback")).status).toBe(200);
+    const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+    expect(move).toMatchObject({ stage: "verifying" });
+    expect(move?.error).toMatch(/can't roll back now/);
+    expect(await read()).toBe(200);
+    expect(there.host.list().every((b) => b.state === "open")).toBe(true);
+    expect(["arrived", "on"]).toContain(there.host.store.serverMoves.all("to")[0]!.state);
+    expect(there.host.store.passkeys.setupCodeWaiting(new Date().toISOString())).toBe(passkeySetup);
+
+    // The work ends, and the roll back is taken there; a stop cuts it short before the rest.
+    ctx.services.links.remove(session.id, "claude-code");
+    const receiving = there.host.store.serverMoves.all("to")[0]!;
+    await there.host.moving.leaveAll(
+      there.host.list().map((b) => b.id),
+      { to: old.now().server.url },
+      () => there.host.store.serverMoves.put({ ...receiving, state: "rolling-back" }),
+    );
+    there = await there.restart();
+    // Started again, it finishes by itself: the copy is shut, and the old Cortex's roll back is answered as done.
+    await vi.waitFor(() => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]));
+    expect(await read()).toBe(401);
+    expect((await post("rollback")).status).toBe(200);
+    await until(atOld, "rolled-back");
+  }, 60_000);
+
+  it("lets the owner back into a rolled-back copy with a setup link made there, and with nothing else", async () => {
+    const port = await freePort();
+    const origin = `http://127.0.0.1:${port}`;
+    const there = await boardsServer({
+      role: "cortex",
+      port,
+      signIn: { provider: { kind: "passkey" }, ownerEmail: "", origin, cookieSecret: "a cookie secret for tests" },
+    });
+    // A move that rolled back an hour ago, which shut every passkey that came with the copy out: nobody is enrolled.
+    const at = new Date().toISOString();
+    there.host.store.write(() =>
+      there.host.store.serverMoves.put({
+        id: "moveback0000000a",
+        side: "to",
+        state: "rolled-back",
+        keyHash: "key-hash",
+        returnKeyHash: null,
+        data: { from: "https://old.example", by: null, copyUntil: at, finishBy: at, rolledBackAt: at },
+        createdAt: at,
+        updatedAt: at,
+      }),
+    );
+    expect(there.host.store.passkeys.count()).toBe(0);
+    const cookies = new Map<string, string>();
+    const request = async (path: string, init: RequestInit) => {
+      const headers = new Headers(init.headers);
+      headers.set("origin", origin);
+      if (cookies.size > 0) headers.set("cookie", [...cookies].map(([n, v]) => `${n}=${v}`).join("; "));
+      const res = await fetch(`${origin}${path}`, { ...init, headers, redirect: "manual" });
+      for (const line of res.headers.getSetCookie()) {
+        const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
+        cookies.set(name!, value!);
+      }
+      return res;
+    };
+    const options = (code: string) =>
+      request(PASSKEY_NEW_OPTIONS_PATH, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+    const passkeys = createPasskeysService({ server: there.host.store, now: () => new Date() }, { rpName: BRAND.name });
+
+    // No link, or one that isn't live: refused as before.
+    expect((await options("")).status).toBe(409);
+    expect((await options("not-a-code")).status).toBe(403);
+    // A link the sign-in command made there: checked when asked, and used up when the passkey is added.
+    const code = passkeys.issueSetupCode();
+    const asked = await options(code);
+    expect(asked.status).toBe(200);
+    const made = softAuthenticator().create((await asked.json()) as PublicKeyCredentialCreationOptionsJSON, origin);
+    const added = await request(PASSKEY_NEW_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ response: JSON.stringify(made), name: "Laptop", code }).toString(),
+    });
+    expect(added.status).toBe(302);
+    expect(there.host.store.passkeys.count()).toBe(1);
+    expect((await options(code)).status).toBe(409);
+    cookies.clear();
+    expect((await options(code)).status).toBe(403);
+  }, 30_000);
+
+  it("changes nothing on the new host with the key of a move that was cancelled", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const mine = fresh.now().server.ctx.services.devices.add({ kind: "client", name: "the new host's app" });
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    const { key, remoteId } = old.now().host.store.serverMoves.get(started.id)!.data as {
+      key?: string;
+      remoteId?: string;
+    };
+    expect(key).toBeTruthy();
+    await atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/cancel`, { method: "POST", json: {} });
+    await until(atOld, "cancelled");
+    const before = fresh.now().host.store.devices.list();
+
+    const rolledBack = await fetch(`${fresh.now().server.url}${SERVER_MOVES_PATH}/${remoteId ?? started.id}/rollback`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ revoked: [{ kind: "device", id: mine.device.id }] }),
+    });
+    expect(rolledBack.status).toBe(409);
+    expect(fresh.now().host.store.devices.list()).toEqual(before);
+    const reads = await fetch(`${fresh.now().server.url}/api/projects`, {
+      headers: { authorization: `Bearer ${mine.token}` },
+    });
+    expect(reads.status).toBe(200);
+  }, 45_000);
+
+  it("doesn't end a roll back while the new host answers", async () => {
+    let refuse = false;
+    // The new host answers, but refuses the roll back for now.
+    const moveFetch: typeof fetch = async (input, init) => {
+      if (refuse && String(input instanceof Request ? input.url : input).endsWith("/rollback")) {
+        throw new TypeError("connect ECONNREFUSED");
+      }
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    refuse = true;
+    await atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST", json: {} });
+    await until(atOld, "rolling-back");
+    const cancel = await atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/cancel`, { method: "POST", json: {} });
+    expect(cancel.status).toBe(409);
+    expect(await cancel.text()).toContain("answers");
+    refuse = false;
+    await until(atOld, "rolled-back");
+  }, 45_000);
+
   it("doesn't take the server back while an attempt is confirming the new host", async () => {
     let clock = Date.now();
     let mode: "pass" | "quiet" | "hold" = "pass";
@@ -460,6 +878,125 @@ describe("moving the whole server to another Cortex", () => {
         .host.store.devices.list()
         .some((d) => d.id === lost.device.id),
     ).toBe(true);
+  }, 45_000);
+
+  it("doesn't turn a board back on, make one, or move a project, while the server moves away", async () => {
+    let release = () => {};
+    let holding = () => {};
+    const held = new Promise<void>((resolve) => (holding = resolve));
+    const go = new Promise<void>((resolve) => (release = resolve));
+    let once = false;
+    // The copy waits at its first part, while the owner tries the board here.
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!once && init?.method === "PUT" && /\/files\/\d+\/\d+$/.test(url)) {
+        once = true;
+        holding();
+        await go;
+      }
+      return fetch(input, init);
+    };
+    const [old, fresh] = await Promise.all([cortex({ moveFetch }), cortex()]);
+    const { second } = await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    await startMove(atOld, atNew, fresh.now().server.url);
+    await held;
+    const id = old.now().host.defaultId();
+    const restore = await atOld.request(`/api/boards/${id}/restore`, { method: "POST", json: {} });
+    expect(restore.status).toBe(409);
+    expect(await restore.text()).toContain("moving to");
+    const made = await atOld.request("/api/boards", { method: "POST", json: { name: "New one", color: 10 } });
+    expect(made.status).toBe(409);
+    // Nor does a project move start, which would be stopped half done as its boards went read-only.
+    const project = old.now().server.ctx.services.projects.list()[0]!;
+    await expect(
+      old.now().host.projectMoves.move(id, { projectId: project.id, to: { board: second.id }, into: null }),
+    ).rejects.toThrow(/server is moving/);
+    expect(old.now().host.store.projectMoves.open()).toEqual([]);
+    release();
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    expect(
+      old
+        .now()
+        .host.list()
+        .every((b) => b.state === "archived"),
+    ).toBe(true);
+  }, 45_000);
+
+  it("turns no board on, nor makes one, on the new host while it rolls back, and lets the owner once it has", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    // A board archived before the move comes along archived, with no move's mark: a restore the page offers.
+    const shelved = await old.now().host.create({ name: "Shelved", color: 100 }, old.now().host.defaultId());
+    await old.now().host.archive(shelved.id);
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    const started = await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    const there = fresh.now();
+    const atThere = await ownerBrowser(there);
+    // The machine that came with the copy is connected there, and holds its answer to being sent back.
+    const engine = there.host.store.machines.all().find((m) => m.name === "engine")!;
+    there.host.store.write(() =>
+      there.host.store.machines.put({ ...engine, routes: [{ kind: "socket", deviceId: "d-engine" }] }),
+    );
+    let asked = () => {};
+    let answer = () => {};
+    const isAsked = new Promise<void>((resolve) => (asked = resolve));
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    vi.spyOn(there.host.scope(there.host.defaultId()).machines.connections, "request").mockImplementation(async () => {
+      asked();
+      await answered;
+      return new Response(null, { status: 200 });
+    });
+    const rolling = atOld.request(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/rollback`, { method: "POST", json: {} });
+    await isAsked;
+    expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolling-back"]);
+    const ids = there.host.list().map((b) => b.id);
+    expect(ids).toContain(shelved.id);
+    for (const id of ids) {
+      const restore = await atThere.request(`/api/boards/${id}/restore`, { method: "POST", json: {} });
+      expect(restore.status).toBe(409);
+      expect(await restore.text()).toContain("rolls back to");
+    }
+    const made = await atThere.request("/api/boards", { method: "POST", json: { name: "New one", color: 10 } });
+    expect(made.status).toBe(409);
+    expect(there.host.all().every((b) => b.state === "archived")).toBe(true);
+    // Nor does a setup link made here count yet: those that came with the copy are only shut out at the end.
+    expect(there.host.serverMoves!.devicesRefusal("setup")).toMatch(/moved back to/);
+    answer();
+    expect((await rolling).status).toBe(200);
+    await vi.waitFor(() => expect(there.host.store.serverMoves.all("to").map((m) => m.state)).toEqual(["rolled-back"]));
+    expect(there.host.serverMoves!.devicesRefusal("setup")).toBeNull();
+    // Rolled back, the owner may turn one on here, knowing a copy runs there.
+    const restored = await atThere.request(`/api/boards/${shelved.id}/restore`, { method: "POST", json: {} });
+    expect(restored.status).toBe(200);
+  }, 60_000);
+
+  it("confirms when the first board is archived, telling a board that runs", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    const { second } = await seed(old.now());
+    const first = old.now().host.defaultId();
+    await old.now().host.archive(first);
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+    await startMove(atOld, atNew, fresh.now().server.url);
+    await until(atOld, "verifying");
+    await fresh.restarted();
+    const there = fresh.now().host;
+    expect(
+      there
+        .list()
+        .map((b) => [b.id, b.state])
+        .toSorted(byId),
+    ).toEqual(
+      [
+        [first, "archived"],
+        [second.id, "open"],
+      ].toSorted(byId),
+    );
+    const notes = there.moving.contextOf(second.id)!.services.notifications.list({}).items;
+    expect(notes.map((n) => n.title)).toContain("The server moved here");
   }, 45_000);
 
   it("goes on past an hour while the parts keep coming, as a big server on a slow line does", async () => {

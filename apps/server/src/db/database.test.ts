@@ -18,6 +18,16 @@ describe("migrations", () => {
     vi.restoreAllMocks();
   });
 
+  it("gives each migration file a number of its own", () => {
+    // A code migration shares its number with the file it goes with.
+    // In the order of their names, which readdir needn't keep.
+    const files = readdirSync(fileURLToPath(new URL("./migrations/", import.meta.url))).toSorted();
+    const numbers = files.map((name) => name.slice(0, 3));
+    // But 036 and 086: databases, backups and board files know each by its name, so they keep it. Both of a number
+    // apply, in the order of their names.
+    expect(numbers.filter((n, i) => numbers.indexOf(n) !== i)).toEqual(["036", "086"]);
+  });
+
   it("closes a file that is no database, which Windows would keep from being replaced", () => {
     dir = mkdtempSync(join(tmpdir(), "board-db-"));
     const path = join(dir, "board.db");

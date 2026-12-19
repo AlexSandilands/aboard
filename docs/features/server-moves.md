@@ -41,12 +41,16 @@ once a second one has joined. A single board doesn't move between servers any mo
    there, the owner not signed in there yet), then **Finish the move** or **Roll back**.
 5. Finished, the old Cortex says where the server went and until when it keeps its copy. On the new host the section
    says **Moved here from …**, with **Move back…** until then; after the week, for a copy left on a joined machine,
-   **Delete the old copy**.
+   **Delete the old copy**. The machine refuses that once a board of the copy was turned on again: one runs, or one
+   the move archived lost its moved mark (a restore takes it off) or names somewhere else. What was done in it since is
+   only there. A board archived before the move, which the move didn't archive, doesn't count. Once the server moved
+   again from the copy, only the later move deletes it (`deleteOld` in `serverMoves/hosting.ts`).
 
 ### Refusals
 
 For every board at once (`moveRefusals` in `serverMoves/checks.ts`): anything running (agent sessions, Sail runs,
-reviews, imports), a task that runs on a machine (`task_holds`), a project move under way. A server move runs
+reviews, imports), here or on a machine, and a project move under way. A task merely placed on a machine (`task_holds`)
+isn't in the way: the hold comes along in the board's database, and the machine follows the server. A server move runs
 alone: none of the others starts while it does. A target is refused when it isn't empty (an installed Cortex with tasks,
 projects beyond General, or machines), can't be reached, speaks another protocol, or is older than this server's
 schemas; a machine is refused outside the background service or with a Cortex already running on its data.
@@ -104,7 +108,7 @@ inside it.
 ### Roll back and Move back
 
 **Roll back**, while verifying, asks the new host to send its machines back and go read-only, then turns the old boards
-on. What changed on the new host in between is lost. **Move back**, on the new host within the week, is another server
+on. What changed on the new host in between is lost, and what came with the copy no longer opens it there. **Move back**, on the new host within the week, is another server
 move the other way, allowed by the return key the old one gave at the confirm: to an installed Cortex's address
 (`POST /server-moves/back`), or, when the old Cortex stopped on its computer, to that computer's runner, which starts it
 again on the old copy (`backFrom`).
@@ -113,8 +117,16 @@ again on the old copy (`backFrom`).
 
 - **The section is the server's, beside Boards.** Every board is archived while the server moves, and the section's
   Finish and Roll back have to work there.
-- **Machines are told before a rolled-back host archives its boards.** Archiving the last board closes the connections
-  they would be told over.
+- **A new host refuses a roll back only before it changes anything.** It checks every board at once and either archives
+  them all, recording `rolling-back` in the same transaction, or changes nothing and answers CONFLICT (work under way
+  there, say), and the move goes back to verifying with the server as it was (`leaveAll` in `boards/host.ts`). Work that
+  starts after the check finds its board archived. From `rolling-back` on it never refuses: it sends the machines back
+  (over connections it keeps open while rolling back, `sendingBack`), shuts what came with the copy out (`shutOut`) and
+  saves `rolled-back`, and a failure is answered as one (500), so the old host asks again rather than offer Finish; a
+  restart or the sweep finishes it too (`finishRollback`). While it is `rolling-back` no board there is turned on, one
+  archived before the move too, nor made or brought in (`refuseWhileRollingBack` in `boards/host.ts`, inside the board's
+  turn): it would run there while the old host runs it again. Once rolled back the owner may turn one on there, knowing
+  so, and a setup link made there counts only then.
 - **A rolled-back host keeps taking machines for a week, to send them back.** A machine that followed the server there
   but was off, or still reconnecting, when the owner rolled back would otherwise stay on an archived host. Its
   connections stay open as while it moves (`sendingBack` in `receiver.ts`); it tries every 2 seconds for a minute after
@@ -123,13 +135,20 @@ again on the old copy (`backFrom`).
   connects to the archived boards when it comes back, and the minute's sweep sends it to the new address
   (`sendingOn` in `sender.ts`), matched by its id.
 - **Once the confirm is sent, the old host never turns its boards back on by itself.** The new one may be running them
-  already, with the answer lost on the way. It waits for it, and a confirm sent again keeps the newest return key.
+  already, with the answer lost on the way. It waits for it, and a confirm sent again keeps the newest return key. A
+  refused confirm is tried again the same way. The new host never refuses once it has saved that it runs: its notice
+  goes to a board that runs, as the first may be archived, and one that can't be written is only logged.
 - **The owner can take the server back from a new host that went quiet.** Otherwise a host that never comes back after
   the switch leaves every board archived, with nothing to roll back to. **Cancel move** does it (`takeBack` in
   `sender.ts`), only five minutes after the switch, and only while the new host doesn't answer as the moved server; if it
   does, the move goes on instead. It first waits for an attempt already under way, which may be confirming the new host,
   and no attempt starts while it decides. If the new host comes up on its copy later, the owner stops it there: the failed move
   says so.
+- **A roll back the new host never answers can be ended here.** It retries while the new host doesn't answer, and
+  **Stop and run here** (the same `cancel`, `takeBack` in `sender.ts`) turns the boards on here and ends the move as
+  failed, saying to stop the new host. Only while the new host doesn't answer: if it does, the roll back goes on. A new
+  host that answers 401 or 404 knows neither the move nor its credential (rebuilt empty, say), which counts as not
+  answering here.
 - **A Cortex with a bucket switches by stopping.** Litestream runs above the server and watches the files the copy
   replaces, so the new host exits with the restart code instead of starting again in-process. The host starts the
   container again, and the image's entrypoint puts the copy in before Litestream opens anything. Litestream's state of
@@ -141,7 +160,22 @@ again on the old copy (`backFrom`).
   a change there wouldn't reach the new host, and a credential revoked there would still work where the server runs. So
   while `leaving()` holds (the move, its week after Finish, a rollback's week) the device and passkey routes answer a
   CONFLICT saying where to make the change (`devicesRefusal` in `serverMoves/index.ts`); reading them still works. Join
-  codes need an open board, which the archived boards aren't.
+  codes need an open board, which the archived boards aren't. While the owner rolls back, a revoke goes through: the
+  server is coming back here, and a lost laptop has to be shut out of it. The move keeps that (`revokedHere`, set only
+  once a revoke was made, `ServerMoves.revoked`): a new host that refuses the roll back then doesn't send the move back
+  to going on there, which would keep the credential working where the server runs; the roll back tries again until the
+  new host lets it, or the owner ends it once it doesn't answer. Nothing sends a revoke on: see the next point.
+- **A roll back shuts what came with the copy out of it.** The new host keeps the copy for the week, archived. As it
+  makes the copy its own it notes the people's credentials that came in it (`copied`: every device but the machines',
+  and the passkeys; `prepareStaged`), and its roll back revokes them all, with every passkey setup code, straight from
+  the tables (`shutOut` in `receiver.ts`, after the move's state is checked, so a cancelled or stale key changes
+  nothing). Only what was made on the new host still opens it there; the owner signs in there again to read the copy.
+  With passkey sign-in that is a setup link from its sign-in command there: a rolled-back host refuses changes to its
+  devices and passkeys, but a passkey added with a setup link made since (`devicesRefusal("setup")`), checked when the
+  page asks and used up when the passkey is added; the links that came with the copy went at the roll back. So a credential revoked where the server runs again
+  opens no copy a roll back left, after one roll back or several, and the move's key goes when the move ends, as
+  nothing has to be sent after it. The machines' own credentials stay, as they open no board, and a machine that turns
+  up in the week is sent back with them.
 - **Moving back to a machine's own Cortex, its runner stays until Finish.** That Cortex answers at no https address of
   its own, so verify and Roll back reach it only through its runner, which the move re-points only at Finish
   (`viaRunner` in `sender.ts`). The machine finds the copy it keeps by the return key, not the move's id, which differs
@@ -152,7 +186,12 @@ again on the old copy (`backFrom`).
   name changes, and keeps them at the same host, on another port alike.
 - **A move's secrets stay out of the server's database.** A provider's secret for a machine's Cortex is kept in memory
   until that Cortex has started (a server that starts again before then asks for the move again), and a move that is
-  over drops its key and the browser's secrets from its row. The database is backed up to the bucket.
+  over drops its key and the browser's secrets from its row. The database is backed up to the bucket. The copy sent
+  has every move's key and secrets taken out (`withoutMoveSecrets` in `snapshot.ts`), and is deleted once the move ends:
+  at Finish, at a roll back, and as the server starts again after a stop that left one; one that can't be removed is
+  logged and tried again at each minute's sweep, which also takes the copy of a move that failed (`dropCopy` in
+  `sender.ts`), so it never stops the server starting. A new host answers a roll back asked again with no more than its
+  state.
 - **The runner's relay passes the move API only**: the hello and a move's own calls, each with its key. It goes past
   the Cortex's guard, so anything else would open that Cortex to whoever reaches the runner's machine API.
 - **The wizard checks the sign-in form**, but the new host decides: the address has to be https, and every way but

@@ -2,12 +2,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, DEFAULT_CORTEX_PORT, DEFAULT_RUNNER_PORT, brandEnv } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boardUrlOf, defaultHomeDir, loadConfig, oldBoardHomeOf, serviceConfigs } from "./config.ts";
 import { loadSignIn } from "./signInConfig.ts";
 
 const dirs: string[] = [];
+// The default data dirs are under the user's home: a test reads a throwaway one, never the real folders.
+beforeEach(() => {
+  const user = mkdtempSync(join(tmpdir(), `${BRAND.id}-user-`));
+  dirs.push(user);
+  vi.stubEnv("HOME", user);
+  vi.stubEnv("USERPROFILE", user);
+});
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -329,6 +337,16 @@ describe("a cloud server's sign-in", () => {
     expect(cortex({ LOCAL_RUNNER: "on" }).localRunner).not.toBeNull();
     expect(() => cortex({ LOCAL_RUNNER: "yes" })).toThrow(/on or off/);
     expect(loadConfig(env(), ["--runner"]).localRunner).toBeUndefined();
+  });
+
+  // An empty data dir is unset too, which is the real default folder, so it isn't tried here.
+  it("takes an empty port as unset, and refuses a port that isn't one", () => {
+    expect(loadConfig(env({ [brandEnv("PORT")]: "" }), ["--runner"]).port).toBe(DEFAULT_RUNNER_PORT);
+    expect(cortex({ PORT: "", RUNNER_PORT: "", LOCAL_RUNNER: "on" })).toMatchObject({
+      port: DEFAULT_CORTEX_PORT,
+      localRunner: { port: DEFAULT_RUNNER_PORT },
+    });
+    expect(() => cortex({ PORT: "abc" })).toThrow(`${brandEnv("PORT")} must be a port number`);
   });
 
   it("takes no token for the whole server", () => {

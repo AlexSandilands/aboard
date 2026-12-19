@@ -11,7 +11,7 @@ import {
   standaloneRunner,
   type ServiceSwitches,
 } from "@repo/contracts";
-import { defaultHomeDir, oldBoardHomeOf } from "../config.ts";
+import { oldBoardHomeOf, serviceRunnerHome } from "../config.ts";
 import { runConnectCommand } from "../connectCli.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { runServiceCommand } from "./cli.ts";
@@ -188,7 +188,7 @@ export async function runSetupCommand(args: string[], deps: SetupDeps = defaultD
 
 function defaultDeps(): SetupDeps {
   const env = process.env;
-  const runnerHome = env[brandEnv("HOME")] ?? defaultHomeDir("runner");
+  const runnerHome = serviceRunnerHome(env);
   const boardHome = oldBoardHomeOf(env);
   return {
     platform: process.platform,

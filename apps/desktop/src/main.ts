@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,10 +80,14 @@ import {
   UPDATE_STATE_CHANNEL,
 } from "./ipc.ts";
 import { loginItem } from "./loginItem.ts";
+import { exportReplacing } from "./oldBoardsExport.ts";
 import { ServerStartError, connectServer, runBundleCommand, type BoardServer, type ServerOptions } from "./server.ts";
 import {
+  FOLLOWED_MOVE,
+  afterLocalStart,
   localCortexUrl,
   managedServer,
+  oldBoardPlace,
   runnerPlace,
   sandboxPlaceProblem,
   serviceHandover,
@@ -182,6 +186,11 @@ let ownsServer = false;
 let stopping: Promise<void> | null = null;
 /** The server restart in progress, if any; `server` is null meanwhile. */
 let restart: Promise<void> | null = null;
+/**
+ * A start of this computer's server under way (`startLocal`): `server` is null until it is done. Another start, a switch
+ * of where the server runs, an update install and a quit wait for it, so no two start on one port and data dir.
+ */
+let starting: Promise<unknown> | null = null;
 /** What the shell remembers about itself, read once the profile path is final. */
 let prefs = readPrefs(app.getPath("userData"));
 // A development shell shows the Cortex it attaches to, whatever its profile kept from before.
@@ -236,8 +245,9 @@ const canChoose = devUrl === null;
  */
 function findOldBoard(): string | null {
   if (devUrl !== null) return null;
-  const dir = process.env[brandEnv("HOME")] || join(homedir(), `.${BRAND.id}`);
-  return existsSync(join(dir, "data.sqlite")) ? dir : null;
+  const dir = oldBoardPlace(process.env, homedir());
+  // As the server's `hasOldData`: a folder whose first board was deleted has only the list of the others.
+  return existsSync(join(dir, "data.sqlite")) || existsSync(join(dir, "server.sqlite")) ? dir : null;
 }
 const oldBoard = findOldBoard();
 
@@ -795,8 +805,9 @@ async function endCortexSession(cortexUrl: string): Promise<void> {
  * One the app only attached to (the service's, or `pnpm dev`'s) isn't the app's to stop, and stays.
  */
 async function leaveServer(next: DesktopSetup): Promise<void> {
-  // A restart or start-again under way has no `server` yet: let it finish, then leave what it started.
+  // A restart, start or start-again under way has no `server` yet: let it finish, then leave what it started.
   if (restart) await restart;
+  if (starting) await starting;
   if (!server || serverSetup === next) return;
   const old = server;
   server = null;
@@ -884,8 +895,7 @@ async function chooseThisComputer({ oldBoards = false } = {}): Promise<void> {
   await switchTo("this-computer", localCortexUrl(process.env));
   forgetBoardSignals();
   showShellPage({ kind: "cortex-starting" });
-  await startLocal();
-  await loadShown();
+  if (afterLocalStart(await startLocal(), "this-computer") === "show") await loadShown();
 }
 
 /** A Cortex elsewhere: check the address, keep it, start this computer's runner and go on to sign in. */
@@ -925,15 +935,17 @@ async function exportOldBoards(): Promise<void> {
   if (picked.canceled || !picked.filePath) return;
   const file = picked.filePath;
   showShellPage({ kind: "old-boards-export", status: "writing", file, lines: "" });
-  // A file of that name is refused, and the dialog has asked whether to replace it.
-  if (existsSync(file)) rmSync(file);
-  const { code, output } = await runBundleCommand(
-    bundle,
-    ["old-boards", "export", file],
-    { [brandEnv("BOARD_HOME")]: oldBoard, [brandEnv("RUNNER_HOME")]: runner.home },
-    EXPORT_TIMEOUT_MS,
+  const home = oldBoard;
+  // The dialog has asked whether to replace a file of that name: it is replaced once the new one is whole.
+  const { ok, lines } = await exportReplacing(file, (path) =>
+    runBundleCommand(
+      bundle,
+      ["old-boards", "export", path],
+      { [brandEnv("BOARD_HOME")]: home, [brandEnv("RUNNER_HOME")]: runner.home },
+      EXPORT_TIMEOUT_MS,
+    ),
   );
-  showShellPage({ kind: "old-boards-export", status: code === 0 ? "written" : "failed", file, lines: output });
+  showShellPage({ kind: "old-boards-export", status: ok ? "written" : "failed", file, lines });
 }
 
 let joining: Promise<void> = Promise.resolve();
@@ -1052,8 +1064,11 @@ function installUpdate(): void {
   void updater.install(
     async () => {
       if (restart) await restart;
+      if (starting) await starting;
       const owned = ownsServer ? server : null;
-      server = null;
+      // One the app only attached to (the service's) runs on through the install: the app keeps it, and finds it again
+      // if the install fails.
+      if (owned) server = null;
       refreshTrayMenu();
       stopping = owned ? owned.stop() : null;
       try {
@@ -1389,22 +1404,41 @@ async function clearCacheAfterVersionChange(): Promise<void> {
   }
 }
 
-/** Starts this computer's server, or attaches to it. The error, when it didn't, is also kept as `localProblem`. */
-async function startLocal(): Promise<unknown> {
+/**
+ * Starts this computer's server, or attaches to it, after any start under way. The error, when it didn't, is also kept as
+ * `localProblem`.
+ */
+function startLocal({ follow = true }: { follow?: boolean } = {}): Promise<unknown> {
+  const run = (starting ?? Promise.resolve()).then(startLocalOnce);
+  const tracked = run.finally(() => {
+    if (starting === tracked) starting = null;
+  });
+  starting = tracked;
+  return tracked.then((result) => {
+    if (result !== FOLLOWS_MOVE) return result;
+    // After the start, which the follow's switch of where the server runs waits for. What called this goes on once the
+    // app shows the server where it went; a start-again can't wait, as the switch waits for it (`restart`).
+    // Either way the follow shows what comes next, so the caller doesn't.
+    const following = followServiceMove();
+    return follow ? following.then((followed) => (followed ? FOLLOWED_MOVE : null)) : FOLLOWED_MOVE;
+  });
+}
+
+/** What `startLocalOnce` answers when this computer's Cortex moved away: the app follows it instead of starting one. */
+const FOLLOWS_MOVE = Symbol("follows the move");
+
+async function startLocalOnce(): Promise<unknown> {
   const setup = chosenSetup();
   if (!setup) return null;
   // A development shell stays on the Cortex it attaches to: a move is the user's to follow, not a sandbox's.
-  if (setup === "this-computer" && canChoose && movedServer()) {
-    void followServiceMove();
-    return null;
-  }
+  if (setup === "this-computer" && canChoose && movedServer()) return FOLLOWS_MOVE;
   // Already running for this choice, as when the first run is answered again with the same: keep the handle the app
   // has, which knows whether the app owns it.
   if (server && serverSetup === setup) return null;
   try {
     const started = await connectServer(serverOptions(setup));
-    // Another choice was made while it started: it isn't the one wanted any more.
-    if (chosenSetup() !== setup) {
+    // Another choice was made while it started, or the app is quitting: it isn't wanted any more.
+    if (chosenSetup() !== setup || quitting) {
       if (started.owned) await started.stop();
       return null;
     }
@@ -1429,11 +1463,14 @@ function startLocalAgain(): Promise<void> {
   if (server || restart) return restart ?? Promise.resolve();
   restart = (async () => {
     refreshTrayMenu();
-    await startLocal();
+    const result = await startLocal({ follow: false });
     // Narrowed to null above, but startLocal has set it since.
     const started = server as BoardServer | null;
     if (quitting && started?.owned) await started.stop();
+    else if (afterLocalStart(result, chosenSetup()) === "nothing") return;
     else if (chosenSetup() === "this-computer") await loadShown();
+    // A runner alone started again joins the Cortex chosen, as at the first start.
+    else if (chosenSetup() === "elsewhere") void joinChosenCortex();
   })().finally(() => {
     restart = null;
     refreshTrayMenu();
@@ -1463,7 +1500,11 @@ async function start(): Promise<void> {
   // moves on once the process has started. Until the first choice nothing runs.
   const local = startLocal();
   openWindow();
-  void local.then(() => (chosenSetup() === "elsewhere" ? joinChosenCortex() : loadShown()));
+  void local.then((started) => {
+    const next = afterLocalStart(started, chosenSetup());
+    if (next === "join") return joinChosenCortex();
+    return next === "show" ? loadShown() : undefined;
+  });
   refreshTrayMenu();
   setInterval(() => void refreshBoards(), BOARDS_REFRESH_MS).unref();
   // Attached to the service's Cortex, nothing else says when a server move stops it.
@@ -1568,6 +1609,13 @@ if (app.requestSingleInstanceLock()) {
       event.preventDefault();
       window?.hide();
       void restart.finally(() => app.quit());
+      return;
+    }
+    // A start under way sees we're quitting and stops what it started: wait for that, then quit.
+    if (starting) {
+      event.preventDefault();
+      window?.hide();
+      void starting.finally(() => app.quit());
       return;
     }
     // A quit while an update install stops the server waits for that stop, like a restart.

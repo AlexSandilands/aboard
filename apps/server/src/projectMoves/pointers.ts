@@ -1,4 +1,4 @@
-import type { MovedAway } from "@repo/contracts";
+import { parseTaskNumberRef, type MovedAway } from "@repo/contracts";
 import type { Db } from "../db/database.ts";
 
 // What a board keeps of a task that moved away with its project (`moved_tasks`). Apart from the move itself, so the
@@ -22,13 +22,12 @@ export function pointerOf(db: Db, ref: string): MovedAway | null {
   const text = ref.trim();
   const byId = db.prepare("SELECT * FROM moved_tasks WHERE task_id = ?").get(text) as PointerRow | undefined;
   let row = byId;
-  if (!row) {
-    const match = /^#?([A-Za-z][A-Za-z0-9]{0,2}?)?(\d+)$/.exec(text);
-    if (match) {
-      row = db
-        .prepare("SELECT * FROM moved_tasks WHERE number_prefix = ? AND number = ?")
-        .get((match[1] ?? "").toUpperCase(), Number(match[2])) as PointerRow | undefined;
-    }
+  // A machine's prefix may hold digits, so `#E27` is `E` 27 or `E2` 7: the first reading that moved is the one.
+  for (const { prefix, number } of row ? [] : parseTaskNumberRef(text)) {
+    row = db.prepare("SELECT * FROM moved_tasks WHERE number_prefix = ? AND number = ?").get(prefix, number) as
+      | PointerRow
+      | undefined;
+    if (row) break;
   }
   return row ? pointerFrom(row) : null;
 }

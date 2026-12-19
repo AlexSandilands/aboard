@@ -15,7 +15,7 @@ import {
   type ServerRole,
   type ServiceSwitches,
 } from "@repo/contracts";
-import { defaultHomeDir } from "../config.ts";
+import { defaultHomeDir, serviceRunnerHome } from "../config.ts";
 import { runningServer } from "../serverFile.ts";
 import { LAUNCHD_LABEL, launchdPlist, systemdUnit, type ServiceFile, type ServiceSpec } from "./definitions.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
@@ -201,6 +201,14 @@ async function install(deps: ServiceDeps, dryRun: boolean, cortex: boolean): Pro
   const running = await deps.runnerUrl();
   if (running && !serviceRunning(deps)) {
     throw new ServiceError(`A runner is already running at ${running}, not as the service. Stop it, then install.`);
+  }
+  // Likewise a Cortex on its port: the service's would refuse to start, and the wait below would find that one answering.
+  // It is the service's own only if the service runs with its Cortex switched on.
+  const cortexRunning = cortex || deps.switches().cortex ? await deps.cortexUrl() : null;
+  if (cortexRunning && !(serviceRunning(deps) && deps.switches().cortex)) {
+    throw new ServiceError(
+      `A Cortex is already running at ${cortexRunning}, not as the service. Stop it, then install.`,
+    );
   }
 
   // Before the service starts, so it starts Cortex at once. Kept if the install fails: `install` again picks it up.
@@ -437,7 +445,8 @@ function currentServerCommand(env: NodeJS.ProcessEnv): string[] | null {
 function defaultDeps(): ServiceDeps {
   const env = process.env;
   // Not loadConfig, which makes the folder: `status` or a dry run shouldn't leave one behind.
-  const dataDir = env[brandEnv("HOME")] ?? defaultHomeDir("runner");
+  // As serviceConfigs: a `HOME` that isn't the runner's is Cortex's to read the old boards from.
+  const dataDir = serviceRunnerHome(env);
   const cortexDir = env[brandEnv("CORTEX_HOME")] ?? defaultHomeDir("cortex");
   const answering = async (dir: string, role: ServerRole) => {
     const running = await runningServer(dir);

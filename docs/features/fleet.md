@@ -132,6 +132,20 @@ the user's, with no root needed.
 | `runner` | The runner, for a Cortex elsewhere                | `brandEnv("HOME")`, `brandEnv("PORT")`, `brandEnv("BIND")`                                                                        | on              |
 | `cortex` | This computer's Cortex, with the runner inside it | `brandEnv("CORTEX_HOME")`, `brandEnv("CORTEX_PORT")`, `brandEnv("CORTEX_BIND")`; by default `~/.<id>-cortex` and 4319 on loopback | off             |
 
+- **The runner's folder** is `HOME` only when it is a runner's, or empty while the default folder isn't a runner's;
+  otherwise it is `~/.<id>-runner` (`serviceRunnerHome` in `config.ts`). A runner marks its folder as it opens its
+  stores (`runner-role.json`, `markRunnerFolder`), joined or not, and `folderKind` (`boards/legacyFolder.ts`) counts
+  that, its `service.json` or its connection as a runner's, but never over a board's: beside a list of boards, or a
+  database from before Cortex with a board's tasks or projects, they make the folder `unclear`. A folder from before
+  the mark is told by what a runner kept: a released runner gave each of its tasks a `working_copies` row and each
+  project it worked in a `copied_projects` row, which a board server never wrote, and a paired one kept a board's token.
+  Only the General project, which both made first, says neither: in `~/.<id>-runner` it is a runner's, in `~/.<id>` an
+  old board's, and anywhere else `unclear` unless the owner names it as the runner's folder (`HOME` of a runner they
+  start, or `RUNNER_HOME`). An `unclear` folder is left as it is: nothing opens it, a bring doesn't take it, and the
+  refusal says which setting names another folder. So an old install's `HOME`, the board server's folder from before
+  Cortex, is never opened as the runner's store, even a board with projects and no task yet, a released runner is never
+  taken for an old board, unpaired or not, and the runner stays in its folder once the old one is removed. A runner
+  refuses to run on an old board's folder or an unclear one, `RUNNER_HOME` included.
 - **Switching.** `<id>-server service runner|cortex on|off` writes `service.json` in the runner's data dir
   (`service/switches.ts`), which the service looks at every 2 seconds, so nothing restarts and the other part carries
   on. One switched off stops once its runs have ended; `--now` ends them. A file from before that names a `server` part
@@ -173,7 +187,8 @@ and prints the `sudo` command. On macOS it boots out any loaded agent and bootst
 `<data dir>/logs/runner.log` on macOS.
 
 Install refuses, changing nothing, when a runner started by hand already answers on the data dir (the service
-would fail to start behind it, while the wait found the other one), and on a Mac where the user has no desktop
+would fail to start behind it, while the wait found the other one), or, with the local Cortex switched on, a Cortex
+started by hand answers on its port, and on a Mac where the user has no desktop
 session: an SSH login alone has no `gui/<uid>` domain to load a LaunchAgent into, so log in at the Mac, or turn
 on automatic login, first. If `systemctl` or `launchctl` fails, install undoes what it did: a first install
 disables the unit and removes the file, a reinstall puts the previous file back and starts that service again.
@@ -2254,8 +2269,13 @@ with (`known_as`): that board calls it as before, and every other board under `/
 front door gives to that board's store, `<runner data dir>/boards/<board id>/`, made by its first call. So a project's
 folder mapping and its worktrees are one board's alone. What is the machine's is done once: logins, T3 Code, its name,
 updates (which wait for every store's runs). A runner from before this (without `boards`) works for the board it joined
-only; every other board says it needs an update. A board that is deleted has each machine drop its store
-(`DELETE /fleet/stores/:boardId`); a machine offline then keeps it.
+only; every other board says it needs an update. Before a board is deleted, each machine drops its store
+(`DELETE /fleet/stores/:boardId`, `dropStores` in `boards/machines.ts`); a machine offline then keeps it. A machine
+refuses while work for the board goes on there, or while a worktree in the store has changes that aren't committed
+(`uncommittedWork`), and its refusal keeps the board, with the machine's reason. Git removes the clean worktrees first,
+so their branches stay. While the store is being removed it takes no call, the server's or an agent's (409, `answerBy` in
+`runner/stores.ts`); one it took before is waited for, and it looks again for work after git is done, before the store
+closes.
 
 **Which boards it works for.** Every board, a new one too, until the user switches one off on the machine's card
 (`PUT /api/fleet/:id/boards/:boardId {on}`, `machine_boards.off_at`). Off, it takes nothing new from that board (the

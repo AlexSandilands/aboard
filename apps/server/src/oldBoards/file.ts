@@ -1,5 +1,16 @@
 import { randomInt } from "node:crypto";
-import { createWriteStream, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  createReadStream,
+  createWriteStream,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -33,20 +44,26 @@ import { parseDump } from "../services/backup/files.ts";
 // its images, every piece with its length and SHA-256 in the header (`BoardFileHeader` in contracts). Written as a
 // stream from the boards' databases and images, and read as one, piece by piece, into a folder of the reader's.
 
-/** A board as it goes into a file. */
-export interface FileBoard {
+/** What a board carries: its dump, its history beside it at the dump's schema, and the images the dump names. */
+export interface FileBoardContent {
+  dump: BoardDump;
+  extras: MigrationExtras;
+  images: readonly MoveImage[];
+}
+
+/**
+ * A board as it goes into a file: its content as it is, or `load`, read when the file is written and let go once it is
+ * on disk, so a file of many boards never holds every board's dump at once.
+ */
+export type FileBoard = {
   name: string;
   color: number;
   archived: boolean;
-  dump: BoardDump;
-  /** What it carries beside the dump: its history, at the dump's schema. */
-  extras: MigrationExtras;
-  images: readonly MoveImage[];
   /** Where its images are read from. */
   attachmentsDir: string;
   folders: ReadonlyArray<{ projectId: string; folder: string }>;
   held: readonly string[];
-}
+} & (FileBoardContent | { load: () => FileBoardContent });
 
 export interface FileMeta {
   from: BoardFileSource;
@@ -59,6 +76,21 @@ export interface FileMeta {
 
 /** The longest list the header keeps of machines, worktrees or a board's held tasks. */
 const LIST_MAX = 1000;
+const HELD_LINE_MAX = 500;
+
+/**
+ * The lines on what the owner must do again, as many as the header takes: a cut one says it was cut, and past the
+ * limit the last line says how many more there were, so none is lost without a word.
+ */
+function heldLines(lines: readonly string[]): string[] {
+  const cut = (line: string) => (line.length > HELD_LINE_MAX ? `${line.slice(0, HELD_LINE_MAX - 1)}…` : line);
+  if (lines.length <= LIST_MAX) return lines.map(cut);
+  const more = lines.length - (LIST_MAX - 1);
+  return [
+    ...lines.slice(0, LIST_MAX - 1).map(cut),
+    `And ${more} more like these, which the file has no room for: read them on the old board before it is deleted.`,
+  ];
+}
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 const newId = (): string => Array.from({ length: 16 }, () => ID_LETTERS[randomInt(ID_LETTERS.length)]).join("");
 
@@ -72,25 +104,34 @@ const tooMuch = (why: string) => new AppError("VALIDATION", why);
 function prepared(
   boards: readonly FileBoard[],
   meta: FileMeta,
-): { header: BoardFileHeader; line: Buffer; dumps: Buffer[] } {
+  spool: string,
+): { header: BoardFileHeader; line: Buffer; dumps: SpooledDump[] } {
   if (boards.length === 0) throw new AppError("VALIDATION", "There is no board to put in the file");
   if (boards.length > BOARD_FILE_MAX_BOARDS) {
     throw tooMuch(
       `That is ${boards.length} boards, and a file carries at most ${BOARD_FILE_MAX_BOARDS}: export them a few at a time`,
     );
   }
-  const dumps = boards.map((b) => Buffer.from(JSON.stringify({ ...b.dump, migration: b.extras })));
+  // One board's dump at a time, written to `spool` and let go: the file is streamed from there.
+  const dumps: SpooledDump[] = [];
+  const images: Array<readonly MoveImage[]> = [];
   for (const [index, board] of boards.entries()) {
-    if (dumps[index]!.length > MOVE_MAX_DUMP_BYTES) {
+    const content = "load" in board ? board.load() : board;
+    const bytes = Buffer.from(JSON.stringify({ ...content.dump, migration: content.extras }));
+    if (bytes.length > MOVE_MAX_DUMP_BYTES) {
       throw tooMuch(
         `${board.name}'s tasks and history are more than ${MOVE_MAX_DUMP_BYTES / MB} MB, more than an import takes`,
       );
     }
-    if (board.images.length > BOARD_FILE_MAX_IMAGES) {
+    if (content.images.length > BOARD_FILE_MAX_IMAGES) {
       throw tooMuch(
-        `${board.name} has ${board.images.length} images, and a file carries at most ${BOARD_FILE_MAX_IMAGES} for a board`,
+        `${board.name} has ${content.images.length} images, and a file carries at most ${BOARD_FILE_MAX_IMAGES} for a board`,
       );
     }
+    const path = join(spool, String(index));
+    writeFileSync(path, bytes, { mode: 0o600 });
+    dumps.push({ path, bytes: bytes.length, sha256: sha256(bytes) });
+    images.push(content.images);
   }
   const header: BoardFileHeader = {
     format: BOARD_FILE_FORMAT,
@@ -109,10 +150,10 @@ function prepared(
       name: b.name.slice(0, 60),
       color: b.color,
       archived: b.archived,
-      dump: { bytes: dumps[i]!.length, sha256: sha256(dumps[i]!) },
-      images: [...b.images],
+      dump: { bytes: dumps[i]!.bytes, sha256: dumps[i]!.sha256 },
+      images: [...images[i]!],
       folders: [...b.folders],
-      held: b.held.slice(0, LIST_MAX).map((line) => line.slice(0, 500)),
+      held: heldLines(b.held),
     })),
   };
   // Whatever else its import would refuse, named rather than found as "damaged" after the upload.
@@ -136,11 +177,40 @@ function prepared(
   return { header, line, dumps };
 }
 
-/** The file's bytes, in order: the header line, then each board's dump and images. An image read anew is checked. */
-async function* chunks(header: BoardFileHeader, line: Buffer, dumps: readonly Buffer[], boards: readonly FileBoard[]) {
+/** A board's dump as written while the header was made, to be streamed from there. */
+interface SpooledDump {
+  path: string;
+  bytes: number;
+  sha256: string;
+}
+
+/**
+ * The file's bytes, in order: the header line, then each board's dump and images. An image read anew is checked. The
+ * spooled dumps go once the stream ends, however it ends.
+ */
+async function* chunks(
+  header: BoardFileHeader,
+  line: Buffer,
+  dumps: readonly SpooledDump[],
+  boards: readonly FileBoard[],
+  spool: string,
+) {
+  try {
+    yield* fileChunks(header, line, dumps, boards);
+  } finally {
+    rmSync(spool, { recursive: true, force: true });
+  }
+}
+
+async function* fileChunks(
+  header: BoardFileHeader,
+  line: Buffer,
+  dumps: readonly SpooledDump[],
+  boards: readonly FileBoard[],
+) {
   yield line;
   for (const [index, board] of boards.entries()) {
-    yield dumps[index]!;
+    for await (const chunk of createReadStream(dumps[index]!.path)) yield chunk as Buffer;
     for (const image of header.boards[index]!.images) {
       const bytes = readFileSync(join(board.attachmentsDir, image.path));
       if (bytes.length !== image.bytes || sha256(bytes) !== image.sha256) {
@@ -155,13 +225,19 @@ async function* chunks(header: BoardFileHeader, line: Buffer, dumps: readonly Bu
 export function boardFileStream(
   boards: readonly FileBoard[],
   meta: FileMeta,
+  { tempDir = tmpdir() }: { tempDir?: string } = {},
 ): { header: BoardFileHeader; bytes: number; stream: Readable } {
-  const { header, line, dumps } = prepared(boards, meta);
-  return {
-    header,
-    bytes: line.length + boardFileBodyBytes(header),
-    stream: Readable.from(chunks(header, line, dumps, boards)),
-  };
+  const spool = mkdtempSync(join(tempDir, `${BRAND.id}-board-file-`));
+  try {
+    const { header, line, dumps } = prepared(boards, meta, spool);
+    const stream = Readable.from(chunks(header, line, dumps, boards, spool));
+    // Also when it is let go before a byte is read: the generator's own cleanup runs only once it has started.
+    stream.once("close", () => rmSync(spool, { recursive: true, force: true }));
+    return { header, bytes: line.length + boardFileBodyBytes(header), stream };
+  } catch (error) {
+    rmSync(spool, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 /** Writes a board file to `path`, whole or not at all: it is written beside it and renamed once complete. */
@@ -169,14 +245,18 @@ export async function writeBoardFile(
   path: string,
   boards: readonly FileBoard[],
   meta: FileMeta,
+  options: { tempDir?: string } = {},
 ): Promise<BoardFileHeader> {
-  const { header, stream } = boardFileStream(boards, meta);
+  // Its place first: the dumps are spooled only for a file that can be written.
   mkdirSync(dirname(path), { recursive: true });
+  const { header, stream } = boardFileStream(boards, meta, options);
   const partial = `${path}.partial`;
   try {
     await pipeline(stream, createWriteStream(partial));
     renameSync(partial, path);
   } catch (error) {
+    // Whatever failed, the spool goes with the stream (`boardFileStream`).
+    stream.destroy();
     rmSync(partial, { force: true });
     throw error;
   }

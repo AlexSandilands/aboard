@@ -80,6 +80,11 @@ export interface SenderData {
    */
   viaRunner?: boolean;
   error: string | null;
+  /**
+   * A device or passkey was revoked here while rolling back: only this host has the revoke, so the move doesn't go on
+   * at the new one, and the roll back carries on until it lets it.
+   */
+  revokedHere?: boolean;
   refusals: BoardMoveRefusal[];
   /** The boards this move archived, which it turns back on if it doesn't go ahead. */
   archived?: string[];
@@ -103,6 +108,21 @@ export interface SenderData {
 
 /** The new Cortex can't be reached, or failed for a while: the step is tried again later. */
 class Unreachable extends Error {}
+/** The new Cortex refused a call, with the status it answered. */
+class Refused extends AppError {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super("CONFLICT", message);
+  }
+}
+/**
+ * The new Cortex knows neither this move nor its credential (401, 404): rebuilt empty, say. While rolling back, that is
+ * as good as gone, so the owner can end it here.
+ */
+const forgotMove = (error: unknown): boolean =>
+  error instanceof Refused && (error.status === 401 || error.status === 404);
 
 /** Whether the calls to the new Cortex go through its machine's runner after the switch too. */
 const viaRunner = (data: SenderData): boolean =>
@@ -115,6 +135,8 @@ class Aborted extends Error {
   }
 }
 
+/** A bring or import under way: the copy would miss its boards, and an undo here would leave them there. */
+const BRINGING = "Boards are being brought in. Wait for that to end, then move the server.";
 const ALLOW_MS = 10 * 60_000;
 /** Where a move ends: nothing is sent to the new Cortex with its key after these. */
 const ENDED = new Set<ServerMoveStage>(["failed", "cancelled", "rolled-back", "done"]);
@@ -135,7 +157,10 @@ export interface ServerMoveSender {
   /** A move away is under way, before the owner finishes or rolls it back. */
   leaving(): boolean;
   /** Where the server is moving to, or moved to within the week while every board here is archived; null otherwise. */
-  goingTo(): { address: string; done: boolean } | null;
+  /** Where the server is moving or moved; `rollingBack` while the owner has asked for it back here. */
+  goingTo(): { address: string; done: boolean; rollingBack: boolean } | null;
+  /** A revoke here while rolling back: kept on the move (`SenderData.revokedHere`). */
+  revokedHere(): void;
   retry(id: string): ServerMoveView;
   cancel(id: string): Promise<ServerMoveView>;
   /** The owner checked the new host: the move is done, and the old copy stays for a week. */
@@ -302,7 +327,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     init?: { json?: unknown; bytes?: Uint8Array; direct?: boolean },
   ): Promise<unknown> {
     const res = await call(move, method, path, init);
-    if (!res.ok) throw new AppError("CONFLICT", await errorText(res));
+    if (!res.ok) throw new Refused(res.status, await errorText(res));
     return res.status === 204 ? null : await res.json();
   }
 
@@ -340,7 +365,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
 
   // --- Checks ---
 
-  /** What stands in the way of the server leaving now: work on any board, a machine holding a task, a project's move. */
+  /** What stands in the way of the server leaving now: work on any board, here or on a machine, a project's move. */
   function refusals(): BoardMoveRefusal[] {
     const found: BoardMoveRefusal[] = [];
     for (const { id, name, archived } of host.readable()) {
@@ -357,6 +382,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         items: [],
       });
     }
+    if (host.bringing?.underWay()) found.push({ kind: "running", message: BRINGING, items: [] });
     return found;
   }
 
@@ -596,6 +622,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     const done: string[] = [];
     try {
       for (const board of running) {
+        // One may have started since the checks: it would be stopped half done, as its boards go read-only.
+        if (store.projectMoves.open().length > 0) {
+          throw new AppError("CONFLICT", "A project is being moved. Wait for that move to end, then move the server.");
+        }
+        if (host.bringing?.underWay()) throw new AppError("CONFLICT", BRINGING);
         await host.moving.leave(board.id, { to });
         done.push(board.id);
       }
@@ -647,9 +678,14 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       move = recordOf(id);
       store.write(() => store.serverMoves.put({ ...move, returnKeyHash: keyHashOf(returnKey) }));
       const own = deps.ownMachine();
+      // A refusal is tried again like silence: the new host may have saved that it runs before it refused, and a
+      // confirm again is answered as one. Until it answers, the owner can take the server back (`takeBack`).
       await json(recordOf(id), "POST", remotePath(move, "/confirm"), {
         json: { returnKey, fromMachine: own, fromStops: deps.stopsAfterMove },
         direct: true,
+      }).catch((error: unknown) => {
+        if (error instanceof Unreachable) throw error;
+        throw new Unreachable(`The new Cortex refused the confirm: ${messageOf(error)}`);
       });
       for (const boardId of dataOf(recordOf(id)).archived ?? []) host.moving.left(boardId, data.address!);
       save(id, { confirmed: true });
@@ -713,8 +749,12 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       const move = recordOf(id);
       const data = dataOf(move);
       if (isServerMoveOver(data.stage)) return viewOf(move);
-      if (data.confirmed) throw new AppError("CONFLICT", "The server runs at the new address now: roll back instead");
-      if (Date.parse(data.switchedAt!) + SERVER_MOVE_ARRIVE_MS > now().getTime()) {
+      // A roll back the owner asked for retries while the new Cortex doesn't answer: it ends here once the owner says so.
+      const rollingBack = data.stage === "rolling-back";
+      if (data.confirmed && !rollingBack) {
+        throw new AppError("CONFLICT", "The server runs at the new address now: roll back instead");
+      }
+      if (!rollingBack && Date.parse(data.switchedAt!) + SERVER_MOVE_ARRIVE_MS > now().getTime()) {
         throw new AppError(
           "CONFLICT",
           "The new Cortex is switching to the copy: give it five minutes, then roll back once it has, or cancel if it hasn't",
@@ -724,8 +764,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       try {
         status = await receiverStatus(move, true);
       } catch (error) {
-        if (!(error instanceof Unreachable)) throw error;
+        if (!(error instanceof Unreachable) && !(rollingBack && forgotMove(error))) throw error;
         status = null;
+      }
+      if (rollingBack && status) {
+        throw new AppError("CONFLICT", "The new Cortex answers again: the roll back carries on");
       }
       if (status?.state === "arrived" || status?.state === "on") {
         throw new AppError(
@@ -734,13 +777,17 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         );
       }
       await turnBackOn(id);
+      if (rollingBack) store.write(() => store.serverMoves.put({ ...recordOf(id), returnKeyHash: null }));
       fail(
         id,
-        status
-          ? "You cancelled the move: the server runs here again"
-          : data.confirmSent
-            ? `You took the server back here while the new Cortex at ${data.address} didn't answer. It may have been told to run the boards there already: stop it there, as this one is the server now`
-            : `You took the server back here while the new Cortex at ${data.address} didn't answer. If it comes up on its copy, stop it there: this one is the server now`,
+        rollingBack
+          ? `You ended the roll back while the new Cortex at ${data.address} didn't answer. It ran the boards there: ` +
+              "stop it there, as this one is the server now"
+          : status
+            ? "You cancelled the move: the server runs here again"
+            : data.confirmSent
+              ? `You took the server back here while the new Cortex at ${data.address} didn't answer. It may have been told to run the boards there already: stop it there, as this one is the server now`
+              : `You took the server back here while the new Cortex at ${data.address} didn't answer. If it comes up on its copy, stop it there: this one is the server now`,
       );
       return viewOf(recordOf(id));
     } finally {
@@ -757,6 +804,14 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       await json(move, "POST", remotePath(move, "/rollback"), { json: {}, direct: true });
     } catch (error) {
       if (error instanceof Unreachable) throw error;
+      // Kept rolling back, retried, until the owner ends it here (`takeBack`).
+      if (forgotMove(error)) throw new Unreachable(`The new Cortex no longer knows this move: ${messageOf(error)}`);
+      // Going on there would lose a revoke made here meanwhile: it tries again until the new Cortex lets it.
+      if (dataOf(recordOf(id)).revokedHere) {
+        throw new Unreachable(
+          `The new Cortex can't roll back now (${messageOf(error)}), and a device was revoked here meanwhile, which it doesn't have`,
+        );
+      }
       // It refused, say for work under way there: the move stays as it was, and the owner deals with that.
       save(id, { stage: "verifying", error: `The new Cortex can't roll back now: ${messageOf(error)}` });
       return;
@@ -764,7 +819,23 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     await turnBackOn(id);
     store.write(() => store.serverMoves.put({ ...recordOf(id), returnKeyHash: null }));
     save(id, { stage: "rolled-back", error: null, runners: [] });
+    // The copy it sent is of no more use: the server runs here, on its own data.
+    dropCopy(id);
     logInfo(log, "server-moves", "rolled back: the server runs here again");
+  }
+
+  /**
+   * Removes the copy a move sent (`out`), once it is of no more use. One that can't be removed is logged and left for
+   * the next sweep: nothing runs on it, so it holds up neither the move nor the server starting.
+   */
+  function dropCopy(id: string): void {
+    const out = join(serverMoveDir(config.homeDir, id), "out");
+    if (!existsSync(out)) return;
+    try {
+      rmSync(out, { recursive: true, force: true });
+    } catch (error) {
+      log.warn(`[server-moves] couldn't remove the copy sent, ${out}: ${messageOf(error)}. Tried again later`);
+    }
   }
 
   function drive(id: string): Promise<void> {
@@ -1090,13 +1161,19 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       return Boolean(move && dataOf(move).stage !== "allowing");
     },
 
+    revokedHere() {
+      const move = underway();
+      if (move && dataOf(move).stage === "rolling-back") save(move.id, { revokedHere: true });
+    },
+
     goingTo() {
       const move = underway();
       if (move && dataOf(move).stage !== "allowing") {
-        return { address: dataOf(move).address ?? dataOf(move).to, done: false };
+        const data = dataOf(move);
+        return { address: data.address ?? data.to, done: false, rollingBack: data.stage === "rolling-back" };
       }
       const done = movedAway();
-      return done ? { address: dataOf(done).address!, done: true } : null;
+      return done ? { address: dataOf(done).address!, done: true, rollingBack: false } : null;
     },
 
     retry(id) {
@@ -1130,7 +1207,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       if (data.stage !== "verifying") throw new AppError("CONFLICT", "The move isn't ready to finish");
       const keptUntil = new Date(now().getTime() + SERVER_MOVE_KEEP_MS).toISOString();
       save(id, { stage: "done", keptUntil, error: null });
-      rmSync(join(serverMoveDir(config.homeDir, id), "out"), { recursive: true, force: true });
+      dropCopy(id);
       // This Cortex's own runner, and the new Cortex's machine's when it was the only way there, follow now.
       const own = deps.ownMachine();
       const stayed = viaRunner(data) ? data.machineId : null;
@@ -1186,6 +1263,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     resume() {
       for (const move of store.serverMoves.all("from")) {
         const stage = dataOf(move).stage;
+        // A move that ended keeps no copy to send: one a stop left behind goes now, or at a sweep.
+        if (isServerMoveOver(stage)) dropCopy(move.id);
         if (isServerMoveOver(stage) || stage === "allowing" || stage === "verifying") continue;
         void drive(move.id);
       }
@@ -1194,6 +1273,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     sendingOn: () => movedAway() !== null,
 
     async sweep() {
+      for (const move of store.serverMoves.all("from")) if (isServerMoveOver(dataOf(move).stage)) dropCopy(move.id);
       const done = movedAway();
       if (!done) return;
       const data = dataOf(done);
