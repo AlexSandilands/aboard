@@ -1,6 +1,7 @@
 import {
   ANY_MACHINE,
   CustomAction,
+  customAutomationId,
   customAutomationKey,
   customEnvName,
   SAIL_AUTO_ARCHIVE,
@@ -325,6 +326,31 @@ describe("Start planned on a machine", () => {
       await passes();
       expect(did.agents).toHaveLength(0);
       done(fixing.id);
+      await passes();
+      expect(did.agents).toHaveLength(1);
+    });
+
+    it("goes by what a run started as, not by its automation as it reads now", async () => {
+      const { s, did, sailTask, passes, automation } = await setup();
+      const key = automation("Look", HOURLY, AGENT);
+      const made = await sailTask();
+      const run = s.sail.start(
+        s.sail.record({
+          automation: key,
+          candidate: { dedupeKey: "look:1", summary: "Look", taskId: made.id, projectId: made.projectId },
+          dryRun: false,
+        })!.id,
+      );
+      // Its agent is still at work when the owner turns the automation into a shell command.
+      asOwner(() =>
+        s.customAutomations.update(customAutomationId(key)!, {
+          action: CustomAction.parse({ kind: "shell", command: "echo hello" }),
+        }),
+      );
+      expect(wouldStart(s, s.tasks.summary(made.id))).toBe(false);
+      await passes();
+      expect(did.agents).toHaveLength(0);
+      s.sail.finish(run.id, { status: "succeeded", summary: "Done" });
       await passes();
       expect(did.agents).toHaveLength(1);
     });

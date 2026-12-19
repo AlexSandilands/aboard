@@ -270,7 +270,7 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `sail_recurring` | Recurring-task rules: project, template, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
 | `sail_custom` | Custom automations: name, trigger, filters, action and when it was armed ([sail](features/sail.md#custom-automations)) |
 | `skills`, `machine_skills` | The board's own skills (the user's and those automations brought; built-ins are the app's), and each machine's choice for one: off or its own text ([MCP](features/mcp.md#the-boards-skills)). Skills are in a backup; the choices aren't |
-| `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, runner details, the machine it was sent to and ran on, cost, error, needs attention             |
+| `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, whether it started an agent, runner details, the machine it was sent to and ran on, cost, error, needs attention |
 | `sail_auto_pauses` | An automation paused in one project after failing there several times in a row, until the user resumes it |
 | `repo_pr_reviews` | What Sail last did on each other person's pull request it reviews that no task links to. Not part of a backup |
 | `task_session_requests` | Orchestrate's requests for a new agent session on a task, kept once taken up or dropped. Not part of a backup |

@@ -1,14 +1,16 @@
-import type { SailRun } from "@repo/contracts";
+import { CustomAction, customAutomationKey, SAIL_AUTO_ARCHIVE, type SailRun } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { placementTo } from "../../test/sail.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS } from "../../integrations/gitHosts.ts";
-import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts";
+import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Automation, type Runner, type RunnerRequest } from "../types.ts";
+import { autoArchive } from "./autoArchive.ts";
 import { SAIL_START_PLANNED, notStartable, START_POLL_MS, startPlanned } from "./startPlanned.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { machineWorkingAgents } from "../limits.ts";
+import { liveAgent } from "../liveAgent.ts";
 import { ownersTask, projectOnMachine } from "../../test/tasks.ts";
 
 /** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
@@ -35,11 +37,11 @@ interface Behaviour {
   remote?: boolean;
 }
 
-function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
+function setup(opts: { now?: () => Date; behaviour?: Behaviour; alsoBuiltIn?: Automation[] } = {}) {
   const requests: RunnerRequest[] = [];
   let threads = 0;
   const behaviour: Behaviour = opts.behaviour ?? {};
-  const h = createTestHarness({ integrations: { automations: [startPlanned] } });
+  const h = createTestHarness({ integrations: { automations: [startPlanned, ...(opts.alsoBuiltIn ?? [])] } });
   const s = h.services;
   const runner: Runner = {
     start: (request, update = () => {}) => {
@@ -988,5 +990,39 @@ describe("start planned tasks: skipped when no longer eligible", () => {
       update: () => {},
     });
     expect(result).toMatchObject({ status: "skipped" });
+  });
+});
+
+describe("start planned tasks: another agent run of the task", () => {
+  it("counts a run kept from before runs recorded what they start, unless a built-in that starts none made it", () => {
+    const { s, db, task } = setup({ alsoBuiltIn: [autoArchive] });
+    const t = task("Build");
+    const shell = asOwner(() =>
+      s.customAutomations.create({
+        name: "Was an agent",
+        trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } },
+        filters: { labels: [], excludeLabels: [] },
+        action: CustomAction.parse({ kind: "shell", command: "echo hello" }),
+      } as never),
+    );
+    let n = 0;
+    /** A running run of `automation` on the task, as one recorded before migration 105 reads. */
+    const kept = (automation: string) => {
+      const run = s.sail.start(
+        s.sail.record({
+          automation,
+          candidate: { dedupeKey: `kept:${++n}`, summary: "Kept", taskId: t.id, projectId: t.projectId },
+          dryRun: false,
+        })!.id,
+      );
+      db.prepare("UPDATE sail_runs SET starts_agent = NULL WHERE id = ?").run(run.id);
+      return run;
+    };
+    const archiving = kept(SAIL_AUTO_ARCHIVE);
+    expect(liveAgent(s, t.id)).toBeNull();
+    s.sail.finish(archiving.id, { status: "succeeded", summary: "Done" });
+    // A custom automation reads as a shell command now, but may have been an agent when its run began.
+    kept(customAutomationKey(shell.id));
+    expect(liveAgent(s, t.id)).toMatch(/still going/);
   });
 });

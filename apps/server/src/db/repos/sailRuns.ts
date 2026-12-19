@@ -21,6 +21,9 @@ import {
 import { parseJson } from "../database.ts";
 import { jsonList, type Sql } from "./sql.ts";
 
+/** A run, with whether its automation started an agent when it was recorded: null for one from before that was kept. */
+export type AgentRun = SailRun & { startsAgent: boolean | null };
+
 interface RunRow {
   id: string;
   automation: string;
@@ -352,6 +355,10 @@ export function createSailRunsRepo(sql: Sql) {
      * On a cloud server: the machine a run's agent went to (`086_sail_run_ran_on.sql`), whose caps it counts toward.
      * Not part of SailRun, so a save of the run leaves it as it is.
      */
+    /** Records whether the run's automation started an agent as the run was recorded (migration 105). */
+    setStartsAgent(id: string, startsAgent: boolean): void {
+      sql.run("UPDATE sail_runs SET starts_agent = ? WHERE id = ?", startsAgent ? 1 : 0, id);
+    },
     setRanOn(id: string, machineId: string): void {
       sql.run("UPDATE sail_runs SET ran_on_id = ? WHERE id = ?", machineId, id);
     },
@@ -478,15 +485,15 @@ export function createSailRunsRepo(sql: Sql) {
      * Every real run of a task that may have an agent at work, of any automation, newest first: queued or running, or
      * one that launched or messaged a thread. No limit, so no later run hides an earlier one; a task has few.
      */
-    agentRunsForTask(taskId: string): SailRun[] {
+    agentRunsForTask(taskId: string): AgentRun[] {
       return sql
-        .all<RunRow>(
+        .all<RunRow & { starts_agent: number | null }>(
           `SELECT * FROM sail_runs WHERE task_id = ? AND dry_run = 0
              AND (status IN ('queued', 'running') OR thread_url IS NOT NULL)
            ORDER BY created_at DESC, rowid DESC`,
           taskId,
         )
-        .map(toRun);
+        .map((r) => ({ ...toRun(r), startsAgent: r.starts_agent === null ? null : r.starts_agent === 1 }));
     },
     /** Newest first. */
     forProject(projectId: string, limit: number): SailRun[] {

@@ -79,7 +79,7 @@ import { agentDefaultsFor } from "../sail/runnerOptions.ts";
 import type { ActionResult, Automation, AutomationConfig, Candidate, RunPatch } from "../sail/types.ts";
 import { nowIso } from "../db/database.ts";
 import type { Repos } from "../db/repos/index.ts";
-import type { RunDeleteFacts } from "../db/repos/sailRuns.ts";
+import type { AgentRun, RunDeleteFacts } from "../db/repos/sailRuns.ts";
 import { AppError } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import {
@@ -271,7 +271,7 @@ export interface SailService {
   /** Newest first. */
   runsForTask(taskId: string, limit?: number): SailRun[];
   /** Every real run of a task that may have an agent at work: queued or running, or one handed to a thread. */
-  agentRunsForTask(taskId: string): SailRun[];
+  agentRunsForTask(taskId: string): AgentRun[];
   /** One run. Throws NOT_FOUND. */
   run(runId: string): SailRun;
   /** Newest first. */
@@ -1498,6 +1498,8 @@ export function createSailService(
         if (repos.sailRuns.exists(automation, candidate.dedupeKey, dryRun)) return null;
         repos.sailRuns.insert(run);
         if (ranOn && !dryRun) repos.sailRuns.setRanOn(run.id, ranOn);
+        // What it starts as, which a later change to its automation doesn't change; one the board doesn't know may.
+        if (!dryRun) repos.sailRuns.setStartsAgent(run.id, find(automation)?.needsAgent ?? true);
         written(run);
         if (dryRun) logRun(fx, run);
         fx.sail();

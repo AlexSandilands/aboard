@@ -1,4 +1,4 @@
-import { liveAgentLinks, SAIL_ACTIVE_STATUSES } from "@repo/contracts";
+import { customAutomationId, liveAgentLinks, SAIL_ACTIVE_STATUSES } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
 
 /**
@@ -11,15 +11,17 @@ import type { Services } from "../services/types.ts";
  */
 export function liveAgent(services: Services, taskId: string, except?: string): string | null {
   const runs = services.sail.agentRunsForTask(taskId).filter((r) => r.id !== except);
-  // Any automation's run may have an agent on it before it links one (a CLI that names its session only once it
-  // answers), unless the automation is known to start none: one the board no longer knows counts.
-  const startsNone = new Set(
+  // Any run may have an agent on it before it links one (a CLI that names its session only once it answers), unless it
+  // started as one that starts none: by what was recorded with it, since its automation may have changed since. One
+  // from before that was recorded counts, unless its automation is a built-in one that starts none, which never changes.
+  const builtInsStartingNone = new Set(
     services.sail
       .automations()
-      .filter((a) => !a.needsAgent)
+      .filter((a) => !a.needsAgent && customAutomationId(a.key) === null)
       .map((a) => a.key),
   );
-  if (runs.some((r) => SAIL_ACTIVE_STATUSES.includes(r.status) && !startsNone.has(r.automation))) {
+  const startsAgent = (r: (typeof runs)[number]) => r.startsAgent ?? !builtInsStartingNone.has(r.automation);
+  if (runs.some((r) => SAIL_ACTIVE_STATUSES.includes(r.status) && startsAgent(r))) {
     return "another of Sail's runs with an agent on it is still going";
   }
   const handoffs = runs.flatMap((r) =>

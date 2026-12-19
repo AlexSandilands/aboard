@@ -1562,8 +1562,10 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   `liveAgent` (`sail/liveAgent.ts`), with `liveAgentLinks` (`runThreads.ts`) for the links. It errs on the side of
   waiting:
   - Any run of the task still queued or running counts, whatever automation made it (Fix PRs, Unstick, a custom
-    agent, before its CLI has named a session), unless its automation is known to start no agent; one the board no
-    longer knows counts.
+    agent, before its CLI has named a session), unless it was recorded as starting no agent. That is saved with the
+    run as it is recorded (`starts_agent`, from its automation then; one the board doesn't know starts one), so
+    editing a custom agent into a shell command while its agent runs changes nothing. A run from before that was saved
+    counts unless a built-in automation that starts none made it.
   - Any T3 thread or agent session linked to the task counts unless its latest word says it is done. A thread is done
     when it is settled or archived, or a snapshot read after the last run that launched or messaged it ended
     (`agentRunsForTask`: every real run of the task that may have an agent, with no limit) says idle, failed or
