@@ -1125,3 +1125,49 @@ describe("one agent and one stop per task on a machine", () => {
     expect(s.replacements.refusal(old as never, s.fleet.get(machine.id))).toContain("has a Sail run going");
   });
 });
+
+describe("a folder project's folder on its machine", () => {
+  it("is refused when it is a file, a relative path or the runner's own data", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "folder-rules-"));
+    stops.push(() => rmSync(dir, { recursive: true, force: true }));
+    const trees = join(dir, "own-worktrees");
+    mkdirSync(trees);
+    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: trees });
+    stops.push(pair.stop);
+    const { runner } = pair;
+    const project = join(dir, "notes");
+    mkdirSync(project);
+    const file = join(dir, "notes.txt");
+    writeFileSync(file, "hello");
+    const mapped = (id: string, folder: string) =>
+      runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
+    expect(() => mapped("p-file", file)).toThrow(/is a file, not a folder/);
+    expect(() => mapped("p-relative", ".")).toThrow(/isn't a full path/);
+    expect(() => mapped("p-own", trees)).toThrow(/runner's own/);
+    expect(() => mapped("p-holds-own", dir)).toThrow(/holds the runner's own/);
+    expect(mapped("p-ok", project).workspaceRoot).toBe(project);
+  });
+
+  it("is set up before its first task runs there, for the launch dialogs", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "folder-launch-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine } = pair;
+    await board.integrations.fleet.check(machine.id);
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder } }),
+    );
+    const remote = board.integrations.remoteWork;
+    const options = await remote.sessionOptions(machine, project.id);
+    expect(options.workspaceRoot).toBe(folder);
+    expect(options.isRepo).toBe(false);
+    await expect(
+      remote.t3Before(machine, {
+        op: "projectOptions",
+        projectId: project.id,
+        task: { labels: [], suggestedModel: null },
+      }),
+    ).rejects.not.toThrow(/isn't set up on/);
+  });
+});

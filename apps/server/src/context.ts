@@ -150,6 +150,12 @@ function wire(
     instanceId,
     cookieSecret: config.signIn?.cookieSecret ?? null,
     userHome: config.userHome,
+    // Its data dir (beside the database) and worktrees; an in-memory board (tests) has no data dir.
+    ownFolders: [
+      config.dbPath === ":memory:" ? "" : dirname(config.dbPath),
+      attachmentsDir,
+      config.worktreesDir ?? "",
+    ].filter(Boolean),
     ...(config.harnessHomes ? { harnessHomes: config.harnessHomes } : {}),
     usageDirs: {
       claudeDir: config.sessionDirs.claudeDir,

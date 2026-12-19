@@ -12,7 +12,10 @@ import {
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute } from "node:path";
 import { AppError } from "../errors.ts";
+import { projectFolderRefusal } from "../integrations/fleet/projectFolders.ts";
 import type { Core } from "./core.ts";
 import type { ResolveMatch } from "./notifications.ts";
 import type { ProjectsService, Services } from "./types.ts";
@@ -111,6 +114,8 @@ export function createWorkingCopiesService(
     services: () => Services;
     /** A runner logs; a board has nothing to log. */
     logs: boolean;
+    /** The home folder, and the runner's own folders (its data dir, its worktrees): never a project's folder. */
+    folders?: { home: string; own: readonly string[] };
   },
 ): WorkingCopiesService {
   const { repos } = core;
@@ -223,10 +228,21 @@ export function createWorkingCopiesService(
       const known = mapping ? deps.projects.get(mapping.projectId) : null;
       const folder = project.folder ?? null;
       if (!folder) return known ?? adopt(project, null);
-      if (!existsSync(folder)) {
-        const machine = deps.services().settings.get().machineName;
-        throw new AppError("CONFLICT", `${project.title}'s folder on ${machine}, ${folder}, isn't there any more`);
+      const machineName = () => deps.services().settings.get().machineName;
+      if (isAbsolute(folder) && !existsSync(folder)) {
+        throw new AppError(
+          "CONFLICT",
+          `${project.title}'s folder on ${machineName()}, ${folder}, isn't there any more`,
+        );
       }
+      // As the folders a user chooses are judged (projectFolders.ts): Cortex's word alone doesn't make a file, a
+      // relative path or the runner's own data a project's folder.
+      const refusal = projectFolderRefusal(folder, {
+        home: deps.folders?.home ?? homedir(),
+        forbidden: deps.folders?.own ?? [],
+        machineName,
+      });
+      if (refusal) throw new AppError("CONFLICT", `${project.title} can't use that folder: ${refusal}`);
       if (known?.workspaceRoot === folder) return known;
       return core.write(() => {
         // The runner's project at exactly that folder, never one whose folder merely holds it: resolving `/notes/drafts`

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentHarness, AgentSessionRef, LaunchToken } from "./agentSessions.ts";
 import { CarriedTask } from "./carriedTask.ts";
+import { CopiedProject } from "./copiedProject.ts";
 import { ModelChoice } from "./modelProfiles.ts";
 import { ProviderId } from "./providers.ts";
 import { SuggestedModel } from "./modelTiers.ts";
@@ -167,6 +168,11 @@ export const MachineT3Request = z.discriminatedUnion("op", [
     projectId: z.string().min(1),
     task: z.object({ labels: z.array(z.string()), suggestedModel: SuggestedModel.nullable() }),
     choice: ModelChoice.optional(),
+    /**
+     * A project keyed by a folder on the machine, with no repository: so a machine that has run none of its tasks yet
+     * maps it there first.
+     */
+    project: CopiedProject.optional(),
   }),
   /** Starts a thread from the dialog and links it. Answers the link. */
   z.object({
@@ -278,7 +284,12 @@ export const MachineDetachedSessionRequest = z.discriminatedUnion("op", [
    * The project's folder on the machine and its branches, and whether each CLI can start there. By the board's
    * project id, as a task the machine doesn't hold yet is handed over only once the session starts (ADR 0020).
    */
-  z.object({ op: z.literal("options"), projectId: z.string().min(1) }),
+  z.object({
+    op: z.literal("options"),
+    projectId: z.string().min(1),
+    /** As for `projectOptions` of `/fleet/t3`: a folder project the machine may not have mapped yet. */
+    project: CopiedProject.optional(),
+  }),
   /** Opens a session it holds the task of again: left as it is while it runs in tmux, resumed there once it ended. */
   z.object({
     op: z.literal("open"),

@@ -66,7 +66,7 @@ function realOrNearest(path: string): string {
 }
 
 /** Why `path` is one of the runner's own folders, or holds one; null when it is neither. */
-function forbiddenReason(path: string, rules: FolderRules): string | null {
+function forbiddenReason(path: string, rules: Pick<FolderRules, "home" | "forbidden">): string | null {
   for (const own of rules.forbidden) {
     const real = realOrNearest(own);
     if (within(path, real))
@@ -187,6 +187,25 @@ export function checkCloneTarget(input: string, rules: FolderRules): { error: st
     if (readdirSync(folder).length > 0) return { error: `${shown} isn't empty; choose a new folder`, folder };
   }
   return { error: null, folder };
+}
+
+/**
+ * Why `folder` can't be a folder project's folder here (one with no repository, #396), or null when it can: a full
+ * path to a folder that is there, outside the runner's own (judged with its symlinks resolved).
+ */
+export function projectFolderRefusal(
+  folder: string,
+  rules: Pick<FolderRules, "home" | "forbidden" | "machineName">,
+): string | null {
+  if (!isAbsolute(folder)) return `${folder} isn't a full path; choose the folder again`;
+  let real: string;
+  try {
+    real = realPath(folder);
+  } catch {
+    return `${folder} isn't there on ${rules.machineName()} any more`;
+  }
+  if (!statSync(real).isDirectory()) return `${shortenHome(real, rules.home)} is a file, not a folder`;
+  return forbiddenReason(real, rules);
 }
 
 /** How far the suggestion scan looks: deep enough for `~/code/acme/app`, short enough to answer while the user types. */

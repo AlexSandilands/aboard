@@ -72,7 +72,7 @@ import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 import { reviveJobError } from "./jobs.ts";
 import { providersInUse } from "./providersInUse.ts";
-import { carriedTask, copiedProject } from "./repositoryOf.ts";
+import { carriedTask, copiedProject, folderTarget } from "./repositoryOf.ts";
 import { machineSettingsOf, SESSION_UPDATE, THREAD_UPDATE } from "./runnerWork.ts";
 import { createSilence } from "./silence.ts";
 
@@ -1260,7 +1260,7 @@ export function createRemoteWork(deps: {
         "launchHandOver",
         "start a T3 Code thread for a task it doesn't hold yet",
         FLEET_T3_PATH,
-        request,
+        { ...request, ...folderTarget(services().projects.get(request.projectId), machine.id) },
         `${machine.name} can't be reached`,
       ),
 
@@ -1289,7 +1289,11 @@ export function createRemoteWork(deps: {
     },
 
     async sessionOptions(machine, projectId) {
-      const request: MachineDetachedSessionRequest = { op: "options", projectId };
+      const request: MachineDetachedSessionRequest = {
+        op: "options",
+        projectId,
+        ...folderTarget(services().projects.get(projectId), machine.id),
+      };
       const answer = await askNow(
         machine,
         "detachedSessions",

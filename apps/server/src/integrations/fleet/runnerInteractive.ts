@@ -15,6 +15,8 @@ import {
   taskLabel,
   taskNumberValue,
   type CarriedTask,
+  type CopiedProject,
+  type Project,
   type ConnectMachineT3Result,
   type MachineSessionOpened,
   type MachineSessionOptions,
@@ -200,15 +202,23 @@ export function createRunnerInteractive(deps: {
     return machineT3Status(deps.t3.status(), settings.t3Token() !== null, settings.t3Access());
   };
 
+  /**
+   * The board's project here, by its id: its checkout, or for a folder project (no repository) the board sent, the
+   * project at that folder, which a machine that has run none of its tasks yet makes now.
+   */
+  const projectHere = (projectId: string, sent: CopiedProject | undefined): Project | null => {
+    const s = deps.services();
+    const mapped = s.workingCopies.boardProjects().find((p) => p.boardId === projectId)?.project;
+    if (mapped?.workspaceRoot || !sent?.folder || sent.id !== projectId || sent.remote !== null) return mapped ?? null;
+    return s.workingCopies.folderProject(sent);
+  };
+
   return {
     async t3(raw) {
       const request = MachineT3Request.parse(raw);
       if (request.op === "projectOptions") {
         // A task the board hands over only once a session starts from these (ADR 0020): by its project here.
-        const project = deps
-          .services()
-          .workingCopies.boardProjects()
-          .find((p) => p.boardId === request.projectId)?.project;
+        const project = projectHere(request.projectId, request.project);
         if (!project?.workspaceRoot) {
           throw new AppError("CONFLICT", `That project isn't set up on ${deps.machine().name}`);
         }
@@ -371,10 +381,8 @@ export function createRunnerInteractive(deps: {
     async detached(raw) {
       const request = MachineDetachedSessionRequest.parse(raw);
       const host = detachedHost();
-      const s = deps.services();
       if (request.op === "options") {
-        const project = s.workingCopies.boardProjects().find((p) => p.boardId === request.projectId)?.project;
-        const root = project?.workspaceRoot;
+        const root = projectHere(request.projectId, request.project)?.workspaceRoot;
         if (!root) throw new AppError("CONFLICT", `That project isn't set up on ${deps.machine().name}`);
         const [found, { isRepo, branches, defaultBranch }] = await Promise.all([
           findCommands(host),

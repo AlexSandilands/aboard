@@ -12,6 +12,7 @@ import {
 } from "@repo/contracts";
 import type { UsageService } from "../../services/usage.ts";
 import { defaultBranchOf } from "../../sail/worktrees.ts";
+import { isPlainFolder } from "../../services/projects.ts";
 import type { RunGit } from "../backup.ts";
 import { childEnvironment } from "../childEnv.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
@@ -259,7 +260,10 @@ export function activityReadOperation(deps: {
       // Taken before anything is read, so what lands meanwhile is read again next time rather than missed.
       const readTo = (deps.now?.() ?? new Date()).toISOString();
       const since = args.since === null ? null : Math.floor(Date.parse(args.since) / 1000);
-      const read = await readCommits({ cwd, runGit: deps.runGit, since, branches: args.branches, signal });
+      // A folder project with no repository (#396) has no commits, only its agents' usage.
+      const read = isPlainFolder(cwd)
+        ? []
+        : await readCommits({ cwd, runGit: deps.runGit, since, branches: args.branches, signal });
       const commits = newest(read, ACTIVITY_COMMITS_MAX, (c) => c.authoredAt);
       const taskOf = new Map<string, string>([
         ...args.sessions.map((s) => [usageKey(s.harness, s.sessionId), s.taskId] as const),
