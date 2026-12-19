@@ -1,4 +1,4 @@
-import { BOARD_FILE_EXTENSION, BOARD_FILE_MAX_BYTES, MOVE_PART_BYTES } from "@repo/contracts";
+import { BOARD_FILE_EXTENSION, BOARD_FILE_MAX_BYTES, MOVE_PART_BYTES, type OldBoardsView } from "@repo/contracts";
 
 // Bringing boards into Cortex from the old board server's folder or a board file
 // (docs/features/board-moves.md#migrating-into-cortex): the pure parts of Settings › Boards.
@@ -30,6 +30,20 @@ export function sizeLine(bytes: number): string {
     unit += 1;
   }
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+
+/**
+ * What the old folder's row shows, or null for no row (no old folder here). "reading" and "failed" hold the place of
+ * Bring them in while the scan runs or can't be read, so a link to it (the first run's) lands there however late the
+ * report comes. A failed refresh keeps what was read.
+ */
+export function oldBoardsRow(read: {
+  data: OldBoardsView | undefined;
+  error: Error | null;
+}): "reading" | "failed" | "bring" | "brought" | null {
+  if (!read.data) return read.error ? "failed" : "reading";
+  if (!read.data.found) return null;
+  return read.data.brought ? "brought" : "bring";
 }
 
 /** The line under Export of every board naming the boards it leaves out, as they can't be read; null when none. */

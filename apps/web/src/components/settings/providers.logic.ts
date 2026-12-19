@@ -176,6 +176,18 @@ export function providerNotes(id: ProviderId): string[] {
   return harness ? relaxedNotes(harness) : [];
 }
 
+/**
+ * A provider's row on the Providers page: on the surface only that one in use isn't held to every limit (ADR 0022: a
+ * note, nothing to accept); what it is for and the notes themselves are behind its info.
+ */
+export function providerRow(id: ProviderId, on: boolean): { info: string; status: string | null } {
+  const notes = providerNotes(id);
+  return {
+    info: [PROVIDERS[id].blurb, ...notes].join(" "),
+    status: on && notes.length > 0 ? "Not held to every limit." : null,
+  };
+}
+
 /** The offered harnesses the user added and switched on: what the tier and custom-model pickers offer. */
 export const activeHarnesses = (settings: Pick<AppSettings, "providers"> | undefined): AgentHarness[] =>
   OFFERED_HARNESSES.filter((harness) => settings?.providers.some((p) => p.id === harness && p.enabled));
@@ -195,7 +207,7 @@ export interface AskStatus {
 }
 
 const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
-const OPEN_FLEET = { entryId: "integrations.fleet", label: "Open Fleet" };
+const OPEN_FLEET = { entryId: "server.fleet", label: "Open Fleet" };
 
 /** The machines the settings Ask can run on: connected and new enough to say what they have, in the order given. */
 export function askMachines(machines: readonly MachineProviders[]): MachineProviders[] {

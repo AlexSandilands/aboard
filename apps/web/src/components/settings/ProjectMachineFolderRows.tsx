@@ -24,7 +24,7 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
   if (!view || view.state === "unknown") return null;
   // While the machine can't be asked, its folder as it last said (the board's map), with nothing to change from here.
   const away = Boolean(projects.data?.blocked) || machine.connection !== "connected";
-  const line = checkoutLine(view, machine.name);
+  const line = checkoutLine(view);
   const badge = CHECKOUT_BADGES[view.state];
   const cloning = view.clone?.state === "running";
   return (

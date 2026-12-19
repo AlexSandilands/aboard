@@ -1,5 +1,5 @@
 import type { ServerMoveMachine, ServerMoveView } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   beforeTheMove,
   defaultSignIn,
@@ -10,6 +10,9 @@ import {
   offersAlwaysOn,
   platformName,
   serverCounts,
+  startBlock,
+  startChecked,
+  startGate,
   signInOf,
   stageLine,
   runnerLine,
@@ -227,5 +230,86 @@ describe("runnerLine", () => {
     );
     expect(runnerLine({ state: "moved", why: null, connected: true })).toBe("connected there");
     expect(runnerLine({ state: "moved", why: null, connected: false })).toBe("took the new address, not connected yet");
+  });
+});
+
+describe("startBlock", () => {
+  const preview = { refusals: [] as string[] };
+  const fresh = { error: null, isFetching: false };
+  const idle = { move: null, movedTo: null };
+  it("lets a move start only on a fresh preview with nothing in the way and no move under way", () => {
+    expect(startBlock({ ...fresh, data: preview }, { ...fresh, data: idle })).toBeNull();
+    expect(startBlock({ ...fresh, data: { refusals: ["An agent is working"] } }, { ...fresh, data: idle })).toBe(
+      "refused",
+    );
+  });
+
+  it("refuses a cached preview or idle answer once reading it again failed, or while it is read again", () => {
+    expect(startBlock({ data: preview, error: new Error("503"), isFetching: false }, { ...fresh, data: idle })).toBe(
+      "preview",
+    );
+    expect(startBlock({ data: preview, error: null, isFetching: true }, { ...fresh, data: idle })).toBe("preview");
+    expect(startBlock({ ...fresh, data: preview }, { data: idle, error: new Error("503"), isFetching: false })).toBe(
+      "current",
+    );
+    expect(startBlock({ ...fresh, data: preview }, { data: idle, error: null, isFetching: true })).toBe("current");
+  });
+
+  it("refuses while a move is under way or after one, as a second start would cancel it", () => {
+    const move = { stage: "copying" } as unknown as ServerMoveView;
+    expect(startBlock({ ...fresh, data: preview }, { ...fresh, data: { move, movedTo: null } })).toBe("moving");
+    expect(startBlock({ ...fresh, data: preview }, { ...fresh, data: { move: null, movedTo: { url: "x" } } })).toBe(
+      "moving",
+    );
+  });
+});
+
+describe("startChecked", () => {
+  const idle = { data: { move: null, movedTo: null }, error: null };
+  it("starts only once a fresh read of where a move stands finds none", async () => {
+    const start = vi.fn<() => void>();
+    await expect(startChecked(() => Promise.resolve(idle), start)).resolves.toBe("started");
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("stops when another window started a move since the dialog opened, or after a preview retry", async () => {
+    const start = vi.fn<() => void>();
+    const moving = { data: { move: { stage: "allowing" }, movedTo: null }, error: null };
+    await expect(startChecked(() => Promise.resolve(moving), start)).resolves.toBe("moving");
+    await expect(
+      startChecked(() => Promise.resolve({ data: { move: null, movedTo: { url: "x" } }, error: null }), start),
+    ).resolves.toBe("moving");
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("stops when the read fails, though an earlier answer said none", async () => {
+    const start = vi.fn<() => void>();
+    await expect(startChecked(() => Promise.resolve({ ...idle, error: new Error("503") }), start)).resolves.toBe(
+      "failed",
+    );
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("posts nothing once the dialog is cancelled, escaped, edited or gone while the read is held", async () => {
+    const start = vi.fn<() => void>();
+    const gate = startGate();
+    let answer: (value: typeof idle) => void = () => {};
+    const held = new Promise<typeof idle>((resolve) => (answer = resolve));
+    const result = startChecked(() => held, start, gate.next());
+    // Cancel, Escape, an edit and the dialog unmounting all drop the attempt.
+    gate.drop();
+    answer(idle);
+    await expect(result).resolves.toBe("dropped");
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("lets only the latest attempt start", async () => {
+    const start = vi.fn<() => void>();
+    const gate = startGate();
+    const first = gate.next();
+    const second = gate.next();
+    await expect(startChecked(() => Promise.resolve(idle), start, first)).resolves.toBe("dropped");
+    await expect(startChecked(() => Promise.resolve(idle), start, second)).resolves.toBe("started");
+    expect(start).toHaveBeenCalledOnce();
   });
 });

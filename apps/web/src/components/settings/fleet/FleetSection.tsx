@@ -7,9 +7,8 @@ import {
   type Machine,
   type FleetResponse,
 } from "@repo/contracts";
-import { ChevronRightIcon, MinusIcon, PlusIcon, ServerIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon, ServerIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
@@ -28,11 +27,10 @@ import {
   useUpdateMachine,
 } from "~/state/fleet";
 import { useJoinCode } from "~/state/joinCodes";
-import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
-import { MACHINE_LIMIT_MAX, stepLimit } from "~/components/task/runOn.logic";
 import { BlurInput } from "../BlurInput";
 import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
 import { AlwaysOnOffer } from "../serverMove/MoveServerSection";
+import { AddCredentialDialog } from "../devices/AddCredentialDialog";
 import { AddMachineDialog } from "./AddMachineDialog";
 import { MachineBoardsPart } from "./MachineBoardsPart";
 import { MachineProjectsPart } from "./MachineProjectsPart";
@@ -40,8 +38,17 @@ import { Callout, Hint, Part, ToneBadge } from "./parts";
 import { RemoveMachineCallout } from "./RemoveMachine";
 import { ThisComputerRow } from "./ThisComputerRow";
 import { ReplaceMachineCallout, mayReplace } from "./ReplaceMachine";
-import { ConnectSummary, ReadinessPart } from "./ReadinessPart";
-import { TRUST_LEVELS, asSentence, confirmsTrust, machineSummary, t3Line, trustLine, versionLine } from "./fleet.logic";
+import { ReadinessPart } from "./ReadinessPart";
+import {
+  TRUST_LEVELS,
+  asSentence,
+  confirmsTrust,
+  machineSummary,
+  t3Line,
+  trustBadge,
+  trustLine,
+  versionLine,
+} from "./fleet.logic";
 
 /** What stands between the board and the machine, with the one thing to do about it. */
 function ConnectionCallout({ machine }: { machine: Machine }) {
@@ -54,7 +61,7 @@ function ConnectionCallout({ machine }: { machine: Machine }) {
           {machine.error ? `${asSentence(machine.error)} ` : ""}It connects again by itself once it is on and online.
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="xs" variant="outline" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
+          <Button size="sm" variant="outline" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
             {check.isPending ? "Trying…" : "Try now"}
           </Button>
           {machine.lastSeenAt ? <Hint>Last seen {formatRelativeTimeLabel(machine.lastSeenAt)}</Hint> : null}
@@ -102,7 +109,7 @@ function VersionPart({ machine }: { machine: Machine }) {
       {line.action ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            size="xs"
+            size="sm"
             variant="outline"
             disabled={update.isPending}
             onClick={() => update.mutate({ id: machine.id, now: line.action?.now ?? false })}
@@ -198,7 +205,7 @@ function T3Part({ machine }: { machine: Machine }) {
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
           />
-          <Button size="xs" disabled={!value.trim() || connect.isPending} onClick={submit}>
+          <Button size="sm" variant="outline" disabled={!value.trim() || connect.isPending} onClick={submit}>
             {connect.isPending ? "Connecting…" : machine.t3?.state === "connected" ? "Connect again" : "Connect"}
           </Button>
         </div>
@@ -222,7 +229,7 @@ function IdentityPart({ machine }: { machine: Machine }) {
   const nameId = useId();
   const prefixId = useId();
   return (
-    <Part title="Name and prefix">
+    <Part title="Identity">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1">
           <label htmlFor={nameId} className="text-xs font-medium text-foreground/80">
@@ -244,22 +251,18 @@ function IdentityPart({ machine }: { machine: Machine }) {
             size="sm"
             maxLength={3}
             disabled={machine.prefixFixed}
+            title={machine.prefixFixed ? "Tasks are numbered with it, so it can't change" : undefined}
             value={machine.prefix}
             onSave={(prefix) => prefix.trim() && save.mutate({ id: machine.id, prefix: prefix.trim() })}
           />
-          <Hint>
-            {machine.prefixFixed
-              ? `Tasks are numbered with it (#${machine.prefix}7), so it can't change any more.`
-              : `Numbers tasks made on the machine while the board is away: #${machine.prefix}7.`}
-          </Hint>
         </div>
       </div>
       {confirming ? (
         <RemoveMachineCallout machine={machine} onCancel={() => setConfirming(false)} />
       ) : (
         <div>
-          <Button size="xs" variant="destructive-outline" onClick={() => setConfirming(true)}>
-            Remove machine…
+          <Button size="sm" variant="destructive-outline" onClick={() => setConfirming(true)}>
+            Remove from every board…
           </Button>
         </div>
       )}
@@ -288,7 +291,7 @@ function ReplacePart({ machine, machines }: { machine: Machine; machines: readon
           </p>
           {old.refusal ? null : (
             <div>
-              <Button size="xs" variant="outline" onClick={() => setConfirming(true)}>
+              <Button size="sm" variant="outline" onClick={() => setConfirming(true)}>
                 Replace the old {old.name}…
               </Button>
             </div>
@@ -308,11 +311,10 @@ function NotePart({ machine }: { machine: Machine }) {
         size="sm"
         aria-label={`Note on ${machine.name}`}
         maxLength={MACHINE_NOTE_MAX}
-        placeholder="e.g. strong GPU"
+        placeholder="Shown when you pick where a task runs, e.g. strong GPU"
         value={machine.note ?? ""}
         onSave={(note) => save.mutate({ id: machine.id, note: note.trim() || null })}
       />
-      <Hint>Shown beside {machine.name} when you choose where a task runs.</Hint>
     </Part>
   );
 }
@@ -326,7 +328,7 @@ function SessionHistoryPart({ machine }: { machine: Machine }) {
   const save = useUpdateMachine();
   const id = useId();
   return (
-    <Part title="Session history">
+    <Part title="History">
       <div className="flex items-center gap-2.5">
         <Switch
           id={id}
@@ -336,19 +338,15 @@ function SessionHistoryPart({ machine }: { machine: Machine }) {
           onCheckedChange={(shareSessions) => save.mutate({ id: machine.id, shareSessions })}
         />
         <label htmlFor={id} className="text-sm">
-          Share session history
+          Share session history with every board
         </label>
       </div>
       {machine.machineSharesSessions === false ? (
         <Hint>
-          Off on {machine.name} itself, so nothing reads its agent sessions from here. Only its owner can turn it on
-          there: <code className="font-mono text-xs">{shareSessionsCommand(true)}</code>
+          Off on the machine itself. Turn it on there:{" "}
+          <code className="font-mono text-xs break-all">{shareSessionsCommand(true)}</code>
         </Hint>
-      ) : (
-        <Hint>
-          While it&apos;s on, other machines&apos; agents and the board can read {machine.name}&apos;s agent sessions.
-        </Hint>
-      )}
+      ) : null}
     </Part>
   );
 }
@@ -404,10 +402,10 @@ function TrustPart({ machine }: { machine: Machine }) {
             when someone tells them to.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button size="xs" disabled={save.isPending} onClick={() => set("full")}>
+            <Button size="sm" disabled={save.isPending} onClick={() => set("full")}>
               Give full trust
             </Button>
-            <Button size="xs" variant="ghost" onClick={() => setRaising(false)}>
+            <Button size="sm" variant="ghost" onClick={() => setRaising(false)}>
               Cancel
             </Button>
           </div>
@@ -419,48 +417,14 @@ function TrustPart({ machine }: { machine: Machine }) {
   );
 }
 
-/**
- * How many of the board's tasks the machine runs at once, which the board stores and sends it. The Run on menu
- * changes the same limit.
- */
-function LimitPart({ machine }: { machine: Machine }) {
-  const limits = useSailMachines().data?.find((m) => m.id === machine.id)?.limits;
-  const save = useUpdateMachineLimits(machine.id);
-  if (!limits) return null;
-  const value = limits.maxConcurrent;
-  const step = (by: 1 | -1) => save.mutate({ maxConcurrent: stepLimit(value, by) });
-  return (
-    <Part title="Tasks at once">
-      <div className="flex items-center gap-1.5">
-        <Button
-          size="icon-xs"
-          variant="outline"
-          aria-label={`Fewer tasks at once on ${machine.name}`}
-          disabled={save.isPending || value <= 1}
-          onClick={() => step(-1)}
-        >
-          <MinusIcon />
-        </Button>
-        <span className="w-6 text-center text-sm font-medium tabular-nums" aria-live="polite">
-          {value}
-        </span>
-        <Button
-          size="icon-xs"
-          variant="outline"
-          aria-label={`More tasks at once on ${machine.name}`}
-          disabled={save.isPending || value >= MACHINE_LIMIT_MAX}
-          onClick={() => step(1)}
-        >
-          <PlusIcon />
-        </Button>
-      </div>
-      <Hint>
-        How many of Sail&apos;s agent runs {machine.name} has open at once. {machine.name} follows it as soon as it can
-        be reached.
-      </Hint>
-    </Part>
-  );
-}
+type MachineTab = "providers" | "boards" | "trust" | "machine";
+
+const MACHINE_TABS: ReadonlyArray<{ value: MachineTab; label: string }> = [
+  { value: "providers", label: "Providers" },
+  { value: "boards", label: "Limits" },
+  { value: "trust", label: "Trust" },
+  { value: "machine", label: "Machine" },
+];
 
 function MachineRow({
   machine,
@@ -480,8 +444,8 @@ function MachineRow({
   onShown: () => void;
 }) {
   const summary = machineSummary(machine, providersInUse);
+  const [tab, setTab] = useState<MachineTab>("providers");
   const t3Ref = useRef<HTMLDivElement>(null);
-  const readyRef = useRef<HTMLDivElement>(null);
   const checkReadiness = useCheckMachineReadiness();
   const connected = machine.connection === "connected";
   // Opened: check its status again, so the card isn't up to five minutes behind.
@@ -493,11 +457,20 @@ function MachineRow({
   // Sent here to connect this machine's T3 Code: bring that part into view, once. Settings scrolls to a whole card.
   useEffect(() => {
     if (!focused || !open) return;
-    if (useMachineFocus.getState().part === "t3")
+    if (useMachineFocus.getState().part === "t3") {
+      // T3 Code is on the Providers tab: a row left on another one shows it first, then this runs again.
+      if (tab !== "providers") {
+        // oxlint-disable-next-line react/set-state-in-effect -- answers a request from another page, once
+        setTab("providers");
+        return;
+      }
       t3Ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
     onShown();
     useMachineFocus.getState().focus(null);
-  }, [focused, open, onShown]);
+  }, [focused, open, onShown, tab]);
+  const trust = trustBadge(machine.trust);
+  const facts = [summary.text, ...(machine.version ? [machine.version] : []), ...(trust ? [trust.label] : [])];
   return (
     <div id={machineAnchor(machine.id)} data-machine={machine.id} className="scroll-mt-4">
       <button
@@ -506,26 +479,9 @@ function MachineRow({
         onClick={onToggle}
         className="flex w-full min-w-0 items-center gap-2.5 px-3 py-2.5 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4"
       >
-        {/* Everything but the chevron wraps, so on a narrow screen the chevron stays on the first line. */}
-        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <StatusDot tone={summary.tone} label={summary.text} />
-          <span className="text-sm font-semibold">{machine.name}</span>
-          <span
-            title="Prefix"
-            className="rounded border border-input px-1 font-mono text-[11px] leading-4 text-foreground/70"
-          >
-            #{machine.prefix}
-          </span>
-          <span className="min-w-0 text-xs text-muted-foreground">{summary.text}</span>
-          {machine.note ? <span className="min-w-0 text-xs break-words text-foreground/75">{machine.note}</span> : null}
-          <span className="ms-auto flex flex-wrap items-center justify-end gap-1.5 max-sm:ms-4 max-sm:w-full max-sm:justify-start">
-            {summary.badges.map((badge) => (
-              <ToneBadge key={badge.label} tone={badge.tone}>
-                {badge.label}
-              </ToneBadge>
-            ))}
-            {machine.version ? <Badge variant="outline">{machine.version}</Badge> : null}
-          </span>
+        <StatusDot tone={summary.tone} label={summary.text} />
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={machine.name}>
+          {machine.name}
         </span>
         <ChevronRightIcon
           aria-hidden
@@ -533,30 +489,58 @@ function MachineRow({
         />
       </button>
       {open ? (
-        <div className="border-t border-border/50 bg-background/40 text-sm">
-          {machine.connection === "connected" || machine.connection === "connecting" ? null : (
-            <div className="px-3 pt-3 sm:px-4">
-              <ConnectionCallout machine={machine} />
-            </div>
-          )}
-          <ConnectSummary
-            machine={machine}
-            providersInUse={providersInUse}
-            onShowAll={() => readyRef.current?.scrollIntoView({ block: "center", behavior: "smooth" })}
-          />
-          <ReplacePart machine={machine} machines={machines} />
-          <NotePart machine={machine} />
-          <TrustPart machine={machine} />
-          {machine.boards ? null : <LimitPart machine={machine} />}
-          <MachineBoardsPart machine={machine} />
-          <VersionPart machine={machine} />
-          <MachineProjectsPart machine={machine} />
-          <ReadinessPart machine={machine} providersInUse={providersInUse} anchorRef={readyRef} />
-          <div ref={t3Ref} className="scroll-mt-4">
-            <T3Part machine={machine} />
+        <div className="flex flex-col gap-3 border-t border-border/50 bg-background/40 px-3 py-3 text-sm sm:px-4">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <span>{facts.join(" · ")}</span>
+            {summary.badges.map((badge) => (
+              <ToneBadge key={badge.label} tone={badge.tone}>
+                {badge.label}
+              </ToneBadge>
+            ))}
+          </p>
+          {connected || machine.connection === "connecting" ? null : <ConnectionCallout machine={machine} />}
+          <ToggleGroup
+            aria-label={`About ${machine.name}`}
+            className="max-w-full overflow-x-auto"
+            value={[tab]}
+            onValueChange={(next) => {
+              const picked = MACHINE_TABS.find((t) => t.value === next[0]);
+              if (picked) setTab(picked.value);
+            }}
+          >
+            {MACHINE_TABS.map((t) => (
+              <Toggle key={t.value} value={t.value}>
+                {t.label}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+          <div className="-mx-3 flex flex-col sm:-mx-4">
+            {tab === "providers" ? (
+              <>
+                <div className="px-3 sm:px-4">
+                  <ReadinessPart machine={machine} providersInUse={providersInUse} />
+                </div>
+                <MachineProjectsPart machine={machine} />
+                <div ref={t3Ref} className="scroll-mt-4">
+                  <T3Part machine={machine} />
+                </div>
+              </>
+            ) : tab === "boards" ? (
+              <MachineBoardsPart machine={machine} />
+            ) : tab === "trust" ? (
+              <>
+                <TrustPart machine={machine} />
+                <SessionHistoryPart machine={machine} />
+              </>
+            ) : (
+              <>
+                <ReplacePart machine={machine} machines={machines} />
+                <NotePart machine={machine} />
+                <VersionPart machine={machine} />
+                <IdentityPart machine={machine} />
+              </>
+            )}
           </div>
-          <SessionHistoryPart machine={machine} />
-          <IdentityPart machine={machine} />
         </div>
       ) : null}
     </div>
@@ -574,11 +558,8 @@ function MachineList({ data, onAdd }: { data: FleetResponse; onAdd: () => void }
         <div className="flex flex-col items-center gap-2 px-4 py-9 text-center">
           <ServerIcon className="size-5 text-muted-foreground" aria-hidden />
           <p className="text-sm font-semibold">No machines yet</p>
-          <p className="max-w-md text-xs text-muted-foreground">
-            Agents run on your own computers, which connect to this board by themselves. Add the one your agents work on
-            to start tasks from here.
-          </p>
-          <Button id="integrations.fleet.add" size="sm" className="mt-1" onClick={() => onAdd()}>
+          <p className="max-w-md text-xs text-muted-foreground">Agents run on the computers you add here.</p>
+          <Button id="server.fleet.add" size="sm" className="mt-1" onClick={() => onAdd()}>
             <PlusIcon /> Add machine
           </Button>
         </div>
@@ -607,13 +588,15 @@ function MachineList({ data, onAdd }: { data: FleetResponse; onAdd: () => void }
 }
 
 /**
- * Settings › Integrations › Fleet: the other computers this board runs tasks on
- * (docs/features/fleet.md#the-fleet-page). One row per machine that opens to its version, logins and
+ * Settings › Server › Fleet: the computers the server runs tasks on, and the one place they are listed and added
+ * (docs/features/fleet.md#the-fleet-page). One row per machine that opens to what it can do, its boards, trust and
  * name; a machine that needs something opens by itself.
  */
 export function FleetSection() {
   const machines = useFleet();
   const [adding, setAdding] = useState(false);
+  // A credential for a script, made instead of a code.
+  const [byHand, setByHand] = useState(false);
   const join = useJoinCode();
   const data = machines.data;
   const open = () => {
@@ -627,12 +610,12 @@ export function FleetSection() {
   };
   const empty = data ? data.machines.length === 0 : true;
   return (
-    <section id="integrations.fleet.list" className="scroll-mt-4 space-y-2.5">
+    <section id="server.fleet.list" className="scroll-mt-4 space-y-2.5">
       <SettingsSectionHeader
         title="Fleet"
         headerAction={
           data && !empty ? (
-            <Button id="integrations.fleet.add" size="xs" variant="outline" onClick={() => open()}>
+            <Button id="server.fleet.add" size="xs" variant="outline" onClick={() => open()}>
               <PlusIcon /> Add machine
             </Button>
           ) : null
@@ -647,7 +630,18 @@ export function FleetSection() {
           <SettingsNote>{machines.error ? machines.error.message : "Loading machines..."}</SettingsNote>
         </SettingsGroup>
       )}
-      {data && adding ? <AddMachineDialog data={data} join={join} onClose={close} /> : null}
+      {data && adding ? (
+        <AddMachineDialog
+          data={data}
+          join={join}
+          onByHand={() => {
+            close();
+            setByHand(true);
+          }}
+          onClose={close}
+        />
+      ) : null}
+      {byHand ? <AddCredentialDialog kind="runner" onClose={() => setByHand(false)} /> : null}
     </section>
   );
 }

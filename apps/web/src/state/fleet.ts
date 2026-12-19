@@ -37,7 +37,7 @@ import { api } from "~/lib/api";
 import { queryKeys } from "./queries";
 
 /*
- * The machines this board is connected to (Settings › Integrations › Fleet). Every change publishes
+ * The machines this board is connected to (Settings › Server › Fleet). Every change publishes
  * `fleet.changed`, and useBoardEvents refetches the list on it, so the mutations here don't touch its cache.
  */
 
@@ -339,7 +339,7 @@ export const useMachineFocus = create<{
 }));
 
 /** The settings target of a machine's card. */
-export const machineAnchor = (id: string): string => `integrations.fleet.machine.${id}`;
+export const machineAnchor = (id: string): string => `server.fleet.machine.${id}`;
 
 // --- A project's checklist on each machine (docs/features/fleet.md#a-projects-checklist) ---
 

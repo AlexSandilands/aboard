@@ -5,7 +5,7 @@ import { ApiError, api } from "~/lib/api";
 import { devicesKey } from "./devices";
 
 /*
- * The owner's passkeys, on a server that signs in with them (Settings › Integrations › Devices). They are added on
+ * The owner's passkeys, on a server that signs in with them (Settings › Server › Devices). They are added on
  * the server's own passkey page, which the browser comes back from, so the list is read again whenever the page opens.
  */
 

@@ -268,36 +268,36 @@ protocol versions still say to each other, so that the older one can be updated
 
 Every call but the descriptor comes over the connection the runner opened ([below](#a-machine-that-connects-by-itself)):
 
-| Route                           | What it does                                                                                                          |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `GET /machine/descriptor`       | Who this server is. The only one the runner's listener answers                                                        |
-| `GET /fleet/session`            | Which board the call came from, since when, and the descriptor                                                        |
-| `DELETE /fleet/session`         | Cortex letting go of the machine: it stops connecting                                                                 |
-| `GET /fleet/status`             | Version, platform, runs in flight, logins, readiness, checkouts, and where an update is ([below](#status-and-logins)) |
-| `POST /machine/update`          | Cortex asking the runner to update to a version ([below](#updates))                                                   |
-| `GET /fleet/changes`            | Cortex's read of the machine's log ([below](#the-change-log))                                                         |
-| `POST /fleet/jobs`              | Cortex starting work: a run, a command, a script, or an operation with no task ([below](#work-on-the-machine))        |
-| `GET /fleet/jobs/:id`           | Cortex reading a job until it ends; `DELETE` once it has the outcome, which also cancels a task-less job still going  |
-| `POST /fleet/tasks/:id/code`    | What the task's code has there ([choosing the machine](#choosing-the-machine), `machine_status`)                      |
-| `POST /fleet/tasks/:id/stop`    | Ends what works on the task there ([below](#stopping-a-running-task))                                                 |
-| `POST /fleet/tasks/:id/give-up` | The task has left the machine: stop, push what is left, say what was done ([below](#the-old-machine-gives-up))        |
-| `POST /fleet/tasks/:id/clean`   | A finished task: remove its worktrees that hold nothing to lose ([below](#handing-a-finished-task-back))              |
-| `POST /fleet/links/status`      | How the sessions and T3 Code threads started there are doing                                                          |
-| `PUT /fleet/settings`           | Cortex's settings the machine works by, the providers in use and their CLI paths there ([ready for](#ready-for))      |
+| Route                           | What it does                                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET /machine/descriptor`       | Who this server is. The only one the runner's listener answers                                                            |
+| `GET /fleet/session`            | Which board the call came from, since when, and the descriptor                                                            |
+| `DELETE /fleet/session`         | Cortex letting go of the machine: it stops connecting                                                                     |
+| `GET /fleet/status`             | Version, platform, runs in flight, logins, readiness, checkouts, and where an update is ([below](#status-and-logins))     |
+| `POST /machine/update`          | Cortex asking the runner to update to a version ([below](#updates))                                                       |
+| `GET /fleet/changes`            | Cortex's read of the machine's log ([below](#the-change-log))                                                             |
+| `POST /fleet/jobs`              | Cortex starting work: a run, a command, a script, or an operation with no task ([below](#work-on-the-machine))            |
+| `GET /fleet/jobs/:id`           | Cortex reading a job until it ends; `DELETE` once it has the outcome, which also cancels a task-less job still going      |
+| `POST /fleet/tasks/:id/code`    | What the task's code has there ([choosing the machine](#choosing-the-machine), `machine_status`)                          |
+| `POST /fleet/tasks/:id/stop`    | Ends what works on the task there ([below](#stopping-a-running-task))                                                     |
+| `POST /fleet/tasks/:id/give-up` | The task has left the machine: stop, push what is left, say what was done ([below](#the-old-machine-gives-up))            |
+| `POST /fleet/tasks/:id/clean`   | A finished task: remove its worktrees that hold nothing to lose ([below](#handing-a-finished-task-back))                  |
+| `POST /fleet/links/status`      | How the sessions and T3 Code threads started there are doing                                                              |
+| `PUT /fleet/settings`           | Cortex's settings the machine works by, the providers in use and their CLI paths there ([ready for](#ready-for))          |
 | `POST /fleet/providers`         | Its agent CLIs, their models, plan limits and the user's MCP servers ([plan limits](plan-limits.md#each-machines-report)) |
-| `PUT /fleet/sail`               | Cortex's Sail settings and the machine's limits ([below](#sail-on-the-machine))                                       |
-| `POST /fleet/transcript`        | A page of the transcript of a session that ran on the machine                                                         |
-| `PUT /fleet/attachments/:id`    | An image pasted into a launch, for the session there ([images](#images))                                              |
-| `POST /fleet/t3`                | Cortex acting in the machine's T3 Code for a task ([below](#t3-code-on-the-machine))                                  |
-| `POST /fleet/t3/connect`        | Connecting the machine's own T3 Code with a pairing link or token ([below](#connecting-it-from-the-board))            |
-| `POST /fleet/sessions`          | A CLI session the machine starts in tmux for a task ([below](#terminals-on-the-machine))                              |
-| `POST /fleet/sessions/detached` | The launch dialog's options there, and opening such a session again                                                   |
-| `GET /fleet/projects`           | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine))                  |
-| `PUT /fleet/projects/:id`       | Check a folder for a project's checkout there, and record it unless a dry run                                         |
-| `DELETE /fleet/projects/:id`    | Forget a project the board no longer has ([below](#projects-on-a-machine))                                            |
-| `GET /fleet/projects/:id/t3`    | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)); `POST` adds it                     |
-| `DELETE /fleet/stores/:boardId` | A board the server deleted: its store there goes ([several boards](#a-machine-for-several-boards))                    |
-| `POST /fleet/server-moved`      | Cortex moved to another address ([below](#when-the-server-moves))                                                     |
+| `PUT /fleet/sail`               | Cortex's Sail settings and the machine's limits ([below](#sail-on-the-machine))                                           |
+| `POST /fleet/transcript`        | A page of the transcript of a session that ran on the machine                                                             |
+| `PUT /fleet/attachments/:id`    | An image pasted into a launch, for the session there ([images](#images))                                                  |
+| `POST /fleet/t3`                | Cortex acting in the machine's T3 Code for a task ([below](#t3-code-on-the-machine))                                      |
+| `POST /fleet/t3/connect`        | Connecting the machine's own T3 Code with a pairing link or token ([below](#connecting-it-from-the-board))                |
+| `POST /fleet/sessions`          | A CLI session the machine starts in tmux for a task ([below](#terminals-on-the-machine))                                  |
+| `POST /fleet/sessions/detached` | The launch dialog's options there, and opening such a session again                                                       |
+| `GET /fleet/projects`           | Each project's folder there, and clones of a repository to suggest ([below](#projects-on-a-machine))                      |
+| `PUT /fleet/projects/:id`       | Check a folder for a project's checkout there, and record it unless a dry run                                             |
+| `DELETE /fleet/projects/:id`    | Forget a project the board no longer has ([below](#projects-on-a-machine))                                                |
+| `GET /fleet/projects/:id/t3`    | Whether its T3 Code has the project's checkout ([below](#its-project-in-t3-code)); `POST` adds it                         |
+| `DELETE /fleet/stores/:boardId` | A board the server deleted: its store there goes ([several boards](#a-machine-for-several-boards))                        |
+| `POST /fleet/server-moved`      | Cortex moved to another address ([below](#when-the-server-moves))                                                         |
 
 Every call about a task carries it (`CarriedTask`, `packages/contracts/src/carriedTask.ts`: the task's summary and its
 project as the machine finds its folder), since the machine keeps no copy
@@ -382,22 +382,23 @@ has no install command, unless `brandEnv("RELEASE_URL")` names a folder or serve
 
 ### The Fleet page
 
-Settings → Integrations → Fleet (`components/settings/fleet/`) is `GET /api/fleet` drawn as one card: this computer's
+Settings → Server → Fleet (`components/settings/fleet/`) is `GET /api/fleet` drawn as one card: this computer's
 row in the desktop app (`ThisComputerRow.tsx`, **Use this computer**), an offer to move the server to an always-on
 machine when one has joined ([server moves](server-moves.md)), then a row per machine. The list is refetched on
 `fleet.changed`, which the server publishes on every change to a machine or its connection, so nothing on the page
 polls.
 
-- **A machine's row** is one line (`machineSummary`): a dot for its connection, name, prefix, its note and runs in
-  flight, then a badge for anything wrong (logins missing, a project it can't push, no CLI sessions, an update
-  waiting, running or failed), its trust when it isn't Ask (**Trusted**, **Full trust**, or **Always trusted** for this
-  computer's runner) and its version. It opens to a callout for a machine that isn't connected (or, the first
-  day, what it can do so far), then the machine it may replace, Note, Trust ([machine
-  trust](cortex.md#machine-trust): Ask, Trusted or Full trust, with a line saying what the chosen one does; raising it to
-  Full trust asks first; this computer's runner shows that it is always trusted), Tasks at once (or, with several boards, the
-  boards table), Version, Projects (each project's folder there, with Set up: [projects on a
-  machine](#projects-on-a-machine)), [Ready for](#ready-for), T3 Code on the machine, **Share session history**
-  ([transcripts](#sessions-usage-and-transcripts)), and Name and prefix with Remove.
+- **A machine's row** is its name and a dot for its state (`machineSummary`): its connection, amber when it is
+  connected with something wrong. It opens to one line (status, version and its trust when it isn't Ask), a badge for
+  anything wrong (logins missing, a project it can't push, no CLI sessions, an update waiting, running or failed), a
+  callout for a machine that isn't connected, then four tabs: **Providers** ([Ready for](#ready-for), Projects, each
+  project's folder there with Set up: [projects on a machine](#projects-on-a-machine), and T3 Code on the machine),
+  **Limits** (every limit of the machine, the one place they are edited, with **Use <default board>'s limits** once it has its
+  own; with several boards also the boards it works for and, behind **Limits per board**, each board's own), **Trust** ([machine trust](cortex.md#machine-trust): Ask, Trusted or Full trust, with a line saying
+  what the chosen one does; raising it to Full trust asks first; this computer's runner shows that it is always
+  trusted; then **Share session history with every board**: [transcripts](#sessions-usage-and-transcripts)) and
+  **Machine** (the machine it may replace, Note, Version, Identity with name and prefix, and **Remove from every
+  board…**, which doesn't offer to uninstall this computer's own runner: its service runs the server).
   Settings › Projects › General has the same row per machine, **Folder on <machine>**.
 - **A row opens by itself** when the machine needs the user: unreachable, needs updating, a login missing or an update
   that failed. Once the user opens or closes a row, that choice holds until the page is left.
@@ -521,13 +522,13 @@ whose credential is revoked carry on there, and their calls answer `UNAVAILABLE`
 #### A board on the user's network
 
 A Cortex with `local` sign-in listens on `127.0.0.1`, so a machine elsewhere can't connect to it.
-`brandEnv("BIND")=private` (`brandEnv("CORTEX_BIND")` for the service's) makes it listen on every interface, dropping a
+`brandEnv("CORTEX_BIND")=private` makes it listen (however it is started: `localCortexEnv` sets `BIND` from it) on every interface, dropping a
 connection unless both its ends are loopback, a private range or the tailnet (`acceptsPeer` in `http/addresses.ts`).
 Another computer then gets in only with a device's credential, or to `/fleet/join` (`http/publicGuard.ts`,
 [Cortex](cortex.md#local-sign-in)).
 
 A reverse proxy for https on Cortex's computer reaches it over loopback, so have it forward `/fleet/connect` and
-`/fleet/join` **only**. Cortex lets those two through under the proxy's name and headers (`http/publicGuard.ts`). It
+`/fleet/join` **only** (under the board's `/b/<id>`, which the window's hint adds: `proxyPaths` in `joinMachine.logic.ts`). Cortex lets those two through under the proxy's name and headers (`http/publicGuard.ts`). It
 refuses anything else a proxy forwards with its own Host or forwarding headers, but one that sends neither (nginx's
 plain `proxy_pass`) looks like this computer, whose callers are the owner ([Cortex](cortex.md#local-sign-in)).
 
@@ -602,12 +603,12 @@ the credential its `connection.json` names, not by its instance id (`services/ma
 | Another install, with a name the board has | A machine of its own, "engine 2", which may [replace the old one](#replacing-a-machine)                           |
 
 **The window** (`AddMachineDialog.tsx`, `JoinMachinePart.tsx`) makes the code as it opens and asks after it every 2
-seconds (`state/joinCodes.ts`). It shows two steps: the install command, unless the runner is there already, and the
-`connect` command with the code, its countdown, Copy and **New code**. Closing it cancels a code nobody used. Once
+seconds (`state/joinCodes.ts`). It leads with the code, its countdown and **New code**, then the `connect` command to
+run on the machine; the install command is behind **Not installed there yet?**. Closing it cancels a code nobody used. Once
 somebody has used the code it says who is connecting and then who joined, with Remove for the wrong machine and Replace
 for a new install of a lost one. It makes no code while other computers can't reach Cortex at the address
-([a board on the user's network](#a-board-on-the-users-network)). On the Devices page the same window also offers
-**Make a credential by hand**.
+([a board on the user's network](#a-board-on-the-users-network)); the variable that sets the address is behind an
+info. **Set it up with a script instead** makes a credential by hand.
 
 `joinBoard` (`integrations/fleet/join.ts`) is the machine's side without the command, for code to call: a Cortex joins
 its own runner with it ([Cortex](cortex.md#this-computers-runner)).
@@ -754,8 +755,10 @@ replace the `git` login, which until then is all there is, and a failing one put
 ### Ready for
 
 A machine runs three kinds of work, and each needs different things there. The card's **Ready for** part
-(`ReadinessPart.tsx`) checks them up front, so the first launch isn't where a missing piece shows: a tile per kind,
-then only what needs the user, each with the command that fixes it, and every check behind **Show all checks**.
+(`ReadinessPart.tsx`) checks them up front, so the first launch isn't where a missing piece shows: one verdict
+(`readinessVerdict`, from the providers switched on and the projects there) with **Check now**, then only what needs
+the user, each with the command that fixes it, and every check behind **Show all checks**. Each provider on the
+Agents page is one verdict too, with what the machine found (path, version, MCP, models) behind **Details**.
 
 | Kind            | Unlocked by                                                                         |
 | --------------- | ----------------------------------------------------------------------------------- |
@@ -888,10 +891,6 @@ shows:
   shows.
 - The Run on picker keeps the machine a choice, since its runs and threads still work, with "Connected · no CLI
   sessions until it's fixed"; the closed row badges it **No CLI sessions**.
-
-**When a machine first connects**, its row opens with what it can do so far (`ConnectSummary`): a line per kind,
-"Ready." or what it needs, with **See what's missing** and **Got it**. It shows for a day after the machine was added,
-until dismissed on that browser.
 
 In a sandbox, `PUT /api/demo/fleet/:id/report` lays a report over what a machine said (logins, pushes, T3 Code,
 OS, readiness, fixes), so each state can be seen without a machine in it; `null` clears it.
@@ -1473,11 +1472,11 @@ project's go with it, and stay behind on a [project move](project-moves.md) (the
 folder project's key is written as its machine's row on the other board, `loadInto`). The map
 is in no backup, as the machines say it again ([Backup](backup.md)).
 
-| State        | Means                                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------- |
-| `ready`      | The folder the user chose is there                                                          |
-| `missing`    | It was chosen and isn't there any more                                                      |
-| `not-set-up` | None was chosen, including a project the runner cloned by itself before ADR 0019            |
+| State        | Means                                                                                         |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| `ready`      | The folder the user chose is there                                                            |
+| `missing`    | It was chosen and isn't there any more                                                        |
+| `not-set-up` | None was chosen, including a project the runner cloned by itself before ADR 0019              |
 | `unknown`    | Cortex's only: no report from the machine nor row in the map, or a runner without `checkouts` |
 
 **Setting one up** (`integrations/fleet/projects.ts` on Cortex, `projectFolders.ts` on the runner):
@@ -2017,9 +2016,9 @@ slots are counted by ([Any machine](#any-machine)). Each config is named by a `r
 differs from what the machine has, which every answer to the log read says (`ChangesResponse.sail`).
 
 **Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's
-(`SailLimits`, `machines.sail_limits_json`; none set means the board's own), by the machine's clock. Settings → Sail →
-Limits & safety edits them behind **Limits for**, which lists the machines, says whose limits apply and whether they
-have reached the machine (`GET /api/sail/fleet`). Cortex holds its runs to them (`machineAgentHold`,
+(`SailLimits`, `machines.sail_limits_json`; none set means the board's own), by the machine's clock. The machine's
+**Limits** tab in Settings › Server › Fleet is the one place they are edited, with **Use <default board>'s limits for every board** (a reset takes the default board's Sail limits, whichever board the page is on) once it
+has its own (`GET /api/sail/fleet`); Settings → Sail → Limits & safety keeps the board's and links there. Cortex holds its runs to them (`machineAgentHold`,
 [tasks on a machine](#tasks-on-a-machine-of-cortex)). Dry run, the agent defaults and worktree retention are shared.
 
 **Pause Sail** is part of the config. `pauseDelivered` is false while a machine hasn't taken Cortex's current pause
@@ -2457,7 +2456,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/fleet/fixes.ts`                                               | On Cortex: starting fixes, following them, checking they are offered                                                                               |
 | `apps/server/src/integrations/fleet/checkScript.ts`, `readiness.ts`                         | The one check script and its reading; the runner's check of tmux, the CLIs in use, the OS and sudo                                                 |
 | `apps/server/src/integrations/fleet/providersInUse.ts`                                      | The providers in use, from the settings and Sail                                                                                                   |
-| `apps/server/src/integrations/fleet/machineProviders.ts`                                    | On Cortex: reading, keeping and merging each machine's CLIs, models and plan limits; CLI paths per machine; the settings Ask |
+| `apps/server/src/integrations/fleet/machineProviders.ts`                                    | On Cortex: reading, keeping and merging each machine's CLIs, models and plan limits; CLI paths per machine; the settings Ask                       |
 | `apps/server/src/integrations/fleet/settingsAskOperation.ts`                                | On a runner: the settings Ask as a task-less operation                                                                                             |
 | `apps/server/src/integrations/fleet/selfUpdate.ts`                                          | The runner updating itself                                                                                                                         |
 | `apps/server/src/http/routes/fleet.ts`                                                      | `/api/fleet`                                                                                                                                       |

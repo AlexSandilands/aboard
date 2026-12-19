@@ -1,6 +1,7 @@
-import { SERVER_LAUNCHER_NAME, type Machine } from "@repo/contracts";
+import type { Machine } from "@repo/contracts";
 import { Button } from "~/components/ui/button";
 import { useRemoveMachine } from "~/state/fleet";
+import { removeMachineText } from "./fleet.logic";
 import { Callout } from "./parts";
 
 /** Asks before the board forgets a machine, on its card and in the Add machine window. */
@@ -9,28 +10,26 @@ export function RemoveMachineCallout({
   onRemoved,
   onCancel,
 }: {
-  machine: Pick<Machine, "id" | "name">;
+  machine: Pick<Machine, "id" | "name" | "trust" | "updatesWithApp">;
   onRemoved?: () => void;
   onCancel: () => void;
 }) {
   const remove = useRemoveMachine();
   return (
     <Callout tone="error">
-      <p>
-        <strong className="font-semibold">Remove {machine.name}?</strong> The board unpairs from it and forgets it. The
-        runner stays installed there; to remove that too, run{" "}
-        <code className="font-mono text-xs">{SERVER_LAUNCHER_NAME} service uninstall</code> on the machine.
+      <p className="[overflow-wrap:anywhere]">
+        <strong className="font-semibold">Remove {machine.name} from every board?</strong> {removeMachineText(machine)}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button
-          size="xs"
+          size="sm"
           variant="destructive"
           disabled={remove.isPending}
           onClick={() => remove.mutate(machine.id, { onSuccess: onRemoved })}
         >
-          Remove {machine.name}
+          Remove
         </Button>
-        <Button size="xs" variant="ghost" onClick={onCancel}>
+        <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={onCancel}>
           Cancel
         </Button>
       </div>

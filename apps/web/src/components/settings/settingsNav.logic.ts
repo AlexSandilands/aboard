@@ -10,6 +10,7 @@ export const SETTINGS_GROUP_IDS = [
   "agents",
   "sail",
   "integrations",
+  "server",
   "project",
 ] as const;
 export type SettingsGroupId = (typeof SETTINGS_GROUP_IDS)[number];
@@ -197,8 +198,15 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
     sections: [
       section("integrations.github", "GitHub", ["gh", "pull requests", "enterprise", "github app", "connect github"]),
       section("integrations.tickets", "Ticket systems", ["jira", "linear", "issue keys", "presets"]),
-      section("integrations.terminal", "Terminal", ["open in terminal", "windows terminal", "sessions"]),
-      section("integrations.fleet", "Fleet", [
+      section("integrations.model-prices", "Model prices", ["litellm", "cost", "pricing", "usage", "tokens"]),
+    ],
+  },
+  {
+    // The server's, for every board on it: its machines, who holds a credential, its boards and where it runs.
+    id: "server",
+    label: "Server",
+    sections: [
+      section("server.fleet", "Fleet", [
         "machines",
         "remote",
         "runner",
@@ -209,7 +217,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "session history",
         "transcripts",
       ]),
-      section("integrations.devices", "Devices", [
+      section("server.devices", "Devices", [
         "browsers",
         "agents",
         "credential",
@@ -220,7 +228,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "connect an agent",
         "mcp",
       ]),
-      section("integrations.boards", "Boards", [
+      section("server.boards", "Boards", [
         "new board",
         "another board",
         "switch board",
@@ -238,7 +246,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "folder",
         "other machines",
       ]),
-      section("integrations.server", "Move server", [
+      section("server.moves", "Move server", [
         "move server",
         "migrate",
         "another machine",
@@ -249,7 +257,6 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "new host",
         "cortex",
       ]),
-      section("integrations.model-prices", "Model prices", ["litellm", "cost", "pricing", "usage", "tokens"]),
     ],
   },
   {
@@ -333,7 +340,24 @@ const MOVED_TARGETS: ReadonlyArray<[string, string]> = [
   ["project.recurring.rules", `sail.automations.${SAIL_RECURRING}`],
   ["project.recurring.examples", `sail.automations.${SAIL_RECURRING}`],
   ["project.recurring", `sail.automations.${SAIL_RECURRING}`],
+  // The dead Terminal section.
+  ["integrations.terminal", "integrations"],
 ];
+
+/** The server's sections, out of Integrations into a group of their own: their old targets by prefix. */
+const MOVED_TO_SERVER: ReadonlyArray<[string, string]> = [
+  ["integrations.fleet", "server.fleet"],
+  ["integrations.devices", "server.devices"],
+  ["integrations.boards", "server.boards"],
+  ["integrations.server", "server.moves"],
+];
+
+function movedToServer(target: string): string {
+  for (const [old, moved] of MOVED_TO_SERVER) {
+    if (target === old || target.startsWith(`${old}.`)) return moved + target.slice(old.length);
+  }
+  return target;
+}
 
 /**
  * The Providers and Models pages, merged into Agents: their old targets by prefix (the longest that matches wins), so
@@ -396,7 +420,8 @@ export function redirectSettingsTarget(target: string, project?: string | null):
   return PROJECT_OVERRIDE_ROWS.find(([row]) => row === moved)?.[1] ?? moved;
 }
 
-function movedTarget(target: string): string {
+function movedTarget(asked: string): string {
+  const target = movedToServer(asked);
   for (const [old, moved] of MOVED_TARGETS) {
     if (old.endsWith(".") ? target.startsWith(old) : target === old) {
       return movedToAgents(old.endsWith(".") ? moved + target.slice(old.length) : moved);

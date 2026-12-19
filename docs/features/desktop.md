@@ -39,7 +39,7 @@ versions before Cortex was the only server, reads as no choice, so the first run
 - **Boards from before Cortex.** When this computer's old board server left its data (`data.sqlite` in
   `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), the first run leads with **Bring in my old boards** (recommended)
   above **This computer**. Both start this computer's Cortex with that folder as its `BOARD_HOME` (`localCortexEnv`);
-  Bring in my old boards then opens it at Settings › Integrations › Boards' Bring them in row
+  Bring in my old boards then opens it at Settings › Server › Boards' Bring them in row
   (`OLD_BOARDS_SETTINGS_PATH` in contracts), only once that choice has taken this computer: every choice clears it
   first, so a cancelled one doesn't carry over. The owner's click there brings them in
   ([Migrating into Cortex](board-moves.md#migrating-into-cortex)). Bringing boards in is for the owner at a page

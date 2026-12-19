@@ -2,53 +2,9 @@ import type { SailMachine } from "@repo/contracts";
 
 // Sail on connected machines, as the settings show it (docs/features/fleet.md#sail-on-the-machine).
 
-/** Whose limits the Limits & safety page edits: this board's, or one connected machine's. */
-export type LimitsTarget = "board" | { machineId: string };
-
-/** The machines whose limits can be set: those that run Sail (or haven't said yet), in the order listed. */
-export function limitMachines(machines: readonly SailMachine[]): SailMachine[] {
+/** The machines that run Sail (or haven't said yet), in the order listed. */
+function limitMachines(machines: readonly SailMachine[]): SailMachine[] {
   return machines.filter((m) => m.runsSail !== false);
-}
-
-/** The target as a select value, and back. */
-export const targetValue = (target: LimitsTarget): string => (target === "board" ? "board" : target.machineId);
-export const targetOf = (value: string): LimitsTarget => (value === "board" ? "board" : { machineId: value });
-
-/** The machine a target names, when it still exists; null for the board (or a machine since removed). */
-export function targetMachine(target: LimitsTarget, machines: readonly SailMachine[]): SailMachine | null {
-  if (target === "board") return null;
-  return machines.find((m) => m.id === target.machineId) ?? null;
-}
-
-/**
- * What the page says above a machine's limits: whose they are, whether they have reached it, and what it ran today.
- * `tone` is `warning` when a change is waiting for a machine that can't be reached now.
- */
-export function machineLimitsNote(machine: SailMachine): {
-  tone: "info" | "warning";
-  text: string;
-} {
-  const runs =
-    `${machine.runsToday} agent run${machine.runsToday === 1 ? "" : "s"} today` +
-    (machine.activeRuns > 0 ? `, ${machine.activeRuns} going` : "");
-  const whose = machine.ownLimits
-    ? `${machine.name} has its own limits.`
-    : `${machine.name} goes by this board's limits until you change one here.`;
-  if (machine.connection !== "connected") {
-    return {
-      tone: "warning",
-      text: `${machine.name} can't be reached now, so it keeps the limits it last had; changes reach it once it is back. ${runs}.`,
-    };
-  }
-  if (!machine.synced)
-    return {
-      tone: "warning",
-      text: `${whose} Sending the latest to ${machine.name}… ${runs}.`,
-    };
-  return {
-    tone: "info",
-    text: `${whose} Its Sail counts only its own runs: ${runs}.`,
-  };
 }
 
 /**

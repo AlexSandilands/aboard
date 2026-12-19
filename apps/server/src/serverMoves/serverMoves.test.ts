@@ -1090,6 +1090,133 @@ describe("moving the whole server to another Cortex", () => {
     });
     expect(res.status).toBe(409);
   }, 30_000);
+
+  it("leaves a move waiting for its owner alone unless a new start says it replaces it", async () => {
+    const [old, fresh, other] = await Promise.all([cortex(), cortex(), cortex()]);
+    await seed(old.now());
+    const atOld = await ownerBrowser(old.now());
+    const start = (url: string, replace?: string) =>
+      atOld.request(LOCAL_SERVER_MOVES_PATH, {
+        method: "POST",
+        json: { target: { kind: "address", url }, ...(replace ? { replace } : {}) },
+      });
+    expect((await start(fresh.now().server.url)).status).toBe(201);
+    const waiting = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
+    expect(waiting.stage).toBe("allowing");
+
+    // Another window, which read "no move" before this one started: it doesn't cancel the move it never saw.
+    const second = await start(other.now().server.url);
+    expect(second.status).toBe(409);
+    expect(await second.text()).toContain("waiting");
+    expect((await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move).toMatchObject({
+      id: waiting.id,
+      stage: "allowing",
+    });
+    // Nor does one naming a move that isn't the one waiting.
+    expect((await start(other.now().server.url, "not-that-move")).status).toBe(409);
+
+    // The owner who means to start again names it.
+    expect((await start(other.now().server.url, waiting.id)).status).toBe(201);
+    const now = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
+    expect(now.id).not.toBe(waiting.id);
+    expect(now.stage).toBe("allowing");
+  }, 45_000);
+
+  it("starts one of two moves started at once, while the first still waits for the new Cortex's hello", async () => {
+    const [old, fresh, other] = await Promise.all([cortex(), cortex(), cortex()]);
+    await seed(old.now());
+    const atOld = await ownerBrowser(old.now());
+    const start = (url: string) =>
+      atOld.request(LOCAL_SERVER_MOVES_PATH, { method: "POST", json: { target: { kind: "address", url } } });
+    const statuses = (await Promise.all([start(fresh.now().server.url), start(other.now().server.url)])).map(
+      (res) => res.status,
+    );
+    expect(statuses.toSorted((a, b) => a - b)).toEqual([201, 409]);
+    // One move waits: replacing it by its id is enough, where a second waiting one would refuse that.
+    const waiting = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
+    expect(waiting.stage).toBe("allowing");
+    const again = await atOld.request(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "address", url: fresh.now().server.url }, replace: waiting.id },
+    });
+    expect(again.status).toBe(201);
+  }, 45_000);
+
+  it("leaves a replaced move cancelled when its owner's yes comes back after the replacement", async () => {
+    // Held replies, in the order the race needs: B's hello, then A's key exchange.
+    let helloHeld: (() => void) | null = null;
+    let keyHeld: (() => void) | null = null;
+    let holdHello = false;
+    let holdKey = false;
+    const moveFetch: typeof fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (holdHello && url.endsWith("/server-moves/hello")) await new Promise<void>((go) => (helloHeld = go));
+      if (holdKey && url.endsWith("/auth/server-move/key")) await new Promise<void>((go) => (keyHeld = go));
+      return fetch(input, init);
+    };
+    const [old, fresh, other] = await Promise.all([cortex({ moveFetch }), cortex(), cortex()]);
+    await seed(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+
+    // A: started, and allowed at the new Cortex, the browser not back yet.
+    const { allowUrl, move: a } = await atOld.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "address", url: fresh.now().server.url } },
+    });
+    const fields = Object.fromEntries(new URL(allowUrl!).searchParams);
+    const answer = await atNew.request("/auth/server-move", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ ...fields, decision: "allow" }).toString(),
+    });
+    const back = new URL(answer.headers.get("location")!);
+
+    // B replaces A, its hello held.
+    holdHello = true;
+    const b = atOld.request(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "address", url: other.now().server.url }, replace: a.id },
+    });
+    await vi.waitFor(() => expect(helloHeld).not.toBeNull());
+    // A's yes comes back, its key exchange held.
+    holdKey = true;
+    const landed = atOld.request(`${back.pathname}${back.search}`);
+    await vi.waitFor(() => expect(keyHeld).not.toBeNull());
+
+    helloHeld!();
+    expect((await b).status).toBe(201);
+    keyHeld!();
+    expect(await (await landed).text()).toContain("The move was cancelled");
+
+    // A stays cancelled and never moves on; B is the one move waiting.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(old.now().host.store.serverMoves.get(a.id)?.state).toBe("cancelled");
+    const live = old
+      .now()
+      .host.store.serverMoves.all("from")
+      .filter((m) => !["cancelled", "failed", "done"].includes(m.state));
+    expect(live.map((m) => m.state)).toEqual(["allowing"]);
+  }, 45_000);
+
+  it("keeps the waiting move when a start that would replace it fails", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const atOld = await ownerBrowser(old.now());
+    const start = (url: string, replace?: string) =>
+      atOld.request(LOCAL_SERVER_MOVES_PATH, {
+        method: "POST",
+        json: { target: { kind: "address", url }, ...(replace ? { replace } : {}) },
+      });
+    expect((await start(fresh.now().server.url)).status).toBe(201);
+    const waiting = (await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move!;
+    // A typo, and an address where nothing answers.
+    expect((await start("cortex.example", waiting.id)).status).toBe(400);
+    expect((await start("http://127.0.0.1:1", waiting.id)).status).toBe(409);
+    expect((await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`)).move).toMatchObject({
+      id: waiting.id,
+      stage: "allowing",
+    });
+  }, 45_000);
 });
 
 describe("moving back", () => {

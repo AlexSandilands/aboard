@@ -15,6 +15,7 @@ import {
   patchProvider,
   providerDot,
   providerNotes,
+  providerRow,
   providerSubtitle,
   selectedProvider,
   shownProviders,
@@ -171,6 +172,22 @@ describe("a provider's notes", () => {
   });
 });
 
+describe("a provider's row", () => {
+  it("says in a few words that a provider in use isn't held to everything, with the notes behind its info", () => {
+    const row = providerRow("codex", true);
+    expect(row.status).toBe("Not held to every limit.");
+    expect(row.status?.length ?? 0).toBeLessThan(40);
+    for (const note of providerNotes("codex")) expect(row.info).toContain(note);
+  });
+
+  it("says nothing on the surface for one that is off or keeps every limit", () => {
+    expect(providerRow("codex", false).status).toBeNull();
+    expect(providerRow("claude-code", true).status).toBeNull();
+    // What it is for is behind the info, not a line under its name.
+    expect(providerRow("claude-code", true).info).toContain("headless Sail runs");
+  });
+});
+
 describe("a custom hand-off's targets", () => {
   it("leaves out a provider the board doesn't offer, unless it is the one saved", () => {
     expect(offeredHandoffTargets("codex")).toEqual(["t3-code", "claude-code", "codex", "antigravity"]);
@@ -271,7 +288,7 @@ describe("askStatus", () => {
   it("refuses with no machine connected, and points at the Fleet", () => {
     expect(askStatus(settings([on("claude-code")]), null)).toMatchObject({
       unavailable: "Ask runs on one of your machines, and none is connected.",
-      setUp: { entryId: "integrations.fleet", label: "Open Fleet" },
+      setUp: { entryId: "server.fleet", label: "Open Fleet" },
     });
   });
 

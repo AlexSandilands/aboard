@@ -69,7 +69,7 @@ reaches all of them.
 
 Switch **Antigravity** on in **Settings → Agents → Providers** for Google's `agy` CLI. Each machine finds `agy` on its
 PATH (it never runs the `antigravity` command, which is the Antigravity app), and its card under **Settings →
-Integrations → Fleet** says whether it is ready there. Register the server with the `agy mcp add` line above.
+Server → Fleet** says whether it is ready there. Register the server with the `agy mcp add` line above.
 
 **New Antigravity session…** in a task's hand-off menu starts `agy` with the task's prompt on the machine that runs the
 task ([Terminal sessions](hosting.md#terminal-sessions)). agy picks its own conversation id, so the session links

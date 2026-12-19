@@ -15,6 +15,7 @@ import { resolve, join } from "node:path";
 import { canonicalPath, isInside } from "../sail/worktrees.ts";
 import type { Readable } from "node:stream";
 import {
+  BOARDS_SETTINGS_PLACE,
   BroughtBoards,
   type BroughtBoard,
   MOVE_PART_BYTES,
@@ -654,7 +655,7 @@ export function createBoardBringing(
       const dir = oldDir();
       // As the bring decides: a runner's folder, or one that can't be told, has no boards to bring.
       if (!dir || !hasOldData(dir) || broughtFrom(dir) || runnerEvidence(dir)) return null;
-      return `The old board server's folder ${dir} has boards that aren't here, and nothing in it is changed: bring them in from Settings › Integrations › Boards › Boards from before Cortex.`;
+      return `The old board server's folder ${dir} has boards that aren't here, and nothing in it is changed: bring them in from ${BOARDS_SETTINGS_PLACE} › Boards from before Cortex.`;
     },
 
     async sweep() {

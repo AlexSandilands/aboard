@@ -26,7 +26,7 @@ export function CheckoutT3Line({ machine, view }: { machine: Machine; view: Mach
     if (line.action === "connect") {
       // The card's T3 Code part, brought into view: on the Fleet page this is, from a project's settings too.
       useMachineFocus.getState().focus(machine.id);
-      openSettings("integrations.fleet.list");
+      openSettings("server.fleet.list");
     } else if (line.action) {
       add.mutate({ machineId: machine.id, projectId: view.projectId });
     }

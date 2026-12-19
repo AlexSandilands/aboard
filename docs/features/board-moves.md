@@ -21,7 +21,7 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
 
 ### From the owner's side
 
-- **Cortex on the same computer.** Cortex's **Settings › Integrations › Boards › Boards from before Cortex** shows what
+- **Cortex on the same computer.** Cortex's **Settings › Server › Boards › Boards from before Cortex** shows what
   the folder has (`GET /api/old-boards`): each board, what each of its projects becomes, held tasks, the machines and
   Sail's worktrees with work not committed. **Bring them in** builds them all (`POST /api/old-boards/bring`). The result
   links each board, with its counts, and says what became of its folders. **Remove the old folder…** deletes the folder
@@ -33,6 +33,9 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
 - The folder is read in full (below) only until its boards are brought, and that read is kept while its databases'
   sizes and times stay the same (`oldDatabasesStamp`): it copies and migrates every database and hashes every image.
   Once they are brought, the section shows what was brought and reads no database.
+- That read can take a while, so **Bring them in**'s row (`#server.boards.old-bring`) is there from the start, reading
+  and then with the report or the read's error and Try again (`oldBoardsRow`). A link to it, such as the first run's,
+  lands on it however late the report comes, and the owner still confirms with **Bring them in**.
 - **Cortex elsewhere.** The desktop app's first run offers **Export the old boards to a file…**, and
   `<id>-server setup cloud` / `elsewhere` offers to write one; `<id>-server old-boards export [file]` does it at a
   terminal. The owner imports the file on Cortex, under [Board files](#board-files). The app writes beside the file
@@ -124,7 +127,7 @@ says of each folder is kept with it (`oldBoardsBrought`), so Settings shows it a
 
 ## Board files
 
-Board task: #410. **Settings › Integrations › Boards › Board files**, on Cortex, owner only:
+Board task: #410. **Settings › Server › Boards › Board files**, on Cortex, owner only:
 
 - **Export** downloads every board, or one, as a `.boards` file (`GET /api/board-files/export?board=`), with all its
   history and images. A board that can't be read is left out of a file of every board: the response names them in
