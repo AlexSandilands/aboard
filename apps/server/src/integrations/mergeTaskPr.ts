@@ -152,12 +152,22 @@ export async function mergeTaskPr(
   // Only once the snapshot's checks pass (or only its account stops it), so a refusal never needs the host.
   const judged = verdict.kind === "ready" || verdict.reason === CANT_MERGE ? verdict.link : null;
   const host = judged ? hosts.forHost(judged.ref.host) : null;
+  // The PR the host's answer is about: its grant is for that PR at that head into that base, and no other.
+  const asked = judged
+    ? { id: judged.id, headOid: judged.snapshot?.headOid ?? null, base: judged.snapshot?.baseRef ?? null }
+    : null;
+  const samePr = (v: { link: { id: string }; headOid: string; base: string }) =>
+    !asked || (v.link.id === asked.id && v.headOid === asked.headOid && v.base === asked.base);
   let mayMerge: boolean | undefined;
   if (judged && host?.mergeAllowed) {
     mayMerge = await host.mergeAllowed(judged.ref);
-    // Judged again on the task as it is now: its owner may have switched auto-merge off while the host answered.
+    // Judged again on the task as it is now: its owner may have switched auto-merge off while the host answered, or
+    // the PR been replaced, which the answer isn't about.
     task = services.tasks.summary(taskId);
     verdict = autoMergeVerdict(services, task, now, mayMerge);
+    if (verdict.kind === "ready" && !samePr(verdict)) {
+      throw refuse(task, `its PR changed while ${host.definition.label} was asked whether it may merge it`);
+    }
   }
   if (verdict.kind !== "ready") {
     if (verdict.reason === CANT_MERGE && verdict.link) {
@@ -191,7 +201,7 @@ export async function mergeTaskPr(
         const current = services.tasks.summary(taskId);
         const again = autoMergeVerdict(services, current, Date.now(), mayMerge);
         if (again.kind !== "ready") throw refuse(current, again.reason);
-        if (again.link.id !== link.id || again.headOid !== headOid) {
+        if (again.link.id !== link.id || again.headOid !== headOid || again.base !== baseRef || !samePr(again)) {
           throw refuse(current, `PR #${link.ref.number} changed while it was being merged`);
         }
         const busyNow = deps.busy?.(taskId);

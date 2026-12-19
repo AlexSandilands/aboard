@@ -211,6 +211,32 @@ describe("a cloud server's poll", () => {
     expect(c.h.services.tasks.summary(c.task.id).status).toBe("review");
   });
 
+  it("merges no PR that replaced the checked one while the app's rights were read", async () => {
+    const c = cloud();
+    c.gh.prs.set("kay/board#7", fakePr());
+    c.gh.prs.set("kay/board#8", fakePr({ number: 8, headRefOid: "f".repeat(40) }));
+    await c.connect();
+    c.github.install({ id: 1, account: "kay", repositories: ["board"] });
+    c.h.services.plans.setPlan(
+      c.task.id,
+      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+      "test",
+    );
+    const added = c.link();
+    await c.h.integrations.refreshLink(added.id);
+    c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
+    c.h.services.tasks.move(c.task.id, { status: "review" }, "test");
+    const seven = c.h.services.links.get(added.id);
+    const merging = c.h.integrations.mergeTaskPr(c.task.id, {}, "agent");
+    // While the merge asks GitHub what the app may do: #7 is unlinked and #8, at another head, linked ready.
+    c.h.services.links.remove(added.id, "user");
+    const eight = c.h.services.links.add(c.task.id, { value: "https://github.com/kay/board/pull/8" }, "user");
+    if (seven.kind !== "pr" || !seven.snapshot) throw new Error("#7 has no snapshot");
+    c.h.services.links.setSnapshot(eight.id, { ...seven.snapshot, headOid: "f".repeat(40), canMerge: false });
+    await expect(merging).rejects.toThrow(/changed/i);
+    expect(c.gh.mutations.map((m) => m.operation)).not.toContain("MergePullRequest");
+  });
+
   it("merges nothing once the owner switched auto-merge off while GitHub refused the merge's cached token", async () => {
     const c = cloud();
     c.gh.prs.set("kay/board#7", fakePr());

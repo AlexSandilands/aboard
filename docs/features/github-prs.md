@@ -313,7 +313,9 @@ below are `autoMergeVerdict`, which both share.
   the account may do, and once more (`stillAllowed`) immediately before each merge request is sent: the host runs it
   after its token is in hand, for each method it tries and for the resend after GitHub refuses a cached token
   (`beforeSend` in `githubApi.ts`), so switching auto-merge off, the task gaining another PR or something starting work
-  on it while any answer is on its way stops the merge.
+  on it while any answer is on its way stops the merge. The host's answer on what the account may do is about one PR at
+  one head into one base: both later judgements require that same PR, head and base, so a PR that replaced it, or a
+  new head, is judged afresh by the next call rather than merged on the old answer.
 - **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/mergeTaskPr.ts`) for an epic, a
   task without the flag On, a task in an epic delivered through an integration branch (Sail merges those), a
   task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into an `epic/` branch (the task isn't in that epic), and whenever `notMergeable`
