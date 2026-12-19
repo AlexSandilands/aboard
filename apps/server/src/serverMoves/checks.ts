@@ -5,8 +5,10 @@ import { agentsAtWork } from "../sail/automations/startPlanned.ts";
 
 type MovingBoard = Pick<AppContext, "services"> & { db: Db };
 
-// What stands in the way of a board leaving as the whole server moves (ADR 0043): anything at work for it, and a task a
-// machine holds. Asked before the move starts, and again as each board is archived to leave.
+// What stands in the way of a board leaving as the whole server moves (ADR 0043): anything at work for it, here or on a
+// machine. A task merely placed on a machine doesn't: the machine keeps no copy of it (ADR 0042), the hold comes along
+// in the board's database, and the machine follows the server to its new address. Asked before the move starts, and
+// again as each board is archived to leave.
 
 const named = (task: Pick<TaskSummary, "number" | "numberPrefix" | "title">): string =>
   `${taskLabel(task)} ${task.title}`;
@@ -37,21 +39,6 @@ function running({ services }: Pick<AppContext, "services">, now: Date): string[
   return lines;
 }
 
-/** Tasks a connected machine holds, with the machine. */
-function held({ services, db }: MovingBoard): string[] {
-  const rows = db.prepare("SELECT task_id, machine_id FROM task_holds ORDER BY held_at").all() as Array<{
-    task_id: string;
-    machine_id: string;
-  }>;
-  if (rows.length === 0) return [];
-  const machines = new Map(services.fleet.list().map((machine) => [machine.id, machine.name]));
-  const tasks = new Map(services.tasks.summaries().map((task) => [task.id, task]));
-  return rows.flatMap((row) => {
-    const task = tasks.get(row.task_id);
-    return task ? [`${named(task)}: held by ${machines.get(row.machine_id) ?? "a machine that was removed"}`] : [];
-  });
-}
-
 /** Why the board of `ctx` can't leave now; empty when it can. */
 export function moveRefusals(ctx: MovingBoard, { now = new Date() }: { now?: Date } = {}): BoardMoveRefusal[] {
   const refusals: BoardMoveRefusal[] = [];
@@ -61,14 +48,6 @@ export function moveRefusals(ctx: MovingBoard, { now = new Date() }: { now?: Dat
       kind: "running",
       message: "Agents are at work for this board. Stop them, or wait for them to finish, then move it.",
       items: atWork,
-    });
-  }
-  const holds = held(ctx);
-  if (holds.length > 0) {
-    refusals.push({
-      kind: "held",
-      message: "Machines hold some of its tasks. Take each one back in its panel, under Runs on, then move it.",
-      items: holds,
     });
   }
   return refusals;

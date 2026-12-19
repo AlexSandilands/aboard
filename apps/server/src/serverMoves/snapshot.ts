@@ -105,6 +105,16 @@ function copyDatabase(from: string, to: string): void {
   }
 }
 
+/** Takes what opens a move (`key`, the browser's `secret` and `state`) out of every move a copy of the server's list keeps. */
+function withoutMoveSecrets(path: string): void {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("UPDATE server_moves SET data_json = json_remove(data_json, '$.key', '$.secret', '$.state')");
+  } finally {
+    db.close();
+  }
+}
+
 const count = (db: DatabaseSync, sql: string): number => (db.prepare(sql).get() as { n: number }).n;
 
 /**
@@ -125,7 +135,12 @@ export function makeSnapshot(
     files.push(describe(path, "database", copy));
     return copy;
   };
-  const serverCopy = database(SERVER_DB_FILE);
+  // The server's list first, its moves' keys and secrets taken out before it is described: the copy is written to disk
+  // and sent, and the move's key opens the new host's side of the move.
+  const serverCopy = join(outDir, SERVER_DB_FILE);
+  copyDatabase(join(homeDir, SERVER_DB_FILE), serverCopy);
+  withoutMoveSecrets(serverCopy);
+  files.push(describe(SERVER_DB_FILE, "database", serverCopy));
   const server = new DatabaseSync(serverCopy, { readOnly: true });
   let counts: ServerMoveManifest["counts"];
   try {

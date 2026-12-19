@@ -199,9 +199,10 @@ export interface FleetIntegration {
   setForBoard(id: string, boardId: string, input: MachineBoardInput): Machine;
   /**
    * Tells the machine the server deleted a board, so that it removes its store of it. Nothing for a machine from
-   * before stores, which has none. Throws CONFLICT when it can't be reached or refuses, with why.
+   * before stores, which has none. `unreachable` when it can't be told now, so it keeps the store; throws CONFLICT, with
+   * why, when it refuses.
    */
-  dropStore(id: string, boardId: string): Promise<void>;
+  dropStore(id: string, boardId: string): Promise<"dropped" | "unreachable">;
   start(): void;
   stop(): void;
 }
@@ -772,8 +773,13 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
 
     async dropStore(id, boardId) {
       const { machine, entry } = entryOf(id);
-      if (entry.capabilities && !entry.capabilities.includes("boards")) return;
-      const res = await request(id, `${FLEET_STORES_PATH}/${boardId}`, { method: "DELETE" });
+      if (entry.capabilities && !entry.capabilities.includes("boards")) return "dropped";
+      let res: Response;
+      try {
+        res = await request(id, `${FLEET_STORES_PATH}/${boardId}`, { method: "DELETE" });
+      } catch {
+        return "unreachable";
+      }
       if (!res.ok) {
         const body = ApiErrorBody.safeParse(await res.json().catch(() => null));
         throw new AppError(
@@ -781,6 +787,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
           `${machine.name} kept its store of the board: ${body.success ? body.data.error.message : res.status}`,
         );
       }
+      return "dropped";
     },
 
     machinesChanged(id) {

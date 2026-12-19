@@ -44,9 +44,11 @@ describe("serviceRuns", () => {
     expect(runs("cortex")).toBe(false);
   });
 
-  it("isn't for a service that runs the runner alone, or switches that can't be read", () => {
+  it("is for the runner alone of a service from before it held both, and not for switches that can't be read", () => {
     switches('{ "cortex": true }');
     unit('"/opt/x" "--runner"');
+    // Its runner runs, whatever the switches say: the app uses it rather than start a second on its port.
+    expect(runs("runner")).toBe(true);
     expect(runs("cortex")).toBe(false);
     unit('"/opt/x" "--service"');
     switches("{ nonsense");

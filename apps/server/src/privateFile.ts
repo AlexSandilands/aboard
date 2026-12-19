@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, win32 } from "node:path";
 import { messageOf } from "./integrations/util.ts";
 
 // JSON files in the data dir that hold a credential, readable by the user only: machine-tokens.json (fleetSecrets.ts)
-// and connection.json (fleet/connectionFile.ts).
+// and connection.json (fleet/connectionFile.ts), and a local Cortex's cookie-secret.json (signInConfig.ts).
 
 /** The files whose Windows ACL this process has made the user's alone, by writing them or as it read them. */
 const restricted = new Set<string>();
@@ -128,5 +128,33 @@ export function restrictOnWindows(path: string, run: typeof execFileSync = execF
       `[files] couldn't make ${path} readable by this user alone: check its folder's permissions (${messageOf(cause)})`,
     );
     return false;
+  }
+}
+
+/**
+ * Like `writePrivateJson`, but only where there is no such file yet: one already there, even put there a moment ago by
+ * another process, is kept. Throws, and makes none, when Windows couldn't make the new one private.
+ */
+export function createPrivateJson(
+  path: string,
+  value: unknown,
+  { platform = process.platform, run = execFileSync }: Options = {},
+): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  // Made private before it holds anything, as `writePrivateJson` does.
+  writeFileSync(tmp, "", { mode: 0o600, flag: "wx" });
+  try {
+    if (platform === "win32" && !restrictOnWindows(tmp, run)) {
+      throw new Error(`Couldn't make ${path} readable by this user alone: check its folder's permissions`);
+    }
+    writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
+    // A link fails where the name is taken, where a rename would replace it. It shares the restricted file's DACL.
+    linkSync(tmp, path);
+    if (platform === "win32") restricted.add(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  } finally {
+    rmSync(tmp, { force: true });
   }
 }

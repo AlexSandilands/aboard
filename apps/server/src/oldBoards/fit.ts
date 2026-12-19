@@ -23,12 +23,14 @@ const originOf = (row: BackupRow): TaskOrigin | null => {
 /**
  * An approval kept as it was, but sealed again when the board opens: what it was sealed against names the other server's
  * machines, which aren't here, so the next write would take it for a task moved since. One marked as changed since it
- * was approved keeps that mark, and what it was sealed against, as it no longer covers the task.
+ * was approved keeps that mark, and what it was sealed against, as it no longer covers the task. A Trusted machine's
+ * isn't kept: that machine isn't one of this server's, so lowering its trust here couldn't take the approval back.
  */
 function keptApproval(json: unknown): string | null {
   if (typeof json !== "string") return null;
   try {
     const approval = JSON.parse(json) as Record<string, unknown>;
+    if (approval.how === "trusted") return null;
     if (approval.drifted === true) return json;
     return JSON.stringify({ ...approval, content: null, place: null });
   } catch {
@@ -56,9 +58,10 @@ export function fitForCortex(
     /**
      * `approved`: from a board with no gate (an old board server's, #399), a task approved already keeps its approval and
      * the rest are approved by the owner who brought them. `exactly`: from another Cortex (#410), every task keeps its
-     * approval or its lack of one, so a task waiting for the owner still waits.
+     * approval or its lack of one, so a task waiting for the owner still waits. `none`: brought by someone other than the
+     * owner, whose say a file's approvals would stand on: every task waits for the owner.
      */
-    keepApprovals: "approved" | "exactly";
+    keepApprovals: "approved" | "exactly" | "none";
   },
 ): BoardDump {
   const projects = dump.projects.map((project) => {
@@ -79,7 +82,7 @@ export function fitForCortex(
   const tasks = dump.tasks.map((bundle) => {
     const origin = originOf(bundle.task);
     const fromEmail = origin?.cameFrom === "email";
-    const kept = keptApproval(bundle.task.approval_json);
+    const kept = keepApprovals === "none" ? null : keptApproval(bundle.task.approval_json);
     const task: BackupRow = {
       ...bundle.task,
       run_on: null,
@@ -87,7 +90,7 @@ export function fitForCortex(
       // Sealed when the board opens: what was approved is the task as it arrived.
       approval_json:
         kept ??
-        (fromEmail || keepApprovals === "exactly"
+        (fromEmail || keepApprovals !== "approved"
           ? null
           : JSON.stringify({ how: "moved", by, at, content: null, place: null, drifted: false, begun: false })),
     };
@@ -209,6 +212,16 @@ export function fitMigration(
     const target = (id: BackupRow[string]): BackupRow[string] =>
       typeof id === "string" ? (into.get(id)?.id ?? id) : (id ?? null);
     const ids = [...into.keys()];
+    // The kept project's own rows first, before the renaming below makes them look alike: `firstOfEachKey` then keeps
+    // its automatic pauses over those of the projects it takes in, whatever order the rows came in.
+    const keptFirst = <R extends BackupRow>(rows: R[], idOf: (row: R) => unknown): R[] =>
+      rows.toSorted((a, b) => Number(into.has(String(idOf(a)))) - Number(into.has(String(idOf(b)))));
+    // The switches of a project taken in go: the kept project's own decide, or the board's as it inherits them. One
+    // switched on there would turn on Sail here for the kept project's tasks too.
+    next.sail_settings = next.sail_settings.filter((r) => r.scope_kind !== "project" || !into.has(String(r.scope_id)));
+    if (more.tables.sail_auto_pauses) {
+      more.tables.sail_auto_pauses = keptFirst(more.tables.sail_auto_pauses, (r) => r.project_id);
+    }
     for (const rows of everyRow(next, more)) {
       for (const row of rows) {
         if ("project_id" in row) row.project_id = target(row.project_id ?? null);
@@ -224,7 +237,7 @@ export function fitMigration(
     next = {
       ...next,
       projects: next.projects.filter((p) => !into.has(String(p.id))),
-      // A project's own switches win over those of the projects it takes in: the rows were all renamed to it above.
+      // Only the kept project's switches are left above; once renamed, a key is still one row.
       sail_settings: firstOfEachKey(
         next.sail_settings,
         (r) => `${String(r.scope_kind)}:${String(r.scope_id)}:${String(r.automation)}`,

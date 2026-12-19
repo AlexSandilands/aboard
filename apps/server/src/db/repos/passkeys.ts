@@ -75,6 +75,10 @@ export function createPasskeysRepo(sql: Sql) {
     remove(id: string): boolean {
       return Number(sql.run("DELETE FROM passkeys WHERE id = ?", id).changes) > 0;
     },
+    /** Drops every setup code: none adds a passkey until a new one is made. */
+    clearSetupCodes(): void {
+      sql.run("DELETE FROM passkey_setup_codes");
+    },
     /** Puts `hash` in place of every code there was. */
     replaceSetupCode(hash: string, expiresAt: string): void {
       sql.run("DELETE FROM passkey_setup_codes");
