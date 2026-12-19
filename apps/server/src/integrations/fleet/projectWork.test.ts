@@ -1175,7 +1175,8 @@ describe("a folder project's folder on its machine", () => {
     const real = join(dir, "notes");
     mkdirSync(real);
     const link = join(dir, "notes-link");
-    symlinkSync(real, link, "dir");
+    // A junction on Windows, which needs no rights there to make; a link elsewhere.
+    symlinkSync(real, link, "junction");
     const mapped = (id: string, folder: string) =>
       runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
     const first = mapped("p-1", real);

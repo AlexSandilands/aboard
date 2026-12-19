@@ -313,7 +313,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const two = setup({ plainFolders });
     // The other board names it by a link to it: the same folder.
     const link = `${folder}-link`;
-    symlinkSync(folder, link, "dir");
+    symlinkSync(folder, link, "junction");
     one.h.services.projects.update(one.project.id, { workspaceRoot: folder });
     two.h.services.projects.update(two.project.id, { workspaceRoot: link });
     const running = one.start({ options: { runner: "headless" } });
