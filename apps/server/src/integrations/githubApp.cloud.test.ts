@@ -211,6 +211,27 @@ describe("a cloud server's poll", () => {
     expect(c.h.services.tasks.summary(c.task.id).status).toBe("review");
   });
 
+  it("merges nothing once the owner switched auto-merge off while GitHub refused the merge's cached token", async () => {
+    const c = cloud();
+    c.gh.prs.set("kay/board#7", fakePr());
+    await c.connect();
+    c.github.install({ id: 1, account: "kay", repositories: ["board"] });
+    c.h.services.plans.setPlan(
+      c.task.id,
+      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+      "test",
+    );
+    const added = c.link();
+    await c.h.integrations.refreshLink(added.id);
+    c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
+    c.h.services.tasks.move(c.task.id, { status: "review" }, "test");
+    c.gh.unauthorizedNext("MergePullRequest", () => c.h.services.tasks.update(c.task.id, { autoMerge: false }, "user"));
+    await expect(c.h.integrations.mergeTaskPr(c.task.id, {}, "agent")).rejects.toThrow(/auto-merge/i);
+    expect(c.gh.requests.filter((r) => r.operation === "MergePullRequest")).toHaveLength(1);
+    expect(c.gh.mutations.map((m) => m.operation)).not.toContain("MergePullRequest");
+    expect(c.h.services.tasks.summary(c.task.id).status).toBe("review");
+  });
+
   it("counts the app's and its owner's comments as the board's own, and nobody else's", async () => {
     const { gh, github, connect, h } = cloud();
     const review = (login: string, viewer: boolean, id: number) => ({

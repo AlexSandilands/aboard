@@ -59,6 +59,8 @@ function github() {
   const read = { lists: 0 };
   /** What happens while the host reads the PR once more, just before it posts a review. */
   const posting: { meanwhile: (() => unknown) | null } = { meanwhile: null };
+  /** What happens while the host reads the PR's id, just before it posts a comment. */
+  const commenting: { meanwhile: (() => unknown) | null } = { meanwhile: null };
   let id = 900;
   const change = (number: number, next: Partial<RepoPr>) => pulls.set(number, { ...pulls.get(number)!, ...next });
   const host: GitHostActions = {
@@ -80,7 +82,9 @@ function github() {
       const url = `https://github.com/acme/app/pull/${number}#pullrequestreview-${reviews.length}`;
       return { id: reviews.length, url, headOid: pulls.get(number)!.headOid, folded: 0 };
     },
-    postComment: async ({ number }, body) => {
+    postComment: async ({ number }, body, beforePost) => {
+      await commenting.meanwhile?.();
+      beforePost?.();
       id += 1;
       comments.push({ number, body });
       const posted = { id, nodeId: `IC_${id}`, url: `https://github.com/acme/app/pull/${number}#issuecomment-${id}` };
@@ -94,7 +98,7 @@ function github() {
       return { id: Number(nodeId.slice(3)), nodeId, url: `https://github.com/acme/app#${nodeId}` };
     },
   };
-  return { host, pulls, change, reviews, comments, read, posting };
+  return { host, pulls, change, reviews, comments, read, posting, commenting };
 }
 
 /** `everywhere` switches it on for the board, so every machine has the setting, whether or not it has the project. */
@@ -403,6 +407,31 @@ describe("other people's PRs in a cloud server's project", () => {
     await pass(board);
     expect(asked).toHaveLength(1);
     expect(hub.reviews).toEqual([]);
+  });
+
+  it("posts no approval once the owner made a file it touches sensitive while GitHub was read before posting", async () => {
+    const { board, machine, hub, asked, project, runOn, pass } = await setup();
+    runOn(machine.id);
+    hub.posting.meanwhile = () =>
+      asOwner(() =>
+        board.services.sail.setScope("project", project.id, SAIL_REVIEW_PRS, {
+          mode: "on",
+          config: { otherPrs: true, otherAuthors: "alice", otherApprove: true, otherSensitivePaths: "src/" },
+        }),
+      );
+    await pass(board);
+    expect(asked).toHaveLength(1);
+    expect(hub.reviews).toEqual([]);
+  });
+
+  it("posts no hand-off once Sail was paused while GitHub was read before commenting", async () => {
+    const { board, machine, hub, asked, answer, runOn, pass } = await setup();
+    runOn(machine.id);
+    answer.verdict = ESCALATE;
+    hub.commenting.meanwhile = () => asOwner(() => board.services.sail.setPaused(true));
+    await pass(board);
+    expect(asked).toHaveLength(1);
+    expect(hub.comments).toEqual([]);
   });
 
   it("leaves the owner's own PR alone when the server reads it as its GitHub App", async () => {

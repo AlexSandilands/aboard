@@ -592,7 +592,13 @@ export interface GitHost extends GitHostReads, GitHostCi {
    * Merges at the target's head with the first of `methods` the host accepts, moving on only when it refuses a method
    * as not allowed. Returns the method that merged; throws the last refusal.
    */
-  mergeAt(ref: PrRef, target: MergeTarget, methods: readonly MergeMethod[]): Promise<MergeMethod>;
+  mergeAt(
+    ref: PrRef,
+    target: MergeTarget,
+    methods: readonly MergeMethod[],
+    /** Run immediately before each merge request is sent (each method, and a resend): throws to send nothing more. */
+    beforeSend?: () => void,
+  ): Promise<MergeMethod>;
   /** The PR's head commit now, in full. Throws AppError. */
   prHead(ref: PrRef): Promise<string>;
   /**
@@ -612,10 +618,13 @@ export interface GitHost extends GitHostReads, GitHostCi {
    * change against `baseRef`.
    */
   unchangedSince(ref: PrRef, base: string, head: string, baseRef: string): Promise<boolean>;
-  /** Posts a conversation comment on the PR as the signed-in account. */
-  postComment(ref: PrRef, body: string): Promise<PostedComment>;
-  /** Replaces the text of a conversation comment the signed-in account posted. */
-  editComment(at: RepoAt, nodeId: string, body: string): Promise<PostedComment>;
+  /**
+   * Posts a conversation comment on the PR as the signed-in account. `beforePost` runs after the host's last read,
+   * immediately before each send: it throws, passed back as it was, to post nothing.
+   */
+  postComment(ref: PrRef, body: string, beforePost?: () => void): Promise<PostedComment>;
+  /** Replaces the text of a conversation comment the signed-in account posted; `beforePost` as for `postComment`. */
+  editComment(at: RepoAt, nodeId: string, body: string, beforePost?: () => void): Promise<PostedComment>;
   /** Replies on a review thread as the signed-in account. */
   replyOnThread(at: RepoAt, threadId: string, body: string): Promise<void>;
   /** Resolves one review thread as the signed-in account. Throws AppError. */

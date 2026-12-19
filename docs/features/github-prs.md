@@ -310,9 +310,10 @@ below are `autoMergeVerdict`, which both share.
   person's click on that PR, so it doesn't ask for auto-merge: the flag is the user's leave for agents and Sail to merge
   without one. The guard lets only the owner at a browser send it (`OWNERS_WRITES`, a page of the server with `local`
   sign-in): an agent's credential gets a 403, so agents merge only through `merge_task_pr`. `mergeTaskPr` judges the task again after asking the host what
-  the account may do, and once more (`stillAllowed`) after the host's last read of the PR, just before it merges, so
-  switching auto-merge off, the task gaining another PR or something starting work on it while either answer is on its
-  way stops the merge.
+  the account may do, and once more (`stillAllowed`) immediately before each merge request is sent: the host runs it
+  after its token is in hand, for each method it tries and for the resend after GitHub refuses a cached token
+  (`beforeSend` in `githubApi.ts`), so switching auto-merge off, the task gaining another PR or something starting work
+  on it while any answer is on its way stops the merge.
 - **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/mergeTaskPr.ts`) for an epic, a
   task without the flag On, a task in an epic delivered through an integration branch (Sail merges those), a
   task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into an `epic/` branch (the task isn't in that epic), and whenever `notMergeable`

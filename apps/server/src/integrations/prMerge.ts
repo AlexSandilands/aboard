@@ -218,9 +218,8 @@ export function createPrMerges(deps: {
       if (methods.length === 0) {
         throw new AppError("VALIDATION", "The repository allows no merge method (merge commit, squash or rebase)");
       }
-      // Nothing awaits between this and the merge being sent.
-      input.stillAllowed?.();
-      merged = await host.mergeAt(pr.ref, target, methods);
+      // Asked immediately before each send, after the host's token is in hand: nothing awaits between it and the merge.
+      merged = await host.mergeAt(pr.ref, target, methods, input.stillAllowed);
     } catch (error) {
       // Show the new head, or the PR merged or closed by hand, so the next check doesn't try the old head again.
       return failed(pr, error);

@@ -895,7 +895,9 @@ export async function actRepoPr(
   const stillSays = () => {
     const now = ownerSays(services, ctx, item);
     if ("skip" in now) throw new OwnerChangedError(now.skip);
-    if (settleDecision(verdict, current, now.settings).outcome !== settled.outcome) {
+    // The gate from the owner's settings now (a sensitive path or a linked issue may have been asked for since).
+    const gated: RepoPrData = { ...item, plan: { ...item.plan, gate: approvalGate(fresh, now.settings) } };
+    if (settleDecision(verdict, gated, now.settings).outcome !== settled.outcome) {
       throw new OwnerChangedError(ownerSkip(item, "Review PRs' settings changed while it was posting"));
     }
   };
@@ -949,8 +951,8 @@ export async function actRepoPr(
       const last = item.plan.lastHandoff;
       const posted =
         last && last.latest && last.reason === settled.reason
-          ? await gitHosts.editComment({ host: item.host, repo: item.repo }, last.nodeId, body)
-          : await gitHosts.postComment(ref, body);
+          ? await gitHosts.editComment({ host: item.host, repo: item.repo }, last.nodeId, body, stillSays)
+          : await gitHosts.postComment(ref, body, stillSays);
       url = posted.url;
       handoffComment = { nodeId: posted.nodeId, url: posted.url };
     }

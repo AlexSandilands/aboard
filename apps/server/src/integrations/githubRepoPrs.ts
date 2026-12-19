@@ -507,19 +507,20 @@ export function createGithubRepoPrs(api: GithubApi) {
       return a.size === b.size && [...a].every(([file, patch]) => b.get(file) === patch);
     },
 
-    async postComment(ref: PrRef, body: string): Promise<PostedComment> {
+    /** `beforePost` runs after the PR's id is read, immediately before each send: it throws to post nothing. */
+    async postComment(ref: PrRef, body: string, beforePost?: () => void): Promise<PostedComment> {
       const subjectId = await prNodeId(ref);
       const parsed = AddedComment.safeParse(
-        await api.graphql(ref, ADD_COMMENT_MUTATION, { input: { subjectId, body } }),
+        await api.graphql(ref, ADD_COMMENT_MUTATION, { input: { subjectId, body } }, { beforeSend: beforePost }),
       );
       if (!parsed.success) throw new Error("GitHub returned an unexpected comment shape");
       const node = parsed.data.addComment.commentEdge.node;
       return { id: node.databaseId, nodeId: node.id, url: node.url };
     },
 
-    async editComment(at: GithubAt, nodeId: string, body: string): Promise<PostedComment> {
+    async editComment(at: GithubAt, nodeId: string, body: string, beforePost?: () => void): Promise<PostedComment> {
       const parsed = EditedComment.safeParse(
-        await api.graphql(at, EDIT_COMMENT_MUTATION, { input: { id: nodeId, body } }),
+        await api.graphql(at, EDIT_COMMENT_MUTATION, { input: { id: nodeId, body } }, { beforeSend: beforePost }),
       );
       if (!parsed.success) throw new Error("GitHub returned an unexpected comment shape");
       const c = parsed.data.updateIssueComment.issueComment;

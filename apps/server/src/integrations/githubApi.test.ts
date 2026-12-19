@@ -285,6 +285,34 @@ describe("createGithubApi", () => {
     expect(await api.graphql({ host: "github.com", repo: "o/r" }, "q")).toEqual({ auth: `bearer ${fakeToken(2)}` });
   });
 
+  it("asks the caller just before each send, the retry after a refused cached token too, and sends nothing it refuses", async () => {
+    const gh = fakeGh([fakeToken(1), fakeToken(2)]);
+    let refuse = false;
+    let sends = 0;
+    const net = fakeFetch((_url, init) => {
+      sends += 1;
+      const auth = new Headers(init.headers).get("authorization");
+      if (refuse && auth === `bearer ${fakeToken(1)}`) return new Response("", { status: 401 });
+      return Response.json({ data: { ok: true } });
+    });
+    const api = createGithubApi({ tokens: createGhTokens({ runGh: gh.runGh }), fetch: net.fetch });
+    await api.graphql({ host: "github.com", repo: "o/r" }, "q");
+    refuse = true;
+    sends = 0;
+    const asked: number[] = [];
+    const stop = new Error("the owner switched it off");
+    const beforeSend = () => {
+      asked.push(sends);
+      // The cached token's send goes and is refused; the retry with a fresh token is not sent.
+      if (asked.length > 1) throw stop;
+    };
+    await expect(api.graphql({ host: "github.com", repo: "o/r" }, "mutation M { x }", {}, { beforeSend })).rejects.toBe(
+      stop,
+    );
+    expect(asked).toEqual([0, 1]);
+    expect(sends).toBe(1);
+  });
+
   it("sends a REST POST with no body and reads a text answer, failing on an error status", async () => {
     const methods: string[] = [];
     const api = createGithubApi({
