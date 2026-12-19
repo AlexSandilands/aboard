@@ -39,6 +39,7 @@ import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT, SERVER_WAIT } from "../test/timeout
 const BOARD_TOKEN = ["board", "test", "value"].join("-");
 const RUN_TOKEN = ["run", "test", "value"].join("-");
 import { GUARD_HOOK_NAME, GUARD_REPLACED_NOTE, type ProbeHooks } from "./pushGuard.ts";
+import { createMachineRunner } from "../integrations/fleet/runnerWork.ts";
 import { createSailRunner, headlessRun } from "./runner.ts";
 import { folderKey } from "./worktrees.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
@@ -508,6 +509,40 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(folderKey(jobs[0]!.cwd)).toBe(folderKey(notes));
       expect(patches[0]).not.toHaveProperty("worktreePath");
     });
+
+    // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
+    it.skipIf(process.platform === "win32")(
+      "refuses a folder whose link went away while it waited for T3 Code, never working in the folder above the link",
+      async () => {
+        const other = beside("other");
+        mkdirSync(other);
+        const notes = beside("notes");
+        mkdirSync(join(notes, "child"), { recursive: true });
+        const alias = join(other, "alias");
+        link(join(notes, "child"), alias);
+        const { h, project, task, jobs, runner, run } = setup();
+        h.services.projects.update(project.id, { workspaceRoot: `${alias}/..` });
+        const machine = createMachineRunner({
+          services: () => h.services,
+          local: runner,
+          // The link is removed while the machine waits to hear whether T3 Code can take the run.
+          t3Blocker: async () => {
+            rmSync(alias, { force: true });
+            return "T3 Code isn't connected";
+          },
+          ownThread: () => false,
+        });
+        await expect(
+          machine.start({
+            run: { ...run, taskId: task.id },
+            prompt: "Do the task",
+            operation: "taskRun",
+            options: { runner: "auto" },
+          }),
+        ).rejects.toThrow(`The project folder ${alias}/.. doesn't exist`);
+        expect(jobs).toHaveLength(0);
+      },
+    );
   });
 
   it("makes a worktree for a project rooted in a subfolder of a repository, which has no .git of its own", async () => {

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,14 +79,7 @@ import {
   type RunnerResult,
   type RunPatch,
 } from "./types.ts";
-import {
-  canonicalPath,
-  createWorktree,
-  defaultBranchOf,
-  folderKey,
-  removeWorktree,
-  type Worktree,
-} from "./worktrees.ts";
+import { createWorktree, defaultBranchOf, folderKey, removeWorktree, type Worktree } from "./worktrees.ts";
 
 // Carries out Sail's agent actions (docs/features/sail.md#runners): a new T3 Code thread, a nudge into
 // the task's live thread, or `claude -p` (or another CLI's headless mode) in a worktree of its own.
@@ -778,8 +772,14 @@ export function createSailRunner(deps: {
     if (!shown) throw new Error(`${project.title} has no workspace folder to make a worktree from`);
     // Read once where the folder leads, and that one answer is judged, locked and worked in: a link to a checkout, or
     // `..` after one, is the checkout, and a link pointed elsewhere during the waits below changes nothing. The board's
-    // spelling is only shown.
-    const root = canonicalPath(shown);
+    // spelling is only shown. Only where it leads now: a folder that is gone (a link removed, so `alias/..` names
+    // nothing) is refused, never taken for the folder its spelling would be without the link.
+    let root: string;
+    try {
+      root = realpathSync.native(shown);
+    } catch {
+      throw new Error(`The project folder ${shown} doesn't exist`);
+    }
     // A folder with no git repository (a Cortex project known by its machine and folder) has no worktree to make: the
     // run works in the folder itself, and records no worktree, so cleanup never removes the user's folder.
     if (isPlainFolder(root)) {
