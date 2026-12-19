@@ -15,9 +15,9 @@
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20browser-0078D4?style=flat-square" alt="Platform: Windows, Linux or browser" />
   <img src="https://img.shields.io/badge/MCP-server-8B5CF6?style=flat-square" alt="MCP server" />
   <img src="https://img.shields.io/badge/node-24%2B-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node 24+" />
-  <img src="https://img.shields.io/badge/electron-44-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 44" />
+  <img src="https://img.shields.io/badge/electron-45-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 45" />
   <img src="https://img.shields.io/badge/react-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" />
-  <img src="https://img.shields.io/badge/typescript-6-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 6" />
+  <img src="https://img.shields.io/badge/typescript-7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 7" />
 </p>
 
 <br>
@@ -85,7 +85,7 @@ yourself](docs/guide/arch-linux.md).
 The Windows installer and the AppImage update themselves: the app downloads a new version in the background and
 installs it when you click **Restart to update**. The other packages tell you when a new version is out
 ([updating](docs/guide/settings.md#updating-the-desktop-app)). After an update, the app shows what's new since the
-version you had. To try versions before they're released, turn on **Get Insiders updates** in Settings → Desktop
+version you had. To try versions before they're released, turn on **Get Insiders updates** in Settings → Board → Desktop
 app, or on Arch install the `aboard-insiders` package.
 
 The Windows installer isn't code-signed yet, so SmartScreen warns the first time you run it: **More info → Run
@@ -116,7 +116,7 @@ running in the tray, so agents can reach it with no terminal open.
 To keep your boards in reach while your computer is off, run Cortex as a server: on Railway, or on any machine with
 Docker. It is optional; your computers then connect to it and run its tasks.
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/aboard-cortex)
+<!-- Add the "Deploy on Railway" button back here and in docs/guide/hosting.md once the template is published. -->
 
 The [hosting guide](docs/guide/hosting.md) covers sign-in, backups, Docker Compose, Tailscale and Caddy.
 

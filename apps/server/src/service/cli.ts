@@ -69,7 +69,7 @@ const KEPT_ENV = [
     "HOME",
     "PORT",
     "BIND",
-    // Where the old board server kept its data, which the local Cortex brings boards in from (#410).
+    // Where the old board server kept its data, which the local Cortex brings boards in from.
     "BOARD_HOME",
     "CORTEX_HOME",
     "CORTEX_PORT",

@@ -13,15 +13,21 @@ transport, with no session id, and the reply is plain JSON because no tool strea
 `DELETE /mcp` return 405. The localhost guard and the optional token apply as for REST
 ([ADR 0003](../decisions/0003-localhost-guard.md)).
 
-The server sends short **instructions** (`INSTRUCTIONS` in `server.ts`) that sum up the workflow: orient,
+The server sends short **instructions** (`instructionsFor` in `server.ts`) that sum up the workflow: orient,
 `get_task` before resuming (a pasted board link names its task in `?task=`), plan before leaving Backlog (with a suggested model tier, and suggest labels if
 the task has none, and whether to flag it for Sail), keep
 steps current, group large features into epics, link the task's ticket and the T3 thread, finish with `add_note`.
-Cortex appends `CORTEX_INSTRUCTIONS`: name a project by its repository, what waits for the user's approval, what
-answers `NEEDS_RUNNER`, and not to link the agent's own session ([cortex.md](cortex.md)); a runner appends
-`PASS_THROUGH_INSTRUCTIONS` instead (`runnerTools.ts`). Their opening is chosen by role (`instructionsFor`): a runner's
-says to name the project by `workspacePath`, which it turns into Cortex's project, and Cortex's by `repository`, since
-it reads no folders ([Connector names](#connector-names)).
+Cortex appends `CORTEX_INSTRUCTIONS`: what waits for the user's approval, what answers `NEEDS_RUNNER`, and not to link
+the agent's own session ([cortex.md](cortex.md)); a runner appends `PASS_THROUGH_INSTRUCTIONS` instead (`runnerTools.ts`).
+`instructionsFor` takes the role too: a runner's opening says to name the project by `workspacePath`, which it turns
+into Cortex's project, and Cortex's by `repository`, since it reads no folders ([Connector names](#connector-names)).
+Only a runner's carry the bullets on linking the agent's own session or thread and attaching screenshots by path, which
+Cortex can't do; Cortex's say to put screenshots in the PR, so an agent there isn't told one thing and then the opposite. The tools'
+text follows the same split (`directOnCortex` in `shared.ts`): on Cortex, `link` and the `links` and `t3Thread` of
+`add_to_backlog`, `create_task` and `create_epic` say not to link one's own session or thread and drop the bare
+thread id, `move_task` doesn't promise a result that says how,
+`update_step`'s `images` says it answers `NEEDS_RUNNER`, and `get_task` gives images as addresses to fetch
+(`mcp/instructionsByRole.mcp.test.ts`).
 
 ### Connector names
 
@@ -242,7 +248,7 @@ not a coding agent, and `/mcp` answers its `connector` credential differently (`
 - **Its tools** are `CONNECTOR_TOOLS`; the rest are in `LEFT_OUT_OF_CONNECTOR` with why. `offerConnectorTools` wraps
   `registerTool` last, so a left-out tool is never registered, and a new tool must go on one side or the other
   (`connector.mcp.test.ts`).
-- **Its instructions** are `CONNECTOR_INSTRUCTIONS`, in place of `INSTRUCTIONS` and `CORTEX_INSTRUCTIONS`, with
+- **Its instructions** are `CONNECTOR_INSTRUCTIONS`, in place of `instructionsFor` and `CORTEX_INSTRUCTIONS`, with
   `connectorBoardsInstructions` when the server has several boards.
 - **Every tool is marked** `readOnlyHint` (`READ_TOOLS`) or `destructiveHint` true (`ASK_FIRST`: `approve_task`,
   `merge_task_pr`, `stop_task`, `set_plan`, `approve_automation`, `retry_sail_run`) or false, and only `merge_task_pr` `openWorldHint`.
@@ -501,7 +507,7 @@ Descriptions are written for agents, and they are most of what an agent knows ab
   `move_task` and `start_review`.
 - Formatting is offered, not required. The long text fields (`description` on `create_task` and `update_task`,
   plan `context`, `update_task.planContext`) end with `RICH_MARKDOWN_HINT` (`mcp/shared.ts`), and the skill's
-  _Writing descriptions and context_ section lists what renders. Nothing else mentions it (`INSTRUCTIONS`,
+  _Writing descriptions and context_ section lists what renders. Nothing else mentions it (`instructionsFor`,
   `add_to_backlog`, `add_note`), so short items stay short. When the renderer (`components/markdown/Markdown.tsx`)
   gains or loses a feature, update that section.
 
@@ -509,7 +515,7 @@ Descriptions are written for agents, and they are most of what an agent knows ab
 
 `skills/aboard/SKILL.md` (an Agent Skill) and `skills/aboard/AGENTS-snippet.md` (for other agents'
 `AGENTS.md`) teach the same workflow in more depth. No test ties them to the tool descriptions. When you
-rename a tool, change its arguments or change the workflow, update both, plus `INSTRUCTIONS`, then run
+rename a tool, change its arguments or change the workflow, update both, plus `instructionsFor`, then run
 `pnpm skill:embed`.
 
 The board ships a second skill, `skills/aboard-automations/SKILL.md`, which teaches an agent how to write a custom
@@ -520,7 +526,7 @@ action is given and the per-language snippets come from `AUTOMATION_SDK_SCOPE` a
 (`packages/contracts/src/automationSdk.ts`), and `skills.test.ts` fails when the skill stops quoting them. Its worked
 examples are drafts, and the same test runs each through `checkAutomationDraft`, so an example the board would refuse
 fails the build. When `draft_automation`, the automation file's shape or what a script can read changes, update this
-skill too. The board skill, the snippet and `INSTRUCTIONS` only point at it: they must not repeat its content.
+skill too. The board skill, the snippet and `instructionsFor` only point at it: they must not repeat its content.
 
 The app ships both too: `packages/contracts/src/boardSkill.ts` holds their texts (generated by
 `scripts/embed-board-skill.ts`, with the product name read from `BRAND`; its `SKILLS` list is where a third skill
@@ -610,7 +616,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 
 | File                                  | What it does                                                         |
 | ------------------------------------- | -------------------------------------------------------------------- |
-| `apps/server/src/mcp/server.ts`       | `registerMcp`, transport, `INSTRUCTIONS`, actor resolution           |
+| `apps/server/src/mcp/server.ts`       | `registerMcp`, transport, `instructionsFor`, actor resolution        |
 | `apps/server/src/mcp/shared.ts`       | `run` (error mapping), shared fields, `planFromArgs`, project lookup  |
 | `apps/server/src/mcp/format.ts`       | Text renders: `renderTaskDetail`, `summaryLine`, `missingLinkHints`, `labelHint`, `suggestedModelHint`, `sailFlagHint`, `renderTranscript` |
 | `apps/server/src/mcp/tools/*.ts`      | The tools                                                            |

@@ -149,7 +149,7 @@ export interface Services {
   /** How far the owner trusts each machine's agents (ADR 0046). */
   machineTrust: MachineTrustService;
   workPlaces: WorkPlacesService;
-  /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
+  /** Cortex's side of the tasks its machines hold: which machine each runs on, and how far its log is applied. */
   holds: HoldsService;
   /** Who is merging each task's pull request now, held in memory (ADR 0034). */
   mergeClaims: MergeClaims;
@@ -159,8 +159,7 @@ export interface Services {
   machinePicks: MachinePicksService;
   /** A new install in a wiped machine's place. */
   replacements: ReplacementsService;
-  /** Archive, delete and move asked of a held task, waiting for its machine to give it back. */
-  /** A runner's side: the working copies it holds and their change log. */
+  /** A runner's side: which of its projects are which of Cortex's, and the log Cortex reads. */
   workingCopies: WorkingCopiesService;
   /** A runner's Sail, as its board sends it (fleet.md#sail-on-the-machine). */
   runnerSail: RunnerSailService;
@@ -172,7 +171,7 @@ export interface ProjectRef {
   projectId?: string;
   /** Absolute workspace path; matched by normalized workspace key. */
   workspacePath?: string;
-  /** A git remote or `host/owner/repo`. The project's key in the cloud; on a board, for when no path matches. */
+  /** A git remote or `host/owner/repo`. The project's key on Cortex; on a runner, for when no path matches. */
   repository?: string;
   /**
    * In the cloud, the machine `workspacePath` is on: set only for a call that machine's runner passed on (ADR 0042),
@@ -197,9 +196,9 @@ export interface ProjectsService {
   lockedForMove(id: string): string | null;
   /**
    * Finds a project by id, workspace path or repository. With autoCreate, an unknown path creates a project (title =
-   * folder name) and a match on an archived project unarchives it. In the cloud only the id and the repository name
-   * one: a path alone throws NEEDS_RUNNER. On a board a path wins, and a repository several projects have is refused
-   * (VALIDATION, naming them) rather than guessed at.
+   * folder name) and a match on an archived project unarchives it. On Cortex the id, the repository, or a path with the
+   * machine it is on name one: a path alone throws NEEDS_RUNNER. On a runner a path wins, and a repository several
+   * projects have is refused (VALIDATION, naming them) rather than guessed at.
    */
   resolve(ref: ProjectRef, opts?: { autoCreate?: boolean }): Project;
   /** Whether `ref` names a project here, archived ones included. Never throws: what can't name one here is unknown. */

@@ -64,9 +64,9 @@ export const HELD: Record<AgentHold, (name: string) => string> = {
 /**
  * Each machine as a candidate for one run of work in the project on Any machine, as pickCandidates sees one for a task:
  * what it can't do now (`machineWorkWait`), and its free slots by its room across every board and what it said itself.
- * A command or script takes no agent slot, so only its readiness and load tell machines apart. Unlike a task, which the
- * machine's own Sail starts by its limits, a run sent to a machine waits on the board for them (the engine's
- * `machineAgentHold`), so a machine its quiet hours or daily caps hold now is passed over for one that can start it.
+ * A command or script takes no agent slot, so only its readiness and load tell machines apart. Cortex holds a run to
+ * the machine's limits itself (the engine's `machineAgentHold`), so a machine its quiet hours or daily caps hold now is
+ * passed over for one that can start it.
  */
 export function workPickCandidates(
   services: Services,

@@ -101,7 +101,7 @@ const safeForPlainHttp = (address: string) => {
 
 /**
  * The origins to try for `url`, in order, for anything that sends a credential to another computer. https goes
- * anywhere: the certificate vouches for the host and encrypts the path. Plain http goes only to loopback (an SSH tunnel)
+ * anywhere: the certificate vouches for the host and encrypts the path. Plain http goes only to loopback (this computer)
  * or the tailnet (WireGuard), by IP address: a name is resolved here and its addresses used, so what was checked is
  * what is connected to. IPv4 first: every server listens on it, and a tailnet name resolves to an IPv6 address too.
  */

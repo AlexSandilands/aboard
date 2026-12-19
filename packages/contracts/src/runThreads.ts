@@ -149,7 +149,7 @@ export function agentAtWorkOn(
   now = Date.now(),
   /**
    * Only links on this machine (an instance id, or null for the board's own): where the task's code is. A session left
-   * on a machine the task has moved from (#234) isn't its agent any more, and nothing refreshes its status.
+   * on a machine the task has moved from isn't its agent any more, and nothing refreshes its status.
    */
   at?: string | null,
 ): BusyLink | null {
@@ -166,7 +166,7 @@ export function linkMachineOf(link: TaskLink): string | null {
 
 /**
  * Whether a started task's session or thread is linked on another machine than the one with the task's code now
- * (`codeAt`: an instance id, null for the board's own): the task moved since (#234), so resuming it there would write
+ * (`codeAt`: an instance id, null for the board's own): the task moved since, so resuming it there would write
  * code where the task no longer is. Before a task starts, planning sessions run where the user starts them; once it
  * is finished, its sessions only answer questions.
  */

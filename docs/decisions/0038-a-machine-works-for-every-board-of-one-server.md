@@ -2,7 +2,11 @@
 
 Status: Accepted. Since #401 a machine joins with a code and connects outward ([0027](0027-runners-connect-outward.md),
 [0031](0031-a-machine-joins-with-a-short-code.md)), and keeps no copies ([0042](0042-runners-pass-every-call-through-to-cortex.md)): what it says of pairing, tunnels and
-direct addresses, a board beside the runner, working copies, a change log the board polls and held tasks no longer applies
+direct addresses, a board beside the runner, working copies and held tasks no longer applies. Managing the boards on a
+machine was removed with the board role in #401: a machine has no boards of its own to manage, so the section "Managing
+the boards on a machine" and the `manageBoards` capability are gone, and the title's last clause no longer holds. A slim
+change log stays on purpose: Cortex still reads it for the runs the machine's Sail engine ran, the notifications it
+raised and settings sync ([Fleet](../features/fleet.md#the-change-log))
 
 Amends [0015](0015-machine-api-auth.md) and [0027](0027-runners-connect-outward.md) (one board per runner becomes one
 server per runner), [0017](0017-board-hosts-a-runner.md) (the hosted runner's one store, and the board it won't work for)
@@ -62,6 +66,8 @@ and wants to see and tidy them from the Boards page of the server they sign in t
   machine's. When the machine is full, boards take turns.
 
 ### Managing the boards on a machine
+
+Removed: see Status.
 
 - **A machine reports the boards on its computer** (the desktop app's or the service's local server), and the server
   keeps the last report, so a machine that is offline is still listed, with when it was last seen.

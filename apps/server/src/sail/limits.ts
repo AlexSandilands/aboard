@@ -115,10 +115,10 @@ export const STARTS_AGENTS: ReadonlySet<string> = new Set([SAIL_START_PLANNED, S
 const OPEN_STATUSES: ReadonlySet<string> = new Set(["planned", "in_progress", "review"]);
 
 /**
- * On a board: the agents a machine's Sail started in T3 threads that are still at work, by the runs and thread
- * snapshots of its the board has read. Such a run has ended, so `usage` doesn't count it, but the machine's Start planned leaves room for
- * it (startPlanned.ts' workingAgents) as long as its thread works. Only an open task (Planned, In Progress or Review)
- * counts, as there: a Done task frees its slot even while the machine still holds it because its thread runs on.
+ * The agents Sail started on a machine in T3 threads that are still at work, by its runs and the thread snapshots read
+ * from the machine. Such a run has ended, so `usage` doesn't count it, but Start planned leaves room for it
+ * (startPlanned.ts' workingAgents) as long as its thread works. Only an open task (Planned, In Progress or Review)
+ * counts: a Done task frees its slot even while the machine still holds it because its thread runs on.
  */
 export function machineWorkingAgents(s: Services, machineId: string, at: Date): number {
   return s.holds.forMachine(machineId).filter((hold) => {
@@ -133,9 +133,8 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
       .runsForTask(task.id, 20)
       .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");
     if (!run || s.sail.workedOn(run) !== machineId) return false;
-    // The board polls none of a machine's threads: the machine sends a thread's snapshot only when it changes, stamped
-    // with the task's last change. So the copy here is the machine's latest word as of the board's read, however long
-    // ago the task was stamped, and a busy thread on one long step keeps its slot as it does on the machine.
+    // A thread's snapshot is the machine's latest word as of Cortex's last read of its links (fleet/sync.ts), however
+    // long ago the task was stamped, so a busy thread on one long step keeps its slot.
     const links = task.links.map((l) =>
       l.kind === "t3_thread" && l.ref.machine && l.snapshot ? { ...l, syncedAt: at.toISOString() } : l,
     );
@@ -144,9 +143,8 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
 }
 
 /**
- * On a board: why a connected machine's own Sail can't start an agent at `at`, as far as the board knows (the
- * machine's limits, its runs the board has read and its agents still at work in T3 threads), or null when it can. Its
- * quiet hours and its day are by its own clock.
+ * Why Cortex can't start an agent on a machine at `at` (the machine's limits, its runs and its agents still at work
+ * in T3 threads), or null when it can. Its quiet hours and its day are by the machine's own clock.
  */
 export function machineAgentHold(s: Services, machineId: string, at: Date): AgentHold | null {
   const usage = usageAt(s, at, machineId);

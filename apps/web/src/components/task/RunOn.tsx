@@ -78,7 +78,7 @@ const NO_MACHINES: Machine[] = [];
 
 /**
  * The folder the task works in where it runs: its project's checkout on the machine, as the machine last reported
- * it (#202), or the project's folder here. Null while unknown.
+ * it, or the project's folder here. Null while unknown.
  */
 function useRunFolder(
   placement: Placement,
@@ -784,7 +784,7 @@ export function MachineOfflineCallout({ placement }: { placement: Placement }) {
 }
 
 /**
- * The strip's pick of where a session that writes code runs on a started task (#234): where the task's code is until
+ * The strip's pick of where a session that writes code runs on a started task: where the task's code is until
  * the user picks another machine, which the task then moves to at launch. `moveTo` is what the launch sends: null while
  * the pick is where the code already is, or when the window doesn't offer a move (a session that doesn't write code).
  */
@@ -813,7 +813,7 @@ export function useMovePick(task: RunOnTask | undefined, writesCode: boolean) {
 export type MovePick = ReturnType<typeof useMovePick>;
 
 /**
- * The hand-off strip's machine chip for a session that writes code on a started task (#234): a menu of where it runs,
+ * The hand-off strip's machine chip for a session that writes code on a started task: a menu of where it runs,
  * reading "Engine → Devbox" while the pick moves the task. Tinted while the line under the strip warns or refuses.
  */
 export function MoveStripControl({

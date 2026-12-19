@@ -26,14 +26,14 @@ import type { RemoteWork } from "./remoteWork.ts";
 import type { FleetSync } from "./sync.ts";
 
 // Hand-over at launch (ADR 0020, docs/features/fleet.md#choosing-the-machine): a session started from the
-// hand-off window, or a custom hand-off, on a Backlog task set to run on a machine hands the task there first, then
-// starts through the routes a held task's sessions take. A Planned task is started by Sail's Start planned
-// (startOn.ts). A started one stays where it started, unless a session that writes code is started on it on another
-// machine (#234): then the task moves there first, once the machine with its code has pushed everything and nothing
-// works on it there (`moveCheck`). Picking a machine in the task's panel hands it over without a launch (`choose`,
-// ADR 0023).
+// hand-off window, or a custom hand-off, on a task set to run on a machine hands the task there first, then starts
+// through the routes a held task's sessions take; Sail's Start planned does the same through startOn.ts. A started
+// one stays where it started, unless a session that writes code is started on it on another machine: then the task
+// moves there first, once the machine with its code has pushed everything and nothing works on it there
+// (`moveCheck`), since machines share only what is pushed. Picking a machine in the task's panel only saves where it
+// runs (`choose`, ADR 0029).
 
-/** What starts: a thread in the machine's T3 Code, or a CLI session over SSH in tmux there. */
+/** What starts: a thread in the machine's T3 Code, or a CLI session in a detached tmux session there. */
 export type LaunchKind = "t3" | "session";
 
 /** A machine, or null for this board. */
@@ -69,7 +69,7 @@ export interface LaunchHandOver {
     kind: LaunchKind,
     holder: { id: string; name: string } | null,
   ): { id: string; name: string } | null;
-  /** Whether the task can move to `to` for a session that writes code, and why not (#234). */
+  /** Whether the task can move to `to` for a session that writes code, and why not. */
   moveCheck(taskId: string, to: string, kind: LaunchKind): Promise<MoveCheck>;
   /** The T3 launch dialog's options from the target machine's own T3 Code, before the task is handed over. */
   t3Options(
@@ -92,9 +92,8 @@ export interface LaunchHandOver {
     moveTo?: string | null,
   ): Promise<T>;
   /**
-   * The task panel's pick (ADR 0023): saves the task's Run on, then hands the task to the machine it resolves to, if
-   * any. A hand-over that fails keeps the choice, and the error says the board still holds the task; choosing the same
-   * machine again tries it again.
+   * The task panel's pick (ADR 0029): saves the task's Run on and hands nothing over; the task goes to its machine
+   * when work on it starts.
    */
   choose(taskId: string, runOn: string | null, actor: string): Promise<TaskDetail>;
 }
@@ -434,7 +433,7 @@ export function createLaunchHandOver(deps: {
   };
 
   /**
-   * A session that writes code on another machine than the one with the task's code (#234): checked again here (the
+   * A session that writes code on another machine than the one with the task's code: checked again here (the
    * window's check may be minutes old), then the task is handed to the new one, and the session starts there. Not its dependents: a move is for this session, not what the task blocks.
    */
   async function moveThenLaunch<T>(

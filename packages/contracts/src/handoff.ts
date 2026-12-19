@@ -29,7 +29,7 @@ export type SessionKind = HandoffMode | "fix";
 
 /**
  * Whether a kind of session writes the task's code (its branch, worktree and commits) (ADR 0020). One that does runs
- * where the task's code is; one that doesn't may in time run anywhere (#235). An epic's session orchestrates: it starts
+ * where the task's code is; one that doesn't may in time run anywhere. An epic's session orchestrates: it starts
  * other sessions, which write the code, and writes none itself.
  */
 const WRITES_CODE: Record<SessionKind, boolean> = {
@@ -44,7 +44,7 @@ export const sessionWritesCode = (kind: SessionKind): boolean => WRITES_CODE[kin
 
 /**
  * Whether a T3 Code thread started with `followUp` is a follow-up: asked on a task in Review or Done, to ask about the
- * work, so it writes no code (and doesn't move the task, #234). On a task still being worked on it does work. The board
+ * work, so it writes no code (and doesn't move the task). On a task still being worked on it does work. The board
  * saves it as one, and the T3 window doesn't offer a move for it.
  */
 export const isFollowUpThread = (status: string, followUp: boolean | undefined): boolean =>

@@ -35,7 +35,7 @@ export function peerAddress(c: Context): string | null {
   return env?.incoming?.socket?.remoteAddress ?? null;
 }
 
-/** `/machine/` is where the machine API was before protocol 2, and where its three paths that never move still are. */
+/** `/machine/` is where the machine API was before protocol 2, and where its two paths that never move still are. */
 const isFleetPath = (path: string) => path.startsWith("/fleet/") || path.startsWith("/machine/");
 
 /** The machine API's one route that answers without the connection: who the runner is. */

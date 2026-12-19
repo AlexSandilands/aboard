@@ -2018,17 +2018,15 @@ comes from anyone who can comment, so it should check who wrote it) and a switch
 file in `AUTOMATION_EXAMPLES` (`automationExamples.ts`). The "Improve prompts and skills" example that was here is now the built-in
 [Improve automations](suggestions.md#the-improve-automation); a copy someone imported is an ordinary custom automation and is unaffected.
 
-**Review repo PRs** (#230), an example check script that commented on any repository PR, was retired by #21: Review
-PRs' [other people's PRs](#other-peoples-prs) does it as a built-in, and an imported copy keeps working until deleted.
+An imported copy of the old **Review repo PRs** check script keeps working until deleted; Review PRs'
+[other people's PRs](#other-peoples-prs) does the same as a built-in.
 
 ### Drafts
 
-Agents can't switch a custom automation on, but they can write one for the user (#241): `draft_automation`
+Agents can't switch a custom automation on, but they can write one for the user: `draft_automation`
 (`mcp/tools/automations.ts`) saves a new one switched **off**, or keeps a change beside the automation it `replaces`,
 and nothing runs until the owner says yes (`services/automationRequests.ts`). The whole of it is in
 [Cortex](cortex.md#automations-agents-write).
-
-The older kind of draft, a file kept for the user to import, is gone: migration 101 dropped its table (`sail_drafts`).
 
 ### Runners
 
@@ -2260,23 +2258,11 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   host that the machine could). Two things sit outside the sandbox and are turned off: the model's hosted web search
   (`web__run`) and, once the shell is off, the hosted `codex_apps` connector. Claude Code's isolated read-only run is
   its reviewer's read-only tool list without the board, `--strict-mcp-config` and `--setting-sources user`.
-- **Re-checked on codex-cli 0.173.0** (2026-12-05), each in an empty folder with a scratch `CODEX_HOME` holding only a
-  copy of the login, using the isolated read-only arguments above (`--sandbox read-only --ignore-user-config
---ignore-rules -c web_search="disabled" --disable apps --ephemeral`):
-  - _Structured output:_ with a schema allowing only `{"color": "red" | "green"}` and a prompt asking for `"purple"`
-    plus an extra field, it answered `{"color":"red"}`.
-  - _Read-only:_ `echo hi > made.txt` failed with `Read-only file system`, `apply_patch` was rejected ("writing is
-    blocked by read-only sandbox"), and `curl https://example.com` couldn't resolve the host. `cat` of a file outside
-    the working folder still printed it: reads aren't confined, so `untrusted` stays relaxed.
-  - _Run tools:_ pointed at a local MCP server with `-c mcp_servers.<name>.url=… bearer_token_env_var=…
-default_tools_approval_mode="approve"`, it called the server's tool (an `mcp_tool_call` item, no approval asked)
-    with the bearer token from the variable on every request, and answered from its result.
-  - _Isolation:_ a stdio server named in the scratch `config.toml` (a command that touches a marker file) wasn't
-    started with `--ignore-user-config` and was started without it.
-  - _No tools:_ still no. With `--disable shell_tool --disable unified_exec --disable view_image --disable
-multi_agent --disable image_generation --disable sleep_tool --disable tool_suggest` the shell was gone and a read
-    outside the folder failed, but code-mode `exec` (with `apply_patch` and MCP resource reads inside it) and the
-    `spawn_agent` subagent tools remained.
+- **Re-checked on codex-cli 0.173.0** (2026-12-05) with the isolated read-only arguments, in an empty folder with a
+  scratch `CODEX_HOME`: structured output held to the schema, writes and the network were refused, reads outside the
+  folder were not (so `untrusted` stays relaxed), run tools served over MCP with a bearer token from a variable worked
+  without approval, and `--ignore-user-config` kept a stdio server in `config.toml` from starting. Codex has no way to
+  turn every tool off: disabling the shell still leaves code-mode `exec` and the `spawn_agent` subagent tools.
 - **Codex can't confine reads** with `--sandbox read-only`, so its `untrusted` is only relaxed
   ([Lockdown notes](#lockdown-notes)): that sandbox read a file outside the working folder. A permission profile can, which is what Codex would need to gain the capability. Checked on
   codex-cli 0.173.0 (2026-12-03, Linux, by hand with a scratch `CODEX_HOME`; #291), with a marker file in `~/.cache`
@@ -2305,9 +2291,8 @@ model_reasoning_effort=<effort>] -` (read-only runs use `--sandbox read-only`), 
   added as writable roots (`-c sandbox_workspace_write.writable_roots=[…]`, with `-c
 sandbox_workspace_write.network_access=true`): `add`, `commit` (the repository's hooks run) and an HTTPS `push` to
   GitHub all succeeded. Without the roots `git add` fails (`Unable to create '…/index.lock': Read-only file system`).
-  But only the worktree, those roots and temp folders are writable then; `mkdir ~/.cache/x` and
-  `mkdir ~/.local/share/x` fail with `Read-only file system`, which is where a package manager keeps its store and
-  caches, so an edit run that installs or tests would fail. SSH pushes weren't tried. So the access is the one a Claude
+  But only the worktree, those roots and temp folders are writable then, so an edit run that installs or tests (a
+  package manager's store and caches) would fail. So the access is the one a Claude
   Code edit run has (Bash allowed outright); the push guard still applies, and the guard refused a force-push, a branch
   delete and a push to the default branch from a real Codex run. The effort is the config key (`codex exec` has no
   flag for it): the model's Codex effort (`none` to `ultra`, as Codex's `model/list` names them) goes through when the profile sets one;

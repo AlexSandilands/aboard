@@ -17,7 +17,7 @@ export interface AutomationExample {
 
 /**
  * Files the import page offers as examples. Review repo PRs, the last one, was retired by Review PRs' other people's
- * PRs (#21); the gallery's recipes below are the ready-made ones now.
+ * PRs; the gallery's recipes below are the ready-made ones now.
  */
 export const AUTOMATION_EXAMPLES: readonly AutomationExample[] = [];
 

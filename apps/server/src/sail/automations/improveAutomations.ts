@@ -202,7 +202,7 @@ export function improveSkills(services: Services, projectId: string, automations
 }
 
 /**
- * Improve automations (#133): once a week, per project, Cortex sends an agent to each machine that ran an automation
+ * Improve automations: once a week, per project, Cortex sends an agent to each machine that ran an automation
  * the user opted in ("Let machines suggest improvements", `SailService.improveOptIns`) in the window. It reads what
  * happened there (runs, failures, review rounds, transcripts where it needs them), seeing only that machine's runs and
  * sessions, and suggests at most `maxSuggestions` rewrites of those automations' prompts and the skills agents run

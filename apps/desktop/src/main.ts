@@ -678,7 +678,7 @@ async function runShellAction(action: ShellAction, url: string): Promise<void> {
       return oneChoice(() => chooseThisComputer());
     case "bring-old-boards":
       // This computer, opened at the row that brings the old boards in: the owner's click there brings them, as only
-      // the owner at a page may (#409, #410).
+      // the owner at a page may.
       return oneChoice(() => chooseThisComputer({ oldBoards: true }));
     case "choose-cloud":
     case "choose-elsewhere":
@@ -922,7 +922,7 @@ async function chooseElsewhere(address: string): Promise<void> {
 const EXPORT_TIMEOUT_MS = 60 * 60_000;
 
 /**
- * Writes the old board server's boards to a board file for a Cortex elsewhere (#410), with the server's own
+ * Writes the old board server's boards to a board file for a Cortex elsewhere, with the server's own
  * `old-boards export`, which reads the folder and never changes it.
  */
 async function exportOldBoards(): Promise<void> {

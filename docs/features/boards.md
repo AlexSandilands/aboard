@@ -158,3 +158,25 @@ board that was archived meanwhile catches up when it is restored.
 `boards/boards.test.ts` and `boards/shared.test.ts` start whole servers on temp data dirs (`test/boards.ts`), and
 `boards.logic.test.ts` covers what the web app makes of the list. `pnpm sandbox --boards` starts a server with a board to
 switch to, an archived one and one that can't be opened, with `local` sign-in or with `--stand-in`.
+
+## Code map
+
+| File                                                   | What it does                                                                                          |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `packages/contracts/src/boards.ts`                     | The board list's schemas, addresses, `movedRefusal`                                                   |
+| `apps/server/src/boards/host.ts`                       | The server's boards: opening, starting, archiving, restoring and deleting them; the only module that does |
+| `apps/server/src/boards/store.ts`                      | `server.sqlite`: the boards, the devices that may use them, the settings they share                   |
+| `apps/server/src/boards/folders.ts`, `onDisk.ts`       | Where each board's files and the server's databases are in the data dir                               |
+| `apps/server/src/boards/front.ts`                      | Which board a request is for, handed to that board's app                                              |
+| `apps/server/src/boards/runtime.ts`                    | What a board does by itself once the server listens, and what an archived one keeps doing             |
+| `apps/server/src/boards/types.ts`                      | What a board knows of its server (`AppContext.server`)                                                |
+| `apps/server/src/boards/machines.ts`, `machineShare.ts` | The server's machines, each board's row of them, and one machine's limits across every board         |
+| `apps/server/src/boards/mirror.ts`                     | The first board's copy of what is the server's, for older versions                                    |
+| `apps/server/src/boards/copySettings.ts`               | `COPIED_SETTINGS`, what a new board takes from another                                                |
+| `apps/server/src/boards/label.ts`                      | `boardLabel`                                                                                          |
+| `apps/server/src/boards/zone.ts`                       | The server's time zone, passed to each board's schedules                                              |
+| `apps/server/src/boards/bucketCopies.ts`               | What of the bucket belongs to no board there: the list's copy, deleted boards' copies                 |
+| `apps/server/src/http/routes/boards.ts`                | The list's API, `registerBoardRules`, `SERVERS_OWN`                                                   |
+| `apps/server/src/mcp/boardRouting.ts`                  | Which board an agent's call goes to, and `guardArchivedBoard`                                         |
+| `apps/web/src/state/boards.ts`, `lib/boardAddress.ts`  | The board list in the web app, `onBoard`, `boardUrl`, `pagePath`, `boardStorageKey`                   |
+| `apps/web/src/components/boards/`                      | The archived and closed board screens, the board dot, `boards.logic.ts`                                |

@@ -34,7 +34,7 @@ export const START_TASK_SESSION = "start_task_session";
 
 /**
  * The run-only board tool that reads what the machine a task runs on has of its code, for Orchestrate on a server whose
- * tasks run on several machines (#411). Read only: it starts nothing.
+ * tasks run on several machines. Read only: it starts nothing.
  */
 export const MACHINE_STATUS = "machine_status";
 
@@ -390,7 +390,7 @@ export function machineStatusText(ref: string, status: MachineCodeState, now: nu
 }
 
 /**
- * Reads what the machine a task of the run's project runs on has of its code (#411): asked of that machine over its
+ * Reads what the machine a task of the run's project runs on has of its code: asked of that machine over its
  * connection, read only, with a timeout.
  */
 function registerMachineStatus(server: McpServer, projectId: string, app: AppContext): void {

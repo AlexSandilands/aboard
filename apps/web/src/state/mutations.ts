@@ -185,10 +185,6 @@ export const useReassign = (taskId: string, opts?: MutationOpts) =>
     opts,
   );
 /**
- * Takes a started task back from the machine holding it. `force` doesn't wait for a machine that can't be reached: what
- * it changed since goes in the Logbook instead. The server refuses while a run for the task is going there; the caller shows why.
- */
-/**
  * Hands a task nobody holds to a machine now (fleet.md#held-tasks): the offer on a stuck PR's flag.
  * `approving`: the task's version as shown, which a start needs from its owner.
  */
@@ -201,6 +197,11 @@ export const useHandOver = (taskId: string, opts?: MutationOpts) =>
       }),
     opts,
   );
+/**
+ * Takes a started task back from the machine holding it; the machine keeps no copy, so nothing comes back from it.
+ * `force` doesn't wait on a run there when the machine can't be reached. The server refuses while a run for the task is
+ * going on one that answers; the caller shows why.
+ */
 export const usePullBack = (taskId: string, opts?: MutationOpts) =>
   useApiMutation(
     (force: boolean) =>
