@@ -146,14 +146,18 @@ export async function mergeTaskPr(
   actor: string,
 ): Promise<MergeTaskPrResult> {
   const { services, merges, hosts } = deps;
-  const task = services.tasks.summary(taskId);
+  let task = services.tasks.summary(taskId);
   const now = Date.now();
   let verdict = autoMergeVerdict(services, task, now);
   // Only once the snapshot's checks pass (or only its account stops it), so a refusal never needs the host.
   const judged = verdict.kind === "ready" || verdict.reason === CANT_MERGE ? verdict.link : null;
   const host = judged ? hosts.forHost(judged.ref.host) : null;
-  if (judged && host?.mergeAllowed)
-    verdict = autoMergeVerdict(services, task, now, await host.mergeAllowed(judged.ref));
+  if (judged && host?.mergeAllowed) {
+    const allowed = await host.mergeAllowed(judged.ref);
+    // Judged again on the task as it is now: its owner may have switched auto-merge off while the host answered.
+    task = services.tasks.summary(taskId);
+    verdict = autoMergeVerdict(services, task, now, allowed);
+  }
   if (verdict.kind !== "ready") {
     if (verdict.reason === CANT_MERGE && verdict.link) {
       const label = (await hosts.resolve(verdict.link.ref.host))?.definition.label ?? "git host";

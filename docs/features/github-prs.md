@@ -306,6 +306,10 @@ below are `autoMergeVerdict`, which both share.
   (`autoMerge`) or by an agent with `create_task` / `add_to_backlog` / `update_task` (`autoMerge: "default" | "on" | "off"`),
   only once the user has said so. The server can't tell an agent from the user, so an agent could set On unasked; it is
   trusted like the Sail flag, and the gate below limits the harm ([ADR 0008](../decisions/0008-autopilot-engine.md)). Epics can't have it. The task detail shows `Auto-merge:` when set, and the task panel's Sail section sets it (the **merge it** chip).
+- **The Merge button needs no flag.** `POST /api/links/:id/merge` (the PR row's Merge, `integrations.mergePr`) is a
+  person's click on that PR, so it doesn't ask for auto-merge: the flag is the user's leave for agents and Sail to merge
+  without one. Agents merge only through `merge_task_pr`. `mergeTaskPr` reads the flag again after asking the host what
+  the account may do, so switching it off while that answer is on its way stops the merge.
 - **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/mergeTaskPr.ts`) for an epic, a
   task without the flag On, a task in an epic delivered through an integration branch (Sail merges those), a
   task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into an `epic/` branch (the task isn't in that epic), and whenever `notMergeable`
