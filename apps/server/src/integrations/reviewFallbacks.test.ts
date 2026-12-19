@@ -431,6 +431,29 @@ describe("review fallbacks", () => {
     expect(round()?.status).toBe("submitted");
   });
 
+  it("drops a board review the previous machine finished after the task moved to another", async () => {
+    let finish!: (review: HeadlessReview) => void;
+    const { s, task, fallbacks, round, jobs, machine } = setup({
+      headless: true,
+      review: () => new Promise((resolve) => (finish = resolve)),
+    });
+    const other = s.fleet.add({ instanceId: "laptop-1", name: "laptop", routes: [{ kind: "socket", deviceId: "e" }] });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    await fallbacks.tick();
+    expect(jobs.map((j) => j.machineId)).toEqual([machine.id]);
+    // Reassigned while engine reviews: what engine reviewed is no longer the task's work.
+    s.holds.place(task.id, other.id, "user", { from: machine.id });
+    finish({ summary: "Clean on engine", findings: [], costUsd: null });
+    await fallbacks.idle();
+    expect(round()).toMatchObject({ status: "pending", summary: null });
+    // The next pass reviews it on the machine that holds it now.
+    await fallbacks.tick();
+    finish({ summary: "Clean on laptop", findings: [], costUsd: null });
+    await fallbacks.idle();
+    expect(jobs.map((j) => j.machineId)).toEqual([machine.id, other.id]);
+    expect(round()).toMatchObject({ status: "submitted", summary: "Clean on laptop" });
+  });
+
   it("records why a headless review failed", async () => {
     const { s, task, fallbacks, round } = setup({
       headless: true,

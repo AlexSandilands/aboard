@@ -414,8 +414,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const reviews = createReviewFallbacks({
     services: deps.services,
     t3,
-    // A task on a machine is reviewed by Cortex, in the machine's worktree for it: the machine keeps no copy of the
-    // task to run rounds of its own (ADR 0042).
+    // Cortex runs a task's review rounds and sends the board review to the machine that holds the task, which runs it in
+    // its worktree there: the machine keeps no copy of the task to run rounds of its own (ADR 0042).
     // Stoppable here as well as there: a stop of the task ends it while it is still on its way.
     reviewOn: (machineId, task, job, round) =>
       stopper.guard(task.id, "a review", (signal) => reviewOnMachine(remoteWork)(machineId, task, job, round, signal)),
@@ -1301,10 +1301,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       backup.start();
       sail.start();
       modelPrices.start();
+      // Review rounds live on Cortex (ADR 0042): its watchdog nudges, reviews or stalls them, and puts back the ones a
+      // restart cut short.
+      reviews.start();
       // What these read and tidy is on the user's computer: T3 Code, sessions, worktrees, transcripts.
       if (!isCortex) {
         t3.start();
-        reviews.start();
         sessions.start();
         worktrees.start();
         usageSweep.start();
