@@ -258,6 +258,7 @@ export function createOutward(deps: OutwardDeps): Outward {
       });
       ws.once("close", () => {
         if (socket === ws) socket = null;
+        if (otherProtocol === ws) otherProtocol = null;
         if (pairing) downSince = new Date();
         if (asker?.ws === ws) {
           const waiting = [...asker.waiting.values()];
