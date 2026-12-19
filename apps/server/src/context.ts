@@ -54,6 +54,7 @@ type ContextConfig = Pick<
     Pick<
       Config,
       | "webDist"
+      | "homeDir"
       | "worktreesDir"
       | "attachmentsDir"
       | "harnessHomes"
@@ -150,9 +151,11 @@ function wire(
     instanceId,
     cookieSecret: config.signIn?.cookieSecret ?? null,
     userHome: config.userHome,
-    // Its data dir (beside the database) and worktrees; an in-memory board (tests) has no data dir.
+    // Its data dir (beside the database), the process's whole data dir (a runner's other boards' stores and its own
+    // files) and worktrees; an in-memory board (tests) has no data dir.
     ownFolders: [
       config.dbPath === ":memory:" ? "" : dirname(config.dbPath),
+      config.dbPath === ":memory:" ? "" : (config.homeDir ?? ""),
       attachmentsDir,
       config.worktreesDir ?? "",
     ].filter(Boolean),

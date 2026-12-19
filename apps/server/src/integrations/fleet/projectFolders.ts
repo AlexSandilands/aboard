@@ -43,10 +43,30 @@ const realPath = (path: string): string => realpathSync.native(path);
 const samePath = (a: string, b: string): boolean =>
   process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 
-const within = (path: string, folder: string): boolean => {
-  const [p, f] = process.platform === "win32" ? [path.toLowerCase(), folder.toLowerCase()] : [path, folder];
-  return p === f || p.startsWith(f + sep);
-};
+type PathStyle = "posix" | "win32";
+const STYLE: PathStyle = process.platform === "win32" ? "win32" : "posix";
+
+/**
+ * Whether resolved `folder` is `path` or holds it. A root (`/`, `C:\`, `\\server\share\`) ends in its separator
+ * already, and holds every folder on it. Windows paths ignore case and take either slash.
+ */
+export function contains(folder: string, path: string, style: PathStyle = STYLE): boolean {
+  const norm = (p: string) => (style === "win32" ? p.replaceAll("/", "\\").toLowerCase() : p);
+  const separator = style === "win32" ? "\\" : "/";
+  const [f, p] = [norm(folder), norm(path)];
+  return p === f || p.startsWith(f.endsWith(separator) ? f : f + separator);
+}
+
+const within = (path: string, folder: string): boolean => contains(folder, path);
+
+/**
+ * Whether `folder` is a full path. On Windows that names its drive (`C:\`) or share (`\\server\share`): `\notes` and
+ * `/notes` are relative to whichever drive the runner started on, and `C:notes` to that drive's current folder.
+ */
+export function isFullPath(folder: string, style: PathStyle = STYLE): boolean {
+  if (style === "posix") return folder.startsWith("/");
+  return /^[a-z]:[\\/]/i.test(folder) || /^[\\/]{2}[^\\/]+[\\/]+[^\\/]+/.test(folder);
+}
 
 /** A folder with its symlinks resolved, as far as it exists: a destination that doesn't yet keeps its last parts. */
 function realOrNearest(path: string): string {
@@ -197,7 +217,7 @@ export function projectFolderRefusal(
   folder: string,
   rules: Pick<FolderRules, "home" | "forbidden" | "machineName">,
 ): string | null {
-  if (!isAbsolute(folder)) return `${folder} isn't a full path; choose the folder again`;
+  if (!isFullPath(folder)) return `${folder} isn't a full path; choose the folder again`;
   let real: string;
   try {
     real = realPath(folder);
