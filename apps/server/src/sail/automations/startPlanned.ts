@@ -150,17 +150,22 @@ export function workingAgents(services: Services, now: Date): number {
 /** One per entry into Planned, so moving a task out and back in is another try. */
 const startKey = (task: TaskSummary) => `start:${task.id}:${task.statusChangedAt}`;
 
+/** How many of a task's latest real Start planned runs are looked at: one at a time ever goes, so a few will do. */
+const START_RUNS_LOOKED_AT = 5;
+
 /**
- * Another Start planned run of the task that is still queued or running: its agent may still be at work, so a new entry
- * into Planned (In Progress and back) starts nothing beside it. The entry is tried once that run has ended.
+ * Another start of the task whose agent may still be at work: a Start planned run still queued or running, or the last
+ * one's T3 thread still busy (its run ended once the thread was up). A new entry into Planned (In Progress and back)
+ * starts nothing beside it; it is tried once that agent is done. Dry runs don't count, however many there are.
  */
-const startUnderWay = (services: Services, taskId: string, except?: string): boolean =>
-  services.sail
-    .runsForTask(taskId, 20)
-    .some(
-      (r) =>
-        r.automation === SAIL_START_PLANNED && r.id !== except && !r.dryRun && SAIL_ACTIVE_STATUSES.includes(r.status),
-    );
+const startUnderWay = (services: Services, task: TaskSummary, at: number, except?: string): boolean => {
+  const runs = services.sail
+    .realRunsForTask(task.id, SAIL_START_PLANNED, START_RUNS_LOOKED_AT)
+    .filter((r) => r.id !== except);
+  if (runs.some((r) => SAIL_ACTIVE_STATUSES.includes(r.status))) return true;
+  const last = runs[0];
+  return last !== undefined && runAgentWorking(task, last, at);
+};
 
 /** The agent automations, whose runs take room. */
 const agentKeys = (services: Services) =>
@@ -182,7 +187,7 @@ export function wouldStart(services: Services, task: TaskSummary): boolean {
   if (
     notStartable(task) !== null ||
     sail.hasRun(SAIL_START_PLANNED, startKey(task), false) ||
-    startUnderWay(services, task.id)
+    startUnderWay(services, task, Date.now())
   ) {
     return false;
   }
@@ -404,7 +409,7 @@ export const startPlanned = defineAutomation({
       .filter((c) => !c.preview)
       .map((c) => c.candidate)
       .filter((c) => !services.sail.hasRun(SAIL_START_PLANNED, c.dedupeKey, false))
-      .filter((c) => !startUnderWay(services, c.taskId))
+      .filter((c) => !startUnderWay(services, services.tasks.summary(c.taskId), now.getTime()))
       // A task a machine's own Sail starts takes none of this server's room, even before its run is back here.
       .filter((c) => ownsTask?.(c.taskId) !== false);
     // Hand-overs take none of the room below.
@@ -423,9 +428,16 @@ export const startPlanned = defineAutomation({
   },
   act: async (candidate, { services, runner, run, config, boardUrl }) => {
     const task = services.tasks.summary(candidate.taskId!);
-    const reason =
-      notStartable(task) ?? (startUnderWay(services, task.id, run.id) ? "its last start is still running" : null);
+    const reason = notStartable(task);
     if (reason) return { status: "skipped", summary: `Skipped ${taskLabel(task)}: ${reason}` };
+    // Its key given back: this entry is tried again once that agent is done.
+    if (startUnderWay(services, task, Date.now(), run.id)) {
+      return {
+        status: "skipped",
+        release: true,
+        summary: `Skipped ${taskLabel(task)}: its last start is still at work`,
+      };
+    }
 
     const prompt = [
       taskHandoffPrompt({ task, boardUrl, mode: "work", linkedThread: true }),
@@ -448,7 +460,8 @@ export const startPlanned = defineAutomation({
         // A wait for T3 can take minutes: the task may have been started by hand, moved or archived meanwhile.
         stillWanted: () => {
           try {
-            return notStartable(services.tasks.summary(task.id)) === null;
+            const now = services.tasks.summary(task.id);
+            return notStartable(now) === null && !startUnderWay(services, now, Date.now(), run.id);
           } catch {
             // Deleted meanwhile.
             return false;

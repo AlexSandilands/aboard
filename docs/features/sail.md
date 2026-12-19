@@ -1552,9 +1552,12 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   action skips the run): not an epic or archived, in Planned, `task.sail === true` (Default and Off never
   start), a plan (`progress.total > 0`), not `blocked` by unfinished tasks and [approved](cortex.md#approval). A
   project with a repository or a folder on a machine (`onMachine`, [folder projects](fleet.md)) qualifies; one with
-  neither has nowhere to run. While a Start planned run for the task is still under way, no second one starts
-  (`startUnderWay`): the check skips it and the action refuses with "its last start is still running", so two passes
-  at once, or the task leaving Planned and coming back while its agent starts, run one agent. The caps and quiet hours are the
+  neither has nowhere to run. While the task's last start may still have its agent at work, no second one starts
+  (`startUnderWay`): a real Start planned run of it still queued or running, or the last one's T3 thread still busy
+  (`runAgentWorking`; its run ended once the thread was up). Its real runs are read apart from its dry runs, so no
+  stretch of Preview hides one. The check leaves such a task out, the action skips it with "its last start is still at
+  work" and gives its key back (`release`), and a T3 wait stops (`stillWanted`), so the task leaving Planned and coming
+  back while its agent works runs one agent; the entry is tried once that agent is done. The caps and quiet hours are the
   engine's. Candidates go priority tasks first (the priority flag, see [board-layout.md](board-layout.md#the-priority-lane)),
   then by project (in the board's order) and board position, and the engine starts as many as the cap leaves room for.
 - **Dedupe** `start:<taskId>:<statusChangedAt>`: once per entry into Planned, so moving a task out and back in is the

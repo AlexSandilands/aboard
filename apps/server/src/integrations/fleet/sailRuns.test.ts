@@ -135,7 +135,7 @@ describe("Start planned on a machine", () => {
   });
 
   it("starts nothing more when the task goes back to Planned while its first agent still runs", async () => {
-    const { s, machine, did, hold, later, sailTask, board } = await setup();
+    const { s, machine, did, hold, later, sailTask, board, passes } = await setup();
     asOwner(() => s.sail.setMachineLimits(machine.id, { maxConcurrent: 3 }));
     let release!: () => void;
     hold.agent = new Promise((resolve) => (release = resolve));
@@ -157,6 +157,9 @@ describe("Start planned on a machine", () => {
       await first;
       await second;
     }
+    // Its agent done, the entry it came back to Planned with is tried.
+    await passes();
+    expect(did.agents.map((a) => a.carriedTask?.id)).toEqual([made.id, made.id]);
   });
 
   it("starts one agent when two passes run at once", async () => {

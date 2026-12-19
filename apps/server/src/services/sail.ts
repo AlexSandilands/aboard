@@ -270,6 +270,8 @@ export interface SailService {
   epicsWithOwnSetting(automation: Pick<Automation, "key" | "epicScope">): ReadonlySet<string>;
   /** Newest first. */
   runsForTask(taskId: string, limit?: number): SailRun[];
+  /** One automation's real runs of a task (no dry runs), newest first. */
+  realRunsForTask(taskId: string, automation: string, limit: number): SailRun[];
   /** One run. Throws NOT_FOUND. */
   run(runId: string): SailRun;
   /** Newest first. */
@@ -1373,6 +1375,7 @@ export function createSailService(
     },
     run: runOf,
     runsForTask: (taskId, limit = RUN_LIMIT) => repos.sailRuns.forTask(taskId, limit),
+    realRunsForTask: (taskId, automation, limit) => repos.sailRuns.realForTask(taskId, automation, limit),
     runsForProject: (projectId, limit = RUN_LIMIT) => repos.sailRuns.forProject(projectId, limit),
     automationRunsForProject: (automation, projectId, limit = RUN_LIMIT) =>
       repos.sailRuns.forProjectAutomation(projectId, automation, limit),

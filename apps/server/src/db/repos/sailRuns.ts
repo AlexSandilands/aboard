@@ -474,6 +474,18 @@ export function createSailRunsRepo(sql: Sql) {
         )
         .map(toRun);
     },
+    /** One automation's real runs of a task, newest first: no Preview run crowds them out. */
+    realForTask(taskId: string, automation: string, limit: number): SailRun[] {
+      return sql
+        .all<RunRow>(
+          `SELECT * FROM sail_runs WHERE task_id = ? AND automation = ? AND dry_run = 0
+           ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+          taskId,
+          automation,
+          limit,
+        )
+        .map(toRun);
+    },
     /** Newest first. */
     forProject(projectId: string, limit: number): SailRun[] {
       return sql

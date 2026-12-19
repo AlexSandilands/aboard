@@ -627,6 +627,48 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     expect(requests).toHaveLength(2);
   });
 
+  it("starts no second agent while the first start's thread still works, and does once it is done", async () => {
+    const { machineCap, s, task, pass, requests, turnOn, thread } = setup();
+    const t = task("Flagged");
+    machineCap(3);
+    turnOn();
+    await pass();
+    expect(requests).toHaveLength(1);
+    thread(t.id, "working");
+    // Sent back to Planned while its agent is still at it: its start ended once the thread was up.
+    s.tasks.move(t.id, { status: "planned" }, "user");
+    await pass();
+    expect(requests).toHaveLength(1);
+    // The same entry is tried once the agent is done.
+    thread(t.id, "idle");
+    await pass();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("sees a start under way however many dry runs came after it", async () => {
+    const { machineCap, s, task, pass, requests, turnOn } = setup();
+    const t = task("Flagged");
+    machineCap(3);
+    // An earlier entry's start, its headless agent still at work.
+    const going = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: `start:${t.id}:earlier`, summary: "Start", taskId: t.id },
+      dryRun: false,
+    })!;
+    s.sail.start(going.id);
+    // Then a Preview stretch: dry runs of the task, newer than it.
+    for (let i = 0; i < 25; i++) {
+      s.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: { dedupeKey: `start:${t.id}:dry-${i}`, summary: "Start", taskId: t.id },
+        dryRun: true,
+      });
+    }
+    turnOn();
+    await pass();
+    expect(requests).toEqual([]);
+  });
+
   it("never retries a failed start, flags the task and notifies, until the task re-enters Planned", async () => {
     const { machineCap, s, task, pass, runs, requests, turnOn, behaviour } = setup({
       behaviour: { fail: "T3 isn't connected" },
