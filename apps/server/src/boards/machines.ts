@@ -125,17 +125,24 @@ const sameShared = (a: SharedMachineFields, b: SharedMachineFields): boolean =>
 
 /**
  * The board a machine's ask is for, among those that run: the one it names, or for null the board it knows the server
- * by, else the one its credential was made on, else any. Never an archived one, as the connection's other uses may
- * fall back to while the server moves away: an agent's call there would be refused, or read a copy that no longer runs.
+ * by; one that knows it by no board goes to the one its credential was made on, else any. Never an archived one, as the
+ * connection's other uses may fall back to while the server moves away: an agent's call there would be refused, or read
+ * a copy that no longer runs. "archived" when the board it knows the server by doesn't run while others do: never
+ * another in its place, which would answer for the machine's first store as its own and make every task of that board
+ * look like one of two boards'. Null when nothing runs that it could be for.
  */
 export function askedBoard<B extends MachineBoard>(
   running: readonly B[],
   { boardId, knownAs, own }: { boardId: string | null; knownAs: string | null; own: MachineBoard | null },
-): B | null {
+): B | "archived" | null {
   if (boardId !== null) return running.find((b) => b.id === boardId) ?? null;
-  return (
-    running.find((b) => b.ctx.instanceId === knownAs) ?? running.find((b) => b.id === own?.id) ?? running[0] ?? null
-  );
+  if (knownAs !== null) {
+    const known = running.find((b) => b.ctx.instanceId === knownAs);
+    if (known) return known;
+    // While no board runs (the server moving away), it is said as that instead.
+    return running.length > 0 ? "archived" : null;
+  }
+  return running.find((b) => b.id === own?.id) ?? running[0] ?? null;
 }
 
 export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
@@ -177,23 +184,18 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     ...(deps.asks
       ? {
           ask: async ({ device, instanceId }, boardId, method, params) => {
-            const running = deps.running();
-            const knownAs = repo.byInstance(instanceId)?.knownAs ?? null;
-            // The board it first joined, archived: never another board in its place, which would answer for the first
-            // store as its own and make every task of that board look like one of two boards'. It has no tasks to find.
-            // Not while no board runs at all (the server moving away), which is said below.
-            if (
-              boardId === null &&
-              knownAs &&
-              running.length > 0 &&
-              !running.some((b) => b.ctx.instanceId === knownAs)
-            ) {
+            const board = askedBoard(deps.running(), {
+              boardId,
+              knownAs: repo.byInstance(instanceId)?.knownAs ?? null,
+              own: deps.boardOfDevice(device.id),
+            });
+            if (board === "archived") {
+              // The board it first joined has no tasks to find.
               if (method === "findTask") return null;
               throw new Error(
                 "The board this machine first joined is archived: name a task, project or folder of another board",
               );
             }
-            const board = askedBoard(running, { boardId, knownAs, own: deps.boardOfDevice(device.id) });
             if (!board) {
               // An archived or deleted board's store stays on the machine until it is told; it has no tasks to find. One
               // that couldn't be opened might, so it stays a refusal and a number is never guessed past it.

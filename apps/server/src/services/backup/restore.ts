@@ -331,7 +331,7 @@ function machineSettings(path: string): BackupRow[] {
 /**
  * The fence counts of the board being replaced (fleet.md#the-dispatch-fence), for every task it counted, in the dump
  * or not: a machine keeps the counts it was told to refuse below, so the new file must not count from 0 again. None
- * from a board from before them (migration 103).
+ * from a board from before them (migration 104).
  */
 function fenceCounts(path: string): BackupRow[] {
   let db: DatabaseSync | null = null;

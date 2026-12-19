@@ -91,12 +91,14 @@ describe("what a machine asks", () => {
   // `ctx` is all it is read for: the board's instance id.
   const board = (id: string, instanceId: string) => ({ id, ctx: { instanceId } }) as unknown as MachineBoard;
   const [main, side] = [board("main", "i-main"), board("side", "i-side")];
+  const idOf = (asked: ReturnType<typeof askedBoard>) => (asked === "archived" ? asked : asked?.id);
 
   it("goes to a board that runs, never to one archived while the server moves away", () => {
     const own = { boardId: null, knownAs: "i-side", own: null };
-    expect(askedBoard([main, side], own)?.id).toBe("side");
-    expect(askedBoard([main, side], { ...own, knownAs: "i-gone", own: side })?.id).toBe("side");
-    expect(askedBoard([main, side], { ...own, knownAs: null })?.id).toBe("main");
+    expect(idOf(askedBoard([main, side], own))).toBe("side");
+    // The board it first joined, archived: never another in its place, not even the one its credential was made on.
+    expect(askedBoard([main, side], { ...own, knownAs: "i-gone", own: side })).toBe("archived");
+    expect(idOf(askedBoard([main, side], { ...own, knownAs: null }))).toBe("main");
     expect(askedBoard([main], { ...own, boardId: "side" })).toBeNull();
     // Every board archived (a server move): nothing, where the connection itself still goes through one of them.
     expect(askedBoard([], { ...own, own: side })).toBeNull();

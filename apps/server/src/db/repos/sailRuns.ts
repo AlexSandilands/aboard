@@ -365,7 +365,7 @@ export function createSailRunsRepo(sql: Sql) {
         )
         .map(toRun);
     },
-    /** On a machine: the task's count an adopted run was sent with (migration 103). Not part of SailRun either. */
+    /** On a machine: the task's count an adopted run was sent with (migration 104). Not part of SailRun either. */
     setFence(id: string, fence: number): void {
       sql.run("UPDATE sail_runs SET fence = ? WHERE id = ?", fence, id);
     },
