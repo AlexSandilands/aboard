@@ -854,7 +854,8 @@ export function createSailService(
   const usage = (agentAutomations: readonly string[], since: string, machineId: string | null = null) => {
     const agents = new Set(agentAutomations);
     return {
-      started: repos.sailRuns.startedSince(agentAutomations, since, machineId),
+      // A run a runner keeps for its board is an agent's, whatever automation sent it (`adopt`).
+      started: repos.sailRuns.startedSince(agentAutomations, since, machineId, ADOPTED_PREFIX),
       spendUsd: repos.sailRuns.spendSince(since, machineId),
       active: repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter(
         (r) =>
@@ -864,7 +865,9 @@ export function createSailService(
           // which stays with the run once the task has left the machine.
           workedOn(r) === machineId &&
           !r.dryRun &&
-          agents.has(r.automation) &&
+          // A run a runner keeps for its board is an agent's, whatever automation sent it: the runner knows none of the
+          // board's custom automations (`adopt`).
+          (agents.has(r.automation) || r.dedupeKey.startsWith(ADOPTED_PREFIX)) &&
           !r.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX) &&
           !r.dedupeKey.startsWith(FIX_RESOLVE_KEY_PREFIX) &&
           !r.dedupeKey.startsWith(FIX_VERDICT_KEY_PREFIX) &&

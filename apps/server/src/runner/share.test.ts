@@ -1,7 +1,7 @@
 import { FIRST_STORE, SAIL_START_PLANNED } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
-import { createSeenAgents, freeSlotsOnMachine } from "./share.ts";
+import { createSeenAgents, freeSlotsOnMachine, runnerAgentsAtWork } from "./share.ts";
 
 // The free slots a runner sends with its heartbeat (ADR 0039), each board's store by its own limits and clock.
 
@@ -70,5 +70,26 @@ describe("a machine's free slots", () => {
     expect(freeSlotsOnMachine(stores, later)?.freeSlots).toBe(2);
     seen.record({ sessions: [], threads: [{ threadId: "thread-1", snapshot: { title: "T", status: "idle" } }] }, later);
     expect(freeSlotsOnMachine(stores, later)?.freeSlots).toBe(3);
+  });
+
+  it("count a custom automation's agent at work here and started today, though the runner has no custom automations", () => {
+    const at = new Date();
+    const services = createTestHarness({ role: "runner" }).services;
+    services.sail.updateEngine({ maxConcurrent: 1, dailyRunCap: 5 });
+    const stores = [{ boardId: null, services, seen: createSeenAgents() }];
+    const sent = services.sail.record({
+      automation: "custom:abc123",
+      candidate: { dedupeKey: "custom:abc123:x", summary: "Write the notes" },
+      dryRun: false,
+    })!;
+    // Adopted as runnerWork adopts every run Cortex sends here: an agent's, whatever automation sent it.
+    services.sail.adopt({ ...sent, taskId: null }, services.projects.general().id);
+    expect(freeSlotsOnMachine(stores, at)).toEqual({ freeSlots: 0, byBoard: { [FIRST_STORE]: 0 } });
+    expect(runnerAgentsAtWork(services, createSeenAgents(), at)).toBe(1);
+    // Ended: its slot is free again, and it still counts toward the day's cap.
+    services.sail.settle(sent.id, "succeeded", {});
+    expect(freeSlotsOnMachine(stores, at)?.freeSlots).toBe(1);
+    services.sail.updateEngine({ dailyRunCap: 1 });
+    expect(freeSlotsOnMachine(stores, at)?.freeSlots).toBe(0);
   });
 });

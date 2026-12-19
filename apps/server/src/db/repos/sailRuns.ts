@@ -582,7 +582,13 @@ export function createSailRunsRepo(sql: Sql) {
      * `machineId` says: null for this server's own, a machine's id for the runs replayed from it, sent to it or, on a
      * cloud server, that ran there (`ran_on_id`).
      */
-    startedSince(automations: readonly string[], since: string, machineId: string | null = null): number {
+    /** `agentKeyPrefix`: a key prefix whose runs count whatever their automation (a runner's adopted runs). */
+    startedSince(
+      automations: readonly string[],
+      since: string,
+      machineId: string | null = null,
+      agentKeyPrefix: string | null = null,
+    ): number {
       // A retried run's key is `retried:<id>:<key>`, and an id has no colon.
       const noAgent = [
         FIX_GAVE_UP_KEY_PREFIX,
@@ -595,11 +601,12 @@ export function createSailRunsRepo(sql: Sql) {
         sql.get<{ n: number }>(
           `SELECT COUNT(*) AS n FROM sail_runs WHERE dry_run = 0 AND started_at >= ?
            AND COALESCE(machine_id, sent_to_id, ran_on_id) IS ?
-           AND automation IN (SELECT value FROM json_each(?))
+           AND (automation IN (SELECT value FROM json_each(?)) OR dedupe_key LIKE ?)
            ${noAgent.map(() => "AND dedupe_key NOT LIKE ?").join(" ")}`,
           since,
           machineId,
           jsonList(automations),
+          agentKeyPrefix === null ? null : `${agentKeyPrefix}%`,
           ...noAgent,
         )?.n ?? 0
       );

@@ -2136,7 +2136,9 @@ Cortex sends it only what holds the runs it sends there (`PUT /fleet/sail`, `Mac
 limits laid in (and the totals on a server with several boards), Pause Sail and whether the approval gate is on. No
 switches, custom automations, auto-pauses or variables go: what a run needs of them, Cortex works out before it sends
 it (a script's environment, say). Its limits are what its heartbeat's free slots are counted by
-([Any machine](#any-machine)). Each config is named by a `revision` (a hash of it), sent when it differs from what the
+([Any machine](#any-machine)). Every run a runner keeps for its board (`sail.adopt`, a `machine:` key) is an agent's,
+so it counts toward those slots and the day's caps whatever automation sent it: the runner knows none of the board's
+custom automations by name. Each config is named by a `revision` (a hash of it), sent when it differs from what the
 machine has, which every answer to the log read says (`ChangesResponse.sail`). Work without a task a machine still held
 from before ADR 0044 (`sail_work`) is released once the machine has the current config (`sailSync.settled`).
 
