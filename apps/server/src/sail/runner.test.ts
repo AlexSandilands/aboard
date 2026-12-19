@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve as resolvePath } from "node:path";
+import { join, relative, resolve as resolvePath } from "node:path";
 import {
   BRAND,
   EMPTY_MODEL_TIERS,
@@ -226,6 +226,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       patches,
       looks,
       retries,
+      worktrees: repo.worktrees,
     };
   }
 
@@ -1719,7 +1720,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     describe("a run with no task", () => {
       it("runs headless in an empty folder of its own that is gone afterwards, with no worktree or link", async () => {
-        const { h, task, run, jobs, start, patches } = setup({ t3: T3_UP });
+        const { h, task, run, jobs, start, patches, worktrees } = setup({ t3: T3_UP });
         const out = await start({
           run: { ...run, taskId: null },
           access: "none",
@@ -1737,7 +1738,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           { costUsd: 0.75 },
         ]);
         const job = jobs[0]!;
-        expect(job.cwd).not.toContain("worktrees");
+        // Not under the worktrees folder (the temp folder's own path may say "worktrees").
+        expect(relative(worktrees, job.cwd).startsWith("..")).toBe(true);
         expect(existsSync(job.cwd)).toBe(false);
         expect(job.prompt).toBe("Do the task");
         expect(job.args[job.args.indexOf("--name") + 1]).toBe("Sail session");
