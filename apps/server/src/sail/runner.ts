@@ -78,14 +78,7 @@ import {
   type RunnerResult,
   type RunPatch,
 } from "./types.ts";
-import {
-  canonicalPath,
-  createWorktree,
-  defaultBranchOf,
-  folderKey,
-  removeWorktree,
-  type Worktree,
-} from "./worktrees.ts";
+import { createWorktree, defaultBranchOf, folderKey, removeWorktree, type Worktree } from "./worktrees.ts";
 
 // Carries out Sail's agent actions (docs/features/sail.md#runners): a new T3 Code thread, a nudge into
 // the task's live thread, or `claude -p` (or another CLI's headless mode) in a worktree of its own.
@@ -774,10 +767,10 @@ export function createSailRunner(deps: {
     if (!project.workspaceRoot) throw new Error(`${project.title} has no workspace folder to make a worktree from`);
     // A folder with no git repository (a Cortex project known by its machine and folder) has no worktree to make: the
     // run works in the folder itself, and records no worktree, so cleanup never removes the user's folder.
-    // Where its spelling leads (a link, `..` after one), as its project was judged and found (folderKey).
-    const root = canonicalPath(project.workspaceRoot);
-    if (isPlainFolder(root)) {
-      const folder = root;
+    if (isPlainFolder(project.workspaceRoot)) {
+      // Worked in and shown as the user chose it, never a resolved name they didn't type (Windows' long name for an
+      // 8.3 one, say): the file system takes the spelling to the same folder its key names.
+      const folder = project.workspaceRoot;
       // One run at a time there: two agents editing the same files, with no git to tell their changes apart, would
       // undo each other's. The next one waits for a later pass (MachineWaitError), as for a machine that is busy. By
       // its key: two boards may name it two ways (a link to it, `..` after one, a trailing slash, another case).

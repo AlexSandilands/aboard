@@ -40,6 +40,7 @@ const BOARD_TOKEN = ["board", "test", "value"].join("-");
 const RUN_TOKEN = ["run", "test", "value"].join("-");
 import { GUARD_HOOK_NAME, GUARD_REPLACED_NOTE, type ProbeHooks } from "./pushGuard.ts";
 import { createSailRunner, headlessRun } from "./runner.ts";
+import { folderKey } from "./worktrees.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
 import { MachineWaitError, RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
 
@@ -382,9 +383,10 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         finish();
         await running;
       }
-      // And once it is free, the run works in the folder the spelling leads to.
+      // And once it is free, the run works in its folder as that board spells it, which leads to the same one.
       await two.start({ options: { runner: "headless" } });
-      expect(two.jobs.map((job) => job.cwd)).toEqual([plain]);
+      expect(two.jobs.map((job) => job.cwd)).toEqual([`${alias}/..`]);
+      expect(folderKey(two.jobs[0]!.cwd)).toBe(folderKey(plain));
       rmSync(alias, { force: true });
       rmSync(plain, { recursive: true, force: true });
     },
