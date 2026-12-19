@@ -213,6 +213,13 @@ describe("projects", () => {
       );
       expect(s.projects.get(inside.id).archivedAt).not.toBeNull();
       expect(s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside/" } }).id).toBe(inside.id);
+      // A doubled slash names the same folder, as the folder picker spells it once: either way round.
+      const doubled = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo//doubled" } });
+      s.projects.update(doubled.id, { archived: true });
+      expect(s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/doubled" } }).id).toBe(doubled.id);
+      const single = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/single" } });
+      s.projects.update(single.id, { archived: true });
+      expect(s.projects.create({ onMachine: { machineId: engine, folder: "/srv//repo/single" } }).id).toBe(single.id);
       // On Windows the same folder may be named in another case or with the other slash.
       const app = s.projects.create({ onMachine: { machineId: bridge, folder: "C:\\Repo\\App" } });
       s.projects.update(app.id, { archived: true });

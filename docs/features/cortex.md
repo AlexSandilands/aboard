@@ -1104,7 +1104,7 @@ machine it is on and the folder there: `Project.onMachine` (`{machineId, folder}
 which stays null in Cortex, as code reads it as a folder on this computer. One machine has one project for a folder:
 a unique index on the machine and the folder's key (`normalizeWorkspaceKey`). An archived project there is brought back
 by that key only when its machine names the same folder (`sameFolderOn`): on Windows whatever the case and slashes,
-elsewhere as written but for a trailing slash, so `repo\inside` beside an archived `repo/inside` off Windows is refused.
+elsewhere as written but for doubled and trailing slashes, so `repo\inside` beside an archived `repo/inside` off Windows is refused.
 A project has a repository or a folder on a machine, never both; General has neither. The key is also the project's row on that machine in the board's map of
 folders (`project_folders`, [Projects on a machine](fleet.md#projects-on-a-machine)), kept in step whenever it changes,
 so its Folder row and placement read it as they read any project's folder there.

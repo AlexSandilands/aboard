@@ -303,11 +303,16 @@ export function createProjectsService(
 
   /**
    * Whether two spellings name one folder on `machine`: on Windows whatever their case and slashes, as its file system
-   * reads them; elsewhere only as written, but for a trailing slash, since a backslash or a space is part of a name.
+   * reads them; elsewhere only as written, but for doubled and trailing slashes, since a backslash or a space is part of
+   * a name. A leading `//` is kept: POSIX leaves what it names to the system.
    */
   const sameFolderOn = (machine: { platform: string | null }, a: string, b: string): boolean => {
     if (machine.platform?.startsWith("win32")) return normalizeWorkspaceKey(a) === normalizeWorkspaceKey(b);
-    const tidy = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
+    const tidy = (path: string) => {
+      const head = /^\/\/(?!\/)/.test(path) ? "/" : "";
+      const body = path.slice(head.length).replace(/\/{2,}/g, "/");
+      return head + (body.length > 1 ? body.replace(/\/$/, "") : body);
+    };
     return tidy(a) === tidy(b);
   };
 
