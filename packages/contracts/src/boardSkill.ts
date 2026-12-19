@@ -34,13 +34,14 @@ While Cortex can't be reached, every call through the runner answers \`UNAVAILAB
 on the code and try the call again later. One that says the answer was lost may have been made: read the task again
 before you repeat it.
 
-Nothing starts on a task until the user has approved it. A task you create through the runner on the user's own
-computer is approved. One made through another machine may say **Approval: needed** in \`get_task\`, depending on the
-trust the user gave that machine; it waits for the user, and \`NEEDS_APPROVAL\` means the same: tell them, and don't start
-the work another way. Don't turn Sail on for a task (\`sail: "on"\`) unless the user told you to: for an approved task that
-alone lets Sail start it. Until an approved task starts, changing its title, description, plan, project or machine takes
-the approval back, so make only the changes the user asked for; step progress, notes, labels and the Sail flag don't.
-Pass \`cameFrom: "email"\` for a task made from an email.
+Nothing starts on a task until the user has approved it. Whether a task you create is approved depends on where you
+call from: through the runner of the computer Cortex runs on, with nobody signing in there, you act as the user;
+through another machine, on the trust the user gave it; and a task made from an email always waits. Go by what
+\`get_task\` says (**Approval: needed** while it waits). \`NEEDS_APPROVAL\` means the task waits for the user: tell them,
+and don't start the work another way. Don't turn Sail on for a task (\`sail: "on"\`) unless the user told you to: for an
+approved task that alone lets Sail start it. Until an approved task starts, a change to its title, description, plan,
+project or machine can take the approval back, so make only the changes the user asked for; step progress, notes,
+labels and the Sail flag don't. Pass \`cameFrom: "email"\` for a task made from an email.
 
 Tasks are referenced as \`#42\`, steps as \`"2.3"\` (phase 2, step 3). Some older tasks carry a machine's prefix, \`#E7\`:
 use it as written. A runner can work for several boards, which may each have a \`#12\`: when a number is unclear there,
@@ -207,7 +208,8 @@ number from before the move is answered with where the task is now and its uuid.
    review or PR step with \`update_plan\`). Do it for real: open the changed surface in a browser, in each state you introduced (menus open,
    warnings showing, a narrow phone width where the layout can change), save the screenshots as JPEG or WebP at
    a sensible width (each must be under 5 MB), and look at every one. Fix whatever looks wrong and capture
-   again before moving to Review. Attach them in the same call that finishes the step:
+   again before moving to Review. Through your machine's runner, attach them in the same call that finishes the step
+   (calling Cortex itself, which reads no files, put them in the PR's description instead):
    \`update_step(task, "4.2", status: "done", images: ["/abs/path/menu-open.jpg", ...])\` (absolute paths, up to
    10, PNG/JPEG/WebP/GIF; a bad path attaches nothing). They show under the step and in \`get_task\`'s Images.
    A capture you didn't look at doesn't count; moving a \`ui\` task to Review without screenshots draws a
@@ -225,7 +227,7 @@ number from before the move is answered with where the task is now and its uuid.
 
 6. **Link on creation and pickup.** Link the task's ticket when the task is created: pass its key in
    \`links\` to \`create_task\` / \`add_to_backlog\`, or call \`link\`. Keys in the title may be linked
-   automatically; if a link is wrong (a key that is no ticket), \`unlink\` it. Link your own session or thread when you start work (see below). \`link\` PR URLs
+   automatically; if a link is wrong (a key that is no ticket), \`unlink\` it. Link your own session or thread when you start work, through your machine's runner (see below). \`link\` PR URLs
    as soon as the PR is open (with local review on, only after the review loop ends, see step 7); GitHub PRs show live checks/review state on the board. \`link\` is
    idempotent, so linking twice is harmless.
 7. **Status transitions.** \`in_progress\` while implementing → \`review\` when the work is done → \`done\`
@@ -380,6 +382,7 @@ review as a separate pass yourself and \`submit_review\` with actor \`self-revie
 ## Linking your session or thread
 
 Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one.
+Only through your machine's runner: Cortex itself can't tell which session is yours, so calling it directly, don't.
 Through the runner on your machine, \`set_plan\` and \`move_task\` to \`in_progress\` remind you how, and \`get_task\` asks on a
 task already in progress. Linking
 again is harmless, even when someone else's thread or session is already linked, and a task can have several. A
@@ -993,9 +996,9 @@ Track work on the user's task board (Backlog → Planned → In Progress → Rev
 - **Need the user?** \`request_attention(task, message)\` when you're blocked, unsure, or have something ready for them to review: it shows under Needs attention and notifies them. Say exactly what to look at. Not for progress (\`add_note\`); \`clear: true\` removes it once resolved.
 - **Handover:** end every session with \`add_note\`: done, left, gotchas, next action.
 - **Linking yourself** (through your machine's runner only; Cortex itself can't tell which session is yours): Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one. Linking again is harmless, even when someone else's is already linked.
-- **T3 Code:** get your thread id from the T3 tool \`t3_thread_configure\` (call it with no arguments; threadId is in its result), else from the T3 references attached to this conversation's messages, only one that identifies the thread you are running in, not a thread someone mentioned, then \`link(value: "<thread id>")\`; when creating a task you will work on, pass that id in \`links\`. If the board refuses the bare id, call the T3 tool t3_environment_read and retry with link(t3Thread: {environmentId, threadId}).
-- **Your session:** in Claude Code, Codex or Antigravity (inside T3 Code too, except Antigravity, which there links only its T3 thread: when \`$T3CODE_THREAD_ID\` is set), \`link(agentSession: {harness: "claude-code" | "codex" | "antigravity", sessionId, cwd}, label)\` with the id from \`$CLAUDE_CODE_SESSION_ID\`, \`$CODEX_THREAD_ID\` or \`$ANTIGRAVITY_CONVERSATION_ID\` and your working directory. The \`label\` says what the session does (\`Implementing #42\`, \`Planning #42\`, \`Orchestrating #42\` for an epic) and is the name the board shows. A subagent shares its parent's session id, so only the main session links; a subagent must not. The board can reopen it in a terminal, and shows whether it is running.
-- **When a lookup fails:** Read only the variable named for your host; never list your environment. On a host not listed here, if your session or thread has a URL, link(value: "<url>", label: "<what this session does>"). If nothing works, carry on with the work, say in your reply what you tried, and record the same with add_note; never guess an id or use request_attention for it.
+  - **T3 Code:** get your thread id from the T3 tool \`t3_thread_configure\` (call it with no arguments; threadId is in its result), else from the T3 references attached to this conversation's messages, only one that identifies the thread you are running in, not a thread someone mentioned, then \`link(value: "<thread id>")\`; when creating a task you will work on, pass that id in \`links\`. If the board refuses the bare id, call the T3 tool t3_environment_read and retry with link(t3Thread: {environmentId, threadId}).
+  - **Your session:** in Claude Code, Codex or Antigravity (inside T3 Code too, except Antigravity, which there links only its T3 thread: when \`$T3CODE_THREAD_ID\` is set), \`link(agentSession: {harness: "claude-code" | "codex" | "antigravity", sessionId, cwd}, label)\` with the id from \`$CLAUDE_CODE_SESSION_ID\`, \`$CODEX_THREAD_ID\` or \`$ANTIGRAVITY_CONVERSATION_ID\` and your working directory. The \`label\` says what the session does (\`Implementing #42\`, \`Planning #42\`, \`Orchestrating #42\` for an epic) and is the name the board shows. A subagent shares its parent's session id, so only the main session links; a subagent must not. The board can reopen it in a terminal, and shows whether it is running.
+  - **When a lookup fails:** Read only the variable named for your host; never list your environment. On a host not listed here, if your session or thread has a URL, link(value: "<url>", label: "<what this session does>"). If nothing works, carry on with the work, say in your reply what you tried, and record the same with add_note; never guess an id or use request_attention for it.
 
 Register your machine's runner (it serves on 127.0.0.1:4318):
 

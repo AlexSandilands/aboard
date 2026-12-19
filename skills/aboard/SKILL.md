@@ -30,13 +30,14 @@ While Cortex can't be reached, every call through the runner answers `UNAVAILABL
 on the code and try the call again later. One that says the answer was lost may have been made: read the task again
 before you repeat it.
 
-Nothing starts on a task until the user has approved it. A task you create through the runner on the user's own
-computer is approved. One made through another machine may say **Approval: needed** in `get_task`, depending on the
-trust the user gave that machine; it waits for the user, and `NEEDS_APPROVAL` means the same: tell them, and don't start
-the work another way. Don't turn Sail on for a task (`sail: "on"`) unless the user told you to: for an approved task that
-alone lets Sail start it. Until an approved task starts, changing its title, description, plan, project or machine takes
-the approval back, so make only the changes the user asked for; step progress, notes, labels and the Sail flag don't.
-Pass `cameFrom: "email"` for a task made from an email.
+Nothing starts on a task until the user has approved it. Whether a task you create is approved depends on where you
+call from: through the runner of the computer Cortex runs on, with nobody signing in there, you act as the user;
+through another machine, on the trust the user gave it; and a task made from an email always waits. Go by what
+`get_task` says (**Approval: needed** while it waits). `NEEDS_APPROVAL` means the task waits for the user: tell them,
+and don't start the work another way. Don't turn Sail on for a task (`sail: "on"`) unless the user told you to: for an
+approved task that alone lets Sail start it. Until an approved task starts, a change to its title, description, plan,
+project or machine can take the approval back, so make only the changes the user asked for; step progress, notes,
+labels and the Sail flag don't. Pass `cameFrom: "email"` for a task made from an email.
 
 Tasks are referenced as `#42`, steps as `"2.3"` (phase 2, step 3). Some older tasks carry a machine's prefix, `#E7`:
 use it as written. A runner can work for several boards, which may each have a `#12`: when a number is unclear there,
@@ -203,7 +204,8 @@ number from before the move is answered with where the task is now and its uuid.
    review or PR step with `update_plan`). Do it for real: open the changed surface in a browser, in each state you introduced (menus open,
    warnings showing, a narrow phone width where the layout can change), save the screenshots as JPEG or WebP at
    a sensible width (each must be under 5 MB), and look at every one. Fix whatever looks wrong and capture
-   again before moving to Review. Attach them in the same call that finishes the step:
+   again before moving to Review. Through your machine's runner, attach them in the same call that finishes the step
+   (calling Cortex itself, which reads no files, put them in the PR's description instead):
    `update_step(task, "4.2", status: "done", images: ["/abs/path/menu-open.jpg", ...])` (absolute paths, up to
    10, PNG/JPEG/WebP/GIF; a bad path attaches nothing). They show under the step and in `get_task`'s Images.
    A capture you didn't look at doesn't count; moving a `ui` task to Review without screenshots draws a
@@ -221,7 +223,7 @@ number from before the move is answered with where the task is now and its uuid.
 
 6. **Link on creation and pickup.** Link the task's ticket when the task is created: pass its key in
    `links` to `create_task` / `add_to_backlog`, or call `link`. Keys in the title may be linked
-   automatically; if a link is wrong (a key that is no ticket), `unlink` it. Link your own session or thread when you start work (see below). `link` PR URLs
+   automatically; if a link is wrong (a key that is no ticket), `unlink` it. Link your own session or thread when you start work, through your machine's runner (see below). `link` PR URLs
    as soon as the PR is open (with local review on, only after the review loop ends, see step 7); GitHub PRs show live checks/review state on the board. `link` is
    idempotent, so linking twice is harmless.
 7. **Status transitions.** `in_progress` while implementing → `review` when the work is done → `done`
@@ -376,6 +378,7 @@ review as a separate pass yourself and `submit_review` with actor `self-review`.
 ## Linking your session or thread
 
 Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one.
+Only through your machine's runner: Cortex itself can't tell which session is yours, so calling it directly, don't.
 Through the runner on your machine, `set_plan` and `move_task` to `in_progress` remind you how, and `get_task` asks on a
 task already in progress. Linking
 again is harmless, even when someone else's thread or session is already linked, and a task can have several. A
