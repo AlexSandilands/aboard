@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { TestProject } from "vitest/node";
@@ -29,13 +29,14 @@ export default function setup(project: TestProject): () => void {
   process.env.GIT_CEILING_DIRECTORIES = ceiling ? `${root}${delimiter}${ceiling}` : root;
   project.provide("tempRoot", root);
   return () => {
-    const stray = join(root, ".git");
-    const left = existsSync(stray);
+    // The run's folder and each worker's in it (`afterFile.ts`): one failure for the run, whichever test made it.
+    const folders = [root, ...readdirSync(root).map((name) => join(root, name))];
+    const strays = folders.map((folder) => join(folder, ".git")).filter((stray) => existsSync(stray));
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    if (left) throw new Error(`A test made a repository in the run's temp folder: ${stray}`);
+    if (strays.length) throw new Error(`A test made a repository in the run's temp folder: ${strays.join(", ")}`);
   };
 }
