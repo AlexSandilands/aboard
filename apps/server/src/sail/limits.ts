@@ -7,6 +7,7 @@ import {
   t3RunWorking,
   type SailEngineSettings,
   type SailLimits,
+  type TaskSummary,
 } from "@repo/contracts";
 import type { Services } from "../services/types.ts";
 
@@ -133,14 +134,20 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
       .runsForTask(task.id, 20)
       .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");
     if (!run || s.sail.workedOn(run) !== machineId) return false;
-    // A thread's snapshot is the machine's latest word as of Cortex's last read of its links (fleet/sync.ts), however
-    // long ago the task was stamped, so a busy thread on one long step keeps its slot.
-    const links = task.links.map((l) =>
-      l.kind === "t3_thread" && l.ref.machine && l.snapshot ? { ...l, syncedAt: at.toISOString() } : l,
-    );
-    return t3RunWorking({ links }, run, at.getTime());
+    return t3RunWorking(machineThreadsSeen(task, at), run, at.getTime());
   }).length;
 }
+
+/**
+ * The task's links with each machine's T3 thread seen at `at`: its snapshot is the machine's latest word as of Cortex's
+ * last read of its links (fleet/sync.ts), and a machine reports a thread only when it changes, so a busy thread on one
+ * long step stays busy rather than going unseen after ten minutes.
+ */
+export const machineThreadsSeen = (task: Pick<TaskSummary, "links">, at: Date): Pick<TaskSummary, "links"> => ({
+  links: task.links.map((l) =>
+    l.kind === "t3_thread" && l.ref.machine && l.snapshot ? { ...l, syncedAt: at.toISOString() } : l,
+  ),
+});
 
 /**
  * Why Cortex can't start an agent on a machine at `at` (the machine's limits, its runs and its agents still at work

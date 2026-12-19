@@ -1556,11 +1556,13 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   start), a plan (`progress.total > 0`), not `blocked` by unfinished tasks and [approved](cortex.md#approval). A
   project with a repository or a folder on a machine (`onMachine`, [folder projects](fleet.md)) qualifies; one with
   neither has nowhere to run. While the task's last start may still have its agent at work, no second one starts
-  (`startUnderWay`): a real Start planned run of it still queued or running, or the last one's T3 thread still busy
-  (`runAgentWorking`; its run ended once the thread was up). Its real runs are read apart from its dry runs, so no
-  stretch of Preview hides one. The check leaves such a task out, the action skips it with "its last start is still at
-  work" and gives its key back (`release`), and a T3 wait stops (`stillWanted`), so the task leaving Planned and coming
-  back while its agent works runs one agent; the entry is tried once that agent is done. The caps and quiet hours are the
+  (`startUnderWay`): a real Start planned run of it still queued or running, or any of its latest starts whose T3 thread is
+  still busy (`runAgentWorking`; its run ended once the thread was up), a machine's thread as of the machine's latest
+  word (`machineThreadsSeen`, as `machineWorkingAgents` reads it: a machine reports a thread only when it changes). Only
+  starts that may have an agent are read (`startsForTask`), so no stretch of Preview and no later attempt that launched
+  nothing hides one. The check leaves such a task out, the action skips it with "its last start is still at work" and
+  gives its key back (`release`), and a T3 wait stops (`stillWanted`) and gives the key back too, so the task leaving
+  Planned and coming back while its agent works runs one agent; the entry is tried once that agent is done. The caps and quiet hours are the
   engine's. Candidates go priority tasks first (the priority flag, see [board-layout.md](board-layout.md#the-priority-lane)),
   then by project (in the board's order) and board position, and the engine starts as many as the cap leaves room for.
 - **Dedupe** `start:<taskId>:<statusChangedAt>`: once per entry into Planned, so moving a task out and back in is the

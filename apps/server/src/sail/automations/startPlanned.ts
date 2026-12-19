@@ -16,7 +16,7 @@ import { messageOf } from "../../integrations/util.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
-import { machineWorkingAgents, roomOnMachine, STARTS_AGENTS } from "../limits.ts";
+import { machineThreadsSeen, machineWorkingAgents, roomOnMachine, STARTS_AGENTS } from "../limits.ts";
 import {
   defineAutomation,
   MachineWaitError,
@@ -150,21 +150,22 @@ export function workingAgents(services: Services, now: Date): number {
 /** One per entry into Planned, so moving a task out and back in is another try. */
 const startKey = (task: TaskSummary) => `start:${task.id}:${task.statusChangedAt}`;
 
-/** How many of a task's latest real Start planned runs are looked at: one at a time ever goes, so a few will do. */
+/** How many of a task's latest starts are looked at: one at a time ever goes, so a few will do. */
 const START_RUNS_LOOKED_AT = 5;
 
 /**
- * Another start of the task whose agent may still be at work: a Start planned run still queued or running, or the last
- * one's T3 thread still busy (its run ended once the thread was up). A new entry into Planned (In Progress and back)
- * starts nothing beside it; it is tried once that agent is done. Dry runs don't count, however many there are.
+ * Another start of the task whose agent may still be at work: a Start planned run still queued or running, or one whose
+ * T3 thread is still busy (its run ended once the thread was up), a machine's thread as of its latest word. A new entry
+ * into Planned (In Progress and back) starts nothing beside it; it is tried once that agent is done. Dry runs and
+ * attempts that launched nothing don't count, however many came after it.
  */
 const startUnderWay = (services: Services, task: TaskSummary, at: number, except?: string): boolean => {
   const runs = services.sail
-    .realRunsForTask(task.id, SAIL_START_PLANNED, START_RUNS_LOOKED_AT)
+    .startsForTask(task.id, SAIL_START_PLANNED, START_RUNS_LOOKED_AT)
     .filter((r) => r.id !== except);
   if (runs.some((r) => SAIL_ACTIVE_STATUSES.includes(r.status))) return true;
-  const last = runs[0];
-  return last !== undefined && runAgentWorking(task, last, at);
+  const seen = machineThreadsSeen(task, new Date(at));
+  return runs.some((r) => runAgentWorking(seen, r, at));
 };
 
 /** The agent automations, whose runs take room. */
@@ -452,6 +453,8 @@ export const startPlanned = defineAutomation({
     ].join("\n");
     const working = activeWorkingBranch(task);
     let started: RunnerResult;
+    // The wait gave up because an older start's agent went back to work: this entry is tried once it is done.
+    let olderAtWork = false;
     try {
       started = await runner.start({
         run,
@@ -461,7 +464,9 @@ export const startPlanned = defineAutomation({
         stillWanted: () => {
           try {
             const now = services.tasks.summary(task.id);
-            return notStartable(now) === null && !startUnderWay(services, now, Date.now(), run.id);
+            olderAtWork = notStartable(now) === null && startUnderWay(services, now, Date.now(), run.id);
+            if (notStartable(now) !== null) return false;
+            return !olderAtWork;
           } catch {
             // Deleted meanwhile.
             return false;
@@ -482,7 +487,11 @@ export const startPlanned = defineAutomation({
       });
     } catch (error) {
       if (error instanceof RunAbandonedError) {
-        return { status: "skipped", summary: `Skipped ${taskLabel(task)}: ${error.message}` };
+        return {
+          status: "skipped",
+          ...(olderAtWork ? { release: true } : {}),
+          summary: `Skipped ${taskLabel(task)}: ${error.message}`,
+        };
       }
       // The machine went away as it was handed over. The task goes on waiting for it, and the key is given up so the
       // pass after it is back starts it.

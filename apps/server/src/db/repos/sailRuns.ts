@@ -474,11 +474,15 @@ export function createSailRunsRepo(sql: Sql) {
         )
         .map(toRun);
     },
-    /** One automation's real runs of a task, newest first: no Preview run crowds them out. */
-    realForTask(taskId: string, automation: string, limit: number): SailRun[] {
+    /**
+     * One automation's real runs of a task that may have an agent at work, newest first: queued or running, or handed to
+     * a thread. No Preview run, or attempt that launched nothing, crowds them out.
+     */
+    startsForTask(taskId: string, automation: string, limit: number): SailRun[] {
       return sql
         .all<RunRow>(
           `SELECT * FROM sail_runs WHERE task_id = ? AND automation = ? AND dry_run = 0
+             AND (status IN ('queued', 'running') OR thread_url IS NOT NULL)
            ORDER BY created_at DESC, rowid DESC LIMIT ?`,
           taskId,
           automation,
