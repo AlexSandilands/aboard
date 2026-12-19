@@ -372,8 +372,9 @@ knows it is done: a thread settled, archived or idle since its last run, a sessi
 one whose files the board can't read, still counts. Such a task stays in Planned without a run, or is skipped with
 the thread or session named. To let it start once you've checked the old work is done:
 
-- **A finished session the board can't read**, or one you no longer need: open the task's **Links**, click the link's
-  menu and choose **Remove link**.
+- **A finished session the board can't read**, or one you no longer need: in the task's **Sessions** section, open
+  the session's menu and choose **Remove link**. A Claude Code session grouped under a thread is in that thread's
+  menu: open it, choose the session under **Claude Code sessions**, then **Remove link**.
 - **A thread that is done**: settle or archive it in T3 Code.
 - **A run that stays going on a machine** (one from an older version that never reports its end; Pull back waits for
   it): check what that machine did, then, while it is disconnected, [reassign the task](fleet.md#reassigning-a-task)
