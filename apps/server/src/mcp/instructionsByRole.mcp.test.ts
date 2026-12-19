@@ -37,7 +37,7 @@ async function connect(role: "cortex" | "runner") {
     const schema: { description?: unknown } | undefined = tool(name).inputSchema.properties?.[field];
     return typeof schema?.description === "string" ? schema.description : "";
   };
-  return { instructions: client.getInstructions() ?? "", tool, property };
+  return { instructions: client.getInstructions() ?? "", tool, property, text: JSON.stringify(tools) };
 }
 
 describe("what an agent is told about linking itself and screenshots", () => {
@@ -71,6 +71,8 @@ describe("what an agent is told about linking itself and screenshots", () => {
     expect(step).not.toContain("absolute paths of PNG");
     expect(step).toContain("put screenshots in the PR");
     expect(cortex.property("update_step", "images")).toContain("NEEDS_RUNNER");
+    // No harness's session id variable: there is nothing here to look one up for.
+    expect(cortex.text).not.toContain("$ANTIGRAVITY_CONVERSATION_ID");
   });
 
   it("through a runner: how to link itself and attach screenshots by path", async () => {
@@ -88,5 +90,8 @@ describe("what an agent is told about linking itself and screenshots", () => {
     expect(runner.tool("add_to_backlog").description).toContain("your thread id");
     expect(runner.property("create_task", "links")).toContain("T3 thread id");
     expect(runner.tool("get_task").description).toContain("absolute file paths");
+    // Every harness's session id variable is named, and none is left unfilled.
+    expect(runner.text).toContain("$ANTIGRAVITY_CONVERSATION_ID");
+    expect(runner.text).not.toContain("$null");
   });
 });

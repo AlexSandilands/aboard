@@ -110,13 +110,6 @@ describe("the Sail flag over MCP", () => {
     expect(epic).not.toContain(HINT);
   });
 
-  it("names every harness's session id variable in the tool descriptions", async () => {
-    const { tools } = await agent.listTools();
-    const text = JSON.stringify(tools);
-    expect(text).not.toContain("$null");
-    expect(text).toContain("$ANTIGRAVITY_CONVERSATION_ID");
-  });
-
   it("gives agents no way to change Sail's own settings", async () => {
     const { tools } = await agent.listTools();
     // Retrying a run lifts no limit (the engine still decides), so it is the one Sail tool agents get.

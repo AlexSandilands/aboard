@@ -642,7 +642,8 @@ describe("a run's board slice", () => {
     try {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual([...names].sort());
-      const onBoard = await boardTools();
+      // A run's agent works on a machine, so its text is what an agent there reads, not one calling Cortex itself.
+      const onBoard = await boardTools(createTestHarness({ role: "runner" }));
       for (const name of ["get_task", "add_note"]) {
         expect(tools.find((t) => t.name === name)?.description).toBe(onBoard.find((t) => t.name === name)?.description);
       }
