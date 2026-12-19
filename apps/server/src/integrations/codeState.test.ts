@@ -184,6 +184,36 @@ describe("taskCodeState", () => {
     }
   });
 
+  it("takes a checkout git can't read, with its .git still there, as unknown rather than a plain folder", async () => {
+    const { root, worktree } = repo();
+    writeFileSync(join(worktree, "a.txt"), "a\n");
+    git(worktree, "add", ".");
+    git(worktree, "commit", "-q", "-m", "work");
+    writeFileSync(join(worktree, "b.txt"), "b\n");
+    // A broken HEAD: git says the checkout isn't a repository, though its .git and the task's worktree are there.
+    writeFileSync(join(root, ".git", "HEAD"), "not a ref\n");
+    for (const worktrees of [[worktree], []]) {
+      const state = await taskCodeState({ task, root, defaultBranch: "main", worktrees, runGit: defaultRunGit });
+      expect(state.unreadDirty).toEqual([root]);
+      expect(codeStateRefusal(state, "engine")).not.toBeNull();
+    }
+    // A plain folder holding a task worktree git can't read is unknown too.
+    const plain = mkdtempSync(join(tmpdir(), "code-state-plain-"));
+    dirs.push(plain);
+    const listing = (args: string[], cwd: string) =>
+      args[0] === "worktree"
+        ? Promise.resolve({ code: 128, stdout: "", stderr: "fatal: not a git repository" })
+        : defaultRunGit(args, cwd);
+    const held = await taskCodeState({
+      task,
+      root: plain,
+      defaultBranch: "main",
+      worktrees: [worktree],
+      runGit: listing,
+    });
+    expect(codeStateRefusal(held, "engine")).not.toBeNull();
+  });
+
   it("takes a branch git failed to check for as unknown, not as one that isn't there", async () => {
     const { root, worktree } = repo();
     writeFileSync(join(worktree, "a.txt"), "a\n");

@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { TaskCodeState, TaskSummary } from "@repo/contracts";
 import type { RunGit } from "./backup.ts";
 import { canonicalPath } from "../sail/worktrees.ts";
@@ -10,6 +11,15 @@ const NOT_A_REPOSITORY = /not a git repository/i;
 // What the machine with a task's code has that origin doesn't: a move to another machine waits until it is pushed,
 // since machines share only what is pushed (ADR 0020). A runner answers `POST /fleet/tasks/:id/code`, with the task
 // sent in the request (ADR 0042), which Orchestrate's machine_status asks for.
+
+/** Whether `root` or a folder above it has a `.git`, or one of `worktrees` is there with one. */
+function gitAbout(root: string, worktrees: readonly string[]): boolean {
+  for (let dir = canonicalPath(root); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return true;
+    if (dirname(dir) === dir) break;
+  }
+  return worktrees.some((path) => existsSync(join(path, ".git")));
+}
 
 export async function taskCodeState(input: {
   task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">;
@@ -36,8 +46,11 @@ export async function taskCodeState(input: {
   if (root) {
     const list = await git(["worktree", "list", "--porcelain"], root);
     if (list.code === 0) worktrees = parseWorktrees(list.stdout);
-    else if (list.code > 0 && NOT_A_REPOSITORY.test(list.stderr)) notARepository = true;
-    else unreadable = true;
+    // Only a folder with no git about it at all is a plain one: a checkout whose .git (or a task worktree's) is still
+    // there but that git can't read (a broken HEAD) may hold work, so it is unknown.
+    else if (list.code > 0 && NOT_A_REPOSITORY.test(list.stderr) && !gitAbout(root, input.worktrees ?? [])) {
+      notARepository = true;
+    } else unreadable = true;
   }
   const found = await taskBranches({
     task: input.task,
