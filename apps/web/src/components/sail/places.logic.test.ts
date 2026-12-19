@@ -84,11 +84,16 @@ describe("placeLine", () => {
 
   it("gives the next run in the board's time, naming its zone when the browser is in another", () => {
     const next = place({ nextAt: "2026-06-14T23:00:00.000Z" });
-    expect(placeLine({ ...next, any: true }, undefined, "Asia/Tokyo").text).toMatch(
-      /^Any machine, the project's choice: each run picks one, now engine\. Next run Monday.* 08:00\.$/,
+    // Monday in Tokyo, named in the browser's own language.
+    const monday = new Intl.DateTimeFormat(undefined, { weekday: "long", timeZone: "Asia/Tokyo" }).format(
+      new Date(next.nextAt!),
     );
-    expect(placeLine(next, undefined, "Europe/London").text).toMatch(/Next run Monday.* 08:00 \(Asia\/Tokyo\)\.$/);
-    expect(placeLine(next, undefined, "Asia/Tokyo").text).toMatch(/Next run Monday.* 08:00\.$/);
+    const at = (zone: string) => `Next run ${monday}.* 08:00${zone}\\.$`;
+    expect(placeLine({ ...next, any: true }, undefined, "Asia/Tokyo").text).toMatch(
+      new RegExp(`^Any machine, the project's choice: each run picks one, now engine\\. ${at("")}`),
+    );
+    expect(placeLine(next, undefined, "Europe/London").text).toMatch(new RegExp(at(" \\(Asia/Tokyo\\)")));
+    expect(placeLine(next, undefined, "Asia/Tokyo").text).toMatch(new RegExp(at("")));
   });
 });
 

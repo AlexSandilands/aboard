@@ -72,7 +72,11 @@ describe("formatReset", () => {
   });
 
   it("names the day and time within a week, and the date after that", () => {
-    expect(formatReset(inMs(3 * 24 * H), now, "en-US")).toMatch(/^resets Fri \d{1,2}:00\s?[AP]M$/);
+    // On the hour in this machine's own zone, whatever it is (the browser's zone is what a reset is said in).
+    const friday = new Date(now.getTime() + 3 * 24 * H);
+    friday.setHours(9, 0, 0, 0);
+    const day = friday.toLocaleDateString("en-US", { weekday: "short" });
+    expect(formatReset(friday.toISOString(), now, "en-US")).toMatch(new RegExp(`^resets ${day} 9:00\\s?AM$`));
     expect(formatReset(inMs(23 * 24 * H), now, "en-US")).toBe("resets Dec 31");
   });
 
