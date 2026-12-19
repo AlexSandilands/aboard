@@ -1,6 +1,6 @@
 import { normalizeWorkspaceKey, type PrSnapshot } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -502,6 +502,29 @@ describe("repositoryRootOf", () => {
     expect(isPlainFolder(join(root, "repo"))).toBe(false);
     expect(isPlainFolder(join(root, "repo", "apps", "web"))).toBe(false);
     expect(isPlainFolder(join(root, "missing"))).toBe(false);
+  });
+
+  /** A repository with `inside`, a plain `notes/child`, `alias` linked to `repo/inside` and `repo/out` to `notes/child`. */
+  const linked = () => {
+    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
+    mkdirSync(join(root, "repo", ".git"), { recursive: true });
+    mkdirSync(join(root, "repo", "inside"), { recursive: true });
+    mkdirSync(join(root, "notes", "child"), { recursive: true });
+    // Junctions on Windows, which need no rights there; links elsewhere.
+    symlinkSync(join(root, "repo", "inside"), join(root, "alias"), "junction");
+    symlinkSync(join(root, "notes", "child"), join(root, "repo", "out"), "junction");
+    return { alias: join(root, "alias"), out: join(root, "repo", "out") };
+  };
+
+  it("judges a folder named through a link where it leads: a link into a repository is in it", () => {
+    expect(isPlainFolder(linked().alias)).toBe(false);
+  });
+
+  // Windows takes `..` off a path before the file system sees it; elsewhere it is the link target's parent.
+  it.skipIf(process.platform === "win32")("judges `..` after a link from where the link leads", () => {
+    const { alias, out } = linked();
+    expect(isPlainFolder(`${alias}/..`)).toBe(false);
+    expect(isPlainFolder(`${out}/..`)).toBe(true);
   });
 });
 

@@ -392,10 +392,9 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         finish();
         await running;
       }
-      // And once it is free, the run works in its folder as that board spells it, which leads to the same one.
+      // And once it is free, the run works where that board's spelling leads: the same folder.
       await two.start({ options: { runner: "headless" } });
-      expect(two.jobs.map((job) => job.cwd)).toEqual([`${alias}/..`]);
-      expect(folderKey(two.jobs[0]!.cwd)).toBe(folderKey(plain));
+      expect(two.jobs.map((job) => job.cwd)).toEqual([plain]);
       rmSync(alias, { force: true });
       rmSync(plain, { recursive: true, force: true });
     },
@@ -412,16 +411,102 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(out).toEqual({ runner: "headless", sessionId: SESSION, costUsd: 0.75, result: "Done" });
       expect(patches[0]).not.toHaveProperty("worktreePath");
       const job = jobs[0]!;
-      expect(job.cwd).toBe(folder);
+      // Where it leads (on Windows, the long name of an 8.3 temp folder), shown as the board spells it.
+      expect(folderKey(job.cwd)).toBe(folderKey(folder));
       expect(job.prompt).toContain(`in the project's folder (${folder}), which isn't a git repository`);
       expect(job.prompt).not.toContain("git push");
       const session = h.services.tasks.summary(task.id).links.find((l) => l.kind === "agent_session");
-      expect(session).toMatchObject({ ref: { sessionId: SESSION, cwd: folder } });
+      expect(session).toMatchObject({ ref: { sessionId: SESSION } });
+      expect(session?.kind === "agent_session" && folderKey(session.ref.cwd)).toBe(folderKey(folder));
 
       await expect(start({ options: { runner: "t3" } })).rejects.toThrow("isn't a git repository");
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+
+  describe("a project folder named through a link", () => {
+    /** A folder beside the fixture's checkout, removed after the test. */
+    const beside = (name: string) => {
+      const path = join(realpathSync(join(repo.worktrees, "..")), `${name}-${randomUUID().slice(0, 8)}`);
+      cleanups.push(() => rmSync(path, { recursive: true, force: true }));
+      return path;
+    };
+    /** A link at `path` to `target`: a junction on Windows, which needs no rights there. */
+    const link = (target: string, path: string) => {
+      symlinkSync(target, path, "junction");
+      cleanups.push(() => rmSync(path, { force: true }));
+    };
+    const cleanups: Array<() => void> = [];
+    afterEach(() => {
+      for (const cleanup of cleanups.splice(0).toReversed()) cleanup();
+    });
+
+    it("is a repository where the link leads into one: the run gets a worktree, never the checkout itself", async () => {
+      const inside = join(repo.checkout, `inside-${randomUUID().slice(0, 8)}`);
+      mkdirSync(inside);
+      cleanups.push(() => rmSync(inside, { recursive: true, force: true }));
+      const alias = beside("alias");
+      link(inside, alias);
+      const { h, project, jobs, start, patches } = setup();
+      h.services.projects.update(project.id, { workspaceRoot: alias });
+      const out = await start({ options: { runner: "headless" } });
+      expect(out.worktreePath).toBeTruthy();
+      expect(patches[0]).toHaveProperty("worktreePath", out.worktreePath);
+      expect(folderKey(jobs[0]!.cwd)).toBe(folderKey(out.worktreePath!));
+    });
+
+    // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
+    it.skipIf(process.platform === "win32")(
+      "is the repository `alias/..` leads to, where `alias` is inside it",
+      async () => {
+        const inside = join(repo.checkout, `inside-${randomUUID().slice(0, 8)}`);
+        mkdirSync(inside);
+        cleanups.push(() => rmSync(inside, { recursive: true, force: true }));
+        const alias = beside("alias");
+        link(inside, alias);
+        const { h, project, jobs, start, patches } = setup();
+        h.services.projects.update(project.id, { workspaceRoot: `${alias}/..` });
+        const out = await start({ options: { runner: "headless" } });
+        expect(out.worktreePath).toBeTruthy();
+        expect(patches[0]).toHaveProperty("worktreePath", out.worktreePath);
+        expect(jobs[0]!.cwd).toBe(out.worktreePath);
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "is a plain folder where `out/..` leads out of a repository to one, and runs there",
+      async () => {
+        const plain = beside("plain");
+        mkdirSync(join(plain, "child"), { recursive: true });
+        const out = join(repo.checkout, `out-${randomUUID().slice(0, 8)}`);
+        link(join(plain, "child"), out);
+        const { h, project, jobs, start, patches } = setup();
+        h.services.projects.update(project.id, { workspaceRoot: `${out}/..` });
+        const done = await start({ options: { runner: "headless" } });
+        expect(done.worktreePath).toBeUndefined();
+        expect(patches[0]).not.toHaveProperty("worktreePath");
+        expect(jobs[0]!.cwd).toBe(plain);
+      },
+    );
+
+    it("works in the folder it locked when the link is pointed elsewhere while it waits", async () => {
+      const notes = beside("notes");
+      mkdirSync(notes);
+      const alias = beside("alias");
+      link(notes, alias);
+      const { h, project, jobs, start, patches } = setup();
+      h.services.projects.update(project.id, { workspaceRoot: alias });
+      // Pointed at the user's checkout during the last ask before the launch.
+      const beforeLaunch = async () => {
+        rmSync(alias, { force: true });
+        symlinkSync(repo.checkout, alias, "junction");
+      };
+      await start({ options: { runner: "headless" }, beforeLaunch });
+      expect(jobs).toHaveLength(1);
+      expect(folderKey(jobs[0]!.cwd)).toBe(folderKey(notes));
+      expect(patches[0]).not.toHaveProperty("worktreePath");
+    });
   });
 
   it("makes a worktree for a project rooted in a subfolder of a repository, which has no .git of its own", async () => {

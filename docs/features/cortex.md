@@ -1131,8 +1131,10 @@ so its Folder row and placement read it as they read any project's folder there.
   handed over first, and it refuses work while the folder is gone. In a folder inside no git repository (`isPlainFolder`, which looks above it too, so a project at
   `<repo>/apps/web` still gets worktrees) there is no worktree to make: a session asked
   for a new worktree works in the folder itself, and so does a task's headless Sail run, which records no worktree, so
-  cleanup never removes the folder (`startHeadless`). One such run works in a folder at a time, by its key across every board on the machine (the run itself works
-  in the folder as its board spells it, which the file system takes to the same place); the next is skipped with the reason and starts on a later pass (`MachineWaitError`, which a machine's job carries back to Cortex). In a git repository with no `origin` the run gets a worktree as usual, from `main`, `master` or else the branch the folder is on, and is told to commit on its branch, since there is nothing to push. Auto runs it headless rather than in T3 Code, which always makes a
+  cleanup never removes the folder (`startHeadless`). One such run works in a folder at a time, by its key across every board on the machine. Where the folder's
+  spelling leads is read once per run, and that is what is judged a repository or not (`isPlainFolder` reads every
+  folder by where it leads, so a link into a checkout, or `..` after one, gets a worktree), locked and worked in; a link
+  pointed elsewhere meanwhile changes nothing. The board's spelling is only shown; the next is skipped with the reason and starts on a later pass (`MachineWaitError`, which a machine's job carries back to Cortex). In a git repository with no `origin` the run gets a worktree as usual, from `main`, `master` or else the branch the folder is on, and is told to commit on its branch, since there is nothing to push. Auto runs it headless rather than in T3 Code, which always makes a
   worktree; an automation that runs only in T3 Code says why it can't. Making such a project of a folder through REST
   (`POST /api/projects` with `onMachine`) is the owner's at a browser; an agent names its folder through its machine.
 - **A removed machine** leaves its projects, with nothing running for them: Sail says `MACHINE_REMOVED`, and the

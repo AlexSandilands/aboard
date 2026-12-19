@@ -78,7 +78,14 @@ import {
   type RunnerResult,
   type RunPatch,
 } from "./types.ts";
-import { createWorktree, defaultBranchOf, folderKey, removeWorktree, type Worktree } from "./worktrees.ts";
+import {
+  canonicalPath,
+  createWorktree,
+  defaultBranchOf,
+  folderKey,
+  removeWorktree,
+  type Worktree,
+} from "./worktrees.ts";
 
 // Carries out Sail's agent actions (docs/features/sail.md#runners): a new T3 Code thread, a nudge into
 // the task's live thread, or `claude -p` (or another CLI's headless mode) in a worktree of its own.
@@ -767,25 +774,27 @@ export function createSailRunner(deps: {
   ): Promise<RunnerResult> => {
     const s = deps.services();
     const project = s.projects.get(task.projectId);
-    if (!project.workspaceRoot) throw new Error(`${project.title} has no workspace folder to make a worktree from`);
+    const shown = project.workspaceRoot;
+    if (!shown) throw new Error(`${project.title} has no workspace folder to make a worktree from`);
+    // Read once where the folder leads, and that one answer is judged, locked and worked in: a link to a checkout, or
+    // `..` after one, is the checkout, and a link pointed elsewhere during the waits below changes nothing. The board's
+    // spelling is only shown.
+    const root = canonicalPath(shown);
     // A folder with no git repository (a Cortex project known by its machine and folder) has no worktree to make: the
     // run works in the folder itself, and records no worktree, so cleanup never removes the user's folder.
-    if (isPlainFolder(project.workspaceRoot)) {
-      // Worked in and shown as the user chose it, never a resolved name they didn't type (Windows' long name for an
-      // 8.3 one, say): the file system takes the spelling to the same folder its key names.
-      const folder = project.workspaceRoot;
+    if (isPlainFolder(root)) {
       // One run at a time there: two agents editing the same files, with no git to tell their changes apart, would
       // undo each other's. The next one waits for a later pass (MachineWaitError), as for a machine that is busy. By
       // its key: two boards may name it two ways (a link to it, `..` after one, a trailing slash, another case).
-      const key = folderKey(folder);
+      const key = folderKey(root);
       if (inPlainFolders.has(key)) {
-        throw new MachineWaitError(`another of Sail's runs is working in ${folder}, which isn't a git repository`);
+        throw new MachineWaitError(`another of Sail's runs is working in ${shown}, which isn't a git repository`);
       }
       inPlainFolders.add(key);
       try {
         return await runHeadlessIn(request, task, options, update, {
-          cwd: folder,
-          prompt: `${request.prompt}\n\n${folderWorkspaceNote(folder, request.access === "read-only" || request.access === "none")}`,
+          cwd: root,
+          prompt: `${request.prompt}\n\n${folderWorkspaceNote(shown, request.access === "read-only" || request.access === "none")}`,
           defaultBranch: null,
         });
       } finally {
@@ -793,7 +802,7 @@ export function createSailRunner(deps: {
       }
     }
     const worktree = await createWorktree(runGit, {
-      repo: project.workspaceRoot,
+      repo: root,
       root: deps.worktreesDir,
       taskNumber: taskNumberValue(task),
       runId: request.run.id,
@@ -806,10 +815,9 @@ export function createSailRunner(deps: {
     });
     // Before the agent runs, the run records no worktree, so cleanup would never find this one: a start that ends there
     // removes it, with the branch made for it (the agent never ran, so the branch holds nothing of its own).
-    const repoRoot = project.workspaceRoot;
     const discard = async () => {
       await removeWorktree(runGit, worktree.path).catch(() => null);
-      await runGit(["branch", "-D", worktree.branch], repoRoot).catch(() => null);
+      await runGit(["branch", "-D", worktree.branch], root).catch(() => null);
     };
     // Before the agent costs anything: it must be reading the commit it was asked about.
     if (request.expectHead) {

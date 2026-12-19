@@ -19,6 +19,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { nowIso } from "../db/database.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
+import { canonicalPath } from "../sail/worktrees.ts";
 import { approveDefaultMachine } from "./approvals.ts";
 import type { Core } from "./core.ts";
 import { isOwner } from "./requester.ts";
@@ -49,10 +50,11 @@ export function repositoryRootOf(path: string): string {
 /**
  * Whether `path` is an existing folder outside any git repository: none in it or any folder above it. A project rooted
  * in a subfolder of a checkout (`<repo>/apps/web`) is in one, so Sail and sessions make worktrees of that repository.
+ * Judged where the path leads, not by its spelling: a link into a checkout, or `alias/..` that leads to one, is in it.
  */
 export function isPlainFolder(path: string): boolean {
   if (!existsSync(path)) return false;
-  return !existsSync(resolve(repositoryRootOf(path), ".git"));
+  return !existsSync(resolve(repositoryRootOf(canonicalPath(path)), ".git"));
 }
 
 /** Where a path inside a linked git worktree sits: the worktree's root, the main checkout's, and the same path there. */
