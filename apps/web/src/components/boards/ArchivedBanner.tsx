@@ -37,8 +37,7 @@ export function ArchivedBanner() {
         </p>
       ) : (
         <p className="min-w-0 flex-1 basis-56">
-          <span className="font-medium">This board is archived.</span> You can read it, but nothing runs on it and
-          nothing can be changed.
+          <span className="font-medium">This board is archived.</span>
         </p>
       )}
       {href && moved?.state === "moved" ? (

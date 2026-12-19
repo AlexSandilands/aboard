@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { nextPhase, reconnectDelay, type ConnectionEvent, type ConnectionPhase } from "./connection.logic";
+import {
+  currentBoardTakesWrites,
+  taskToMarkRead,
+  editingControlsState,
+  nextPhase,
+  reconnectDelay,
+  type ConnectionEvent,
+  type ConnectionPhase,
+} from "./connection.logic";
 
 const after = (...events: ConnectionEvent[]) => events.reduce<ConnectionPhase>(nextPhase, "opening");
 
@@ -32,5 +40,54 @@ describe("nextPhase", () => {
 describe("reconnectDelay", () => {
   it("doubles up to five seconds", () => {
     expect([0, 1, 2, 3, 4, 20].map(reconnectDelay)).toEqual([500, 1000, 2000, 4000, 5000, 5000]);
+  });
+});
+
+describe("editingControlsState", () => {
+  const archived = { archived: true, offline: false };
+  // Review R1 of #316: hiding every wrapped control on an archived board blanked task titles and whole Settings pages.
+  it("keeps what it wraps on an archived board, disabled, unless it is only an edit action", () => {
+    expect(editingControlsState(archived)).toBe("disabled");
+    expect(editingControlsState(archived, { hideWhenArchived: true })).toBe("hidden");
+  });
+
+  it("only disables while offline, even an edit action", () => {
+    expect(editingControlsState({ archived: false, offline: true }, { hideWhenArchived: true })).toBe("disabled");
+    expect(editingControlsState({ archived: false, offline: false }, { hideWhenArchived: true })).toBe("enabled");
+  });
+
+  it("leaves the server's own controls alone on an archived board", () => {
+    expect(editingControlsState(archived, { ofServer: true })).toBe("enabled");
+    expect(editingControlsState({ archived: true, offline: true }, { ofServer: true })).toBe("disabled");
+  });
+});
+
+describe("currentBoardTakesWrites", () => {
+  const list = (state: string | null) =>
+    ({
+      current: "b1",
+      boards: state ? [{ id: "b1", state }] : [],
+    }) as unknown as Parameters<typeof currentBoardTakesWrites>[0];
+
+  // code-web-gemini R7: only an open board takes a write; a failed one, or one not on the list, refuses it too.
+  it("is true only for an open board", () => {
+    expect(currentBoardTakesWrites(list("open"))).toBe(true);
+    expect(currentBoardTakesWrites(list("archived"))).toBe(false);
+    expect(currentBoardTakesWrites(list("failed"))).toBe(false);
+    expect(currentBoardTakesWrites(list(null))).toBe(false);
+    expect(currentBoardTakesWrites(undefined)).toBe(false);
+  });
+});
+
+// code-web-astra r2 R5: a direct link to an archived board's task marked its notifications read, which it refused.
+describe("taskToMarkRead", () => {
+  const list = (state: string) =>
+    ({ current: "b1", boards: [{ id: "b1", state }] }) as unknown as Parameters<typeof taskToMarkRead>[1];
+
+  it("waits for the boards list to say the board is open", () => {
+    expect(taskToMarkRead("t1", undefined)).toBeNull();
+    expect(taskToMarkRead("t1", list("archived"))).toBeNull();
+    expect(taskToMarkRead("t1", list("open"))).toBe("t1");
+    expect(taskToMarkRead(null, list("open"))).toBeNull();
   });
 });

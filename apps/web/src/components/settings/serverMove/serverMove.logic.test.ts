@@ -25,9 +25,9 @@ const machine = (name: string, why: string | null): ServerMoveMachine => ({
 });
 
 describe("defaultSignIn", () => {
-  it("picks Tailscale at the machine's tailnet name when it has one", () => {
+  it("picks a passkey at the machine's tailnet name when it has one, never Tailscale sign-in: agents run there", () => {
     expect(defaultSignIn({ tailnetName: "engine.tail1.ts.net" })).toMatchObject({
-      kind: "tailscale",
+      kind: "passkey",
       publicUrl: "https://engine.tail1.ts.net",
     });
   });
@@ -51,6 +51,17 @@ describe("httpsAddress", () => {
 });
 
 describe("signInOf", () => {
+  it("refuses Tailscale sign-in for a Windows machine, which the new Cortex would refuse at start (R11)", () => {
+    const form = {
+      ...defaultSignIn(null),
+      kind: "tailscale" as const,
+      publicUrl: "https://e.ts.net",
+      ownerEmail: "a@b.c",
+    };
+    expect(signInOf(form, { platform: "win32" })).toMatchObject({ problem: expect.stringContaining("Windows") });
+    expect(signInOf(form, { platform: "linux" })).toHaveProperty("signIn");
+  });
+
   const form = { ...defaultSignIn(null), publicUrl: "cortex.example.com" };
 
   it("needs no email for a passkey", () => {
@@ -92,14 +103,47 @@ describe("signInOf", () => {
 });
 
 describe("beforeTheMove", () => {
-  it("gives the tailscale serve line for the machine's port", () => {
-    expect(beforeTheMove("tailscale", { port: 4400 })).toMatchObject({ command: "tailscale serve --bg 4400" });
+  const host = { port: 4400, serveSocket: "/home/me/.cortex/serve/tailscale.sock", platform: "linux" };
+
+  it("points tailscale serve at the socket the new Cortex listens on for Tailscale sign-in", () => {
+    expect(beforeTheMove("tailscale", host, "https://engine.tail1234.ts.net")).toMatchObject({
+      command: "tailscale serve --bg unix:/home/me/.cortex/serve/tailscale.sock",
+    });
+  });
+
+  it("says Tailscale sign-in can't be had on Windows, and an older runner elsewhere gets the usual path (R11)", () => {
+    const windows = { port: 4400, serveSocket: null, platform: "win32" };
+    const none = beforeTheMove("tailscale", windows, "https://engine.tail1234.ts.net");
+    expect(none.command).toBeNull();
+    expect(none.before).toContain("Windows");
+    const older = beforeTheMove("tailscale", { ...windows, platform: "linux" }, "https://engine.tail1234.ts.net");
+    expect(older.command).toBe("tailscale serve --bg unix:<its Cortex data folder>/serve/tailscale.sock");
+  });
+
+  it("quotes a socket path with spaces or quotes as one shell argument (R10)", () => {
+    const at = (serveSocket: string) =>
+      beforeTheMove("tailscale", { ...host, serveSocket }, "https://engine.tail1234.ts.net").command;
+    expect(at("/srv/Team Board/serve/tailscale.sock")).toBe(
+      "tailscale serve --bg 'unix:/srv/Team Board/serve/tailscale.sock'",
+    );
+    expect(at("/srv/it's $(here)/tailscale.sock")).toBe(
+      `tailscale serve --bg 'unix:/srv/it'\\''s $(here)/tailscale.sock'`,
+    );
+  });
+
+  it("gives the tailscale serve line for the port for another sign-in at a tailnet address", () => {
+    expect(beforeTheMove("passkey", host, "https://engine.tail1234.ts.net")).toMatchObject({
+      command: "tailscale serve --bg 4400",
+    });
   });
 
   it("asks for a proxy for the rest", () => {
-    const proxy = beforeTheMove("passkey", { port: 4400 });
+    const proxy = beforeTheMove("passkey", host, "https://board.example.com");
     expect(proxy.command).toBeNull();
     expect(proxy.before).toContain("port 4400");
+    // The default form is the same: a passkey at the tailnet name when the machine has one.
+    const form = defaultSignIn({ tailnetName: "engine.tail1234.ts.net" });
+    expect(beforeTheMove(form.kind, host, form.publicUrl).command).toBe("tailscale serve --bg 4400");
   });
 });
 

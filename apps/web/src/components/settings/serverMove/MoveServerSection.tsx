@@ -41,6 +41,7 @@ import {
   defaultSignIn,
   httpsAddress,
   machineChoices,
+  noTailscaleOn,
   moveActions,
   moveFraction,
   namesOf,
@@ -182,14 +183,14 @@ function SignInFields({
           }}
         >
           {(Object.keys(SIGN_IN_LABELS) as NewSignInKind[]).map((kind) => (
-            <Toggle key={kind} value={kind}>
+            <Toggle key={kind} value={kind} disabled={kind === "tailscale" && noTailscaleOn(machine.host)}>
               {SIGN_IN_LABELS[kind]}
             </Toggle>
           ))}
         </ToggleGroup>
         <Hint>
           {form.kind === "tailscale"
-            ? "Anyone signed in to your tailnet as you gets in. Nothing to set up beyond Tailscale."
+            ? "Anyone signed in to your tailnet as you gets in, and so does any program running as the server's user there: don't run agents as that user. Nothing to set up beyond Tailscale."
             : form.kind === "passkey"
               ? "Passkeys belong to an address, so yours here don't work there: the move gives a one-time link that adds one."
               : form.kind === "oidc"
@@ -197,7 +198,7 @@ function SignInFields({
                 : "WorkOS AuthKit, with a client for the new address."}
         </Hint>
       </div>
-      <Field label="Its address" hint={<BeforeTheMove {...beforeTheMove(form.kind, machine.host)} />}>
+      <Field label="Its address" hint={<BeforeTheMove {...beforeTheMove(form.kind, machine.host, form.publicUrl)} />}>
         {(id) => (
           <Input
             id={id}
@@ -316,7 +317,8 @@ function MoveServerDialog({
   // The first machine that can take it, until the owner picks another.
   const picked = machines.find((m) => m.id === pickedId) ?? machines.find((m) => m.why === null) ?? null;
   const signIn = picked ? (form ?? defaultSignIn(picked.host)) : null;
-  const checked = where === "machine" ? (signIn ? signInOf(signIn) : null) : httpsAddress(typedUrl);
+  const checked =
+    where === "machine" ? (signIn ? signInOf(signIn, picked?.host ?? null) : null) : httpsAddress(typedUrl);
   const blocked = !preview.data || preview.data.refusals.length > 0;
   const ready = !blocked && checked !== null && !("problem" in checked) && !start.isPending;
   const submit = () => {

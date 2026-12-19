@@ -27,10 +27,15 @@ const addMachine = (services: Services, name = `engine ${randomUUID()}`, instanc
 };
 
 async function cloud(opts: { local?: boolean; ownRunner?: string } = {}) {
+  // This computer's runner is the machine with its instance id whose credential its connection file names.
+  const ownDevice = () =>
+    h.services.fleet.byInstance(opts.ownRunner ?? "")?.routes.find((r) => r.kind === "socket")?.deviceId ?? null;
   const h = createTestHarness({
     role: "cortex",
     ...(opts.local ? { signIn: LOCAL } : {}),
-    ...(opts.ownRunner ? { integrations: { cortexOwnRunner: () => opts.ownRunner! } } : {}),
+    ...(opts.ownRunner
+      ? { integrations: { cortexOwnRunner: () => opts.ownRunner!, cortexOwnRunnerDevice: ownDevice } }
+      : {}),
   });
   const browser = opts.local ? null : await signInBrowser(h);
   const project = h.services.projects.create({
@@ -288,6 +293,36 @@ describe("trust taken back", () => {
     const task = make(engine.id);
     trust(engine.id, to);
     expect(gate(task.id).needed).toBe(cancels);
+  });
+
+  it("holds a call let in before the level went down to the level now (M40)", async () => {
+    const { services, trust, gate } = await cloud();
+    const engine = addMachine(services);
+    trust(engine.id, "full");
+    // Who the call is was read as it came in, at Full.
+    const caller = services.machineTrust.requester(services.fleet.get(engine.id));
+    trust(engine.id, "ask");
+    const project = services.projects.create({ title: "Late" });
+    const task = asRequester(caller, () => services.tasks.create({ projectId: project.id, title: "During", plan }));
+    expect(gate(task.id).needed).toBe(true);
+  });
+
+  it("places a call let in at Full and held to Trusted as Trusted: in Backlog, for the owner to move (R10)", async () => {
+    const { services, trust } = await cloud();
+    const engine = addMachine(services);
+    trust(engine.id, "full");
+    const caller = services.machineTrust.requester(services.fleet.get(engine.id));
+    trust(engine.id, "trusted");
+    const project = services.projects.create({ title: "Late" });
+    const task = asRequester(caller, () => services.tasks.create({ projectId: project.id, title: "During", plan }));
+    expect(services.tasks.summary(task.id).status).toBe("backlog");
+    const planned = services.projects.create({ title: "Later" });
+    const made = asRequester(caller, () =>
+      services.tasks.create({ projectId: planned.id, title: "Moved", plan, status: "backlog" }),
+    );
+    expect(() => asRequester(caller, () => services.tasks.move(made.id, { status: "planned" }, "claude"))).toThrow(
+      "is Trusted",
+    );
   });
 
   it("by revoking the credential cancels its approvals on what hasn't started, and approves nothing when raised", async () => {

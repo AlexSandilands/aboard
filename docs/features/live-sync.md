@@ -43,9 +43,20 @@ board counts that machine as disconnected; a change in either is a `task.upserte
 
 - `useBoardEvents` (`apps/web/src/state/queries.ts`), mounted once in `AppLayout`, opens the
   `EventSource` and applies events with `applyBoardEvent` (`state/boardReducer.ts`).
+- Which queries each event refetches is one table, `EVENT_REFETCHES` in `state/liveSync.logic.ts`.
 - **Reconnect:** EventSource retries by itself; if it gives up, the hook reconnects with backoff (500 ms
-  doubling to 5 s). On a `ready` after a reconnect it invalidates the board, the settings, Stats, archived tasks and every
-  task query. There's no replay ([ADR 0005](../decisions/0005-sse-without-replay.md)).
+  doubling to 5 s) and refetches the boards list, so a page whose board was deleted or archived shows it closed. On a
+  `ready` after a reconnect, however short, it invalidates `RECONNECT_REFETCHES`: the board, the settings, every task
+  query and every query an event refetches. There's no replay ([ADR 0005](../decisions/0005-sse-without-replay.md)).
+- **Events during a read** (`followBoardReads`): a read of the board is never cancelled for an event, since under
+  steady traffic it would never finish. A board event heard while the board is read, the first time or after a
+  reconnect, may be older or newer than what the read returns, so once that read lands the board is read once more,
+  one read for any number of events. Events that can't change the board (`eventChangesBoard`) don't count. An event
+  with nothing read and no read under way asks for the board. A `board.reset` or a reconnect during the first read
+  (`resync`) marks it the same way: invalidating a query with no data joins the read in flight, so without the mark the
+  snapshot from before would land as fresh.
+- **A task gone:** a `NOT_FOUND` for an open task wins over its cached detail, so the panel says it moved or was
+  deleted instead of showing a task nothing can save.
 - **Offline:** see [below](#offline).
 - **Token:** EventSource can't send headers, so `eventsUrl()` adds `?token=` when one is set.
 

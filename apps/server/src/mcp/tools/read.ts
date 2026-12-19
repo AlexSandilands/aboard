@@ -47,6 +47,7 @@ import {
   NOT_LET,
   agentsMayStart,
   startRefusal,
+  threadCallerRefusal,
   epicDeliveryHint,
   taskField,
   textResult,
@@ -111,7 +112,10 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
     const refused: string[] = [];
     const where = (taskId: string, via: "t3" | "session") => {
       try {
-        return { machine: ctx.integrations.launchWhere(taskId, via) };
+        const machine = ctx.integrations.launchWhere(taskId, via);
+        // As start_task_thread refuses this caller there (M3).
+        const callerRefused = ctx.config.role === "cortex" ? threadCallerRefusal(tc.fromRun, machine) : null;
+        return callerRefused ? { why: callerRefused } : { machine };
       } catch (error) {
         return { why: error instanceof Error ? error.message.replace(/[.\s]+$/, "") : String(error) };
       }

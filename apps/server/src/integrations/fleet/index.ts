@@ -591,8 +591,12 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     const known = fleet().byInstance(descriptor.instanceId);
     if (!known || known.id === owner?.id) return;
     const devices = socketDevices(known.routes);
-    // One it got with a join code is for this very install, so it may take the place of the one before (ADR 0031).
-    if (madeFor === null && devices.some(activeDevice)) {
+    // One it got with a join code is for this very install, so it may take the place of the one before (ADR 0031): of
+    // one that still works only if the join proved the install has it. Two codes swapped for one install before either
+    // connected prove nothing of each other (R7).
+    const { joinCodes } = deps.services();
+    const working = devices.filter(activeDevice);
+    if (madeFor === null ? working.length > 0 : working.some((id) => !joinCodes.mayReplace(device.id, id))) {
       throw new Error(`This machine is ${known.name} on the board, with another credential. Revoke that one first.`);
     }
   }

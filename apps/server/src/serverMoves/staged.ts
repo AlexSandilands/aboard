@@ -110,6 +110,8 @@ export function prepareStaged(
     secrets,
     cookieSecret,
     passkeySetup,
+    from,
+    to,
     now,
   }: {
     /**
@@ -120,6 +122,9 @@ export function prepareStaged(
     secrets: ServerMoveSecrets | null;
     cookieSecret: string;
     passkeySetup: boolean;
+    /** The old host's address and the new one's: a passkey belongs to its host name (its RP ID). */
+    from: string;
+    to: string;
     now: Date;
   },
 ): string | null {
@@ -134,6 +139,9 @@ export function prepareStaged(
         .map((d) => d.id),
       passkeys: store.passkeys.list().map((p) => p.id),
     };
+    // The old host's passkeys can't sign in at another host name. Left, they would count as keys: the sign-in page
+    // would show no setup instructions, and the owner could remove the only one that works here.
+    if (URL.parse(from)?.hostname !== URL.parse(to)?.hostname) store.write(() => store.passkeys.removeAll());
     if (passkeySetup) {
       code = createPasskeysService({ server: store, now: () => now }, { rpName: BRAND.name }).issueSetupCode();
     }

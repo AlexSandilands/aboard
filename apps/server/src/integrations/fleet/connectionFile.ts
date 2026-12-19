@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { PairedBoard } from "@repo/contracts";
 import { z } from "zod";
@@ -46,3 +46,34 @@ export function createConnectionFile(homeDir: string): ConnectionFile {
 
 /** The public half of a credential: the id the board knows it by. Safe to show. */
 export const credentialId = (token: string): string => token.split(".", 1)[0] ?? "";
+
+/**
+ * The id of the credential the runner in `homeDir` connects with, read again only when the file changes: Cortex asks it
+ * on every call its own runner passes on (services/machineTrust.ts). Null without a file, or one that can't be read.
+ */
+export function connectionCredentialId(homeDir: string): () => string | null {
+  const file = createConnectionFile(homeDir);
+  const path = join(homeDir, "connection.json");
+  let seen: { stamp: string; id: string | null } | null = null;
+  return () => {
+    let stamp: string;
+    try {
+      const stat = statSync(path);
+      stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
+    } catch {
+      seen = null;
+      return null;
+    }
+    if (seen?.stamp !== stamp) {
+      let id: string | null;
+      try {
+        const token = file.read()?.token;
+        id = token ? credentialId(token) : null;
+      } catch {
+        id = null;
+      }
+      seen = { stamp, id };
+    }
+    return seen.id;
+  };
+}

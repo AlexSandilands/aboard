@@ -88,7 +88,7 @@ export function createBackupService(
     notifications: () => NotificationsService;
     /** In the cloud, where a project is named by its repository and has no folder. */
     byRepository?: boolean;
-    approvals: Pick<ApprovalsService, "restored">;
+    approvals: Pick<ApprovalsService, "restored" | "recheckTrust">;
     /**
      * Where a task that moved away with its project is now, followed across the server's boards; unset, this board's
      * own pointer is taken to be right.
@@ -305,6 +305,9 @@ export function createBackupService(
         syncEpicStatus(repos, taskId, actor, fx);
         if (task.parent_id) syncEpicStatus(repos, String(task.parent_id), actor, fx);
         copyAttachmentFiles(bundle.task_attachments, attachmentsFrom, attachmentsDir);
+        // A backup's approval by a machine's trust holds only as far as that trust does now, and has since: the check a
+        // change of trust runs, in this write, so the task is never published approved (R1).
+        deps.approvals.recheckTrust();
         return { taskId, number: taskNumberValue({ number: Number(task.number), numberPrefix: wanted.prefix }) };
       });
     },

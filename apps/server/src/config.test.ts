@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BRAND, DEFAULT_CORTEX_PORT, DEFAULT_RUNNER_PORT, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boardUrlOf, defaultHomeDir, loadConfig, oldBoardHomeOf, serviceConfigs } from "./config.ts";
+import { loadSignIn } from "./signInConfig.ts";
 
 const dirs: string[] = [];
 // The default data dirs are under the user's home: a test reads a throwaway one, never the real folders.
@@ -201,23 +202,39 @@ describe("a cloud server's sign-in", () => {
       ...extra,
     });
 
-  it("signs in with Tailscale only behind tailscale serve on this computer", () => {
-    const tailnet = { PROXY: "tailscale", PUBLIC_URL: "https://engine.tail1234.ts.net", OWNER_EMAIL: "Alex@GitHub" };
-    expect(only("tailscale", tailnet).signIn).toEqual({
-      provider: { kind: "tailscale" },
-      ownerEmail: "alex@github",
-      origin: "https://engine.tail1234.ts.net",
-      cookieSecret: keys.COOKIE_SECRET,
-    });
-    // Anything else before it, or other computers reaching it directly, could name whoever they like.
-    for (const where of [{ PROXY: undefined }, { PROXY: "caddy" }, { BIND: "private" }, { BIND: "public" }]) {
-      expect(() => only("tailscale", { ...tailnet, ...where })).toThrow(`${brandEnv("PROXY")}=tailscale`);
-    }
-    for (const key of ["PUBLIC_URL", "OWNER_EMAIL"]) {
-      expect(() => only("tailscale", { ...tailnet, [key]: undefined })).toThrow(brandEnv(key));
-    }
-    expect(() => only("tailscale", { ...tailnet, OWNER_EMAIL: "alex" })).toThrow(/one tailnet login/);
-    expect(() => only("tailscale", { ...tailnet, COOKIE_SECRET: undefined })).toThrow(brandEnv("COOKIE_SECRET"));
+  // On Windows it is refused, which the next test checks.
+  it.skipIf(process.platform === "win32")(
+    "signs in with Tailscale only behind tailscale serve on this computer",
+    () => {
+      const tailnet = { PROXY: "tailscale", PUBLIC_URL: "https://engine.tail1234.ts.net", OWNER_EMAIL: "Alex@GitHub" };
+      expect(only("tailscale", tailnet).signIn).toEqual({
+        provider: { kind: "tailscale" },
+        ownerEmail: "alex@github",
+        origin: "https://engine.tail1234.ts.net",
+        cookieSecret: keys.COOKIE_SECRET,
+      });
+      // Anything else before it, or other computers reaching it directly, could name whoever they like.
+      for (const where of [{ PROXY: undefined }, { PROXY: "caddy" }, { BIND: "private" }, { BIND: "public" }]) {
+        expect(() => only("tailscale", { ...tailnet, ...where })).toThrow(`${brandEnv("PROXY")}=tailscale`);
+      }
+      for (const key of ["PUBLIC_URL", "OWNER_EMAIL"]) {
+        expect(() => only("tailscale", { ...tailnet, [key]: undefined })).toThrow(brandEnv(key));
+      }
+      expect(() => only("tailscale", { ...tailnet, OWNER_EMAIL: "alex" })).toThrow(/one tailnet login/);
+      expect(() => only("tailscale", { ...tailnet, COOKIE_SECRET: undefined })).toThrow(brandEnv("COOKIE_SECRET"));
+    },
+  );
+
+  it("refuses Tailscale sign-in on Windows, where tailscale serve has no Unix socket to reach the server on", () => {
+    const tailscaleEnv = {
+      [brandEnv("SIGN_IN")]: "tailscale",
+      [brandEnv("PUBLIC_URL")]: "https://engine.tail1234.ts.net",
+      [brandEnv("OWNER_EMAIL")]: "alex@github",
+      [brandEnv("COOKIE_SECRET")]: keys.COOKIE_SECRET,
+    };
+    const where = { bind: "loopback", proxy: "tailscale" } as const;
+    expect(() => loadSignIn(tailscaleEnv, { ...where, platform: "win32" })).toThrow(/can't on Windows/);
+    expect(loadSignIn(tailscaleEnv, { ...where, platform: "linux" }).provider).toEqual({ kind: "tailscale" });
   });
 
   it("signs in with any OpenID Connect provider, on any address", () => {

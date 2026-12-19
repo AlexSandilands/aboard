@@ -16,7 +16,16 @@ function setup(opts: { local?: boolean; ownRunner?: string } = {}) {
   const h = createTestHarness({
     role: "cortex",
     ...(opts.local ? { signIn: { ...base, provider: { kind: "local" as const } } } : {}),
-    ...(opts.ownRunner ? { integrations: { cortexOwnRunner: () => opts.ownRunner! } } : {}),
+    ...(opts.ownRunner
+      ? {
+          integrations: {
+            cortexOwnRunner: () => opts.ownRunner!,
+            // The credential this computer's runner's connection file names: the machine's with its instance id.
+            cortexOwnRunnerDevice: () =>
+              h.services.fleet.byInstance(opts.ownRunner!)?.routes.find((r) => r.kind === "socket")?.deviceId ?? null,
+          },
+        }
+      : {}),
   });
   h.services.projects.create({ title: "App", repository });
   const caller = createMachineToolCaller(h.app, h);

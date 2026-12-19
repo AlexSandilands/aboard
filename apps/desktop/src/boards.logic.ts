@@ -51,11 +51,11 @@ export function notACortex(verdict: HealthVerdict): string | null {
     case "cortex":
       return null;
     case "board":
-      return `That is a ${BRAND.name} board on a computer, not a Cortex.`;
+      return `That is a ${BRAND.name} board on a computer, not a server to connect to.`;
     case "runner":
-      return `That is a machine that runs tasks for a board, not a Cortex.`;
+      return "That is a machine that runs tasks for a server, not the server.";
     case "other":
-      return `Something answers there, but it isn't a ${BRAND.name} Cortex.`;
+      return `Something answers there, but it isn't a ${BRAND.name} server.`;
   }
 }
 

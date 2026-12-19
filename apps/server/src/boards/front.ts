@@ -1,19 +1,10 @@
-import {
-  BRAND,
-  FLEET_CONNECT_PATH,
-  FLEET_JOIN_PATH,
-  JoinInput,
-  SESSION_PATH,
-  splitBoardPath,
-  type SessionInfo,
-} from "@repo/contracts";
+import { BRAND, FLEET_CONNECT_PATH, FLEET_JOIN_PATH, JoinInput, SESSION_PATH, splitBoardPath } from "@repo/contracts";
 import type { Hono } from "hono";
 import { guardedApp, registerSignIn, type GuardedBy } from "../app.ts";
 import { AppError } from "../errors.ts";
-import { deviceOf, isLocalOwner } from "../http/caller.ts";
 import { errorResponse, handle } from "../http/respond.ts";
 import { registerBoardRoutes } from "../http/routes/boards.ts";
-import { registerDeviceRoutes } from "../http/routes/devices.ts";
+import { registerDeviceRoutes, sessionOf } from "../http/routes/devices.ts";
 import { createConnectorAccess } from "../services/connectorAccess.ts";
 import { createDevicesService } from "../services/devices.ts";
 import { createPasskeysService } from "../services/passkeys.ts";
@@ -135,15 +126,7 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
   registerBoardRoutes(app, { config, server: { boardId: id, boards: host } });
   app.get(
     SESSION_PATH,
-    handle((c) => {
-      const device = deviceOf(c)!;
-      return c.json({
-        device,
-        owner: device.kind === "browser",
-        local: isLocalOwner(device),
-        signIn: config.signIn?.provider.kind ?? null,
-      } satisfies SessionInfo);
-    }),
+    handle((c) => c.json(sessionOf(c, config))),
   );
   registerDeviceRoutes(app, {
     config,

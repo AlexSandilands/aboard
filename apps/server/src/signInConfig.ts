@@ -104,6 +104,7 @@ export function loadSignIn(
     bind,
     proxy,
     keptCookieSecret,
+    platform = process.platform,
   }: {
     bind: ServerBind;
     proxy: TrustedProxy;
@@ -112,6 +113,7 @@ export function loadSignIn(
      * ask for none. Without it each start would make another, and nothing sealed before a restart could be read.
      */
     keptCookieSecret?: () => string;
+    platform?: NodeJS.Platform;
   },
 ): SignInConfig {
   /** It listens on a public address or behind a proxy. */
@@ -150,8 +152,15 @@ export function loadSignIn(
     // Only `tailscale serve` on this computer says who is at the browser; anything else could say it instead.
     throw new Error(
       `${variable}=tailscale needs ${brandEnv("PROXY")}=tailscale and ${brandEnv("BIND")}=loopback (unset, or set so ` +
-        "in the image, with the host's network): it believes the login `tailscale serve` names, so the server may only " +
-        "be reached through it",
+        "in the image): it believes the login `tailscale serve` names, so the server may only be reached through it",
+    );
+  }
+  if (known === "tailscale" && platform === "win32") {
+    // The login is believed only on a Unix socket `tailscale serve` connects to (http/serveSocket.ts), which serve
+    // offers on Linux, macOS and BSD alone.
+    throw new Error(
+      `${variable}=tailscale needs \`tailscale serve\` to reach the server on a Unix socket, which it can't on Windows. ` +
+        `Use ${variable}=passkey behind \`tailscale serve\` instead`,
     );
   }
 

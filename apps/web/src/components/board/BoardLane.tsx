@@ -94,7 +94,7 @@ export const BoardLane = memo(function BoardLane({
             </span>
           ))}
         </span>
-        <EditingControls>
+        <EditingControls hideWhenArchived>
           <Tooltip>
             <TooltipTrigger
               render={

@@ -26,6 +26,7 @@ import { runningServer } from "../serverFile.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { boardAddress } from "../integrations/fleetClient.ts";
 import { moveOrigin } from "./receiver.ts";
+import { serveSocketPath } from "../http/serveSocket.ts";
 import { readPrivateJson } from "../privateFile.ts";
 import { SERVER_DATA_ITEMS, serverMovesRoot } from "./snapshot.ts";
 import { removeSignInFile, signInFilePath, writeSignInFile, type StoredSignIn } from "./signInFile.ts";
@@ -245,6 +246,7 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
           platform,
           tailnetName,
           port: 0,
+          serveSocket: null,
           dataDir: "empty",
           why: `Its runner doesn't run in ${BRAND.name}'s background service, which keeps the server running after a reboot. Install the service there first`,
         };
@@ -257,6 +259,7 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
         platform,
         tailnetName,
         port: config.port,
+        serveSocket: process.platform === "win32" ? null : serveSocketPath(config.homeDir),
         dataDir,
         why: dataDir === "in-use" ? "A Cortex runs there already" : null,
       };

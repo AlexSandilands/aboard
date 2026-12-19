@@ -1,9 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { BRAND } from "@repo/contracts";
+import { dirname, join } from "node:path";
+import { BRAND, FLEET_CONNECT_PATH, SIGN_IN_PAGE_PATH } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Config } from "./config.ts";
+import { serveSocketPath } from "./http/serveSocket.ts";
 import { startServer } from "./server.ts";
 import { runningServerUrl } from "./serverFile.ts";
 import { withoutProcesses } from "./test/harness.ts";
@@ -71,6 +74,84 @@ describe("startServer", { timeout: 20_000 }, () => {
     expect(existsSync(mine)).toBe(true);
     expect(existsSync(untagged)).toBe(true);
   });
+
+  // Tailscale sign-in (docs/features/cortex.md#tailscale): `tailscale serve` reaches the server on a socket only the
+  // server's user opens, and the login it names is believed there alone. Serve's Unix sockets aren't on Windows.
+  it.skipIf(process.platform === "win32")(
+    "with Tailscale sign-in, believes serve's login on its socket alone (M2)",
+    async () => {
+      const origin = "https://engine.tail1234.ts.net";
+      const config = testConfig({
+        proxy: "tailscale",
+        signIn: { provider: { kind: "tailscale" }, ownerEmail: "alex@github", origin, cookieSecret: "x".repeat(32) },
+      });
+      const server = await startServer(config, withoutProcesses());
+      try {
+        const socketPath = serveSocketPath(config.homeDir);
+        expect(statSync(socketPath).mode & 0o777).toBe(0o600);
+        expect(statSync(dirname(socketPath)).mode & 0o777).toBe(0o700);
+        // As `tailscale serve` sends it to a Unix socket: Host is `localhost`, and the address the browser asked for is
+        // in X-Forwarded-Host (ipn/ipnlocal/serve.go, reverseProxy's Rewrite and addProxyForwardedHeaders).
+        const serve = {
+          host: "localhost",
+          "x-forwarded-for": "100.101.102.103",
+          "x-forwarded-proto": "https",
+          "x-forwarded-host": "engine.tail1234.ts.net",
+          "tailscale-user-login": "alex@github",
+        };
+        const page = (over: { socketPath: string } | { port: number }, headers: Record<string, string> = serve) =>
+          new Promise<{ status: number; body: string }>((resolve, reject) => {
+            const req = httpRequest({ ...over, host: "127.0.0.1", path: SIGN_IN_PAGE_PATH, headers }, (res) => {
+              let body = "";
+              res.on("data", (chunk: Buffer) => (body += chunk.toString()));
+              res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+            });
+            req.on("error", reject);
+            req.end();
+          });
+        const served = await page({ socketPath });
+        expect(served.status).toBe(200);
+        expect(served.body).toContain("Sign in as alex@github");
+        // serve always names the address asked for: without it, or with another, it isn't serve's request for this one.
+        const { "x-forwarded-host": _named, ...unnamed } = serve;
+        expect((await page({ socketPath }, unnamed)).status).toBe(403);
+        expect((await page({ socketPath }, { ...serve, "x-forwarded-host": "other.tail1234.ts.net" })).status).toBe(
+          403,
+        );
+        // The same headers from a program on this computer, over loopback: nobody, with serve's Host or the public one.
+        expect((await page({ port: server.port })).status).toBe(403);
+        expect((await page({ port: server.port }, { ...serve, host: "engine.tail1234.ts.net" })).status).toBe(403);
+
+        // A machine connects through serve too: its connection opens on the socket.
+        const { token } = server.ctx.services.devices.add({ kind: "runner", name: "engine" });
+        const opened = await new Promise<number>((resolve, reject) => {
+          const req = httpRequest({
+            socketPath,
+            path: FLEET_CONNECT_PATH,
+            headers: {
+              ...serve,
+              authorization: `Bearer ${token}`,
+              connection: "Upgrade",
+              upgrade: "websocket",
+              "sec-websocket-version": "13",
+              "sec-websocket-key": randomBytes(16).toString("base64"),
+            },
+          });
+          req.on("upgrade", (res, socket) => {
+            socket.destroy();
+            resolve(res.statusCode ?? 0);
+          });
+          req.on("response", (res) => resolve(res.statusCode ?? 0));
+          req.on("error", reject);
+          req.end();
+        });
+        expect(opened).toBe(101);
+      } finally {
+        await server.close();
+      }
+      expect(existsSync(serveSocketPath(config.homeDir))).toBe(false);
+    },
+  );
 
   it("reports the runner role in health", async () => {
     const server = await startServer(testConfig({ role: "runner" }), withoutProcesses());

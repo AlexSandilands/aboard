@@ -9,25 +9,28 @@ export class JoinError extends Error {}
 
 const TIMEOUT_MS = 10_000;
 
-export interface JoinRequest extends JoinInput {
+export interface JoinRequest extends Omit<JoinInput, "credential"> {
   /** Throws when this machine may not join the board with that instance id. Asked before the code is sent. */
   admit: (instanceId: string) => void;
+  /** The credential this machine has for the board with that instance id, if any: it proves a join again. */
+  credential?: (instanceId: string) => string | null;
 }
 
 /** Swaps `code` for a credential at the board at `url`. Throws a JoinError, or a FleetClientError for an unsafe address. */
 export async function joinBoard(
   url: string,
-  { code, machine, admit }: JoinRequest,
+  { code, machine, admit, credential }: JoinRequest,
 ): Promise<JoinResult & { protocolVersion: number }> {
   const found = await findBoard(url);
   admit(found.info.instanceId);
+  const current = credential?.(found.info.instanceId) ?? null;
 
   let res: Response;
   try {
     res = await ask(found.origin, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code, machine } satisfies JoinInput),
+      body: JSON.stringify({ code, machine, ...(current ? { credential: current } : {}) } satisfies JoinInput),
     });
   } catch {
     // The board may have taken the code before the answer got lost, so it isn't worth a second try.

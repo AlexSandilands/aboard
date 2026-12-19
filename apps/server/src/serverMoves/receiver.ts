@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
+  BRAND,
   SERVER_MOVE_CODE_MS,
   SERVER_MOVE_COPY_MS,
   SERVER_MOVE_KEEP_MS,
@@ -20,6 +21,7 @@ import type { BoardHost } from "../boards/host.ts";
 import { migrationNames } from "../db/database.ts";
 import type { ServerMoveRecord } from "../db/repos/serverMoves.ts";
 import { SERVER_SCHEMA_VERSION } from "../db/serverDatabase.ts";
+import { createPasskeysService } from "../services/passkeys.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
@@ -283,6 +285,26 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
     return next;
   };
   const dir = (move: ServerMoveRecord) => serverMoveDir(config.homeDir, move.id);
+  /**
+   * The passkey setup link the old Cortex shows its owner. One that lapsed (30 minutes) unused before the owner had a
+   * passkey here is replaced, so a slow owner isn't left with no way in but a command on this machine (U-C1b). Not one
+   * that was used, nor one a recovery code took the place of, nor once the owner has a passkey here, signed in or not:
+   * the move key's holder gets no new way to add one (R9). Null for a link that no longer works, so the wizard doesn't
+   * offer it (R8), and once the owner is signed in here, who needs none.
+   */
+  const setupLinkNow = (move: ServerMoveRecord, data: ReceiverData, ownerSignedIn: boolean): string | null => {
+    const link = data.setupLink ?? null;
+    if (link === null || ownerSignedIn) return null;
+    const passkeys = createPasskeysService({ server: store, now }, { rpName: BRAND.name });
+    const code = link.slice(link.indexOf("#code=") + "#code=".length);
+    if (passkeys.setupCodeLive(code)) return link;
+    if (passkeys.count() > 0 || !passkeys.setupCodeLapsed(code)) return null;
+    const freshLink = setupLinkOf(address(), passkeys.issueSetupCode());
+    const current = fresh(move);
+    save(current, { data: { ...dataOf(current), setupLink: freshLink } });
+    logInfo(log, "server-moves", "the passkey setup link lapsed before the owner signed in here: made a new one");
+    return freshLink;
+  };
   const address = () => (config.signIn ? publicOrigin(config.signIn, config.port) : `http://127.0.0.1:${config.port}`);
   /** The server's own secrets (`server.sqlite`), which any board's services reach, an archived one's too. */
   const serverSecrets = () => host.contexts()[0]?.services.serverSecrets ?? null;
@@ -514,7 +536,7 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
         why: data.why ?? null,
         address: address(),
         signIn: config.signIn?.provider.kind ?? "none",
-        setupLink: move.state === "on" || move.state === "arrived" ? (data.setupLink ?? null) : null,
+        setupLink: move.state === "on" || move.state === "arrived" ? setupLinkNow(move, data, ownerSignedIn) : null,
         runners: switched
           ? machinesOf(host).map((m) => ({ id: m.id, name: m.name, connected: connected.has(m.id) }))
           : [],
@@ -603,6 +625,8 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
         secrets,
         cookieSecret: config.signIn.cookieSecret,
         passkeySetup: config.signIn.provider.kind === "passkey",
+        from: data.from,
+        to: address(),
         now: at,
       });
       rmSync(secretsFile, { force: true });

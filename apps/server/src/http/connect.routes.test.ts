@@ -29,7 +29,7 @@ import {
   tokenRequest,
 } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { signInBrowser } from "../test/signIn.ts";
+import { signInBrowser, testBrowser } from "../test/signIn.ts";
 
 beforeEach(() => {
   vi.spyOn(console, "info").mockImplementation(() => {});
@@ -301,6 +301,95 @@ describe("what is refused", () => {
     });
     expect(posted.status).toBe(403);
   });
+
+  it("a copy of the connecting cookie: it gives one answer, and none after ten minutes (U-G2)", async () => {
+    const h = cortex();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    /** An app's connection, signed in for and at the confirm page; `answer` posts it with the cookies `cookies` has. */
+    const atConfirm = async () => {
+      const browser = testBrowser(h);
+      const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery()}`);
+      const standIn = new URL(started.headers.get("location")!, TEST_ORIGIN);
+      const code = `owner.${standIn.searchParams.get("code_challenge")}`;
+      await browser.request(
+        `/auth/callback?${new URLSearchParams({ state: standIn.searchParams.get("state")!, code }).toString()}`,
+      );
+      const html = await (await browser.request(CONNECT_CONFIRM_PATH)).text();
+      const nonce = /name="nonce" value="([^"]+)"/.exec(html)![1]!;
+      const copy = new Map(browser.cookies);
+      const form = new URLSearchParams({ nonce, decision: "allow" }).toString();
+      const post = (body: string | ReadableStream<Uint8Array>) => {
+        const to = testBrowser(h);
+        for (const [name, value] of copy) to.cookies.set(name, value);
+        return to.request(CONNECT_CONFIRM_PATH, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body,
+          ...({ duplex: "half" } as RequestInit),
+        });
+      };
+      const answer = () => post(form);
+      /** Posts it with the form held back until `send`, as a slow connection would. */
+      const slowly = () => {
+        let send = () => {};
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            send = () => {
+              controller.enqueue(new TextEncoder().encode(form));
+              controller.close();
+            };
+          },
+        });
+        return { answered: post(body), send: () => send() };
+      };
+      return { answer, slowly };
+    };
+
+    const used = await atConfirm();
+    expect(answerOf((await used.answer()).headers.get("location")).code).not.toBeNull();
+    // The cookie as it was before that answer, brought back.
+    expect((await used.answer()).status).toBe(400);
+
+    const late = await atConfirm();
+    vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+    expect((await late.answer()).status).toBe(400);
+
+    // One answer held back before the ten minutes are up, another given, then the first finishes after them (R5).
+    const pending = await atConfirm();
+    vi.setSystemTime(Date.now() + 10 * 60 * 1000 - 1000);
+    const slow = pending.slowly();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(answerOf((await pending.answer()).headers.get("location")).code).not.toBeNull();
+    vi.setSystemTime(Date.now() + 2000);
+    slow.send();
+    expect((await slow.answered).status).toBe(400);
+  });
+
+  it("a connecting cookie from before the server started again gives no answer (R5)", async () => {
+    const h = cortex();
+    const browser = testBrowser(h);
+    const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery()}`);
+    const standIn = new URL(started.headers.get("location")!, TEST_ORIGIN);
+    const code = `owner.${standIn.searchParams.get("code_challenge")}`;
+    await browser.request(
+      `/auth/callback?${new URLSearchParams({ state: standIn.searchParams.get("state")!, code }).toString()}`,
+    );
+    const html = await (await browser.request(CONNECT_CONFIRM_PATH)).text();
+    const nonce = /name="nonce" value="([^"]+)"/.exec(html)![1]!;
+    // The same server, with its cookie secret, as a new process: what it remembered of answers given is gone.
+    vi.resetModules();
+    const { createTestHarness: freshHarness } = await import("../test/harness.ts");
+    const { testBrowser: freshBrowser } = await import("../test/signIn.ts");
+    const again = freshHarness({ role: "cortex", readClientMetadata: testMetadata });
+    const after = freshBrowser(again);
+    for (const [name, value] of browser.cookies) after.cookies.set(name, value);
+    const res = await after.request(CONNECT_CONFIRM_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ nonce, decision: "allow" }).toString(),
+    });
+    expect(res.status).toBe(400);
+  }, 30_000);
 
   it("keeps the confirm page out of frames, and lets its forms lead only to the app", async () => {
     const { confirmCsp } = await authorizeInBrowser(cortex());

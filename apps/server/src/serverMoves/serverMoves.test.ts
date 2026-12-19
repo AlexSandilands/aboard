@@ -29,6 +29,7 @@ import { ownerBrowser } from "../test/moves.ts";
 import { softAuthenticator } from "../test/softAuthenticator.ts";
 import { createPasskeysService } from "../services/passkeys.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
+import { sha256 } from "../services/credentials.ts";
 import { RETURN_KEY_SECRET, keyHashOf } from "./receiver.ts";
 import { signInFileEnv } from "./signInFile.ts";
 
@@ -1435,6 +1436,55 @@ describe("moving the whole server to a joined machine", () => {
       () => expect(moved.ctx.integrations.fleet.list().machines.some((m) => m.connection === "connected")).toBe(true),
       { timeout: 10_000 },
     );
+
+    // The link lapses before the owner used it (30 minutes): the new host makes another, which the wizard shows (U-C1b).
+    const movedStore = (moved.boards as BoardHost).store;
+    const first = verifying.setupLink!.slice(verifying.setupLink!.indexOf("#code=") + "#code=".length);
+    movedStore.write(() => movedStore.passkeys.replaceSetupCode(sha256(first), new Date(0).toISOString()));
+    await vi.waitFor(
+      async () => {
+        const { move } = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
+        expect(move?.setupLink).toMatch(new RegExp(`^${address}/auth/passkey/new#code=`));
+        expect(move?.setupLink).not.toBe(verifying.setupLink);
+      },
+      { timeout: 15_000 },
+    );
+    // What the new host says now, as the old one's next look would hear it.
+    const hostMoves = (moved.boards as BoardHost).serverMoves!;
+    const current = async () => {
+      const [record] = movedStore.serverMoves.all("to");
+      return Promise.resolve(hostMoves.receiver.status(record!).setupLink);
+    };
+    const renewed = await current();
+    const at = () => new Date().toISOString();
+
+    // A recovery code made on this machine (`sign-in setup`) takes the link's place: the move's status doesn't undo it,
+    // nor make another that would (R9), and the wizard stops offering a link that no longer works (R8).
+    movedStore.write(() =>
+      movedStore.passkeys.replaceSetupCode(sha256("recovery"), new Date(Date.now() + 60_000).toISOString()),
+    );
+    expect(await current()).toBeNull();
+    expect(movedStore.passkeys.setupCodeLive(sha256("recovery"), at())).toBe(true);
+
+    // The owner used the link and has a passkey here; signing out leaves no browser signed in, and the link is spent. The
+    // move key's holder gets no new link to add a passkey with (R9).
+    const code = renewed!.slice(renewed!.indexOf("#code=") + "#code=".length);
+    movedStore.write(() => {
+      movedStore.passkeys.replaceSetupCode(sha256(code), new Date(Date.now() + 60_000).toISOString());
+      movedStore.passkeys.takeSetupCode(sha256(code), at());
+      movedStore.passkeys.insert({
+        id: "new-host",
+        credentialId: "cred-new",
+        publicKey: "key",
+        counter: 0,
+        transports: [],
+        name: "Laptop",
+        createdAt: at(),
+        lastUsedAt: null,
+      });
+    });
+    expect(await current()).toBeNull();
+    expect(movedStore.passkeys.setupCodeWaiting(at())).toBe(false);
 
     await moved.close();
     await runner.close();

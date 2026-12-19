@@ -128,12 +128,13 @@ under it (`machineLimits` in `planLimits.logic.ts`):
 | Machine                        | Its line                                                 | Under it                                  |
 | ------------------------------ | -------------------------------------------------------- | ----------------------------------------- |
 | Online                         | "Checked 3 min ago"                                      | A row per enabled provider                |
-| Offline                        | "Offline since 2 h ago. Limits as of 2 h ago." (dimmed) | Its last rows, or "It hasn't reported its limits yet." |
+| Offline                        | "Since 2 h ago. Limits as of 2 h ago." (dimmed)         | Its last rows, or "It hasn't reported its limits yet." |
 | Didn't answer, needs an update | Why, then "Limits as of …" when it has any               | Its last rows, or why                     |
 | Its read failed                | When it was read                                         | The error                                 |
 
 Each provider's row shows the window nearest its limit and opens in place to every window, grouped by model group;
-bars turn amber from 75% used and red from 90%. **Refresh** rescans the limits of every connected machine; it waits
+bars turn amber from 75% used and red from 90%. Beside the bar it says which window and when it resets; on a phone,
+with no room beside it, when it resets goes under the bar. **Refresh** rescans the limits of every connected machine; it waits
 while every machine it can ask is inside its minute (`refreshWaits`), and with none connected it is off. A machine that
 didn't answer counts as connected, so Refresh can ask it again.
 

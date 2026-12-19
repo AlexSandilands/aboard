@@ -18,6 +18,7 @@ import type { MachineRecord } from "../db/repos/fleet.ts";
 import { sharedFieldsOf, type ServerMachineRecord } from "../db/repos/serverMachines.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { Core } from "./core.ts";
+import { assembleSummaries } from "./summaries.ts";
 
 // The machines a board is connected to, as stored (docs/features/fleet.md#connecting-a-machine): who each
 // is, its prefix and its routes. Reaching them is integrations/fleet; this is only what is remembered.
@@ -150,7 +151,7 @@ const parseStored = (json: string): unknown => {
 };
 
 export function createFleetService(
-  core: Pick<Core, "repos" | "now" | "write">,
+  core: Pick<Core, "repos" | "now" | "write" | "bus">,
   sharing: SessionSharing = sharingInMemory(),
 ): FleetService {
   const repo = core.repos.fleet;
@@ -171,6 +172,22 @@ export function createFleetService(
     if (!parsed.success) throw new AppError("VALIDATION", "A machine needs at least one route, each a valid one");
     return parsed.data;
   };
+  /**
+   * After a machine is added: a planned task with no machine is in Needs attention only while there is a real choice to
+   * make (none, or several; `summaries.ts`), so the first and second machines change it, and open pages hear so. Only
+   * published, after the write: the tasks themselves didn't change, so nothing that follows a task's change runs.
+   */
+  const publishWhenTheChoiceChanges = (): void => {
+    if (!core.repos.inCloud || repo.all().length > 2) return;
+    // Only the board's lanes: an archived project's tasks aren't on it (services/board.ts).
+    const lanes = new Set(core.repos.projects.list(false).map((p) => p.id));
+    const planned = core.repos.tasks.list({ status: "planned" }).filter((t) => lanes.has(t.projectId));
+    for (const { summary } of assembleSummaries(core.repos, planned).values()) {
+      // Paired as every write's are: an open panel reads its task again on the second, its flags with it.
+      core.bus.publish({ type: "task.upserted", task: summary });
+      core.bus.publish({ type: "task.detail_changed", taskId: summary.id });
+    }
+  };
   const requireFreePrefix = (prefix: string, exceptId?: string): void => {
     const owner = repo.all().find((m) => m.id !== exceptId && m.prefix === prefix);
     if (owner) throw new AppError("CONFLICT", `The prefix ${prefix} is ${owner.name}'s. Pick another.`);
@@ -182,7 +199,7 @@ export function createFleetService(
     byInstance: (instanceId) => repo.byInstance(instanceId),
 
     add({ instanceId, name, prefix, routes }) {
-      return core.write(() => {
+      const added = core.write(() => {
         const known = repo.byInstance(instanceId);
         if (known) throw new AppError("CONFLICT", `That machine is already connected, as ${known.name}.`);
         const chosen = prefix === undefined ? suggestMachinePrefix(name, prefixes()) : MachinePrefix.parse(prefix);
@@ -208,6 +225,8 @@ export function createFleetService(
         repo.insert(machine);
         return machine;
       });
+      publishWhenTheChoiceChanges();
+      return added;
     },
 
     update(id, input) {
@@ -361,7 +380,8 @@ export function createFleetService(
     mirror(listed) {
       const { prefix } = listed;
       const shared = sharedFieldsOf(listed);
-      return core.write(() => {
+      let added = false;
+      const mirrored = core.write(() => {
         const here = repo.get(shared.id);
         if (here) {
           const next: MachineRecord = { ...here, ...shared };
@@ -381,8 +401,11 @@ export function createFleetService(
           timeZone: null,
         };
         repo.insert(machine);
+        added = true;
         return machine;
       });
+      if (added) publishWhenTheChoiceChanges();
+      return mirrored;
     },
   };
 }
