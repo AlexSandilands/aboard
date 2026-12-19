@@ -2,7 +2,7 @@ import { normalizeWorkspaceKey, type PrSnapshot } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
@@ -562,8 +562,9 @@ describe("repositoryRootOf", () => {
     const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
     mkdirSync(join(root, ".git"));
     mkdirSync(join(root, "ceiling", "notes"), { recursive: true });
-    // Named in another case than the folder: on Windows it is the same folder.
-    vi.stubEnv("GIT_CEILING_DIRECTORIES", join(root, "CEILING"));
+    // Named in another case than the folder: on Windows it is the same folder. After an empty entry, as written: one
+    // resolved is read in the file system's own case, which only Windows would find here.
+    vi.stubEnv("GIT_CEILING_DIRECTORIES", `${delimiter}${join(root, "CEILING")}`);
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
     Object.defineProperty(process, "platform", { value: "win32" });
     onTestFinished(() => {
@@ -636,6 +637,37 @@ describe("repositoryRootOf", () => {
         ceilings("", join(app, "link"));
         expect(gitTop(notes)).toBe(app);
         expect(isPlainFolder(notes)).toBe(false);
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "skips a ceiling git skips: relative, or one whose real path can't be read",
+      () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), "tb-repo-")));
+        const ceiling = join(root, "real", "ceiling");
+        mkdirSync(join(ceiling, "notes"), { recursive: true });
+        git(root, "init", "-q", join(root, "real"));
+        symlinkSync(join(root, "nowhere"), join(ceiling, "dangling"));
+        const notes = join(ceiling, "notes");
+        for (const entry of [`${ceiling}/nonexistent/..`, `${ceiling}/dangling/..`, relative(process.cwd(), ceiling)]) {
+          ceilings(entry);
+          expect({ entry, top: gitTop(notes) }).toEqual({ entry, top: join(root, "real") });
+          expect({ entry, plain: isPlainFolder(notes) }).toEqual({ entry, plain: false });
+        }
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "takes an entry after an empty one as written, `..` and all, as git does",
+      () => {
+        const { app, notes } = checkout();
+        ceilings("", `${app}/c/out/..`);
+        expect(gitTop(notes)).toBe(app);
+        expect(isPlainFolder(notes)).toBe(false);
+        // A trailing slash is the folder itself.
+        ceilings("", `${app}/c/`);
+        expect(gitTop(notes)).toBeNull();
+        expect(isPlainFolder(notes)).toBe(true);
       },
     );
   });

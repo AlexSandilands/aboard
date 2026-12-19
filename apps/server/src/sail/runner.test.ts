@@ -559,6 +559,28 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           expect(jobs[0]!.cwd).toBe(realpathSync(join(c, "notes")));
         },
       );
+
+      // Git skips a ceiling that is relative, or whose real path can't be read: neither stops it finding the checkout.
+      for (const [what, ceiling] of [
+        ["leads nowhere (`link/gone/..`)", (paths: { linkToC: string }) => `${paths.linkToC}/gone/..`],
+        ["is relative", (paths: { c: string }) => relative(process.cwd(), paths.c)],
+      ] as const) {
+        it.skipIf(process.platform === "win32")(
+          `makes a guarded worktree where the ceiling ${what}, as git skips it and finds the checkout`,
+          async () => {
+            const paths = throughLink();
+            ceilings(ceiling(paths));
+            expect(git(paths.project, "rev-parse", "--show-toplevel")).toBe(realpathSync(repo.checkout));
+            const { h, project, jobs, start, patches } = setup();
+            h.services.projects.update(project.id, { workspaceRoot: paths.project });
+            const out = await start({ options: { runner: "headless" } });
+            expect(out.worktreePath).toBeTruthy();
+            expect(patches[0]).toHaveProperty("worktreePath", out.worktreePath);
+            expect(relative(out.worktreePath!, jobs[0]!.cwd).startsWith("..")).toBe(false);
+            expect(jobs[0]!.env?.GIT_CONFIG_PARAMETERS).toMatch(GUARDED);
+          },
+        );
+      }
     });
 
     // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.

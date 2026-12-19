@@ -15,8 +15,8 @@ import {
 } from "@repo/contracts";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { nowIso } from "../db/database.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
 import { canonicalPath } from "../sail/worktrees.ts";
@@ -39,21 +39,37 @@ export function isWithinWorkspace(key: string, root: string): boolean {
 function parentToSearch(dir: string): string | null {
   const parent = dirname(dir);
   if (parent === dir) return null;
-  // Compared where they lead, as git compares its real working folder with each ceiling's real path: a ceiling named
-  // through a link stops the walk at the folder it leads to. Git takes the entries after an empty one as written,
-  // without resolving them.
-  const entries = (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter);
-  const asWritten = entries.indexOf("");
-  const ceilings = entries.flatMap((entry, i) =>
-    entry ? [asWritten !== -1 && i > asWritten ? resolve(entry) : canonicalPath(entry)] : [],
-  );
   const real = canonicalPath(parent);
   // Windows paths ignore case (`c:\users` is `C:\Users`), and git there compares them so.
   const same =
     process.platform === "win32"
       ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
       : (a: string, b: string) => a === b;
-  return ceilings.some((ceiling) => same(ceiling, real)) ? null : parent;
+  return gitCeilings().some((ceiling) => same(ceiling, real)) ? null : parent;
+}
+
+/**
+ * GIT_CEILING_DIRECTORIES as git reads it (`setup.c`): a relative entry is skipped; an absolute one is its real path,
+ * so a ceiling named through a link stops the walk where it leads, and is skipped when that can't be read (a link
+ * gone, `gone/..`). Entries after an empty one are taken as written, unresolved, `..` and all, less a trailing slash.
+ */
+function gitCeilings(): string[] {
+  const trailingSlash = process.platform === "win32" ? /[\\/]$/ : /\/$/;
+  let asWritten = false;
+  const ceilings: string[] = [];
+  for (const entry of (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter)) {
+    if (!entry) asWritten = true;
+    else if (!isAbsolute(entry)) continue;
+    else if (asWritten) ceilings.push(entry.length > 1 && trailingSlash.test(entry) ? entry.slice(0, -1) : entry);
+    else {
+      try {
+        ceilings.push(realpathSync.native(entry));
+      } catch {
+        // Unreadable: git skips it.
+      }
+    }
+  }
+  return ceilings;
 }
 
 /**
