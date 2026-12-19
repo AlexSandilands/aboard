@@ -4,12 +4,11 @@ import {
   customAutomationKey,
   MACHINE_REMOVED,
   SAIL_ORCHESTRATE,
-  SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
   type CustomTrigger,
 } from "@repo/contracts";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -268,65 +267,39 @@ describe("a scheduled automation of a cloud server", () => {
     expect(runs(key).filter((run) => run.projectId === general.id)).toEqual([]);
   });
 
-  it("gives a machine no work without a task, with the switches and variables of every project", async () => {
+  it("gives a machine only what holds the runs it is sent: no work, switches, automations or variables", async () => {
     const { board, machine, runOn, automation } = await setup();
-    const other = asOwner(() =>
-      board.services.projects.create({ title: "Other", repository: "github.com/acme/other" }),
-    );
-    const variables = [{ name: "channel", value: "#other" }];
-    asOwner(() => board.services.projects.update(other.id, { variables }));
-    asOwner(() => board.services.sail.setScope("project", other.id, SAIL_REVIEW_PRS, { mode: "on" }));
     runOn(machine.id);
     automation("Nightly", HOURLY, SHELL);
-    const onTasks = automation("Release", ON_DONE, SHELL);
-    const config = board.services.sail.machineConfig(machine.id, { projectWork: true });
-    expect(config).toMatchObject({ work: [] });
-    // A schedule is no machine's to run.
-    expect(config.custom.map((c) => c.id)).toEqual([onTasks.id]);
-    // A task of the other project may come to it at any moment, and must be run by that project's switches.
-    expect(config.settings).toContainEqual(expect.objectContaining({ scopeId: other.id, automation: SAIL_REVIEW_PRS }));
-    expect(config.variables.projects).toEqual({ [other.id]: variables });
+    automation("Release", ON_DONE, SHELL);
+    const config = board.services.sail.machineConfig(machine.id);
+    expect(Object.keys(config).sort()).toEqual(["approvals", "engine", "paused"]);
   });
 
   it("takes over from a machine that ran it by itself, without a lost or doubled slot", async () => {
-    const { board, runner, machine, did, project, runOn, automation, passes, later, sync, runs } = await setup();
+    const { board, machine, did, project, runOn, automation, passes, later, sync, runs } = await setup();
     runOn(machine.id);
-    const { key, id } = automation("Nightly", HOURLY, SHELL);
+    const { key } = automation("Nightly", HOURLY, SHELL);
     // As a server from before ADR 0044 left it: the machine's, by the list in the config it last took.
     board.db
       .prepare("INSERT INTO sail_work (automation, project_id, machine_id) VALUES (?, ?, ?)")
       .run(key, project.id, machine.id);
-    const { proposal: _proposal, approval: _approval, ...custom } = board.services.customAutomations.get(id);
-    const config = board.services.sail.machineConfig(machine.id, { projectWork: true });
-    runner.services.runnerSail.apply({
-      ...config,
-      revision: "before",
-      work: [{ automation: key, projectId: project.id }],
-      custom: [...config.custom, { ...custom, machineId: null }],
-    });
 
     later(60);
-    await passes(runner);
-    expect(did.commands).toHaveLength(1);
     // The server leaves it to the machine until it has let go.
     expect(
       sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: project.id }).wait,
     ).toMatchObject({ reason: "letting-go", detail: `Waiting for ${machine.name} to let go of it` });
     await passes(board);
-    expect(did.commands).toHaveLength(1);
+    expect(did.commands).toHaveLength(0);
 
-    // It hears it has none, and the server reads what it did before it runs a slot itself.
+    // It hears it has none, and the server runs the slot itself from then on.
     await sync();
     await sync();
     expect(board.services.workPlaces.ownerOf(key, project.id)).toBeNull();
-    await passes(runner, board);
+    await passes(board);
     expect(did.commands).toHaveLength(1);
-    expect(runs(key)).toMatchObject([{ machine: { id: machine.id } }]);
-
-    later(60);
-    await passes(runner, board);
-    expect(did.commands).toHaveLength(2);
-    expect(runs(key)).toMatchObject([{ sentTo: { id: machine.id } }, { machine: { id: machine.id } }]);
+    expect(runs(key)).toMatchObject([{ sentTo: { id: machine.id } }]);
   });
 
   it("runs nothing that is off in a project new to it when it is handed a task there", async () => {
@@ -905,6 +878,51 @@ describe("one agent and one stop per task on a machine", () => {
     expect([...accounted]).toEqual([worktree]);
   });
 
+  it("gives up nothing of a folder a session on another machine names, whatever is at that path here", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "adopted-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+    const trees = join(folder, "worktrees");
+    const root = join(folder, "repo");
+    mkdirSync(root);
+    git(root, "init", "-q", "-b", "main");
+    git(root, "config", "user.name", "T");
+    git(root, "config", "user.email", "t@example.invalid");
+    git(root, "commit", "--allow-empty", "-qm", "init");
+    const pair = await createBoardAndRunner({
+      runnerWorktreesDir: trees,
+      runner: { log: { info() {}, warn() {} }, sailGit: defaultRunGit },
+    });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const s = board.services;
+    const project = asOwner(() =>
+      s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: root } }),
+    );
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const elsewhere = join(folder, "elsewhere");
+    git(root, "worktree", "add", "-q", "-b", "unrelated", elsewhere);
+    writeFileSync(join(elsewhere, "scratch.txt"), "edit");
+    // A session another machine ran, in a folder that has the same path as this one's.
+    s.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: "6f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f",
+          cwd: elsewhere,
+          machine: { id: "different-instance", name: "laptop" },
+        },
+      },
+      "claude",
+    );
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    runner.services.workingCopies.folderProject(carried.project);
+    const gave = await runner.integrations.runnerHost.release.giveUp(task.id, carried);
+    expect([...gave.pushed, ...gave.kept]).toEqual([]);
+  });
+
   it("leaves a run sent since a loss alone when that loss's give-up comes late, after its job was forgotten", async () => {
     const folder = mkdtempSync(join(tmpdir(), "adopted-"));
     stops.push(() => rmSync(folder, { recursive: true, force: true }));
@@ -1124,5 +1142,231 @@ describe("one agent and one stop per task on a machine", () => {
     s.sail.start(run.id);
     const old = { ...machine, id: "old-install", name: "old", disconnectedAt: "2026-01-01T00:00:00.000Z" };
     expect(s.replacements.refusal(old as never, s.fleet.get(machine.id))).toContain("has a Sail run going");
+  });
+});
+
+describe("a folder project's folder on its machine", () => {
+  it("is refused when it is a file, a relative path or the runner's own data", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "folder-rules-"));
+    stops.push(() => rmSync(dir, { recursive: true, force: true }));
+    const trees = join(dir, "own-worktrees");
+    mkdirSync(trees);
+    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: trees });
+    stops.push(pair.stop);
+    const { runner } = pair;
+    const project = join(dir, "notes");
+    mkdirSync(project);
+    const file = join(dir, "notes.txt");
+    writeFileSync(file, "hello");
+    const mapped = (id: string, folder: string) =>
+      runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
+    expect(() => mapped("p-file", file)).toThrow(/is a file, not a folder/);
+    expect(() => mapped("p-relative", ".")).toThrow(/isn't a full path/);
+    expect(() => mapped("p-own", trees)).toThrow(/runner's own/);
+    expect(() => mapped("p-holds-own", dir)).toThrow(/holds the runner's own/);
+    expect(mapped("p-ok", project).workspaceRoot).toBe(project);
+  });
+
+  it("is one folder however it is spelt: a link to it, or a trailing slash", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "folder-spelling-"));
+    stops.push(() => rmSync(dir, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: join(dir, "trees") });
+    stops.push(pair.stop);
+    const { runner } = pair;
+    const real = join(dir, "notes");
+    mkdirSync(real);
+    const link = join(dir, "notes-link");
+    // A junction on Windows, which needs no rights there to make; a link elsewhere.
+    symlinkSync(real, link, "junction");
+    const mapped = (id: string, folder: string) =>
+      runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
+    const first = mapped("p-1", real);
+    // Another of the board's projects can't take it by a link to it.
+    expect(() => mapped("p-2", link)).toThrow(/already another project's folder/);
+    // The same project named by the link, or with a trailing slash, is the same project.
+    expect(mapped("p-1", link).id).toBe(first.id);
+    expect(mapped("p-1", `${real}/`).id).toBe(first.id);
+    // An agent's project at a folder becomes the board's when Cortex names it with a trailing slash.
+    const drafts = join(dir, "drafts");
+    mkdirSync(drafts);
+    const agents = runner.services.projects.create({ title: "Drafts", workspaceRoot: drafts });
+    expect(mapped("p-3", `${drafts}/`).id).toBe(agents.id);
+  });
+
+  // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
+  it.skipIf(process.platform === "win32")(
+    "judges, finds and keys a folder as the file system reads it: a link, then `..`",
+    async () => {
+      const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "folder-dotdot-")));
+      stops.push(() => rmSync(dir, { recursive: true, force: true }));
+      const trees = join(dir, "trees");
+      const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: trees });
+      stops.push(pair.stop);
+      const { runner } = pair;
+      const notes = join(dir, "notes");
+      mkdirSync(join(notes, "child"), { recursive: true });
+      const alias = join(dir, "alias");
+      symlinkSync(join(notes, "child"), alias);
+      const mapped = (id: string, folder: string) =>
+        runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
+      const first = mapped("p-1", notes);
+      // `alias/..` is `notes`, not `dir`: another project can't take it that way, and the same one is found by it.
+      expect(() => mapped("p-2", `${alias}/..`)).toThrow(/already another project's folder/);
+      expect(mapped("p-1", `${alias}/..`).id).toBe(first.id);
+      // A link inside the runner's own folder that leads out with `..` is judged where it leads, and finds no project
+      // of the runner's rooted at its own folder.
+      mkdirSync(join(trees, "own"), { recursive: true });
+      const own = runner.services.projects.create({ title: "Own", workspaceRoot: trees });
+      const ownInside = runner.services.projects.create({ title: "Own inside", workspaceRoot: join(trees, "own") });
+      const ok = join(dir, "ok");
+      mkdirSync(join(ok, "child"), { recursive: true });
+      symlinkSync(join(ok, "child"), join(trees, "out"));
+      const out = mapped("p-3", `${join(trees, "out")}/..`);
+      expect(out.id).not.toBe(own.id);
+      // A folder whose name holds a backslash is its own folder, never the runner's project in its own folder spelt with
+      // a slash. The runner's projects table keys both alike, so it is refused rather than mapped to that one.
+      const lookalike = join(dir, "trees\\own");
+      mkdirSync(lookalike);
+      expect(() => mapped("p-4", lookalike)).toThrow(/already uses this workspace: Own inside/);
+      expect(runner.services.workingCopies.boardProjectId(ownInside.id)).toBeNull();
+      // Archived, that project would be brought back by the same key: it is refused, and stays archived and unmapped.
+      runner.services.projects.update(ownInside.id, { archived: true });
+      expect(() => mapped("p-5", lookalike)).toThrow(/can't be told apart from/);
+      expect(runner.services.projects.get(ownInside.id).archivedAt).not.toBeNull();
+      expect(runner.services.workingCopies.boardProjectId(ownInside.id)).toBeNull();
+    },
+  );
+
+  describe("a checkout chosen on the machine brings back no archived project but its own", () => {
+    const pair = async () => {
+      const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "checkout-archived-")));
+      stops.push(() => rmSync(dir, { recursive: true, force: true }));
+      const made = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: join(dir, "trees") });
+      stops.push(made.stop);
+      return { dir, runner: made.runner };
+    };
+
+    // A backslash is part of a name only off Windows.
+    it.skipIf(process.platform === "win32")("refuses another folder its projects table keys alike", async () => {
+      const { dir, runner } = await pair();
+      mkdirSync(join(dir, "trees", "own"), { recursive: true });
+      const own = runner.services.projects.create({ title: "Own", workspaceRoot: join(dir, "trees", "own") });
+      runner.services.projects.update(own.id, { archived: true });
+      const lookalike = join(dir, "trees\\own");
+      mkdirSync(lookalike);
+      expect(() => runner.services.workingCopies.setCheckout({ id: "p-1", ...COPIED }, lookalike)).toThrow(
+        /can't be told apart from/,
+      );
+      expect(runner.services.projects.get(own.id).archivedAt).not.toBeNull();
+      expect(runner.services.workingCopies.boardProjectId(own.id)).toBeNull();
+    });
+
+    it("refuses a folder whose archived project is another board project's", async () => {
+      const { dir, runner } = await pair();
+      const folder = join(dir, "app");
+      mkdirSync(folder);
+      const theirs = runner.services.workingCopies.setCheckout({ id: "p-1", ...COPIED }, folder);
+      runner.services.projects.update(theirs.id, { archived: true });
+      expect(() =>
+        runner.services.workingCopies.setCheckout(
+          { id: "p-2", title: "Other", remote: "github.com/acme/other", remoteUrl: "https://github.com/acme/other" },
+          folder,
+        ),
+      ).toThrow(/can't be told apart from/);
+      expect(runner.services.projects.get(theirs.id).archivedAt).not.toBeNull();
+      expect(runner.services.workingCopies.boardProjectId(theirs.id)).toBe("p-1");
+    });
+  });
+
+  it("doesn't let a link retargeted at another project's folder carry its project there", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "folder-retarget-"));
+    stops.push(() => rmSync(dir, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: join(dir, "trees") });
+    stops.push(pair.stop);
+    const { runner } = pair;
+    const ok = join(dir, "ok");
+    const other = join(dir, "other");
+    mkdirSync(ok);
+    mkdirSync(other);
+    const link = join(dir, "link");
+    symlinkSync(other, link, "junction");
+    const mapped = (id: string, folder: string) =>
+      runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
+    mapped("p-1", ok);
+    const second = mapped("p-2", link);
+    expect(mapped("p-2", link).id).toBe(second.id);
+    // The link now leads to p-1's folder: p-2, named by the same link, can't follow it there.
+    unlinkSync(link);
+    symlinkSync(ok, link, "junction");
+    expect(() => mapped("p-2", link)).toThrow(/already another project's folder/);
+  });
+
+  it("is still sent to the launch dialogs once it has gained a git remote the owner hasn't keyed it by", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "folder-launch-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine } = pair;
+    await board.integrations.fleet.check(machine.id);
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder } }),
+    );
+    // An agent's call there named the origin the folder has gained: noticed, not yet the project's key.
+    board.services.projects.resolve({
+      projectId: project.id,
+      workspacePath: folder,
+      origin: "github.com/acme/notes",
+      machineId: machine.id,
+    });
+    expect(board.services.projects.get(project.id)).toMatchObject({
+      repository: null,
+      onMachine: { remote: "github.com/acme/notes" },
+    });
+    const options = await board.integrations.remoteWork.sessionOptions(machine, project.id);
+    expect(options.workspaceRoot).toBe(folder);
+  });
+
+  it("follows its folder to where the owner moved it, for the launch dialogs", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "folder-launch-"));
+    stops.push(() => rmSync(dir, { recursive: true, force: true }));
+    const [a, b] = [join(dir, "a"), join(dir, "b")];
+    mkdirSync(a);
+    mkdirSync(b);
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine } = pair;
+    await board.integrations.fleet.check(machine.id);
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder: a } }),
+    );
+    const remote = board.integrations.remoteWork;
+    expect((await remote.sessionOptions(machine, project.id)).workspaceRoot).toBe(a);
+    asOwner(() => board.services.projects.update(project.id, { onMachine: { machineId: machine.id, folder: b } }));
+    expect((await remote.sessionOptions(machine, project.id)).workspaceRoot).toBe(b);
+  });
+
+  it("is set up before its first task runs there, for the launch dialogs", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "folder-launch-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine } = pair;
+    await board.integrations.fleet.check(machine.id);
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder } }),
+    );
+    const remote = board.integrations.remoteWork;
+    // The T3 Code dialog first, on its own: nothing else has set the project up there yet.
+    const t3 = await remote
+      .t3Before(machine, { op: "projectOptions", projectId: project.id, task: { labels: [], suggestedModel: null } })
+      .then(
+        () => "answered",
+        (error: unknown) => String(error),
+      );
+    // Set up, so it got as far as T3 Code, which this machine doesn't run.
+    expect(t3).toMatch(/T3 Code is not running/);
+    const options = await remote.sessionOptions(machine, project.id);
+    expect(options.workspaceRoot).toBe(folder);
+    expect(options.isRepo).toBe(false);
   });
 });

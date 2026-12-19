@@ -44,7 +44,8 @@ export const BoardFrame = z.discriminatedUnion("type", [
     protocolVersion: z.number().int().positive(),
     /**
      * A Cortex answers the machine's asks over the connection, and keeps every task itself: the machine keeps no copies
-     * and passes its agents' calls on (ADR 0042). Missing from a board, and from a server before it.
+     * and passes its agents' calls on (ADR 0042). Missing from a board, and from a server before it. Also how the machine
+     * knows its server is Cortex, so Cortex sends it to a machine of another protocol too, whose asks it refuses.
      */
     asks: z.boolean().optional(),
   }),

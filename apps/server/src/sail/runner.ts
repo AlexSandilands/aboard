@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +22,6 @@ import {
   runModelRecord,
   runNeeds,
   userMcpServers,
-  normalizeWorkspaceKey,
   type RunShape,
   type T3ModelBinding,
   type AgentHarness,
@@ -79,7 +79,7 @@ import {
   type RunnerResult,
   type RunPatch,
 } from "./types.ts";
-import { createWorktree, defaultBranchOf, removeWorktree, type Worktree } from "./worktrees.ts";
+import { createWorktree, defaultBranchOf, folderKey, removeWorktree, type Worktree } from "./worktrees.ts";
 
 // Carries out Sail's agent actions (docs/features/sail.md#runners): a new T3 Code thread, a nudge into
 // the task's live thread, or `claude -p` (or another CLI's headless mode) in a worktree of its own.
@@ -222,7 +222,7 @@ export function t3WorkspaceNote(branch: string | null, defaultBranch: string | n
 
 export function createSailRunner(deps: {
   /**
-   * The folders with no git repository a run is working in now (normalizeWorkspaceKey). A runner that works for several
+   * The folders with no git repository a run is working in now, by `folderKey`. A runner that works for several
    * boards has a Sail runner per board, which share one (runner/stores.ts): one folder is still one folder. Its own when
    * not given.
    */
@@ -559,8 +559,13 @@ export function createSailRunner(deps: {
     // T3 answers the launch at once and makes the worktree afterwards, starting with a `git fetch` in the project's
     // checkout. Launches in one pass would fetch side by side and all but one fail, so each holds the repository's gate
     // until T3 is past preparing its workspace.
+    let launched = false;
     const launchAndSettle = async () => {
+      // Inside the repository's gate and after T3's wait, with only this between it and the launch. Not again on a
+      // retry once a thread is up: that thread, linked to the task by now, is this run's own.
+      if (!launched) await request.beforeLaunch?.();
       const launch = await launchThread();
+      launched = true;
       // The launch knows best: the model's provider may not be ready, or T3 may no longer offer it.
       update({
         runner: "t3",
@@ -763,22 +768,33 @@ export function createSailRunner(deps: {
   ): Promise<RunnerResult> => {
     const s = deps.services();
     const project = s.projects.get(task.projectId);
-    if (!project.workspaceRoot) throw new Error(`${project.title} has no workspace folder to make a worktree from`);
+    const shown = project.workspaceRoot;
+    if (!shown) throw new Error(`${project.title} has no workspace folder to make a worktree from`);
+    // Read once where the folder leads, and that one answer is judged, locked and worked in: a link to a checkout, or
+    // `..` after one, is the checkout, and a link pointed elsewhere during the waits below changes nothing. The board's
+    // spelling is only shown. Only where it leads now: a folder that is gone (a link removed, so `alias/..` names
+    // nothing) is refused, never taken for the folder its spelling would be without the link.
+    let root: string;
+    try {
+      root = realpathSync.native(shown);
+    } catch {
+      throw new Error(`The project folder ${shown} doesn't exist`);
+    }
     // A folder with no git repository (a Cortex project known by its machine and folder) has no worktree to make: the
     // run works in the folder itself, and records no worktree, so cleanup never removes the user's folder.
-    if (isPlainFolder(project.workspaceRoot)) {
-      const folder = project.workspaceRoot;
+    if (isPlainFolder(root)) {
       // One run at a time there: two agents editing the same files, with no git to tell their changes apart, would
-      // undo each other's. The next one waits for a later pass (MachineWaitError), as for a machine that is busy.
-      const key = normalizeWorkspaceKey(folder);
+      // undo each other's. The next one waits for a later pass (MachineWaitError), as for a machine that is busy. By
+      // its key: two boards may name it two ways (a link to it, `..` after one, a trailing slash, another case).
+      const key = folderKey(root);
       if (inPlainFolders.has(key)) {
-        throw new MachineWaitError(`another of Sail's runs is working in ${folder}, which isn't a git repository`);
+        throw new MachineWaitError(`another of Sail's runs is working in ${shown}, which isn't a git repository`);
       }
       inPlainFolders.add(key);
       try {
         return await runHeadlessIn(request, task, options, update, {
-          cwd: folder,
-          prompt: `${request.prompt}\n\n${folderWorkspaceNote(folder, request.access === "read-only" || request.access === "none")}`,
+          cwd: root,
+          prompt: `${request.prompt}\n\n${folderWorkspaceNote(shown, request.access === "read-only" || request.access === "none")}`,
           defaultBranch: null,
         });
       } finally {
@@ -786,7 +802,7 @@ export function createSailRunner(deps: {
       }
     }
     const worktree = await createWorktree(runGit, {
-      repo: project.workspaceRoot,
+      repo: root,
       root: deps.worktreesDir,
       taskNumber: taskNumberValue(task),
       runId: request.run.id,
@@ -797,15 +813,18 @@ export function createSailRunner(deps: {
       readOnly: request.access === "read-only",
       pushGuard: true,
     });
+    // Before the agent runs, the run records no worktree, so cleanup would never find this one: a start that ends there
+    // removes it, with the branch made for it (the agent never ran, so the branch holds nothing of its own).
+    const discard = async () => {
+      await removeWorktree(runGit, worktree.path).catch(() => null);
+      await runGit(["branch", "-D", worktree.branch], root).catch(() => null);
+    };
     // Before the agent costs anything: it must be reading the commit it was asked about.
     if (request.expectHead) {
       try {
         await checkHead(worktree.path, request.expectHead);
       } catch (error) {
-        // The run records no worktree yet, so cleanup would never find this one: remove it now, with its branch (the
-        // agent never ran, so the branch holds nothing of its own).
-        await removeWorktree(runGit, worktree.path).catch(() => null);
-        await runGit(["branch", "-D", worktree.branch], project.workspaceRoot).catch(() => null);
+        await discard();
         throw error;
       }
     }
@@ -823,6 +842,7 @@ export function createSailRunner(deps: {
         pushTo: worktree.pushTo,
       },
       worktree.path,
+      discard,
     );
   };
 
@@ -834,7 +854,15 @@ export function createSailRunner(deps: {
     update: (patch: RunPatch) => void,
     where: Parameters<typeof runOnDriver>[4],
     worktreePath?: string,
+    discard?: () => Promise<void>,
   ): Promise<RunnerResult> => {
+    // After the worktree is made and every wait: the last word before the agent starts.
+    try {
+      await request.beforeLaunch?.();
+    } catch (error) {
+      await discard?.();
+      throw error;
+    }
     const s = deps.services();
     const machine = deps.machine?.() ?? null;
     const { outcome, sessionId } = await runOnDriver(

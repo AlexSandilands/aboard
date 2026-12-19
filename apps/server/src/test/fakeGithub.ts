@@ -40,6 +40,8 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
   /** An error for the next review post, which GitHub may or may not have created before answering with it. */
   let failNextReview: { message: string; landed: boolean } | null = null;
   let failNextMerge: string | null = null;
+  /** Requests answered 401 (the token refused) before GitHub reads them, by operation, each with what happens meanwhile. */
+  const unauthorizedNext = new Map<string, () => void>();
   /**
    * Branches by `owner/name`, each name to its commit; the default branch is `main`. A repository not set has `main`
    * alone, and an empty map is an empty repository.
@@ -336,6 +338,12 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     const body = JSON.parse(init?.body as string) as { query: string; variables: Record<string, unknown> };
     const operation = /^(?:query|mutation)\s+(\w+)/.exec(body.query)?.[1] ?? "anonymous";
     requests.push({ url, operation, variables: body.variables });
+    const refused = unauthorizedNext.get(operation);
+    if (refused) {
+      unauthorizedNext.delete(operation);
+      refused();
+      return new Response("", { status: 401 });
+    }
     return Response.json(handle(body.query, body.variables));
   };
 
@@ -376,6 +384,10 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     /** The next review post answers with this error; with `landed`, GitHub created the review all the same. */
     failNextReview(message: string, how: { landed: boolean }) {
       failNextReview = { message, landed: how.landed };
+    },
+    /** The next request of `operation` is answered 401, its token refused, with nothing done; `meanwhile` runs first. */
+    unauthorizedNext(operation: string, meanwhile: () => void = () => {}) {
+      unauthorizedNext.set(operation, meanwhile);
     },
     /** The next merge is refused with this message, and nothing merges. */
     failNextMerge(message: string) {

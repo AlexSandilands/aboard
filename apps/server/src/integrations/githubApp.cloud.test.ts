@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createFakeGithub, fakePr } from "../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
 import { createGitHosts, gitHostIssues } from "./gitHosts.ts";
 import { createGithubApp, githubAppLogin } from "./githubApp.ts";
 import { createGithubHost } from "./githubHost.ts";
@@ -17,14 +18,16 @@ const never = (): never => {
 };
 
 /** GitHub with the app made, and its API answered by the fake that holds the PRs. */
-function cloud(opts: { issue?: (url: string) => Response; down?: () => boolean } = {}) {
+function cloud(
+  opts: { issue?: (url: string) => Response; down?: () => boolean; graphql?: (body: string) => void } = {},
+) {
   const gh = createFakeGithub();
-  const api: FetchFn = (url, init) =>
-    opts.down?.()
-      ? Promise.reject(new TypeError("fetch failed"))
-      : url.endsWith("/graphql")
-        ? gh.fetch(url, init)
-        : Promise.resolve(opts.issue?.(url) ?? Response.json({}, { status: 404 }));
+  const api: FetchFn = (url, init) => {
+    if (opts.down?.()) return Promise.reject(new TypeError("fetch failed"));
+    if (!url.endsWith("/graphql")) return Promise.resolve(opts.issue?.(url) ?? Response.json({}, { status: 404 }));
+    opts.graphql?.(typeof init?.body === "string" ? init.body : "");
+    return gh.fetch(url, init);
+  };
   const github = createFakeGithubApp({ owner: "Kay", api });
   const h = createTestHarness({ role: "cortex", integrations: { githubFetch: github.fetch } });
   const project = h.services.projects.create({ title: "Board", repository: "github.com/kay/board" });
@@ -105,6 +108,29 @@ describe("a cloud server's poll", () => {
     expect(h.services.tasks.summary(task.id).status).toBe("done");
   });
 
+  it("merges from the Merge button only for the owner at a browser, never for an agent's credential", async () => {
+    const { gh, github, h, task, connect, link } = cloud();
+    gh.prs.set("kay/board#7", fakePr());
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["board"] });
+    h.services.plans.setPlan(task.id, { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] }, "test");
+    const added = link();
+    await h.integrations.refreshLink(added.id);
+    h.services.tasks.move(task.id, { status: "review" }, "test");
+    const merge = { method: "POST", json: { action: "merge", method: "squash" } };
+    // Auto-merge is off: an agent's credential is no person's click.
+    const { token } = h.services.devices.add({ kind: "client", name: "agent" });
+    const agent = await h.request(`/api/links/${added.id}/merge`, {
+      ...merge,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(agent.status).toBe(403);
+    expect(gh.mutations).toEqual([]);
+    const browser = await signInBrowser(h);
+    expect((await browser.request(`/api/links/${added.id}/merge`, merge)).status).toBe(200);
+    expect(gh.mutations.map((m) => m.operation)).toEqual(["MergePullRequest"]);
+  });
+
   it("judges merge_task_pr by the app's grant too, not by the account that read the PR last", async () => {
     const ready = async (permissions?: Record<string, string>) => {
       const c = cloud();
@@ -140,6 +166,96 @@ describe("a cloud server's poll", () => {
       "the signed-in GitHub account can't merge it",
     );
     expect(readOnly.gh.mutations).toEqual([]);
+  });
+
+  it("merges nothing once the owner switched auto-merge off while the app's rights were read", async () => {
+    const c = cloud();
+    c.gh.prs.set("kay/board#7", fakePr());
+    await c.connect();
+    c.github.install({ id: 1, account: "kay", repositories: ["board"] });
+    c.h.services.plans.setPlan(
+      c.task.id,
+      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+      "test",
+    );
+    const added = c.link();
+    await c.h.integrations.refreshLink(added.id);
+    c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
+    c.h.services.tasks.move(c.task.id, { status: "review" }, "test");
+    const merging = c.h.integrations.mergeTaskPr(c.task.id, {}, "agent").catch((error: unknown) => error);
+    // While the merge asks GitHub what the app may do.
+    c.h.services.tasks.update(c.task.id, { autoMerge: false }, "user");
+    expect(await merging).toBeInstanceOf(Error);
+    expect(c.gh.mutations.map((m) => m.operation)).not.toContain("MergePullRequest");
+    expect(c.h.services.tasks.summary(c.task.id).status).toBe("review");
+  });
+
+  it("merges nothing once the owner switched auto-merge off while GitHub was asked for the PR's target", async () => {
+    let switchOff = (): void => {};
+    const c = cloud({ graphql: (body) => body.includes("PullRequestMergeTarget") && switchOff() });
+    c.gh.prs.set("kay/board#7", fakePr());
+    await c.connect();
+    c.github.install({ id: 1, account: "kay", repositories: ["board"] });
+    c.h.services.plans.setPlan(
+      c.task.id,
+      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+      "test",
+    );
+    const added = c.link();
+    await c.h.integrations.refreshLink(added.id);
+    c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
+    c.h.services.tasks.move(c.task.id, { status: "review" }, "test");
+    switchOff = () => void c.h.services.tasks.update(c.task.id, { autoMerge: false }, "user");
+    await expect(c.h.integrations.mergeTaskPr(c.task.id, {}, "agent")).rejects.toThrow(/auto-merge/i);
+    expect(c.gh.mutations.map((m) => m.operation)).not.toContain("MergePullRequest");
+    expect(c.h.services.tasks.summary(c.task.id).status).toBe("review");
+  });
+
+  it("merges no PR that replaced the checked one while the app's rights were read", async () => {
+    const c = cloud();
+    c.gh.prs.set("kay/board#7", fakePr());
+    c.gh.prs.set("kay/board#8", fakePr({ number: 8, headRefOid: "f".repeat(40) }));
+    await c.connect();
+    c.github.install({ id: 1, account: "kay", repositories: ["board"] });
+    c.h.services.plans.setPlan(
+      c.task.id,
+      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+      "test",
+    );
+    const added = c.link();
+    await c.h.integrations.refreshLink(added.id);
+    c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
+    c.h.services.tasks.move(c.task.id, { status: "review" }, "test");
+    const seven = c.h.services.links.get(added.id);
+    const merging = c.h.integrations.mergeTaskPr(c.task.id, {}, "agent");
+    // While the merge asks GitHub what the app may do: #7 is unlinked and #8, at another head, linked ready.
+    c.h.services.links.remove(added.id, "user");
+    const eight = c.h.services.links.add(c.task.id, { value: "https://github.com/kay/board/pull/8" }, "user");
+    if (seven.kind !== "pr" || !seven.snapshot) throw new Error("#7 has no snapshot");
+    c.h.services.links.setSnapshot(eight.id, { ...seven.snapshot, headOid: "f".repeat(40), canMerge: false });
+    await expect(merging).rejects.toThrow(/changed/i);
+    expect(c.gh.mutations.map((m) => m.operation)).not.toContain("MergePullRequest");
+  });
+
+  it("merges nothing once the owner switched auto-merge off while GitHub refused the merge's cached token", async () => {
+    const c = cloud();
+    c.gh.prs.set("kay/board#7", fakePr());
+    await c.connect();
+    c.github.install({ id: 1, account: "kay", repositories: ["board"] });
+    c.h.services.plans.setPlan(
+      c.task.id,
+      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+      "test",
+    );
+    const added = c.link();
+    await c.h.integrations.refreshLink(added.id);
+    c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
+    c.h.services.tasks.move(c.task.id, { status: "review" }, "test");
+    c.gh.unauthorizedNext("MergePullRequest", () => c.h.services.tasks.update(c.task.id, { autoMerge: false }, "user"));
+    await expect(c.h.integrations.mergeTaskPr(c.task.id, {}, "agent")).rejects.toThrow(/auto-merge/i);
+    expect(c.gh.requests.filter((r) => r.operation === "MergePullRequest")).toHaveLength(1);
+    expect(c.gh.mutations.map((m) => m.operation)).not.toContain("MergePullRequest");
+    expect(c.h.services.tasks.summary(c.task.id).status).toBe("review");
   });
 
   it("counts the app's and its owner's comments as the board's own, and nobody else's", async () => {
@@ -264,6 +380,16 @@ describe("an epic's integration branch on a cloud server", () => {
     expect(await switchIt()).toMatchObject({ delivery: "integration", integrationBranch: branch });
     expect(gh.mutations).toHaveLength(1);
     expect(gh.branches.get("kay/board")!.get(branch)).toBe("moved-on");
+  });
+
+  it("keeps a switch back to main made while the branch was still being made", async () => {
+    const { github, h, connect, epic, switchIt, delivery } = setUp();
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["board"] });
+    const making = switchIt();
+    await h.integrations.setEpicDelivery(epic.id, "main", "user");
+    await making;
+    expect(delivery().delivery).toBe("main");
   });
 
   it("uses a branch already on GitHub as it is", async () => {

@@ -104,7 +104,6 @@ describe("automations agents write on a cloud board", () => {
     expect(text).toContain("there is no tool for you to do it");
     expect(text).toContain(`/settings/sail/custom/${custom().id}/review`);
     expect(modes()).toEqual([]);
-    expect(h.services.sail.machineConfig(machineId, { projectWork: true }).custom).toEqual([]);
 
     for (const mode of ["on", "preview"] as const) {
       expect(() =>
@@ -164,8 +163,6 @@ describe("automations agents write on a cloud board", () => {
     });
     expect(custom().proposal).toBeUndefined();
     expect(h.services.notifications.list().unread).toBe(0);
-    // A schedule is the server's to run (ADR 0044): no machine is sent it.
-    expect(h.services.sail.machineConfig(machineId, { projectWork: true }).custom).toEqual([]);
     expect((await connector.call("approve_automation", { automation: nightly.name, version: "x" })).text).toContain(
       "is on already",
     );

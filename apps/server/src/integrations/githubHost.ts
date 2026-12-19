@@ -255,6 +255,24 @@ const clipBody = (text: string): string =>
   text.length > MAX_REVIEW_BODY ? `${text.slice(0, MAX_REVIEW_BODY)}\n\n_…cut off_` : text;
 
 /** The body, with comments that can't be placed on the diff added under it, cut to what GitHub takes. */
+/** The caller's `beforePost` said not to post: its own error, passed back as it was. */
+class CallerRefusal extends Error {
+  constructor(override readonly cause: unknown) {
+    super("The caller refused the post", { cause });
+  }
+}
+
+/** The caller's check, its refusal marked so no error handling on the way out takes it for the host's. */
+const refusable = (check: (() => void) | undefined): (() => void) | undefined =>
+  check &&
+  (() => {
+    try {
+      check();
+    } catch (refusal) {
+      throw new CallerRefusal(refusal);
+    }
+  });
+
 export function foldReviewComments(body: string, comments: readonly ReviewComment[]): string {
   if (comments.length === 0) return clipBody(body);
   const items = comments.map((c) => `**\`${c.path}:${c.line}\`**\n\n${c.body}`);
@@ -405,6 +423,8 @@ export function createGithubHost(
     try {
       return await fn();
     } catch (error) {
+      // The caller's own refusal, passed back as it was.
+      if (error instanceof CallerRefusal) throw error.cause;
       throw toAppError(error, prefix);
     }
   };
@@ -610,18 +630,23 @@ export function createGithubHost(
         squashMessage: squashMessageOf(pr),
       };
     },
-    async mergeAt(ref, target, methods) {
+    async mergeAt(ref, target, methods, beforeSend) {
       let refused: unknown;
       for (const method of methods) {
         try {
-          await api.graphql(ref, MERGE_MUTATION, {
-            input: {
-              pullRequestId: target.id,
-              mergeMethod: method.toUpperCase(),
-              expectedHeadOid: target.headOid,
-              ...messageFields(method.toUpperCase(), target.squashMessage),
+          await api.graphql(
+            ref,
+            MERGE_MUTATION,
+            {
+              input: {
+                pullRequestId: target.id,
+                mergeMethod: method.toUpperCase(),
+                expectedHeadOid: target.headOid,
+                ...messageFields(method.toUpperCase(), target.squashMessage),
+              },
             },
-          });
+            { beforeSend },
+          );
           return method;
         } catch (error) {
           // Only a refusal of the method itself moves on to the next; anything else (a conflict, a stale head) won't
@@ -644,18 +669,26 @@ export function createGithubHost(
         if (sha.length < 7 || !(head.toLowerCase().startsWith(sha) || sha.startsWith(head.toLowerCase()))) {
           throw new StaleReviewError(head, input.reviewedSha);
         }
+        // After the last read, immediately before each send (a resend with a fresh token too): the caller's last word
+        // on posting at all.
+        const beforeSend = refusable(input.beforePost);
         const post = (comments: readonly ReviewComment[], body: string) =>
-          api.graphql(ref, POST_REVIEW_MUTATION, {
-            input: {
-              pullRequestId: id,
-              commitOID: head,
-              event: REVIEW_EVENTS[input.event ?? "comment"],
-              body,
-              ...(comments.length > 0
-                ? { threads: comments.map((c) => ({ path: c.path, line: c.line, side: "RIGHT", body: c.body })) }
-                : {}),
+          api.graphql(
+            ref,
+            POST_REVIEW_MUTATION,
+            {
+              input: {
+                pullRequestId: id,
+                commitOID: head,
+                event: REVIEW_EVENTS[input.event ?? "comment"],
+                body,
+                ...(comments.length > 0
+                  ? { threads: comments.map((c) => ({ path: c.path, line: c.line, side: "RIGHT", body: c.body })) }
+                  : {}),
+              },
             },
-          });
+            { beforeSend },
+          );
         // GitHub can create the review and still answer with an error ("internal error, try again"): a review that is
         // there counts as posted, or the retry would review the same commit twice. Only after an error that may be
         // that: a clear refusal posted nothing, and an older review at this head must not stand in for it.
@@ -701,6 +734,7 @@ export function createGithubHost(
         const review = posted.data.addPullRequestReview.pullRequestReview;
         return { id: review.databaseId ?? null, url: review.url, headOid: head, folded };
       } catch (error) {
+        if (error instanceof CallerRefusal) throw error.cause;
         if (error instanceof AppError) throw error;
         // Say whose failure it is: the card would otherwise read like one of ours. The reason stays, so a caller can
         // tell a failure that may pass from one that won't.
@@ -731,19 +765,27 @@ export function createGithubHost(
     },
     async readRepoPr(ref) {
       await requireSignedIn(ref.host);
-      return asAppError(() => repoPrs.readRepoPr(ref));
+      const pr = await asAppError(() => repoPrs.readRepoPr(ref));
+      const owners = [...ownLogins()];
+      return owners.length > 0 ? { ...pr, owners } : pr;
     },
     async unchangedSince(ref, base, head, baseRef) {
       await requireSignedIn(ref.host);
       return asAppError(() => repoPrs.unchangedSince(ref, base, head, baseRef));
     },
-    async postComment(ref, body) {
+    async postComment(ref, body, beforePost) {
       await requireSignedIn(ref.host);
-      return asAppError(() => repoPrs.postComment(ref, body), "GitHub couldn't post the comment: ");
+      return asAppError(
+        () => repoPrs.postComment(ref, body, refusable(beforePost)),
+        "GitHub couldn't post the comment: ",
+      );
     },
-    async editComment(at, nodeId, body) {
+    async editComment(at, nodeId, body, beforePost) {
       await requireSignedIn(at.host);
-      return asAppError(() => repoPrs.editComment(at, nodeId, body), "GitHub couldn't edit the comment: ");
+      return asAppError(
+        () => repoPrs.editComment(at, nodeId, body, refusable(beforePost)),
+        "GitHub couldn't edit the comment: ",
+      );
     },
     async replyOnThread(at, threadId, body) {
       await requireSignedIn(at.host);

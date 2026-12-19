@@ -389,8 +389,6 @@ export function registerFleetApiRoutes(
       if (dryRun) return c.json(check);
       if (!check.ok || folder === null) throw new AppError("VALIDATION", check.error ?? "That folder can't be used");
       copies.setCheckout(project, folder, named);
-      // A project new here, or newly the board's, gets the board's Sail switches for it now.
-      services.runnerSail.reapply();
       return c.json(check);
     }),
   );
@@ -400,7 +398,7 @@ export function registerFleetApiRoutes(
       // The board no longer has the project (moved to another board, or deleted): its folder stops being this
       // store's, so a call that names only the folder isn't taken for this board's too. Unknown here is nothing to forget.
       const machineName = c.req.query("machineName");
-      if (copies.forgetProject(idParam(c), machineName)) services.runnerSail.reapply();
+      copies.forgetProject(idParam(c), machineName);
       return noContent(c);
     }),
   );
@@ -428,7 +426,8 @@ export function registerFleetApiRoutes(
     }),
   );
 
-  // The board's Sail, which this machine runs over the tasks it holds (fleet.md#sail-on-the-machine).
+  // What of the board's Sail holds the runs it sends here: limits, Pause Sail, the approval gate
+  // (fleet.md#sail-on-the-machine).
   app.put(
     FLEET_SAIL_PATH,
     handle(async (c) => {

@@ -7,7 +7,7 @@ import {
   type T3ThreadSnapshot,
 } from "@repo/contracts";
 import { dirname } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
@@ -429,6 +429,108 @@ describe("review fallbacks", () => {
     await fallbacks.idle();
     expect(jobs.map((j) => j.round.id)).toEqual([round()!.id]);
     expect(round()?.status).toBe("submitted");
+  });
+
+  it("drops a board review the previous machine finished after the task moved to another", async () => {
+    let finish!: (review: HeadlessReview) => void;
+    const { s, task, fallbacks, round, jobs, machine } = setup({
+      headless: true,
+      review: () => new Promise((resolve) => (finish = resolve)),
+    });
+    const other = s.fleet.add({ instanceId: "laptop-1", name: "laptop", routes: [{ kind: "socket", deviceId: "e" }] });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    await fallbacks.tick();
+    expect(jobs.map((j) => j.machineId)).toEqual([machine.id]);
+    // Reassigned while engine reviews: what engine reviewed is no longer the task's work.
+    s.holds.place(task.id, other.id, "user", { from: machine.id });
+    finish({ summary: "Clean on engine", findings: [], costUsd: null });
+    await fallbacks.idle();
+    expect(round()).toMatchObject({ status: "pending", summary: null });
+    // The next pass reviews it on the machine that holds it now.
+    await fallbacks.tick();
+    finish({ summary: "Clean on laptop", findings: [], costUsd: null });
+    await fallbacks.idle();
+    expect(jobs.map((j) => j.machineId)).toEqual([machine.id, other.id]);
+    expect(round()).toMatchObject({ status: "submitted", summary: "Clean on laptop" });
+  });
+
+  it("puts a review back in the queue that the previous machine gave up when the task moved", async () => {
+    let fail!: (error: Error) => void;
+    const { s, task, fallbacks, round, machine } = setup({
+      headless: true,
+      review: () => new Promise((_resolve, reject) => (fail = reject)),
+    });
+    const other = s.fleet.add({ instanceId: "laptop-1", name: "laptop", routes: [{ kind: "socket", deviceId: "e" }] });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    await fallbacks.tick();
+    // Reassigned: the previous machine is told to stop the review, which then fails there.
+    s.holds.place(task.id, other.id, "user", { from: machine.id });
+    fail(new Error("It was cancelled on engine"));
+    await fallbacks.idle();
+    expect(round()).toMatchObject({ status: "pending", error: "The task moved to another machine mid-review" });
+  });
+
+  it("keeps a review whose send caught the task's fence up with the machine's", async () => {
+    const { s, task, fallbacks, round } = setup({
+      headless: true,
+      review: () => {
+        // As the dispatch does when the machine refuses below a higher count (a restore): same hold, raised count.
+        const fence = s.holds.fence(task.id);
+        s.holds.catchUp(task.id, fence + 15, fence);
+        return Promise.resolve({ summary: "Clean", findings: [], costUsd: null });
+      },
+    });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    await fallbacks.tick();
+    await fallbacks.idle();
+    expect([round()?.status, round()?.error, round()?.summary]).toEqual(["submitted", null, "Clean"]);
+  });
+
+  it("fails a review its task's stop ended, and doesn't send it again", async () => {
+    let fail!: (error: Error) => void;
+    const { s, task, fallbacks, round, jobs } = setup({
+      headless: true,
+      review: () => new Promise((_resolve, reject) => (fail = reject)),
+    });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    await fallbacks.tick();
+    // Same machine, stopped: reviewOnMachine answers this rather than the review.
+    s.holds.stopped(task.id);
+    fail(new Error("#1 was stopped"));
+    await fallbacks.idle();
+    expect(round()).toMatchObject({ status: "failed", error: "#1 was stopped", summary: null });
+    await fallbacks.tick();
+    await fallbacks.idle();
+    expect(jobs).toHaveLength(1);
+  });
+
+  it("drops a finished review whose task moved, or was stopped, while its usage was recorded", async () => {
+    for (const change of ["move", "stop"] as const) {
+      const { s, task, fallbacks, round } = setup({
+        headless: true,
+        review: () => Promise.resolve({ summary: "Clean", findings: [], costUsd: 1 }),
+      });
+      const other = s.fleet.add({
+        instanceId: "laptop-1",
+        name: "laptop",
+        routes: [{ kind: "socket", deviceId: "e" }],
+      });
+      const record = s.usage.recordRun.bind(s.usage);
+      vi.spyOn(s.usage, "recordRun").mockImplementation(async (run) => {
+        const from = s.holds.get(task.id)!.machineId;
+        if (change === "move") s.holds.place(task.id, other.id, "user", { from });
+        else s.holds.stopped(task.id);
+        return record(run);
+      });
+      s.tasks.move(task.id, { status: "review" }, "user");
+      await fallbacks.tick();
+      await fallbacks.idle();
+      expect([change, round()?.status, round()?.summary]).toEqual([
+        change,
+        change === "move" ? "pending" : "failed",
+        null,
+      ]);
+    }
   });
 
   it("records why a headless review failed", async () => {

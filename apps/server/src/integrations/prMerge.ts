@@ -173,7 +173,13 @@ export function createPrMerges(deps: {
    */
   const mergeChecked = async (
     link: TaskLink,
-    input: { into: "epic" | "default"; base: string; headOid: string; method?: MergeMethod },
+    input: {
+      into: "epic" | "default";
+      base: string;
+      headOid: string;
+      method?: MergeMethod;
+      stillAllowed?: (() => void) | undefined;
+    },
   ): Promise<{ method: MergeMethod }> => {
     const notHosted = () => new AppError("VALIDATION", `Only a ${kindLabels()} pull request can be merged`);
     if (link.kind !== "pr" || !link.ref) throw notHosted();
@@ -212,7 +218,8 @@ export function createPrMerges(deps: {
       if (methods.length === 0) {
         throw new AppError("VALIDATION", "The repository allows no merge method (merge commit, squash or rebase)");
       }
-      merged = await host.mergeAt(pr.ref, target, methods);
+      // Asked immediately before each send, after the host's token is in hand: nothing awaits between it and the merge.
+      merged = await host.mergeAt(pr.ref, target, methods, input.stillAllowed);
     } catch (error) {
       // Show the new head, or the PR merged or closed by hand, so the next check doesn't try the old head again.
       return failed(pr, error);
@@ -268,7 +275,13 @@ export function createPrMerges(deps: {
     },
     async mergeIntoDefaultBranch(link, input) {
       await claimed(link, CLAIMED_BY.default, () =>
-        mergeChecked(link, { into: "default", base: input.base, headOid: input.headOid, method: input.method }),
+        mergeChecked(link, {
+          into: "default",
+          base: input.base,
+          headOid: input.headOid,
+          method: input.method,
+          stillAllowed: input.stillAllowed,
+        }),
       );
     },
   };

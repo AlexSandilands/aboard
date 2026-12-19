@@ -80,6 +80,9 @@ const OWNERS_WRITES = [
   /^\/api\/backup\/restore-board$/,
   // Where the board is copied to, all of it.
   /^\/api\/backup\/cloud(?:\/|$)/,
+  // The PR row's Merge, which needs no auto-merge flag because it is the owner's own click. An agent merges through
+  // merge_task_pr, which holds it to the flag (github-prs.md#merge_task_pr).
+  /^\/api\/links\/[^/]+\/merge$/,
 ];
 
 /** Requests this process makes to itself. Nothing that arrives over the network can be one. */

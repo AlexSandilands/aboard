@@ -85,6 +85,8 @@ async function setup(opts: { agent?: (job: AgentJob) => string | Promise<string>
       projectId: project.id,
       title: "Ship the thing",
       plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
+      // Flagged, as a start of it is: the machine asks Cortex before it launches one (startCheck).
+      sail: true,
     }),
   );
   // The user chose the project's folder on the machine (ADR 0019): its clone of origin.

@@ -154,7 +154,8 @@ which serve always sets there; only on that socket is serve's login header belie
   A machine without one swaps a short code for it at `/fleet/join`
   ([ADR 0031](decisions/0031-a-machine-joins-with-a-short-code.md), [Fleet](features/fleet.md#joining-with-a-code)).
 - **What only the owner's browser writes:** `OWNERS_WRITES` in `publicGuard.ts` covers settings, Sail, suggestions,
-  skills, templates, the Fleet routes, restoring a whole board, the cloud backup, and every path under
+  skills, templates, the Fleet routes, restoring a whole board, the cloud backup, the PR row's Merge
+  (`POST /api/links/:id/merge`, which needs no auto-merge flag because it is the owner's own click), and every path under
   `/api/projects/:id` but `recurring`: a project's repository and
   folder decide what its tasks run. Under `local` an agent on this computer is refused these too; only a page of the
   server writes them. A task's own starts are not in it: `POST /api/tasks/:id/t3-thread`, `/session` and
@@ -253,11 +254,11 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `fleet` | This board's row for each of the server's `machines` (the same id): name, prefix and what the machine last said of itself to this board ([Fleet](features/fleet.md#connecting-a-machine)). Not part of a backup; a machine's credential is a `devices` row of the server |
 | `task_holds`, `fleet_sync`, `lost_holds`, `gone_holds`, `task_fences` | Cortex's side of the tasks its machines run: which machine each task runs on, how far each machine's log is read, the tasks a machine lost and hasn't given up yet, those a restore took off the board that a machine is still told to stop, and each task's fence count, which every hold and stop moves on ([Fleet](features/fleet.md#held-tasks), [the dispatch fence](features/fleet.md#the-dispatch-fence)). Not part of a backup |
 | `machine_picks`, `machine_uptime` | Cortex's [Any machine](features/fleet.md#any-machine): the machine picked for each task and why; and how long each machine was online each day. Not part of a backup |
-| `sail_work`, `sail_machines` | Cortex's side of [work without a task](features/cortex.md#work-without-a-task): which machine may be acting on an automation's work in a project, written before it is told; and the machine picked for an automation in a project, over its Runs on. Not part of a backup |
+| `sail_work`, `sail_machines` | Cortex's side of [work without a task](features/cortex.md#work-without-a-task): which machine may still be acting on an automation's work in a project from before ADR 0044 (legacy: nothing writes a row now, and each is released at the end of a successful, complete read of the machine's log, once the machine has the current config and no run of it is going there); and the machine picked for an automation in a project, over its Runs on. Not part of a backup |
 | `machine_reports` | What each machine last said to this board of its agent CLIs, their models and plan limits, one row per machine and part ([plan limits](features/plan-limits.md)). Not part of a backup |
 | `machine_commits`, `activity_watermarks` | The commits each machine said were made in its checkout of a project, and where the last read of each machine's activity stopped ([stats](features/stats.md#commits)). Not part of a backup |
 | `project_folders` | Cortex's map of each project's folder on each machine, as the machines last reported it and as set up from the board ([Fleet](features/fleet.md#projects-on-a-machine)). Not part of a backup |
-| `change_log`, `copied_projects`, `runner_state`, `revoked_fences` | A runner's side: the ordered log of what its own Sail did and the notifications it raised, which Cortex reads ([the change log](features/fleet.md#the-change-log)); which of the board's projects each of its projects is, and the folder chosen for it; its log's epoch and the board's settings it works by; and for each task the fence count below which nothing it is sent starts. Not part of a backup |
+| `change_log`, `copied_projects`, `runner_state`, `revoked_fences` | A runner's side: the ordered log of the notifications it raised and settings sync, which Cortex reads (runs its own Sail did come only from before it ran none, until they drain) ([the change log](features/fleet.md#the-change-log)); which of the board's projects each of its projects is, and the folder chosen for it; its log's epoch and the board's settings it works by; and for each task the fence count below which nothing it is sent starts. Not part of a backup |
 | `secrets` | Cortex only: credentials one board holds, such as its backup's deploy key, encrypted with a key from the cookie secret ([Cortex](features/cortex.md#secrets)). Not part of a backup |
 | `image_copies` | Cortex only: which pasted images are in the bucket, and when one was deleted ([Pasted images](features/attachments.md#in-a-cloud-servers-bucket)). Not part of a backup |
 | `label_colors`    | Label colour overrides (a hue); labels without a row take a hue hashed from their name                                        |
@@ -269,7 +270,7 @@ There are two kinds of database: each board's `data.sqlite`, below, and the serv
 | `sail_recurring` | Recurring-task rules: project, template, schedule, flag, the cursor and the last task made ([sail](features/sail.md)) |
 | `sail_custom` | Custom automations: name, trigger, filters, action and when it was armed ([sail](features/sail.md#custom-automations)) |
 | `skills`, `machine_skills` | The board's own skills (the user's and those automations brought; built-ins are the app's), and each machine's choice for one: off or its own text ([MCP](features/mcp.md#the-boards-skills)). Skills are in a backup; the choices aren't |
-| `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, runner details, the machine it was sent to and ran on, cost, error, needs attention             |
+| `sail_runs`  | What Sail did or would do: automation, task, dedupe key, status, whether it started an agent, runner details, the machine it was sent to and ran on, cost, error, needs attention |
 | `sail_auto_pauses` | An automation paused in one project after failing there several times in a row, until the user resumes it |
 | `repo_pr_reviews` | What Sail last did on each other person's pull request it reviews that no task links to. Not part of a backup |
 | `task_session_requests` | Orchestrate's requests for a new agent session on a task, kept once taken up or dropped. Not part of a backup |

@@ -1,8 +1,8 @@
 import { normalizeWorkspaceKey, type PrSnapshot } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
@@ -200,6 +200,30 @@ describe("projects", () => {
       // An archived one comes back rather than a second.
       s.projects.update(one.id, { archived: true });
       expect(s.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } }).id).toBe(one.id);
+    });
+
+    it("brings an archived one back only for the same folder as its machine names folders", () => {
+      const { s, engine, bridge } = cloud();
+      s.fleet.observe(bridge, { version: "1.0.0", protocolVersion: 1, platform: "win32-x64" });
+      const inside = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside" } });
+      s.projects.update(inside.id, { archived: true });
+      // Off Windows a backslash is part of a name: another folder, which the looser key can't tell apart.
+      expect(() => s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo\\inside" } })).toThrow(
+        "/srv/repo\\inside can't be told apart from /srv/repo/inside on engine: choose another folder",
+      );
+      expect(s.projects.get(inside.id).archivedAt).not.toBeNull();
+      expect(s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside/" } }).id).toBe(inside.id);
+      // A doubled slash names the same folder, as the folder picker spells it once: either way round.
+      const doubled = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo//doubled" } });
+      s.projects.update(doubled.id, { archived: true });
+      expect(s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/doubled" } }).id).toBe(doubled.id);
+      const single = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/single" } });
+      s.projects.update(single.id, { archived: true });
+      expect(s.projects.create({ onMachine: { machineId: engine, folder: "/srv//repo/single" } }).id).toBe(single.id);
+      // On Windows the same folder may be named in another case or with the other slash.
+      const app = s.projects.create({ onMachine: { machineId: bridge, folder: "C:\\Repo\\App" } });
+      s.projects.update(app.id, { archived: true });
+      expect(s.projects.create({ onMachine: { machineId: bridge, folder: "c:/repo/app" } }).id).toBe(app.id);
     });
 
     it("runs only on its machine, and re-points or re-keys by its repository", () => {
@@ -504,6 +528,29 @@ describe("repositoryRootOf", () => {
     expect(isPlainFolder(join(root, "missing"))).toBe(false);
   });
 
+  /** A repository with `inside`, a plain `notes/child`, `alias` linked to `repo/inside` and `repo/out` to `notes/child`. */
+  const linked = () => {
+    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
+    mkdirSync(join(root, "repo", ".git"), { recursive: true });
+    mkdirSync(join(root, "repo", "inside"), { recursive: true });
+    mkdirSync(join(root, "notes", "child"), { recursive: true });
+    // Junctions on Windows, which need no rights there; links elsewhere.
+    symlinkSync(join(root, "repo", "inside"), join(root, "alias"), "junction");
+    symlinkSync(join(root, "notes", "child"), join(root, "repo", "out"), "junction");
+    return { alias: join(root, "alias"), out: join(root, "repo", "out") };
+  };
+
+  it("judges a folder named through a link where it leads: a link into a repository is in it", () => {
+    expect(isPlainFolder(linked().alias)).toBe(false);
+  });
+
+  // Windows takes `..` off a path before the file system sees it; elsewhere it is the link target's parent.
+  it.skipIf(process.platform === "win32")("judges `..` after a link from where the link leads", () => {
+    const { alias, out } = linked();
+    expect(isPlainFolder(`${alias}/..`)).toBe(false);
+    expect(isPlainFolder(`${out}/..`)).toBe(true);
+  });
+
   it("looks no higher than GIT_CEILING_DIRECTORIES, as git doesn't", () => {
     const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
     mkdirSync(join(root, ".git"));
@@ -522,8 +569,9 @@ describe("repositoryRootOf", () => {
     const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
     mkdirSync(join(root, ".git"));
     mkdirSync(join(root, "ceiling", "notes"), { recursive: true });
-    // Named in another case than the folder: on Windows it is the same folder.
-    vi.stubEnv("GIT_CEILING_DIRECTORIES", join(root, "CEILING"));
+    // Named in another case than the folder: on Windows it is the same folder. After an empty entry, as written: one
+    // resolved is read in the file system's own case, which only Windows would find here.
+    vi.stubEnv("GIT_CEILING_DIRECTORIES", `${delimiter}${join(root, "CEILING")}`);
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
     Object.defineProperty(process, "platform", { value: "win32" });
     onTestFinished(() => {
@@ -531,6 +579,104 @@ describe("repositoryRootOf", () => {
       vi.unstubAllEnvs();
     });
     expect(repositoryRootOf(join(root, "ceiling", "notes"))).toBe(join(root, "ceiling", "notes"));
+  });
+
+  describe("GIT_CEILING_DIRECTORIES named through a link", () => {
+    /** `entries` after the run's own ceiling, which keeps a `.git` above the temp folder out. */
+    const ceilings = (...entries: string[]) => {
+      vi.unstubAllEnvs();
+      vi.stubEnv("GIT_CEILING_DIRECTORIES", [process.env.GIT_CEILING_DIRECTORIES ?? "", ...entries].join(delimiter));
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+    };
+    /** The checkout git itself finds from `cwd`, or null where it finds none. */
+    const gitTop = (cwd: string): string | null => {
+      try {
+        return git(cwd, "rev-parse", "--show-toplevel");
+      } catch {
+        return null;
+      }
+    };
+    /** A checkout `app` with `c/notes`, `link` leading to `c` and `c/out` to `<outside>/unrelated/child`. */
+    const checkout = () => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "tb-repo-")));
+      const app = join(root, "app");
+      mkdirSync(join(app, "c", "notes"), { recursive: true });
+      git(root, "init", "-q", app);
+      mkdirSync(join(root, "unrelated", "child"), { recursive: true });
+      symlinkSync(join(app, "c"), join(app, "link"));
+      symlinkSync(join(root, "unrelated", "child"), join(app, "c", "out"));
+      return { root, app, notes: join(app, "link", "notes") };
+    };
+
+    // POSIX links, which git resolves as Node does.
+    it.skipIf(process.platform === "win32")("stops at a ceiling named through a link, as git does", () => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "tb-repo-")));
+      mkdirSync(join(root, "real", "ceiling", "notes"), { recursive: true });
+      git(root, "init", "-q", join(root, "real"));
+      symlinkSync(join(root, "real", "ceiling"), join(root, "link"));
+      ceilings(join(root, "link"));
+      for (const notes of [join(root, "link", "notes"), join(root, "real", "ceiling", "notes")]) {
+        expect(gitTop(notes)).toBeNull();
+        expect(isPlainFolder(notes)).toBe(true);
+      }
+    });
+
+    it.skipIf(process.platform === "win32")(
+      "looks past a ceiling whose `..` after a link leads out of the checkout, as git does",
+      () => {
+        const { app, notes } = checkout();
+        ceilings(`${app}/c/out/..`);
+        expect(gitTop(notes)).toBe(app);
+        expect(isPlainFolder(notes)).toBe(false);
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "stops at a ceiling that is a link to a folder on the way, unless an empty entry before it says take it as written",
+      () => {
+        const { app, notes } = checkout();
+        ceilings(join(app, "link"));
+        expect(gitTop(notes)).toBeNull();
+        expect(isPlainFolder(notes)).toBe(true);
+        // Git doesn't resolve the entries after an empty one: `app/link` is then no folder the walk passes.
+        ceilings("", join(app, "link"));
+        expect(gitTop(notes)).toBe(app);
+        expect(isPlainFolder(notes)).toBe(false);
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "skips a ceiling git skips: relative, or one whose real path can't be read",
+      () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), "tb-repo-")));
+        const ceiling = join(root, "real", "ceiling");
+        mkdirSync(join(ceiling, "notes"), { recursive: true });
+        git(root, "init", "-q", join(root, "real"));
+        symlinkSync(join(root, "nowhere"), join(ceiling, "dangling"));
+        const notes = join(ceiling, "notes");
+        for (const entry of [`${ceiling}/nonexistent/..`, `${ceiling}/dangling/..`, relative(process.cwd(), ceiling)]) {
+          ceilings(entry);
+          expect({ entry, top: gitTop(notes) }).toEqual({ entry, top: join(root, "real") });
+          expect({ entry, plain: isPlainFolder(notes) }).toEqual({ entry, plain: false });
+        }
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "takes an entry after an empty one as written, `..` and all, as git does",
+      () => {
+        const { app, notes } = checkout();
+        ceilings("", `${app}/c/out/..`);
+        expect(gitTop(notes)).toBe(app);
+        expect(isPlainFolder(notes)).toBe(false);
+        // A trailing slash is the folder itself.
+        ceilings("", `${app}/c/`);
+        expect(gitTop(notes)).toBeNull();
+        expect(isPlainFolder(notes)).toBe(true);
+      },
+    );
   });
 });
 

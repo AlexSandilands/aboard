@@ -54,7 +54,7 @@ import { InterpreterMissingError, type RunScript } from "../integrations/scriptR
 import { SHELL_OUTPUT_TAIL, type RunShell, type ShellResult } from "../integrations/shellCommand.ts";
 import type { Services } from "../services/types.ts";
 import { SAIL_BACKGROUND_MAX } from "./engine.ts";
-import { agentHold } from "./limits.ts";
+import { agentHold, machineAgentHold } from "./limits.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "./runnerOptions.ts";
 import { defineAutomation, type ActionResult, type Automation, type Candidate, type CheckContext } from "./types.ts";
 
@@ -200,7 +200,7 @@ export interface CustomAutomationDeps {
    * A cloud server's: the machine a scheduled automation's check script runs on in a project now, named or picked on
    * Any machine (ADR 0044); null while none can take it, so the check waits. Unset, it runs here.
    */
-  checkOn?: (automation: string, projectId: string) => RunMachine | null;
+  checkOn?: (automation: string, projectId: string, needsAgent: boolean) => RunMachine | null;
   /** The board's variables, which a project's own override. */
   boardVariables: () => readonly AutomationVariable[];
 }
@@ -357,14 +357,16 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       // Its failure this slot is already recorded (the run's act forgot it, or a restart did): run again only once
       // that run is retried, which retires its key.
       if (services.sail.hasRun(automationKey, failedKey(stamp), dryRun)) return [];
+      // In the cloud it runs on a machine: none can take it now, so the slot waits, as an agent's run would.
+      // Picked as its items' agents would be (a live check starts them), so Any machine passes over one held back.
+      const on = deps.checkOn ? deps.checkOn(automationKey, project.id, !dryRun) : null;
+      if (deps.checkOn && !on) return [];
       // No agent could start now, so the items would only wait: run the script once one can. A dry run starts none.
-      if (!dryRun && agentHold(services, engine, now)) return [];
+      // Its items' agents run where the check does, so that machine's quiet hours and caps decide, as for its runs.
+      if (!dryRun && (on ? machineAgentHold(services, on.id, now) : agentHold(services, engine, now))) return [];
       // Scripts aren't agent runs, so the agent caps don't bound them: this does, across automations and projects.
       const running = [...deps.checkRuns.values()].filter((r) => r.state.kind === "running").length;
       if (running >= SAIL_BACKGROUND_MAX) return [];
-      // In the cloud it runs on a machine: none can take it now, so the slot waits, as an agent's run would.
-      const on = deps.checkOn ? deps.checkOn(automationKey, project.id) : null;
-      if (deps.checkOn && !on) return [];
       const there = on ? { ...project, workspaceRoot: deps.folderOn?.(on.id, project.id) ?? null } : project;
       const run: CheckRun = {
         slot: stamp,
@@ -610,10 +612,12 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       const task = candidate.taskId ? services.tasks.summary(candidate.taskId) : null;
       const projectId = task?.projectId ?? candidate.projectId;
       const project = projectId ? services.projects.get(projectId) : null;
-      // Sent to a machine for a task none holds: its folder is the machine's, and what runs there says where.
+      // Sent to a machine for a task none holds, or for a task a machine holds: it runs in that machine's folder for
+      // the project, which is what its values name.
       const { sentTo } = ctx.run;
+      const runsOn = sentTo?.id ?? task?.hold?.machineId ?? null;
       const there =
-        sentTo && project ? { ...project, workspaceRoot: deps.folderOn?.(sentTo.id, project.id) ?? null } : project;
+        runsOn && project ? { ...project, workspaceRoot: deps.folderOn?.(runsOn, project.id) ?? null } : project;
       const values = customValues(custom, there, task, data, await scopeOf(project));
 
       if (action.kind === "agent") {

@@ -17,6 +17,7 @@ import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
 import { machineWorkingAgents, roomOnMachine, STARTS_AGENTS } from "../limits.ts";
+import { liveAgent } from "../liveAgent.ts";
 import {
   defineAutomation,
   MachineWaitError,
@@ -150,6 +151,29 @@ export function workingAgents(services: Services, now: Date): number {
 /** One per entry into Planned, so moving a task out and back in is another try. */
 const startKey = (task: TaskSummary) => `start:${task.id}:${task.statusChangedAt}`;
 
+/**
+ * Asked by the machine right before it launches a start Cortex sent it, after every wait there (T3 Code coming up, the
+ * repository's gate): why it mustn't, or null. The same rule as the check and the action here (`liveAgent`), on the
+ * task as it is now, so an agent that went back to work while the start waited stops it.
+ */
+export function startRefusal(services: Services, runId: string): string | null {
+  let run;
+  try {
+    run = services.sail.run(runId);
+  } catch {
+    return "Sail's start of it is gone";
+  }
+  if (run.automation !== SAIL_START_PLANNED || !run.taskId) return null;
+  if (!SAIL_ACTIVE_STATUSES.includes(run.status)) return "Sail's start of it has ended";
+  let task;
+  try {
+    task = services.tasks.summary(run.taskId);
+  } catch {
+    return "its task is gone";
+  }
+  return notStartable(task) ?? liveAgent(services, task.id, run.id);
+}
+
 /** The agent automations, whose runs take room. */
 const agentKeys = (services: Services) =>
   services.sail
@@ -167,7 +191,13 @@ export const agentsAtWork = (services: Services, now: Date): number =>
  */
 export function wouldStart(services: Services, task: TaskSummary): boolean {
   const { sail } = services;
-  if (notStartable(task) !== null || sail.hasRun(SAIL_START_PLANNED, startKey(task), false)) return false;
+  if (
+    notStartable(task) !== null ||
+    sail.hasRun(SAIL_START_PLANNED, startKey(task), false) ||
+    liveAgent(services, task.id) !== null
+  ) {
+    return false;
+  }
   const self = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
   const resolved = self && sail.resolve(self, task.projectId, task.parent?.id ?? null);
   return resolved?.enabled === true && !resolved.preview && !sail.isAutoPaused(SAIL_START_PLANNED, task.projectId);
@@ -339,9 +369,11 @@ export const startPlanned = defineAutomation({
     // Priority tasks first, whatever their project; then project order, then board position.
     const candidates = projects
       .flatMap(({ project }, projectIndex) =>
-        // A lane with no folder (General) has nothing to check out, and no T3 project to start a thread in. A cloud
-        // server's projects have no folder, only a repository, and start on a machine.
-        !project.workspaceRoot && !project.t3ProjectId && !(handsOverByRoom && project.repository)
+        // A lane with no folder (General) has nothing to check out, and no T3 project to start a thread in. Cortex's
+        // projects have no folder, only a repository or a machine's folder (onMachine), and start on a machine.
+        !project.workspaceRoot &&
+        !project.t3ProjectId &&
+        !(handsOverByRoom && (project.repository || project.onMachine))
           ? []
           : services.tasks
               .summaries({ projectId: project.id, status: "planned" })
@@ -384,6 +416,7 @@ export const startPlanned = defineAutomation({
       .filter((c) => !c.preview)
       .map((c) => c.candidate)
       .filter((c) => !services.sail.hasRun(SAIL_START_PLANNED, c.dedupeKey, false))
+      .filter((c) => liveAgent(services, c.taskId) === null)
       // A task a machine's own Sail starts takes none of this server's room, even before its run is back here.
       .filter((c) => ownsTask?.(c.taskId) !== false);
     // Hand-overs take none of the room below.
@@ -404,6 +437,9 @@ export const startPlanned = defineAutomation({
     const task = services.tasks.summary(candidate.taskId!);
     const reason = notStartable(task);
     if (reason) return { status: "skipped", summary: `Skipped ${taskLabel(task)}: ${reason}` };
+    // Its key given back: this entry is tried again once that agent is done.
+    const live = liveAgent(services, task.id, run.id);
+    if (live) return { status: "skipped", release: true, summary: `Skipped ${taskLabel(task)}: ${live}` };
 
     const prompt = [
       taskHandoffPrompt({ task, boardUrl, mode: "work", linkedThread: true }),
@@ -423,15 +459,9 @@ export const startPlanned = defineAutomation({
         run,
         label: "Start planned",
         prompt,
-        // A wait for T3 can take minutes: the task may have been started by hand, moved or archived meanwhile.
-        stillWanted: () => {
-          try {
-            return notStartable(services.tasks.summary(task.id)) === null;
-          } catch {
-            // Deleted meanwhile.
-            return false;
-          }
-        },
+        // A wait for T3 can take minutes: the task may have been started by hand, moved or archived meanwhile, or an
+        // agent linked to it gone back to work. A machine asks the same right before its launch (`startRefusal`).
+        stillWanted: () => startRefusal(services, run.id) === null,
         operation: "taskRun",
         shape: "taskRun",
         options: config,
@@ -447,7 +477,14 @@ export const startPlanned = defineAutomation({
       });
     } catch (error) {
       if (error instanceof RunAbandonedError) {
-        return { status: "skipped", summary: `Skipped ${taskLabel(task)}: ${error.message}` };
+        // Given back when it was an agent of the task's at work that stopped it, judged again here by the same rule:
+        // this entry is tried once that agent is done. Any other reason ends the entry.
+        const stillLive = liveAgent(services, task.id, run.id) !== null;
+        return {
+          status: "skipped",
+          ...(stillLive ? { release: true } : {}),
+          summary: `Skipped ${taskLabel(task)}: ${error.message}`,
+        };
       }
       // The machine went away as it was handed over. The task goes on waiting for it, and the key is given up so the
       // pass after it is back starts it.

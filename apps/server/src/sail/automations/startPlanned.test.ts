@@ -1,14 +1,17 @@
-import type { SailRun } from "@repo/contracts";
+import { CustomAction, customAutomationKey, SAIL_AUTO_ARCHIVE, type SailRun } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { placementTo } from "../../test/sail.ts";
+import type { WorkMachine } from "../../integrations/fleet/workWait.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
+import { cloudPlacement } from "../placement.ts";
 import { NO_GIT_HOSTS } from "../../integrations/gitHosts.ts";
-import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts";
+import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Automation, type Runner, type RunnerRequest } from "../types.ts";
+import { autoArchive } from "./autoArchive.ts";
 import { SAIL_START_PLANNED, notStartable, START_POLL_MS, startPlanned } from "./startPlanned.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { machineWorkingAgents } from "../limits.ts";
+import { liveAgent } from "../liveAgent.ts";
 import { ownersTask, projectOnMachine } from "../../test/tasks.ts";
 
 /** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
@@ -29,13 +32,27 @@ interface Behaviour {
   abandon?: boolean;
   /** Which runner it is, and so what it records: a thread, or a worktree and a session. */
   headless?: boolean;
+  /** Something that changes while the runner waits for T3 Code, before it asks `stillWanted`. */
+  whileWaiting?: (taskId: string) => void;
+  /** The thread is on the machine, which reports on it only when it changes (fleet/sync.ts). */
+  remote?: boolean;
+  /** The agent is still at work until this settles. */
+  working?: Promise<void>;
 }
 
-function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
+function setup(
+  opts: {
+    now?: () => Date;
+    behaviour?: Behaviour;
+    alsoBuiltIn?: Automation[];
+    /** Work of a task no machine holds goes to the test's machine, as a custom automation's does. */
+    sendsWork?: boolean;
+  } = {},
+) {
   const requests: RunnerRequest[] = [];
   let threads = 0;
   const behaviour: Behaviour = opts.behaviour ?? {};
-  const h = createTestHarness({ integrations: { automations: [startPlanned] } });
+  const h = createTestHarness({ integrations: { automations: [startPlanned, ...(opts.alsoBuiltIn ?? [])] } });
   const s = h.services;
   const runner: Runner = {
     start: (request, update = () => {}) => {
@@ -44,6 +61,12 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
       // Handed over as it starts: the machine holds the task from then on (handOverFirst).
       if (!s.holds.get(taskId)) {
         repos.holds.insert({ taskId, machineId: machine.id, heldAt: new Date().toISOString() });
+      }
+      if (behaviour.whileWaiting) {
+        behaviour.whileWaiting(taskId);
+        if (request.stillWanted?.() === false) {
+          return Promise.reject(new RunAbandonedError("an older start's agent is at work again"));
+        }
       }
       if (behaviour.abandon) {
         // A task started by hand while the runner waited for T3 Code.
@@ -60,7 +83,13 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
               runner: "t3",
               threadUrl: s.links.add(
                 taskId,
-                { t3Thread: { environmentId: "env-1", threadId: `thread-${++threads}` } },
+                {
+                  t3Thread: {
+                    environmentId: "env-1",
+                    threadId: `thread-${++threads}`,
+                    ...(behaviour.remote ? { machine: { id: "engine-1", name: "engine" } } : {}),
+                  },
+                },
                 "sail",
               ).url,
             } as const);
@@ -68,17 +97,22 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
       if (behaviour.onStart) behaviour.onStart(request, taskId);
       else if (!behaviour.fail || behaviour.headless) s.tasks.move(taskId, { status: "in_progress" }, "agent");
       if (behaviour.fail) return Promise.reject(new Error(behaviour.fail));
-      return Promise.resolve({ ...patch, result: null });
+      return (behaviour.working ?? Promise.resolve()).then(() => ({ ...patch, result: null }));
     },
   };
   // Placed as Cortex places it: a start hands the task to the machine its project runs on, which the test's machine
   // can always take. The fake runner stands in for the hand-over and the start sent with it.
   const noMachine = { machine: null, wait: { reason: "no-machine", detail: "" } } as const;
+  let workGoes: WorkMachine = noMachine;
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
     runner,
-    placement: placementTo(() => h.services, noMachine),
+    placement: cloudPlacement(() => true, {
+      services: () => h.services,
+      workMachine: () => workGoes,
+      taskWorkMachine: () => workGoes,
+    }),
     boardUrl: () => "http://127.0.0.1:5317",
     debounceMs: 5,
     tickMs: 1_000_000,
@@ -92,6 +126,7 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
     name: "engine",
     routes: [{ kind: "socket", deviceId: "d-1" }],
   });
+  if (opts.sendsWork) workGoes = { machine: { id: machine.id, name: machine.name }, wait: null };
   /** How many tasks the machine starts at once: Cortex starts as many as it has room for. */
   const machineCap = (maxConcurrent: number) => s.sail.setMachineLimits(machine.id, { maxConcurrent });
   const project = projectOnMachine(s, machine.id, "Alpha", "github.com/acme/app");
@@ -627,6 +662,112 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     expect(requests).toHaveLength(2);
   });
 
+  it("starts no second agent while the first start's thread still works, and does once it is done", async () => {
+    const { machineCap, s, task, pass, requests, turnOn, thread } = setup();
+    const t = task("Flagged");
+    machineCap(3);
+    turnOn();
+    await pass();
+    expect(requests).toHaveLength(1);
+    thread(t.id, "working");
+    // Sent back to Planned while its agent is still at it: its start ended once the thread was up.
+    s.tasks.move(t.id, { status: "planned" }, "user");
+    await pass();
+    expect(requests).toHaveLength(1);
+    // The same entry is tried once the agent is done.
+    thread(t.id, "idle");
+    await pass();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("sees an earlier start's working thread past a later start that launched nothing", async () => {
+    const { machineCap, s, task, pass, requests, turnOn, thread, behaviour } = setup();
+    const t = task("Flagged");
+    machineCap(3);
+    turnOn();
+    await pass();
+    thread(t.id, "idle");
+    // Its next entry's start fails before any thread is up.
+    behaviour.fail = "T3 isn't connected";
+    s.tasks.move(t.id, { status: "in_progress" }, "user");
+    s.tasks.move(t.id, { status: "planned" }, "user");
+    await pass();
+    expect(requests).toHaveLength(2);
+    delete behaviour.fail;
+    // The first thread is at work again, and the task enters Planned once more.
+    thread(t.id, "working");
+    s.tasks.move(t.id, { status: "in_progress" }, "user");
+    s.tasks.move(t.id, { status: "planned" }, "user");
+    await pass();
+    await pass();
+    expect(requests).toHaveLength(2);
+    thread(t.id, "idle");
+    await pass();
+    expect(requests).toHaveLength(3);
+  });
+
+  it("counts a machine's thread busy past ten minutes as at work: the machine reports only changes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { machineCap, s, task, pass, requests, turnOn, thread } = setup({ behaviour: { remote: true } });
+    const t = task("Flagged");
+    machineCap(3);
+    turnOn();
+    await pass();
+    thread(t.id, "working");
+    vi.setSystemTime(Date.now() + 1_000);
+    s.tasks.move(t.id, { status: "planned" }, "user");
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    await pass();
+    expect(requests).toHaveLength(1);
+    // The control: once the machine says it is idle, the entry starts.
+    thread(t.id, "idle");
+    await pass();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("gives the entry back when the wait ended because an older start's thread went back to work", async () => {
+    const { machineCap, s, task, pass, requests, turnOn, thread, behaviour } = setup();
+    const t = task("Flagged");
+    machineCap(3);
+    turnOn();
+    await pass();
+    thread(t.id, "idle");
+    s.tasks.move(t.id, { status: "planned" }, "user");
+    behaviour.whileWaiting = (id) => thread(id, "working");
+    await pass();
+    expect(requests).toHaveLength(2);
+    delete behaviour.whileWaiting;
+    await pass();
+    expect(requests).toHaveLength(2);
+    thread(t.id, "idle");
+    await pass();
+    expect(requests).toHaveLength(3);
+  });
+
+  it("sees a start under way however many dry runs came after it", async () => {
+    const { machineCap, s, task, pass, requests, turnOn } = setup();
+    const t = task("Flagged");
+    machineCap(3);
+    // An earlier entry's start, its headless agent still at work.
+    const going = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: `start:${t.id}:earlier`, summary: "Start", taskId: t.id },
+      dryRun: false,
+    })!;
+    s.sail.start(going.id);
+    // Then a Preview stretch: dry runs of the task, newer than it.
+    for (let i = 0; i < 25; i++) {
+      s.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: { dedupeKey: `start:${t.id}:dry-${i}`, summary: "Start", taskId: t.id },
+        dryRun: true,
+      });
+    }
+    turnOn();
+    await pass();
+    expect(requests).toEqual([]);
+  });
+
   it("never retries a failed start, flags the task and notifies, until the task re-enters Planned", async () => {
     const { machineCap, s, task, pass, runs, requests, turnOn, behaviour } = setup({
       behaviour: { fail: "T3 isn't connected" },
@@ -866,5 +1007,90 @@ describe("start planned tasks: skipped when no longer eligible", () => {
       update: () => {},
     });
     expect(result).toMatchObject({ status: "skipped" });
+  });
+});
+
+describe("start planned tasks: another agent run of the task", () => {
+  it("counts a run kept from before runs recorded what they start, unless a built-in that starts none made it", () => {
+    const { s, db, task } = setup({ alsoBuiltIn: [autoArchive] });
+    const t = task("Build");
+    const shell = asOwner(() =>
+      s.customAutomations.create({
+        name: "Was an agent",
+        trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } },
+        filters: { labels: [], excludeLabels: [] },
+        action: CustomAction.parse({ kind: "shell", command: "echo hello" }),
+      } as never),
+    );
+    let n = 0;
+    /** A running run of `automation` on the task, as one recorded before migration 105 reads. */
+    const kept = (automation: string) => {
+      const run = s.sail.start(
+        s.sail.record({
+          automation,
+          candidate: { dedupeKey: `kept:${++n}`, summary: "Kept", taskId: t.id, projectId: t.projectId },
+          dryRun: false,
+        })!.id,
+      );
+      db.prepare("UPDATE sail_runs SET starts_agent = NULL WHERE id = ?").run(run.id);
+      return run;
+    };
+    const archiving = kept(SAIL_AUTO_ARCHIVE);
+    expect(liveAgent(s, t.id)).toBeNull();
+    s.sail.finish(archiving.id, { status: "succeeded", summary: "Done" });
+    // A custom automation reads as a shell command now, but may have been an agent when its run began.
+    kept(customAutomationKey(shell.id));
+    expect(liveAgent(s, t.id)).toMatch(/still going/);
+  });
+
+  it("records what the automation it launches starts, not what it reads as after an edit during the pass", async () => {
+    let go!: () => void;
+    const gate = new Promise<void>((resolve) => (go = resolve));
+    let finish!: () => void;
+    // Built in, so it runs before any custom automation in a pass, and the pass waits for it.
+    const waiting: Automation = {
+      ...autoArchive,
+      key: "test_waiting",
+      alwaysOn: true,
+      check: () => gate.then(() => []),
+    };
+    const { s, task, engine, requests, turnOn, machineCap } = setup({
+      alsoBuiltIn: [waiting],
+      sendsWork: true,
+      behaviour: { headless: true, onStart: () => {}, working: new Promise((resolve) => (finish = resolve)) },
+    });
+    const look = asOwner(() =>
+      s.customAutomations.create({
+        name: "Look",
+        trigger: { kind: "status_change", to: "planned", from: null },
+        filters: { labels: [], excludeLabels: [] },
+        action: CustomAction.parse({ kind: "agent", prompt: "Look around" }),
+      } as never),
+    );
+    const key = customAutomationKey(look.id);
+    asOwner(() => s.sail.setScope("board", null, key, { mode: "on" }));
+    // Room for both on the machine: only the rule can hold the second back.
+    machineCap(3);
+    const agent = s.customAutomations.get(look.id).action;
+    const t = task("Build", { sail: false });
+    const first = engine.pass();
+    try {
+      // Turned into a shell command while the pass waits, which still launches the agent it read at its start.
+      asOwner(() =>
+        s.customAutomations.update(look.id, { action: CustomAction.parse({ kind: "shell", command: "echo hello" }) }),
+      );
+      go();
+      await vi.waitFor(() => expect(requests.map((r) => r.run.automation)).toEqual([key]));
+      asOwner(() => s.customAutomations.update(look.id, { action: agent }));
+      s.tasks.update(t.id, { sail: true }, "user");
+      turnOn();
+      await engine.pass();
+      expect(requests).toHaveLength(1);
+      expect(liveAgent(s, t.id)).toMatch(/still going/);
+    } finally {
+      finish();
+      await first;
+      await engine.idle();
+    }
   });
 });

@@ -1191,6 +1191,39 @@ describe("github postReview", () => {
     expect(retry!.input.body).toContain("A comment");
   });
 
+  it("asks the caller after reading the PR and before each post, and posts nothing it refuses", async () => {
+    const { gh, github } = setup([ghLink("l1", 7)]);
+    gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890" }));
+    const asked: number[] = [];
+    const refused = new Error("the owner switched approving off");
+    gh.failNextThreadedReview();
+    const beforePost = () => {
+      asked.push(gh.mutations.length);
+      // The first post goes; the one with its comments folded in is refused.
+      if (asked.length > 1) throw refused;
+    };
+    const posting = github.postReview(ref, { reviewedSha: "abcdef1", body: "x", comments, beforePost });
+    await expect(posting).rejects.toBe(refused);
+    expect(asked).toEqual([0, 1]);
+    expect(gh.mutations).toHaveLength(1);
+  });
+
+  it("asks the caller again before resending a review GitHub refused for its cached token", async () => {
+    const { gh, github } = setup([ghLink("l1", 7)]);
+    gh.prs.set("o/r#7", fakePr({ headRefOid: "abcdef1234567890" }));
+    // A first read caches the token the post is sent with.
+    await github.prHead(ref);
+    const refused = new Error("the owner switched approving off");
+    let switchedOff = false;
+    gh.unauthorizedNext("PostPullRequestReview", () => (switchedOff = true));
+    const beforePost = () => {
+      if (switchedOff) throw refused;
+    };
+    const posting = github.postReview(ref, { reviewedSha: "abcdef1", body: "x", comments: [], beforePost });
+    await expect(posting).rejects.toBe(refused);
+    expect(gh.mutations).toEqual([]);
+  });
+
   describe("when GitHub answers with an error", () => {
     const body = `${prReviewHeader()}\n\nSummary`;
     const internal = "An internal error occurred, please try again.";

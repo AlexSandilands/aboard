@@ -936,7 +936,10 @@ describe("a machine's project-run job", () => {
     const project = asOwner(() =>
       board.services.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }),
     );
-    const task = asOwner(() => board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN }));
+    // Flagged, as a start of it is: the machine asks Cortex before it launches one (startCheck).
+    const task = asOwner(() =>
+      board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN, sail: true }),
+    );
     const host = runner.integrations.runnerHost;
     const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
     // Cortex numbers what it does to a task (task_fences): the loss was its second, so what it sent before is refused.
@@ -949,6 +952,8 @@ describe("a machine's project-run job", () => {
           dryRun: false,
         })!.id,
       );
+      // As Cortex records a run it sends a machine (sendRun), which the machine's check before the launch asks about.
+      board.services.sail.ranOn(run.id, machine.id);
       host.work.start({
         id: run.id,
         kind: "project-run",
@@ -971,17 +976,27 @@ describe("a machine's project-run job", () => {
       await vi.waitFor(async () => expect((await host.work.read(id, 0, 0)).state).not.toBe("running"), SERVER_WAIT);
       return host.work.read(id, 0, 0);
     };
-    const stale = await ended(jobFor("stale", 1));
+    const staleId = jobFor("stale", 1);
+    const stale = await ended(staleId);
     expect(stale).toMatchObject({ state: "failed", error: { name: "RunAbandonedError" } });
     expect(starts).toBe(0);
     // Handed to it again since: a run under the new hold starts, whatever the clocks said.
-    expect(await ended(jobFor("fresh", 3))).toMatchObject({ state: "done" });
+    // Cortex ends the refused start as it reads the job, so it isn't taken for one still going.
+    board.services.sail.finish(staleId, { status: "failed", summary: "Refused" });
+    const freshId = jobFor("fresh", 3);
+    expect(await ended(freshId)).toMatchObject({ state: "done" });
     expect(starts).toBe(1);
-    // A stop that reaches the machine before the run it overtook is refused it too.
+    // Cortex ends it and its session as it reads the job, so neither is taken for an agent still at work.
+    board.services.sail.finish(freshId, { status: "succeeded", summary: "Done" });
+    for (const link of board.services.tasks.summary(task.id).links) {
+      if (link.kind === "agent_session")
+        board.services.links.setSnapshot(link.id, { status: "finished", inApp: false });
+    }
+    // A stop that reaches the machine before the run it overtook is refused it too: by the stop, nothing else.
     await host.stopper.stop(task.id, "requested", [], 5);
     expect(await ended(jobFor("overtaken", 4))).toMatchObject({
       state: "failed",
-      error: { name: "RunAbandonedError" },
+      error: { name: "RunAbandonedError", message: expect.stringMatching(/stopped after this was sent/) },
     });
     expect(starts).toBe(1);
   });

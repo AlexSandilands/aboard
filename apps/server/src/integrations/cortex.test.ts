@@ -1,9 +1,19 @@
-import { SAIL_FIX_PRS, SAIL_IMPROVE, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
+import {
+  BOARD_REVIEWER,
+  SAIL_FIX_PRS,
+  SAIL_IMPROVE,
+  SAIL_ORCHESTRATE,
+  SAIL_REVIEW_PRS,
+  SAIL_START_PLANNED,
+} from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { asOwner } from "../test/signIn.ts";
 import { CLOUD_STANDS, withoutComputer } from "./cortex.ts";
+import { REVIEW_WATCHDOG_INTERVAL_MS } from "./reviewFallbacks.ts";
 
 // The cortex role: the server in the cloud, with none of the user's folders, terminals or agents.
 
@@ -288,6 +298,50 @@ describe("a cloud server after a restart", () => {
     expect(integrations.heldFreshness.settled("m1")).toBe(false);
     now = new Date("2026-12-14T12:03:00Z");
     expect(integrations.heldFreshness.settled("m1")).toBe(true);
+  });
+
+  it("runs the review watchdog: a board review a restart cut short goes back in the queue, then it ticks", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const h = createTestHarness({ role: "cortex", pollers: true, integrations: { log: { warn() {}, info() {} } } });
+    const s = h.services;
+    try {
+      s.settings.update({ autoReview: true, providers: [{ id: "claude-code", enabled: true }] });
+      const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
+      const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+      const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Ship", plan }));
+      const machine = s.fleet.add({
+        instanceId: "engine-1",
+        name: "engine",
+        routes: [{ kind: "socket", deviceId: "d" }],
+      });
+      createRepos(h.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+      s.tasks.move(task.id, { status: "review" }, "claude");
+      const round = s.reviews.list(task.id)[0]!;
+      s.reviews.setRoundStatus(round.id, "running", { actor: BOARD_REVIEWER });
+      const asked = vi.spyOn(s.reviews, "roundsWithStatus");
+      h.integrations.start();
+      expect(s.reviews.list(task.id)[0]).toMatchObject({ status: "pending", error: "The board restarted mid-review" });
+      asked.mockClear();
+      vi.advanceTimersByTime(REVIEW_WATCHDOG_INTERVAL_MS);
+      expect(asked.mock.calls.map(([status]) => status)).toContain("pending");
+    } finally {
+      h.integrations.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves the review watchdog to Cortex: a runner keeps no rounds", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const h = createTestHarness({ role: "runner", pollers: true, integrations: { log: { warn() {}, info() {} } } });
+    try {
+      const asked = vi.spyOn(h.services.reviews, "roundsWithStatus");
+      h.integrations.start();
+      vi.advanceTimersByTime(REVIEW_WATCHDOG_INTERVAL_MS * 2);
+      expect(asked).not.toHaveBeenCalled();
+    } finally {
+      h.integrations.stop();
+      vi.useRealTimers();
+    }
   });
 
   it("runs its timers without any of them asking for a computer", async () => {

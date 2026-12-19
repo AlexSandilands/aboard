@@ -18,7 +18,10 @@ import { cloneProgress, cloneProjectOperation, type OperationContext } from "./o
 import {
   checkCheckout,
   checkCloneTarget,
+  contains,
   expandHome,
+  isFullPath,
+  projectFolderRefusal,
   shortenHome,
   suggestCheckouts,
   type FolderRules,
@@ -253,5 +256,37 @@ describe("cloning a project", () => {
       "Receiving objects:  12% (1/8)",
     );
     expect(cloneProgress("Cloning into 'app'...")).toBeNull();
+  });
+});
+
+describe("a folder project's folder", () => {
+  it("is refused at a filesystem root, which holds the runner's own data", () => {
+    const own = mkdtempSync(join(tmpdir(), "own-"));
+    try {
+      const ownRules = { home: tmpdir(), forbidden: [own], machineName: () => "box" };
+      const root = process.platform === "win32" ? own.slice(0, 3) : "/";
+      expect(projectFolderRefusal(root, ownRules)).toMatch(/holds the runner's own data/);
+    } finally {
+      rmSync(own, { recursive: true, force: true });
+    }
+  });
+
+  it("knows a root holds every folder on it, on Windows as elsewhere", () => {
+    expect(contains("/", "/home/me", "posix")).toBe(true);
+    expect(contains("/home/me", "/home/me2", "posix")).toBe(false);
+    expect(contains("C:\\", "c:\\Users\\me", "win32")).toBe(true);
+    expect(contains("\\\\server\\share\\", "\\\\server\\share\\notes", "win32")).toBe(true);
+    expect(contains("C:\\Users", "C:\\Users2", "win32")).toBe(false);
+  });
+
+  it("must be a full path: on Windows with its drive or share, not one relative to the current drive", () => {
+    expect(isFullPath("/home/me/notes", "posix")).toBe(true);
+    expect(isFullPath("notes", "posix")).toBe(false);
+    expect(isFullPath("C:\\notes", "win32")).toBe(true);
+    expect(isFullPath("c:/notes", "win32")).toBe(true);
+    expect(isFullPath("\\\\server\\share\\notes", "win32")).toBe(true);
+    expect(isFullPath("\\notes", "win32")).toBe(false);
+    expect(isFullPath("/notes", "win32")).toBe(false);
+    expect(isFullPath("C:notes", "win32")).toBe(false);
   });
 });
