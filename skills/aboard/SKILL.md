@@ -30,18 +30,14 @@ While Cortex can't be reached, every call through the runner answers `UNAVAILABL
 on the code and try the call again later. One that says the answer was lost may have been made: read the task again
 before you repeat it.
 
-Nothing starts on a task until the user has approved it. A task they create on the board is approved, and so is one
-an agent creates through the runner inside the board on their own computer. Every other machine has a trust level the
-user sets: on **Ask**, the default, a task its agents create says **Approval: needed** in `get_task`, with where it came
-from, and waits until the user turns Sail on for it, moves it to Planned or starts a thread on it from its hand-off menu
-on the board (**New T3 Code thread**), or tells their connector yes. On **Trusted** it is approved and lands in Backlog,
-and nothing starts on it until the user moves it to Planned or starts it; only they can. On **Full trust** it is approved and lands where it would. Whatever the level,
-don't turn Sail on for a task (`sail: "on"`) unless the user told you to: for an approved task that alone lets Sail
-start it. `get_task` says which applies. The **Start** next to a plan step only marks the step, so don't send them there. Create tasks as usual, and pass `cameFrom: "email"` for one made from an email. Until an approved
-task starts, changing its title, description, plan, project or machine takes the approval back, so make only the changes
-the user asked for; step progress, notes, labels and the Sail flag don't. `NEEDS_APPROVAL` means the same: tell the user,
-and don't start the work another way. Only the user's connector has `approve_task`: it says what the task is and where it
-came from, and calls the tool, with the version `get_task` gave, only once the user has said yes to that task.
+Nothing starts on a task until the user has approved it. Whether a task you create is approved depends on where you
+call from: through the runner of the computer Cortex runs on, with nobody signing in there, you act as the user;
+through another machine, on the trust the user gave it; and a task made from an email always waits. Go by what
+`get_task` says (**Approval: needed** while it waits; a task a Trusted machine approved also waits, in Backlog, for
+the user to move or start it). `NEEDS_APPROVAL` means the task waits for the user: tell them, and don't start the work
+another way. Don't turn Sail on for a task (`sail: "on"`) unless the user told you to. Until an approved task starts, a change to its title, description, plan,
+project or machine can take the approval back, so make only the changes the user asked for; step progress, notes,
+labels and the Sail flag don't. Pass `cameFrom: "email"` for a task made from an email.
 
 Tasks are referenced as `#42`, steps as `"2.3"` (phase 2, step 3). Some older tasks carry a machine's prefix, `#E7`:
 use it as written. A runner can work for several boards, which may each have a `#12`: when a number is unclear there,
@@ -49,19 +45,13 @@ the call is refused with each task's id, so call again with the id of the one yo
 can't say whether it has the number, the call is refused too: call again later, or with the task's id. A link to the board names a
 task in `?task=`, by number or uuid: for `<board>/?task=351`, call `get_task("351")` instead of opening the link.
 
-Cortex runs nothing itself: every task runs on one of the user's machines. `get_task` says `Machine: <name>` before
-the task goes there and `Held by: <name>` once it has (when Sail or a session starts it). The machine keeps no copy of
-the task: an agent there reads and changes any task, as its calls go to Cortex. The choice is the user's: set or change
-it with `machine` on `create_task` / `add_to_backlog` / `update_task` (`null` there follows the epic's choice, then the
-project's default) only when they name the machine, and never pick one yourself. The user can also choose `"any"` (Any
-machine): the board picks a ready machine with room as the task starts, and `get_task` says which one and why, or why
-it waits; pass it too only when they say so. That only says where the task will run, and only until it starts.
-`list_machines` shows each machine with whether it is online and ready, for when they ask or you ask them. A task with
-no machine stays in Planned: when a result says it has none, ask the user which one, or whether the board should pick.
-Only the user moves a started task to another machine; no tool does. It moves at once, and the old machine is told to
-stop and push. A finished task (Done, Won't do or archived) is let go once nothing works on it there, and `get_task`
-then says `Ran on: <name>`; that machine also removes the task's worktrees that hold nothing unpushed, so push before
-you finish. If `get_task` has a `Branch:` line, go on on the branch it names and never push to the old ones it lists.
+Cortex runs nothing itself: every task runs on one of the user's machines, and the machine keeps no copy of it, so an
+agent there reads and changes any task. `get_task` says `Machine: <name>` before the task goes there and `Held by:
+<name>` once it has. Set `machine` on `create_task` / `add_to_backlog` / `update_task` only when the user names one
+(`null` follows the epic, then the project; `"any"`, Any machine, lets the board pick as the task starts, only when they
+say so); never pick one yourself. A task with no machine stays in Planned: ask the user which one. Only the user moves a
+started task to another machine. A finished task's machine removes its worktrees that hold nothing unpushed, so push
+before you finish. If `get_task` has a `Branch:` line, go on on the branch it names and never push to the old ones it lists.
 
 The user can keep several boards on one server, such as one for work and one for personal things; its instructions name
 them when you connect. You still have one connection, and each call goes to the board that has the task, folder,
@@ -214,7 +204,8 @@ number from before the move is answered with where the task is now and its uuid.
    review or PR step with `update_plan`). Do it for real: open the changed surface in a browser, in each state you introduced (menus open,
    warnings showing, a narrow phone width where the layout can change), save the screenshots as JPEG or WebP at
    a sensible width (each must be under 5 MB), and look at every one. Fix whatever looks wrong and capture
-   again before moving to Review. Attach them in the same call that finishes the step:
+   again before moving to Review. Through your machine's runner, attach them in the same call that finishes the step
+   (calling Cortex itself, which reads no files, put them in the PR's description instead):
    `update_step(task, "4.2", status: "done", images: ["/abs/path/menu-open.jpg", ...])` (absolute paths, up to
    10, PNG/JPEG/WebP/GIF; a bad path attaches nothing). They show under the step and in `get_task`'s Images.
    A capture you didn't look at doesn't count; moving a `ui` task to Review without screenshots draws a
@@ -232,7 +223,7 @@ number from before the move is answered with where the task is now and its uuid.
 
 6. **Link on creation and pickup.** Link the task's ticket when the task is created: pass its key in
    `links` to `create_task` / `add_to_backlog`, or call `link`. Keys in the title may be linked
-   automatically; if a link is wrong (a key that is no ticket), `unlink` it. Link your own session or thread when you start work (see below). `link` PR URLs
+   automatically; if a link is wrong (a key that is no ticket), `unlink` it. Link your own session or thread when you start work, through your machine's runner (see below). `link` PR URLs
    as soon as the PR is open (with local review on, only after the review loop ends, see step 7); GitHub PRs show live checks/review state on the board. `link` is
    idempotent, so linking twice is harmless.
 7. **Status transitions.** `in_progress` while implementing → `review` when the work is done → `done`
@@ -387,6 +378,7 @@ review as a separate pass yourself and `submit_review` with actor `self-review`.
 ## Linking your session or thread
 
 Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one.
+Only through your machine's runner: Cortex itself can't tell which session is yours, so calling it directly, don't.
 Through the runner on your machine, `set_plan` and `move_task` to `in_progress` remind you how, and `get_task` asks on a
 task already in progress. Linking
 again is harmless, even when someone else's thread or session is already linked, and a task can have several. A

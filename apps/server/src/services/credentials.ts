@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
-// The credentials this server issues, to a paired board (fleetAuth.ts) and to the devices of a cloud board
-// (devices.ts): `<id>.<secret>`, where the id finds the row and only the secret's hash is stored.
+// The credentials this server issues to its devices and machines (devices.ts): `<id>.<secret>`, where the id finds
+// the row and only the secret's hash is stored.
 
 /** A credential's `last_used_at` is for the user to read, so it is written at most this often. */
 export const TOUCH_INTERVAL_MS = 60 * 1000;

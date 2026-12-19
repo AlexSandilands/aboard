@@ -1,7 +1,7 @@
 import type { Device } from "@repo/contracts";
 import type { Context } from "hono";
 
-// Whose credential a request came with, as the guard that checked it says (guard.ts, publicGuard.ts).
+// Whose credential a request came with, as Cortex's guard (publicGuard.ts) set it.
 
 export interface Caller {
   /** Null where nobody has to be signed in. */

@@ -1863,7 +1863,9 @@ below) doesn't end it:
   on from the start's own while the machine was asked (a stop, a hold placed or ended), the raise still happens but the
   start doesn't take it, and ends at its next check. `FENCE_LIMIT` (2³¹) is the import limit: a machine's count is
   taken on trust, so the board catches up to one no higher than that; one above it is passed over and logged, and
-  changes nothing (the machine then goes on refusing what the board sends of that task, which fails closed). The
+  changes nothing: the board's own count stays where it was. The machine refuses only a count strictly lower than
+  the one it reported, so it refuses what the board sends of that task until the board's count reaches that one, which
+  fails closed. The
   board's own stops and placements count on past it, one at a time, so they never tie, and they are kept as they are
   when the board opens again. Past `FENCE_COUNT_MAX` (the largest whole number the database and JavaScript both count
   exactly, less one) the board moves no count on: a stop there stops what it can without one, and a start of the task
@@ -2120,7 +2122,7 @@ inside the `review.task` operation instead ([local review](local-review.md#a-tas
 Cortex runs every automation of every task ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md))
 and decides every run of work without a task
 ([ADR 0044](../decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)); each run goes to its machine as a
-job. `runsSail` is false for every machine, so `boardPlacement` leaves no candidate to a machine's own engine, and
+job. `runsSail` is false for every machine, so a machine's own engine is given no task's candidates, and
 `cloudPlacement` (`sail/placement.ts`) says where each run is sent (`sendsTo`) and which machine it counts on
 (`countsOn`).
 
@@ -2426,18 +2428,15 @@ the first did (`replacements.followed`). The place answers to the server's id th
 **A project that moves to another board** ([Moving a project](project-moves.md)) has its folder on each machine set up
 for the other board's store by the server after the move (`carryFolders`), with the same check as choosing it on the
 machine's card. A machine that can't be reached or refuses is listed in the move's result, and the folder is chosen again
-on its card. The old board's store keeps its mapping of the folder, so a call there that names only that folder is
-refused as shared by two boards, as after deleting a project.
+on its card. The old board then asks each machine to forget the project ([projects on a machine](#projects-on-a-machine),
+**Forgetting one**), so the folder is the new board's store's alone and a call that names only that folder goes there.
 
 ### A board that was also a runner
 
-Until #401 a board could run tasks for another board in a second server in its own process (ADR 0017, retired by
-[0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)), switched on under **Let other
-machines run tasks here**. It is gone, with the board role itself: this computer's runner is the one inside its Cortex
-([Cortex](cortex.md#this-computers-runner)) or the service's, each a normal runner that joins with a code. What an older
-version's hosted runner kept stays in `<board data dir>/runner`; bringing the old boards into Cortex
-([board moves](board-moves.md)) reads only its instance id there, so a machine with that id needs nothing from it. Cortex
-still knows an older version's own runner when one connects (`clonesProjects`, [above](#projects-on-a-machine)).
+An older version's board could host a runner in its own process ([ADR 0017](../decisions/0017-board-hosts-a-runner.md),
+retired by [0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)). What it kept stays in
+`<board data dir>/runner`; bringing the old boards into Cortex ([board moves](board-moves.md)) reads only its instance id
+there. Cortex still knows such a runner when one connects (`clonesProjects`, [above](#projects-on-a-machine)).
 
 ### Running a runner while developing
 

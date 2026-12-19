@@ -112,12 +112,12 @@ export interface BoardHost extends Boards {
   projectMoves: ProjectMoves;
   /** A Cortex's: moves of the whole server to or from another host (ADR 0043). */
   serverMoves: ServerMoves | null;
-  /** A Cortex's: boards brought from the old board server's folder, and board files (#410). */
+  /** A Cortex's: boards brought from the old board server's folder, and board files. */
   bringing: BoardBringing | null;
 }
 
 /**
- * The boards' side of bringing boards in (#410) and of the whole server's move (ADR 0043): a board built apart until it
+ * The boards' side of bringing boards in and of the whole server's move (ADR 0043): a board built apart until it
  * is whole, and one archived to leave.
  */
 export interface MovingBoards {

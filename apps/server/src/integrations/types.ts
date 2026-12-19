@@ -140,22 +140,22 @@ export interface Integrations {
   prAgentHints(pr: { host: string; repo: string; number: number }): PrAgentHints;
   /** Board-served run tools: the live run tokens and the git host their tools read (`/mcp/run`). */
   readonly runTools: RunToolsContext;
-  /** The machines this board is connected to: installing, pairing, their links and updates. */
+  /** The machines connected to this server: joining, their links and updates. */
   readonly fleet: FleetIntegration;
   /** What this server answers a board with when it is a runner. */
   readonly runnerHost: RunnerHost;
-  /** A board's hand-overs, replay and edit queue for the tasks its machines hold. */
+  /** Cortex's hand-overs of tasks to its machines, and the machines' logs it reads. */
   readonly fleetSync: FleetSync;
   /**
    * Stops what works on a task, wherever that is (fleet.md#stopping-a-running-task): on the machine holding it, else on
    * this computer. The task itself stays as it is. Answers what was stopped and what wasn't, as short phrases.
    */
   stopTask(taskId: string, reason: string): Promise<StoppedWork>;
-  /** Whether the board's copy of each machine's held tasks is current after a wake (machines/freshness.ts). */
+  /** Whether Cortex has read each machine's log since a wake, so its held tasks can be judged (fleet/freshness.ts). */
   readonly heldFreshness: HeldFreshness;
   /** The board's Sail sent to the machines that run their own, and what each has of it. */
   readonly sailSync: SailSync;
-  /** A board's work on its machines: runs, commands and transcripts for the tasks they hold. */
+  /** Cortex's work on its machines: runs, commands and transcripts for the tasks they hold. */
   readonly remoteWork: RemoteWork;
   /** Each connected machine's agent CLIs, models and plan limits, as it last said (docs/features/plan-limits.md). */
   readonly machineProviders: MachineProvidersIntegration;
@@ -229,16 +229,16 @@ export interface Integrations {
    * Models, refs and defaults for starting a T3 Code thread for a task. With `handoffId` the suggested model is that
    * custom hand-off's, for the dialog it opens.
    */
-  /** `moveTo`: where the window's strip puts a session that writes code on a started task (#234). */
+  /** `moveTo`: where the window's strip puts a session that writes code on a started task. */
   t3LaunchOptions(taskId: string, handoffId?: string, moveTo?: string): Promise<T3LaunchOptions>;
-  /** Whether a started task can move to `to` (a machine's id, or `here`) for a session that writes code (#234). */
+  /** Whether a started task can move to `to` (a machine's id, or `here`) for a session that writes code. */
   moveCheck(taskId: string, to: string, kind: "t3" | "session"): Promise<MoveCheck>;
   /**
    * On a cloud board, the machine a task on Any machine would go to if it started now, with why, or why none can take
    * it (fleet.md#any-machine); null for any other task.
    */
   machinePickNow(taskId: string): MachinePick | null;
-  /** Saves where the task runs and hands it to that machine at once: the task panel's pick (ADR 0023). */
+  /** Saves where the task runs, handing nothing over: the task panel's pick (ADR 0029). */
   chooseRunOn(taskId: string, runOn: string | null, actor: string): Promise<TaskDetail>;
   /** T3 Code's providers and models, for choosing each model tier's T3 model in settings. */
   t3ModelCatalog(): Promise<T3ModelCatalog>;

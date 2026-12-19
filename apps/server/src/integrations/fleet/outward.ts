@@ -303,11 +303,10 @@ export function createOutward(deps: OutwardDeps): Outward {
     since = new Date().toISOString();
     downSince = null;
     if (board.instanceId !== to.board.instanceId || board.name !== to.board.name || (to.cortex ?? false) !== cortex) {
-      // Renamed, or a cloud board restored into a new home: the credential it accepted says it is the same one. And
-      // whether it is a Cortex, which decides whether this machine keeps copies of its tasks.
+      // Renamed, or a Cortex restored into a new home: the credential it accepted says it is the same one.
       target = { ...to, board, cortex };
       // Kept in memory if the file can't take it (Windows couldn't make it private, say): a throw here would end the
-      // process from inside the socket's callback, and the same file would end the next one too (R2).
+      // process from inside the socket's callback, and the same file would end the next one too.
       try {
         deps.file.write(target);
       } catch (cause) {

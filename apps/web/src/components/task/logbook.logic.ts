@@ -139,7 +139,6 @@ const DROPPED_LINK_VERB: Record<string, string> = {
   closes: "closed",
 };
 
-/** Human sentence for one task event. Unknown types fall back to their name. */
 /** How the owner approved a task, as the Logbook's "approved" line says it. */
 const APPROVED_HOW: Record<string, string> = {
   start: "approved this by starting it",
@@ -147,6 +146,7 @@ const APPROVED_HOW: Record<string, string> = {
   planned: "approved this by moving it to Planned",
 };
 
+/** Human sentence for one task event. Unknown types fall back to their name. */
 export function describeEvent(event: LogbookEntry, ctx: LogbookContext): LogbookLine {
   const p = event.payload;
   const line = (icon: LogbookIcon, text: string, quote: string | null = null): LogbookLine => ({ icon, text, quote });

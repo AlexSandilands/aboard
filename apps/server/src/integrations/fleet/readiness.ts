@@ -56,7 +56,7 @@ export interface Readiness {
 
 export interface ReadinessProbes {
   /**
-   * Runs the check script as an ssh session would: through the user's own shell, which runs `sh -lc` with it. `code` is
+   * Runs the check script as a session would: through the user's own shell, which runs `sh -lc` with it. `code` is
    * null when it was killed or couldn't start.
    */
   run(script: string, timeoutMs: number): Promise<ProbeResult>;
@@ -211,7 +211,7 @@ export function createReadinessDetector(
 
   const detect = async (clis: readonly AgentHarness[]): Promise<Readiness> => {
     if (probes.platform === "win32") {
-      // Sessions there would run over ssh in tmux, which Windows doesn't have.
+      // Sessions there would run in tmux, which Windows doesn't have.
       return {
         os: { id: "windows", name: "Windows", packageManager: null },
         sudo: null,
@@ -320,7 +320,7 @@ export interface LoginPathOptions {
 }
 
 /**
- * The PATH a CLI session there would have (#228's checks find their programs on it): a login shell's, started the way
+ * The PATH a CLI session there would have (a project's checks find their programs on it): a login shell's, started the way
  * the readiness check starts one, with the folders installers use in front as the check script puts them. Read at
  * most once a minute. On Windows, and when the shell can't say, the server's own PATH.
  */

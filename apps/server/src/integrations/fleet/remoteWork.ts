@@ -396,8 +396,8 @@ export function createRemoteWork(deps: {
   /**
    * How a job is asked about: one request, tried again while the machine can't be reached until it has been silent
    * for `graceMs` of this board's awake time (silence.ts), which then throws `MachineUnreachableError`. The first
-   * failure after an answer has the link check its routes at once: after a suspend an ssh tunnel can keep its port
-   * with nothing behind it. An answer that isn't a job's state throws.
+   * failure after an answer has the link check its routes at once: after a suspend a connection can look open with
+   * nothing behind it. An answer that isn't a job's state throws.
    */
   const jobAsker = (machine: { id: string; name: string }, graceMs: number, label: string) => {
     const silence = createSilence({ graceMs, now });

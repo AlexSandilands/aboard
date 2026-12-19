@@ -515,7 +515,7 @@ const LAUNCH_OPTIONS_PREFETCH_STALE_MS = 15_000;
 
 /**
  * `?handoff=<id>` for the launch options of a custom hand-off's dialog, which start on its model, and `on=<machine>`
- * for a session that writes code moving a started task to another machine (#234): that machine's options.
+ * for a session that writes code moving a started task to another machine: that machine's options.
  */
 const handoffQuery = (handoffId: string | null | undefined, on?: string | null) => {
   const params = new URLSearchParams();
@@ -593,7 +593,7 @@ export function useSessionLaunchOptions(taskId: string | null, handoffId?: strin
 }
 
 /**
- * Whether a started task can move to `to` (a machine's id, or `here`) for a session that writes code (#234), read as
+ * Whether a started task can move to `to` (a machine's id, or `here`) for a session that writes code, read as
  * the window's strip pick changes. Keyed on where the task is, so a pull-back or take-back asks again.
  */
 export function useMoveCheck(

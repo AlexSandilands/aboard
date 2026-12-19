@@ -9,7 +9,7 @@ import {
   type Requester,
 } from "@repo/contracts";
 
-// What an old board's dump needs to be a board on Cortex (#410, docs/features/board-moves.md#migrating-into-cortex). Pure:
+// What an old board's dump needs to be a board on Cortex (docs/features/board-moves.md#migrating-into-cortex). Pure:
 // the folders and addresses they need are read by whoever calls them.
 
 const originOf = (row: BackupRow): TaskOrigin | null => {
@@ -56,8 +56,8 @@ export function fitForCortex(
     by: Requester;
     at: string;
     /**
-     * `approved`: from a board with no gate (an old board server's, #399), a task approved already keeps its approval and
-     * the rest are approved by the owner who brought them. `exactly`: from another Cortex (#410), every task keeps its
+     * `approved`: from a board with no gate (an old board server's), a task approved already keeps its approval and
+     * the rest are approved by the owner who brought them. `exactly`: from another Cortex, every task keeps its
      * approval or its lack of one, so a task waiting for the owner still waits. `none`: brought by someone other than the
      * owner, whose say a file's approvals would stand on: every task waits for the owner.
      */

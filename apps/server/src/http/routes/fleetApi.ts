@@ -119,8 +119,8 @@ export const CAPABILITIES: MachineCapability[] = [
 
 /**
  * The machine API (docs/features/fleet.md#the-machine-api). Every server says who it is; the rest is a
- * runner's. The guard has already checked the token of everything but the descriptor and the pairing exchange, so a
- * route added here under `/fleet/` is behind it without doing anything.
+ * runner's. The guard lets everything but the descriptor in only over the connection the runner opened (guard.ts), so
+ * a route added here under `/fleet/` is behind it without doing anything.
  */
 export function registerFleetApiRoutes(
   app: Hono,
@@ -457,10 +457,9 @@ export function registerFleetApiRoutes(
   );
   // A session that ran here, read where its files are. Found under the harness's own folder by its id, never by a
   // path the request names (fleet.md#sessions-usage-and-transcripts). Refused while either Share session history is off:
-  // - the machine's own, which its owner sets here with `share-sessions` and nothing Cortex sends can change, so no
-  //   transcript leaves even for whoever runs Cortex (the activity report still sends the sessions' token counts);
-  // - this store's copy of Cortex's, what Cortex last sent, held across a restart: it refuses a read Cortex's own check
-  //   missed, but whoever runs Cortex sets it.
+  // the machine's own, which only its owner sets and nothing Cortex sends changes (token counts still go in the activity
+  // report: only transcripts are kept back), or this store's copy of Cortex's, kept across a restart so it refuses a
+  // read that Cortex's own check missed.
   app.post(
     FLEET_TRANSCRIPT_PATH,
     handle(async (c) => {
@@ -500,7 +499,7 @@ export function registerFleetApiRoutes(
       return c.json(await integrations.runnerHost.interactive.connectT3(await c.req.json()));
     }),
   );
-  // The folder and link of a CLI session the board opens here over SSH, or that this machine starts for a cloud board.
+  // The folder and link of a CLI session this machine starts for Cortex, in a detached tmux session.
   app.post(
     FLEET_SESSIONS_PATH,
     handle(async (c) => c.json(await integrations.runnerHost.interactive.session(await c.req.json()))),

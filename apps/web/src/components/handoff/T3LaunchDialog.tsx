@@ -97,7 +97,7 @@ interface LaunchSubject {
   placement?: Placement;
   /** The task's number for the hand-over warning ("#7"); a fix PR has no runOnTask but still names its task. */
   taskNumber?: string;
-  /** Where a thread that writes code on a started task runs, moving the task there first (#234). */
+  /** Where a thread that writes code on a started task runs, moving the task there first. */
   move?: MovePick;
   /** Told when Plan with me changes, which decides whether the thread writes code. */
   onPlanChange?: (plan: boolean) => void;
@@ -200,11 +200,11 @@ function TaskLaunchContent({
   // a Done task, whose work is finished.
   const epic = task.kind === "epic";
   const followup = defaultHandoffMode(task) === "followup";
-  // Whether the thread writes code, which decides whether the strip can move a started task for it (#234).
+  // Whether the thread writes code, which decides whether the strip can move a started task for it.
   const [planning, setPlanning] = useState(() => !fix && !preset && defaultHandoffMode(task) === "plan");
   const kind = fix ? "fix" : epic ? "orchestrate" : followup ? "followup" : planning ? "plan" : "work";
   // A plain thread on a task in Review or Done goes as a follow-up (the starter below sends `followUp`), which writes
-  // no code: no move is offered for it, as the board wouldn't move the task for it (#234).
+  // no code: no move is offered for it, as the board wouldn't move the task for it.
   const followUpThread = isFollowUpThread(task.status, !fix && !epic);
   const move = useMovePick(
     task,
@@ -351,7 +351,7 @@ function Composer({
   const { promptFor } = subject;
   // The task's branches pinned, with their worktrees on T3's refs. A PR fix works on the PR's branch, so it has none.
   const fixing = !!subject.fixBranch;
-  // A thread that writes code on a started task runs where the strip's pick is, moving the task there (#234). It
+  // A thread that writes code on a started task runs where the strip's pick is, moving the task there. It
   // carries on from the branch the move check found (it reads the machine with the code), else the links' first.
   const move = subject.move;
   const check = useMoveCheck(move?.moveTo && subject.runOnTask ? subject.runOnTask : null, move?.moveTo ?? null, "t3");

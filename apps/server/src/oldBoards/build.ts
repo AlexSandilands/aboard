@@ -8,7 +8,7 @@ import { openDatabase } from "../db/database.ts";
 import { restoreBoard } from "../services/backup/restore.ts";
 import { SAIL_PAUSED_KEY } from "../services/sailKeys.ts";
 
-// Building a board brought into Cortex (#410): its images, each with its SHA-256, and the board itself, built apart from
+// Building a board brought into Cortex: its images, each with its SHA-256, and the board itself, built apart from
 // the list until it is whole.
 
 export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");

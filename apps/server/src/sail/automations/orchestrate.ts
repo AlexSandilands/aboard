@@ -210,7 +210,7 @@ function escalateStuck(
 /**
  * The board tools an Orchestrate run is served (its board slice, mcp/runTools.ts): reading the board, notes, asking
  * the user, and the unstick tools, among them start_task_session, the run-only tool that asks Sail for a new
- * session (ADR 0018), and machine_status, the run-only read of a task's code on the machine it runs on (#411). It
+ * session (ADR 0018), and machine_status, the run-only read of a task's code on the machine it runs on. It
  * reads text anyone can write (PR comments, CI logs), so no other board tool is served: none
  * may hand it a way past the merge gate, such as creating a task flagged for auto-merge, linking a PR of its choosing,
  * or marking review findings away, nor merge (that is Merge ready PRs'), close, archive or delete tasks, nor start a
@@ -309,7 +309,7 @@ export function orchestratePrompt(input: {
 }
 
 /**
- * Orchestrate (#138): a scheduled agent per project that does what the T3 "babysitter" threads did, now built in.
+ * Orchestrate: a scheduled agent per project that watches its tasks, PRs and CI.
  * On every `everyMinutes` slot from midnight by the clock of where it runs, for a project with work to look at, it starts a task-less
  * headless run served its board tools and its pull request and CI reads (ORCHESTRATE_BOARD_TOOLS and the host slice).
  * It never merges (merge_task_pr isn't served): Merge ready PRs does that. Its handover carries what it is holding or waiting on

@@ -20,7 +20,7 @@ import { readInstanceId } from "../instance.ts";
 import { writeBoardFile } from "./file.ts";
 import { hasOldData, oldDataDirOf, readOldFolder } from "./folder.ts";
 
-// `<id>-server old-boards`: the old board server's folder at a terminal (#410). It shows what is there and writes its
+// `<id>-server old-boards`: the old board server's folder at a terminal. It shows what is there and writes its
 // boards to a board file, to import on a Cortex elsewhere. A Cortex on this computer reads the folder itself.
 
 export const OLD_BOARDS_USAGE = `Usage:

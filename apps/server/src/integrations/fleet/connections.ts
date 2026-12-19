@@ -85,7 +85,7 @@ export interface ConnectionsDeps {
   heartbeat?: (deviceId: string, load: MachineLoad | null) => void;
   /**
    * Answers what the machine asks for `board` (null: the board it knows the server by), on a Cortex (ADR 0042): its
-   * result, or a throw with why not. Left out on a board, which tells the machine it takes no asks.
+   * result, or a throw with why not. Left out, the machine is told it takes no asks.
    */
   ask?: (machine: MachineAsker, board: string | null, method: string, params: unknown) => Promise<unknown>;
   pingEveryMs?: number;

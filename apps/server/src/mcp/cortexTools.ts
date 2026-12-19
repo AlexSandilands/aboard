@@ -33,9 +33,9 @@ export const CORTEX_INSTRUCTIONS =
   "don't work around it. An epic's integration branch is made on GitHub with the app too, once it is connected.\n" +
   "- What needs a computer runs on one of the user's machines: start_task_thread starts a T3 Code thread or a CLI " +
   "session on the machine the task runs on; only the user and agents on machines they trust " +
-  "start or message threads, not an app whose credential was added by hand. update_step's `images` are paths this server can't read, so they answer " +
-  "NEEDS_RUNNER: put a UI change's screenshots in the PR instead. Don't retry what answers NEEDS_RUNNER; carry on " +
-  "without it. Don't link your own session or thread, even where a prompt asks you to.\n" +
+  "start or message threads, not an app whose credential was added by hand. Don't retry what answers NEEDS_RUNNER; " +
+  "carry on without it. Don't link your own session or thread, even where a prompt asks you to: this server can't " +
+  "tell which one is yours.\n" +
   "- Local review runs where the task runs: on one of the user's machines. Moving a task that runs on one to review " +
   "opens a round, and start_review works for it; one that runs on no machine answers NEEDS_RUNNER, " +
   "so link the PR first.";

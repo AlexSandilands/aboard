@@ -37,7 +37,7 @@ Every way needs these too, and the server names whatever is missing when it does
 | Variable               | Value                                                                                                                  |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `ABOARD_PUBLIC_URL`    | `https://<address>`, the address you open it at. The server answers at that one only. Not needed on Railway            |
-| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. The button and `.railway/railway.ts` make one for you        |
+| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. `.railway/railway.ts` makes one for you        |
 | `ABOARD_PROXY`         | What serves the https: `tailscale`, or `caddy`, which also fits [other proxies](#another-proxy). Not needed on Railway |
 
 **Settings → Server → Devices** says which way the server uses. To change it, change the variables and start the
@@ -131,21 +131,11 @@ instead, which still works.
 
 ## Railway
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/aboard-cortex)
+<!-- Add the "Deploy on Railway" button back here and in README.md once the template is published (docs/features/cortex.md, "On Railway"). -->
 
-1. Click the button. Fill in the WorkOS API key and client ID and your email address, and deploy.
-2. Open the service's **Settings → Networking** and copy its address.
-3. Add that address to WorkOS ([WorkOS](#workos), step 3).
-4. In the service's **Backups** tab, check that the **Daily** schedule is on, or switch it on. That is what you
-   [go back to an earlier day](#going-back-to-an-earlier-time) with.
-5. Open the address and sign in.
-
-To sign in with [passkeys](#passkeys) or [OpenID Connect](#openid-connect) instead of WorkOS, set `ABOARD_SIGN_IN` and
-that way's variables under **Variables** (the WorkOS ones can then stay empty), and redeploy.
-
-The template sets up the server, a volume at `/data` and a bucket for the backups. The rest comes from Railway.
-
-### Without the button
+Set the server up with Railway's CLI or by hand. Once it runs, sign in at its address. To sign in with
+[passkeys](#passkeys) or [OpenID Connect](#openid-connect) instead of WorkOS, set `ABOARD_SIGN_IN` and that way's
+variables under **Variables** (the WorkOS ones can then stay empty), and redeploy.
 
 - **With Railway's CLI.** The repo has the same setup as a file, [`.railway/railway.ts`](../../.railway/railway.ts).
   1. In a checkout, after `pnpm install`: `railway login`, `railway init`, `railway config plan` to see what it makes, then
@@ -154,6 +144,8 @@ The template sets up the server, a volume at `/data` and a bucket for the backup
      ([WorkOS](#workos), step 3).
   3. Under **Variables**, add `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` and `ABOARD_OWNER_EMAIL` (or
      [another way's](#sign-in) variables), then click **Deploy**. A deployment keeps the address it started with, so after changing the domain, **Redeploy**.
+  4. In the service's **Backups** tab, check that the **Daily** schedule is on, or switch it on. That is what you
+     [go back to an earlier day](#going-back-to-an-earlier-time) with.
 - **By hand.** Make a service from the Docker image, attach a volume at `/data`, set `PORT` to `4319`, set the health check
   path to `/api/health`, generate a domain with port 4319, then set the [sign-in variables](#sign-in), the cookie secret too, and deploy. For backups,
   switch on the **Daily** schedule in the service's **Backups** tab, add a bucket to the project, and set the
@@ -473,7 +465,7 @@ Each machine's row in **Settings → Server → Fleet** has a **Trust** setting 
   when you told it to. You are asked before you give a machine full trust.
 
 The computer the server runs on, when you sign in as `local`, is always trusted: its agents act for you. Trust belongs to
-the machine's credential, not its name: revoking the credential in **Settings → Devices**, or joining the machine again,
+the machine's credential, not its name: revoking the credential in **Settings → Server → Devices**, or joining the machine again,
 puts it back to Ask, as does removing it from the Fleet. Lowering a machine's trust, or revoking its credential, sends the tasks its trust approved back to
 waiting for you if they haven't started.
 
@@ -486,7 +478,7 @@ from it. A **GitHub repository** has a board as files with a history, every hour
 ### The bucket
 
 With a bucket set, the server copies every change to it within seconds, using [Litestream](https://litestream.io), which is
-in the image, and the images pasted into tasks beside it. Railway's template does this already. Elsewhere add the bucket to `cortex.env`:
+in the image, and the images pasted into tasks beside it. `.railway/railway.ts` does this already. Elsewhere add the bucket to `cortex.env`:
 
 | Variable                                                         | Value                                                                                                                                       |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -550,7 +542,7 @@ docker compose up -d
 
 The board it replaces stays on the volume as `replaced.sqlite`. Delete it once you are sure.
 
-That is the first board. Every other has a folder of its own, which **Settings → Boards** shows: put it in place of `/data` in
+That is the first board. Every other has a folder of its own, which **Settings → Server → Boards** shows: put it in place of `/data` in
 both commands, as in `-o /data/boards/k3f9x2ab/earlier.sqlite /data/boards/k3f9x2ab/data.sqlite` and
 `cd /data/boards/k3f9x2ab`.
 

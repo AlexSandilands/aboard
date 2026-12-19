@@ -233,14 +233,9 @@ export function importPrompt(
 
 /**
  * Runs one import on this machine's CLI for its provider, with no session kept, and returns what the agent answered,
- * even an answer that it couldn't read the issue: Cortex reads it (importOutcome), and records what the run used.
- *
- * - A summary is a no-tools run that reads untrusted text. Claude Code is started with `importArgs` (no built-in tools,
- *   no MCP servers); a CLI that can't be started with no tools runs in an empty folder the executor makes (Codex reads
- *   an AGENTS.md from where it runs, and anything local could put one in the shared temp folder).
- * - A ticket is a locked-down read-only run given the ticket system's tools of the user's own MCP servers and denied
- *   their write-looking ones. Claude Code keeps those rules in a settings file of its own (`importArgs`); another CLI
- *   runs in an empty folder of its own, as its driver holds a run to them.
+ * even an answer that it couldn't read the issue: Cortex reads it (importOutcome), and records what the run used. Each
+ * kind is locked down as the file's header says; a CLI held apart runs in an empty folder of its own, since Codex reads
+ * an AGENTS.md from where it runs and anything local could put one in the shared temp folder.
  */
 export async function runImportAgent(
   deps: AgentOperationDeps,
