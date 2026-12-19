@@ -96,6 +96,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       retryFailure?: Error;
       prepareMs?: number;
       agent?: (job: AgentJob) => Promise<string>;
+      /** The plain folders in use, shared with another runner's, as a runner's boards share one. */
+      plainFolders?: Set<string>;
       /** What the push guard's probe hears from git; the machine's own git when unset. */
       probeHooks?: ProbeHooks;
       /** The MCP servers each provider lists; none passed when unset. */
@@ -156,6 +158,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     };
     const runner = createSailRunner({
       services: () => h.services,
+      ...(opts.plainFolders ? { plainFolders: opts.plainFolders } : {}),
       t3,
       t3HoldMs: opts.holdMs ?? 0,
       t3RetryMs: 5,
@@ -292,6 +295,33 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     await expect(setup().start({ options: { runner: "headless" }, workspace: { branch: "main" } })).rejects.toThrow(
       "default branch",
     );
+  });
+
+  it("lets one run at a time work in a plain folder, across the runners of every board on the machine", async () => {
+    const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
+    mkdirSync(folder, { recursive: true });
+    let finish!: () => void;
+    const first = new Promise<void>((resolve) => (finish = resolve));
+    const plainFolders = new Set<string>();
+    const one = setup({
+      plainFolders,
+      agent: async () => {
+        await first;
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    const two = setup({ plainFolders });
+    for (const b of [one, two]) b.h.services.projects.update(b.project.id, { workspaceRoot: folder });
+    const running = one.start({ options: { runner: "headless" } });
+    try {
+      await vi.waitFor(() => expect(one.jobs).toHaveLength(1));
+      await expect(two.start({ options: { runner: "headless" } })).rejects.toThrow(MachineWaitError);
+      expect(two.jobs.map((job) => job.cwd)).not.toContain(folder);
+    } finally {
+      finish();
+      await running;
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it("runs in a project folder that isn't a git repository itself, recording no worktree; T3 only can't", async () => {

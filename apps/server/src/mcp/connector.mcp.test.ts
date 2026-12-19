@@ -190,9 +190,7 @@ describe("the tools the connector is offered", () => {
       const app = await mcpClient(h, (await connectApp(h)).access_token);
       const { isError, text } = await app.call("stop_task", { task: "#1" });
       expect(isError).toBe(false);
-      expect(text).toBe(
-        "Nothing is running #1 Idle: no machine holds it. Sail is now off for #1, so it won't start again by itself.",
-      );
+      expect(text).toBe("Nothing was running #1 Idle. Sail is now off for #1, so it won't start again by itself.");
       expect(await (await mcpClient(h, h.credential)).names()).not.toContain("stop_task");
     });
   });

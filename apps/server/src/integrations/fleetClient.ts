@@ -14,7 +14,7 @@ import {
   splitBoardPath,
 } from "@repo/contracts";
 import { addressKind } from "../http/addresses.ts";
-import { connectionDevice, type MachineConnections } from "./fleet/connections.ts";
+import { connectionDevice, NotSentError, type MachineConnections } from "./fleet/connections.ts";
 import { messageOf as reasonOf } from "./util.ts";
 
 // The board's side of the machine API (docs/features/fleet.md#the-boards-client, ADR 0015): its requests to a machine,
@@ -79,6 +79,11 @@ export interface MachineRequestOptions {
   anyProtocol?: boolean;
   /** How long to wait for the answer, for a request the runner holds open or works on for a while. */
   timeoutMs?: number;
+  /**
+   * Asked after the machine is checked and right before the request is written (connections.ts): a throw sends nothing
+   * and is thrown as it was.
+   */
+  beforeWrite?: () => void;
 }
 
 const TIMEOUT_MS = 10_000;
@@ -173,12 +178,15 @@ export function createFleetClient(deps: FleetClientDeps): FleetClient {
     path: string,
     init: RequestInit = {},
     timeoutMs: number = TIMEOUT_MS,
+    beforeWrite?: () => void,
   ): Promise<Response> {
     const device = connectionDevice(origin);
     try {
       if (device === null) throw new Error(`${origin} isn't a machine's connection`);
-      return await deps.connections.request(device, path, init, timeoutMs);
+      return await deps.connections.request(device, path, init, timeoutMs, beforeWrite);
     } catch (error) {
+      // The caller's own refusal, not the machine's: nothing was sent.
+      if (error instanceof NotSentError) throw error.cause;
       throw new FleetClientError("unreachable", reasonOf(error));
     }
   }
@@ -252,11 +260,13 @@ export function createFleetClient(deps: FleetClientDeps): FleetClient {
         throw new Error(`${path} is not a machine API path`);
       }
       const origin = await verify(target, options.anyProtocol === true);
-      const res = await send(origin, `${pathname}${search}`, init, options.timeoutMs).catch((error: unknown) => {
-        // Not sent again here, since it may have arrived; but the next call asks afresh who answers.
-        verified.delete(origin);
-        throw error;
-      });
+      const res = await send(origin, `${pathname}${search}`, init, options.timeoutMs, options.beforeWrite).catch(
+        (error: unknown) => {
+          // Not sent again here, since it may have arrived; but the next call asks afresh who answers.
+          if (error instanceof FleetClientError) verified.delete(origin);
+          throw error;
+        },
+      );
       if (res.status === 401) {
         verified.delete(origin);
         throw new FleetClientError("revoked", "The machine no longer works for this board");

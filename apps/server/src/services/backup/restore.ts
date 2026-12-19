@@ -12,8 +12,12 @@ import {
   type BoardDump,
   type MigrationExtras,
   type TaskBundle,
+  type TaskLink,
 } from "@repo/contracts";
 import { migrate, migrationNames, openDatabase, transaction, type Db } from "../../db/database.ts";
+import { createHoldsRepo, mergeStopLinks } from "../../db/repos/holds.ts";
+import { toLink, type LinkRow } from "../../db/repos/links.ts";
+import { createSql } from "../../db/repos/sql.ts";
 import { AppError } from "../../errors.ts";
 import { currentRequester } from "../requester.ts";
 import { EXPORTED_SETTINGS, RETIRED_EXPORTED_SETTINGS, SERVER_COPY_KEY } from "../settings.ts";
@@ -324,6 +328,23 @@ function machineSettings(path: string): BackupRow[] {
   }
 }
 
+/**
+ * The fence counts of the board being replaced (fleet.md#the-dispatch-fence), for every task it counted, in the dump
+ * or not: a machine keeps the counts it was told to refuse below, so the new file must not count from 0 again. None
+ * from a board from before them (migration 104).
+ */
+function fenceCounts(path: string): BackupRow[] {
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(path, { readOnly: true });
+    return db.prepare("SELECT task_id, seq, stopped_seq FROM task_fences ORDER BY task_id").all() as BackupRow[];
+  } catch {
+    return [];
+  } finally {
+    db?.close();
+  }
+}
+
 const SQLITE_SIDE_FILES = ["", "-wal", "-shm"];
 
 /** Where the board a restore replaces is kept: `<db>.before-restore-<time>`. */
@@ -360,6 +381,7 @@ export function restoreBoard(dbPath: string, dump: BoardDump, options: RestoreOp
     throw new AppError("CONFLICT", `${dbPath} already holds a board. Restore with --force to replace it.`);
   }
   const kept = exists ? machineSettings(dbPath) : [];
+  const fences = exists ? fenceCounts(dbPath) : [];
 
   const tmpPath = `${dbPath}.restoring`;
   const removeTmp = () => {
@@ -370,7 +392,10 @@ export function restoreBoard(dbPath: string, dump: BoardDump, options: RestoreOp
   try {
     loadDump(db, dump, [], options.extras ?? null);
     migrate(db);
-    transaction(db, () => insertRows(db, "settings", kept));
+    transaction(db, () => {
+      insertRows(db, "settings", kept);
+      insertRows(db, "task_fences", fences);
+    });
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   } catch (error) {
     db.close();
@@ -421,21 +446,55 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
   const kept = (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[]).filter(
     (r) => !EXPORTED_SETTINGS.has(String(r.key)) && !RETIRED_EXPORTED_SETTINGS.has(String(r.key)),
   );
-  // What machines had of the board being replaced, read before loadDump wipes the tables it fills.
+  // What machines had of the board being replaced, read before loadDump wipes the tables it fills, with the links of
+  // each such task as they are now: the backup's copy may lack a session that still runs there, which is stopped too.
+  // And what an earlier restore saved for a machine not told yet: this one replaces that record, not what it names.
   const had = db
-    .prepare("SELECT task_id, machine_id FROM task_holds UNION SELECT task_id, machine_id FROM lost_holds")
+    .prepare(
+      `SELECT task_id, machine_id FROM task_holds UNION SELECT task_id, machine_id FROM lost_holds
+       UNION SELECT task_id, machine_id FROM gone_holds`,
+    )
     .all() as Array<{ task_id: string; machine_id: string }>;
+  const before = createHoldsRepo(createSql(db));
+  const linksNow = new Map(
+    [...new Set(had.map((h) => h.task_id))].map((taskId) => [
+      taskId,
+      (db.prepare("SELECT * FROM task_links WHERE task_id = ?").all(taskId) as unknown as LinkRow[]).map(toLink),
+    ]),
+  );
+  const linksBefore = new Map(
+    had.map(({ task_id: taskId, machine_id: machineId }) => [
+      `${taskId}:${machineId}`,
+      mergeStopLinks(linksNow.get(taskId) ?? [], before.loss(taskId, machineId)?.links ?? []),
+    ]),
+  );
   // Off outside the transaction (SQLite ignores it inside one): see loadDump.
   db.exec("PRAGMA foreign_keys = OFF");
   try {
-    loadDump(db, current, kept);
-    // The restored tasks are the board's own, so no machine holds one any more. A machine that held or was still to
-    // give up one the backup has is told to stop and push it, as for a task taken back (the next hand-back pass reads
-    // lost_holds). One the backup lacks is gone, as if deleted: there is nothing on the board for its work to go to.
-    db.exec("DELETE FROM task_holds; DELETE FROM lost_holds; DELETE FROM machine_picks");
-    // The map of folders isn't in a backup (the machines report it again), but it must fit the restored projects: with
-    // foreign keys off nothing cascaded, and a restored folder project's key is its machine's row whatever was there.
-    db.exec(`DELETE FROM project_folders WHERE project_id NOT IN (SELECT id FROM projects);
+    // One transaction, the board and what its machines are to be told alike: never the one without the other.
+    transaction(db, () => replaceLive(db, current, kept, had, linksBefore, now));
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON");
+  }
+  return { counts: current.manifest.counts, safetyCopy };
+}
+
+function replaceLive(
+  db: Db,
+  current: BoardDump,
+  kept: BackupRow[],
+  had: ReadonlyArray<{ task_id: string; machine_id: string }>,
+  linksBefore: ReadonlyMap<string, TaskLink[]>,
+  now: Date,
+): void {
+  loadDump(db, current, kept);
+  // The restored tasks are the board's own, so no machine holds one any more. A machine that held or was still to
+  // give up one the backup has is told to stop and push it, as for a task taken back (the next hand-back pass reads
+  // lost_holds). One the backup lacks is gone, as if deleted: there is nothing on the board for its work to go to.
+  db.exec("DELETE FROM task_holds; DELETE FROM lost_holds; DELETE FROM gone_holds; DELETE FROM machine_picks");
+  // The map of folders isn't in a backup (the machines report it again), but it must fit the restored projects: with
+  // foreign keys off nothing cascaded, and a restored folder project's key is its machine's row whatever was there.
+  db.exec(`DELETE FROM project_folders WHERE project_id NOT IN (SELECT id FROM projects);
       INSERT INTO project_folders (project_id, machine_id, path, remote, state, seen_at)
       SELECT p.id, p.machine_id, p.machine_folder, p.machine_folder_remote, 'ready', NULL
       FROM projects p JOIN fleet f ON f.id = p.machine_id
@@ -443,21 +502,24 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
       ON CONFLICT (project_id, machine_id) DO UPDATE SET path = excluded.path, remote = excluded.remote,
         state = CASE WHEN path = excluded.path THEN state ELSE 'ready' END,
         seen_at = CASE WHEN path = excluded.path THEN seen_at ELSE NULL END`);
-    // Session usage comes back as the backup has it, so how far each machine's activity was read means nothing now:
-    // the next read starts from the beginning (usage replaces, commits dedupe by hash). Commits aren't in a backup, as
-    // the machines' reflogs say them again; a project's go with it.
-    db.exec(`DELETE FROM activity_watermarks;
+  // Session usage comes back as the backup has it, so how far each machine's activity was read means nothing now:
+  // the next read starts from the beginning (usage replaces, commits dedupe by hash). Commits aren't in a backup, as
+  // the machines' reflogs say them again; a project's go with it.
+  db.exec(`DELETE FROM activity_watermarks;
       DELETE FROM machine_commits WHERE project_id NOT IN (SELECT id FROM projects)`);
-    const lose = db.prepare(
-      `INSERT OR IGNORE INTO lost_holds (task_id, machine_id, lost_at)
-       SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM tasks WHERE id = ?) AND EXISTS (SELECT 1 FROM fleet WHERE id = ?)`,
-    );
-    const at = now.toISOString();
-    for (const { task_id, machine_id } of had) lose.run(task_id, machine_id, at, task_id, machine_id);
-  } finally {
-    db.exec("PRAGMA foreign_keys = ON");
+  // Each under a fence count of its own (task_fences, which no restore touches): what was sent there before is refused.
+  const holds = createHoldsRepo(createSql(db));
+  const exists = db.prepare(
+    "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?) AS task, EXISTS (SELECT 1 FROM fleet WHERE id = ?) AS machine",
+  );
+  const at = now.toISOString();
+  for (const { task_id: taskId, machine_id: machineId } of had) {
+    const found = exists.get(taskId, machineId) as { task: number; machine: number };
+    if (!found.machine) continue;
+    const links = linksBefore.get(`${taskId}:${machineId}`) ?? [];
+    if (found.task) holds.setLost({ taskId, machineId, lostAt: at }, links);
+    else holds.setGone(taskId, machineId, links);
   }
-  return { counts: current.manifest.counts, safetyCopy };
 }
 
 /**

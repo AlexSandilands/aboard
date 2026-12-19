@@ -1,6 +1,7 @@
 import {
   BRAND,
-  CarriedTaskBody,
+  StopTaskBody,
+  GiveUpBody,
   CleanTaskRequest,
   CodeStateRequest,
   type CleanedTask,
@@ -9,6 +10,8 @@ import {
   FLEET_CHANGES_PATH,
   FLEET_DESCRIPTOR_PATH,
   FLEET_TASKS_PATH,
+  FLEET_FENCES_PATH,
+  type FenceFloors,
   MACHINE_PROTOCOL_VERSION,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
@@ -104,7 +107,6 @@ export const CAPABILITIES: MachineCapability[] = [
   "projectWork",
   "detachedSessions",
   "boards",
-  "goAhead",
   "providerReports",
   "checklistProposals",
   "skills",
@@ -253,7 +255,7 @@ export function registerFleetApiRoutes(
         limits: () => integrations.providerLimits(refresh),
         userMcp: async () => {
           const harnesses = limitProviders(services.settings.get());
-          const lists = await Promise.all(harnesses.map((h) => integrations.userMcpServers(h)));
+          const lists = await Promise.all(harnesses.map((h) => integrations.userMcpServers(h, refresh)));
           return Object.fromEntries(harnesses.map((h, i) => [h, lists[i] ?? null])) satisfies UserMcpServersReport;
         },
       };
@@ -276,19 +278,26 @@ export function registerFleetApiRoutes(
   app.post(
     `${FLEET_TASKS_PATH}/:id/stop`,
     handle(async (c) => {
-      const { carried } = await parseBody(c, CarriedTaskBody);
+      const { carried, fence } = await parseBody(c, StopTaskBody);
       const reason = "it was stopped from the board";
       return c.json(
-        (await integrations.runnerHost.stopper.stop(idParam(c), reason, carried.task.links)) satisfies StoppedWork,
+        (await integrations.runnerHost.stopper.stop(
+          idParam(c),
+          reason,
+          carried.task.links,
+          fence,
+        )) satisfies StoppedWork,
       );
     }),
   );
+  // What this machine refuses below, per task: a board whose counts went back catches up before it sends a start here.
+  app.get(FLEET_FENCES_PATH, (c) => c.json({ fences: services.holds.floors() } satisfies FenceFloors));
   // The board telling this machine it lost a task (fleet.md#the-old-machine-gives-up).
   app.post(
     `${FLEET_TASKS_PATH}/:id/give-up`,
     handle(async (c) => {
-      const { carried } = await parseBody(c, CarriedTaskBody);
-      return c.json((await integrations.runnerHost.release.giveUp(idParam(c), carried)) satisfies GaveUp);
+      const { carried, fence, links } = await parseBody(c, GiveUpBody);
+      return c.json((await integrations.runnerHost.release.giveUp(idParam(c), carried, fence, links)) satisfies GaveUp);
     }),
   );
   // Cortex done with a task here (ADR 0042): the worktrees made for it that hold nothing to lose go.

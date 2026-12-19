@@ -17,7 +17,7 @@ import {
   type TaskDetail,
   type Requester,
 } from "@repo/contracts";
-import type { HoldRecord } from "../db/repos/holds.ts";
+import type { HoldRecord, LossRecord } from "../db/repos/holds.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import type { RanOnRecord, TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, notFound } from "../errors.ts";
@@ -78,6 +78,31 @@ export interface ApplyResult {
 
 export interface HoldsService {
   get(taskId: string): HoldRecord | null;
+  /** Changes each time the task's hold is placed or ended: a start sent under one checks it (remoteWork.ts). */
+  generation(taskId: string): number;
+  /**
+   * The task's fence count (fleet.md#the-dispatch-fence): every hold placed or ended and every stop moves it on, and it
+   * outlives restarts and restores. What is sent to a machine for the task carries it.
+   */
+  fence(taskId: string): number;
+  /** The fence count at the task's last stop: what was sent before it goes nowhere, held or not. */
+  stoppedFence(taskId: string): number;
+  /** The task is being stopped: moves its count on and marks it as the stop's, which the stop carries. */
+  stopped(taskId: string): number;
+  /** On a machine: Cortex took the task from it or stopped it at `fence`. Kept in its database, only ever raised. */
+  revoke(taskId: string, fence: number): void;
+  /** On a machine: whether what was sent for the task at `fence` was overtaken by a loss or a stop since. */
+  revoked(taskId: string, fence: number): boolean;
+  /** On a machine: every task's count it refuses below, which Cortex catches up with (`catchUp`). */
+  floors(): Array<{ taskId: string; below: number }>;
+  /**
+   * On Cortex: raises the task's counts to at least what a machine refuses below, so a board whose counts went back (a
+   * new file) never sends a count the machine already refuses. Answers the count it raised them to, or null when they
+   * were that high already. Only the task being sent there is raised: a machine moves no other task's count. With
+   * `from`, the count a start set out with, it answers null too when the task's count had already moved on from it (a
+   * stop or a placement meanwhile): the raise still happens, but that start may not take it as its own.
+   */
+  catchUp(taskId: string, below: number, from?: number | null): number | null;
   forMachine(machineId: string): HoldRecord[];
   /**
    * Hands a task to a machine (ADR 0042): records that the task runs there from now on, with nothing sent. With `from`,
@@ -89,12 +114,27 @@ export interface HoldsService {
    * Takes a task back from its machine: nothing comes back from it, as it kept no copy. `why` goes in the Logbook.
    * Nothing for a task no machine holds.
    */
-  unplace(taskId: string, actor: string, why?: Record<string, unknown>): void;
+  unplace(
+    taskId: string,
+    actor: string,
+    why?: Record<string, unknown>,
+    /**
+     * The hold's `generation` when the caller decided: a hold placed or ended since (a reply that came late) is left as
+     * it is, and false is answered.
+     */
+    expected?: number,
+  ): boolean;
   /**
    * The tasks the machine no longer has and hasn't been told to stop and push yet (`lost` until its report comes): a
    * take-back or a move while it was away, or that it didn't answer (ADR 0042).
    */
   toGiveUp(machineId: string): string[];
+  /**
+   * What the machine is still to be told of the task (`toGiveUp`): its loss, or the task gone with a whole-board
+   * restore (gone_holds, told by its id as there is no task left to carry), with the loss's fence count and the links
+   * to stop there beside the task's own. Null when nothing.
+   */
+  loss(taskId: string, machineId: string): LossRecord | null;
   /**
    * The machine's install is being replaced: what it held stays there, as the new install has its id. A started task has
    * Sail turned off and is flagged for what the old install never pushed.
@@ -109,7 +149,7 @@ export interface HoldsService {
    * Writes down what the machine did when it was told it lost the task, or as it stopped for a move: the report is all
    * a loss waits for. Nothing to say, nothing written.
    */
-  gaveUp(taskId: string, machineId: string, report: GaveUp): void;
+  gaveUp(taskId: string, machineId: string, report: GaveUp, seq?: number | null): void;
   position(machineId: string): MachinePosition;
   /** Applies a machine's log entries in order, each once, in one write. */
   apply(machineId: string, response: Pick<ChangesResponse, "epoch" | "head" | "entries">): ApplyResult;
@@ -136,6 +176,9 @@ export function createHoldsService(
 ): HoldsService {
   const { repos } = core;
   const holds = repos.holds;
+  // A count past the last one a board counts to exactly, from a build before the limits, would stop Stop and placement
+  // counting on: brought back as the board opens. Any count below that, the board's own included, is kept.
+  holds.capFences();
 
   const machineOf = (id: string): MachineRecord => {
     const machine = repos.fleet.get(id);
@@ -186,15 +229,11 @@ export function createHoldsService(
     }
   };
 
-  /**
-   * The task left the machine picked for it (ADR 0039): the next start picks again. One that lost it before the go-ahead
-   * can't have started anything on it.
-   */
+  /** The task left the machine picked for it (ADR 0039): the next start picks again. */
   const pickEnded = (taskId: string, machineId: string): void => {
     const pick = repos.machinePicks.get(taskId);
     if (!pick || pick.machineId !== machineId) return;
-    const dropped = pick.goAheadAt ? pick.dropped : [...new Set([...pick.dropped, machineId])];
-    repos.machinePicks.put({ ...pick, machineId: null, dropped });
+    repos.machinePicks.put({ ...pick, machineId: null });
   };
 
   /** Ends a hold inside a write. False when there was none. */
@@ -267,6 +306,22 @@ export function createHoldsService(
 
   return {
     get: (taskId) => holds.get(taskId),
+    generation: (taskId) => holds.generation(taskId),
+    fence: (taskId) => holds.fence(taskId),
+    stoppedFence: (taskId) => holds.stoppedFence(taskId),
+    stopped: (taskId) => core.write(() => holds.bumpFence(taskId, true)),
+    revoke: (taskId, fence) => core.write(() => holds.revoke(taskId, fence)),
+    revoked: (taskId, fence) => fence < holds.revokedBelow(taskId),
+    floors: () => holds.revokedAll(),
+    catchUp: (taskId, below, from) =>
+      core.write(() => {
+        const seq = holds.fence(taskId);
+        if (seq >= below) return null;
+        // Read in the same transaction as the raise: a stop made while the machine was asked is seen here, not erased.
+        const overtaken = from != null && (seq !== from || holds.stoppedFence(taskId) > from);
+        holds.raiseFence(taskId, below);
+        return overtaken ? null : holds.fence(taskId);
+      }),
     forMachine: (machineId) => holds.forMachine(machineId),
 
     place(taskId, machineId, actor, opts = {}) {
@@ -274,8 +329,9 @@ export function createHoldsService(
         const task = taskOf(taskId);
         const machine = machineOf(machineId);
         refuseHandOver(task, opts);
-        // Back on a machine still to be told it lost the task: it goes on with it there instead.
+        // Back on a machine still to be told it lost the task, or that it was gone: it goes on with it there instead.
         holds.deleteLost(taskId, machineId);
+        holds.deleteGone(taskId, machineId);
         const from = opts.from ? machineOf(opts.from) : null;
         if (from) {
           // Told to stop and push now when it is connected, else once it is (sync.ts, giveUpThere).
@@ -283,11 +339,6 @@ export function createHoldsService(
           endHold(taskId, from);
         }
         holds.insert({ taskId, machineId, heldAt: core.now().toISOString() });
-        // Held there now (pinned or moved there, not picked), it is no longer one that lost it before the go-ahead.
-        const pick = repos.machinePicks.get(taskId);
-        if (pick?.dropped.includes(machineId)) {
-          repos.machinePicks.put({ ...pick, dropped: pick.dropped.filter((id) => id !== machineId) });
-        }
         // Kept once the task is back, so the card still says where it ran. A task that was moved also runs there from
         // now on, whatever was chosen before.
         repos.tasks.update({ ...task, ranOn: ranOnOf(machine), ...(from ? { runOn: machine.id } : {}) });
@@ -297,19 +348,22 @@ export function createHoldsService(
       return deps.detail(taskId);
     },
 
-    unplace(taskId, actor, why = {}) {
-      core.write((fx) => {
+    unplace(taskId, actor, why = {}, expected) {
+      return core.write((fx) => {
         const hold = holds.get(taskId);
-        if (!hold) return;
+        if (!hold) return false;
+        if (expected !== undefined && holds.generation(taskId) !== expected) return false;
         const machine = machineOf(hold.machineId);
         // A finished task's hand-back has cleaned up there already; a take-back still has the machine stop and push.
         if (!why.handedBack)
           loseHold(taskOf(taskId), machine, `${taskLabel(taskOf(taskId))} was taken back from ${machine.name}`);
         dropHold(taskId, machine, actor, why, fx);
+        return true;
       });
     },
 
-    toGiveUp: (machineId) => holds.lostBy(machineId),
+    toGiveUp: (machineId) => [...holds.lostBy(machineId), ...holds.goneBy(machineId)],
+    loss: (taskId, machineId) => holds.loss(taskId, machineId),
 
     comeBackReplaced(machineId, actor) {
       core.write((fx) => {
@@ -339,16 +393,25 @@ export function createHoldsService(
           holds.deleteLost(taskId, machineId);
           fx.task(taskId);
         }
+        for (const taskId of holds.goneBy(machineId)) holds.deleteGone(taskId, machineId);
       });
     },
 
     stillToTell: (taskId) => holds.lostOf(taskId),
 
-    gaveUp(taskId, machineId, report) {
+    gaveUp(taskId, machineId, report, seq) {
       core.write((fx) => {
-        const stays = !holds.lost(taskId, machineId) && holds.get(taskId)?.machineId === machineId;
+        const loss = holds.loss(taskId, machineId);
+        // Only the loss it answers: one since (taken back again after it came back) still waits for its own report.
+        const answers = loss !== null && (seq === undefined || seq === null || loss.seq === seq);
+        if (loss?.gone) {
+          // No task to write the report on.
+          if (answers) holds.deleteGone(taskId, machineId);
+          return;
+        }
+        const stays = !loss && holds.get(taskId)?.machineId === machineId;
         // The task left at once, and this is the one report of its move (ADR 0042): there is nothing to wait for after.
-        holds.deleteLost(taskId, machineId);
+        if (answers) holds.deleteLost(taskId, machineId);
         const { stopped, left, pushed, kept } = report;
         if (stopped.length + left.length + pushed.length + kept.length === 0) return;
         fx.log(taskId, BOARD_ACTOR, "machine_gave_up", {

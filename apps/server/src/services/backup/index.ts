@@ -12,6 +12,8 @@ import {
   type TaskNumberValue,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
+import { toLink } from "../../db/repos/links.ts";
+import { mergeStopLinks } from "../../db/repos/holds.ts";
 import { pointerOf, pointersById } from "../../projectMoves/pointers.ts";
 import type { ApprovalsService } from "../approvals.ts";
 import type { Core, Effects } from "../core.ts";
@@ -229,6 +231,18 @@ export function createBackupService(
         let children: string[] = [];
         // What blocks it and what it blocks: kept as they are now when replacing, else taken from the backup.
         let relations = current.task_relations.filter((r) => r.blocker_id === taskId || r.blocked_id === taskId);
+        // The machines that held it or were still to give it up: deleting it ends that, and they must still be told to
+        // stop and push, as for a task taken back (docs/features/fleet.md#the-old-machine-gives-up).
+        const holder = repos.holds.get(taskId)?.machineId;
+        const toTell = [
+          ...new Set([...(holder ? [holder] : []), ...repos.holds.lostOf(taskId), ...repos.holds.goneOf(taskId)]),
+        ];
+        // Its links as they are now, which they are told to stop: the backup's copy may lack a session going there.
+        // With what an earlier restore saved for each machine still to be told: deleting the task drops that record.
+        const linksNow = toTell.length > 0 ? repos.links.forTasks([taskId]).map(toLink) : [];
+        const linksBefore = new Map(
+          toTell.map((m) => [m, mergeStopLinks(linksNow, repos.holds.loss(taskId, m)?.links ?? [])]),
+        );
         if (repos.tasks.get(taskId)) {
           if (!force) throw new AppError("CONFLICT", `Task #${number} is still on the board. Use force to replace it.`);
           closedAgainst = repos.tasks.resolvedBy([taskId]).map((t) => t.id);
@@ -250,6 +264,9 @@ export function createBackupService(
         if (!repos.projects.get(projectId)) restoreProjectOf(current, number, projectId, fx);
         // A stale pointer to where it went (livePointer): it lives here again.
         db.prepare("DELETE FROM moved_tasks WHERE task_id = ?").run(taskId);
+        // Ended here, not by the cascade, so a start still on its way to the holder sees it (holds.generation). A restore
+        // refused after this rolls the generation back with the write (`onRollback`), so the start goes on.
+        if (holder) repos.holds.delete(taskId);
         // Restoring a task brings it back to the board, even one that was in the backup's trash.
         const task: BackupRow = {
           ...bundle.task,
@@ -299,6 +316,14 @@ export function createBackupService(
             db.prepare("UPDATE tasks SET parent_id = ? WHERE id = ?").run(taskId, id);
           }
           fx.task(id);
+        }
+        const lostAt = core.now().toISOString();
+        for (const machineId of toTell) {
+          // One loss to tell it of now: the task is back, so it is no longer gone there.
+          repos.holds.deleteGone(taskId, machineId);
+          if (repos.fleet.get(machineId)) {
+            repos.holds.setLost({ taskId, machineId, lostAt }, linksBefore.get(machineId) ?? []);
+          }
         }
         fx.log(taskId, actor, "restored", { backupNumber: number });
         // A restored epic, or the epic a task came back into, takes its status from its tasks as they are now.

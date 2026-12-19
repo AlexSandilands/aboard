@@ -85,6 +85,7 @@ import { AppError } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import {
   ADOPTED_PREFIX,
+  ADOPTED_TASK_MARK,
   SAIL_ENGINE_KEY,
   SAIL_IMPROVE_KEY,
   SAIL_MACHINE_TOTALS_KEY,
@@ -338,6 +339,8 @@ export interface SailService {
   workedOn(run: Pick<SailRun, "machine" | "sentTo" | "taskId">): string | null;
   /** On a cloud server: the run's agent went to this machine with its task, so it counts toward the machine's caps. */
   ranOn(runId: string, machineId: string): void;
+  /** On a cloud server: the machine a run's agent went to (`sentTo`, or what `ranOn` recorded), or null. */
+  ranOnOf(run: Pick<SailRun, "id" | "sentTo">): string | null;
   /**
    * On a board: keeps a run a machine's own Sail made, as the machine's log says it stands, under its id and
    * tagged with the machine. A run that newly failed counts toward pausing its automation in the project, as one
@@ -350,6 +353,11 @@ export interface SailService {
    * user's own doing, so they ask for nothing. Returns how many.
    */
   endMachineRuns(machineId: string, error: string, taskId?: string): number;
+  /**
+   * Whether a run is going on the machine: one replayed from it, sent to it, or, on Cortex, of a task whose agent went
+   * there (`ranOn`). What a removed or replaced machine can't be left with.
+   */
+  hasRunsOn(machineId: string): boolean;
   /** Says Sail changed without changing anything here: what a connected machine has of it did. */
   touch(): void;
   /** A connected machine's Sail limits: its own once set, else the board's (`own: false`). */
@@ -422,7 +430,11 @@ export interface SailService {
    * nothing here logs it on the task, flags it or notifies anyone, since the board does when it ends. Kept so the
    * runner counts it as in flight, finds its session, and cleans up its worktree later.
    */
-  adopt(run: SailRun, projectId: string | null): SailRun;
+  adopt(run: SailRun, projectId: string | null, forTask?: string, fence?: number): SailRun;
+  /** On a runner: the task's count an adopted run was sent with (`adopt`'s `fence`); null when it had none. */
+  adoptedFence(runId: string): number | null;
+  /** On a runner: the runs its board sent here for a task it has no row of (`adopt`'s `forTask`). */
+  adoptedForTask(taskId: string): SailRun[];
   /** On a runner: a run its board sent here (see `adopt`), by the board's id; null when it never came. */
   adopted(runId: string): SailRun | null;
   /** Ends an adopted run, as quietly as it was kept. */
@@ -837,6 +849,9 @@ export function createSailService(
       .filter((p) => withEpicOn.has(p.id) || resolveSail(chainFor(settings, automation.key, p.id, null)).enabled);
     return automation.needs(on);
   };
+
+  const runsOn = (run: SailRun, machineId: string): boolean =>
+    run.machine?.id === machineId || run.sentTo?.id === machineId || repos.sailRuns.ranOn(run.id) === machineId;
 
   const workedOn = (run: Pick<SailRun, "machine" | "sentTo" | "taskId">): string | null =>
     run.machine?.id ??
@@ -1479,6 +1494,8 @@ export function createSailService(
     finishedWithWorktree: () => repos.sailRuns.finishedWithWorktree(),
     usage,
     workedOn,
+    ranOnOf: (run) => run.sentTo?.id ?? repos.sailRuns.ranOn(run.id),
+
     ranOn(runId, machineId) {
       core.write(() => repos.sailRuns.setRanOn(runId, machineId));
     },
@@ -1718,11 +1735,19 @@ export function createSailService(
       return runOf(runId);
     },
     machineLimits: (machineId) => machineLimitsOf(machineId),
+    hasRunsOn: (machineId) => repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).some((r) => runsOn(r, machineId)),
     touch: () => core.write((fx) => fx.sail()),
     endMachineRuns(machineId, error, taskId) {
       const stranded = repos.sailRuns
         .withStatus(SAIL_ACTIVE_STATUSES)
-        .filter((r) => r.machine?.id === machineId && (taskId === undefined || r.taskId === taskId));
+        // Its own runs, replayed here, and those this board sent it as jobs (`sentTo`): neither goes on once it is gone.
+        // The machine gone as a whole, a held task's run that went there (`ranOn`) too. Not when it only lost the task:
+        // that run is still the machine's to stop with its give-up, and read again there after a restart (`recover`).
+        .filter((r) =>
+          taskId === undefined
+            ? runsOn(r, machineId)
+            : (r.machine?.id === machineId || r.sentTo?.id === machineId) && r.taskId === taskId,
+        );
       if (stranded.length === 0) return 0;
       core.write((fx) => {
         const at = nowIso();
@@ -1807,7 +1832,7 @@ export function createSailService(
       });
       if (kept?.newlyFailed) autoPauseAfter(kept.next);
     },
-    adopt(run, projectId) {
+    adopt(run, projectId, forTask, fence) {
       const at = nowIso();
       const adopted: SailRun = {
         ...run,
@@ -1815,7 +1840,7 @@ export function createSailService(
         // Its own here, as the machine's other runs are.
         sentTo: null,
         // The board's key is the board's: a run it retries arrives under a new id with the same key.
-        dedupeKey: `${ADOPTED_PREFIX}${run.id}`,
+        dedupeKey: `${ADOPTED_PREFIX}${run.id}${forTask ? `${ADOPTED_TASK_MARK}${forTask}` : ""}`,
         status: "running",
         dryRun: false,
         error: null,
@@ -1825,13 +1850,20 @@ export function createSailService(
         startedAt: run.startedAt ?? at,
         updatedAt: at,
       };
-      core.write((fx) => {
-        if (repos.sailRuns.get(run.id)) repos.sailRuns.update(adopted);
+      return core.write((fx) => {
+        const known = repos.sailRuns.get(run.id);
+        // Ended here already: a repeat of the board's request never makes it run again.
+        if (known && !SAIL_ACTIVE_STATUSES.includes(known.status)) return known;
+        if (known) repos.sailRuns.update(adopted);
         else repos.sailRuns.insert(adopted);
+        if (fence !== undefined) repos.sailRuns.setFence(run.id, fence);
         fx.sail();
+        return adopted;
       });
-      return adopted;
     },
+    adoptedForTask: (taskId) => repos.sailRuns.adoptedForTask(`${ADOPTED_TASK_MARK}${taskId}`),
+    adoptedFence: (runId) => repos.sailRuns.fenceOf(runId),
+
     adopted(runId) {
       const run = repos.sailRuns.get(runId);
       return run?.dedupeKey.startsWith(ADOPTED_PREFIX) ? run : null;
@@ -1867,7 +1899,16 @@ export function createSailService(
             repos.sailRuns.update({ ...run, status: "failed", error, finishedAt: at, updatedAt: at });
             continue;
           }
-          const onMachine = run.sentTo ? { machineId: run.sentTo.id } : run.taskId ? repos.holds.get(run.taskId) : null;
+          // The machine its job went to, which may no longer hold the task (reassigned since): it has the job, and its
+          // outcome. Its holder for a run recorded before that machine was noted.
+          const ranOn = run.taskId ? repos.sailRuns.ranOn(run.id) : null;
+          const onMachine = run.sentTo
+            ? { machineId: run.sentTo.id }
+            : ranOn
+              ? { machineId: ranOn }
+              : run.taskId
+                ? repos.holds.get(run.taskId)
+                : null;
           // Sent to the machine as a job under the run's id, which goes on there: the board reads it again rather than
           // fail it. A queued run was never sent, a T3 one (a nudge) went to this machine's T3 Code, and a command or
           // script goes as a job of its own id, which the machine can't be asked about by the run's.

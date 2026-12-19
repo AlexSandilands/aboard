@@ -91,12 +91,14 @@ describe("what a machine asks", () => {
   // `ctx` is all it is read for: the board's instance id.
   const board = (id: string, instanceId: string) => ({ id, ctx: { instanceId } }) as unknown as MachineBoard;
   const [main, side] = [board("main", "i-main"), board("side", "i-side")];
+  const idOf = (asked: ReturnType<typeof askedBoard>) => (asked === "archived" ? asked : asked?.id);
 
   it("goes to a board that runs, never to one archived while the server moves away", () => {
     const own = { boardId: null, knownAs: "i-side", own: null };
-    expect(askedBoard([main, side], own)?.id).toBe("side");
-    expect(askedBoard([main, side], { ...own, knownAs: "i-gone", own: side })?.id).toBe("side");
-    expect(askedBoard([main, side], { ...own, knownAs: null })?.id).toBe("main");
+    expect(idOf(askedBoard([main, side], own))).toBe("side");
+    // The board it first joined, archived: never another in its place, not even the one its credential was made on.
+    expect(askedBoard([main, side], { ...own, knownAs: "i-gone", own: side })).toBe("archived");
+    expect(idOf(askedBoard([main, side], { ...own, knownAs: null }))).toBe("main");
     expect(askedBoard([main], { ...own, boardId: "side" })).toBeNull();
     // Every board archived (a server move): nothing, where the connection itself still goes through one of them.
     expect(askedBoard([], { ...own, own: side })).toBeNull();
@@ -522,6 +524,74 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await runner.close();
     await until(() => expect(machinesOn(boardCtx(server, spare))[0]?.connection).not.toBe("connected"));
     await expect(server.boards!.archive(spare)).rejects.toThrow(`${machine.name} holds tasks of "Spare"`);
+  });
+
+  it("goes on routing its agents' calls to the other boards once the board it first joined is archived", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const other = boardCtx(server, side);
+    await until(() => expect(machinesOn(other)[0]?.connection).toBe("connected"));
+    await until(() => expect(storeOf(runner, side)).toBeDefined());
+    const project = other.services.projects.create({ title: "Errands" });
+    const task = asOwner(() => other.services.tasks.create({ projectId: project.id, title: "Side task", plan }));
+    const tool = async (name: string, args: Record<string, unknown>) => {
+      const res = await fetch(`${runner.url}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } }),
+      });
+      return JSON.stringify(await res.json());
+    };
+    await server.boards!.archive(home);
+    for (const ref of [task.id, `#${task.number}`]) {
+      const got = await tool("get_task", { task: ref });
+      expect(got).not.toContain("CONFLICT");
+      expect(got).toContain("Side task");
+    }
+    // A call that names nothing is the first store's, whose board is archived: refused, never filed on another board.
+    const unnamed = await tool("add_to_backlog", { title: "Meant for the first board", general: true });
+    expect(unnamed).toContain("isError");
+    expect(other.services.tasks.summaries({}).map((t) => t.title)).toEqual(["Side task"]);
+  });
+
+  it("goes on routing task numbers to the boards that run once another board is archived", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const main = boardCtx(server, home);
+    await until(() => expect(machinesOn(boardCtx(server, side))[0]?.connection).toBe("connected"));
+    await until(() => expect(storeOf(runner, side)).toBeDefined());
+    const project = main.services.projects.create({ title: "Errands" });
+    const task = asOwner(() => main.services.tasks.create({ projectId: project.id, title: "Home task", plan }));
+    await server.boards!.archive(side);
+    // The machine keeps its store of the archived board, which has no tasks to find: the number is the home board's.
+    expect(storeOf(runner, side)).toBeDefined();
+    const res = await fetch(`${runner.url}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: { name: "get_task", arguments: { task: `#${task.number}` } },
+      }),
+    });
+    const got = JSON.stringify(await res.json());
+    expect(got).not.toContain("CONFLICT");
+    expect(got).toContain("Home task");
   });
 
   it("works for the board it was paired with only while it runs a version from before stores, and says so elsewhere", async () => {

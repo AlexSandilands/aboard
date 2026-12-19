@@ -193,7 +193,8 @@ machine the user named, and never picks one.
   started has no machine and no default: ask the user, with the connected machines named, and whether the board should
   pick. Otherwise they say which machine it runs on, or "Waiting for <machine>" with the reason. On Any machine they say
   so, why no machine can take it now if none can, and once it is picked, which machine and why. The Logbook says each
-  pick, go-ahead and lost pick (`machine_picked`, `machine_go_ahead`, `machine_pick_lost` in `eventText`). A project with no repository gets no hint, as no
+  pick (`machine_picked` in `eventText`; `machine_go_ahead` and `machine_pick_lost` are still read, from boards whose
+  machines once asked for a go-ahead). A project with no repository gets no hint, as no
   machine could work on it.
 
 ### Approval
@@ -248,9 +249,10 @@ not a coding agent, and `/mcp` answers its `connector` credential differently (`
   `ASK_FIRST` descriptions end by telling the app to ask the user first.
 - **No `actor` argument**: its actor is its device's name ([Who did it](#who-did-it)).
 - **A change names its board** when the server has several ([Several boards](#several-boards)).
-- **`stop_task(task)`** sets the task's Sail flag off, then calls `integrations.stopTask` (the machine holding it), and
-  answers what was stopped, what was left, Sail's state and where the work is. A machine that can't be reached is an error
-  that says nothing was stopped; a task no machine holds is a plain answer.
+- **`stop_task(task)`** sets the task's Sail flag off, then calls `integrations.stopTask` (the machine holding it, and
+  any machine Sail sent an agent to for it while none held it), and answers what was stopped, what was left, Sail's state
+  and where the work is. A holder that can't be reached is an error that says nothing was stopped; a task nothing works
+  on is a plain answer.
 
 ### Projects
 
@@ -305,7 +307,8 @@ that machine, which works for one board.
 
 A machine works for every board of its server ([ADR 0038](../decisions/0038-a-machine-works-for-every-board-of-one-server.md)),
 and its agents keep one address: a tool call goes to the board of the task it names (asked of Cortex, `findTask`),
-else of its project or folder, and a number or folder two boards share is refused with both ids (`runner/route.ts`).
+else of its project or folder, and a number or folder two boards share is refused with both ids, as is a number while
+a board can't say whether it has it (`runner/route.ts`).
 `PASS_THROUGH_INSTRUCTIONS` and the shipped skill say so. No tool manages boards, on the server or on a machine.
 
 ### Who did it

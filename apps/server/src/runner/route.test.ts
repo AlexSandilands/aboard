@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { callNames } from "../http/toolCall.ts";
 import type { Services } from "../services/types.ts";
 import { routeAmongStores, type RoutedStore } from "./route.ts";
 
@@ -102,5 +103,33 @@ describe("an agent's call at a machine's one address", () => {
     });
     const route = await routeAmongStores(names({ tasks: ["#12"] }), [ours, theirs]);
     expect(route.to === "ambiguous" && route.message).toMatch(/c-1.*c-2/);
+  });
+
+  it("counts every task a call names, whatever it is to it, and refuses a number both boards have", async () => {
+    for (const name of ["blockedBy", "byTask", "beforeTask", "afterTask", "addBlockedBy", "removeBlockedBy"]) {
+      const value = name === "blockedBy" || name.endsWith("BlockedBy") ? ["#12"] : "#12";
+      const route = await routeAmongStores(callNames({ title: "Next", general: true, [name]: value }), both);
+      expect({ name, to: route.to }).toEqual({ name, to: "ambiguous" });
+    }
+  });
+
+  it("is refused while a board can't say whether it has the task, never sent to the other", async () => {
+    const answering: RoutedStore = {
+      ...store(null, [], []),
+      findTask: (ref) => Promise.resolve(ref === "#12" ? { id: "c-1", title: "Ours", label: ref } : null),
+    };
+    const silent: RoutedStore = {
+      ...store("side1234", [], []),
+      findTask: () => Promise.reject(new Error("Cortex can't be reached")),
+    };
+    const route = await routeAmongStores(names({ tasks: ["#12"] }), [answering, silent]);
+    expect(route.to).toBe("ambiguous");
+    expect(route.to === "ambiguous" && route.message).toMatch(/board side1234.*Cortex can't be reached/);
+    // An id is one task wherever it is: the board that has it is enough.
+    const byId: RoutedStore = {
+      ...answering,
+      findTask: (ref) => Promise.resolve(ref === "c-1" ? { id: "c-1", title: "Ours", label: "#12" } : null),
+    };
+    expect(await routeAmongStores(names({ tasks: ["c-1"] }), [byId, silent])).toEqual({ to: "store", boardId: null });
   });
 });

@@ -195,6 +195,51 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
   });
 });
 
+describe("this computer's runner when joining Cortex fails", () => {
+  it("stops listening, and joins again by itself after a wait", async () => {
+    const homes = dirs();
+    const cortex = localCortexConfig({ homeDir: homes.cortex, port: 4319 }, { runnerHome: homes.runner });
+    let listening = 0;
+    let tries = 0;
+    const runner = createLocalRunner({
+      cortex,
+      runner: cortex.localRunner!,
+      boardInstanceIds: () => [],
+      verifiesHere: () => false,
+      joinCodes: () => ({ create: () => ({ code: "ABCD-EFGH" }) }) as unknown as JoinCodesService,
+      start: (config) => {
+        listening += 1;
+        return Promise.resolve({
+          url: "http://127.0.0.1:4318",
+          homeDir: config.homeDir,
+          ctx: { instanceId: randomUUID(), services: { settings: { get: () => ({ machineName: "engine" }) } } },
+          close: () => ((listening -= 1), Promise.resolve()),
+        } as unknown as RunningServer);
+      },
+      joinBoard: () => {
+        tries += 1;
+        if (tries === 1) return Promise.reject(new Error("Cortex isn't answering yet"));
+        return Promise.resolve({
+          token: "a.b",
+          board: { instanceId: randomUUID(), name: "Cortex" },
+          name: "engine",
+          protocolVersion: 1,
+        });
+      },
+      joinRetryMs: () => 10,
+      log: { info: () => {}, warn: () => {} },
+    });
+    cleanups.push(() => runner.close());
+    await runner.start();
+    expect(runner.status()).toMatchObject({ state: "failed", url: null });
+    expect(runner.status().error).toContain("Cortex isn't answering yet");
+    expect(listening).toBe(0);
+    await until(() => expect(runner.status()).toMatchObject({ state: "running", error: null }));
+    expect(listening).toBe(1);
+    expect(tries).toBe(2);
+  });
+});
+
 describe("where this computer's runner reaches Cortex", () => {
   const ORIGIN = "https://cortex.example.com";
 

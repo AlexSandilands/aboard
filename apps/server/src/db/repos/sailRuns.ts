@@ -355,6 +355,29 @@ export function createSailRunsRepo(sql: Sql) {
     setRanOn(id: string, machineId: string): void {
       sql.run("UPDATE sail_runs SET ran_on_id = ? WHERE id = ?", machineId, id);
     },
+    /** A machine's runs adopted for a task it has no row of, by the end of their key (`ADOPTED_TASK_MARK` and the id). */
+    adoptedForTask(keyEnd: string): SailRun[] {
+      return sql
+        .all<RunRow>(
+          "SELECT * FROM sail_runs WHERE dedupe_key LIKE 'machine:%' AND substr(dedupe_key, -length(?)) = ?",
+          keyEnd,
+          keyEnd,
+        )
+        .map(toRun);
+    },
+    /** On a machine: the task's count an adopted run was sent with (migration 104). Not part of SailRun either. */
+    setFence(id: string, fence: number): void {
+      sql.run("UPDATE sail_runs SET fence = ? WHERE id = ?", fence, id);
+    },
+    fenceOf(id: string): number | null {
+      return sql.get<{ fence: number | null }>("SELECT fence FROM sail_runs WHERE id = ?", id)?.fence ?? null;
+    },
+    /** The machine `setRanOn` recorded, or null. */
+    ranOn(id: string): string | null {
+      return (
+        sql.get<{ ran_on_id: string | null }>("SELECT ran_on_id FROM sail_runs WHERE id = ?", id)?.ran_on_id ?? null
+      );
+    },
     /** Marks a run as given up on because `machineId` couldn't be reached (migration 060). */
     markUnreachable(id: string, machineId: string): void {
       sql.run("UPDATE sail_runs SET unreachable_machine_id = ? WHERE id = ?", machineId, id);

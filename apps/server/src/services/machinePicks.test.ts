@@ -4,13 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ANY_MACHINE } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
 import { taskRunsOn } from "./runOn.ts";
 
-// What a pick and its go-ahead keep across a restart of the cloud server (docs/features/fleet.md#any-machine): both are in
-// the board's database, so the board answers a machine's question after a restart as it would have before.
+// What a pick keeps across a restart of the cloud server (docs/features/fleet.md#any-machine): it is in the board's
+// database, so the task's machine is the same after a restart as before.
 
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 const ROUTES = [{ kind: "socket" as const, deviceId: "device-1" }];
@@ -25,7 +24,7 @@ function cloud(dbPath: string) {
 }
 
 describe("a machine pick across a restart", () => {
-  it("keeps the pick, answers the go-ahead after it, and still re-picks a machine that never asked", () => {
+  it("keeps the pick, and the task stays with its machine when that drops out, as it was sent its start", () => {
     const dir = mkdtempSync(join(tmpdir(), "machine-picks-"));
     dirs.push(dir);
     const dbPath = join(dir, "data.sqlite");
@@ -48,29 +47,23 @@ describe("a machine pick across a restart", () => {
     ] as const) {
       s.machinePicks.picked(task.id, machine, "the most free slots (2)");
       s.holds.place(task.id, machine.id, "user");
-      expect(s.machinePicks.mustAsk(task.id, machine.id)).toBe(true);
     }
-    expect(s.machinePicks.goAhead(first!.id, engine.id)).toEqual({ given: true });
     before.db.close();
 
     const after = cloud(dbPath);
     const t = after.services;
     // Both hand-overs came about before the restart: their picks stand.
     expect(t.machinePicks.recover()).toEqual([]);
-    // engine had its go-ahead: asked again (its answer lost in the restart), the same.
-    expect(t.machinePicks.goAhead(first!.id, engine.id)).toEqual({ given: true });
     expect(t.machinePicks.standing(first!.id)).toMatchObject({
       machineId: engine.id,
       reason: "the most free slots (2)",
     });
-    // devbox never asked: it drops out, and its task goes back to be picked again with Sail still on.
+    // Each was sent its start with the pick, so its agent may be at work there: it stays, flagged, with Sail off
+    // (ADR 0028), and isn't picked again.
     expect(t.disconnects.disconnected(devbox.id)).toBe(true);
-    expect(t.holds.get(second!.id)).toBeNull();
-    expect(t.tasks.summary(second!.id).sail).toBe(true);
-    expect(t.machinePicks.goAhead(second!.id, devbox.id)).toMatchObject({ given: false });
-    // engine's task, started there, stays (ADR 0028).
-    expect(t.disconnects.disconnected(engine.id)).toBe(true);
-    expect(t.holds.get(first!.id)).toMatchObject({ machineId: engine.id });
+    expect(t.holds.get(second!.id)).toMatchObject({ machineId: devbox.id });
+    expect(t.tasks.summary(second!.id).sail).toBe(false);
+    expect(t.machinePicks.standing(second!.id)?.machineId).toBe(devbox.id);
     after.db.close();
   });
 
@@ -102,38 +95,5 @@ describe("a machine pick across a restart", () => {
     expect(t.tasks.summary(task.id).sail).toBe(true);
     expect(t.machinePicks.recover()).toEqual([]);
     after.db.close();
-  });
-
-  it("forgets that a machine lost the task before its go-ahead once it holds it again, or is replaced", () => {
-    const h = cloud(":memory:");
-    const s = h.services;
-    const repos = createRepos(h.db);
-    const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
-    const engine = s.fleet.add({ instanceId: randomUUID(), name: "engine", routes: ROUTES });
-    const task = asOwner(() => {
-      const created = s.tasks.create({ projectId: project.id, title: "Ship it", plan: PLAN });
-      s.tasks.setRunOn(created.id, ANY_MACHINE, "user");
-      return created;
-    });
-    const handTo = (machineId: string) => s.holds.place(task.id, machineId, "user");
-    s.machinePicks.picked(task.id, engine, "the most free slots (2)");
-    handTo(engine.id);
-    s.disconnects.disconnected(engine.id);
-    expect(s.machinePicks.get(task.id)?.dropped).toEqual([engine.id]);
-    // It has been told it lost the task; the user pins the task to engine and it goes there, not picked.
-    repos.holds.deleteLost(task.id, engine.id);
-    asOwner(() => s.tasks.setRunOn(task.id, engine.id, "user"));
-    s.disconnects.reconnected(engine.id);
-    handTo(engine.id);
-    // A later loss there is waited for, as one with an agent that may be at work.
-    expect(s.machinePicks.get(task.id)?.dropped).toEqual([]);
-    expect(s.machinePicks.lostBeforeGoAhead(task.id, engine.id)).toBe(false);
-
-    // A machine whose install was replaced keeps what the board knows of it under its new id.
-    repos.machinePicks.put({ ...s.machinePicks.get(task.id)!, dropped: [engine.id, "other"] });
-    const fresh = s.fleet.add({ instanceId: randomUUID(), name: "engine-new", routes: ROUTES });
-    repos.fleet.give(engine.id, fresh.id);
-    expect(s.machinePicks.get(task.id)?.dropped).toEqual([fresh.id, "other"]);
-    h.db.close();
   });
 });

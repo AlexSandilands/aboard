@@ -8,7 +8,8 @@ import {
   SAIL_START_PLANNED,
   type CustomTrigger,
 } from "@repo/contracts";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,7 @@ import type { ScriptRequest } from "../scriptRunner.ts";
 import type { ShellRequest } from "../shellCommand.ts";
 import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import { sailPlace } from "./workWait.ts";
+import { defaultRunGit, type RunGit } from "../backup.ts";
 
 // Work without a task on a cloud server (ADRs 0032, 0044): the server decides every run and sends it to a machine, which
 // one, and that what no machine can do now waits rather than fails.
@@ -44,6 +46,8 @@ interface Did {
   agents: RunnerRequest[];
   commands: ShellRequest[];
   scripts: ScriptRequest[];
+  /** Holds each command until it settles, when set. */
+  wait?: Promise<void>;
 }
 
 const overridesFor = (did: Did, hold: { agent: Promise<void> | null } = { agent: null }, printed = { stdout: "" }) => ({
@@ -70,7 +74,11 @@ const overridesFor = (did: Did, hold: { agent: Promise<void> | null } = { agent:
           machine: { id: "engine-instance", name: "engine" },
         });
       }
-      await hold.agent;
+      // Ended by a stop, as a real agent's process is.
+      await Promise.race([
+        hold.agent,
+        new Promise<void>((resolve) => request.signal?.addEventListener("abort", () => resolve(), { once: true })),
+      ]);
       return {
         runner: "headless",
         result: "Done",
@@ -78,9 +86,10 @@ const overridesFor = (did: Did, hold: { agent: Promise<void> | null } = { agent:
       };
     },
   } satisfies Runner,
-  runShell: (request: ShellRequest) => {
+  runShell: async (request: ShellRequest) => {
     did.commands.push(request);
-    return Promise.resolve({ exitCode: 0, output: "released", timedOut: false });
+    if (did.wait) await did.wait;
+    return { exitCode: 0, output: "released", timedOut: false };
   },
   runScript: (request: ScriptRequest) => {
     did.scripts.push(request);
@@ -807,5 +816,312 @@ describe("a restart while a machine works for a task nobody holds", () => {
     await passes(board, board);
     expect(did.agents).toHaveLength(1);
     expect(runs(key)).toMatchObject([{ status: "failed", needsAttention: true }]);
+  });
+});
+
+describe("one agent and one stop per task on a machine", () => {
+  it("never starts a second agent when the board asks again for a run its machine forgot", async () => {
+    const { board, runner, machine, did, runOn, automation, later, passes, net } = await setup();
+    runOn(machine.id);
+    automation("Nightly", HOURLY, AGENT);
+    const work = runner.integrations.runnerHost.work;
+    const spy = vi.spyOn(work, "start");
+    let lostId: string | null = null;
+    net.answering = async (path) => {
+      if (path !== "/fleet/jobs" || lostId) return;
+      const job = spy.mock.calls.map(([j]) => j as { id: string; kind: string }).find((j) => j.kind === "project-run")!;
+      await vi.waitFor(() => expect(runner.services.sail.adopted(job.id)?.status).toBe("succeeded"));
+      runner.integrations.runnerHost.jobs.forget(job.id);
+      lostId = job.id;
+      net.loseAnswers = 1;
+    };
+    later(61);
+    await passes(board);
+    expect(lostId).toBeTruthy();
+    expect(spy.mock.calls.map(([j]) => (j as { id: string }).id)).toEqual([lostId, lostId]);
+    expect(did.agents).toHaveLength(1);
+  });
+
+  it("keeps which task a run it was sent was for, so a give-up and the code state find its worktree", async () => {
+    const { board, runner, machine, did, runOn, automation, later, task, sync } = await setup();
+    runOn(machine.id);
+    automation("Tell", ON_PLANNED, AGENT);
+    later(1);
+    const made = task("Build it");
+    await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
+    await sync();
+    await board.integrations.sailSettled();
+    expect(did.agents).toHaveLength(1);
+    const adopted = runner.services.sail.adoptedForTask(made.id);
+    expect(adopted.map((r) => r.id)).toEqual([did.agents[0]!.run.id]);
+    expect(runner.services.sail.adoptedForTask("another-task")).toEqual([]);
+  });
+
+  it("pushes or keeps a dirty worktree of a run it was sent when it gives the task up, and shows it in the code state", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "adopted-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+    const trees = join(folder, "worktrees");
+    const root = join(folder, "repo");
+    mkdirSync(root);
+    git(root, "init", "-q", "-b", "main");
+    // Its own identity, so the give-up's commit doesn't depend on the computer's git config (CI has none).
+    git(root, "config", "user.name", "T");
+    git(root, "config", "user.email", "t@example.invalid");
+    git(root, "commit", "--allow-empty", "-qm", "init");
+    const pair = await createBoardAndRunner({
+      runnerWorktreesDir: trees,
+      runner: { log: { info() {}, warn() {} }, sailGit: defaultRunGit },
+    });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const s = board.services;
+    const project = asOwner(() =>
+      s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: root } }),
+    );
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    const here = runner.services.workingCopies.folderProject(carried.project);
+    const worktree = join(trees, "work");
+    git(root, "worktree", "add", "-q", "-b", "work", worktree);
+    writeFileSync(join(worktree, "dirty.txt"), "work");
+    const recorded = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: task.id, summary: "Edit", taskId: task.id, projectId: project.id },
+      dryRun: false,
+    });
+    const run = s.sail.start(recorded!.id);
+    s.sail.ranOn(run.id, machine.id);
+    // As the machine takes a run it is sent: no task of its own, only which one it was for.
+    runner.services.sail.adopt({ ...run, taskId: null }, here.id, task.id);
+    runner.services.sail.settle(run.id, "succeeded", { worktreePath: worktree });
+    s.sail.finish(run.id, { status: "succeeded", worktreePath: worktree });
+    const state = await board.integrations.remoteWork.codeState(task.id);
+    expect(state.kind === "answered" ? state.state.dirty : null).toHaveLength(1);
+    const gave = await runner.integrations.runnerHost.release.giveUp(task.id, carried);
+    const accounted = new Set([...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w)));
+    expect([...accounted]).toEqual([worktree]);
+  });
+
+  it("leaves a run sent since a loss alone when that loss's give-up comes late, after its job was forgotten", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "adopted-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+    const trees = join(folder, "worktrees");
+    const root = join(folder, "repo");
+    mkdirSync(root);
+    git(root, "init", "-q", "-b", "main");
+    git(root, "config", "user.name", "T");
+    git(root, "config", "user.email", "t@example.invalid");
+    git(root, "commit", "--allow-empty", "-qm", "init");
+    const pair = await createBoardAndRunner({
+      runnerWorktreesDir: trees,
+      runner: { log: { info() {}, warn() {} }, sailGit: defaultRunGit },
+    });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const s = board.services;
+    const project = asOwner(() =>
+      s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: root } }),
+    );
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    const here = runner.services.workingCopies.folderProject(carried.project);
+    const worktree = join(trees, "newer");
+    git(root, "worktree", "add", "-q", "-b", "newer", worktree);
+    writeFileSync(join(worktree, "new.txt"), "new work");
+    const recorded = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: task.id, summary: "Edit", taskId: task.id, projectId: project.id },
+      dryRun: false,
+    });
+    const run = s.sail.start(recorded!.id);
+    // Sent under the task's count 4, after the loss at 2 whose give-up is late; its job is long forgotten.
+    runner.services.sail.adopt({ ...run, taskId: null }, here.id, task.id, 4);
+    runner.services.sail.settle(run.id, "succeeded", { worktreePath: worktree });
+    const gave = await runner.integrations.runnerHost.release.giveUp(task.id, carried, 2);
+    const accounted = [...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w));
+    expect(accounted).not.toContain(worktree);
+    expect(git(worktree, "status", "--porcelain")).toContain("new.txt");
+  });
+
+  it("leaves a second run sent since a loss alone when it is kept while the late give-up reads the first's branch", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "adopted-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+    const trees = join(folder, "worktrees");
+    const root = join(folder, "repo");
+    mkdirSync(root);
+    git(root, "init", "-q", "-b", "main");
+    git(root, "config", "user.name", "T");
+    git(root, "config", "user.email", "t@example.invalid");
+    git(root, "commit", "--allow-empty", "-qm", "init");
+    const first = join(trees, "first");
+    const second = join(trees, "second");
+    let reading!: () => void;
+    const read = new Promise<void>((resolve) => (reading = resolve));
+    let resume!: () => void;
+    const resumed = new Promise<void>((resolve) => (resume = resolve));
+    const sailGit: RunGit = async (args, cwd, env) => {
+      if (args.join(" ") === "rev-parse --abbrev-ref HEAD" && cwd.endsWith("first")) {
+        reading();
+        await resumed;
+      }
+      return defaultRunGit(args, cwd, env);
+    };
+    const pair = await createBoardAndRunner({
+      runnerWorktreesDir: trees,
+      runner: { log: { info() {}, warn() {} }, sailGit },
+    });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const s = board.services;
+    const project = asOwner(() =>
+      s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: root } }),
+    );
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    const here = runner.services.workingCopies.folderProject(carried.project);
+    const sent = (fence: number, worktree: string) => {
+      git(root, "worktree", "add", "-q", "-b", worktree.endsWith("first") ? "first" : "second", worktree);
+      writeFileSync(join(worktree, "new.txt"), "new work");
+      const recorded = s.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: { dedupeKey: `${task.id}:${fence}`, summary: "Edit", taskId: task.id, projectId: project.id },
+        dryRun: false,
+      });
+      const run = s.sail.start(recorded!.id);
+      runner.services.sail.adopt({ ...run, taskId: null }, here.id, task.id, fence);
+      runner.services.sail.settle(run.id, "succeeded", { worktreePath: worktree });
+    };
+    // Both sent after the loss at 2, whose give-up is late: the second finishes while the first's branch is read.
+    sent(4, first);
+    const giving = runner.integrations.runnerHost.release.giveUp(task.id, carried, 2);
+    await read;
+    sent(5, second);
+    resume();
+    const gave = await giving;
+    const accounted = [...gave.pushed, ...gave.kept].map((w) => ("path" in w ? w.path : w));
+    expect(accounted).not.toContain(second);
+    expect(git(second, "status", "--porcelain")).toContain("new.txt");
+    expect(git(root, "branch", "--list", "second", "--format=%(refname:short)").trim()).toBe("second");
+    expect(git(root, "log", "-1", "--format=%s", "second")).toBe("init\n");
+  });
+
+  it("counts a run's job once in what is in flight", async () => {
+    const { board, runner, machine, did, runOn, automation, later, hold } = await setup();
+    runOn(machine.id);
+    automation("Weekly", HOURLY, AGENT);
+    later(61);
+    let release!: () => void;
+    hold.agent = new Promise((resolve) => (release = resolve));
+    const pass = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(did.agents).toHaveLength(1));
+      expect(runner.integrations.runnerHost.workInFlight()).toBe(1);
+    } finally {
+      release();
+      await pass;
+    }
+  });
+
+  it("stops a held task's command with the task", async () => {
+    const { board, machine, did, runOn, sync, automation, later, task } = await setup();
+    runOn(machine.id);
+    automation("Tell", { kind: "status_change", to: "in_progress", from: null }, SHELL);
+    const made = task("Build it");
+    await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
+    later(1);
+    await sync();
+    asOwner(() => board.services.tasks.move(made.id, { status: "in_progress" }, "user"));
+    let end!: () => void;
+    did.wait = new Promise((resolve) => (end = resolve));
+    const pending = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(did.commands).toHaveLength(1));
+      await board.integrations.fleetSync.stopHeld(made.id);
+      expect(did.commands[0]!.signal?.aborted).toBe(true);
+    } finally {
+      end();
+      await pending;
+    }
+  });
+
+  it("stops an agent sent for a task no machine holds", async () => {
+    const { board, machine, hold, did, task, runOn, automation, later } = await setup();
+    runOn(machine.id);
+    automation("Do it", ON_PLANNED, AGENT);
+    later(1);
+    const made = task("Ship it");
+    let end!: () => void;
+    hold.agent = new Promise((resolve) => (end = resolve));
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(did.agents).toHaveLength(1));
+      expect(board.services.holds.get(made.id)).toBeNull();
+      expect(board.services.sail.runsForTask(made.id)[0]).toMatchObject({
+        status: "running",
+        sentTo: { id: machine.id },
+      });
+      const stopped = await board.integrations.stopTask(made.id, "requested");
+      expect(stopped.stopped.length).toBeGreaterThan(0);
+      expect(did.agents[0]!.signal?.aborted).toBe(true);
+    } finally {
+      end();
+      await going;
+    }
+  });
+
+  it("ends the runs it sent a machine when that machine's runs are ended", () => {
+    return (async () => {
+      const { board, machine, project } = await setup();
+      const s = board.services;
+      const run = s.sail.record({
+        automation: SAIL_ORCHESTRATE,
+        candidate: { dedupeKey: "test", summary: "Look", projectId: project.id },
+        dryRun: false,
+        sentTo: { id: machine.id, name: machine.name },
+      })!;
+      s.sail.start(run.id);
+      expect(s.sail.usage([SAIL_ORCHESTRATE], "", machine.id).active).toBe(1);
+      s.sail.endMachineRuns(machine.id, "machine replaced");
+      expect(s.sail.usage([SAIL_ORCHESTRATE], "", machine.id).active).toBe(0);
+    })();
+  });
+
+  it("counts and ends a run of a task Cortex sent a machine, by where it went, once the machine is replaced", async () => {
+    const { board, machine, project } = await setup();
+    const s = board.services;
+    const made = asOwner(() => s.tasks.create({ projectId: project.id, title: "Build it", plan: PLAN }));
+    const run = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: made.id, summary: "Build it", taskId: made.id, projectId: project.id },
+      dryRun: false,
+    })!;
+    s.sail.start(run.id);
+    // A held task's run names no machine of its own: where it went is what `ranOn` recorded.
+    s.sail.ranOn(run.id, machine.id);
+    const old = { ...machine, id: "old-install", name: "old", disconnectedAt: "2026-01-01T00:00:00.000Z" };
+    expect(s.replacements.refusal(old as never, s.fleet.get(machine.id))).toContain("has a Sail run going");
+    expect(s.sail.endMachineRuns(machine.id, "machine replaced")).toBe(1);
+    expect(s.sail.history({ automation: SAIL_START_PLANNED, limit: 5 }).runs[0]?.status).toBe("failed");
+    expect(s.replacements.refusal(old as never, s.fleet.get(machine.id))).toBeNull();
+  });
+
+  it("refuses to replace an install with one that has a run Cortex sent it going", async () => {
+    const { board, machine, project } = await setup();
+    const s = board.services;
+    const run = s.sail.record({
+      automation: SAIL_ORCHESTRATE,
+      candidate: { dedupeKey: "test", summary: "Look", projectId: project.id },
+      dryRun: false,
+      sentTo: { id: machine.id, name: machine.name },
+    })!;
+    s.sail.start(run.id);
+    const old = { ...machine, id: "old-install", name: "old", disconnectedAt: "2026-01-01T00:00:00.000Z" };
+    expect(s.replacements.refusal(old as never, s.fleet.get(machine.id))).toContain("has a Sail run going");
   });
 });

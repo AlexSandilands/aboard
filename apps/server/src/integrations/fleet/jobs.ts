@@ -21,6 +21,8 @@ export interface JobRequest {
   id: string;
   kind: string;
   taskId?: string;
+  /** The task's fence count Cortex sent it under (fleet.md#the-dispatch-fence): a stop or loss below it is older. */
+  fence?: number;
 }
 /**
  * Does a job's work, reporting what it records as it goes; what it returns is the job's result. `signal` aborts when
@@ -50,7 +52,7 @@ export interface MachineJobs {
   /** Stops a cancellable job that is still running; it ends as `cancelled`. False for any other. */
   cancel(id: string): boolean;
   /** Stops the commands and scripts going for a task (its runs are the runner's to stop); returns their kinds. */
-  stopFor(taskId: string, reason: string): string[];
+  stopFor(taskId: string, reason: string, below?: number): string[];
   /** The job with its updates after `after`, waiting up to `wait` ms while it is running and has none. */
   read(id: string, after: number, wait: number): Promise<MachineJobState>;
   /** Drops a finished job: the board has its outcome. A running one is kept. */
@@ -59,12 +61,20 @@ export interface MachineJobs {
   inFlight(counts?: (kind: string) => boolean): number;
   /** Whether a job for the task is still going here. */
   runningFor(taskId: string): boolean;
+  /**
+   * The jobs of the task, going or finished, that Cortex sent at `fence` or later: work of a placement newer than a
+   * loss or stop at `fence`, which that leaves alone.
+   */
+  sentSince(taskId: string, fence: number): string[];
+  /** Whether a job by this id is in memory here, going or finished. */
+  has(id: string): boolean;
 }
 
 interface Job {
   id: string;
   kind: string;
   taskId: string | null;
+  fence: number | null;
   state: "running" | "done" | "failed" | "cancelled";
   updates: Array<{ seq: number; patch: Record<string, unknown> }>;
   result?: unknown;
@@ -138,6 +148,7 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
         id: request.id,
         kind: request.kind,
         taskId: request.taskId ?? null,
+        fence: request.fence ?? null,
         state: "running",
         updates: [],
         finishedAt: null,
@@ -213,10 +224,15 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
       return true;
     },
 
-    stopFor(taskId, reason) {
-      // A run is stopped as one (stopTask.ts), which says what it was.
+    stopFor(taskId, reason, below) {
+      // A run is stopped as one (stopTask.ts), which says what it was. One sent at `below` or later is newer.
       const going = [...jobs.values()].filter(
-        (j) => j.state === "running" && j.taskId === taskId && j.kind !== "run" && j.kind !== "project-run",
+        (j) =>
+          j.state === "running" &&
+          j.taskId === taskId &&
+          j.kind !== "run" &&
+          j.kind !== "project-run" &&
+          (below === undefined || j.fence === null || j.fence < below),
       );
       for (const job of going) job.controller.abort(new JobCancelledError(reason));
       return going.map((job) => job.kind);
@@ -230,5 +246,10 @@ export function createMachineJobs(deps: { now?: () => number } = {}): MachineJob
       [...jobs.values()].filter((job) => job.state === "running" && counts(job.kind)).length,
 
     runningFor: (taskId) => [...jobs.values()].some((job) => job.state === "running" && job.taskId === taskId),
+
+    sentSince: (taskId, fence) =>
+      [...jobs.values()].filter((j) => j.taskId === taskId && j.fence !== null && j.fence >= fence).map((j) => j.id),
+
+    has: (id) => jobs.has(id),
   };
 }

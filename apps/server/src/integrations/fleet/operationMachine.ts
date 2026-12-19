@@ -63,8 +63,6 @@ export function operationCandidates(
     id,
     name,
     wait: operationWait(services, fleet, id, name, need),
-    // Sent in the same step as picked: nothing to ask the go-ahead for.
-    asksGoAhead: true,
     freeSlots: 1,
     load: fleet.reading(id),
     alwaysOn: services.fleet.alwaysOn(id, now),

@@ -166,6 +166,15 @@ describe("images in the bucket", () => {
     expect(fake.requests).toHaveLength(1);
   });
 
+  it("fetches an image an agent on a machine asks for before its turn", async () => {
+    const { bucket, paste, emptyVolume, integrations } = setup();
+    const image = paste();
+    await bucket.pass();
+    emptyVolume();
+    const reply = (await integrations.fleetSync.ask("machine", "attachment", { id: image.id })) as { data: string };
+    expect(new Uint8Array(Buffer.from(reply.data, "base64"))).toEqual(png());
+  });
+
   it("leaves an image the bucket hasn't got missing, and asks again only the next day", async () => {
     const { bucket, paste, emptyVolume, request, fake, wait } = setup();
     const image = paste();

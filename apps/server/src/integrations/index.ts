@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { listUserMcpServers } from "./userMcp.ts";
 import {
   AgentHarness,
+  SAIL_ACTIVE_STATUSES,
+  type StoppedWork,
   TaskLinksReply,
   harnessCliSetting,
   providerActive,
@@ -44,7 +46,7 @@ import type { SignInProvider } from "./signIn/types.ts";
 import type { Services } from "../services/types.ts";
 import { createAgentModels, type AgentModelProbes } from "./agentModels.ts";
 import { createAgentSessionsIntegration, type ProcessProbe, sessionKey } from "./agentSessions.ts";
-import { createRepoGate } from "../sail/repoGate.ts";
+import { createRepoGate, type RepoGate } from "../sail/repoGate.ts";
 import { createBackupIntegration, defaultRunGit, type RunGit } from "./backup.ts";
 import type { RunGh } from "./gh.ts";
 import { createTaskStopper } from "./stopTask.ts";
@@ -210,6 +212,10 @@ export interface IntegrationDeps {
 
 /** Test seams: replace process spawning and network access. */
 export interface IntegrationOverrides {
+  /** The plain folders Sail's runs work in, shared by every board's store on one runner (runner/stores.ts). */
+  plainFolders?: Set<string>;
+  /** The machine's one fetch gate, shared the same way: two boards' runs in one checkout fetch in turn. */
+  repoGate?: RepoGate;
   runGh?: RunGh;
   /** What a runner starts a session for a cloud board with: `sh`, tmux and `systemd-run`, and the platform it says. */
   detachedSessions?: { platform?: NodeJS.Platform; run?: RunProcess };
@@ -232,6 +238,8 @@ export interface IntegrationOverrides {
   tailnetName?: () => Promise<string | null>;
   /** Tests: stops a move of a project between boards at a point, as if the server died there (ADR 0040). */
   projectMoveCrash?: (point: "started" | "images" | "loaded" | "removed") => void;
+  /** Tests: how long a project move waits for machines to say they stopped work on tasks they lost. */
+  projectMoveSettleMs?: number;
   /** Tests: stops a bring of old boards after its `n`th board is listed, as if the server died there. */
   bringCrash?: (n: number) => void;
   /** The ssh a cloud server's backup signs in with: a command, as git runs it. */
@@ -408,24 +416,31 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3,
     // A task on a machine is reviewed by Cortex, in the machine's worktree for it: the machine keeps no copy of the
     // task to run rounds of its own (ADR 0042).
-    reviewOn: (...args) => reviewOnMachine(remoteWork)(...args),
+    // Stoppable here as well as there: a stop of the task ends it while it is still on its way.
+    reviewOn: (machineId, task, job, round) =>
+      stopper.guard(task.id, "a review", (signal) => reviewOnMachine(remoteWork)(machineId, task, job, round, signal)),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   // The user's MCP servers in each CLI, read from the CLI's own list (never written), as it lists them from a folder: a
   // run's worktree, where Claude Code also loads the project's `.mcp.json`, or the temp folder for the settings page.
-  // Kept a minute per provider and folder: `claude mcp list` starts every server to check it.
+  // Kept a minute per provider, CLI and folder (`claude mcp list` starts every server to check it); a Rescan reads again.
   const listUserMcp =
     overrides.listUserMcpServers ??
     ((provider: AgentHarness, cli: string | null, cwd = tmpdir()) =>
       listUserMcpServers(provider, { cli, cwd, userHome: deps.config.userHome }));
   const userMcpLists = new Map<string, { at: number; list: Promise<string[] | null> }>();
-  const userMcpServersOf = (provider: AgentHarness, cwd: string = tmpdir()): Promise<string[] | null> => {
-    const key = `${provider}\0${cwd}`;
+  const userMcpServersOf = (
+    provider: AgentHarness,
+    cwd: string = tmpdir(),
+    refresh = false,
+  ): Promise<string[] | null> => {
+    const cli = harnessCliSetting(deps.services().settings.get(), provider);
+    const key = JSON.stringify([provider, cli, cwd]);
     const now = Date.now();
     for (const [k, kept] of userMcpLists) if (now - kept.at >= 60_000) userMcpLists.delete(k);
     const kept = userMcpLists.get(key);
-    if (kept) return kept.list;
-    const list = listUserMcp(provider, harnessCliSetting(deps.services().settings.get(), provider), cwd);
+    if (kept && !refresh) return kept.list;
+    const list = listUserMcp(provider, cli, cwd);
     userMcpLists.set(key, { at: now, list });
     return list;
   };
@@ -638,11 +653,12 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     if (run.sessionId) refreshSession(run.sessionId);
   };
   // One `git fetch` per repository at a time, across the runner's worktrees and the engine's own reads.
-  const repoGate = createRepoGate();
+  const repoGate = overrides.repoGate ?? createRepoGate();
   const localRunner =
     overrides.sailRunner ??
     createSailRunner({
       services: deps.services,
+      ...(overrides.plainFolders ? { plainFolders: overrides.plainFolders } : {}),
       t3,
       worktreesDir: deps.config.worktreesDir,
       gate: repoGate,
@@ -729,7 +745,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
               waitOn: (taskId, machineId) => waitAfterFailure(deps.services(), fleet, taskId, machineId),
               pick: (taskId) => pickFor(deps.services(), fleet, taskId, new Date()),
             },
-            remoteWork.runner(stopper.runner(localRunner)),
+            // Outside the sending: a start on its way to a machine is stopped as one here (fleet.md#the-dispatch-fence).
+            stopper.runner(remoteWork.runner(localRunner)),
           ).start(request, update),
       };
   // Whether the board's copy of each machine's held tasks is current after a wake: a runner holds no one else's.
@@ -948,6 +965,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     freshness: heldFreshness,
     contact,
+    bringImage,
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -986,7 +1004,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     bus: deps.bus,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
-  const workInFlight = () => deps.services().sail.status().active.length + jobs.inFlight((kind) => kind !== "run");
+  // A run's job is counted once, by its run here (adopted), not again as a job.
+  const workInFlight = () =>
+    deps.services().sail.status().active.length + jobs.inFlight((kind) => kind !== "run" && kind !== "project-run");
   const folders: FolderRules = {
     // The user's home as configured (a sandbox's runner has its own), which `~` means in what they type.
     home: overrides.runnerHost?.home?.() ?? deps.config.userHome,
@@ -1036,21 +1056,22 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(process.env.PATHEXT ? { pathExt: process.env.PATHEXT } : {}),
     ...(process.env.ComSpec ? { comSpec: process.env.ComSpec } : {}),
   };
+  const release = createRunnerRelease({
+    services: deps.services,
+    jobs,
+    runGit: overrides.sailGit ?? defaultRunGit,
+    worktreesDir: deps.config.worktreesDir,
+    instanceId: deps.config.instanceId,
+    stopper,
+    threadWorktree: async (link) =>
+      ownThread(link) ? ((await ownT3.threadWorkspace(link))?.worktreePath ?? null) : null,
+    ...(overrides.log ? { log: overrides.log } : {}),
+  });
   const runnerHost: RunnerHost = {
     seenAgents,
     folders,
     jobs,
-    release: createRunnerRelease({
-      services: deps.services,
-      jobs,
-      runGit: overrides.sailGit ?? defaultRunGit,
-      worktreesDir: deps.config.worktreesDir,
-      instanceId: deps.config.instanceId,
-      stopper,
-      threadWorktree: async (link) =>
-        ownThread(link) ? ((await ownT3.threadWorkspace(link))?.worktreePath ?? null) : null,
-      ...(overrides.log ? { log: overrides.log } : {}),
-    }),
+    release,
     stopper,
     workInFlight,
     machineWorkInFlight,
@@ -1058,6 +1079,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       services: deps.services,
       jobs,
       runner: machineStarts,
+      stopper,
       linker: carriedLinker,
       ensureEpicBranch: ensureEpicBranchOf,
       // The session's state follows its run, which ended without the harness's files changing.
@@ -1109,6 +1131,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     checkouts,
     logins: runnerLogins,
     readiness: runnerReadiness,
+    repoGate,
     // One for the machine, the first store's: the others' calls to update come to it.
     updater:
       deps.runner?.machine?.updater ??
@@ -1177,7 +1200,65 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     modelPrices,
     fleet,
     fleetSync,
-    stopTask: async (taskId, reason) => (await fleetSync.stopHeld(taskId)) ?? stopper.stop(taskId, reason),
+    stopTask: async (taskId, reason) => {
+      // All at once: what is on its way to a machine stops here, what has started stops on the machine that holds the
+      // task, and on each machine an agent was sent to for it while no machine held it.
+      const s = deps.services();
+      // First, and kept: what is on its way to a machine for the task, sent before now, goes nowhere there or here
+      // (fleet.md#the-dispatch-fence), however the stops below fare.
+      // A count that can't be moved on (a database that refuses the write) still lets the stops below run.
+      let fence: number | undefined;
+      try {
+        fence = s.holds.stopped(taskId);
+      } catch (error) {
+        (overrides.log ?? console).warn(
+          `[fleet] couldn't count a stop of a task; stopping it anyway: ${messageOf(error)}`,
+        );
+      }
+      const holder = s.holds.get(taskId)?.machineId ?? null;
+      const sentTo = isRunner
+        ? []
+        : s.sail
+            .runsForTask(taskId, 50)
+            .filter((run) => !run.dryRun && SAIL_ACTIVE_STATUSES.includes(run.status))
+            .flatMap((run) => {
+              const machineId = s.sail.ranOnOf(run);
+              return machineId && machineId !== holder ? [machineId] : [];
+            });
+      // Named now: a machine removed while its stop is on its way would make the name throw, and the whole stop with it.
+      const nameOf = (machineId: string) => {
+        try {
+          return s.fleet.get(machineId).name;
+        } catch {
+          return machineId;
+        }
+      };
+      const names = new Map([...new Set(sentTo)].map((machineId) => [machineId, nameOf(machineId)]));
+      const [here, heldOut, ...others] = await Promise.all([
+        stopper.stop(taskId, reason),
+        fleetSync.stopHeld(taskId, fence).then(
+          (held) => ({ held }),
+          (error: unknown) => ({ error }),
+        ),
+        ...[...names].map(([machineId, name]) =>
+          fleetSync.stopOn(taskId, machineId, fence).catch((error: unknown): StoppedWork => ({
+            stopped: [],
+            left: [`what runs on ${name} (${messageOf(error)})`],
+          })),
+        ),
+      ]);
+      // A holder that can't be reached is the stop's whole answer only when nothing else stopped: what did stop here
+      // or elsewhere is reported, and the holder goes with what was left.
+      const stoppedElsewhere = [here, ...others].some((w) => w.stopped.length > 0);
+      if ("error" in heldOut && !stoppedElsewhere) throw heldOut.error;
+      const held: StoppedWork | null =
+        "error" in heldOut ? { stopped: [], left: [messageOf(heldOut.error)] } : heldOut.held;
+      const all = [here, ...(held ? [held] : []), ...others];
+      return {
+        stopped: [...new Set(all.flatMap((w) => w.stopped))],
+        left: [...new Set(all.flatMap((w) => w.left))],
+      };
+    },
     heldFreshness,
     sailSync,
     runnerHost,
@@ -1427,7 +1508,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     agentModels: (refresh) => agentModels.status(refresh),
     providerLimits: (refresh) => providerLimits.read({ refresh }),
     demoProviderLimits: (list) => providerLimits.demo(list),
-    userMcpServers: (provider) => userMcpServersOf(provider),
+    userMcpServers: (provider, refresh) => userMcpServersOf(provider, undefined, refresh),
     sessionLaunchOptions: (taskId, handoffId, moveTo) =>
       sessionLaunch.options(taskId, handoffId ? customHandoffs.get(handoffId).model : undefined, moveTo),
     startCustomHandoff: (taskId, handoffId, input, actor) => customHandoffs.start(taskId, handoffId, input, actor),

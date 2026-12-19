@@ -1,6 +1,7 @@
 import type { ModelPriceService } from "./modelPrices.ts";
 import type { GithubApp } from "./githubApp.ts";
 import type { T3ThreadUsage } from "./t3Usage.ts";
+import type { RepoGate } from "../sail/repoGate.ts";
 import type {
   AgentHarness,
   AgentModels,
@@ -94,6 +95,8 @@ export interface RunnerHost {
   /** What a CLI session here would find: tmux and each CLI in use on a login shell's PATH, and the OS. */
   readiness: ReadinessDetector;
   updater: SelfUpdater;
+  /** One `git fetch` at a time per repository on this machine, for every store's runs and checks alike. */
+  repoGate: RepoGate;
   /** How this runner asks its Cortex something, and how a read of its change log waits for more. */
   bridge: BridgeChannel;
   /** Clones of the board's projects in the runner's data dir; a runner's projects are folders the user chose (ADR 0019). */
@@ -283,8 +286,9 @@ export interface Integrations {
   /**
    * The MCP servers the user set up in a provider's CLI, by the names tool rules use, or null when it can't say: for the
    * warning that a ticket system's or automation's server isn't installed in the provider that runs them.
+   * A Rescan (`refresh`) reads them again rather than serving the list kept for a minute.
    */
-  userMcpServers(provider: AgentHarness): Promise<string[] | null>;
+  userMcpServers(provider: AgentHarness, refresh?: boolean): Promise<string[] | null>;
   /**
    * What the new-session dialog offers for a task (see SessionLaunchIntegration). With `handoffId`, like
    * t3LaunchOptions, the models follow that custom hand-off's model.

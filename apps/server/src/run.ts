@@ -19,6 +19,11 @@ const parentPort = (process as { parentPort?: ParentPort }).parentPort;
 export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] = []): Promise<void> {
   // Only here: a one-shot command's output is read by scripts (self-update compares `--version` exactly).
   installLogStamp();
+  // A promise of background work nobody awaited that rejects is a bug to log, not a reason to end the server and every
+  // run it is following: without a handler, Node ends the process.
+  process.on("unhandledRejection", (reason) => {
+    console.error(`[${BRAND.id}] unhandled rejection in background work:`, reason);
+  });
   const config = loadConfig(env, args);
   let server = await startServer(config);
   console.log(`[${BRAND.id}] listening on ${server.url} in the ${config.role} role  (data: ${config.homeDir})`);

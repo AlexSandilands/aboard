@@ -129,9 +129,11 @@ export function createProjectChecks(deps: {
     if (checks.length === 0) return Promise.resolve();
     entry.triedAt = now();
     const sent = checks.map((c) => ({ id: c.id, program: c.program, args: c.args }));
-    const machineName = deps.services().fleet.get(machineId).name;
     entry.running = (async () => {
+      // Read inside: a machine removed while a run waited to go again is no reason to throw where nobody catches.
+      let machineName = machineId;
       try {
+        machineName = deps.services().fleet.get(machineId).name;
         const raw = await deps.work.taskless(
           machineId,
           { scope: "project", projectId: project.id, ...folderTarget(project, machineId) },
@@ -158,11 +160,17 @@ export function createProjectChecks(deps: {
       }
       if (entry.again) {
         entry.again = false;
-        // The checklist as it is now: the one this run was sent may have changed since (or the project gone).
-        const current = deps
-          .services()
-          .projects.list()
-          .find((p) => p.id === project.id);
+        // The checklist as it is now: the one this run was sent may have changed since (or the project gone, or the
+        // board closed, which ends the run quietly too: nobody waits on it to catch).
+        let current: Project | undefined;
+        try {
+          current = deps
+            .services()
+            .projects.list()
+            .find((p) => p.id === project.id);
+        } catch (error) {
+          log.warn(`[checklist] ${project.title}: didn't run the checks again: ${messageOf(error)}`);
+        }
         if (current) await run(machineId, current);
       }
     })();
