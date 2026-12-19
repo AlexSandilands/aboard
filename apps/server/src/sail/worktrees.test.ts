@@ -29,7 +29,7 @@ import {
   type ProbeHooks,
   type PushGuard,
 } from "./pushGuard.ts";
-import { canonicalPath, createWorktree, isInside, removeWorktree, type Worktree } from "./worktrees.ts";
+import { canonicalPath, createWorktree, folderKey, isInside, removeWorktree, type Worktree } from "./worktrees.ts";
 
 const RUN_ID = "abcdef12-3456-4789-8abc-def012345678";
 
@@ -468,5 +468,33 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const real = realpathSync.native(repo.root);
     expect(canonicalPath(join(repo.root, "not", "yet"))).toBe(join(real, "not", "yet"));
     expect(canonicalPath(join(repo.root, "x", ".."))).toBe(real);
+  });
+
+  // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
+  it.skipIf(process.platform === "win32")("follows a link before the `..` after it, as the file system does", () => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "canonical-")));
+    try {
+      const notes = join(dir, "notes");
+      mkdirSync(join(notes, "child"), { recursive: true });
+      const alias = join(dir, "alias");
+      symlinkSync(join(notes, "child"), alias);
+      // Not `dir`, as reading the spelling alone would say: `alias/..` is the folder `notes`.
+      expect(canonicalPath(`${alias}/..`)).toBe(notes);
+      expect(folderKey(`${alias}/..`)).toBe(folderKey(notes));
+      expect(folderKey(`${notes}/`)).toBe(folderKey(notes));
+      expect(folderKey(`${alias}/../child`)).toBe(folderKey(join(notes, "child")));
+      // A backslash is part of a name here, not a separator: `a\\b` is another folder than `a/b`.
+      mkdirSync(join(dir, "a", "b"), { recursive: true });
+      mkdirSync(join(dir, "a\\b"));
+      expect(folderKey(join(dir, "a\\b"))).not.toBe(folderKey(join(dir, "a", "b")));
+      expect(folderKey(join(dir, " a"))).not.toBe(folderKey(join(dir, "a")));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(process.platform === "win32")("keys a Windows share whatever case it is typed in", () => {
+    // A share that isn't there is kept as typed, as realpath leaves a share's server and name: this one answers at once.
+    expect(folderKey("\\\\LocalHost\\No-Such-Share\\notes")).toBe(folderKey("\\\\localhost\\no-such-share\\Notes\\"));
   });
 });

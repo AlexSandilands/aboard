@@ -57,6 +57,8 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
   );
   app.post(
     "/api/links/:id/merge",
+    // The PR row's Merge: the owner's own click, so it needs no auto-merge flag, which is leave for agents and Sail to
+    // merge without one (github-prs.md#merge_task_pr). The guard lets only the owner's browser write it (`OWNERS_WRITES`).
     handle(async (c) => {
       const id = idParam(c);
       const input = await parseBody(c, MergePrInput);

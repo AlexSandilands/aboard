@@ -275,6 +275,11 @@ export interface RepoPr {
   isCrossRepository: boolean;
   /** The signed-in account, which Sail posts as. */
   viewer: string;
+  /**
+   * Who steers Sail on the PR with `/sail stop` and `/sail resume` besides the viewer: on a cloud server, which reads as
+   * its GitHub App, the app's owner (ADR 0034). Lower case; absent or empty where the viewer is the user.
+   */
+  owners?: string[];
   /** Issues the PR closes (`Closes #n`). */
   closingIssues: number[];
   /** Open issues in the same repository that mention the PR: often a bug report against it. */
@@ -341,6 +346,11 @@ export interface PostReviewInput {
    * can't take another's review for its own). Sail's plain header when left out.
    */
   header?: string;
+  /**
+   * Run after the host's last read of the PR, just before each post (the first, and one with its comments folded into
+   * the body): throws to post nothing. The owner may have changed their mind while the host answered.
+   */
+  beforePost?: () => void;
 }
 
 export interface PostedReview {
@@ -408,6 +418,11 @@ export interface DefaultBranchMergeInput {
   /** The head commit every condition was checked at; the merge is refused if the PR moved past it. */
   headOid: string;
   method: MergeMethod;
+  /**
+   * Run after the host's last read, just before it merges: throws to merge nothing. The task's owner may have switched
+   * auto-merge off while the host answered.
+   */
+  stillAllowed?: () => void;
 }
 
 /** The epic's draft PR into the default branch. */
@@ -577,7 +592,13 @@ export interface GitHost extends GitHostReads, GitHostCi {
    * Merges at the target's head with the first of `methods` the host accepts, moving on only when it refuses a method
    * as not allowed. Returns the method that merged; throws the last refusal.
    */
-  mergeAt(ref: PrRef, target: MergeTarget, methods: readonly MergeMethod[]): Promise<MergeMethod>;
+  mergeAt(
+    ref: PrRef,
+    target: MergeTarget,
+    methods: readonly MergeMethod[],
+    /** Run immediately before each merge request is sent (each method, and a resend): throws to send nothing more. */
+    beforeSend?: () => void,
+  ): Promise<MergeMethod>;
   /** The PR's head commit now, in full. Throws AppError. */
   prHead(ref: PrRef): Promise<string>;
   /**
@@ -597,10 +618,13 @@ export interface GitHost extends GitHostReads, GitHostCi {
    * change against `baseRef`.
    */
   unchangedSince(ref: PrRef, base: string, head: string, baseRef: string): Promise<boolean>;
-  /** Posts a conversation comment on the PR as the signed-in account. */
-  postComment(ref: PrRef, body: string): Promise<PostedComment>;
-  /** Replaces the text of a conversation comment the signed-in account posted. */
-  editComment(at: RepoAt, nodeId: string, body: string): Promise<PostedComment>;
+  /**
+   * Posts a conversation comment on the PR as the signed-in account. `beforePost` runs after the host's last read,
+   * immediately before each send: it throws, passed back as it was, to post nothing.
+   */
+  postComment(ref: PrRef, body: string, beforePost?: () => void): Promise<PostedComment>;
+  /** Replaces the text of a conversation comment the signed-in account posted; `beforePost` as for `postComment`. */
+  editComment(at: RepoAt, nodeId: string, body: string, beforePost?: () => void): Promise<PostedComment>;
   /** Replies on a review thread as the signed-in account. */
   replyOnThread(at: RepoAt, threadId: string, body: string): Promise<void>;
   /** Resolves one review thread as the signed-in account. Throws AppError. */

@@ -963,10 +963,12 @@ machine that ran it by itself hasn't let go yet, or the machine is offline, outd
 needs the machine to be there and set up. It is asked before a run is recorded, so waiting fails nothing. However many slots of a
 schedule were missed, the latest runs once when a machine can take it, and Orchestrate looks once at the newest slot.
 
-**No lists.** A machine's config lists no work without a task (`MachineSailConfig.work` is empty) and no scheduled automation, so its
-Sail acts on none. `sail_work` only drains: a machine that ran some by itself before ADR 0044 keeps a row until it has answered with
-the revision of a config without it and the server has read its log to the end (`workPlaces.release`, called by `sailSync.ts`). Until
-then that work waits, so a slot never runs twice. Removing a machine frees what it had. Nothing writes a row any more.
+**No lists.** A machine's config carries no work without a task and no automation (`MachineSailConfig`: its `revision`, the engine
+settings with the machine's limits laid in, the totals on a server with several boards, Pause and the approval gate), and a runner
+starts no engine. `sail_work` is legacy ownership, apart from the machines picked now (`sail_machines`), and only drains: a machine
+that ran some by itself before ADR 0044 keeps a row until a read of its log ends without error or more pages with the machine on the
+current revision, and no taskless run of that work is still queued or running there (`workPlaces.release`, called by `sailSync.ts`).
+Until then that work waits, so a slot never runs twice. Removing a machine frees what it had. Nothing writes a row any more.
 
 **A run sent to a machine** (`integrations/fleet/remoteWork.ts`) is fixed to one machine as it is recorded (`sail_runs.sent_to_id`),
 which the run's row on the Sail page names. An agent goes there as a job the machine builds itself from the run's id (`runnerWork.ts`),
@@ -1100,8 +1102,10 @@ A project with no repository, a plain folder or a git repository with no `origin
 machine it is on and the folder there: `Project.onMachine` (`{machineId, folder}`), in `projects.machine_id`,
 `machine_folder` and `machine_folder_key` (migration `085`). The folder has a column of its own, not `workspace_root`,
 which stays null in Cortex, as code reads it as a folder on this computer. One machine has one project for a folder:
-a unique index on the machine and the folder's key (`normalizeWorkspaceKey`). A project has a repository or a folder on
-a machine, never both; General has neither. The key is also the project's row on that machine in the board's map of
+a unique index on the machine and the folder's key (`normalizeWorkspaceKey`). An archived project there is brought back
+by that key only when its machine names the same folder (`sameFolderOn`): on Windows whatever the case and slashes,
+elsewhere as written but for doubled and trailing slashes, so `repo\inside` beside an archived `repo/inside` off Windows is refused.
+A project has a repository or a folder on a machine, never both; General has neither. The key is also the project's row on that machine in the board's map of
 folders (`project_folders`, [Projects on a machine](fleet.md#projects-on-a-machine)), kept in step whenever it changes,
 so its Folder row and placement read it as they read any project's folder there.
 
@@ -1117,12 +1121,24 @@ so its Folder row and placement read it as they read any project's folder there.
   `not-set-up` ("… is a folder on another machine") while its own needs no folder chosen. Work without a task goes to
   that machine whatever was picked (`workPlaces.placeOf`). The folder is sent only to that machine (`folderFor`), which
   adopts it as its project there (`workingCopies.folderProject`) rather than cloning: a project of its own at exactly
-  that folder, even inside another project's folder (`/notes/drafts` beside `/notes`). Each job Cortex sends there
+  that folder, even inside another project's folder (`/notes/drafts` beside `/notes`). The folder is kept as Cortex
+  spells it and known by one key (`folderKey`: the real path the file system gives the spelling as typed, so `..` after
+  a link goes where the link leads; on Windows also lowercased with its slashes one way, and elsewhere used as it
+  is, since a backslash or space is part of a name there). Judging it, finding its project, checking
+  who owns it and the one-run lock below all use that key, so a link to it, `..` after one, a trailing slash or another
+  case names the same folder: one of the board's projects can't take another's folder by any of them, even by a link
+  it already had that has since been pointed at the other's folder, and an agent's project there is adopted whatever
+  the spelling. The project it ends up with, made or brought back from the archive, must have that key and no other
+  owner, or it is refused and nothing is brought back: the runner's projects table keys folders more loosely
+  (`a\b` as `a/b` off Windows). Each job Cortex sends there
   adopts the folder as it starts, so a run after the folder or machine is changed works in the new one, with no task
   handed over first, and it refuses work while the folder is gone. In a folder inside no git repository (`isPlainFolder`, which looks above it too, so a project at
   `<repo>/apps/web` still gets worktrees) there is no worktree to make: a session asked
   for a new worktree works in the folder itself, and so does a task's headless Sail run, which records no worktree, so
-  cleanup never removes the folder (`startHeadless`). One such run works in a folder at a time; the next is skipped with the reason and starts on a later pass (`MachineWaitError`, which a machine's job carries back to Cortex). In a git repository with no `origin` the run gets a worktree as usual, from `main`, `master` or else the branch the folder is on, and is told to commit on its branch, since there is nothing to push. Auto runs it headless rather than in T3 Code, which always makes a
+  cleanup never removes the folder (`startHeadless`). One such run works in a folder at a time, by its key across every board on the machine. Where the folder's
+  spelling leads is read once per run, and that is what is judged a repository or not (`isPlainFolder` reads every
+  folder by where it leads, so a link into a checkout, or `..` after one, gets a worktree), locked and worked in; a link
+  pointed elsewhere meanwhile changes nothing. The board's spelling is only shown; the next is skipped with the reason and starts on a later pass (`MachineWaitError`, which a machine's job carries back to Cortex). In a git repository with no `origin` the run gets a worktree as usual, from `main`, `master` or else the branch the folder is on, and is told to commit on its branch, since there is nothing to push. Auto runs it headless rather than in T3 Code, which always makes a
   worktree; an automation that runs only in T3 Code says why it can't. Making such a project of a folder through REST
   (`POST /api/projects` with `onMachine`) is the owner's at a browser; an agent names its folder through its machine.
 - **A removed machine** leaves its projects, with nothing running for them: Sail says `MACHINE_REMOVED`, and the

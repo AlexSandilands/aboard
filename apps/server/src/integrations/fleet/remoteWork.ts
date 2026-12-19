@@ -72,7 +72,7 @@ import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 import { reviveJobError } from "./jobs.ts";
 import { providersInUse } from "./providersInUse.ts";
-import { carriedTask, copiedProject } from "./repositoryOf.ts";
+import { carriedTask, copiedProject, folderTarget } from "./repositoryOf.ts";
 import { machineSettingsOf, SESSION_UPDATE, THREAD_UPDATE } from "./runnerWork.ts";
 import { createSilence } from "./silence.ts";
 
@@ -276,6 +276,8 @@ export interface TaskBinding {
   check: () => void;
   readonly fence: number | null;
   reconcile: (raised: number | null) => void;
+  /** Whether the task was stopped since it was bound, by the count it set out with or a catch-up raised it to. */
+  stopped: () => boolean;
 }
 
 /** How a job the board re-attached to ended (`RemoteWork.reattach`). */
@@ -1066,6 +1068,11 @@ export function createRemoteWork(deps: {
         return fence;
       },
       /**
+       * Whether the task was stopped since this set out: by its own count, which a catch-up raised (`reconcile`), so a
+       * catch-up is never taken for a stop. An answer that came back after a stop is no answer for the task.
+       */
+      stopped: () => taskId !== null && fence !== null && services().holds.stoppedFence(taskId) > fence,
+      /**
        * Takes the count a catch-up raised the task's to (`catchUpWith`) as this start's own: the only way its count moves.
        * Anything else that moved it since (a hold placed or ended, a stop) still ends the start at the next check.
        */
@@ -1263,7 +1270,7 @@ export function createRemoteWork(deps: {
         "launchHandOver",
         "start a T3 Code thread for a task it doesn't hold yet",
         FLEET_T3_PATH,
-        request,
+        { ...request, ...folderTarget(services().projects.get(request.projectId), machine.id) },
         `${machine.name} can't be reached`,
       ),
 
@@ -1292,7 +1299,11 @@ export function createRemoteWork(deps: {
     },
 
     async sessionOptions(machine, projectId) {
-      const request: MachineDetachedSessionRequest = { op: "options", projectId };
+      const request: MachineDetachedSessionRequest = {
+        op: "options",
+        projectId,
+        ...folderTarget(services().projects.get(projectId), machine.id),
+      };
       const answer = await askNow(
         machine,
         "detachedSessions",

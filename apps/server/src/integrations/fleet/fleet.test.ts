@@ -122,6 +122,33 @@ describe("a machine that connects", () => {
     expect((await fleet.request(id, FLEET_SESSION_PATH)).status).toBe(200);
   });
 
+  it("needs a runner of protocol 2 updated: its Sail config wants the switches and automations no longer sent", async () => {
+    const { fleet, net, id } = await setup({ releaseUrl: "http://releases.test" });
+    await fleet.check(id);
+    // A runner that ran Sail's engine itself: it refuses a MachineSailConfig without `settings` and `custom`, and would
+    // keep its limits, pause and gate stale while the two still said they could talk.
+    net.descriptor = (d) => ({ ...d, protocolVersion: 2, version: "0.0.0-engine" });
+    const machine = await fleet.check(id);
+    expect(machine).toMatchObject({ connection: "needs-update", version: "0.0.0-engine" });
+    expect(machine.error).toContain("updated");
+  });
+
+  it("takes no asks from a runner of another protocol, though its connection stays up for the update", async () => {
+    const { fleet, net, id, line, board } = await setup({ releaseUrl: "http://releases.test" });
+    const task = board.services.tasks.create({
+      title: "Secret plan",
+      projectId: board.services.projects.create({ title: "P" }).id,
+    });
+    expect(line.offersAsks()).toBe(true);
+    expect(await line.askAnyway("findTask", { ref: task.id })).toMatchObject({ id: task.id });
+    net.descriptor = (d) => ({ ...d, protocolVersion: 2, version: "0.0.0-engine" });
+    await line.connect();
+    expect(await fleet.check(id)).toMatchObject({ connection: "needs-update" });
+    // Its welcome still says this is Cortex, which the machine knows its server by, while every ask is refused.
+    expect(line.offersAsks()).toBe(true);
+    await expect(line.askAnyway("findTask", { ref: task.id })).rejects.toThrow(/update/i);
+  });
+
   it("on another protocol version needs updating: nothing is exchanged with it but the update request", async () => {
     const { fleet, net, id, reasonOf } = await setup({ releaseUrl: "http://releases.test" });
     await fleet.check(id);

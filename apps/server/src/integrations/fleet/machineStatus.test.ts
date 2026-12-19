@@ -2,11 +2,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SAIL_START_PLANNED } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../../errors.ts";
 import { canonicalPath } from "../../sail/worktrees.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
+import { machineStatusText } from "../../mcp/runTools.ts";
+import { codeStateRefusal, taskCodeState } from "../codeState.ts";
 
 // What the machine a Cortex task runs on has of its code (Orchestrate's machine_status): Cortex asks, carrying the task,
 // and the machine reads its own git, with no copy of the task there (ADR 0042).
@@ -132,5 +135,127 @@ describe("asking a Cortex task's machine what it has of the task's code", () => 
     const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
     const other = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Not sent", plan }));
     expect(await board.integrations.remoteWork.codeState(other.id)).toEqual({ kind: "no-machine" });
+  });
+
+  it("reads the worktree of the task's run there before any session is linked", async () => {
+    const { board, machine, repo, task, project } = await cortexTask();
+    const worktree = repo.worktree("pending", "feature");
+    writeFileSync(join(worktree, "scratch.txt"), "edit");
+    const s = board.services;
+    const run = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: `start:${task.id}`, summary: "start", taskId: task.id, projectId: project.id },
+      dryRun: false,
+      ranOn: machine.id,
+    })!;
+    s.sail.start(run.id);
+    s.sail.update(run.id, { worktreePath: worktree });
+    const status = await board.integrations.remoteWork.codeState(task.id);
+    expect(status.kind).toBe("answered");
+    if (status.kind !== "answered") return;
+    expect(status.state.dirty.map((d) => d.branch)).toEqual(["feature"]);
+  });
+
+  it("leaves out a folder a session on another machine names, whatever is at that path here", async () => {
+    const { board, repo, task } = await cortexTask();
+    const worktree = repo.worktree("other", "unrelated");
+    writeFileSync(join(worktree, "scratch.txt"), "edit");
+    board.services.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: "6f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f",
+          cwd: worktree,
+          machine: { id: "different-instance", name: "laptop" },
+        },
+      },
+      "claude",
+    );
+    const status = await board.integrations.remoteWork.codeState(task.id);
+    expect(status.kind).toBe("answered");
+    if (status.kind !== "answered") return;
+    expect(status.state.dirty).toEqual([]);
+  });
+});
+
+describe("what git couldn't read", () => {
+  it("reads as unknown, never as clean or pushed", async () => {
+    const root = mkdtempSync(join(tmpdir(), "state-"));
+    dirs.push(root);
+    const worktree = mkdtempSync(join(tmpdir(), "wt-"));
+    dirs.push(worktree);
+    const state = await taskCodeState({
+      task: {
+        links: [],
+        integrationBranch: null,
+        workingBranch: { name: "feature", base: null, setBy: "agent", setAt: "2026-12-01T00:00:00Z" },
+      } as never,
+      root,
+      defaultBranch: "main",
+      lastCommits: true,
+      worktrees: [worktree],
+      runGit: (args, cwd) => {
+        if (args[0] === "status" || args[0] === "rev-list") {
+          return Promise.resolve({ code: 128, stdout: "", stderr: "fatal: unable to read index" });
+        }
+        const stdout = args[0] === "log" ? "2026-12-01T00:00:00Z\0edit" : cwd === worktree ? "feature" : "main";
+        return Promise.resolve({ code: 0, stdout, stderr: "" });
+      },
+    });
+    const answer = machineStatusText(
+      "#1",
+      { kind: "answered", machine: { id: "1", name: "engine" }, state },
+      Date.now(),
+    );
+    expect(answer).not.toContain("Uncommitted changes: none.");
+    expect(answer).not.toContain("all pushed");
+    expect(answer).toContain("couldn't");
+    expect(codeStateRefusal(state, "engine")).not.toBeNull();
+  });
+
+  it("reads a checkout whose git fails at every call as unknown, not as one without the task's branches", async () => {
+    const root = mkdtempSync(join(tmpdir(), "state-"));
+    dirs.push(root);
+    mkdirSync(join(root, ".git"));
+    const state = await taskCodeState({
+      task: {
+        links: [],
+        integrationBranch: null,
+        workingBranch: { name: "feature", base: null, setBy: "agent", setAt: "2026-12-01T00:00:00Z" },
+      } as never,
+      root,
+      defaultBranch: "main",
+      runGit: () => Promise.resolve({ code: 128, stdout: "", stderr: "fatal: unable to read index" }),
+    });
+    const answer = machineStatusText(
+      "#1",
+      { kind: "answered", machine: { id: "1", name: "engine" }, state },
+      Date.now(),
+    );
+    expect(answer).not.toContain("Uncommitted changes: none.");
+    expect(answer).toContain("couldn't");
+    expect(codeStateRefusal(state, "engine")).not.toBeNull();
+  });
+
+  it("takes a count git printed nothing for as unknown", async () => {
+    const root = mkdtempSync(join(tmpdir(), "state-"));
+    dirs.push(root);
+    const state = await taskCodeState({
+      task: {
+        links: [],
+        integrationBranch: null,
+        workingBranch: { name: "feature", base: null, setBy: "agent", setAt: "2026-12-01T00:00:00Z" },
+      } as never,
+      root,
+      defaultBranch: "main",
+      runGit: (args) =>
+        Promise.resolve({
+          code: 0,
+          stdout: args[0] === "rev-list" ? "" : args[0] === "worktree" ? "" : "main",
+          stderr: "",
+        }),
+    });
+    expect(state.unreadUnpushed).toEqual(["feature"]);
   });
 });

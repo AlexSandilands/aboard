@@ -365,6 +365,21 @@ idle or finishes, is archived or settled, or its task is Done or moves back to B
 for your answer still holds its place, so answer it, or the next task won't start. A thread the board can no longer
 see (T3 Code closed, the thread deleted) stops holding it after ten minutes.
 
+**One agent per task.** Separately from that limit, Start planned never starts an agent on a task that may still have
+one at work, and this wait has no time limit. It counts any Sail run of the task that is still going and may have an
+agent (Fix PRs, Unstick, a custom agent), and any T3 Code thread or agent session linked to the task unless the board
+knows it is done: a thread settled, archived or idle since its last run, a session read as ended. An idle session, or
+one whose files the board can't read, still counts. Such a task stays in Planned without a run, or is skipped with
+the thread or session named. To let it start once you've checked the old work is done:
+
+- **A finished session the board can't read**, or one you no longer need: in the task's **Sessions** section, open
+  the session's menu and choose **Remove link**. A Claude Code session grouped under a thread is in that thread's
+  menu: open it, choose the session under **Claude Code sessions**, then **Remove link**.
+- **A thread that is done**: settle or archive it in T3 Code.
+- **A run that stays going on a machine** (one from an older version that never reports its end; Pull back waits for
+  it): check what that machine did, then, while it is disconnected, [reassign the task](fleet.md#reassigning-a-task)
+  or [take it back without the machine](fleet.md#pulling-a-task-back). The task leaving that machine ends the run.
+
 It tries a task once each time it enters Planned. If the run fails, or the task is still in Planned when the
 grace period ends, the card goes under **Needs attention** with "Sail couldn't start this task" and you get
 a notification; nothing retries. Move the task out of Planned and back in to try again. Try it first in

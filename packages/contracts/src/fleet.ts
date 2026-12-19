@@ -12,11 +12,13 @@ import { TimeZone } from "./timeZone.ts";
 // talk still have to make (`/machine/descriptor` and `/machine/update`).
 
 /**
- * The version of the machine API a server speaks. Cortex and a runner exchange anything beyond the descriptor only
- * when theirs are compatible; app versions don't matter. Raise it when a change would make an older
- * peer misread a newer one. 2 moved the API from `/machine/` to `/fleet/`, with Sail's present names (ADR 0024).
+ * The version of the machine API a server speaks. Cortex and a runner exchange anything beyond the descriptor and the
+ * update request only when theirs are compatible; app versions don't matter. Raise it when a change would make an older
+ * peer misread a newer one. 2 moved the API from `/machine/` to `/fleet/`, with Sail's present names (ADR 0024). 3:
+ * runners run no Sail engine, and `MachineSailConfig` carries no switches, automations or work (its revision, the engine
+ * settings with the machine's limits, the totals, Pause and the approval gate), which a runner of 2 refuses.
  */
-export const MACHINE_PROTOCOL_VERSION = 2;
+export const MACHINE_PROTOCOL_VERSION = 3;
 
 /** Whether two servers may talk. Equality today; the one place to loosen it when a version stays readable. */
 export const machineProtocolCompatible = (ours: number, theirs: number): boolean => ours === theirs;
@@ -78,9 +80,9 @@ export const MachineCapability = z.enum([
    */
   "attachmentsBack",
   /**
-   * Runs a cloud server's work without a task (docs/features/cortex.md#work-without-a-task): it goes by the `work` its
-   * board gives it in `PUT /fleet/sail`, and `POST /fleet/jobs` takes an agent, a command or a script in a project with
-   * no held task (`MachineProjectJobRequest`).
+   * Runs a cloud server's work without a task (docs/features/cortex.md#work-without-a-task): `POST /fleet/jobs` takes
+   * an agent, a command or a script in a project with no held task (`MachineProjectJobRequest`), each run as Cortex
+   * decided and sent it.
    */
   "projectWork",
   /**
@@ -614,7 +616,10 @@ export const Machine = z.object({
   versionState: z.enum(["same", "older", "newer"]).nullable(),
   /** What the user says of the machine, for whoever picks one ("strong GPU"); null without. */
   note: z.string().nullable(),
-  /** Whether it starts tasks by itself (its own Sail); null until it has answered. */
+  /**
+   * Whether it takes the board's Sail settings (the `sail` capability): every current runner does, though none starts
+   * anything by itself; false means it needs an update. Null until it has answered.
+   */
   runsSail: z.boolean().nullable(),
   /** The board's projects it has a folder for (ADR 0019), as it last said; null when it hasn't said, or needs none. */
   projectsSetUp: z.array(z.string()).nullable(),

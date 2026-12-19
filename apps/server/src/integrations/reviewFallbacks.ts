@@ -212,7 +212,36 @@ ${leftOutLine(sent.leftOut)}`
           hasImages: images.length > 0,
         }),
       };
-      const result = await deps.reviewOn(there, task, job, { id: round.id, images: sent.images });
+      // Where the task was when this was sent (fleet.md#the-dispatch-fence). The generation moves on when the task is
+      // placed elsewhere or taken back; its fence count also moves when the send catches it up with the machine's, which
+      // is no move, and a stop is reviewOn's to answer (it fails, so the round fails).
+      const generation = s.holds.generation(task.id);
+      const moved = () => {
+        const holds = deps.services().holds;
+        return holds.generation(task.id) !== generation || holds.get(task.id)?.machineId !== there;
+      };
+      // What it reviewed, or gave up when told to stop, is the former machine's work, not the task's now. The round goes
+      // back in the queue for the machine that holds it now.
+      const requeue = () =>
+        s.reviews.setRoundStatus(round.id, "pending", {
+          actor: BOARD_REVIEWER,
+          error: "The task moved to another machine mid-review",
+          from: ["running"],
+        });
+      let result: Awaited<ReturnType<typeof deps.reviewOn>>;
+      try {
+        result = await deps.reviewOn(there, task, job, { id: round.id, images: sent.images });
+      } catch (error) {
+        if (!moved()) throw error;
+        requeue();
+        return;
+      }
+      if (moved()) {
+        requeue();
+        return;
+      }
+      // The answer was the task's: the dispatch has settled its fence count, so a stop from here on moves it.
+      const stoppedBefore = deps.services().holds.stoppedFence(task.id);
       // The reviewer keeps no session, so its own output is the only record of what it used.
       await s.usage.recordRun({
         harness: resolved.provider,
@@ -226,6 +255,13 @@ ${leftOutLine(sent.leftOut)}`
         at: new Date().toISOString(),
       });
       const cost = result.costUsd === null ? "" : ` (board review, $${result.costUsd.toFixed(2)})`;
+      // Read again after the last await, immediately before the submit: a move or a stop while the usage was recorded.
+      if (moved()) {
+        requeue();
+        return;
+      }
+      if (deps.services().holds.stoppedFence(task.id) !== stoppedBefore)
+        throw new Error(`${taskLabel(task)} was stopped`);
       try {
         s.reviews.submit(
           task.id,

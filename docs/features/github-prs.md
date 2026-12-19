@@ -306,6 +306,16 @@ below are `autoMergeVerdict`, which both share.
   (`autoMerge`) or by an agent with `create_task` / `add_to_backlog` / `update_task` (`autoMerge: "default" | "on" | "off"`),
   only once the user has said so. The server can't tell an agent from the user, so an agent could set On unasked; it is
   trusted like the Sail flag, and the gate below limits the harm ([ADR 0008](../decisions/0008-autopilot-engine.md)). Epics can't have it. The task detail shows `Auto-merge:` when set, and the task panel's Sail section sets it (the **merge it** chip).
+- **The Merge button needs no flag.** `POST /api/links/:id/merge` (the PR row's Merge, `integrations.mergePr`) is a
+  person's click on that PR, so it doesn't ask for auto-merge: the flag is the user's leave for agents and Sail to merge
+  without one. The guard lets only the owner at a browser send it (`OWNERS_WRITES`, a page of the server with `local`
+  sign-in): an agent's credential gets a 403, so agents merge only through `merge_task_pr`. `mergeTaskPr` judges the task again after asking the host what
+  the account may do, and once more (`stillAllowed`) immediately before each merge request is sent: the host runs it
+  after its token is in hand, for each method it tries and for the resend after GitHub refuses a cached token
+  (`beforeSend` in `githubApi.ts`), so switching auto-merge off, the task gaining another PR or something starting work
+  on it while any answer is on its way stops the merge. The host's answer on what the account may do is about one PR at
+  one head into one base: both later judgements require that same PR, head and base, so a PR that replaced it, or a
+  new head, is judged afresh by the next call rather than merged on the old answer.
 - **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/mergeTaskPr.ts`) for an epic, a
   task without the flag On, a task in an epic delivered through an integration branch (Sail merges those), a
   task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into an `epic/` branch (the task isn't in that epic), and whenever `notMergeable`

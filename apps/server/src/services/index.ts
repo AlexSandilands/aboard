@@ -130,6 +130,8 @@ export interface ServiceDeps {
   now?: () => Date;
   /** The user's home folder, where global skills live; tests use a temp folder. */
   userHome: string;
+  /** The server's own folders (its data dir, its worktrees), which no project may use as its folder. */
+  ownFolders?: readonly string[];
   /** Each harness's folder for the board skill; defaults under `userHome`. */
   harnessHomes?: HarnessHomes;
   /** What a cloud server encrypts its own credentials with (services/secrets.ts); null anywhere else. */
@@ -266,6 +268,7 @@ export function createServices(deps: ServiceDeps): Services {
     projects,
     services: () => all!,
     logs: role === "runner",
+    ...(deps.ownFolders ? { folders: { home: deps.userHome, own: deps.ownFolders } } : {}),
   });
   if (role === "runner") {
     raised = (input) => workingCopies.logNotice(input);
@@ -375,8 +378,8 @@ export function createServices(deps: ServiceDeps): Services {
         // In the cloud a check script runs on the machine its slot goes to, and waits while none can take it.
         ...(inCloud && deps.heldWork
           ? {
-              checkOn: (automation: string, projectId: string) =>
-                deps.heldWork!.runsOn({ automation, projectId, taskId: null }, false).machine,
+              checkOn: (automation: string, projectId: string, needsAgent: boolean) =>
+                deps.heldWork!.runsOn({ automation, projectId, taskId: null }, needsAgent).machine,
             }
           : {}),
       }),

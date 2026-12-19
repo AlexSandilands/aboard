@@ -81,12 +81,13 @@ export function PlacesSection({
   const openSettings = useOpenSettings();
   const setPick = useSetOrchestrateMachine();
   if (info === null) return null;
-  const rows = placesOf(places.data ?? [], automation.key, whereScopes(board, false)?.projects ?? []);
+  const folderProjects = new Set((board?.projects ?? []).filter((p) => p.onMachine).map((p) => p.id));
+  const rows = placesOf(places.data ?? [], automation.key, whereScopes(board, false)?.projects ?? [], folderProjects);
   const scheduled = custom?.trigger.kind === "schedule";
   return (
     <DetailSection title="Runs on">
       {scheduled ? <ScheduleMachine custom={custom} /> : null}
-      {rows.map(({ place, title }) => {
+      {rows.map(({ place, title, pickable }) => {
         const line = placeLine(place, custom);
         return (
           <SettingsRow
@@ -96,8 +97,7 @@ export function PlacesSection({
               <span className={line.tone === "warning" ? "text-warning-foreground" : undefined}>{line.text}</span>
             }
             control={
-              // Nothing to pick where no machine can have the project.
-              place.wait?.reason === "no-repository" ? undefined : automation.key === SAIL_ORCHESTRATE ? (
+              !pickable ? undefined : automation.key === SAIL_ORCHESTRATE ? (
                 <MachineSelect
                   label={`Orchestrate in ${title} runs on`}
                   follow="Project's machine"

@@ -213,7 +213,8 @@ export type ReassignInput = z.infer<typeof ReassignInput>;
 /**
  * What a runner may ask of its Cortex, over the connection the runner opened (ADR 0042): a tool call, a run's tool call
  * or pull request, one of a task's images for an agent on the machine to open, and which task a reference names, for a
- * machine that works for several boards, and a task's links as they are now, for a machine stopping what works on it.
+ * machine that works for several boards, a task's links as they are now, for a machine stopping what works on it, and
+ * whether a start Cortex sent may still launch its agent.
  */
 export const BridgeRequestMethod = z.enum([
   "callTool",
@@ -222,6 +223,7 @@ export const BridgeRequestMethod = z.enum([
   "attachment",
   "findTask",
   "taskLinks",
+  "startCheck",
 ]);
 export type BridgeRequestMethod = z.infer<typeof BridgeRequestMethod>;
 
@@ -295,6 +297,15 @@ export type TaskLinksParams = z.infer<typeof TaskLinksParams>;
 
 export const TaskLinksReply = z.object({ links: z.array(TaskLink) });
 export type TaskLinksReply = z.infer<typeof TaskLinksReply>;
+
+/**
+ * `startCheck`: a machine asking Cortex, right before it launches the agent of a start Cortex sent it (run `runId`),
+ * whether it still may. `refusal` says why not, null when it may (docs/features/sail.md (Start planned tasks)).
+ */
+export const StartCheckParams = z.object({ runId: z.string() });
+export type StartCheckParams = z.infer<typeof StartCheckParams>;
+export const StartCheckReply = z.object({ refusal: z.string().nullable() });
+export type StartCheckReply = z.infer<typeof StartCheckReply>;
 
 export const FoundTaskReply = z.object({ id: z.string(), title: z.string(), label: z.string() }).nullable();
 export type FoundTaskReply = z.infer<typeof FoundTaskReply>;

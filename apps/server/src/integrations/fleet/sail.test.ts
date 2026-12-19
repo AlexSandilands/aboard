@@ -165,16 +165,6 @@ describe("Sail on a machine", () => {
     });
   });
 
-  it("sends the automation variables, the board's and the project's", async () => {
-    const { board, runner, project, sync, setUpThere } = await setup();
-    board.services.settings.update({ automationVariables: [{ name: "jira_key", value: "APP" }] });
-    board.services.projects.update(project.id, { variables: [{ name: "team", value: "core" }] });
-    const { id } = await setUpThere();
-    await sync();
-    expect(runner.services.settings.get().automationVariables).toEqual([{ name: "jira_key", value: "APP" }]);
-    expect(runner.services.projects.get(id).variables).toEqual([{ name: "team", value: "core" }]);
-  });
-
   it("takes the machine's word for what it has, and sends it again when it lost it", async () => {
     const { board, machine, sync } = await setup();
     await sync();
