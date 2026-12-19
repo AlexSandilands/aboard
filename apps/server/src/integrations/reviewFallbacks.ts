@@ -240,6 +240,8 @@ ${leftOutLine(sent.leftOut)}`
         requeue();
         return;
       }
+      // The answer was the task's: the dispatch has settled its fence count, so a stop from here on moves it.
+      const stoppedBefore = deps.services().holds.stoppedFence(task.id);
       // The reviewer keeps no session, so its own output is the only record of what it used.
       await s.usage.recordRun({
         harness: resolved.provider,
@@ -253,6 +255,13 @@ ${leftOutLine(sent.leftOut)}`
         at: new Date().toISOString(),
       });
       const cost = result.costUsd === null ? "" : ` (board review, $${result.costUsd.toFixed(2)})`;
+      // Read again after the last await, immediately before the submit: a move or a stop while the usage was recorded.
+      if (moved()) {
+        requeue();
+        return;
+      }
+      if (deps.services().holds.stoppedFence(task.id) !== stoppedBefore)
+        throw new Error(`${taskLabel(task)} was stopped`);
       try {
         s.reviews.submit(
           task.id,

@@ -7,7 +7,7 @@ import {
   type T3ThreadSnapshot,
 } from "@repo/contracts";
 import { dirname } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
@@ -502,6 +502,35 @@ describe("review fallbacks", () => {
     await fallbacks.tick();
     await fallbacks.idle();
     expect(jobs).toHaveLength(1);
+  });
+
+  it("drops a finished review whose task moved, or was stopped, while its usage was recorded", async () => {
+    for (const change of ["move", "stop"] as const) {
+      const { s, task, fallbacks, round } = setup({
+        headless: true,
+        review: () => Promise.resolve({ summary: "Clean", findings: [], costUsd: 1 }),
+      });
+      const other = s.fleet.add({
+        instanceId: "laptop-1",
+        name: "laptop",
+        routes: [{ kind: "socket", deviceId: "e" }],
+      });
+      const record = s.usage.recordRun.bind(s.usage);
+      vi.spyOn(s.usage, "recordRun").mockImplementation(async (run) => {
+        const from = s.holds.get(task.id)!.machineId;
+        if (change === "move") s.holds.place(task.id, other.id, "user", { from });
+        else s.holds.stopped(task.id);
+        return record(run);
+      });
+      s.tasks.move(task.id, { status: "review" }, "user");
+      await fallbacks.tick();
+      await fallbacks.idle();
+      expect([change, round()?.status, round()?.summary]).toEqual([
+        change,
+        change === "move" ? "pending" : "failed",
+        null,
+      ]);
+    }
   });
 
   it("records why a headless review failed", async () => {

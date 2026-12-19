@@ -245,7 +245,9 @@ only place a board review runs.
   with "The task moved to another machine mid-review", so the watchdog reviews it where the task is now. A catch-up of
   the task's fence count while the review is sent is no move. A stop of the task fails the round instead: the review
   ends there, and an answer that came back after the stop is refused by `reviewOnMachine` (the fence's `stopped()`,
-  by the count the send set out with or was caught up to), so nothing of it is filed and it isn't sent again.
+  by the count the send set out with or was caught up to), so nothing of it is filed and it isn't sent again. Both are
+  read once more after the review's usage is recorded, the last wait before the round is filed: a move then puts the
+  round back as above, and a stop since the answer (the task's stop count moved) fails it.
 - **Images.** The task's images go with the operation, up to 32 MB together (`REVIEW_IMAGES_MAX_BYTES`), in the order
   they were added: pasted into its text, or attached to a step's notes with `update_step(images)`, which a machine's
   agent sends with the call. The prompt names each as `cortex-image:<id>`, and the machine writes them to a folder of the review's
