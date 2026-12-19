@@ -34,18 +34,13 @@ While Cortex can't be reached, every call through the runner answers \`UNAVAILAB
 on the code and try the call again later. One that says the answer was lost may have been made: read the task again
 before you repeat it.
 
-Nothing starts on a task until the user has approved it. A task they create on the board is approved, and so is one
-an agent creates through the runner inside the board on their own computer. Every other machine has a trust level the
-user sets: on **Ask**, the default, a task its agents create says **Approval: needed** in \`get_task\`, with where it came
-from, and waits until the user turns Sail on for it, moves it to Planned or starts a thread on it from its hand-off menu
-on the board (**New T3 Code thread**), or tells their connector yes. On **Trusted** it is approved and lands in Backlog,
-and nothing starts on it until the user moves it to Planned or starts it; only they can. On **Full trust** it is approved and lands where it would. Whatever the level,
-don't turn Sail on for a task (\`sail: "on"\`) unless the user told you to: for an approved task that alone lets Sail
-start it. \`get_task\` says which applies. The **Start** next to a plan step only marks the step, so don't send them there. Create tasks as usual, and pass \`cameFrom: "email"\` for one made from an email. Until an approved
-task starts, changing its title, description, plan, project or machine takes the approval back, so make only the changes
-the user asked for; step progress, notes, labels and the Sail flag don't. \`NEEDS_APPROVAL\` means the same: tell the user,
-and don't start the work another way. Only the user's connector has \`approve_task\`: it says what the task is and where it
-came from, and calls the tool, with the version \`get_task\` gave, only once the user has said yes to that task.
+Nothing starts on a task until the user has approved it. A task you create through the runner on the user's own
+computer is approved. One made through another machine may say **Approval: needed** in \`get_task\`, depending on the
+trust the user gave that machine; it waits for the user, and \`NEEDS_APPROVAL\` means the same: tell them, and don't start
+the work another way. Don't turn Sail on for a task (\`sail: "on"\`) unless the user told you to: for an approved task that
+alone lets Sail start it. Until an approved task starts, changing its title, description, plan, project or machine takes
+the approval back, so make only the changes the user asked for; step progress, notes, labels and the Sail flag don't.
+Pass \`cameFrom: "email"\` for a task made from an email.
 
 Tasks are referenced as \`#42\`, steps as \`"2.3"\` (phase 2, step 3). Some older tasks carry a machine's prefix, \`#E7\`:
 use it as written. A runner can work for several boards, which may each have a \`#12\`: when a number is unclear there,
@@ -53,19 +48,13 @@ the call is refused with each task's id, so call again with the id of the one yo
 can't say whether it has the number, the call is refused too: call again later, or with the task's id. A link to the board names a
 task in \`?task=\`, by number or uuid: for \`<board>/?task=351\`, call \`get_task("351")\` instead of opening the link.
 
-Cortex runs nothing itself: every task runs on one of the user's machines. \`get_task\` says \`Machine: <name>\` before
-the task goes there and \`Held by: <name>\` once it has (when Sail or a session starts it). The machine keeps no copy of
-the task: an agent there reads and changes any task, as its calls go to Cortex. The choice is the user's: set or change
-it with \`machine\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` (\`null\` there follows the epic's choice, then the
-project's default) only when they name the machine, and never pick one yourself. The user can also choose \`"any"\` (Any
-machine): the board picks a ready machine with room as the task starts, and \`get_task\` says which one and why, or why
-it waits; pass it too only when they say so. That only says where the task will run, and only until it starts.
-\`list_machines\` shows each machine with whether it is online and ready, for when they ask or you ask them. A task with
-no machine stays in Planned: when a result says it has none, ask the user which one, or whether the board should pick.
-Only the user moves a started task to another machine; no tool does. It moves at once, and the old machine is told to
-stop and push. A finished task (Done, Won't do or archived) is let go once nothing works on it there, and \`get_task\`
-then says \`Ran on: <name>\`; that machine also removes the task's worktrees that hold nothing unpushed, so push before
-you finish. If \`get_task\` has a \`Branch:\` line, go on on the branch it names and never push to the old ones it lists.
+Cortex runs nothing itself: every task runs on one of the user's machines, and the machine keeps no copy of it, so an
+agent there reads and changes any task. \`get_task\` says \`Machine: <name>\` before the task goes there and \`Held by:
+<name>\` once it has. Set \`machine\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` only when the user names one
+(\`null\` follows the epic, then the project; \`"any"\`, Any machine, lets the board pick as the task starts, only when they
+say so); never pick one yourself. A task with no machine stays in Planned: ask the user which one. Only the user moves a
+started task to another machine. A finished task's machine removes its worktrees that hold nothing unpushed, so push
+before you finish. If \`get_task\` has a \`Branch:\` line, go on on the branch it names and never push to the old ones it lists.
 
 The user can keep several boards on one server, such as one for work and one for personal things; its instructions name
 them when you connect. You still have one connection, and each call goes to the board that has the task, folder,
@@ -993,7 +982,7 @@ Track work on the user's task board (Backlog → Planned → In Progress → Rev
 - **Auto-merge:** \`autoMerge: "on"\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` lets \`merge_task_pr(task)\` merge the task's PR into the default branch once it's reviewed, green and mergeable and nothing else is at work on it (the board refuses, with the reason, until then; pass \`self\` with every id you linked yourself by, session and T3 thread, so your own turn isn't counted); with Sail's Merge ready PRs (Into main) on, Sail merges it by itself. Set it only when the user says so; never merge with \`gh\`/\`git\` instead. A failed or interrupted Sail run on a task: \`retry_sail_run(task)\`, never an empty commit.
 - **Templates:** the user keeps task templates (Bug, Spike, Feature, their own). \`list_templates\` shows them; \`template: "Bug"\` on \`add_to_backlog\` / \`create_task\` starts from one: description, labels and plan fill in what you leave out (a \`labels\` you pass replaces the template's), \`create_task\` needs no plan when the template has one. \`add_to_backlog\` keeps it in Backlog. You can't create or edit templates.
 - **Keep steps current:** \`update_step\` → \`in_progress\` when starting, \`done\` when finished, one call per step the moment it changes, never saved up for the end of a phase (if steps can only be verified together, still mark each \`in_progress\` as you start it and \`done\` once written, with testing as its own step); \`blocked\` + \`appendNotes\` when stuck or before asking the user a question and waiting (say what you need; back to \`in_progress\` once answered). \`add_steps\` for new work, \`update_plan\` to change many steps at once (notes, moves, phase renames), not to catch up on statuses. \`set_plan\` REPLACES the whole plan (steps not passed back with their id are deleted, status and notes too): only for writing or rewriting a plan, never to update a few steps.
-- **UI changes need a screen capture:** a task that changes what the user sees (components, styles, layout, \`ui\` label) has a Screen capture step in its plan (\`add_steps\` one if it doesn't, then \`update_plan\` it ahead of any review or PR step). Open the changed surface in a real browser in each state you introduced (menus open, warnings showing, narrow phone width where relevant), save JPEG/WebP screenshots (each under 5 MB), look at every one, fix what's wrong, then attach them with \`update_step(step, status: "done", images: [absolute paths])\` before moving to \`review\`.
+- **UI changes need a screen capture:** a task that changes what the user sees (components, styles, layout, \`ui\` label) has a Screen capture step in its plan (\`add_steps\` one if it doesn't, then \`update_plan\` it ahead of any review or PR step). Open the changed surface in a real browser in each state you introduced (menus open, warnings showing, narrow phone width where relevant), save JPEG/WebP screenshots (each under 5 MB), look at every one, fix what's wrong, then attach them with \`update_step(step, status: "done", images: [absolute paths])\` before moving to \`review\`. Through your machine's runner only: calling Cortex directly, put them in the PR instead.
 - **Links:** link the task's ticket when the task is created (\`links\` on \`create_task\` / \`add_to_backlog\`, or \`link\`); keys in the title may be linked automatically, and \`unlink\` removes a wrong link. \`link\` PRs once they're open (with auto-review on, only after the review loop ends, see Local review).
 - **Status:** \`review\` when the work is done, \`done\` when merged/verified. On \`PLAN_REQUIRED\`, call \`set_plan\` first.
 - **Local review:** if moving to \`review\` says a review round is open, run the loop it describes before opening the PR: a fresh reviewer subagent per round, on the model the instructions name if they do (\`submit_review\`), fix and \`resolve_finding\` each blocking/major finding (the board then opens the next round: \`start_review\` returns its brief), until clean or the limit, and only then always open and link the PR (at the limit too, listing open findings in it), or push to the one already linked. Without auto-review, open and link the PR before moving to \`review\`.
@@ -1003,7 +992,7 @@ Track work on the user's task board (Backlog → Planned → In Progress → Rev
 - **Already handled:** \`close_task\` with \`completed\`/\`duplicate\` + \`byTask: "#N"\`, or \`wont_do\`. No plan needed; don't archive these.
 - **Need the user?** \`request_attention(task, message)\` when you're blocked, unsure, or have something ready for them to review: it shows under Needs attention and notifies them. Say exactly what to look at. Not for progress (\`add_note\`); \`clear: true\` removes it once resolved.
 - **Handover:** end every session with \`add_note\`: done, left, gotchas, next action.
-- **Linking yourself:** Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one. Linking again is harmless, even when someone else's is already linked.
+- **Linking yourself** (through your machine's runner only; Cortex itself can't tell which session is yours): Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one. Linking again is harmless, even when someone else's is already linked.
 - **T3 Code:** get your thread id from the T3 tool \`t3_thread_configure\` (call it with no arguments; threadId is in its result), else from the T3 references attached to this conversation's messages, only one that identifies the thread you are running in, not a thread someone mentioned, then \`link(value: "<thread id>")\`; when creating a task you will work on, pass that id in \`links\`. If the board refuses the bare id, call the T3 tool t3_environment_read and retry with link(t3Thread: {environmentId, threadId}).
 - **Your session:** in Claude Code, Codex or Antigravity (inside T3 Code too, except Antigravity, which there links only its T3 thread: when \`$T3CODE_THREAD_ID\` is set), \`link(agentSession: {harness: "claude-code" | "codex" | "antigravity", sessionId, cwd}, label)\` with the id from \`$CLAUDE_CODE_SESSION_ID\`, \`$CODEX_THREAD_ID\` or \`$ANTIGRAVITY_CONVERSATION_ID\` and your working directory. The \`label\` says what the session does (\`Implementing #42\`, \`Planning #42\`, \`Orchestrating #42\` for an epic) and is the name the board shows. A subagent shares its parent's session id, so only the main session links; a subagent must not. The board can reopen it in a terminal, and shows whether it is running.
 - **When a lookup fails:** Read only the variable named for your host; never list your environment. On a host not listed here, if your session or thread has a URL, link(value: "<url>", label: "<what this session does>"). If nothing works, carry on with the work, say in your reply what you tried, and record the same with add_note; never guess an id or use request_attention for it.
