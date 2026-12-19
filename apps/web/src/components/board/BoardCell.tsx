@@ -122,7 +122,7 @@ export const BoardCell = memo(function BoardCell({
       </SortableContext>
       {/* Under epic bands (gridRow is set) the header's + covers it, as in BoardLane. */}
       {status === "backlog" && tasks.length === 0 && !gridRow && projectId ? (
-        <EditingControls>
+        <EditingControls hideWhenArchived>
           <Button
             variant="ghost-muted"
             size="xs"

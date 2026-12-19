@@ -1,5 +1,7 @@
 // Whether an open board still hears from its server (docs/features/live-sync.md#offline).
 
+import type { BoardList } from "@repo/contracts";
+
 /**
  * How long live updates may be gone before the board says so. A proxy ending a long request, or a restart during an
  * update, is over sooner, and a banner that flashes by would only startle.
@@ -43,3 +45,30 @@ export function nextPhase(phase: ConnectionPhase, event: ConnectionEvent): Conne
 
 /** What an edit made while offline answers: it was never sent. */
 export const OFFLINE_MESSAGE = "This board is offline, so nothing was saved. Try again once it has reconnected.";
+
+/**
+ * What `EditingControls` does with what it wraps: `hidden` only for a pure edit action (`hideWhenArchived`) on an
+ * archived board, which never takes an edit again; otherwise it stays on screen, `disabled` while the board takes no
+ * edits, so what only reads (a title, a status, a settings page) is still there.
+ */
+export function editingControlsState(
+  board: { archived: boolean; offline: boolean },
+  { ofServer = false, hideWhenArchived = false }: { ofServer?: boolean; hideWhenArchived?: boolean } = {},
+): "enabled" | "disabled" | "hidden" {
+  if (ofServer) return board.offline ? "disabled" : "enabled";
+  if (board.archived && hideWhenArchived) return "hidden";
+  return board.archived || board.offline ? "disabled" : "enabled";
+}
+
+/** Whether the board this page shows takes writes: only an open one does (an archived or failed board refuses them). */
+export function currentBoardTakesWrites(list: Pick<BoardList, "current" | "boards"> | undefined): boolean {
+  return list?.boards.find(({ id }) => id === list.current)?.state === "open";
+}
+
+/** The task whose notifications opening it answers: none until the boards list says this board is open to writes. */
+export function taskToMarkRead(
+  taskId: string | null,
+  list: Pick<BoardList, "current" | "boards"> | undefined,
+): string | null {
+  return taskId && currentBoardTakesWrites(list) ? taskId : null;
+}

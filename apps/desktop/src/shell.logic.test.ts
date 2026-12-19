@@ -11,7 +11,10 @@ import {
   parseBackgroundColor,
   parseDesktopBadge,
   parseDesktopNotification,
+  takeoverDialog,
+  TRAY_TEXT,
   trayMcpItem,
+  trayToolTip,
 } from "./shell.logic.ts";
 
 describe("isOwnHealth", () => {
@@ -189,12 +192,35 @@ describe("the tray's Copy MCP URL", () => {
 
   it("copies Cortex's own /mcp, and says so, when no runner runs here", () => {
     expect(trayMcpItem(null, "https://cortex.example.com/")).toEqual({
-      label: "Copy Cortex's MCP URL",
+      label: "Copy the server's MCP URL",
       url: "https://cortex.example.com/mcp",
     });
     expect(trayMcpItem(null, null)).toEqual({
       label: "Copy MCP URL",
       url: null,
     });
+  });
+});
+
+// code-web-gemini r2 R4: the first run says the tray is where to change it, and the tray said Cortex.
+describe("the tray's words", () => {
+  it("say the server, as the app's pages do", () => {
+    const all = [
+      ...Object.values(TRAY_TEXT),
+      trayToolTip(BRAND.name, "Main", false),
+      trayToolTip(BRAND.name, null, true),
+      ...Object.values(takeoverDialog("https://board.example.com")).flat(),
+    ];
+    for (const text of all) expect(text).not.toContain("Cortex");
+    expect(TRAY_TEXT).toEqual({ boards: "Server", signIn: "Sign in to the server…" });
+    expect(trayToolTip(BRAND.name, "Main", false)).toBe(`${BRAND.name} · Main`);
+    expect(trayToolTip(BRAND.name, null, true)).toBe(`${BRAND.name} · this computer's server isn't running`);
+  });
+
+  it("ask before this computer stops working for another server", () => {
+    const dialog = takeoverDialog("https://board.example.com");
+    expect(dialog.detail).toContain("To run the server here");
+    expect(dialog.detail).toContain("https://board.example.com");
+    expect(dialog.buttons).toEqual(["Stop and run the server here", "Cancel"]);
   });
 });

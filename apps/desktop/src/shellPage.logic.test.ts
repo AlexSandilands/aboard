@@ -14,7 +14,7 @@ const html = (page: ShellPage) => decodeURIComponent(shellPageUrl(page, "Aboard"
 describe("the app's own pages", () => {
   it("offer Try again and choosing where the server runs when Cortex can't be reached", () => {
     const content = shellPageContent({ kind: "unreachable", cortexUrl, error: "timed out", canChoose: true });
-    expect(content.title).toBe("Can't reach Cortex");
+    expect(content.title).toBe("Can't reach the server");
     expect(content.buttons.map((b) => b.action)).toEqual(["retry", "choose-again"]);
     expect(content.detail).toBe("timed out");
   });
@@ -36,6 +36,39 @@ describe("the app's own pages", () => {
     expect(page).toContain("default-src 'none'");
     expect(page).not.toContain("<script>");
     expect(page).toContain("&#60;script&#62;");
+  });
+});
+
+// code-web-gemini R5: the first run doesn't name Cortex, so the pages after it don't either, and say each thing once.
+describe("every page", () => {
+  const pages: ShellPage[] = [
+    { kind: "unreachable", cortexUrl, error: null, canChoose: true },
+    { kind: "cortex-address", cloud: true, address: "", error: null, checking: false },
+    { kind: "cortex-address", cloud: false, address: "", error: null, checking: false },
+    { kind: "cortex-starting" },
+    { kind: "cortex-stopped", error: null, canRestart: true, canChoose: true },
+    { kind: "old-boards-export", status: "written", file: "/tmp/b.boards", lines: "" },
+    ...(["idle", "waiting", "cancelled", "expired", "failed", "signed-out"] as const).map((status): ShellPage => ({
+      kind: "sign-in",
+      cortexUrl,
+      status,
+      error: null,
+      canChoose: true,
+    })),
+  ];
+
+  it("says server, not Cortex", () => {
+    for (const page of pages) {
+      const { title, text, form } = shellPageContent(page);
+      expect([page.kind, `${title} ${text}`]).not.toEqual([page.kind, expect.stringContaining("Cortex")]);
+      expect(form?.placeholder ?? "").not.toContain("cortex");
+    }
+  });
+
+  it("names the server it signs in to in the title, with nothing under it to repeat", () => {
+    const idle = shellPageContent({ kind: "sign-in", cortexUrl, status: "idle", error: null, canChoose: true });
+    expect(idle).toMatchObject({ title: "Sign in to cortex.example.com", text: "" });
+    expect(html({ kind: "sign-in", cortexUrl, status: "idle", error: null, canChoose: true })).not.toContain("<p></p>");
   });
 });
 
@@ -69,20 +102,35 @@ describe("the first run", () => {
     expect(html(firstRun())).toContain(`href="${SHELL_ACTION_ORIGIN}/choose-this-computer"`);
   });
 
-  it("says on Windows that Cortex here runs only while the app is open", () => {
-    const text = (platform: string) => shellPageContent(firstRun({ platform })).choices![0]!.text;
-    expect(text("win32")).toContain("runs while the app is open");
-    expect(text("win32")).toContain("always on");
-    expect(text("linux")).not.toContain("always on");
+  // U13: one short line per option, and no jargon.
+  it("says each place in one short line, without naming Cortex", () => {
+    for (const choice of shellPageContent(firstRun({ oldBoard: "/home/u/.board", platform: "win32" })).choices!) {
+      expect(choice.text).not.toMatch(/Cortex|runner/);
+      expect(choice.text.split(". ").length).toBeLessThanOrEqual(2);
+    }
   });
 
-  it("says where the boards from before go on each path, and offers them in a file", () => {
+  it("says on Windows that the server here runs only while the app is open", () => {
+    const text = (platform: string) => shellPageContent(firstRun({ platform })).choices![0]!.text;
+    expect(text("win32")).toContain("Runs while the app is open");
+    expect(text("linux")).not.toContain("while the app is open");
+  });
+
+  // U22 (#409): the boards from before come in from the first run, not from a notice that says where to go.
+  it("offers to bring the boards from before first, and them in a file for a server elsewhere", () => {
     const content = shellPageContent(firstRun({ oldBoard: "/home/u/.board" }));
-    expect(content.notice).toContain("/home/u/.board");
-    expect(content.notice).toContain("Nothing in that folder changes");
-    expect(content.notice).toContain("Choose This computer, and Cortex's Settings");
-    expect(content.notice).toContain("export them to a file");
+    expect(content.notice).toBeNull();
+    expect(content.choices?.map((c) => [c.action, c.recommended ?? false])).toEqual([
+      ["bring-old-boards", true],
+      ["choose-this-computer", false],
+      ["choose-cloud", false],
+      ["choose-elsewhere", false],
+    ]);
+    // code-web-astra R8, r2 R6: one click runs the server and opens Settings; the owner confirms the import there.
+    expect(content.choices![0]!.text).toBe("Runs here. Confirm the import in Settings.");
+    expect(content.choices![1]!.title).toBe("This computer");
     expect(content.buttons.map((b) => b.action)).toEqual(["export-old-boards"]);
+    expect(html(firstRun({ oldBoard: "/home/u/.board" }))).toContain(`href="${SHELL_ACTION_ORIGIN}/bring-old-boards"`);
   });
 
   it("follows an export of the old boards to a file", () => {
@@ -100,7 +148,7 @@ describe("the first run", () => {
     const notice = shellPageContent(
       firstRun({ refused: "The runner didn't stop.", oldBoard: "/home/u/.board" }),
     ).notice;
-    expect(notice).toMatch(/^The runner didn't stop\. Nothing was changed\. This computer has boards/);
+    expect(notice).toBe("The runner didn't stop. Nothing was changed.");
   });
 
   it("goes back unchanged when shown again from the tray after a choice", () => {
@@ -119,6 +167,14 @@ describe("the first run", () => {
     expect(form).toContain(`<form action="${SHELL_ACTION_ORIGIN}/connect" method="get">`);
     expect(form).toContain(`form-action ${SHELL_ACTION_ORIGIN}`);
     expect(form).not.toContain("<script");
+  });
+
+  // code-web-astra r2 R1: connecting also has this computer run the server's tasks, which the page must say.
+  it("says that after sign-in this computer runs tasks for the server, for either place", () => {
+    for (const cloud of [true, false]) {
+      const page = { kind: "cortex-address", cloud, address: "", error: null, checking: false } as const;
+      expect(shellPageContent(page).text).toBe("After sign-in, this computer will run tasks for this server.");
+    }
   });
 
   it("keeps what was typed and says why an address wasn't taken", () => {

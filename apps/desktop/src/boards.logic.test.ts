@@ -67,7 +67,11 @@ describe("whether an address is a Cortex", () => {
 
   it("says why anything else isn't one", () => {
     expect(notACortex("cortex")).toBeNull();
-    for (const verdict of ["board", "runner", "other"] as const) expect(notACortex(verdict)).toMatch(/Cortex/);
+    // r2: the address page says the server, never Cortex, and so does why an address isn't one.
+    for (const verdict of ["board", "runner", "other"] as const) {
+      expect(notACortex(verdict)).toMatch(/server/);
+      expect(notACortex(verdict)).not.toContain("Cortex");
+    }
   });
 });
 

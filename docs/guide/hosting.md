@@ -361,7 +361,7 @@ With several boards on the server, a machine you connect once works for all of t
 ## Choosing where a task runs
 
 Every task on the server needs one of your machines. Pick it under **Run on** in the task, for all of an epic's tasks
-under **Its tasks run on** in the epic, or for a whole project under **Settings → Projects → General → Runs on**. The
+under **Run on** in the epic, or for a whole project under **Settings → Projects → General → Runs on**. The
 task's own choice wins, then its epic's, then its project's. An agent can set it too, when you tell it which machine.
 
 Choose **Any machine** when you don't mind which one runs it. As the task starts, the server picks a machine that is
@@ -382,7 +382,7 @@ slots, then the least busy one. It skips a machine whose processor or memory is 
 
 Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and it starts on its machine by itself, once
 you have [approved it](#approving-tasks).
-**Tasks at once**, in the Run on menu and on the machine's card in **Settings → Integrations → Fleet**, is how many Sail runs there
+**Tasks at once**, on the machine's card in **Settings → Integrations → Fleet**, is how many Sail runs there
 together: ten on a big desktop, say, and two on a small server. Tasks past that stay on the server until there is room.
 
 ## GitHub

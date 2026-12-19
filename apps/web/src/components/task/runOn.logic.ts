@@ -184,9 +184,7 @@ export function machineNeed(
     return {
       kind: "waiting",
       title: `Waiting for ${placement.machine.name}`,
-      detail:
-        `${wait.detail}. The task runs there and nowhere else, ` +
-        (needsApproval(task) ? "once you approve it and the machine can take it." : "and starts once it can."),
+      detail: `${wait.detail}.${needsApproval(task) ? " It also needs your approval." : ""}`,
       wait,
     };
   }
@@ -194,10 +192,7 @@ export function machineNeed(
   return {
     kind: "choose",
     title: "Choose a machine",
-    detail:
-      machines.length === 0
-        ? "Nothing can run this task until a machine is connected to this board, in Settings, Fleet."
-        : `${project.title} has no default machine, so this task starts nowhere until you choose one.`,
+    detail: machines.length === 0 ? "No machine is connected yet" : `${project.title} has no default machine`,
   };
 }
 
@@ -218,9 +213,7 @@ export function anyMachineNeed(
   return {
     kind: "no-machine",
     title: "Waiting for a machine",
-    detail:
-      `${reason}. The board picks a machine with room ` +
-      (needsApproval(task) ? "once you approve it and one can take it." : "as soon as one can take it."),
+    detail: `${reason}.${needsApproval(task) ? " It also needs your approval." : ""}`,
   };
 }
 
@@ -237,7 +230,7 @@ export function epicRunOnChipText(
   const unless = "unless one has a machine of its own";
   if (own) {
     return {
-      full: `Tasks on ${own === "Any machine" ? "any machine" : own}`,
+      full: `Run on ${own === "Any machine" ? "any machine" : own}`,
       short: own === "Any machine" ? "Any" : own,
       title:
         own === "Any machine"
@@ -247,8 +240,8 @@ export function epicRunOnChipText(
   }
   const fallback = choiceName(project?.runOn, machines);
   return {
-    full: "Tasks: project default",
-    short: "Default",
+    full: "Run on",
+    short: "Run on",
     title: `This epic's tasks run where its project's do (${fallback ?? "no machine yet"}), ${unless}. Choose a machine or Any machine for all of them.`,
   };
 }
@@ -326,7 +319,8 @@ function machineDetail(machine: MachineLike, state: MachineOption): string {
       if (!state.folder) break;
       return noSessions ? `${state.folder} · no CLI sessions until it's fixed` : state.folder;
     case "not-set-up":
-      return `${state.reason ?? "Not set up"} · Set up…`;
+      // Under Needs setting up, "Not set up" says it again: only a reason of its own is kept.
+      return state.reason && state.reason !== WAIT_DETAIL["not-set-up"] ? `${state.reason} · Set up…` : "Set up…";
     case "unavailable":
       return state.reason ?? CONNECTION_DETAIL[machine.connection];
     case "offline":
@@ -354,7 +348,7 @@ export function runOnOptions(
    * `epicRunOn`: the task is in an epic with a choice of its own, which its default follows. `epic`: the menu is an
    * epic's, for its tasks, which has no "no machine".
    */
-  scope: { epicRunOn?: string | null | undefined; epic?: boolean } = {},
+  scope: { epicRunOn?: string | null | undefined; epic?: boolean; task?: boolean } = {},
 ): RunOnOption[] {
   const fromEpic = !scope.epic && !!scope.epicRunOn && scope.epicRunOn !== RUN_HERE;
   const fallback = choiceName(fromEpic ? scope.epicRunOn : project?.runOn, machines);
@@ -372,7 +366,7 @@ export function runOnOptions(
     {
       value: null,
       label: fromEpic ? "Epic's choice" : "Project default",
-      detail: fallback ?? "No machine",
+      detail: fallback ?? "None set",
       disabled: false,
       needsSetUp: false,
     },
@@ -382,7 +376,8 @@ export function runOnOptions(
           {
             value: RUN_HERE,
             label: "No machine",
-            detail: "Stays on the board until you choose one",
+            // A task's "no machine" holds even once the project has a default; Project default would follow it.
+            detail: scope.task ? "Even if the project has a default" : "Stays on the board until you choose one",
             disabled: false,
             needsSetUp: false,
           },
@@ -390,7 +385,7 @@ export function runOnOptions(
     {
       value: ANY_MACHINE,
       label: "Any machine",
-      detail: "The board picks a ready one with room when it starts",
+      detail: "Picked when it starts",
       disabled: false,
       needsSetUp: false,
     },
@@ -436,6 +431,10 @@ export function runOnOptions(
 }
 
 const noteOf = (machine: MachineLike): { note?: string } => (machine.note ? { note: machine.note } : {});
+
+/** A machine's detail without its Set up… prompt, for where it can't be set up from: why it isn't ready. */
+const withoutSetUp = (detail: string): string =>
+  detail === "Set up…" ? WAIT_DETAIL["not-set-up"] : detail.replace(/ · Set up…$/, "");
 
 const WAIT_DETAIL: Record<MachineWait["reason"], string> = {
   "not-for-board": "Doesn't work for this board",
@@ -489,14 +488,6 @@ export function machineNumberParts(
   return task.numberPrefix === letter ? { letter: "", rest: own } : { letter, rest: own };
 }
 
-/**
- * The machine menu's header, whichever machine is picked. For a task that hasn't started the pick is where the session
- * runs: a launch hands the task over to it (ADR 0020), since a session can't start anywhere else.
- */
-export function runOnMenuLabel(task: RunOnTask): string {
-  return handsOverAtLaunch(task) ? "This session runs on" : "Run on";
-}
-
 /** The chip before the task starts, with a short text for a phone, where the header has no room for the sentence. */
 export function runOnChipText(
   placement: Placement,
@@ -513,7 +504,7 @@ export function runOnChipText(
   }
   return placement.state === "will"
     ? { full: `Run on ${placement.machine.name}`, short: placement.machine.name }
-    : { full: "Choose a machine", short: "Machine" };
+    : { full: "Run on", short: "Run on" };
 }
 
 /**
@@ -533,7 +524,7 @@ export function reassignOptions(
     // Unlike a choice saved for later, the task goes now: a machine that is away can't have it.
     const away = o.state?.state === "offline" || o.state?.state === "unavailable";
     // Set up is done in the machine's own menu: this popover has no room for it.
-    const disabledReason = o.disabled || o.needsSetUp || away ? o.detail.replace(/ · Set up…$/, "") : null;
+    const disabledReason = o.disabled || o.needsSetUp || away ? withoutSetUp(o.detail) : null;
     return [{ machineId: o.machine.id, name: o.machine.name, disabledReason }];
   });
 }
@@ -795,8 +786,7 @@ export function moveOptions(
           const { state: _folder, ...rest } = o;
           return { ...rest, detail: `Has ${taskNumber}'s code now`, disabled: false, needsSetUp: false };
         }
-        if (o.needsSetUp)
-          return { ...o, detail: o.detail.replace(/ · Set up…$/, ""), disabled: true, needsSetUp: false };
+        if (o.needsSetUp) return { ...o, detail: withoutSetUp(o.detail), disabled: true, needsSetUp: false };
         // A move needs the machine now, unlike a choice saved for later.
         if (o.state?.state === "offline") return { ...o, disabled: true };
         return o.disabled ? o : { ...o, detail: `${o.detail} · moves ${taskNumber} here` };
@@ -979,3 +969,19 @@ export function stuckPrHandOver(
 
 /** Whether a flag is one stuckPrHandOver offers a machine for. */
 export const offersHandOver = (kind: string): boolean => STUCK_PR_FLAGS.has(kind);
+
+/**
+ * The task panel's note while the machine holding the task can't be reached: what that means, how to go on without it,
+ * and whether to offer Try now. An archived board refuses the check and every reassignment, so it offers neither.
+ */
+export function offlineCallout(
+  placement: Extract<Placement, { state: "held" }>,
+  { archived }: { archived: boolean },
+): { text: string; retry: boolean } {
+  const means = placement.beforeGoAhead
+    ? "Away five minutes, it loses the task to another machine."
+    : "Its agent carries on there.";
+  const without =
+    placement.disconnected && !archived ? " To go on without it, reassign the task or take it back above." : "";
+  return { text: `${means}${without}`, retry: !archived };
+}
