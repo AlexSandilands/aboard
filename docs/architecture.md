@@ -98,7 +98,7 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 | `brandEnv("BIND")`        | `loopback`                  | `--cortex` takes it from `brandEnv("CORTEX_BIND")` instead. `private` listens on every interface. A runner then answers its descriptor to peers on this machine, a LAN or the tailnet (features/fleet.md#listening-beyond-loopback); Cortex lets in callers from a private network, only with a credential under `local` sign-in ([local sign-in](features/cortex.md#local-sign-in)). `public`, Cortex only, listens on every interface behind `brandEnv("PROXY")` |
 | `brandEnv("CORTEX_HOME")`, `brandEnv("CORTEX_PORT")`, `brandEnv("CORTEX_BIND")` | `~/.<id>-cortex`, `4319`, `loopback` | This computer's Cortex (`--cortex`, `pnpm dev`, the service and the desktop app): its `HOME`, `PORT` and `BIND`, since the plain names are a runner's (`localCortexEnv` in contracts, features/fleet.md#the-service) |
 | `brandEnv("BOARD_HOME")`  | `~/.<id>`; with `--cortex`, the plain `brandEnv("HOME")` when set | Cortex: the old board server's data dir, read only to bring its boards in ([board moves](features/board-moves.md)) |
-| `brandEnv("RUNNER_HOME")` | `~/.<id>-runner` | This computer's runner's data dir: where Cortex starts it, and where the desktop app and the service look for it (features/fleet.md#the-service) |
+| `brandEnv("RUNNER_HOME")` | `~/.<id>-runner` | This computer's runner's data dir: where `--cortex` and the desktop app start it, and where the desktop app looks for the service's. The service's own runner goes by the plain `HOME` it kept, or a folder of its own when that names the old board server's (`serviceRunnerHome` in `config.ts`; features/fleet.md#the-service) |
 | `brandEnv("LOCAL_RUNNER")` | `on` with `local` sign-in, else `off` | Cortex only: whether it starts this computer's runner (features/cortex.md#this-computers-runner) |
 | `brandEnv("PROXY")`       | none                        | Cortex only: `railway`, `caddy` or `tailscale`, the proxy whose forwarding headers it believes (features/cortex.md#behind-a-proxy) |
 | `brandEnv("BUCKET")`, `brandEnv("BUCKET_…")` | none | Cortex only: the S3 bucket and its `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `ENDPOINT`, `REGION`, `PATH` and `PATH_STYLE` (`bucketConfig.ts`). Litestream copies the database to it, and the server the pasted images ([the image](features/cortex.md#the-image)) |
@@ -130,7 +130,10 @@ Which model each operation runs on is one of them, `operationModels` (`ModelChoi
 
 Cortex's guard is `http/publicGuard.ts`: every path needs a signed-in browser or a device's credential, except the
 health check, the sign-in and passkey pages (`OPEN_PATHS`), the desktop app's sign-in, the ones an app connects through,
-`/fleet/join`, and a server move's own calls and Move back, which each take their move's key instead (`isMoveApiPath`)
+`/fleet/join`, and a server move's paths, each of which its route checks itself (`isMoveApiPath`, `OPEN_PATHS`): the
+move's hello answers anyone; the allow page asks the signed-in owner there; the key exchange takes the code that page
+gave and the old Cortex's secret; a move's own calls (`/server-moves/<id>/…`) take that move's key; and Move back takes
+the return key
 ([ADR 0026](decisions/0026-cortex-sign-in-and-devices.md), [ADR 0035](decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md),
 [Cortex](features/cortex.md#the-guard)). Host must be the server's own address, and so must an Origin, when there is one.
 With Tailscale sign-in, a request that came in on `serve/tailscale.sock` is checked by its `X-Forwarded-Host` instead,
@@ -331,16 +334,18 @@ runner: Cortex hands it to the task's machine or answers `NEEDS_RUNNER`
   [run tools](features/sail.md#run-tools). Nothing outside `integrations/github*.ts` imports `gh.ts`,
   `githubApi.ts` or the GraphQL code.
 - **T3 Code:** on a runner, discovery every 60 seconds from `~/.t3/userdata/server-runtime.json`, live thread status
-  every 20 seconds while a browser is connected and a token is set, project import, and thread launches
+  every 20 seconds while a token is set (a runner polls whether or not a browser is open; Cortex asks the machines for
+  the status of the threads linked to its tasks), project import, and thread launches
   over T3's WebSocket RPC. See [agent-handoff.md](features/agent-handoff.md).
 - **Model prices:** an hourly check fetches LiteLLM's model price list from GitHub once it is a day old (and on
   Refresh now), unless the `modelPriceFetch` setting is off; the last good copy is kept in the data dir. The only
   outbound call that isn't to a git host or T3 Code. See [token-usage.md](features/token-usage.md#litellms-price-list).
 - **Issue import:** not a timer. A task created with a `sourceUrl` starts a background job: Cortex reads a GitHub issue
-  through its git host and writes the prompt, and a connected machine runs it on the import's provider
-  (`headlessImport.ts`, `fleet/importOperations.ts`); imports left pending by a restart resume at startup. See
+  through its git host and makes the task from it. Only the optional summary needs a machine: a connected one runs it on
+  the import's provider (`headlessImport.ts`, `fleet/importOperations.ts`), and with summaries off, no model for them or
+  no machine to take one, the task keeps the issue as written (`issueImport.ts`); imports left pending by a restart resume at startup. See
   [issue-import.md](features/issue-import.md).
-- **Agent sessions:** on a runner, every 20 seconds while a browser is connected and a session is linked, the status
+- **Agent sessions:** on a runner, every 20 seconds while a session is linked (whether or not a browser is open), the status
   of linked Claude Code, Copilot CLI, Antigravity and Codex sessions from their own files, which Cortex asks the
   machines for; opening one in a terminal on
   request ([ADR 0009](decisions/0009-board-starts-local-processes.md)); and starting a new one with the user's

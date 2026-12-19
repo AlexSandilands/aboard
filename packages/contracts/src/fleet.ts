@@ -144,7 +144,7 @@ export const MachineDescriptor = z.object({
   role: AnyServerRole,
   /** Capabilities this board doesn't know yet are dropped, not an error: a newer runner stays readable. */
   capabilities: z.array(z.string()).transform((list) => list.filter((c) => MachineCapability.safeParse(c).success)),
-  /** Whether the runner is connected to a Cortex now. */
+  /** Whether the runner has a Cortex to connect to, connected now or not. */
   paired: z.boolean(),
   /**
    * A runner that is part of a board's own install on that machine (a desktop app that lets other machines run tasks
@@ -541,7 +541,6 @@ export type MachineRouteState = z.infer<typeof MachineRouteState>;
 export const MachineConnection = z.enum(["connected", "connecting", "unreachable", "needs-update", "revoked"]);
 export type MachineConnection = z.infer<typeof MachineConnection>;
 
-/** A machine this board is connected to, with what was last seen of it and how it is reached now. */
 /** A board of the server, as a machine works for it (ADR 0038). */
 export const MachineBoardState = z.object({
   id: z.string(),
@@ -563,6 +562,7 @@ export const MachineBoardInput = z.object({
 });
 export type MachineBoardInput = z.infer<typeof MachineBoardInput>;
 
+/** A machine this board is connected to, with what was last seen of it and how it is reached now. */
 export const Machine = z.object({
   id: z.string(),
   /** The runner's instance id: who must answer on every route. */

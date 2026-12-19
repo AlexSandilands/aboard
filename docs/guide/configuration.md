@@ -5,10 +5,17 @@ The defaults work for most people; nothing here is required.
 ## Data
 
 With **This computer** chosen at the [first run](install.md), Cortex keeps everything in `~/.aboard-cortex/`, and
-this computer's runner, which runs its tasks, keeps its own in `~/.aboard-runner/`. Set `ABOARD_CORTEX_HOME` and
-`ABOARD_RUNNER_HOME` to use other folders, however you start it: the app, the background service, `aboard-server
---cortex` or `pnpm start`. (`ABOARD_HOME` names the old board's folder there; it moves the data only of a Cortex
-started without `--cortex`, as in the [cloud](hosting.md).) The browser and the
+this computer's runner, which runs its tasks, keeps its own in `~/.aboard-runner/`. `ABOARD_CORTEX_HOME` moves
+Cortex's folder however you start it. The runner's folder depends on what starts it:
+
+- **The app, `aboard-server --cortex` or `pnpm start`:** `ABOARD_RUNNER_HOME`. `ABOARD_HOME` there names the old
+  board server's folder, to bring boards in from.
+- **The [background service](fleet.md#a-board-on-a-machine-without-the-app):** `ABOARD_HOME`, kept from the shell that
+  installed it. If it names the old board server's folder, the runner keeps a folder of its own and Cortex reads the old
+  boards from there.
+- **A Cortex started without `--cortex`, as in the [cloud](hosting.md), or a runner started with `--runner`:** `ABOARD_HOME`.
+
+The browser and the
 desktop app open the same Cortex, so you see the same boards however you open them. If you have
 [several boards](boards.md), each has a folder of its own in there.
 
@@ -18,8 +25,9 @@ The board server from before Cortex kept its data in `~/.aboard/`. Cortex only r
 ## Network and ports
 
 Cortex on this computer listens only on `127.0.0.1`, port 4319, and its runner on port 4318. Set `ABOARD_CORTEX_PORT`
-and `ABOARD_RUNNER_PORT` to move them (`ABOARD_PORT` and `ABOARD_BIND` only for a Cortex started without `--cortex`, or a
-runner started with `--runner`). All environment variables
+and `ABOARD_RUNNER_PORT` to move them when the app, `--cortex` or `pnpm start` runs them; the background service's runner
+takes `ABOARD_PORT` instead. `ABOARD_PORT` and `ABOARD_BIND` are also what a Cortex started without `--cortex`, or a runner
+started with `--runner`, listens by. All environment variables
 use the `ABOARD_` prefix. With `ABOARD_CORTEX_BIND=private` Cortex also listens on your network and tailnet, only for
 [machines that connect to it](fleet.md#a-machine-that-connects-by-itself): a caller from another computer needs a
 credential of its own, and the board's page opens on this computer alone. A [runner](fleet.md) on another machine

@@ -457,7 +457,9 @@ export function registerFleetApiRoutes(
   );
   // A session that ran here, read where its files are. Found under the harness's own folder by its id, never by a
   // path the request names (fleet.md#sessions-usage-and-transcripts). Refused while either Share session history is off:
-  // the machine's own, which only its owner sets, or this store's copy of Cortex's.
+  // the machine's own, which only its owner sets and nothing Cortex sends changes (token counts still go in the activity
+  // report: only transcripts are kept back), or this store's copy of Cortex's, kept across a restart so it refuses a
+  // read that Cortex's own check missed.
   app.post(
     FLEET_TRANSCRIPT_PATH,
     handle(async (c) => {

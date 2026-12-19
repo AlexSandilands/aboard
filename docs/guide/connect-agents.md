@@ -42,8 +42,8 @@ T3 Code threads, Antigravity sessions and sessions you start yourself on the com
 computer's own MCP config. Sail's headless runs, and sessions started from the board, are given the runner's address
 by themselves.
 
-If you moved the runner with `ABOARD_RUNNER_PORT` (this computer's Cortex), `ABOARD_PORT` (a runner started with
-`--runner`) or the installer's `--port`,
+If you moved the runner with `ABOARD_RUNNER_PORT` (this computer's Cortex), `ABOARD_PORT` (the background service's runner, or
+one started with `--runner`) or the installer's `--port`,
 use that port. To see what answers on a port, run `curl http://127.0.0.1:4318/api/health` on the computer: a runner
 reports `"role":"runner"`, Cortex `"role":"cortex"`.
 
