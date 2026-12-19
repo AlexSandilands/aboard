@@ -14,9 +14,11 @@ import { TimeZone } from "./timeZone.ts";
 /**
  * The version of the machine API a server speaks. A board and a runner exchange anything beyond the descriptor and
  * pairing only when theirs are compatible; app versions don't matter. Raise it when a change would make an older
- * peer misread a newer one. 2 moved the API from `/machine/` to `/fleet/`, with Sail's present names (ADR 0024).
+ * peer misread a newer one. 2 moved the API from `/machine/` to `/fleet/`, with Sail's present names (ADR 0024). 3:
+ * runners run no Sail engine, and `MachineSailConfig` carries only the limits, Pause and the approval gate, which a
+ * runner of 2 refuses for the switches and automations it lacks.
  */
-export const MACHINE_PROTOCOL_VERSION = 2;
+export const MACHINE_PROTOCOL_VERSION = 3;
 
 /** Whether two servers may talk. Equality today; the one place to loosen it when a version stays readable. */
 export const machineProtocolCompatible = (ours: number, theirs: number): boolean => ours === theirs;
