@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { condenseTranscript, pageEntries, redact } from "./claudeTranscript.ts";
 
@@ -102,6 +103,12 @@ describe("redact", () => {
     const temp = ["", "tmp", "claude-1000", "-home-dev--t3-worktrees-app-t3-0ec7b6ab-cd51369208ce2dc9"].join("/");
     const scratch = `${temp}/${["3dc7ac29", "06c7", "4e11", "8849", "fa0cab53f8cb"].join("-")}/folders-QZ7xKp/nope-AB9cDe`;
     expect(redact(`Folder not found: ${scratch}`)).toBe(`Folder not found: ${scratch}`);
+    // Two temp folders' mixed-case ends, one after a long name of words.
+    const nested = "/var/tmp/run/app-tests-98ljX4/app-folder-ops-Oxhv7K/nope";
+    expect(redact(`Folder not found: ${nested}`)).toBe(`Folder not found: ${nested}`);
+    // But a URL-safe token in a link, which splits at no slash, is still a key: what keeps the path keeps this out.
+    const token = createHash("sha256").update("fixture23").digest("base64url");
+    expect(redact(`Reset it at https://example.test/reset/${token}`).includes(token)).toBe(false);
     expect(redact("the token expired, so we pass the secret along")).toBe(
       "the token expired, so we pass the secret along",
     );

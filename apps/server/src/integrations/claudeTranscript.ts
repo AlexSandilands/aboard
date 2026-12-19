@@ -108,9 +108,15 @@ function looksLikeKey(run: string): boolean {
   if (parts.length === 1) return looksRandom(run);
   if (parts.some((part) => part.length >= 32 && looksRandom(part))) return true;
   const dense = countOf(run, /\d/g) >= 3 && countOf(run, /[A-Z]/g) >= 3 && countOf(run, /[a-z]/g) >= 3;
-  // A long part counts only in base64's own letters: a path's long folder names have dashes, dots or underscores
-  // (`-home-dev--t3-worktrees-…`), and a temp folder's mixed-case ends would make it dense.
-  const longKeyPart = parts.some((part) => part.length >= 20 && /^[A-Za-z0-9]+$/.test(part));
+  // A long part counts when it mixes all three kinds itself, as a base64 or base64url token does. A path's long folder
+  // names are words, hex or a uuid in one case (`-home-dev--t3-worktrees-…`), and a temp folder's are words with
+  // mkdtemp's six random characters at the end (`app-folder-ops-Oxhv7K`), which are left out: either would otherwise
+  // be dense beside another such end in the run.
+  const longKeyPart = parts.some((part) => {
+    if (part.length < 20) return false;
+    const named = part.replace(/[-_.][A-Za-z0-9]{6}$/, "");
+    return /\d/.test(named) && /[A-Z]/.test(named) && /[a-z]/.test(named);
+  });
   return dense && (run.includes("+") || run.endsWith("=") || longKeyPart);
 }
 
