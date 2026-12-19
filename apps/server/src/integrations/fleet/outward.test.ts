@@ -970,12 +970,24 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
    *  an agent signed in (`signedOut`: not). With `holdRuns` the machines' Sail runs start nothing and keep going until
    *  the test ends: one that fails frees its room, and a real one's processes keep the machine's folder, which Windows
    *  can't remove while they run. */
-  async function cloudWith(names: string[], without: string[] = [], signedOut: string[] = [], holdRuns = false) {
+  async function cloudWith(
+    names: string[],
+    without: string[] = [],
+    signedOut: string[] = [],
+    holdRuns: boolean | "until-failed" = false,
+  ) {
     let release!: () => void;
     const going = new Promise<void>((resolve) => (release = resolve));
+    // "until-failed": held until failRuns(), then each fails, as a run that won't start there does.
+    let failed!: () => void;
+    const failing = new Promise<void>((resolve) => (failed = resolve));
     const sailRunner: Runner | undefined = holdRuns
       ? {
           start: async () => {
+            if (holdRuns === "until-failed") {
+              await failing;
+              throw new Error("It won't start here");
+            }
             await going;
             return { runner: "headless", result: "Done" };
           },
@@ -1032,7 +1044,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
       machines[name] = { id, runner, leave };
     }
     // Before the servers close: cleanups run last first.
-    cleanups.push(() => release());
+    cleanups.push(() => (release(), failed()));
     services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" });
     const plan = {
       phases: [{ title: "Build", steps: [{ title: "Write it" }] }],
@@ -1066,6 +1078,7 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
       passes,
       holder,
       has,
+      failRuns: failed,
     };
   }
 
@@ -1357,14 +1370,21 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
   });
 
   it("frees a machine's room when a task it was handed won't start there", async () => {
-    const { services, machines, planned, passes, holder } = await cloudWith(["engine"]);
+    const { services, machines, planned, passes, holder, failRuns } = await cloudWith(
+      ["engine"],
+      [],
+      [],
+      "until-failed",
+    );
     services.sail.setMachineLimits(machines.engine!.id, { maxConcurrent: 1 });
     const first = planned("First", machines.engine!.id);
     await until(() => expect(holder(first)).toBe("engine"));
     const second = planned("Second", machines.engine!.id);
     await passes();
     expect(holder(second)).toBeNull();
+    // Not tried again: the next one takes the room its failed start leaves.
     asOwner(() => services.tasks.update(first, { sail: false }, "user"));
+    failRuns();
     await until(() => expect(holder(second)).toBe("engine"));
   });
 

@@ -19,7 +19,8 @@ export default function setup(): () => void {
   const ceiling = process.env.GIT_CEILING_DIRECTORIES;
   process.env.GIT_CEILING_DIRECTORIES = ceiling ? `${root}${delimiter}${ceiling}` : root;
   return () => {
-    const stray = [join(root, ".git"), join(outer, ".git")].filter((path) => existsSync(path));
+    // Only the run's own folder: the system's is shared with every other run on the machine.
+    const stray = [join(root, ".git")].filter((path) => existsSync(path));
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
