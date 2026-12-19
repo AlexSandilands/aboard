@@ -51,6 +51,7 @@ import { boardFileStream, readBoardFile, writeBoardFile } from "./file.ts";
 import { readOldFolder } from "./folder.ts";
 import { oldBoardDirOf } from "./service.ts";
 import { BringCrash } from "./bring.ts";
+import { boardConfig } from "../boards/folders.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import { SERVER_WAIT } from "../test/timeouts.ts";
 
@@ -1110,6 +1111,16 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     expect(host.readable().map((b) => b.id)).not.toContain(held);
     expect(host.moving.contextOf(held)).toBeNull();
     expect([...host.machines().values()].map((m) => m.board)).not.toContain(held);
+    // Nor one a machine's lowered or revoked trust is swept on: with its tasks out of the way, a sweep there throws.
+    const heldDb = new DatabaseSync(boardConfig(host.config, host.store.boards.get(held)!).dbPath);
+    heldDb.exec("ALTER TABLE tasks RENAME TO tasks_away");
+    try {
+      expect(() => host.trustLowered()).not.toThrow();
+      expect(() => host.credentialRevoked("no-such-device")).not.toThrow();
+    } finally {
+      heldDb.exec("ALTER TABLE tasks_away RENAME TO tasks");
+      heldDb.close();
+    }
     // Not a board a task that moved may be on.
     expect(host.projectMoves.whereIs(mainId, goneTask.id)).toMatchObject({ now: null });
     expect(host.projectMoves.whereIs(mainId, goneTask.id)?.unreadable).toBeUndefined();

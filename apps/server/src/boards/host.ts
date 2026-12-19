@@ -664,12 +664,12 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   /**
    * Withdraws approvals on every board on its own: one that can't be written (archived) is swept as it opens again
-   * (services/index.ts), and one that fails doesn't stop the rest. Throws the first failure after.
+   * (services/index.ts), as is one a bring holds, and one that fails doesn't stop the rest. Throws the first failure after.
    */
   const sweepTrust = (what: string, sweep: (ctx: AppContext) => void): void => {
     let failed: unknown = null;
     for (const { id, ctx } of runtimes.values()) {
-      if (!ctx || store.boards.get(id)?.archivedAt != null) continue;
+      if (!ctx || held.has(id) || store.boards.get(id)?.archivedAt != null) continue;
       try {
         sweep(ctx);
       } catch (error) {
