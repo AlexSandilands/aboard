@@ -1,11 +1,4 @@
-import type {
-  BoardRef,
-  CallerTrust,
-  CreateBoardInput,
-  DeviceMachine,
-  ListedBoard,
-  UpdateBoardInput,
-} from "@repo/contracts";
+import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { PriceListState } from "../integrations/modelPrices.ts";
 import type { BoardBringing } from "../oldBoards/service.ts";
@@ -57,14 +50,18 @@ export interface Boards {
   /** For good. `typed` has to be its name, and it has to be archived, or not to open at all. */
   delete(id: string, typed: string): Promise<void>;
   /** The machine each `runner` credential belongs to, online as its one connection is. */
-  machines: () => Map<string, DeviceMachine>;
+  machines: () => Map<string, DeviceMachine & { board: string }>;
   /**
    * A credential was revoked: whatever is connected with it is cut off, and the approvals a machine's trust gave are
    * cancelled, on every board.
    */
   credentialRevoked: (deviceId: string) => void;
-  /** A machine's credential is trusted less: the approvals its trust gave beyond `level` are cancelled on every board. */
-  trustLowered: (deviceId: string, level: CallerTrust) => void;
+  /**
+   * A machine's trust changed: on every board, each on its own, the approvals a trust gave beyond what its credential has
+   * now are cancelled (approvals.recheckTrust). An archived board is swept when it is restored. Throws the first board's
+   * failure once every other board has been swept, so the owner can try again.
+   */
+  trustLowered: () => void;
 }
 
 /** One board's own view of its server. */
@@ -105,4 +102,6 @@ export interface BoardScope extends ServerData {
   used(): void;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
   ownRunner: () => string | null;
+  /** A Cortex's: the id of the credential this computer's runner connects with, when it has one. */
+  ownRunnerDevice: () => string | null;
 }

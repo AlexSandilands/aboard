@@ -62,18 +62,3 @@ export function filterZones(options: readonly ZoneOption[], query: string): Zone
   const typed = TimeZone.safeParse(query.trim()).data;
   return found.length === 0 && typed ? [optionFor(options, typed)] : found;
 }
-
-/**
- * Whether the page gives the board this browser's time zone now: while it has none, once per page, and only once the
- * server has said the page's board is open. An archived board refuses the write.
- */
-export const fillsTimeZone = ({
-  unset,
-  offered,
-  boardState,
-}: {
-  unset: boolean;
-  offered: boolean;
-  /** The page's board as the server listed it; undefined until it has. */
-  boardState: "open" | "archived" | "failed" | undefined;
-}): boolean => unset && !offered && boardState === "open";

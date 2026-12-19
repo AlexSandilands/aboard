@@ -428,6 +428,24 @@ export function attentionLabel(reason: Pick<AttentionReason, "kind" | "message">
   return reason.kind === "session_failed" ? reason.message : ATTENTION_LABELS[reason.kind];
 }
 
+/**
+ * The line under a Needs attention row: the reason's message without the words its badge already says ("Blocked: Agree
+ * limits" under a Blocked badge reads "Agree limits"), or null when it would only repeat the badge.
+ */
+export function attentionDetail(reason: Pick<AttentionReason, "kind" | "message">): string | null {
+  // Choose a machine is the whole prompt, and its card says it too.
+  if (reason.kind === "choose_machine") return null;
+  const label = attentionLabel(reason);
+  const message = reason.message.trim();
+  if (message.toLowerCase() === label.toLowerCase()) return null;
+  const prefix = `${label}: `;
+  if (message.toLowerCase().startsWith(prefix.toLowerCase())) {
+    const rest = message.slice(prefix.length);
+    return rest.charAt(0).toUpperCase() + rest.slice(1);
+  }
+  return message;
+}
+
 /** One row of the sidebar's "Needs attention" list: a task, or a T3 thread several tasks share. */
 export type AttentionItem =
   | { type: "task"; key: string; task: TaskSummary; reasons: ReadonlyArray<AttentionReason> }

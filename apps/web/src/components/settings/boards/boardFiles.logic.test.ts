@@ -1,6 +1,6 @@
 import { MOVE_PART_BYTES, type OldBoardsView } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { fileProblem, oldBoardsRow, partRange, sizeLine } from "./boardFiles.logic";
+import { fileProblem, leftOutLine, oldBoardsRow, partRange, sizeLine } from "./boardFiles.logic";
 
 describe("partRange", () => {
   it("cuts a file into move parts, the last one short", () => {
@@ -54,5 +54,17 @@ describe("oldBoardsRow", () => {
   it("shows nothing without an old folder, and what came once its boards are brought", () => {
     expect(oldBoardsRow(read({ found: false, dataDir: null }))).toBeNull();
     expect(oldBoardsRow(read(found(true)))).toBe("brought");
+  });
+});
+
+describe("leftOutLine", () => {
+  it("names the boards an export of every board leaves out", () => {
+    expect(leftOutLine([{ name: "Main", error: null }])).toBeNull();
+    expect(
+      leftOutLine([
+        { name: "Main", error: null },
+        { name: "Side", error: "unreadable" },
+      ]),
+    ).toBe("Left out, as they can't be read: Side.");
   });
 });

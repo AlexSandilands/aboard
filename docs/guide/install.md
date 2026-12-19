@@ -23,7 +23,8 @@ started inside it on port 4318. Agents on this computer use the runner's address
 overnight, put Cortex on a machine that is always on: one in the cloud, or another computer of yours.
 
 **Had a board on this computer before Cortex?** The first run says so. Its data in `~/.aboard` isn't touched: it stays
-there until you bring its boards in, as below, and **Export the old boards to a file…** on the same page writes them to
+there until you bring its boards in, as below. **Bring in my old boards** runs Cortex here and opens Settings where you
+bring them in with one more click, and **Export the old boards to a file…** on the same page writes them to
 a file for a Cortex elsewhere. This version doesn't run the old board server any more, so agents that used it need the
 new address.
 

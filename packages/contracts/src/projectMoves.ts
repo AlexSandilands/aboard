@@ -149,6 +149,11 @@ export const MovedAwayNow = z.object({
       path: z.string(),
     })
     .nullable(),
+  /**
+   * The walk stopped at a board on the list that can't be read: it may have the task, so where it is isn't known. Unset
+   * when it ended at no board, or a deleted one.
+   */
+  unreadable: z.boolean().optional(),
 });
 export type MovedAwayNow = z.infer<typeof MovedAwayNow>;
 

@@ -3,13 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { boardBase } from "~/lib/boardAddress";
 import { useBoards } from "~/state/boards";
+import { currentBoardTakesWrites } from "~/state/connection.logic";
 import { queryKeys, useSettingsSelect } from "~/state/queries";
 import { withPendingSettingsWrites } from "~/state/settingsWrites";
-import { pageBoard } from "~/components/boards/boards.logic";
 import { useOpenSettings } from "./settingsNavigation";
-import { fillsTimeZone } from "./timeZone.logic";
 
 /** One offer per page: a server that refuses this browser's zone would refuse it again. */
 let offered = false;
@@ -24,8 +22,8 @@ export function useFillTimeZone(): void {
   const queryClient = useQueryClient();
   const openSettings = useOpenSettings();
   const unset = useSettingsSelect(isUnset) === true;
-  const list = useBoards().data;
-  const boardState = list ? pageBoard(list, list.current, boardBase).board?.state : undefined;
+  // An archived or failed board refuses every write: wait for the boards list to say this one is open.
+  const writable = currentBoardTakesWrites(useBoards().data);
 
   const offer = useEffectEvent(async () => {
     const body = { timeZone: localTimeZone() };
@@ -47,9 +45,9 @@ export function useFillTimeZone(): void {
   });
 
   useEffect(() => {
-    if (!fillsTimeZone({ unset, offered, boardState })) return;
+    if (!unset || !writable || offered) return;
     offered = true;
     // Left unset, the board goes by its host's clock, as before; the setting still offers this browser's.
     offer().catch(() => undefined);
-  }, [unset, boardState]);
+  }, [unset, writable]);
 }

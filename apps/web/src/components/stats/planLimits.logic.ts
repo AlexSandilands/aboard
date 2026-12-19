@@ -165,9 +165,9 @@ export function machineLimits(
         ...base,
         tone: "muted",
         label: "Offline",
-        line: [entry.lastSeenAt ? `Offline since ${ago(entry.lastSeenAt, now)}.` : "Offline.", asOf]
-          .filter(Boolean)
-          .join(" "),
+        // The label says Offline already: the line says only since when, and how old the limits are.
+        line:
+          [entry.lastSeenAt ? `Since ${ago(entry.lastSeenAt, now)}.` : null, asOf].filter(Boolean).join(" ") || null,
         message: base.message ?? (part ? null : "It hasn't reported its limits yet."),
       };
     case "unanswered":

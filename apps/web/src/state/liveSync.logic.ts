@@ -1,0 +1,124 @@
+import type { BoardEvent } from "@repo/contracts";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { eventChangesBoard } from "./boardReducer";
+import { queryKeys } from "./queryKeys";
+
+type EventType = BoardEvent["type"];
+
+/**
+ * The queries each event refetches, by key prefix. useBoardEvents adds what an event does beyond this (writing the
+ * board, a task's detail, a setting into the cache). A reconnect refetches every key here, since any of these events
+ * may have been missed while the stream was down.
+ */
+export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>> = {
+  "task.upserted": [
+    queryKeys.archivedTasks,
+    queryKeys.trash,
+    // A rule's "last task" line follows that task (done, archived).
+    queryKeys.recurring,
+    // Whether Orchestrate has anything to look at follows the project's tasks.
+    queryKeys.sailOrchestrateAll,
+  ],
+  "task.deleted": [
+    queryKeys.archivedTasks,
+    queryKeys.trash,
+    queryKeys.recurring,
+    queryKeys.sailOrchestrateAll,
+    // Its notifications went with it, read or not.
+    queryKeys.notifications,
+  ],
+  // Also sent when a switch or config changes, so another window's edit refreshes the lanes' scopes. The scopes
+  // themselves (sailScopeAll) are refetched by useBoardEvents only when no Where it runs edit is mid-way.
+  "sail.changed": [
+    queryKeys.sailRunsAll,
+    queryKeys.sailOrchestrateAll,
+    queryKeys.sail,
+    queryKeys.recurring,
+    queryKeys.customAutomations,
+  ],
+  "notifications.changed": [queryKeys.notifications],
+  "integrations.changed": [queryKeys.integrations],
+  "suggestions.changed": [queryKeys.suggestions],
+  // A machine was added, changed or removed, or its connection or install moved on: what a task on Any machine would
+  // pick, what Sail settings say of it, and whether its provider report is live.
+  "fleet.changed": [queryKeys.fleet, ["machinePick"], [...queryKeys.sail, "fleet"], queryKeys.machineProviders],
+  "machineProviders.changed": [queryKeys.machineProviders, queryKeys.agentModels, ["providers", "mcpServers"]],
+  "skills.changed": [queryKeys.skillLibrary, [...queryKeys.fleet, "skills"], ["skills"]],
+  "boards.changed": [queryKeys.boards],
+  // What a machine is ready for goes by the providers in use.
+  "providers.changed": [queryKeys.agentModels, queryKeys.machineProviders, queryKeys.fleet],
+  "time_zone.changed": [["stats"]],
+};
+
+/** Covered by no event's list above, but a reconnect may still have missed a change to them. */
+const RECONNECT_EXTRA: ReadonlyArray<QueryKey> = [
+  queryKeys.board,
+  // Every task's detail: task.detail_changed names one.
+  ["task"],
+  queryKeys.sailScopeAll,
+  // A board's time zone, and every setting written elsewhere.
+  queryKeys.settings,
+];
+
+/** Drops keys another key in the list already covers as a prefix. */
+function coveringKeys(keys: ReadonlyArray<QueryKey>): QueryKey[] {
+  const covers = (prefix: QueryKey, key: QueryKey) =>
+    prefix.length <= key.length && prefix.every((part, i) => part === key[i]);
+  const unique = keys.filter((key, i) => keys.findIndex((other) => covers(other, key) && covers(key, other)) === i);
+  return unique.filter((key) => !unique.some((other) => other !== key && covers(other, key)));
+}
+
+/** Every query an event keeps fresh, which a reconnect refetches whether the stream was down for a blink or longer. */
+export const RECONNECT_REFETCHES: ReadonlyArray<QueryKey> = coveringKeys([
+  ...RECONNECT_EXTRA,
+  ...Object.values(EVENT_REFETCHES).flat(),
+]);
+
+/**
+ * Keeps the board snapshot in step with the events heard while it is read. A read is never cancelled: under steady
+ * traffic a cancelled read never finishes. Instead a board event heard during a read, which that read may have been
+ * answered before, marks it, and once it lands the board is read once more (one read for any number of events). An event
+ * with nothing read and no read under way asks for the board. Events that can't change the board are left out; a reset
+ * or a reconnect is `resync`.
+ */
+export function followBoardReads(queryClient: QueryClient): {
+  heard(event: BoardEvent): void;
+  resync(): void;
+  stop(): void;
+} {
+  const key = JSON.stringify(queryKeys.board);
+  let missed = false;
+  const reread = () => void queryClient.invalidateQueries({ queryKey: queryKeys.board });
+  const stop = queryClient.getQueryCache().subscribe((change) => {
+    if (change.type !== "updated" || change.query.queryHash !== key || !missed) return;
+    if (change.query.state.fetchStatus !== "idle") return;
+    missed = false;
+    // A read that failed is the query's to retry; one that landed, or was called off, may be older than the events.
+    if (change.action.type !== "error") reread();
+  });
+  /**
+   * The whole board may have changed (a reset, a reconnect), which its caller invalidates. A first read under way has
+   * no data, so invalidating joins it rather than reading again: it is marked for the read after it. A refetch of a
+   * loaded board is cancelled by that invalidation and starts anew, which is new enough.
+   */
+  const resync = () => {
+    const state = queryClient.getQueryState(queryKeys.board);
+    if (state?.fetchStatus === "fetching" && state.data === undefined) missed = true;
+  };
+  return {
+    resync,
+    heard(event) {
+      if (event.type === "board.reset") return resync();
+      if (!eventChangesBoard(event)) return;
+      const state = queryClient.getQueryState(queryKeys.board);
+      if (state?.fetchStatus === "fetching") missed = true;
+      else if (state?.data === undefined) reread();
+    },
+    stop,
+  };
+}
+
+/** The stream closed: the board itself may be gone (deleted, archived), which only the boards list says. */
+export async function refetchAfterStreamClosed(queryClient: QueryClient): Promise<void> {
+  await queryClient.invalidateQueries({ queryKey: queryKeys.boards });
+}

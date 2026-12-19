@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillsTimeZone, filterZones, optionFor, zoneOptions } from "./timeZone.logic";
+import { filterZones, optionFor, zoneOptions } from "./timeZone.logic";
 
 const options = zoneOptions(["America/New_York", "Asia/Calcutta", "Europe/Kiev", "Europe/London"]);
 const names = (query: string) => filterZones(options, query).map((o) => o.value);
@@ -50,17 +50,4 @@ it("optionFor finds a stored zone by either name", () => {
   expect(optionFor(options, "Asia/Calcutta").value).toBe("Asia/Kolkata");
   expect(optionFor(options, "Asia/Kolkata").value).toBe("Asia/Kolkata");
   expect(optionFor(options, "Pacific/Auckland")).toEqual({ value: "Pacific/Auckland" });
-});
-
-describe("fillsTimeZone", () => {
-  it("waits until the server has said the page's board is open", () => {
-    expect(fillsTimeZone({ unset: true, offered: false, boardState: undefined })).toBe(false);
-    expect(fillsTimeZone({ unset: true, offered: false, boardState: "archived" })).toBe(false);
-    expect(fillsTimeZone({ unset: true, offered: false, boardState: "open" })).toBe(true);
-  });
-
-  it("offers once, and only while the zone is unset", () => {
-    expect(fillsTimeZone({ unset: true, offered: true, boardState: "open" })).toBe(false);
-    expect(fillsTimeZone({ unset: false, offered: false, boardState: "open" })).toBe(false);
-  });
 });

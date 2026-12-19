@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
-import { applySwitch, replacedDir, requestSwitch, stagedDir } from "./staged.ts";
+import type { ServerMoveManifest } from "@repo/contracts";
+import { openServerStore } from "../boards/store.ts";
+import type { ServerMoveRecord } from "../db/repos/serverMoves.ts";
+import { applySwitch, prepareStaged, replacedDir, requestSwitch, stagedDir } from "./staged.ts";
 
 // The switch to a server move's copy, on the data dir alone (ADR 0043).
 
@@ -36,5 +39,60 @@ describe("switching to the copy", () => {
     expect(readFileSync(join(home, "server.log"), "utf8")).toBe("kept");
     // Once done, a start does nothing more.
     expect(applySwitch(home)).toBeNull();
+  });
+});
+
+describe("preparing the copy", () => {
+  /** A copy with one passkey of the old host's, prepared for a move from `from` to `to` with passkey sign-in. */
+  function prepared(from: string, to: string): number {
+    const staged = mkdtempSync(join(tmpdir(), `${BRAND.id}-staged-`));
+    dirs.push(staged);
+    const before = openServerStore(join(staged, SERVER_DB_FILE));
+    before.write(() =>
+      before.passkeys.insert({
+        id: "old",
+        credentialId: "cred-old",
+        publicKey: "key",
+        counter: 0,
+        transports: [],
+        name: "Laptop",
+        createdAt: new Date(0).toISOString(),
+        lastUsedAt: null,
+      }),
+    );
+    before.close();
+    prepareStaged(staged, { boards: [] } as unknown as ServerMoveManifest, {
+      move: (): ServerMoveRecord => ({
+        id: "abcdefgh12345678",
+        side: "to",
+        state: "switching",
+        keyHash: null,
+        returnKeyHash: null,
+        data: {},
+        createdAt: new Date(0).toISOString(),
+        updatedAt: new Date(0).toISOString(),
+      }),
+      secrets: null,
+      cookieSecret: "x".repeat(32),
+      passkeySetup: true,
+      from,
+      to,
+      now: new Date(),
+    });
+    const after = openServerStore(join(staged, SERVER_DB_FILE));
+    try {
+      return after.passkeys.count();
+    } finally {
+      after.close();
+    }
+  }
+
+  it("drops the old host's passkeys when the address's host changes: they can't sign in there (U-G2)", () => {
+    // Left, they would count as keys: no setup instructions, and the last working one could be removed.
+    expect(prepared("https://old.example.com", "https://engine.tail1.ts.net")).toBe(0);
+  });
+
+  it("keeps them at the same host, another port alike, where they still sign in", () => {
+    expect(prepared("https://board.example.com", "https://board.example.com:8443")).toBe(1);
   });
 });

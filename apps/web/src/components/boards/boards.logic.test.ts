@@ -153,12 +153,11 @@ describe("the Boards page", () => {
       expect(movedHref("studio-mac")).toBeNull();
     });
 
-    it("isn't deleted while it moves, and warns before it is turned back on", () => {
+    it("isn't deleted or turned on while it moves, and warns before it is turned back on after", () => {
       const boards = list([main, moving, moved]);
-      expect(can(moving, boards)).toEqual(["open", "restore"]);
+      expect(can(moving, boards)).toEqual(["open"]);
       expect(can(moved, boards)).toEqual(["open", "restore", "delete"]);
       expect(movedRestoreWarning(moved.moved)).toMatch(/changes on either copy don't reach the other/);
-      expect(movedRestoreWarning(moving.moved)).toMatch(/^This board is being moved to .+ the move stops/);
     });
   });
 

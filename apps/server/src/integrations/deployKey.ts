@@ -84,7 +84,11 @@ const commandOf = (args: readonly string[]): string | undefined => {
   return args[i];
 };
 
-const quoted = (path: string) => `"${path.replaceAll("\\", "/")}"`;
+/**
+ * A path as one word of `GIT_SSH_COMMAND`, which git runs with `sh -c` (its own on Windows): in single quotes, where `$`,
+ * a backquote and `"` in a temp folder's name stay as they are.
+ */
+export const shellQuoted = (path: string): string => `'${path.replaceAll("\\", "/").replaceAll("'", "'\\''")}'`;
 
 /**
  * `run` without the machine's git settings and logins, and only over SSH. A command that talks to the remote signs in
@@ -131,8 +135,8 @@ export function gitWithKey(
         GIT_SSH_COMMAND: [
           ssh,
           "-F /dev/null",
-          `-i ${quoted(keyFile)}`,
-          `-o UserKnownHostsFile=${quoted(hostsFile)}`,
+          `-i ${shellQuoted(keyFile)}`,
+          `-o UserKnownHostsFile=${shellQuoted(hostsFile)}`,
           ...options.map((option) => `-o ${option}`),
         ].join(" "),
         GIT_SSH_VARIANT: "ssh",

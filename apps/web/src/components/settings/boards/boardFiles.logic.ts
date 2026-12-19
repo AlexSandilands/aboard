@@ -45,3 +45,9 @@ export function oldBoardsRow(read: {
   if (!read.data.found) return null;
   return read.data.brought ? "brought" : "bring";
 }
+
+/** The line under Export of every board naming the boards it leaves out, as they can't be read; null when none. */
+export function leftOutLine(boards: readonly { name: string; error: string | null }[]): string | null {
+  const names = boards.filter((b) => b.error !== null).map((b) => b.name);
+  return names.length === 0 ? null : `Left out, as they can't be read: ${names.join(", ")}.`;
+}

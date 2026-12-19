@@ -91,7 +91,7 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
         </div>
       </div>
       <div data-vt-move className="ms-auto flex items-center gap-1.5 max-sm:gap-0.5">
-        <EditingControls>
+        <EditingControls hideWhenArchived>
           <Tooltip>
             <TooltipTrigger
               render={

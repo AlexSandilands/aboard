@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BRAND, DEFAULT_CORTEX_PORT, brandEnv } from "@repo/contracts";
@@ -7,7 +8,7 @@ import { loadBucket, type BucketConfig } from "@repo/server/bucket";
 import { boardDatabase, BOARDS_FOLDER, SERVER_DB_FILE } from "@repo/server/on-disk";
 import { applySwitch } from "@repo/server/server-move-switch";
 import { runSignInCommand } from "@repo/server/sign-in";
-import { boardsToRestore, replicateConfig, restoreConfig, serverEnv } from "./hosting.ts";
+import { boardsForLitestream, boardsToRestore, replicateConfig, restoreConfig, serverEnv } from "./hosting.ts";
 
 // What the image runs (Dockerfile, docs/features/cortex.md#the-image): brings back from the bucket the boards the
 // volume hasn't got, then becomes Litestream with the server under it, or the server alone without a bucket.
@@ -63,7 +64,7 @@ async function health(env: NodeJS.ProcessEnv): Promise<never> {
   process.exit(ok ? 0 : 1);
 }
 
-const configure = (text: string) => writeFileSync(CONFIG_PATH, text, { mode: 0o600 });
+const configure = (text: string, path = CONFIG_PATH) => writeFileSync(path, text, { mode: 0o600 });
 
 /**
  * Brings back the list of boards and each board on it that the volume hasn't got. One that can't be read stops the
@@ -113,8 +114,11 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
 
   if (command === "litestream") {
     if (!bucket) fail(`there is no backup bucket: ${brandEnv("BUCKET")} isn't set`);
-    configure(restoreConfig(bucket, dataDir, boardsToRestore(dataDir)));
-    become(LITESTREAM, args, env);
+    // A config of its own: the running server's Litestream reads CONFIG_PATH, which this one mustn't change.
+    const config = join(mkdtempSync(join(tmpdir(), `${BRAND.id}-litestream-`)), "litestream.yml");
+    const boards = boardsForLitestream(dataDir, (message) => console.warn(`[${BRAND.id}] WARNING: ${message}`));
+    configure(restoreConfig(bucket, dataDir, boards), config);
+    become(LITESTREAM, args, { ...env, LITESTREAM_CONFIG: config });
   }
   if (command === "sign-in") {
     // As the server's user, after dropRoot: a database file root wrote beside it would be one the server can't open.

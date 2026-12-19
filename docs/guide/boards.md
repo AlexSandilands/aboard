@@ -56,7 +56,7 @@ can't archive your last board, or one that agents are at work for.
 
 **Delete…** is for an archived board, or one that can't be opened. It removes the tasks, history, images, settings and the
 worktrees in the board's folder for good, so it asks you to type the board's name. While a worktree has changes that
-aren't committed, it says which and deletes nothing. A backup on GitHub stays where it is, and the bucket of a server you host
+aren't committed, here or on a machine, it says which and deletes nothing. A backup on GitHub stays where it is, and the bucket of a server you host
 keeps its copy for seven more days.
 
 ### A board that can't be opened

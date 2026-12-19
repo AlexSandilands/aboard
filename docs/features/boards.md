@@ -75,8 +75,14 @@ one, as after archiving the first, it moves itself to `/b/<id>/`.
 - **The switcher** (`BoardSwitcher`) is at the top of the sidebar while there is another board to go to. Archived
   boards aren't in it, apart from the one that is open. It has no unread count: notifications, pop-ups and badges are
   delivered by a board's own open page.
-- **An archived board** shows a banner with **Restore** and is read-only the way an offline one is
-  ([Live sync](live-sync.md#offline)). What is the server's still works (`EditingControls ofServer`).
+- **An archived board** shows a banner with **Restore** and is read-only, like an offline one
+  ([Live sync](live-sync.md#offline)): what it holds still reads, with its controls disabled, and the board's own
+  add and lane actions (`EditingControls hideWhenArchived`) go rather than show disabled. The page writes nothing by
+  itself: it doesn't fill in its time zone or mark an opened task's notifications read until the boards list says the
+  board is open (`currentBoardTakesWrites`, `taskToMarkRead`), and a held task's offline note offers no Try now and no
+  reassignment (`offlineCallout`). What is the server's still works (`EditingControls ofServer`).
+- **A board deleted under an open page:** the stream's error makes the page read the boards list again, which shows it
+  closed.
 - **A board that was deleted or couldn't be opened** shows `ClosedBoard` in place of the app, with the other boards. It
   hears no events, so the page asks for the list every five seconds and opens once the board does.
 
@@ -94,8 +100,10 @@ A machine's card on the Fleet page has which boards it works for and each one's 
 `machineBoards.logic.ts`, [a machine for several boards](fleet.md#a-machine-for-several-boards), ADR 0038).
 
 A board a move of the whole server archived ([Moving the server](server-moves.md)) carries `moved` (`{state, to, at}`)
-on the list: its row says **Moving to** or **Moved to** in place of when it was archived, it can't be deleted while it
-moves, and **Turn back on…** warns that the two copies go their own ways.
+on the list: its row says **Moving to** or **Moved to** in place of when it was archived. While the server moves, no board
+can be turned on or made (`refuseWhileLeaving` in `boards/host.ts`): it would run here while the copy runs there.
+Cancelling or rolling back the move turns them on. Once moved, **Turn back on…** warns that the two copies go their own
+ways.
 
 ### The list's API
 
@@ -114,7 +122,9 @@ sign-in](cortex.md#local-sign-in) a page of the server's own. No MCP tool does a
 ### Deleting
 
 The board's whole folder goes, the worktrees its sessions ran in too, so one with changes that aren't committed is
-refused (`uncommittedWork`): a session can go on after its board was archived. Git removes the others, so their
+refused (`uncommittedWork`): a session can go on after its board was archived. Each machine's store of the board is
+checked the same way, and a machine's refusal keeps the board ([fleet](fleet.md#a-machine-for-several-boards)). Git
+removes the others, so their
 branches stay in the repository and can be checked out again. Files that are in use stay until the next
 start, which removes only those (`files_left` in `server.sqlite`). The first board's are in the data dir itself, where an
 older version makes a board of its own once the database is gone: that one is kept and taken onto the list, while the

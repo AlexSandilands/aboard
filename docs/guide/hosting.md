@@ -64,7 +64,8 @@ A passkey belongs to the address it was made at. If the server moves to another 
 ### Tailscale
 
 For a server on a machine of yours that you open from your other devices over your tailnet. `tailscale serve` tells the
-server who is asking, and only your login is let in.
+server who is asking, and only your login is let in. Not on Windows: there, use [passkeys](#passkeys) behind
+`tailscale serve`.
 
 ```sh
 ABOARD_SIGN_IN=tailscale
@@ -74,9 +75,17 @@ ABOARD_BIND=loopback
 ABOARD_PUBLIC_URL=https://<machine>.<tailnet>.ts.net
 ```
 
-The server has to be reachable through `tailscale serve` and nothing else, so it listens on the machine's loopback only.
-With Docker, that means the host's network: in `compose.yaml`, replace `ports` with `network_mode: host`. Then
-[`tailscale serve`](#over-tailscale) as below.
+`tailscale serve` reaches the server on a socket in the server's data folder, `serve/tailscale.sock`, which only the
+server's user (and Tailscale, which runs as root) can open: any program on the machine could claim to be you over a
+port. A program that runs as the server's user can still open it, and sign in as you: it could read the server's
+data anyway. So don't run agents or other people's programs as that user; where they do, sign in with a passkey. Point
+serve at it instead of a port:
+
+- installed with the app: `tailscale serve --bg "unix:$HOME/.aboard-cortex/serve/tailscale.sock"`
+- with Docker: give the socket's folder a place on the host. In `compose.yaml`, add `./serve:/data/serve` to `volumes`
+  and drop `ports`, then from that folder run `sudo tailscale serve --bg "unix:$PWD/serve/tailscale.sock"`. The folder is
+  the container's user's (uid 1000), so on a host where that is a person's account, they and their programs can open
+  it too, and sign in as you.
 
 Funnel and tagged devices carry no login, so they can't sign in. To shut a device out, remove it from your tailnet.
 
@@ -198,7 +207,8 @@ tailscale serve --bg 4319
 ```
 
 It prints the address, `https://<machine>.<tailnet>.ts.net`. Use that one as `ABOARD_PUBLIC_URL`, with
-`ABOARD_PROXY=tailscale`. To sign in with your tailnet login, see [Tailscale](#tailscale); passkeys, an OpenID Connect
+`ABOARD_PROXY=tailscale`. To sign in with your tailnet login, see [Tailscale](#tailscale), which points serve at a
+socket instead of the port; passkeys, an OpenID Connect
 provider and WorkOS work here too, and none of them needs to reach the server.
 
 ### Public https with Caddy
@@ -350,7 +360,7 @@ With several boards on the server, a machine you connect once works for all of t
 ## Choosing where a task runs
 
 Every task on the server needs one of your machines. Pick it under **Run on** in the task, for all of an epic's tasks
-under **Its tasks run on** in the epic, or for a whole project under **Settings → Projects → General → Runs on**. The
+under **Run on** in the epic, or for a whole project under **Settings → Projects → General → Runs on**. The
 task's own choice wins, then its epic's, then its project's. An agent can set it too, when you tell it which machine.
 
 Choose **Any machine** when you don't mind which one runs it. As the task starts, the server picks a machine that is
@@ -371,7 +381,7 @@ slots, then the least busy one. It skips a machine whose processor or memory is 
 
 Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and it starts on its machine by itself, once
 you have [approved it](#approving-tasks).
-**Tasks at once**, in the Run on menu and on the machine's card in **Settings → Server → Fleet**, is how many Sail runs there
+**Tasks at once**, on the machine's card in **Settings → Server → Fleet**, is how many Sail runs there
 together: ten on a big desktop, say, and two on a small server. Tasks past that stay on the server until there is room.
 
 ## GitHub
@@ -569,7 +579,9 @@ on it and choose **Move…**. It goes to either:
 Every board here is read-only while it moves, so wait for agents to finish first: the move says what is still running.
 Once the new server runs, the move lists your machines (they follow it by themselves) and, moving to passkeys, a link
 that adds your passkey there: passkeys belong to an address. Sign in there and look around, then **Finish the move**, or
-**Roll back** to carry on here. Apps you connected by signing in have to connect again at the new address.
+**Roll back** to carry on here. Apps you connected by signing in have to connect again at the new address. Once you
+roll back, the new server keeps its copy read-only for a week, and only what you signed in with there still opens it:
+your devices, apps and passkeys from here no longer do.
 
 If the new server doesn't come up, the move waits for it. Five minutes on, **Cancel move** takes the server back here. If
 the new one starts later after all, stop it there: this one is your server again.

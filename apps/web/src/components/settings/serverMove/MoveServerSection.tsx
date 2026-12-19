@@ -42,6 +42,7 @@ import {
   defaultSignIn,
   httpsAddress,
   machineChoices,
+  noTailscaleOn,
   moveActions,
   moveFraction,
   namesOf,
@@ -186,16 +187,21 @@ function SignInFields({
           }}
         >
           {(Object.keys(SIGN_IN_LABELS) as NewSignInKind[]).map((kind) => (
-            <Toggle key={kind} value={kind}>
+            <Toggle key={kind} value={kind} disabled={kind === "tailscale" && noTailscaleOn(machine.host)}>
               {SIGN_IN_LABELS[kind]}
             </Toggle>
           ))}
         </ToggleGroup>
-        {form.kind === "passkey" ? (
+        {form.kind === "tailscale" ? (
+          <Hint>
+            Anyone signed in to your tailnet as you gets in, and so does any program running as the server&apos;s user
+            there: don&apos;t run agents as that user.
+          </Hint>
+        ) : form.kind === "passkey" ? (
           <Hint>Your passkeys here don&apos;t work there: the move gives a one-time link that adds one.</Hint>
         ) : null}
       </div>
-      <Field label="Its address" hint={<BeforeTheMove {...beforeTheMove(form.kind, machine.host)} />}>
+      <Field label="Its address" hint={<BeforeTheMove {...beforeTheMove(form.kind, machine.host, form.publicUrl)} />}>
         {(id) => (
           <Input
             id={id}
@@ -315,7 +321,8 @@ function MoveServerDialog({
   // The first machine that can take it, until the owner picks another.
   const picked = machines.find((m) => m.id === pickedId) ?? machines.find((m) => m.why === null) ?? null;
   const signIn = picked ? (form ?? defaultSignIn(picked.host)) : null;
-  const checked = where === "machine" ? (signIn ? signInOf(signIn) : null) : httpsAddress(typedUrl);
+  const checked =
+    where === "machine" ? (signIn ? signInOf(signIn, picked?.host ?? null) : null) : httpsAddress(typedUrl);
   const block = startBlock(preview, current);
   // Asking again where a move stands, just before starting: both buttons wait for it.
   const [checking, setChecking] = useState(false);
@@ -572,7 +579,7 @@ function MoveProgress({ move, allowUrl }: { move: ServerMoveView; allowUrl: stri
           ) : null}
           {can.cancel ? (
             <Button size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(move.id)}>
-              {cancel.isPending ? "Cancelling…" : "Cancel move"}
+              {cancel.isPending ? "Cancelling…" : move.stage === "rolling-back" ? "Stop and run here" : "Cancel move"}
             </Button>
           ) : null}
           {can.dismiss ? (
@@ -701,7 +708,10 @@ function MoveProgress({ move, allowUrl }: { move: ServerMoveView; allowUrl: stri
         ) : null}
         {move.stage === "rolled-back" ? (
           <Callout tone="success">
-            <p>The server is here again, with every board on. The new host is read-only.</p>
+            <p>
+              The server is here again, with every board on. The new host is read-only, and your devices, apps and
+              passkeys from here no longer open it.
+            </p>
           </Callout>
         ) : null}
         {move.stage === "done" ? <Runners move={move} /> : null}

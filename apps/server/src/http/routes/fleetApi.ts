@@ -182,8 +182,8 @@ export function registerFleetApiRoutes(
   // A board the server deleted: its store here goes too (ADR 0038).
   app.delete(
     `${FLEET_STORES_PATH}/:boardId`,
-    handle((c) => {
-      const why = runner?.dropStore(c.req.param("boardId") ?? "") ?? null;
+    handle(async (c) => {
+      const why = (await runner?.dropStore(c.req.param("boardId") ?? "")) ?? null;
       if (why) throw new AppError("CONFLICT", why);
       return noContent(c);
     }),

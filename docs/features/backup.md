@@ -93,7 +93,9 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
 - **What the server keeps for itself:** its devices, its [secrets](cortex.md#secrets) and the record of images in its
   bucket (`image_copies`). On a server filled from a backup, add the devices and the backup's key again.
 - **Approvals** ([Cortex](cortex.md#approval)) are in the dump, and count only when the owner restores it, signed
-  in. Restored by anyone else, or moved from another board, every task needs approval again.
+  in. Restored by anyone else, or moved from another board, every task needs approval again. One a machine's trust
+  gave counts only if that machine's credential still works and its level hasn't been lower since: a task or board
+  restore runs the same check as a change of trust, before it is shown.
 - **A link's `snapshot_json`, `synced_at` and `pr_changes_json`** are the GitHub and T3 pollers' cache, rewritten on
   every poll (`pr_changes_json` is when each PR state began, for Sail's custom PR triggers).
   Dumping them would make every scheduled run a commit; the pollers refill them after a restore.
@@ -118,6 +120,16 @@ The single-file form (`export --file`) is the same `BoardDump` as one JSON docum
 [Bringing boards into Cortex](board-moves.md) builds a board through `restoreBoard` too, into a database of its own that
 is put on the list only once it is checked, and never into a board that is there.
 
+The CLI's data dir is `CORTEX_HOME`'s when it is set, as the launcher reads it, else `HOME`'s, as a cloud host sets it,
+else Cortex's default. It is never a `HOME` that holds the board server's data from before Cortex (opening that would
+upgrade it, and only a [bring](board-moves.md) reads it) or a runner's (`folderKind`, `offline` in `backupCli.ts`). A
+board database alone with no runner's mark, beside a Cortex at its default place, may be either: the CLI asks for
+`CORTEX_HOME` rather than guess, and one it can't tell at all is refused the same way. For an old board's or a runner's
+`HOME` it uses Cortex's default only when a Cortex is there; otherwise it refuses, naming what is missing, rather than
+upgrade that folder or make an empty Cortex. Export and restore refuse a data
+dir with no board rather than make an empty one, and write nothing there besides what they are asked to. Nor do they touch a board a bring that was cut short left
+(`held` in `boardsOnDisk`): the next start takes it off, with whatever was written to it.
+
 The CLI refuses to restore while a server is running on the data dir. A running server writes `server.json`
 (its pid and URL) into the data dir and removes it on close; the CLI checks that URL's `/api/health`, so a
 file left by a crashed server doesn't block a restore.
@@ -126,7 +138,7 @@ file left by a crashed server doesn't block a restore.
 
 `backup.restoreTask` puts one task from a dump back on the live board with its plan, links, labels, reviews
 and history, and logs a `restored` event. It refuses a task that is still on the board unless forced (which
-replaces it), needs the task's project to be on the board, takes a new number if another task holds the old
+replaces it), brings its project back from the dump when it is on the board no longer (below), takes a new number if another task holds the old
 one, drops a "closed by" pointer to a task that no longer exists, and keeps other tasks' "closed by" pointers to
 a task it replaces. Epics work the same way: a task goes back into its epic only if that is still an epic in its
 project (else it comes back loose), a replaced epic keeps its tasks, and the epics involved re-derive their
@@ -135,8 +147,9 @@ restored task comes back live (`deleted_at` cleared). A dump at an older schema 
 loaded into an in-memory database, migrated and dumped again, so its rows fit the current tables. One from before
 Sail, Fleet and the Logbook had their names has its tables and stored values renamed on the way in (`renamedDump`,
 [ADR 0024](../decisions/0024-sail-fleet-logbook.md)). The CLI writes the database directly, so it refuses while
-the server runs on the data dir: the server's `POST /api/backup/restore-task` takes a device's credential at its public
-address only, and the CLI has neither. Stop the server first, or restore the task from Settings (below).
+the server runs on the data dir, and the server has no route that takes a dump file. Stop the server first, or
+restore the task from Settings (below). The CLI reads only where the data is from the server's env: it needs none of
+its sign-in variables (`offline` in `backupCli.ts`).
 
 Pasted images are copied next to the JSON and copied back by a restore; see [attachments.md](attachments.md).
 
@@ -297,6 +310,13 @@ A backup from before the move still holds the project's tasks:
 
 - **Restore → Tasks** marks a task this board has a pointer for with where it lives now (`BackupDiffTask.movedAway`),
   and its checkbox is off. Restoring it by itself, also from the CLI's `restore-task`, is refused with the same reason.
+  A pointer counts only while the task is still where it leads (`whereIs(...).now`): once that board was restored from
+  before the move, or the task was purged there, the task is on no board, so it can be restored here, and the stale
+  pointer goes in the same write. A walk that breaks on the way looks in every other board before it says so. Its
+  project, on no board either then, comes back from the backup with it (an event tells open tabs; on Cortex without its
+  folder or its key), unless a project here has its repository. A board on the list that can't be read may still have the task, so a pointer to it
+  counts (`unreadable`). The CLI reads one board alone, with no other to follow a pointer to: it takes every pointer to
+  count, so a task behind a stale one comes back from Settings, while the server runs.
 - **Restore → Whole board** warns how many tasks would come back as a second copy, per board they live on now. Restoring
   the whole board is still the owner's choice after that.
 

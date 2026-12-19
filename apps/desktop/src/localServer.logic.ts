@@ -48,6 +48,13 @@ export function runnerPlace(env: Env, home: string): { home: string; port: numbe
   };
 }
 
+/**
+ * The data dir of this computer's board server from before Cortex: the one the Cortex the app starts reads its boards
+ * from (`localCortexEnv`'s `BOARD_HOME`), so the first run offers the same folder.
+ */
+export const oldBoardPlace = (env: Env, home: string): string =>
+  env[brandEnv("BOARD_HOME")] || env[brandEnv("HOME")] || join(home, `.${BRAND.id}`);
+
 /** The address of this computer's Cortex, which the app keeps as its Cortex address when This computer is chosen. */
 export const localCortexUrl = (env: Env): string =>
   `http://127.0.0.1:${portOf(env[brandEnv("CORTEX_PORT")], DEFAULT_CORTEX_PORT)}`;
@@ -134,4 +141,16 @@ export function serviceHandover(setup: DesktopSetup, runs: (part: ServicePart) =
     ];
   }
   return [];
+}
+
+/** What starting this computer's server answers when it followed the server where a move took it instead. */
+export const FOLLOWED_MOVE = Symbol("followed the move");
+
+/**
+ * What the app does once this computer's start is done: show the server, or join the Cortex chosen; nothing when it
+ * followed a move, which showed a page already (the address that didn't answer, or the server there, joined).
+ */
+export function afterLocalStart(started: unknown, setup: DesktopSetup | null): "show" | "join" | "nothing" {
+  if (started === FOLLOWED_MOVE) return "nothing";
+  return setup === "elsewhere" ? "join" : "show";
 }

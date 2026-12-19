@@ -36,7 +36,7 @@ import {
 } from "~/state/boardFiles";
 import { Callout, Hint } from "../fleet/parts";
 import { CommandSnippet, SettingsRow, SettingsSection } from "../settingsLayout";
-import { fileProblem, oldBoardsRow, sizeLine } from "./boardFiles.logic";
+import { fileProblem, leftOutLine, oldBoardsRow, sizeLine } from "./boardFiles.logic";
 
 // Settings › Server › Boards on Cortex (docs/features/board-moves.md#migrating-into-cortex): the boards of the
 // board server this computer ran before Cortex, brought in from its folder, and board files, exported from one Cortex or
@@ -407,11 +407,13 @@ function ExportRow() {
     ...boards.map((b) => ({ value: b.id, label: b.archivedAt ? `${b.name} (archived)` : b.name, color: b.color })),
   ];
   const value = items.some((item) => item.value === chosen) ? chosen : EVERY_BOARD;
+  const leftOut = value === EVERY_BOARD ? leftOutLine(boards) : null;
   return (
     <SettingsRow
       id="server.boards.export"
       title="Export"
       description={`A ${BOARD_FILE_EXTENSION} file for another Cortex. Anyone with it can read every task: keep it private.`}
+      status={leftOut}
       control={
         <>
           <Select items={items} value={value} onValueChange={(next) => next && setChosen(next)}>

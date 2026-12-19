@@ -12,8 +12,7 @@ import {
 import { machineUsable, runsOnMachines, type RunOnTask } from "~/components/task/runOn.logic";
 
 /**
- * Why a thread or session can't start on a task yet, as the line under its menu entry: what is missing, and what to do
- * about it. For a task with no machine to start on; one that has a machine follows that machine's T3 Code
+ * Why a thread or session can't start on a task yet, said once under the menu's entries: what to do about it. For a task with no machine to start on; one that has a machine follows that machine's T3 Code
  * (heldT3Entry) and CLIs (heldHandoffClis).
  */
 export function cloudThreadHint(
@@ -22,15 +21,13 @@ export function cloudThreadHint(
   machines: ReadonlyArray<Pick<Machine, "connection">>,
   anyPick?: MachinePick | null,
 ): string {
-  if (!machines.some((m) => machineUsable(m))) return "Needs a runner: connect a machine to this board first";
+  if (!machines.some((m) => machineUsable(m))) return "Connect a machine first";
   // On Any machine: the board found none to pick (ADR 0039).
-  if (anyPick && anyPick.machineId === null) return `Needs a runner: no machine can take it now (${anyPick.reason})`;
-  if (task.kind === "epic")
-    return "Needs a runner, and an epic has none: copy its prompt, or start its tasks one by one";
-  if (!runsOnMachines(project))
-    return "Needs a runner: give the project its repository first, so a machine can have it";
-  if (runOnLocked(task)) return "Needs a runner: move the task back to Planned to choose its machine";
-  return "Needs a runner: choose a machine under Run on first";
+  if (anyPick && anyPick.machineId === null) return `No machine can take it now: ${anyPick.reason}`;
+  if (task.kind === "epic") return "Start its tasks one by one, or copy its prompt";
+  if (!runsOnMachines(project)) return "Give the project its repository first";
+  if (runOnLocked(task)) return "Move it back to Planned to choose a machine";
+  return "Choose a machine under Run on first";
 }
 
 /**

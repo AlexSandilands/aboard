@@ -88,7 +88,7 @@ must forward those two paths and nothing else.
 
 Every caller on this computer is the owner, agents included: whatever an agent starts counts as
 [approved](#approval) by the owner. What only the owner does at a browser (`ownerOnly`, `OWNERS_WRITES`, boards, the
-desktop app's sign-in and a server move's allow page) takes a page of this server: a request with Origin or Sec-Fetch-Site (`ownerAtBrowser`, `fromPage` in `http/caller.ts`). An agent sends neither, so
+desktop app's sign-in and a server move's allow page) takes a page of this server: a request with Origin, or Sec-Fetch-Site `same-origin` or `none` (`ownerAtBrowser`, `fromPage` in `http/caller.ts`); `cross-site` and `same-site` (another port of this computer) are another site's. The GitHub App's two returns, a navigation back from GitHub, are the exception: the callback needs the one-time state a page set out with. An agent sends neither, so
 it can't make a device or join code, which would let another computer in with `BIND=private`. Loopback trust also can't see a reverse proxy on this computer that adds none of the forwarding headers
 (nginx's plain `proxy_pass` adds none), and behind one every caller would be the owner. So `local` is only ever chosen,
 never what an unset `SIGN_IN` means (that is `workos`, which won't start without its variables): choosing this
@@ -139,13 +139,24 @@ public address.
 #### Tailscale
 
 `SIGN_IN=tailscale` is for a Cortex on a computer of the user's that they open from their other devices over their
-tailnet, through `tailscale serve`. Serve passes on who is asking in `Tailscale-User-Login`, and the owner is the login
-`OWNER_EMAIL` names, without regard to case. It starts only with `PROXY=tailscale` and no `BIND`: serve then reaches it
-over loopback, and nothing else can.
+tailnet, through `tailscale serve`. The owner is the login `OWNER_EMAIL` names, without regard to case. It starts only
+with `PROXY=tailscale` and no `BIND`, and not on Windows.
 
-The login is believed only from `tailscale serve` on this computer: with `PROXY=tailscale`, from a loopback peer, with
-serve's forwarding headers (`tailnetLogin` in `http/proxy.ts`). Any `Tailscale-User-*` header on a server with another
-proxy or none is refused, like another proxy's headers. Funnel and tagged devices send no login, and are told so.
+serve names the login in `Tailscale-User-Login`, and removes any copy the client sent, but over loopback any program on
+this computer could send that header too. So serve reaches the server on a socket of its own: with Tailscale sign-in
+the server also listens on `<data dir>/serve/tailscale.sock`, in a folder only the server's user opens (0700, the socket
+0600), and the owner runs `tailscale serve --bg unix:<that path>`. tailscaled runs as root, so it can connect; another
+user's program can't. A program running as the server's own user can, and the socket can't tell it from serve: it is
+the owner then, as it already is by reading `server.sqlite` or the sign-in secret beside it. So the guide and the
+wizard say not to run agents as that user, and point to a passkey where they do. The login header is believed only on a request that came in on that socket
+(`http/serveSocket.ts`, `integrations/signIn/tailscale.ts`); over loopback or the network it names nobody. To a
+socket serve sends `Host: localhost` and the address the browser asked for in `X-Forwarded-Host`, so on the socket the
+guard checks that one, which has to be there. Machines connect through the socket too: it upgrades `/fleet/connect`
+as the port does. The request
+still needs serve's forwarding headers, and any `Tailscale-User-*` header on a server with another proxy or none is
+refused, like another proxy's headers. serve's HTTP proxy offers Unix sockets on Linux, macOS and BSD only, which is why
+Windows is refused. Funnel and tagged devices have no login, and are told so. On a machine that runs agents, a passkey
+is the safer sign-in: the server-move wizard starts at one there.
 
 The sign-in page says which login Tailscale named; another login is refused with a page that names it, so its holder can
 tell which account the device uses. **Sign in as …** goes through `/auth/callback` like a redirect provider, with a
@@ -177,20 +188,20 @@ Errors log the provider's error code or `jose`'s, never a claim.
 Cortex reads these from its environment when it starts and names every one that is missing for its `SIGN_IN`. The
 [hosting guide](../guide/hosting.md#sign-in) says where to get them and how to set each way up.
 
-| Variable                                                                   | What goes in it                                                                                                                                                                                       |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ABOARD_SIGN_IN`                                                           | `passkey`, `tailscale`, `oidc`, `workos` (unset), `local` or `stand-in`. `local` is never assumed: set it to run Cortex on this computer with no account                                              |
-| `ABOARD_PUBLIC_URL`                                                        | `https://<address>`: where browsers open it, and the only address it answers to. Every way but `local` needs it; on Railway the image sets it                                                         |
-| `ABOARD_OWNER_EMAIL`                                                       | `tailscale`, `oidc`, `workos`: the owner's email address or tailnet login, the one account let in. Another one signs every browser out; revoke the old owner's `client` and `runner` devices yourself |
-| `ABOARD_COOKIE_SECRET`                                                     | At least 32 random characters: `openssl rand -base64 32`. A new one signs every browser out                                                                                                           |
-| `ABOARD_OIDC_ISSUER`, `ABOARD_OIDC_CLIENT_ID`, `ABOARD_OIDC_CLIENT_SECRET` | `oidc`: the provider's issuer URL, and the app's client ID and secret there                                                                                                                           |
-| `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID`                         | `workos`: the WorkOS API key (`sk_…`) and client ID (`client_…`)                                                                                                                                      |
-| `ABOARD_WORKOS_REDIRECT_URL`                                               | `workos`, before `PUBLIC_URL`: `https://<address>/auth/callback`. Still read when `PUBLIC_URL` isn't set, and has to agree with it when both are                                                      |
-| `ABOARD_BIND`                                                              | `public` to listen beyond the computer it is on. The image sets it                                                                                                                                    |
-| `brandEnv("PROXY")`                                                        | The proxy before it ([below](#behind-a-proxy))                                                                                                                                                        |
-| `ABOARD_PORT`                                                              | 4319 unless set                                                                                                                                                                                       |
-| `ABOARD_LOCAL_RUNNER`                                                      | `on` or `off`: [this computer's runner](#this-computers-runner). On with `local` unless set                                                                                                           |
-| `ABOARD_RUNNER_HOME`, `ABOARD_RUNNER_PORT`                                 | That runner's data dir (`~/.<id>-runner` unless set) and port (4318)                                                                                                                                  |
+| Variable | What goes in it |
+| -------- | --------------- |
+| `ABOARD_SIGN_IN` | `passkey`, `tailscale`, `oidc`, `workos` (unset), `local` or `stand-in`. `local` is never assumed: set it to run Cortex on this computer with no account |
+| `ABOARD_PUBLIC_URL` | `https://<address>`: where browsers open it, and the only address it answers to. Every way but `local` needs it; on Railway the image sets it |
+| `ABOARD_OWNER_EMAIL` | `tailscale`, `oidc`, `workos`: the owner's email address or tailnet login, the one account let in. Another one signs every browser out; revoke the old owner's `client` and `runner` devices yourself |
+| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. A new one signs every browser out. With `local` or `stand-in` it is optional: unset, the server makes one at its first start and keeps it in `cookie-secret.json` in its data dir, readable by its user only |
+| `ABOARD_OIDC_ISSUER`, `ABOARD_OIDC_CLIENT_ID`, `ABOARD_OIDC_CLIENT_SECRET` | `oidc`: the provider's issuer URL, and the app's client ID and secret there |
+| `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` | `workos`: the WorkOS API key (`sk_…`) and client ID (`client_…`) |
+| `ABOARD_WORKOS_REDIRECT_URL` | `workos`, before `PUBLIC_URL`: `https://<address>/auth/callback`. Still read when `PUBLIC_URL` isn't set, and has to agree with it when both are |
+| `ABOARD_BIND` | `public` to listen beyond the computer it is on. The image sets it |
+| `brandEnv("PROXY")` | The proxy before it ([below](#behind-a-proxy)) |
+| `ABOARD_PORT` | 4319 unless set |
+| `ABOARD_LOCAL_RUNNER` | `on` or `off`: [this computer's runner](#this-computers-runner). On with `local` unless set |
+| `ABOARD_RUNNER_HOME`, `ABOARD_RUNNER_PORT` | That runner's data dir (`~/.<id>-runner` unless set) and port (4318) |
 
 The prefix is `brandEnv`'s. Cortex refuses any account but the owner's whatever the provider is set to; switching
 sign-up off there keeps strangers from making one. The redirect URL to register with a provider is
@@ -297,7 +308,9 @@ WorkOS only says who is at the browser. Why, and what each app needs, is in
 4. **The confirm page** (`/oauth/confirm`) names the app with "name given by the app, not checked", where it sends the owner back, that it can
    change every board on the server (or, at a board's own address, that board by name), approve tasks, start and stop work, switch Sail on and merge, that it stays until revoked on
    the Devices page, and that coding agents should get a credential from that page instead. It can't be framed; Allow and Cancel post
-   only from this page, with the cookie's nonce. Cancel answers `access_denied`.
+   only from this page, with the cookie's nonce. Cancel answers `access_denied`. A cookie gives one answer, within its ten
+   minutes as the answer is given (`useConnecting`, after the whole form has arrived), and only from the process that
+   set it: the answers given are remembered in memory, so after the server starts again the app starts again.
 5. **Allow** sends the app a code (two minutes, once), which it trades at `POST /oauth/token` with its PKCE verifier. Only then is
    the `connector` device made, named as the app named itself, with an access key (an hour) and a refresh token.
 
@@ -447,7 +460,9 @@ Litestream, which passes it on, waits for the server to close its database and s
 which Railway only gives when asked (`drainingSeconds`).
 
 `node /app/entrypoint.mjs health` is the image's health check. Railway asks `/api/health` itself, which needs no
-credential. `litestream <arguments>` as the container's command runs Litestream with the bucket's config.
+credential. `litestream <arguments>` as the container's command runs Litestream with the bucket's config, written to a temp
+file of its own so the server's Litestream keeps its config. A list of boards it can't read doesn't stop it, as that is
+what it is there to restore: the config then has the list and the first board, and it says so.
 
 | Variable                                                                          | What it is                                                                      |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -533,7 +548,8 @@ from the bucket on an empty volume is then still the same board, and goes on in 
 A credential the server has to keep is in the `secrets` table, encrypted with AES-256-GCM under a key derived from the
 cookie secret (`services/secrets.ts`). The table comes back with the database from the bucket, and a copy of the database
 alone opens nothing. A secret isn't in a [backup](backup.md), an API answer or the log, which masks private keys. After the
-cookie secret changes it can't be read: Settings says so and offers a new key.
+cookie secret changes it can't be read: Settings says so and offers a new key. A Cortex on this computer keeps the secret it
+made in `cookie-secret.json` (`keepCookieSecret` in `signInConfig.ts`), so what it sealed outlasts a restart.
 
 ### GitHub
 
@@ -745,9 +761,11 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
 - **Local review** shows only the rounds a task already has, with no way to start another.
 - **An epic's delivery** offers **Integration branch** once GitHub is connected, and says to connect it until then
   (`/api/integrations/status`, which any device may read).
-- **Run on** offers the machines and **No machine**. A task with no machine says **Choose a machine**, one whose
-  machine can't take it now **Waiting for <machine>**. The picker offers machines that are offline too, and shows each
-  one's note and how many tasks it runs at once ([Fleet](fleet.md#choosing-a-machine-on-cortex)).
+- **Run on** offers the project default, **No machine** (which holds even once the project has a default), Any machine
+  and the machines. A task with no machine says **Choose a machine** on its card, one whose machine can't take it now
+  **Waiting for <machine>**. The picker offers machines that are offline too, with each one's note and a dot: green
+  ready, amber to set up or waiting, grey away. How many tasks a machine runs at once is set on the machine only
+  ([Fleet](fleet.md#choosing-a-machine-on-cortex)).
 - **Providers** (Settings, Agents) is a switch for each provider: which ones the machines use for the board's tasks. The
   board sends them the list with its other settings, and each machine keeps its own CLI paths and logins. With none on,
   no task starts and each says so ([Fleet](fleet.md#waiting-for-a-machine)).
@@ -863,12 +881,12 @@ Each machine has a trust level, kept on its device credential
 The owner sets it on the machine's row in Settings › Server › Fleet (`PUT /api/fleet/:id/trust`, owner-only under
 `OWNERS_WRITES`); each change is logged.
 
-| Level                    | Its agents' tasks                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Ask (the default)        | Wait for the owner, as above                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Trusted                  | Approved as they are made (`how: "trusted"`), and land in Backlog. Only the owner moves one to Planned, on the board (`tasks.move` refuses anyone else, the connector too, whose instructions send the user to the board): their move is the go, recorded as `how: "planned"` (or their start, as `start`). Until then the task shows as approved, but `awaitsGo` keeps its `gate.version` set, so `isUnapproved` holds and `assertApproved` refuses, whatever its status |
-| Full trust               | Approved as they are made, and land where they would. Sail starts one once it is flagged; nothing turns the flag on for them                                                                                                                                                                                                                                                                                                                                              |
-| This computer's (`self`) | With `local` sign-in, this computer's runner is the owner: its calls count as the owner's, and its level can't be set. Known by its instance id (`ownRunner()`). With any other sign-in it is a machine like the rest                                                                                                                                                                                                                                                     |
+| Level | Its agents' tasks |
+| ----- | ----------------- |
+| Ask (the default) | Wait for the owner, as above |
+| Trusted | Approved as they are made (`how: "trusted"`), and land in Backlog. Only the owner moves one to Planned, on the board (`tasks.move` refuses anyone else, the connector too, whose instructions send the user to the board): their move is the go, recorded as `how: "planned"` (or their start, as `start`). Until then the task shows as approved, but `awaitsGo` keeps its `gate.version` set, so `isUnapproved` holds and `assertApproved` refuses, whatever its status |
+| Full trust | Approved as they are made, and land where they would. Sail starts one once it is flagged; nothing turns the flag on for them |
+| This computer's (`self`) | With `local` sign-in, this computer's runner is the owner: its calls count as the owner's, and its level can't be set. Known by its credential, the one its `connection.json` names, together with its instance id (`ownRunner()`): the instance id alone is no secret. With any other sign-in it is a machine like the rest |
 
 `services/machineTrust.ts` reads the level for a machine (through its socket route's credential) and gives the
 requester of a call the machine passes on (`machineTrust.requester`). Joining again makes a new credential, which starts
@@ -876,7 +894,13 @@ at Ask. Lowering the level, or revoking the credential, cancels the trust approv
 started (`approvals.trustWithdrawn`, an `approval_cancelled` entry with the reason `trust` or `revoked`), on every board,
 whichever way the credential goes: revoked under Devices, the machine removed from the Fleet, joined again or replaced
 (the Fleet integration's `revoked`).
-Raising it approves nothing already waiting.
+Raising it approves nothing already waiting. The sweep after a change of level (`approvals.recheckTrust`) compares each
+trust approval with the lowest its credential has been since the approval: the level now, or a lowering the server's
+database keeps (`trust_lowerings`), so it doesn't depend on the level before, and raising the level again before a
+board is swept withdraws what the lowering did. Each board is swept on its own, an archived board as it is restored
+(every board is swept as it opens), and setting the same level again finishes a sweep that failed. Revoking a credential
+sweeps the same way: an archived board doesn't stop the others. A call let in before the change is held to the level
+at its write.
 
 ### Sail
 
@@ -1059,9 +1083,9 @@ Backups match projects between boards by the same address, so a machine's tasks 
 other way round. A local review round still waiting for its reviewer is left behind, as it would hold the PR back for good. A whole board's backup is refused if its projects have folders or share a repository
 (`assertCloudDump`): they would come back in lanes no agent could name. Cortex restores its own backups.
 
-`pnpm backup restore-task` refuses while a Cortex runs on the data dir, as it has no credential to call it with: stop
-Cortex first. To put a task back while it runs, send the dump with a `client` credential to
-`POST /api/backup/restore-task` (`{dump, number}`).
+`pnpm backup restore-task` refuses while a Cortex runs on the data dir: stop Cortex first, or restore the task from
+Settings (Board → Data → Restore). No route takes a dump file: it would let a non-owner credential name a path on the
+host.
 
 The web app shows it in the project's settings, where it can be changed.
 

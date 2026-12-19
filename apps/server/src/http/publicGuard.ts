@@ -27,6 +27,7 @@ import { addressKind } from "./addresses.ts";
 import { readSessionCookie } from "./authCookies.ts";
 import { LOCAL_OWNER, fromPage, ownerAtBrowser, setCaller } from "./caller.ts";
 import { forbidden, peerAddress, unauthorized } from "./guard.ts";
+import { cameThroughServe } from "./serveSocket.ts";
 import { readForwarding } from "./proxy.ts";
 import { isConnectPath, resourceMetadataPath, resourceOpens } from "./connectPaths.ts";
 import { isMoveApiPath } from "./movePaths.ts";
@@ -207,7 +208,11 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     // On this computer `local` answers the names the localhost guard does (ADR 0003), so `localhost` works as well, and
     // at Vite's port as that guard did: in development the page is Vite's, whose proxy passes on its Host and Origin.
     const hosts = local ? localHosts(config.port, config.webPort) : new Set([host]);
-    if (!otherComputer && !hosts.has(c.req.header("host")?.toLowerCase() ?? "")) {
+    // On the socket `tailscale serve` reaches (Tailscale sign-in), serve sends `Host: localhost` and the address the
+    // browser asked for in X-Forwarded-Host, which it always sets: connecting there is the proof it is serve, so that is
+    // the address to check, and it has to be there (http/serveSocket.ts).
+    const askedFor = cameThroughServe(c) ? c.req.header("x-forwarded-host") : c.req.header("host");
+    if (!otherComputer && !hosts.has(askedFor?.toLowerCase() ?? "")) {
       logRefusal("host", `it asked for another host than ${host}`);
       return forbidden(c, "Forbidden host");
     }

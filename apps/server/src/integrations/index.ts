@@ -226,10 +226,14 @@ export interface IntegrationOverrides {
   moveFetch?: typeof fetch;
   /** A Cortex's own runner, which tests have none of otherwise. */
   cortexOwnRunner?: () => string | null;
+  /** The id of the credential that runner connects with: `self` follows it, not the instance id (M1). */
+  cortexOwnRunnerDevice?: () => string | null;
   /** What a runner says it is called on the owner's tailnet, for a server move to it (ADR 0043); none in tests. */
   tailnetName?: () => Promise<string | null>;
   /** Tests: stops a move of a project between boards at a point, as if the server died there (ADR 0040). */
   projectMoveCrash?: (point: "started" | "images" | "loaded" | "removed") => void;
+  /** Tests: stops a bring of old boards after its `n`th board is listed, as if the server died there. */
+  bringCrash?: (n: number) => void;
   /** The ssh a cloud server's backup signs in with: a command, as git runs it. */
   backupSsh?: string;
   openSocket?: OpenSocket;

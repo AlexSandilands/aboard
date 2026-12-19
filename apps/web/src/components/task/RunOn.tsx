@@ -5,7 +5,6 @@ import {
   taskLabel,
   type Machine,
   type Project,
-  type SailMachine,
   type TaskSummary,
 } from "@repo/contracts";
 import {
@@ -16,8 +15,7 @@ import {
   HistoryIcon,
   LaptopIcon,
   LockIcon,
-  MinusIcon,
-  PlusIcon,
+  CircleSlashIcon,
   ServerIcon,
   ServerCogIcon,
   SparklesIcon,
@@ -33,9 +31,8 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
-import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
-import { useReadOnly } from "~/state/connection";
+import { useConnection, useReadOnly } from "~/state/connection";
 import { useBoard, useMachinePickPreview, useTaskActiveRun } from "~/state/queries";
 import {
   anyMachineNeed,
@@ -50,7 +47,6 @@ import {
   machineNeed,
   machineUsable,
   stuckPrHandOver,
-  MACHINE_LIMIT_MAX,
   placementOf,
   ranLabel,
   reassignOptions,
@@ -58,13 +54,12 @@ import {
   placementTitle,
   runOnChipText,
   runOnGroups,
-  runOnMenuLabel,
   runOnOptions,
   sinceText,
-  stepLimit,
   stripShowsMachine,
   machineNumberParts,
   withFolder,
+  offlineCallout,
   type Placement,
   type RunOnOption,
 } from "./runOn.logic";
@@ -112,7 +107,7 @@ export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "works
 }
 
 const MACHINE_ICON = {
-  here: LaptopIcon,
+  here: CircleSlashIcon,
   machine: ServerIcon,
   any: ServerCogIcon,
   project: SparklesIcon,
@@ -139,12 +134,12 @@ export function RunOnItems({
   options,
   value,
   onPick,
-  label = "Run on",
+  label,
 }: {
   options: RunOnOption[];
   value: string | null;
   onPick: (option: RunOnOption) => void;
-  /** The first part's heading: "Run on" for a task, "Runs on" for a project. */
+  /** The first part's heading, "Runs on" for a project; none under a chip that already says Run on. */
   label?: string;
 }) {
   return (
@@ -152,7 +147,7 @@ export function RunOnItems({
       {runOnGroups(options).map((group, i) => (
         <MenuGroup key={group.label ?? "run-on"}>
           {i > 0 ? <MenuSeparator /> : null}
-          <MenuGroupLabel>{group.label ?? label}</MenuGroupLabel>
+          {(group.label ?? label) ? <MenuGroupLabel>{group.label ?? label}</MenuGroupLabel> : null}
           {group.options.map((option) => (
             <MenuItem
               key={option.value ?? "default"}
@@ -171,9 +166,9 @@ export function RunOnItems({
                         "size-1.5 rounded-full",
                         option.disabled || option.group === "offline"
                           ? "bg-muted-foreground/50"
-                          : option.group === "waiting"
-                            ? "bg-warning"
-                            : "bg-success",
+                          : option.group === "ready"
+                            ? "bg-success"
+                            : "bg-warning",
                       )}
                     />
                   ) : null}
@@ -227,63 +222,12 @@ export function useMachineNeed(task: RunOnTask) {
   );
 }
 
-/**
- * Under the machines of the menu: how many of its tasks each runs at once, changed in place. The same
- * limit as the machine's card in Settings, Fleet. The menu stays open, so − and + can be pressed again.
- */
-function MachineLimitItems() {
-  const machines = useSailMachines().data;
-  if (!machines?.length) return null;
-  return (
-    <MenuGroup>
-      <MenuSeparator />
-      <MenuGroupLabel>Tasks at once</MenuGroupLabel>
-      {machines.map((machine) => (
-        <MachineLimitItem key={machine.id} machine={machine} />
-      ))}
-    </MenuGroup>
-  );
-}
-
-function MachineLimitItem({ machine }: { machine: SailMachine }) {
-  const save = useUpdateMachineLimits(machine.id);
-  const value = machine.limits.maxConcurrent;
-  const step = (by: 1 | -1) => save.mutate({ maxConcurrent: stepLimit(value, by) });
-  const button = "size-8 min-h-0 shrink-0 justify-center p-0 sm:size-6 sm:min-h-0";
-  return (
-    <div className="flex items-center gap-1 py-0.5 ps-2 pe-1 text-sm">
-      <span className="min-w-0 flex-1 truncate">{machine.name}</span>
-      <MenuItem
-        closeOnClick={false}
-        disabled={save.isPending || value <= 1}
-        aria-label={`Fewer tasks at once on ${machine.name}`}
-        className={button}
-        onClick={() => step(-1)}
-      >
-        <MinusIcon className="size-3.5" />
-      </MenuItem>
-      <span className="w-5 text-center tabular-nums" aria-label={`${machine.name} runs ${value} at once`}>
-        {value}
-      </span>
-      <MenuItem
-        closeOnClick={false}
-        disabled={save.isPending || value >= MACHINE_LIMIT_MAX}
-        aria-label={`More tasks at once on ${machine.name}`}
-        className={button}
-        onClick={() => step(1)}
-      >
-        <PlusIcon className="size-3.5" />
-      </MenuItem>
-    </div>
-  );
-}
-
 /** In the panel of a Planned task: it needs a machine chosen, or waits for the one it runs on. */
 export function MachineNeedCallout({ task }: { task: RunOnTask & Pick<TaskSummary, "attention"> }) {
   const need = useMachineNeed(task);
-  // With Sail on for the task, its Needs attention flag says it already.
-  if (!need || (need.kind === "choose" && task.attention.some((a) => a.kind === "choose_machine"))) return null;
-  const Icon = need.kind === "choose" ? ServerIcon : ClockIcon;
+  // A task with no machine says so on its card and the Run on chip; nothing more to say here.
+  if (!need || need.kind === "choose") return null;
+  const Icon = ClockIcon;
   return (
     <div className="shrink-0 px-3 pt-2">
       <div
@@ -375,7 +319,10 @@ function useTaskRunOnMenu(
     choosable && warm,
   );
   const waitOf = useMachineWaits(task.projectId);
-  const options = runOnOptions(project, machines, checkoutOf, loading, waitOf, { epicRunOn: task.epicRunOn });
+  const options = runOnOptions(project, machines, checkoutOf, loading, waitOf, {
+    epicRunOn: task.epicRunOn,
+    task: true,
+  });
   const value = task.runOn ?? null;
   const current = options.find((o) => o.value === value)?.label ?? "Project default";
   const setUp = useRunOnSetUp({
@@ -436,13 +383,9 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
           render={
             <button
               type="button"
-              aria-label="Where it runs"
+              aria-label="Run on"
               disabled={menu.pending}
-              title={withFolder(
-                placementTitle(placement) ?? "Runs nowhere yet. Choose the machine it should run on.",
-                placement,
-                folder,
-              )}
+              title={withFolder(placementTitle(placement) ?? "Choose a machine", placement, folder)}
               className="inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
             />
           }
@@ -456,7 +399,6 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
           <RunOnItems options={menu.options} value={menu.value} onPick={menu.onPick} />
-          <MachineLimitItems />
         </MenuPopup>
       </Menu>
       {menu.dialog}
@@ -511,7 +453,7 @@ function HeldChip({
         render={
           <button
             type="button"
-            aria-label={`Where it runs: ${heldLabel(placement)}`}
+            aria-label={`Run on: ${heldLabel(placement)}`}
             title={withFolder(placementTitle(placement) ?? "", placement, folder) || undefined}
             className={cn(
               "inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0",
@@ -537,10 +479,7 @@ function HeldChip({
             ) : confirm === "pull" ? (
               <>
                 <p className="font-medium text-foreground">Pull {label} back?</p>
-                <p className="text-muted-foreground">
-                  {placement.machineName} gives the task back with everything it did. Nothing works on it from then on,
-                  until you choose a machine again.
-                </p>
+                <p className="text-muted-foreground">It comes back with everything {placement.machineName} did.</p>
               </>
             ) : (
               <>
@@ -548,9 +487,8 @@ function HeldChip({
                   Take {label} back without {placement.machineName}?
                 </p>
                 <p className="text-muted-foreground">
-                  What {placement.machineName}&apos;s agent did since it was last reached isn&apos;t applied here. Once{" "}
-                  {placement.machineName} is back, its agent is stopped, its work goes to the branch it was on, and what
-                  it did meanwhile goes in the Logbook.
+                  Its work since it was last reached stays out. Once {placement.machineName} is back, that work goes to
+                  its branch.
                 </p>
               </>
             )}
@@ -585,10 +523,10 @@ function HeldChip({
               disabledReason={
                 run
                   ? run.status === "queued"
-                    ? "Sail has a run queued for this task. Pull it back once that finishes."
-                    : `Sail is running on ${placement.machineName} for this task. Pull it back once that finishes.`
+                    ? "After the queued Sail run"
+                    : "After the Sail run under way"
                   : placement.offline
-                    ? `${placement.machineName} has to be reached to give the task back with its last changes.`
+                    ? `Once ${placement.machineName} is back`
                     : null
               }
               onClick={() => setConfirm("pull")}
@@ -705,7 +643,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
           render={
             <ComposerControl
               size="xs"
-              aria-label="Where it runs"
+              aria-label="Run on"
               className={chip}
               title={
                 (placement.state === "any" ? anyPreviewText(preview).title : null) ??
@@ -720,12 +658,11 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
             ? placement.machine.name
             : placement.state === "any"
               ? anyPreviewText(preview).label
-              : "Choose a machine"}
+              : "Run on"}
           <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
-          <RunOnItems label={runOnMenuLabel(task)} options={menu.options} value={menu.value} onPick={menu.onPick} />
-          <MachineLimitItems />
+          <RunOnItems options={menu.options} value={menu.value} onPick={menu.onPick} />
         </MenuPopup>
       </Menu>
       {menu.dialog}
@@ -752,7 +689,7 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
         render={
           <button
             type="button"
-            aria-label="Where its tasks run"
+            aria-label="Run on"
             disabled={setRunOn.isPending}
             title={chip.title}
             className="inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
@@ -767,12 +704,7 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
         <ChevronDownIcon aria-hidden className="opacity-60" />
       </MenuTrigger>
       <MenuPopup align="start" className="max-w-80 min-w-64">
-        <RunOnItems
-          label="Its tasks run on"
-          options={options}
-          value={value}
-          onPick={(option) => setRunOn.mutate(option.value)}
-        />
+        <RunOnItems options={options} value={value} onPick={(option) => setRunOn.mutate(option.value)} />
       </MenuPopup>
     </Menu>
   );
@@ -824,10 +756,12 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
 }
 
 /** In the task panel while the machine holding the task can't be reached: what that means, and Try now. */
-export function MachineOfflineCallout({ placement, sail }: { placement: Placement; sail: boolean }) {
+export function MachineOfflineCallout({ placement }: { placement: Placement }) {
   const check = useCheckMachine();
+  const archived = useConnection((state) => state.archived);
   if (placement.state !== "held" || !placement.offline || !placement.machine) return null;
   const { machineName, machine } = placement;
+  const { text, retry } = offlineCallout(placement, { archived });
   return (
     <div
       role="status"
@@ -837,17 +771,14 @@ export function MachineOfflineCallout({ placement, sail }: { placement: Placemen
         <span className="font-medium text-foreground">
           {machineName} {sinceText(machine.lastSeenAt)}.
         </span>{" "}
-        {placement.beforeGoAhead
-          ? `It hasn't started the task: if it stays away five minutes, the board takes the task back and picks another machine. `
-          : "Its agent carries on there. "}
-        {placement.disconnected
-          ? `${sail ? "" : " Sail is off for this task."} To go on without waiting, reassign it or take it back from the chip above.`
-          : null}
+        {text}
       </p>
-      <Button variant="outline" size="xs" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
-        {check.isPending ? <Spinner size="xs" /> : null}
-        Try now
-      </Button>
+      {retry ? (
+        <Button variant="outline" size="xs" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
+          {check.isPending ? <Spinner size="xs" /> : null}
+          Try now
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -916,7 +847,7 @@ export function MoveStripControl({
       <MenuTrigger
         onPointerEnter={warmUp}
         onFocus={warmUp}
-        render={<ComposerControl size="xs" aria-label="Where this session runs" className={chip} />}
+        render={<ComposerControl size="xs" aria-label="Run on" className={chip} />}
       >
         {checking ? <Spinner size="xs" /> : <Icon />}
         {move.toName ? (
@@ -932,7 +863,6 @@ export function MoveStripControl({
       </MenuTrigger>
       <MenuPopup align="start" className="max-w-80 min-w-64">
         <RunOnItems
-          label="This session runs on"
           options={options}
           value={move.pick}
           onPick={(option) => option.value && move.setPick(option.value)}

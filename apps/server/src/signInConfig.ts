@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import { SIGN_IN_CALLBACK_PATH, brandEnv, type SignInKind } from "@repo/contracts";
+import { z } from "zod";
 import type { ServerBind } from "./config.ts";
+import { createPrivateJson, readPrivateJson } from "./privateFile.ts";
 
 // What a cloud server is told about signing in and the proxy before it (docs/features/cortex.md#sign-in-and-devices,
 // ADR 0026, ADR 0041). Read once, at the start, which fails rather than leave a server open or one nobody can sign in to.
@@ -97,7 +100,21 @@ function httpsUrl(name: string, value: string, { path = "/" }: { path?: string }
  */
 export function loadSignIn(
   env: NodeJS.ProcessEnv,
-  { bind, proxy }: { bind: ServerBind; proxy: TrustedProxy },
+  {
+    bind,
+    proxy,
+    keptCookieSecret,
+    platform = process.platform,
+  }: {
+    bind: ServerBind;
+    proxy: TrustedProxy;
+    /**
+     * The secret this server made at its first start and kept in its data dir (`keepCookieSecret`), for sign-ins that
+     * ask for none. Without it each start would make another, and nothing sealed before a restart could be read.
+     */
+    keptCookieSecret?: () => string;
+    platform?: NodeJS.Platform;
+  },
 ): SignInConfig {
   /** It listens on a public address or behind a proxy. */
   const exposed = bind === "public" || proxy !== null;
@@ -112,7 +129,7 @@ export function loadSignIn(
   const kind = chosen || "workos";
   const known = SIGN_IN_KINDS.find((name) => name === kind);
   if (!known) throw new Error(`${variable} must be ${SIGN_IN_KINDS.join(", ")}, not "${kind}"`);
-  const anyCookieSecret = () => read("COOKIE_SECRET") || randomBytes(32).toString("base64url");
+  const anyCookieSecret = () => read("COOKIE_SECRET") || keptCookieSecret?.() || newCookieSecret();
 
   if (known === "local") {
     if (exposed) {
@@ -135,8 +152,15 @@ export function loadSignIn(
     // Only `tailscale serve` on this computer says who is at the browser; anything else could say it instead.
     throw new Error(
       `${variable}=tailscale needs ${brandEnv("PROXY")}=tailscale and ${brandEnv("BIND")}=loopback (unset, or set so ` +
-        "in the image, with the host's network): it believes the login `tailscale serve` names, so the server may only " +
-        "be reached through it",
+        "in the image): it believes the login `tailscale serve` names, so the server may only be reached through it",
+    );
+  }
+  if (known === "tailscale" && platform === "win32") {
+    // The login is believed only on a Unix socket `tailscale serve` connects to (http/serveSocket.ts), which serve
+    // offers on Linux, macOS and BSD alone.
+    throw new Error(
+      `${variable}=tailscale needs \`tailscale serve\` to reach the server on a Unix socket, which it can't on Windows. ` +
+        `Use ${variable}=passkey behind \`tailscale serve\` instead`,
     );
   }
 
@@ -216,3 +240,31 @@ export function loadProxy(env: NodeJS.ProcessEnv): TrustedProxy {
 export function publicOrigin(signIn: Pick<SignInConfig, "origin">, port: number): string {
   return signIn.origin ?? `http://127.0.0.1:${port}`;
 }
+
+const newCookieSecret = () => randomBytes(32).toString("base64url");
+
+/** The file in a Cortex's data dir that keeps the cookie secret a sign-in with no variable for it made. */
+export const COOKIE_SECRET_FILE = "cookie-secret.json";
+
+/**
+ * The cookie secret kept in `homeDir`, made at the first start. Readable by the user only, like the other credentials
+ * there (privateFile.ts). Two servers starting at once on one folder get the same one: the file is put in place only
+ * where there is none, and the loser reads the winner's.
+ */
+export function keepCookieSecret(homeDir: string): string {
+  const path = join(homeDir, COOKIE_SECRET_FILE);
+  const kept = () => {
+    const value = readPrivateJson(path);
+    const parsed = KeptSecret.safeParse(value);
+    if (value !== null && !parsed.success) {
+      throw new Error(`${path} isn't a cookie secret: remove it, and sign in and connect GitHub again`);
+    }
+    return parsed.success ? parsed.data.secret : null;
+  };
+  const found = kept();
+  if (found) return found;
+  createPrivateJson(path, { secret: newCookieSecret() });
+  return kept()!;
+}
+
+const KeptSecret = z.object({ secret: z.string().min(MIN_COOKIE_SECRET) });

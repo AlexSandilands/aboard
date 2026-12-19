@@ -26,6 +26,7 @@ import { runningServer } from "../serverFile.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { boardAddress } from "../integrations/fleetClient.ts";
 import { moveOrigin } from "./receiver.ts";
+import { serveSocketPath } from "../http/serveSocket.ts";
 import { readPrivateJson } from "../privateFile.ts";
 import { SERVER_DATA_ITEMS, serverMovesRoot } from "./snapshot.ts";
 import { removeSignInFile, signInFilePath, writeSignInFile, type StoredSignIn } from "./signInFile.ts";
@@ -82,19 +83,71 @@ export async function tailnetNameOfThisMachine(): Promise<string | null> {
   }
 }
 
-/** Whether `homeDir` holds a server that moved away, and by which move, as its own database says. */
-function movedAway(homeDir: string, now: Date): { id: string; keptUntil: string | null }[] {
+/**
+ * The moves that left the server here, each by the ids it goes by: its own, and the one the new Cortex made for it when
+ * the owner allowed it there (`remoteId`), which the new Cortex asks by. `turnedOnAgain` says why the copy may hold work
+ * the new Cortex doesn't, as this move left it: a board that runs again, one of those it archived that was restored
+ * (which takes its moved mark off, `host.restore`) or whose mark names somewhere else, or a later move away from it. A
+ * board archived before the move, which it didn't archive, is left out.
+ */
+function movedAway(
+  homeDir: string,
+  now: Date,
+): { ids: string[]; keptUntil: string | null; turnedOnAgain: string | null }[] {
   const path = join(homeDir, SERVER_DB_FILE);
   if (!existsSync(path)) return [];
   let db: DatabaseSync | null = null;
   try {
     db = new DatabaseSync(path, { readOnly: true });
     const rows = db
-      .prepare("SELECT id, data_json FROM server_moves WHERE side = 'from' AND state = 'done'")
-      .all() as Array<{ id: string; data_json: string }>;
+      .prepare("SELECT id, data_json, created_at FROM server_moves WHERE side = 'from' AND state = 'done'")
+      .all() as Array<{ id: string; data_json: string; created_at: string }>;
+    // A list that can't be read says nothing either way, so it counts as turned on.
+    type BoardRow = { id: string; archived_at: string | null; moved_json: string | null };
+    let boards: BoardRow[] | null = null;
+    try {
+      boards = db.prepare("SELECT id, archived_at, moved_json FROM boards").all() as BoardRow[];
+    } catch {
+      // As above.
+    }
+    const TURNED_ON =
+      "A board of the copy here was turned on again after the move, so it may have work the new Cortex doesn't: it stays. Delete it on this machine if it is done with";
     return rows.map((row) => {
-      const data = JSON.parse(row.data_json) as { keptUntil?: string | null; updatedAt?: string };
-      return { id: row.id, keptUntil: data.keptUntil ?? new Date(now.getTime() + SERVER_MOVE_KEEP_MS).toISOString() };
+      const data = JSON.parse(row.data_json) as {
+        keptUntil?: string | null;
+        remoteId?: string;
+        address?: string;
+        to?: string;
+        archived?: string[];
+      };
+      const went = new Set([data.address, data.to].filter((to): to is string => Boolean(to)));
+      const movedTo = (json: string | null) => {
+        try {
+          return json ? ((JSON.parse(json) as { to?: string }).to ?? null) : null;
+        } catch {
+          return null;
+        }
+      };
+      const ownBoards = new Set(data.archived ?? []);
+      let turnedOnAgain: string | null = null;
+      if (rows.some((other) => other.id !== row.id && other.created_at > row.created_at)) {
+        turnedOnAgain =
+          "The server moved again from this copy after that move: delete it by the later move, if its week is over";
+      } else if (
+        !boards ||
+        boards.some(
+          (board) =>
+            board.archived_at === null ||
+            (ownBoards.has(board.id) && (board.moved_json === null || !went.has(movedTo(board.moved_json) ?? ""))),
+        )
+      ) {
+        turnedOnAgain = TURNED_ON;
+      }
+      return {
+        ids: data.remoteId ? [row.id, data.remoteId] : [row.id],
+        keptUntil: data.keptUntil ?? new Date(now.getTime() + SERVER_MOVE_KEEP_MS).toISOString(),
+        turnedOnAgain,
+      };
     });
   } catch {
     // A database from before server moves, or none that opens: nothing moved away from it.
@@ -193,6 +246,7 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
           platform,
           tailnetName,
           port: 0,
+          serveSocket: null,
           dataDir: "empty",
           why: `Its runner doesn't run in ${BRAND.name}'s background service, which keeps the server running after a reboot. Install the service there first`,
         };
@@ -205,6 +259,7 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
         platform,
         tailnetName,
         port: config.port,
+        serveSocket: process.platform === "win32" ? null : serveSocketPath(config.homeDir),
         dataDir,
         why: dataDir === "in-use" ? "A Cortex runs there already" : null,
       };
@@ -300,11 +355,12 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       if (hosted || (await runningServer(config.homeDir)) || deps.cortexHere?.()) {
         throw new AppError("CONFLICT", "A Cortex runs on that data now");
       }
-      const left = movedAway(config.homeDir, deps.now()).find((m) => m.id === moveId);
+      const left = movedAway(config.homeDir, deps.now()).find((m) => m.ids.includes(moveId));
       if (!left) throw new AppError("NOT_FOUND", "No copy of that move is here");
       if (left.keptUntil && Date.parse(left.keptUntil) > deps.now().getTime()) {
         throw new AppError("CONFLICT", "Its week isn't over: Move back may still need it");
       }
+      if (left.turnedOnAgain) throw new AppError("CONFLICT", left.turnedOnAgain);
       for (const item of SERVER_DATA_ITEMS) rmSync(join(config.homeDir, item), { recursive: true, force: true });
       rmSync(serverMovesRoot(config.homeDir), { recursive: true, force: true });
       removeSignInFile(deps.runnerHome);

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -220,6 +220,32 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
       },
     });
   });
+
+  // A folder it can't write in stands in for a file Windows couldn't make private: either way the save throws (R2).
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "stays connected when it can't save what the welcome changed, and keeps it in memory (R2)",
+    async () => {
+      const runner = await start({ role: "runner" }, outwardEvery({ heartbeatEveryMs: 40 }));
+      const board = await fakeBoard();
+      const home = homeOf(runner);
+      createConnectionFile(home).write({ url: board.url, token: "id.secret", board: board.identity });
+      const machine = await board.connection();
+      await machine.ask(FLEET_DESCRIPTOR_PATH);
+      chmodSync(home, 0o500);
+      cleanups.push(() => chmodSync(home, 0o700));
+
+      // Renamed, and a Cortex that asks: both are saved to the file, which fails here.
+      machine.send({
+        type: "welcome",
+        board: { ...board.identity, name: "renamed" },
+        protocolVersion: MACHINE_PROTOCOL_VERSION,
+        asks: true,
+      });
+      await until(() => expect(machine.heartbeats.length).toBeGreaterThan(2));
+      expect(await statusOf(runner)).toMatchObject({ state: "connected", board: { name: "renamed" } });
+      expect(createConnectionFile(home).read()?.board.name).toBe("fake");
+    },
+  );
 
   it("is heard from by its heartbeat, and gone once Cortex hears nothing for a while", async () => {
     // Looked at often, and given up on soon; the clock is the real one.
@@ -586,6 +612,42 @@ describe("the connect command", { timeout: 30_000 }, () => {
         state: "connected",
         error: null,
       });
+    });
+
+    it("sends its credential to prove a join again only to the address it is saved for (R2)", async () => {
+      const board = await startCortex();
+      const runner = await start({ role: "runner" });
+      expect((await withCode(runner, [board.url, codeOf(board).code])).code).toBe(0);
+      await connected(board);
+      const { token } = createConnectionFile(homeOf(runner)).read()!;
+      // Another address, which answers as the same board (its instance id is public) and keeps what it is sent.
+      const seen: string[] = [];
+      const relay = createServer((req, res) => {
+        let body = "";
+        req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+        req.on("end", () => {
+          seen.push(body);
+          void (async () => {
+            const answer = await fetch(`${board.url}${req.url}`, {
+              method: req.method,
+              headers: { "content-type": req.headers["content-type"] ?? "application/json" },
+              ...(req.method === "GET" || req.method === "HEAD" ? {} : { body }),
+            });
+            res.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "text/plain" });
+            res.end(await answer.text());
+          })();
+        });
+      });
+      await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
+      try {
+        const elsewhere = `http://127.0.0.1:${(relay.address() as AddressInfo).port}`;
+        const refused = await withCode(runner, [elsewhere, codeOf(board).code]);
+        expect(refused.code).toBe(1);
+        expect(seen.join("\n")).not.toContain(token);
+      } finally {
+        relay.close();
+      }
+      expect(createConnectionFile(homeOf(runner)).read()).toMatchObject({ url: board.url, token });
     });
 
     it("asks for the code when there is none, and takes it or a credential from standard input", async () => {
@@ -989,6 +1051,15 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     asOwner(() => services.projects.update(project.id, { runOn: machines.engine!.id }));
     expect(services.tasks.summary(nobody).attention).toEqual([]);
     await until(() => expect(holder(nobody)).toBe("engine"));
+  });
+
+  // U1: with one machine, "Choose a machine" was said in Needs attention as well as on the card.
+  it("leaves a task with no machine out of Needs attention when the board has one machine", async () => {
+    const { services, planned, passes, holder } = await cloudWith(["engine"], [], [], true);
+    const nobody = planned("For nobody yet", null);
+    await passes();
+    expect(holder(nobody)).toBeNull();
+    expect(services.tasks.summary(nobody).attention).toEqual([]);
   });
 
   it("starts no more on a machine than its daily run cap, Cortex's own starts there counting toward it", async () => {

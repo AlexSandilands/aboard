@@ -1,3 +1,4 @@
+import type { DevicesChange } from "../../serverMoves/index.ts";
 import {
   type CallerTrust,
   AddDeviceInput,
@@ -14,7 +15,7 @@ import {
   type SessionInfo,
   type SignOutOthersResult,
 } from "@repo/contracts";
-import type { Hono, MiddlewareHandler } from "hono";
+import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import type { Integrations } from "../../integrations/types.ts";
@@ -37,7 +38,9 @@ export interface DeviceRoutes {
   /** The owner's passkeys, listed beside the devices when the server signs in with them. */
   passkeys: PasskeysService;
   /** Why a change to them is refused now: the server moves away, or moved (`ServerMoves.devicesRefusal`). */
-  refusal?: () => string | null;
+  refusal?: (change?: DevicesChange) => string | null;
+  /** A device or passkey was revoked (`ServerMoves.revoked`). */
+  revoked?: () => void;
 }
 
 /** The host of an app's callback, or its scheme for one of an app's own. */
@@ -64,13 +67,14 @@ export const machinesOf = (integrations: Pick<Integrations, "fleet">): Map<strin
  * The server's machines for Devices, from every board's list: each board keeps a row of its own for a machine, and
  * the row of a board that last heard of it earlier, or is archived, is stale. Whether one is online is the shared
  * connection's, never a board's row; it was last seen when any board last heard from it. `boards` lists the boards
- * that run first, so their name for it wins over an archived one's.
+ * that run first, so their name for it (and the rest of their row, the board it came from too) wins over an archived
+ * one's.
  */
-export const serverMachines = (
-  boards: ReadonlyArray<Map<string, DeviceMachine>>,
+export const serverMachines = <M extends DeviceMachine>(
+  boards: ReadonlyArray<Map<string, M>>,
   connected: (deviceId: string) => boolean,
-): Map<string, DeviceMachine> => {
-  const merged = new Map<string, DeviceMachine>();
+): Map<string, M> => {
+  const merged = new Map<string, M>();
   for (const board of boards) {
     for (const [device, machine] of board) {
       const seen = merged.get(device);
@@ -85,32 +89,41 @@ export const serverMachines = (
 };
 
 /**
+ * Who `GET /api/session` says is calling: a board's, and an unavailable board's too (boards/front.ts). This answer is an
+ * agent's first use, if it had none, and the guard ends its limit right after: so it says the limit is gone (m44).
+ */
+export function sessionOf(c: Context, config: Pick<AppContext["config"], "signIn">): SessionInfo {
+  const device = deviceOf(c)!;
+  const agent = device.kind === "client" || device.kind === "connector";
+  return {
+    device: agent ? { ...device, expiresAt: null } : device,
+    owner: device.kind === "browser",
+    local: isLocalOwner(device),
+    signIn: config.signIn?.provider.kind ?? null,
+  };
+}
+
+/**
  * The credentials Cortex has handed out. No tool gives one, and only its signed-in owner manages them. Registered only
  * on Cortex: a runner hands out none.
  */
 export function registerDeviceRoutes(
   app: Hono,
-  { config, devices, machines, credentialRevoked, trustOf, redirectOf, passkeys, refusal }: DeviceRoutes,
+  { config, devices, machines, credentialRevoked, trustOf, redirectOf, passkeys, refusal, revoked }: DeviceRoutes,
 ): void {
   // Reading them is fine; a change would be lost, or a revoked credential would stay good where the server runs.
   const unchanged: MiddlewareHandler = async (c, next) => {
-    const why = c.req.method === "GET" || c.req.method === "HEAD" ? null : (refusal?.() ?? null);
-    return why ? errorResponse(c, new AppError("CONFLICT", why)) : next();
+    const change = c.req.method === "DELETE" ? "revoke" : "other";
+    const why = c.req.method === "GET" || c.req.method === "HEAD" ? null : (refusal?.(change) ?? null);
+    if (why) return errorResponse(c, new AppError("CONFLICT", why));
+    await next();
+    // Only one that was made counts: a revoke refused (no such device, say) changed nothing.
+    if (change === "revoke" && c.res.status < 300) revoked?.();
   };
 
   app.get(
     SESSION_PATH,
-    handle((c) => {
-      const device = deviceOf(c)!;
-      // This answer is an agent's first use, if it had none: the guard ends its limit right after.
-      const agent = device.kind === "client" || device.kind === "connector";
-      return c.json({
-        device: agent ? { ...device, expiresAt: null } : device,
-        owner: device.kind === "browser",
-        local: isLocalOwner(device),
-        signIn: config.signIn?.provider.kind ?? null,
-      } satisfies SessionInfo);
-    }),
+    handle((c) => c.json(sessionOf(c, config))),
   );
   // Covers the path itself too, and whatever is added under it.
   app.use(`${DEVICES_PATH}/*`, ownerOnly);
