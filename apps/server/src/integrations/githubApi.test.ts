@@ -14,6 +14,7 @@ import {
   parseGhRateLimit,
   rateLimitResetAt,
   SECONDARY_LIMIT_WAIT_MS,
+  type GithubTokens,
 } from "./githubApi.ts";
 import { isTransientHostError, rateLimitOf, toAppError } from "./gitHost.ts";
 import { createGithubRateLimits } from "./githubRateLimits.ts";
@@ -312,6 +313,43 @@ describe("createGithubApi", () => {
     expect(asked).toEqual([0, 1]);
     expect(sends).toBe(1);
   });
+
+  it.each([
+    { lookup: 1, sent: 0 },
+    { lookup: 2, sent: 1 },
+  ])(
+    "asks the caller after token lookup $lookup, so a change during it sends nothing more ($sent sent)",
+    async ({ lookup, sent }) => {
+      let allowed = true;
+      let lookups = 0;
+      // The change comes inside the lookup, after it has yielded: the last await before the send.
+      const tokens: GithubTokens = {
+        get: async () => {
+          lookups += 1;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          if (lookups === lookup) allowed = false;
+          return { token: fakeToken(lookups), cached: lookups === 1 };
+        },
+        clear: () => {},
+      };
+      let sends = 0;
+      const net = fakeFetch(() => {
+        sends += 1;
+        // The cached token is refused, so a second lookup and a retry follow.
+        return new Response("", { status: 401 });
+      });
+      const api = createGithubApi({ tokens, fetch: net.fetch });
+      const stop = new Error("the owner switched it off");
+      const beforeSend = () => {
+        if (!allowed) throw stop;
+      };
+      await expect(
+        api.graphql({ host: "github.com", repo: "o/r" }, "mutation M { x }", {}, { beforeSend }),
+      ).rejects.toBe(stop);
+      expect(lookups).toBe(lookup);
+      expect(sends).toBe(sent);
+    },
+  );
 
   it("sends a REST POST with no body and reads a text answer, failing on an error status", async () => {
     const methods: string[] = [];
