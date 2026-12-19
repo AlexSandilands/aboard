@@ -29,11 +29,13 @@ export function folderFor(project: Pick<Project, "onMachine">, machineId: string
 
 /**
  * A project job's target extra for a project keyed by a folder on `machineId` with no repository: the project, so a
- * machine that hasn't run one of its tasks yet, and so has no copy of it, makes one at that folder first.
+ * machine that hasn't run one of its tasks yet, and so has no copy of it, makes one at that folder first. A remote the
+ * folder has gained (`onMachine.remote`) changes nothing until the owner keys the project by it: it is sent as a
+ * carried task's project is, by its folder.
  */
 export function folderTarget(project: Project, machineId: string): { project?: CopiedProject } {
   const { folder } = folderFor(project, machineId);
-  if (!folder || project.onMachine?.remote) return {};
+  if (!folder || project.repository) return {};
   return { project: { id: project.id, title: project.title, remote: null, remoteUrl: null, folder } };
 }
 

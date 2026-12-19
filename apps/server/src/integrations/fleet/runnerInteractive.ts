@@ -208,9 +208,10 @@ export function createRunnerInteractive(deps: {
    */
   const projectHere = (projectId: string, sent: CopiedProject | undefined): Project | null => {
     const s = deps.services();
-    const mapped = s.workingCopies.boardProjects().find((p) => p.boardId === projectId)?.project;
-    if (mapped?.workspaceRoot || !sent?.folder || sent.id !== projectId || sent.remote !== null) return mapped ?? null;
-    return s.workingCopies.folderProject(sent);
+    // Cortex's word on a folder project's folder comes first: the owner may have pointed it elsewhere since it was
+    // mapped here, which folderProject follows (and judges), as a carried task's start does.
+    if (sent?.folder && sent.id === projectId && sent.remote === null) return s.workingCopies.folderProject(sent);
+    return s.workingCopies.boardProjects().find((p) => p.boardId === projectId)?.project ?? null;
   };
 
   return {

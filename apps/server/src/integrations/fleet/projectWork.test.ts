@@ -1121,6 +1121,50 @@ describe("a folder project's folder on its machine", () => {
     expect(mapped("p-ok", project).workspaceRoot).toBe(project);
   });
 
+  it("is still sent to the launch dialogs once it has gained a git remote the owner hasn't keyed it by", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "folder-launch-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine } = pair;
+    await board.integrations.fleet.check(machine.id);
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder } }),
+    );
+    // An agent's call there named the origin the folder has gained: noticed, not yet the project's key.
+    board.services.projects.resolve({
+      projectId: project.id,
+      workspacePath: folder,
+      origin: "github.com/acme/notes",
+      machineId: machine.id,
+    });
+    expect(board.services.projects.get(project.id)).toMatchObject({
+      repository: null,
+      onMachine: { remote: "github.com/acme/notes" },
+    });
+    const options = await board.integrations.remoteWork.sessionOptions(machine, project.id);
+    expect(options.workspaceRoot).toBe(folder);
+  });
+
+  it("follows its folder to where the owner moved it, for the launch dialogs", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "folder-launch-"));
+    stops.push(() => rmSync(dir, { recursive: true, force: true }));
+    const [a, b] = [join(dir, "a"), join(dir, "b")];
+    mkdirSync(a);
+    mkdirSync(b);
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine } = pair;
+    await board.integrations.fleet.check(machine.id);
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder: a } }),
+    );
+    const remote = board.integrations.remoteWork;
+    expect((await remote.sessionOptions(machine, project.id)).workspaceRoot).toBe(a);
+    asOwner(() => board.services.projects.update(project.id, { onMachine: { machineId: machine.id, folder: b } }));
+    expect((await remote.sessionOptions(machine, project.id)).workspaceRoot).toBe(b);
+  });
+
   it("is set up before its first task runs there, for the launch dialogs", async () => {
     const folder = mkdtempSync(join(tmpdir(), "folder-launch-"));
     stops.push(() => rmSync(folder, { recursive: true, force: true }));
@@ -1132,15 +1176,17 @@ describe("a folder project's folder on its machine", () => {
       board.services.projects.create({ title: "Local notes", onMachine: { machineId: machine.id, folder } }),
     );
     const remote = board.integrations.remoteWork;
+    // The T3 Code dialog first, on its own: nothing else has set the project up there yet.
+    const t3 = await remote
+      .t3Before(machine, { op: "projectOptions", projectId: project.id, task: { labels: [], suggestedModel: null } })
+      .then(
+        () => "answered",
+        (error: unknown) => String(error),
+      );
+    // Set up, so it got as far as T3 Code, which this machine doesn't run.
+    expect(t3).toMatch(/T3 Code is not running/);
     const options = await remote.sessionOptions(machine, project.id);
     expect(options.workspaceRoot).toBe(folder);
     expect(options.isRepo).toBe(false);
-    await expect(
-      remote.t3Before(machine, {
-        op: "projectOptions",
-        projectId: project.id,
-        task: { labels: [], suggestedModel: null },
-      }),
-    ).rejects.not.toThrow(/isn't set up on/);
   });
 });
