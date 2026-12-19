@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, resolve as resolvePath } from "node:path";
+import { delimiter, join, relative, resolve as resolvePath } from "node:path";
 import {
   BRAND,
   EMPTY_MODEL_TIERS,
@@ -508,6 +508,57 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(jobs).toHaveLength(1);
       expect(folderKey(jobs[0]!.cwd)).toBe(folderKey(notes));
       expect(patches[0]).not.toHaveProperty("worktreePath");
+    });
+
+    describe("under GIT_CEILING_DIRECTORIES named through a link", () => {
+      /** In the checkout, `c/notes`, `link` leading to `c` and `c/out` to a folder beside it; the project is `link/notes`. */
+      const throughLink = () => {
+        const id = randomUUID().slice(0, 8);
+        const c = join(repo.checkout, `c-${id}`);
+        mkdirSync(join(c, "notes"), { recursive: true });
+        cleanups.push(() => rmSync(c, { recursive: true, force: true }));
+        const unrelated = beside("unrelated");
+        mkdirSync(join(unrelated, "child"), { recursive: true });
+        const linkToC = join(repo.checkout, `link-${id}`);
+        link(c, linkToC);
+        link(join(unrelated, "child"), join(c, "out"));
+        return { c, linkToC, project: join(linkToC, "notes") };
+      };
+      const ceilings = (entry: string) => {
+        vi.stubEnv("GIT_CEILING_DIRECTORIES", `${process.env.GIT_CEILING_DIRECTORIES ?? ""}${delimiter}${entry}`);
+        cleanups.push(() => vi.unstubAllEnvs());
+      };
+
+      // POSIX links, which git resolves as Node does; Windows takes `..` off before it looks.
+      it.skipIf(process.platform === "win32")(
+        "makes a worktree where the ceiling's `..` leads out of the checkout, as git finds the checkout",
+        async () => {
+          const { c, project: folder } = throughLink();
+          ceilings(`${c}/out/..`);
+          expect(git(folder, "rev-parse", "--show-toplevel")).toBe(realpathSync(repo.checkout));
+          const { h, project, jobs, start, patches } = setup();
+          h.services.projects.update(project.id, { workspaceRoot: folder });
+          const out = await start({ options: { runner: "headless" } });
+          expect(out.worktreePath).toBeTruthy();
+          expect(patches[0]).toHaveProperty("worktreePath", out.worktreePath);
+          expect(relative(out.worktreePath!, jobs[0]!.cwd).startsWith("..")).toBe(false);
+        },
+      );
+
+      it.skipIf(process.platform === "win32")(
+        "works in the folder itself where the ceiling is a link to a folder on the way, as git finds no checkout",
+        async () => {
+          const { c, linkToC, project: folder } = throughLink();
+          ceilings(linkToC);
+          expect(() => git(folder, "rev-parse", "--show-toplevel")).toThrow(/not a git repository/);
+          const { h, project, jobs, start, patches } = setup();
+          h.services.projects.update(project.id, { workspaceRoot: folder });
+          const out = await start({ options: { runner: "headless" } });
+          expect(out.worktreePath).toBeUndefined();
+          expect(patches[0]).not.toHaveProperty("worktreePath");
+          expect(jobs[0]!.cwd).toBe(realpathSync(join(c, "notes")));
+        },
+      );
     });
 
     // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.

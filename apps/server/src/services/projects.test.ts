@@ -2,7 +2,7 @@ import { normalizeWorkspaceKey, type PrSnapshot } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
@@ -554,6 +554,73 @@ describe("repositoryRootOf", () => {
       vi.unstubAllEnvs();
     });
     expect(repositoryRootOf(join(root, "ceiling", "notes"))).toBe(join(root, "ceiling", "notes"));
+  });
+
+  describe("GIT_CEILING_DIRECTORIES named through a link", () => {
+    /** `entries` after the run's own ceiling, which keeps a `.git` above the temp folder out. */
+    const ceilings = (...entries: string[]) => {
+      vi.unstubAllEnvs();
+      vi.stubEnv("GIT_CEILING_DIRECTORIES", [process.env.GIT_CEILING_DIRECTORIES ?? "", ...entries].join(delimiter));
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+    };
+    /** The checkout git itself finds from `cwd`, or null where it finds none. */
+    const gitTop = (cwd: string): string | null => {
+      try {
+        return git(cwd, "rev-parse", "--show-toplevel");
+      } catch {
+        return null;
+      }
+    };
+    /** A checkout `app` with `c/notes`, `link` leading to `c` and `c/out` to `<outside>/unrelated/child`. */
+    const checkout = () => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "tb-repo-")));
+      const app = join(root, "app");
+      mkdirSync(join(app, "c", "notes"), { recursive: true });
+      git(root, "init", "-q", app);
+      mkdirSync(join(root, "unrelated", "child"), { recursive: true });
+      symlinkSync(join(app, "c"), join(app, "link"));
+      symlinkSync(join(root, "unrelated", "child"), join(app, "c", "out"));
+      return { root, app, notes: join(app, "link", "notes") };
+    };
+
+    // POSIX links, which git resolves as Node does.
+    it.skipIf(process.platform === "win32")("stops at a ceiling named through a link, as git does", () => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "tb-repo-")));
+      mkdirSync(join(root, "real", "ceiling", "notes"), { recursive: true });
+      git(root, "init", "-q", join(root, "real"));
+      symlinkSync(join(root, "real", "ceiling"), join(root, "link"));
+      ceilings(join(root, "link"));
+      for (const notes of [join(root, "link", "notes"), join(root, "real", "ceiling", "notes")]) {
+        expect(gitTop(notes)).toBeNull();
+        expect(isPlainFolder(notes)).toBe(true);
+      }
+    });
+
+    it.skipIf(process.platform === "win32")(
+      "looks past a ceiling whose `..` after a link leads out of the checkout, as git does",
+      () => {
+        const { app, notes } = checkout();
+        ceilings(`${app}/c/out/..`);
+        expect(gitTop(notes)).toBe(app);
+        expect(isPlainFolder(notes)).toBe(false);
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "stops at a ceiling that is a link to a folder on the way, unless an empty entry before it says take it as written",
+      () => {
+        const { app, notes } = checkout();
+        ceilings(join(app, "link"));
+        expect(gitTop(notes)).toBeNull();
+        expect(isPlainFolder(notes)).toBe(true);
+        // Git doesn't resolve the entries after an empty one: `app/link` is then no folder the walk passes.
+        ceilings("", join(app, "link"));
+        expect(gitTop(notes)).toBe(app);
+        expect(isPlainFolder(notes)).toBe(false);
+      },
+    );
   });
 });
 

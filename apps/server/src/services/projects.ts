@@ -39,13 +39,21 @@ export function isWithinWorkspace(key: string, root: string): boolean {
 function parentToSearch(dir: string): string | null {
   const parent = dirname(dir);
   if (parent === dir) return null;
-  const ceilings = (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter).filter(Boolean);
+  // Compared where they lead, as git compares its real working folder with each ceiling's real path: a ceiling named
+  // through a link stops the walk at the folder it leads to. Git takes the entries after an empty one as written,
+  // without resolving them.
+  const entries = (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter);
+  const asWritten = entries.indexOf("");
+  const ceilings = entries.flatMap((entry, i) =>
+    entry ? [asWritten !== -1 && i > asWritten ? resolve(entry) : canonicalPath(entry)] : [],
+  );
+  const real = canonicalPath(parent);
   // Windows paths ignore case (`c:\users` is `C:\Users`), and git there compares them so.
   const same =
     process.platform === "win32"
       ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
       : (a: string, b: string) => a === b;
-  return ceilings.some((ceiling) => same(resolve(ceiling), parent)) ? null : parent;
+  return ceilings.some((ceiling) => same(ceiling, real)) ? null : parent;
 }
 
 /**
