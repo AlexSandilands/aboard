@@ -72,8 +72,8 @@ function memoryFile(initial: StoredConnection): ConnectionFile & { stored: () =>
   };
 }
 
-async function connectedTo(server: Awaited<ReturnType<typeof fakeServer>>) {
-  const file = memoryFile({ url: server.url, token: "id.secret", board: server.board });
+async function connectedTo(server: Awaited<ReturnType<typeof fakeServer>>, known: { cortex?: boolean } = {}) {
+  const file = memoryFile({ url: server.url, token: "id.secret", board: server.board, ...known });
   const outward: Outward = createOutward({
     file,
     serve: () => Promise.resolve(new Response(null, { status: 404 })),
@@ -169,10 +169,24 @@ describe("a machine's asks over its connection to a Cortex", () => {
     expect(server.asked).toHaveLength(0);
   });
 
-  it("aren't made to a Cortex of another protocol, which is only there to be updated", async () => {
-    const server = await fakeServer(true, MACHINE_PROTOCOL_VERSION + 1);
-    const { outward } = await connectedTo(server);
-    await expect(outward.ask(null, "callTool", {}, 1_000)).rejects.toMatchObject({ name: "CortexUnreachableError" });
-    expect(server.asked).toHaveLength(0);
-  });
+  it.each([
+    // Cortex's welcome to a machine of another protocol says it is Cortex, as it always has, and takes no asks from it.
+    { welcome: "says it is Cortex, as Cortex's does", asks: true, known: {} },
+    { welcome: "says it is Cortex, to a machine that knew", asks: true, known: { cortex: true } },
+    // One that says nothing of it (a later protocol's, say) doesn't make the machine forget what it knew.
+    { welcome: "says nothing of it", asks: false, known: { cortex: true } },
+  ])(
+    "aren't made to a Cortex of another protocol, which is still known as Cortex: a welcome that $welcome",
+    async ({ asks, known }) => {
+      const server = await fakeServer(asks, MACHINE_PROTOCOL_VERSION + 1);
+      const { outward, file } = await connectedTo(server, known);
+      await expect(outward.ask(null, "callTool", {}, 1_000)).rejects.toMatchObject({
+        name: "CortexUnreachableError",
+        message: expect.stringMatching(/needs an update/),
+      });
+      expect(server.asked).toHaveLength(0);
+      expect(file.stored()?.cortex).toBe(true);
+      expect(outward.cortex()).toMatchObject({ url: server.url, board: server.board });
+    },
+  );
 });

@@ -122,6 +122,8 @@ export function createOutward(deps: OutwardDeps): Outward {
   let downSince: Date | null = new Date();
   /** The open connection's asks, while it is to a server that takes them. */
   let asker: { ws: WebSocket; lastId: number; waiting: Map<number, Waiting> } | null = null;
+  /** The socket of a server on another protocol, which nothing is asked of until one of the two is updated. */
+  let otherProtocol: WebSocket | null = null;
 
   const read = (): StoredConnection | null => {
     try {
@@ -237,9 +239,13 @@ export function createOutward(deps: OutwardDeps): Outward {
             return checkFile();
           }
           pairing = pairingWith(head.board);
-          welcomed(to, head.board, head.protocolVersion, head.asks === true);
+          const compatible = machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, head.protocolVersion);
+          // A server of another protocol may not say what it is the way this one reads it: what the machine knew of it
+          // stands, never forgotten until its update.
+          welcomed(to, head.board, head.protocolVersion, head.asks === true || (!compatible && to.cortex === true));
           // A server of another protocol is only there to be updated (or to update this machine): nothing is asked of it.
-          if (head.asks === true && machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, head.protocolVersion)) {
+          otherProtocol = compatible ? null : ws;
+          if (head.asks === true && compatible) {
             asker = { ws, lastId: 0, waiting: new Map() };
           }
           beat(ws);
@@ -391,6 +397,13 @@ export function createOutward(deps: OutwardDeps): Outward {
     cortex: () => (target?.cortex ? { url: target.url, board: target.board, downSince } : null),
     ask(board, method, params, timeoutMs) {
       const open = asker;
+      if (!open && otherProtocol && otherProtocol === socket && socket.readyState === socket.OPEN) {
+        return Promise.reject(
+          new CortexUnreachableError(
+            `${target?.board.name ?? "The server"} speaks another machine protocol: this machine or it needs an update first`,
+          ),
+        );
+      }
       if (!open || open.ws.readyState !== open.ws.OPEN) {
         return Promise.reject(new CortexUnreachableError(`${target?.url ?? "The server"} can't be reached right now`));
       }

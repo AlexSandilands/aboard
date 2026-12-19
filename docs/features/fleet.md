@@ -943,8 +943,11 @@ Cortex leaves Insiders, its runners stay on the rc with it until a normal releas
 
 **Protocol mismatch.** A machine whose `protocolVersion` Cortex can't talk to (`machineProtocolCompatible`)
 keeps its connection and gets `needs-update`. Nothing is exchanged with it: its status isn't read,
-`fleet.request` refuses, and its welcome offers no asks, which Cortex refuses from it all the same (`asksTaken` in
-`connections.ts`), as a runner asks nothing of a Cortex of another protocol (`outward.ts`). The one request still sent is the update, which is how the mismatch ends, so
+`fleet.request` refuses, and Cortex refuses every ask from it (`asksTaken` in `connections.ts`), as a runner asks
+nothing of a Cortex of another protocol (`outward.ts`). Its welcome still carries `asks`, which is also how a machine
+knows its server is Cortex (`cortex` in its connection file), and a machine never forgets that on a welcome of another
+protocol that leaves it out: so while it waits for its update it still keeps no task copies and tells its agents it
+needs an update, not that it isn't connected. The one request still sent is the update, which is how the mismatch ends, so
 **`UpdateMachineRequest` and `MachineUpdateState` must stay readable by every version**: add optional fields, never
 change or remove one.
 

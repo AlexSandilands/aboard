@@ -144,7 +144,8 @@ describe("a machine that connects", () => {
     net.descriptor = (d) => ({ ...d, protocolVersion: 2, version: "0.0.0-engine" });
     await line.connect();
     expect(await fleet.check(id)).toMatchObject({ connection: "needs-update" });
-    expect(line.offersAsks()).toBe(false);
+    // Its welcome still says this is Cortex, which the machine knows its server by, while every ask is refused.
+    expect(line.offersAsks()).toBe(true);
     await expect(line.askAnyway("findTask", { ref: task.id })).rejects.toThrow(/update/i);
   });
 
