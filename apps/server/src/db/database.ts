@@ -172,11 +172,11 @@ export function onRollback(db: Db, undo: () => void): void {
 
 /** What was thrown, as text, even when it can't be made a string itself (a row has no prototype, so no toString). */
 function describeThrown(thrown: unknown): string {
-  if (thrown instanceof Error) return thrown.message;
+  // Each way of reading it may run the thrower's code (a getter, a toString), which may throw again.
   try {
-    return String(thrown);
+    return thrown instanceof Error ? thrown.message : String(thrown);
   } catch {
-    return Object.prototype.toString.call(thrown);
+    return "a value that can't be described";
   }
 }
 

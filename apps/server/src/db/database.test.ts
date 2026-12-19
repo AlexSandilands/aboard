@@ -1086,6 +1086,37 @@ describe("undoing what a write changed beside the database", () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
+  it("runs the rest when describing what an undo threw throws too", () => {
+    const db = memory();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const tricky = Object.defineProperty(Object.create(null), Symbol.toStringTag, {
+      get() {
+        throw new Error("tag");
+      },
+    });
+    const badMessage = Object.defineProperty(new Error("x"), "message", {
+      get() {
+        throw new Error("message");
+      },
+    });
+    const ran: string[] = [];
+    expect(() =>
+      transaction(db, () => {
+        onRollback(db, () => ran.push("first"));
+        onRollback(db, () => {
+          throw badMessage;
+        });
+        onRollback(db, () => {
+          throw tricky;
+        });
+        throw new Error("the write failed");
+      }),
+    ).toThrow("the write failed");
+    expect(ran).toEqual(["first"]);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
   it("runs the undos outside the write, so one that writes is a write of its own", () => {
     const db = memory();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
