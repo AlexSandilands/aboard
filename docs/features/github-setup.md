@@ -85,8 +85,8 @@ commitlint checks every commit in the PR, not only its title.
     waits for the static checks and its OS's test jobs (`if: always()`) and passes only when all of them passed.
     Splitting or resharding the work behind them doesn't rename a required check, so the ruleset doesn't change.
 
-  Both OSes share one test matrix and one list of steps through YAML anchors (`&test-steps`, `*test-steps`; GitHub
-  doesn't support `<<:` merge keys). On Windows the first step excludes the checkout and temp folders from
+  Each OS has its own matrix (four server shards on Ubuntu, six on Windows), and both share one list of steps through
+  a YAML anchor (`&test-steps`, `*test-steps`; GitHub doesn't support `<<:` merge keys). On Windows the first step excludes the checkout and temp folders from
   Defender's real-time scan, which otherwise slows every file git, pnpm and the tests write. Steps run in bash on
   both OSes.
 - `.github/workflows/commitlint.yml` lints the PR's commits and its title: the `commitlint` check. The title is
