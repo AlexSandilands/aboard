@@ -511,8 +511,10 @@ session's transcript and a pasted image, stay far below it.
   there, so a task of another board is still that board's alone, and anything else for it is refused. Any other archived or deleted board finds nothing either, so its store left on the machine never holds up a number; one that couldn't be opened is still asked, and refuses. The methods are `callTool` ([tools on a machine](#tools-on-a-machine)), `attachment` (a
   task's image, for an agent there), `findTask` (which task a reference names, for
   [routing among boards](#a-machine-for-several-boards)), `taskLinks` (a task's links now, for
-  [stopping](#stopping-a-running-task) it), and `callRunTool` and `findRunPr` for a run Cortex sent
-  ([asking the board](#asking-the-board)). The runner gives each ask a time limit (a minute, ten for the long tools) and
+  [stopping](#stopping-a-running-task) it), `callRunTool` and `findRunPr` for a run Cortex sent
+  ([asking the board](#asking-the-board)), and `startCheck`, which a Start planned run Cortex sent asks right before
+  its agent launches: Cortex answers with Start planned's own rule (`startRefusal`, no second agent beside one still
+  linked to the task and not known to be done, [Sail](sail.md)), and only for a run it sent that machine. The runner gives each ask a time limit (a minute, ten for the long tools) and
   fails every ask waiting on a socket that drops (`CortexUnreachableError`, `integrations/fleet/cortexLink.ts`), noting
   since when Cortex is out of reach.
 

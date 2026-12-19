@@ -9,6 +9,8 @@ import {
   AgentHarness,
   SAIL_ACTIVE_STATUSES,
   type StoppedWork,
+  StartCheckReply,
+  type StartCheckParams,
   TaskLinksReply,
   harnessCliSetting,
   providerActive,
@@ -1080,6 +1082,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runner: machineStarts,
       stopper,
       linker: carriedLinker,
+      startCheck: async (runId) =>
+        StartCheckReply.parse(await bridge.request("startCheck", { runId } satisfies StartCheckParams)).refusal,
       ensureEpicBranch: ensureEpicBranchOf,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,

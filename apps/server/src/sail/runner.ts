@@ -560,6 +560,8 @@ export function createSailRunner(deps: {
     // checkout. Launches in one pass would fetch side by side and all but one fail, so each holds the repository's gate
     // until T3 is past preparing its workspace.
     const launchAndSettle = async () => {
+      // Inside the repository's gate and after T3's wait, with only this between it and the launch.
+      await request.beforeLaunch?.();
       const launch = await launchThread();
       // The launch knows best: the model's provider may not be ready, or T3 may no longer offer it.
       update({
@@ -836,6 +838,8 @@ export function createSailRunner(deps: {
     where: Parameters<typeof runOnDriver>[4],
     worktreePath?: string,
   ): Promise<RunnerResult> => {
+    // After the worktree is made and every wait: the last word before the agent starts.
+    await request.beforeLaunch?.();
     const s = deps.services();
     const machine = deps.machine?.() ?? null;
     const { outcome, sessionId } = await runOnDriver(

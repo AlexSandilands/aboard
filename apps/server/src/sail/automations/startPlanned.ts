@@ -16,7 +16,8 @@ import { messageOf } from "../../integrations/util.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
-import { machineThreadsSeen, machineWorkingAgents, roomOnMachine, STARTS_AGENTS } from "../limits.ts";
+import { machineWorkingAgents, roomOnMachine, STARTS_AGENTS } from "../limits.ts";
+import { liveAgent } from "../liveAgent.ts";
 import {
   defineAutomation,
   MachineWaitError,
@@ -150,23 +151,28 @@ export function workingAgents(services: Services, now: Date): number {
 /** One per entry into Planned, so moving a task out and back in is another try. */
 const startKey = (task: TaskSummary) => `start:${task.id}:${task.statusChangedAt}`;
 
-/** How many of a task's latest starts are looked at: one at a time ever goes, so a few will do. */
-const START_RUNS_LOOKED_AT = 5;
-
 /**
- * Another start of the task whose agent may still be at work: a Start planned run still queued or running, or one whose
- * T3 thread is still busy (its run ended once the thread was up), a machine's thread as of its latest word. A new entry
- * into Planned (In Progress and back) starts nothing beside it; it is tried once that agent is done. Dry runs and
- * attempts that launched nothing don't count, however many came after it.
+ * Asked by the machine right before it launches a start Cortex sent it, after every wait there (T3 Code coming up, the
+ * repository's gate): why it mustn't, or null. The same rule as the check and the action here (`liveAgent`), on the
+ * task as it is now, so an agent that went back to work while the start waited stops it.
  */
-const startUnderWay = (services: Services, task: TaskSummary, at: number, except?: string): boolean => {
-  const runs = services.sail
-    .startsForTask(task.id, SAIL_START_PLANNED, START_RUNS_LOOKED_AT)
-    .filter((r) => r.id !== except);
-  if (runs.some((r) => SAIL_ACTIVE_STATUSES.includes(r.status))) return true;
-  const seen = machineThreadsSeen(task, new Date(at));
-  return runs.some((r) => runAgentWorking(seen, r, at));
-};
+export function startRefusal(services: Services, runId: string): string | null {
+  let run;
+  try {
+    run = services.sail.run(runId);
+  } catch {
+    return "Sail's start of it is gone";
+  }
+  if (run.automation !== SAIL_START_PLANNED || !run.taskId) return null;
+  if (!SAIL_ACTIVE_STATUSES.includes(run.status)) return "Sail's start of it has ended";
+  let task;
+  try {
+    task = services.tasks.summary(run.taskId);
+  } catch {
+    return "its task is gone";
+  }
+  return notStartable(task) ?? liveAgent(services, task.id, run.id);
+}
 
 /** The agent automations, whose runs take room. */
 const agentKeys = (services: Services) =>
@@ -188,7 +194,7 @@ export function wouldStart(services: Services, task: TaskSummary): boolean {
   if (
     notStartable(task) !== null ||
     sail.hasRun(SAIL_START_PLANNED, startKey(task), false) ||
-    startUnderWay(services, task, Date.now())
+    liveAgent(services, task.id) !== null
   ) {
     return false;
   }
@@ -410,7 +416,7 @@ export const startPlanned = defineAutomation({
       .filter((c) => !c.preview)
       .map((c) => c.candidate)
       .filter((c) => !services.sail.hasRun(SAIL_START_PLANNED, c.dedupeKey, false))
-      .filter((c) => !startUnderWay(services, services.tasks.summary(c.taskId), now.getTime()))
+      .filter((c) => liveAgent(services, c.taskId) === null)
       // A task a machine's own Sail starts takes none of this server's room, even before its run is back here.
       .filter((c) => ownsTask?.(c.taskId) !== false);
     // Hand-overs take none of the room below.
@@ -432,13 +438,8 @@ export const startPlanned = defineAutomation({
     const reason = notStartable(task);
     if (reason) return { status: "skipped", summary: `Skipped ${taskLabel(task)}: ${reason}` };
     // Its key given back: this entry is tried again once that agent is done.
-    if (startUnderWay(services, task, Date.now(), run.id)) {
-      return {
-        status: "skipped",
-        release: true,
-        summary: `Skipped ${taskLabel(task)}: its last start is still at work`,
-      };
-    }
+    const live = liveAgent(services, task.id, run.id);
+    if (live) return { status: "skipped", release: true, summary: `Skipped ${taskLabel(task)}: ${live}` };
 
     const prompt = [
       taskHandoffPrompt({ task, boardUrl, mode: "work", linkedThread: true }),
@@ -453,25 +454,14 @@ export const startPlanned = defineAutomation({
     ].join("\n");
     const working = activeWorkingBranch(task);
     let started: RunnerResult;
-    // The wait gave up because an older start's agent went back to work: this entry is tried once it is done.
-    let olderAtWork = false;
     try {
       started = await runner.start({
         run,
         label: "Start planned",
         prompt,
-        // A wait for T3 can take minutes: the task may have been started by hand, moved or archived meanwhile.
-        stillWanted: () => {
-          try {
-            const now = services.tasks.summary(task.id);
-            olderAtWork = notStartable(now) === null && startUnderWay(services, now, Date.now(), run.id);
-            if (notStartable(now) !== null) return false;
-            return !olderAtWork;
-          } catch {
-            // Deleted meanwhile.
-            return false;
-          }
-        },
+        // A wait for T3 can take minutes: the task may have been started by hand, moved or archived meanwhile, or an
+        // agent linked to it gone back to work. A machine asks the same right before its launch (`startRefusal`).
+        stillWanted: () => startRefusal(services, run.id) === null,
         operation: "taskRun",
         shape: "taskRun",
         options: config,
@@ -487,9 +477,12 @@ export const startPlanned = defineAutomation({
       });
     } catch (error) {
       if (error instanceof RunAbandonedError) {
+        // Given back when it was an agent of the task's at work that stopped it, judged again here by the same rule:
+        // this entry is tried once that agent is done. Any other reason ends the entry.
+        const stillLive = liveAgent(services, task.id, run.id) !== null;
         return {
           status: "skipped",
-          ...(olderAtWork ? { release: true } : {}),
+          ...(stillLive ? { release: true } : {}),
           summary: `Skipped ${taskLabel(task)}: ${error.message}`,
         };
       }

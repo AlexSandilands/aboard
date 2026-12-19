@@ -271,7 +271,8 @@ export interface SailService {
   /** Newest first. */
   runsForTask(taskId: string, limit?: number): SailRun[];
   /** One automation's real runs of a task (no dry runs), newest first. */
-  startsForTask(taskId: string, automation: string, limit: number): SailRun[];
+  /** Every real run of a task that may have an agent at work: queued or running, or one handed to a thread. */
+  agentRunsForTask(taskId: string): SailRun[];
   /** One run. Throws NOT_FOUND. */
   run(runId: string): SailRun;
   /** Newest first. */
@@ -1375,7 +1376,7 @@ export function createSailService(
     },
     run: runOf,
     runsForTask: (taskId, limit = RUN_LIMIT) => repos.sailRuns.forTask(taskId, limit),
-    startsForTask: (taskId, automation, limit) => repos.sailRuns.startsForTask(taskId, automation, limit),
+    agentRunsForTask: (taskId) => repos.sailRuns.agentRunsForTask(taskId),
     runsForProject: (projectId, limit = RUN_LIMIT) => repos.sailRuns.forProject(projectId, limit),
     automationRunsForProject: (automation, projectId, limit = RUN_LIMIT) =>
       repos.sailRuns.forProjectAutomation(projectId, automation, limit),

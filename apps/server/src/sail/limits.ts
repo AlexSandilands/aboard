@@ -143,7 +143,7 @@ export function machineWorkingAgents(s: Services, machineId: string, at: Date): 
  * last read of its links (fleet/sync.ts), and a machine reports a thread only when it changes, so a busy thread on one
  * long step stays busy rather than going unseen after ten minutes.
  */
-export const machineThreadsSeen = (task: Pick<TaskSummary, "links">, at: Date): Pick<TaskSummary, "links"> => ({
+const machineThreadsSeen = (task: Pick<TaskSummary, "links">, at: Date): Pick<TaskSummary, "links"> => ({
   links: task.links.map((l) =>
     l.kind === "t3_thread" && l.ref.machine && l.snapshot ? { ...l, syncedAt: at.toISOString() } : l,
   ),

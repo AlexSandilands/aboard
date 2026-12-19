@@ -297,6 +297,18 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     );
   });
 
+  it("asks before a headless agent starts, and starts none it refuses", async () => {
+    const { jobs, start } = setup();
+    const refused = new RunAbandonedError("its T3 Code thread may still be at work");
+    await expect(
+      start({
+        options: { runner: "headless" },
+        beforeLaunch: () => Promise.reject(refused),
+      }),
+    ).rejects.toBe(refused);
+    expect(jobs).toEqual([]);
+  });
+
   it("lets one run at a time work in a plain folder, across the runners of every board on the machine", async () => {
     const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
     mkdirSync(folder, { recursive: true });
@@ -1482,6 +1494,24 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           RunAbandonedError,
         );
         expect(launches).toHaveLength(2);
+      });
+
+      it("asks before the launch, after T3's waits, and launches nothing it refuses", async () => {
+        const { start, launches } = setup({
+          t3: T3_UP,
+          holdMs: 10_000,
+          launchFailures: [t3Unavailable("T3 Code is not running")],
+        });
+        const asked: number[] = [];
+        const refused = new RunAbandonedError("its T3 Code thread may still be at work");
+        const beforeLaunch = async () => {
+          asked.push(launches.length);
+          // The first launch went (and T3 wasn't there); the one after the wait is refused.
+          if (asked.length > 1) throw refused;
+        };
+        await expect(start({ options: { runner: "t3" }, beforeLaunch })).rejects.toBe(refused);
+        expect(asked).toEqual([0, 1]);
+        expect(launches).toHaveLength(1);
       });
 
       it("shares one wait between looking for T3 and launching", async () => {

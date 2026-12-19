@@ -1558,14 +1558,22 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   action skips the run): not an epic or archived, in Planned, `task.sail === true` (Default and Off never
   start), a plan (`progress.total > 0`), not `blocked` by unfinished tasks and [approved](cortex.md#approval). A
   project with a repository or a folder on a machine (`onMachine`, [folder projects](fleet.md)) qualifies; one with
-  neither has nowhere to run. While the task's last start may still have its agent at work, no second one starts
-  (`startUnderWay`): a real Start planned run of it still queued or running, or any of its latest starts whose T3 thread is
-  still busy (`runAgentWorking`; its run ended once the thread was up), a machine's thread as of the machine's latest
-  word (`machineThreadsSeen`, as `machineWorkingAgents` reads it: a machine reports a thread only when it changes). Only
-  starts that may have an agent are read (`startsForTask`), so no stretch of Preview and no later attempt that launched
-  nothing hides one. The check leaves such a task out, the action skips it with "its last start is still at work" and
-  gives its key back (`release`), and a T3 wait stops (`stillWanted`) and gives the key back too, so the task leaving
-  Planned and coming back while its agent works runs one agent; the entry is tried once that agent is done. The caps and quiet hours are the
+  neither has nowhere to run. While any agent may still be at work on the task, no second one starts. The rule is
+  `liveAgentLinks` (`runThreads.ts`), read through `liveAgent` (`sail/liveAgent.ts`): another Start planned run of it
+  still queued or running, or any T3 thread or agent session linked to the task whose latest word isn't that it is
+  done. A thread counts unless a snapshot read after the last run that launched or messaged it ended (`agentRunsForTask`:
+  every real run of the task that may have an agent, with no limit) says it is idle, failed or stopped, or it is settled
+  or archived; a session counts unless its snapshot says it ended. A link nobody has heard from counts: there is no
+  limit on how many starts are read and no time after which a quiet one stops counting, so settling, archiving or
+  unlinking it is the way to say it is done. A machine's snapshot taken while the run that launched it was still going
+  (the idle of a thread just started) therefore never ends it. The check leaves such a task out; the action skips it,
+  naming the thread or session, and gives its key back (`release`). The same rule is asked once more right before the
+  launch, on the side that launches: on Cortex the T3 wait's `stillWanted` (`startRefusal`), and on a machine its
+  runner's `beforeLaunch`, called inside the repository's one-run lock after T3's waits, which asks Cortex
+  (`startCheck`, a bridge request Cortex answers with `startRefusal` for a run it sent that machine). A refusal
+  abandons the run and the entry is tried again once that agent is done. What is left is the time between Cortex's
+  answer to that ask and the agent starting, one round trip; only a start lease Cortex holds through the launch
+  (#428) closes it. The caps and quiet hours are the
   engine's. Candidates go priority tasks first (the priority flag, see [board-layout.md](board-layout.md#the-priority-lane)),
   then by project (in the board's order) and board position, and the engine starts as many as the cap leaves room for.
 - **Dedupe** `start:<taskId>:<statusChangedAt>`: once per entry into Planned, so moving a task out and back in is the

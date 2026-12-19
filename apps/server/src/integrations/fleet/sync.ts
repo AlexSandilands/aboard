@@ -23,6 +23,8 @@ import {
   GaveUp,
   AttachmentParams,
   FindTaskParams,
+  StartCheckParams,
+  type StartCheckReply,
   TaskLinksParams,
   type AttachmentReply,
   type FoundTaskReply,
@@ -36,6 +38,7 @@ import {
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import { mergedHeadsOf } from "../../sail/worktrees.ts";
+import { startRefusal } from "../../sail/automations/startPlanned.ts";
 import { AppError } from "../../errors.ts";
 import type { ApplyResult } from "../../services/holds.ts";
 import type { Services } from "../../services/types.ts";
@@ -252,6 +255,22 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         // Names no task on this board.
       }
       return found;
+    }
+    if (method === "startCheck") {
+      // A start Cortex sent this machine, about to launch there: the same rule as Start planned's own (startRefusal).
+      const { runId } = StartCheckParams.parse(params);
+      const s = services();
+      let sentHere = false;
+      try {
+        const run = s.sail.run(runId);
+        // Where Cortex sent it (`ranOn`, as a folder project's task has no hold), or the machine holding its task.
+        sentHere = s.sail.ranOnOf(run) === machineId || s.sail.workedOn(run) === machineId;
+      } catch {
+        // No such run: refused below.
+      }
+      return {
+        refusal: sentHere ? startRefusal(s, runId) : "Sail's start of it wasn't sent to this machine",
+      } satisfies StartCheckReply;
     }
     if (method === "taskLinks") {
       // A machine stopping what works on a task it was carried: the threads linked since the task was sent too.

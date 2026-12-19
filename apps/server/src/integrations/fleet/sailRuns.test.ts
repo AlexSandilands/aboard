@@ -4,7 +4,9 @@ import {
   customAutomationKey,
   customEnvName,
   SAIL_START_PLANNED,
+  t3DesktopThreadUrl,
   type CustomTrigger,
+  type T3ThreadRef,
 } from "@repo/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,7 +49,17 @@ const temp = (prefix: string): string => {
 
 async function setup() {
   const did: Did = { agents: [], commands: [], scripts: [] };
-  const hold: { agent: Promise<void> | null } = { agent: null };
+  /**
+   * `launch` holds a start before its launch, as a T3 wait or the repository's gate does; `agent` holds it after. With
+   * `threads`, each start launches a T3 thread on the machine, which goes back to Cortex as the run's.
+   */
+  const hold: {
+    agent: Promise<void> | null;
+    launch: Promise<void> | null;
+    threads: boolean;
+    /** What the thread's agent does on Cortex once it is up: it moves its task out of Planned. */
+    started: (taskId: string) => void;
+  } = { agent: null, launch: null, threads: false, started: () => {} };
   const printed = { stdout: "" };
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-01-05T10:05:00.000Z"));
@@ -62,7 +74,21 @@ async function setup() {
       },
       sailRunner: {
         async start(request) {
+          await hold.launch;
+          // The launch itself, after every wait: as the real runner asks it.
+          await request.beforeLaunch?.();
           did.agents.push(request);
+          if (hold.threads) {
+            const ref: T3ThreadRef = {
+              environmentId: "env-engine",
+              threadId: `thread-${did.agents.length}`,
+              machine: { id: "engine", name: "engine" },
+            };
+            request.onThread?.(ref);
+            hold.started(request.carriedTask!.id);
+            await hold.agent;
+            return { runner: "t3", threadUrl: t3DesktopThreadUrl(ref), result: null };
+          }
           await hold.agent;
           return { runner: "headless", result: "Done", output: { summary: "Looked", handover: "Nothing waits" } };
         },
@@ -88,6 +114,7 @@ async function setup() {
   const { board, machine, clock, setUpFor } = pair;
   clock.now = new Date();
   const s = board.services;
+  hold.started = (taskId) => s.tasks.move(taskId, { status: "in_progress" }, "agent");
   const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
   await setUpFor({ id: project.id, ...COPIED });
   await board.integrations.fleet.check(machine.id);
@@ -167,6 +194,104 @@ describe("Start planned on a machine", () => {
     // Its agent done, the entry it came back to Planned with is tried.
     await passes();
     expect(did.agents.map((a) => a.carriedTask?.id)).toEqual([made.id, made.id]);
+  });
+
+  describe("never beside an agent still linked to the task", () => {
+    /** The task's thread `n` as the machine last reported it, read on Cortex now. */
+    const report = (
+      s: Awaited<ReturnType<typeof setup>>["s"],
+      taskId: string,
+      n: number,
+      status: "working" | "idle",
+    ) => {
+      const link = s.tasks.detail(taskId).links.find((l) => l.kind === "t3_thread" && l.ref.threadId === `thread-${n}`);
+      if (!link) throw new Error(`thread-${n} isn't linked`);
+      s.links.setSnapshot(link.id, { title: "T", status, lastActivityAt: new Date().toISOString() });
+    };
+    /** Out of Planned and back: a new entry, which Start planned tries once. */
+    const reenter = (s: Awaited<ReturnType<typeof setup>>["s"], taskId: string, later: (minutes: number) => void) => {
+      later(1);
+      asOwner(() => s.tasks.move(taskId, { status: "in_progress" }, "user"));
+      later(1);
+      asOwner(() => s.tasks.move(taskId, { status: "planned" }, "user"));
+    };
+
+    it("asks Cortex at the launch: an older thread back at work during the wait stops it, and the entry waits", async () => {
+      const { s, machine, did, hold, later, sailTask, board, passes, sync } = await setup();
+      asOwner(() => s.sail.setMachineLimits(machine.id, { maxConcurrent: 3 }));
+      hold.threads = true;
+      const made = await sailTask();
+      await passes();
+      expect(did.agents).toHaveLength(1);
+      later(1);
+      report(s, made.id, 1, "idle");
+      reenter(s, made.id, later);
+      await sync();
+      let release!: () => void;
+      hold.launch = new Promise((resolve) => (release = resolve));
+      const pass = board.integrations.sailSettled();
+      // Held at the machine, before its launch: the first thread goes back to work on Cortex meanwhile.
+      await vi.waitFor(() => expect(s.sail.runsForTask(made.id)[0]?.status).toBe("running"));
+      report(s, made.id, 1, "working");
+      release();
+      await pass;
+      hold.launch = null;
+      expect(did.agents).toHaveLength(1);
+      expect(s.sail.runsForTask(made.id)[0]).toMatchObject({ status: "skipped" });
+      // The entry was given back: once the first thread is done, it starts.
+      later(1);
+      report(s, made.id, 1, "idle");
+      await passes();
+      expect(did.agents).toHaveLength(2);
+    });
+
+    it("doesn't take the launch-time idle of a machine's thread for its agent being done", async () => {
+      const { s, machine, did, hold, later, sailTask, board, passes } = await setup();
+      asOwner(() => s.sail.setMachineLimits(machine.id, { maxConcurrent: 3 }));
+      hold.threads = true;
+      let release!: () => void;
+      hold.agent = new Promise((resolve) => (release = resolve));
+      const made = await sailTask();
+      const pass = board.integrations.sailSettled();
+      await vi.waitFor(() => expect(did.agents).toHaveLength(1));
+      await vi.waitFor(() => report(s, made.id, 1, "idle"));
+      // The machine saw the new thread idle while the launch was still going; nothing since.
+      later(1);
+      release();
+      await pass;
+      hold.agent = null;
+      reenter(s, made.id, later);
+      await passes();
+      expect(did.agents).toHaveLength(1);
+      // Its word after the launch ended counts.
+      report(s, made.id, 1, "idle");
+      await passes();
+      expect(did.agents).toHaveLength(2);
+    });
+
+    it("sees the first thread at work again however many starts came after it", async () => {
+      const { s, machine, did, hold, later, sailTask, passes } = await setup();
+      asOwner(() => s.sail.setMachineLimits(machine.id, { maxConcurrent: 3 }));
+      hold.threads = true;
+      const made = await sailTask();
+      await passes();
+      for (let n = 1; n <= 6; n++) {
+        expect(did.agents).toHaveLength(n);
+        later(1);
+        report(s, made.id, n, "idle");
+        if (n === 6) break;
+        reenter(s, made.id, later);
+        await passes();
+      }
+      report(s, made.id, 1, "working");
+      reenter(s, made.id, later);
+      await passes();
+      expect(did.agents).toHaveLength(6);
+      later(1);
+      report(s, made.id, 1, "idle");
+      await passes();
+      expect(did.agents).toHaveLength(7);
+    });
   });
 
   it("starts one agent when two passes run at once", async () => {

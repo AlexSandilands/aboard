@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import {
+  SAIL_START_PLANNED,
   taskLabel,
   CarriedSkills,
   SailRun,
@@ -308,6 +309,8 @@ export function createRunnerWork(deps: {
   ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
   /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
   stopper?: Pick<TaskStopper, "guard" | "stops">;
+  /** Asks Cortex whether a start it sent may still launch (`startCheck`): why not, or null. */
+  startCheck?: (runId: string) => Promise<string | null>;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -521,6 +524,16 @@ export function createRunnerWork(deps: {
                   }
                 : {}),
               // With its task, the machine's runner picks T3 Code or headless as for any task (createMachineRunner).
+              // A start of it asks Cortex once more right before its agent launches, after every wait here: an agent
+              // linked to the task may have gone back to work meanwhile (startRefusal).
+              ...(task && sent.run.automation === SAIL_START_PLANNED && deps.startCheck
+                ? {
+                    beforeLaunch: async () => {
+                      const refusal = await deps.startCheck!(sent.run.id);
+                      if (refusal) throw new RunAbandonedError(refusal);
+                    },
+                  }
+                : {}),
             },
             task !== null,
           );

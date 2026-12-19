@@ -906,7 +906,10 @@ describe("a machine's project-run job", () => {
     const project = asOwner(() =>
       board.services.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }),
     );
-    const task = asOwner(() => board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN }));
+    // Flagged, as a start of it is: the machine asks Cortex before it launches one (startCheck).
+    const task = asOwner(() =>
+      board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN, sail: true }),
+    );
     const host = runner.integrations.runnerHost;
     const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
     // Cortex numbers what it does to a task (task_fences): the loss was its second, so what it sent before is refused.
@@ -919,6 +922,8 @@ describe("a machine's project-run job", () => {
           dryRun: false,
         })!.id,
       );
+      // As Cortex records a run it sends a machine (sendRun), which the machine's check before the launch asks about.
+      board.services.sail.ranOn(run.id, machine.id);
       host.work.start({
         id: run.id,
         kind: "project-run",
@@ -941,10 +946,13 @@ describe("a machine's project-run job", () => {
       await vi.waitFor(async () => expect((await host.work.read(id, 0, 0)).state).not.toBe("running"));
       return host.work.read(id, 0, 0);
     };
-    const stale = await ended(jobFor("stale", 1));
+    const staleId = jobFor("stale", 1);
+    const stale = await ended(staleId);
     expect(stale).toMatchObject({ state: "failed", error: { name: "RunAbandonedError" } });
     expect(starts).toBe(0);
     // Handed to it again since: a run under the new hold starts, whatever the clocks said.
+    // Cortex ends the refused start as it reads the job, so it isn't taken for one still going.
+    board.services.sail.finish(staleId, { status: "failed", summary: "Refused" });
     expect(await ended(jobFor("fresh", 3))).toMatchObject({ state: "done" });
     expect(starts).toBe(1);
     // A stop that reaches the machine before the run it overtook is refused it too.

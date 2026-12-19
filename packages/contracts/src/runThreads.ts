@@ -60,6 +60,38 @@ const BUSY_SESSION: ReadonlySet<string> = new Set(["busy", "input", "approval", 
 export const runAgentWorking = (task: Pick<TaskSummary, "links">, run: SailRun, at: number, working = false): boolean =>
   t3RunWorking(task, run, at, working ? WORKING_THREAD : BUSY_THREAD);
 
+/** A run that launched or messaged a thread, and when it ended: a word on the thread from before then is the launch's. */
+export interface ThreadHandoff {
+  threadUrl: string;
+  endedAt: string;
+}
+
+/**
+ * The agents linked to the task that may still be at work on it: the one rule for whether a new agent may start
+ * beside them (Start planned's, docs/features/sail.md#start-planned). Every T3 thread and agent session linked to it
+ * counts, however old and whoever started it, unless its latest word says it is done: a thread archived or settled,
+ * or read idle (or anything but busy) after the last run that launched or messaged it ended, and a session read as not
+ * busy. A thread with no word since then is unknown, and counts: the poll at a launch reads a thread that hasn't
+ * started yet as idle, and a machine reports a thread only when it changes, so its last word stands however long ago
+ * it came. There is no window after which an unknown agent stops counting; settling, archiving or unlinking it does.
+ */
+export function liveAgentLinks(task: Pick<TaskSummary, "links">, handoffs: readonly ThreadHandoff[]): BusyLink[] {
+  const lastHandoff = new Map<string, number>();
+  for (const h of handoffs) {
+    const at = Date.parse(h.endedAt);
+    if (at > (lastHandoff.get(h.threadUrl) ?? -Infinity)) lastHandoff.set(h.threadUrl, at);
+  }
+  return task.links.filter((l): l is BusyLink => {
+    if (l.kind === "agent_session") return !l.snapshot || BUSY_SESSION.has(l.snapshot.status);
+    if (l.kind !== "t3_thread") return false;
+    const { snapshot } = l;
+    if (snapshot?.archived || snapshot?.settled) return false;
+    const since = Math.max(Date.parse(l.createdAt), lastHandoff.get(l.url) ?? -Infinity);
+    const heard = snapshot && l.syncedAt !== null && Date.parse(l.syncedAt) >= since;
+    return heard ? BUSY_THREAD.has(snapshot.status) : true;
+  });
+}
+
 /** How long a just-linked thread counts as busy before the live poll has read its status. */
 const JUST_STARTED_MS = 2 * 60_000;
 
