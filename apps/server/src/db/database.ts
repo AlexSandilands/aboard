@@ -170,6 +170,16 @@ export function onRollback(db: Db, undo: () => void): void {
   undos.get(db)?.push(undo);
 }
 
+/** What was thrown, as text, even when it can't be made a string itself (a row has no prototype, so no toString). */
+function describeThrown(thrown: unknown): string {
+  if (thrown instanceof Error) return thrown.message;
+  try {
+    return String(thrown);
+  } catch {
+    return Object.prototype.toString.call(thrown);
+  }
+}
+
 /** Runs `fn` in a transaction. Nested calls join the outer transaction. */
 export function transaction<T>(db: Db, fn: () => T): T {
   const depth = depths.get(db) ?? 0;
@@ -186,14 +196,14 @@ export function transaction<T>(db: Db, fn: () => T): T {
     undos.delete(db);
     // SQLite may have rolled back by itself already (a full disk): rolling back again would throw over the cause.
     if (db.isTransaction) db.exec("ROLLBACK");
+    // The write is over: an undo that writes starts a write of its own rather than joining one that is gone.
+    depths.delete(db);
     // Latest first, so each puts back what was there before it; one that fails leaves the others to run.
     for (const undo of undoing.reverse()) {
       try {
         undo();
       } catch (failed) {
-        console.warn(
-          `[db] couldn't undo what a rolled-back write changed: ${failed instanceof Error ? failed.message : String(failed)}`,
-        );
+        console.warn(`[db] couldn't undo what a rolled-back write changed: ${describeThrown(failed)}`);
       }
     }
     throw error;

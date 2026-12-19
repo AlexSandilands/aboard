@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 // The migrations before 069 are checked at the schema they left, with the names it had.
 import { SCHEMA_BEFORE_SAIL } from "../test/boardBeforeSail.ts";
-import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { DISK_TEST_TIMEOUT, PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { migrationNames, onRollback, openDatabase, readTransaction, schemaVersion, transaction } from "./database.ts";
 
 describe("migrations", () => {
@@ -57,7 +57,8 @@ describe("migrations", () => {
     expect(row.value).toBe(41);
   });
 
-  it("renames the idea status to backlog without losing child rows", () => {
+  // It runs every migration on a database file, which has taken over 15s on a busy Windows runner.
+  it("renames the idea status to backlog without losing child rows", { timeout: DISK_TEST_TIMEOUT }, () => {
     dir = mkdtempSync(join(tmpdir(), "board-db-"));
     const path = join(dir, "board.db");
     // Build the database as it stood before 006, the way an upgraded install has it.
@@ -998,6 +999,7 @@ describe("undoing what a write changed beside the database", () => {
   it("runs every undo, latest first, when one throws, and throws the write's own error", () => {
     const db = memory();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     const ran: string[] = [];
     const failing = new Error("the write failed");
     expect(() =>
@@ -1012,6 +1014,46 @@ describe("undoing what a write changed beside the database", () => {
     ).toThrow(failing);
     expect(ran).toEqual(["last", "first"]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("an undo failed"));
+  });
+
+  it("runs the rest when an undo throws a value that can't be made a string (a row, with no prototype)", () => {
+    const db = memory();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const ran: string[] = [];
+    expect(() =>
+      transaction(db, () => {
+        onRollback(db, () => ran.push("first"));
+        onRollback(db, () => {
+          throw Object.create(null);
+        });
+        throw new Error("the write failed");
+      }),
+    ).toThrow("the write failed");
+    expect(ran).toEqual(["first"]);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("runs the undos outside the write, so one that writes is a write of its own", () => {
+    const db = memory();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const insert = (v: string) => db.prepare("INSERT INTO t (v) VALUES (?)").run(v);
+    expect(() =>
+      transaction(db, () => {
+        onRollback(db, () => insert("undone"));
+        // An undo's own write that fails halfway is rolled back as a whole, as any write is.
+        onRollback(db, () =>
+          transaction(db, () => {
+            insert("half");
+            throw new Error("the undo failed");
+          }),
+        );
+        insert("rolled back");
+        throw new Error("the write failed");
+      }),
+    ).toThrow("the write failed");
+    expect(db.prepare("SELECT v FROM t").all()).toEqual([{ v: "undone" }]);
   });
 
   it("keeps nothing a read registered for a later write that fails", () => {
