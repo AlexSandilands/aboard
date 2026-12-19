@@ -33,6 +33,9 @@ export function useCurrentServerMove(enabled = true) {
     queryKey: queryKeys.currentServerMove,
     queryFn: ({ signal }) => api<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`, { signal }),
     enabled,
+    // A move started from another tab or computer isn't announced: read it again whenever the page shows it, as a
+    // second start cancels one that waits for the owner.
+    refetchOnMount: "always",
     refetchInterval: ({ state }) => {
       const move = state.data?.move;
       if (!move || isServerMoveOver(move.stage)) return false;

@@ -26,7 +26,8 @@ type Kind = Extract<AddDeviceInput["kind"], "client" | "runner">;
 const COPY = {
   client: {
     title: "Add an agent",
-    description: "An agent app gets a credential of its own for this board, which you can revoke by itself.",
+    // It opens every board on the server: a credential is the server's, not a board's.
+    description: "Its own credential, which opens every board on this server.",
     placeholder: "Claude Code on my laptop",
     waiting: "Waiting for the agent to connect…",
     connected: "is connected",
@@ -34,7 +35,7 @@ const COPY = {
   },
   runner: {
     title: "Make a machine's credential by hand",
-    description: "For a script that sets a machine up. The code in the Add a machine window is simpler to type.",
+    description: "For a script that sets a machine up.",
     placeholder: "engine",
     waiting: "Waiting for the machine to join…",
     connected: "has joined",
@@ -91,10 +92,7 @@ function AgentSetupPart({ token }: { token: string }) {
           <CommandSnippet wrap command={`Authorization: Bearer ${token}`} />
         </>
       )}
-      <Hint>
-        Then start the agent right away. Adding the server may only save it, and the credential counts as used once the
-        agent connects. T3 Code runs these same apps, so set up the one it runs.
-      </Hint>
+      <Hint>Then start the agent: the credential counts as used once it connects.</Hint>
     </div>
   );
 }

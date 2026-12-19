@@ -10,6 +10,7 @@ import {
   type ServerMoveRunnerView,
   type ServerMoveView,
 } from "@repo/contracts";
+import { currentAnswer } from "~/lib/request.logic";
 
 // The server move's words and choices (docs/features/server-moves.md#from-the-owners-side). Pure, so they're tested.
 
@@ -284,4 +285,59 @@ export function verifyProblems(move: Pick<ServerMoveView, "runners" | "ownerSign
 /** "Wed 23 Dec", in the browser's own way of writing a date. */
 export function dayOf(iso: string, locale?: string): string {
   return new Date(iso).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" });
+}
+
+interface Read<T> {
+  data: T | undefined;
+  error: unknown;
+  isFetching: boolean;
+}
+
+/**
+ * Why a move can't start now, or null when it can: the preview and where a move stands must both be fresh answers, as
+ * a cached one outlives a failed read, and a second start cancels a move that is under way.
+ */
+export function startBlock(
+  preview: Read<{ refusals: readonly unknown[] }>,
+  current: Read<{ move: unknown; movedTo: unknown }>,
+): "preview" | "current" | "moving" | "refused" | null {
+  if (!currentAnswer(preview) || !preview.data) return "preview";
+  if (!currentAnswer(current) || !current.data) return "current";
+  if (current.data.move || current.data.movedTo) return "moving";
+  return preview.data.refusals.length > 0 ? "refused" : null;
+}
+
+/**
+ * Starts a move only once `check`, a fresh read of where a move stands, finds none. Idle isn't polled, so another
+ * window's move may have started since the dialog read it; a failed read isn't "none" either.
+ */
+export async function startChecked(
+  check: () => Promise<{ data: { move: unknown; movedTo: unknown } | undefined; error: unknown }>,
+  start: () => void,
+  live: () => boolean = () => true,
+): Promise<"started" | "moving" | "failed" | "dropped"> {
+  const fresh = await check();
+  // The dialog was closed, or what it would start changed, while the read was out: nothing is posted.
+  if (!live()) return "dropped";
+  if (fresh.error || !fresh.data) return "failed";
+  if (fresh.data.move || fresh.data.movedTo) return "moving";
+  start();
+  return "started";
+}
+
+/**
+ * The dialog's start attempts: `next` hands one out, live until another is handed out or `drop` (Cancel, Escape, an
+ * edit, the dialog going away) ends it.
+ */
+export function startGate(): { next: () => () => boolean; drop: () => void } {
+  let current = 0;
+  return {
+    next: () => {
+      const mine = ++current;
+      return () => mine === current;
+    },
+    drop: () => {
+      current += 1;
+    },
+  };
 }

@@ -39,6 +39,7 @@ import {
   useUpdateSkill,
 } from "~/state/skills";
 import { useSettingsNav } from "~/state/ui";
+import { useFleet } from "~/state/fleet";
 import {
   SETTINGS_PICKER_WIDTH,
   SettingsNote,
@@ -325,7 +326,8 @@ function MachinesSection({ syncs }: { syncs: readonly MachineSkillSync[] }) {
 
 function MachineSyncRow({ sync }: { sync: MachineSkillSync }) {
   const run = useSyncMachineSkills();
-  const line = syncLine(sync);
+  const connected = useFleet().data?.machines.find((m) => m.id === sync.machineId)?.connection === "connected";
+  const line = syncLine(sync, connected);
   const changed = differing(sync);
   const busy = run.isPending || sync.state === "syncing";
   return (

@@ -30,6 +30,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { api } from "~/lib/api";
+import { clearSettledError, currentAnswer } from "~/lib/request.logic";
 import { goToBoard } from "~/state/boards";
 import { Hint } from "./fleet/parts";
 import {
@@ -98,11 +99,11 @@ export function MoveProjectDialog({
   const refusals = preview.data ? shownRefusals(preview.data, into) : [];
   const newName = target.kind === "new" ? (nameProblem(name, list.boards) ?? null) : null;
   const nameReady = target.kind !== "new" || (BoardName.safeParse(name).success && newName === null);
-  const ready = !!preview.data && refusals.length === 0 && nameReady && !move.isPending && !done;
+  const ready = currentAnswer(preview) && refusals.length === 0 && nameReady && !move.isPending && !done;
 
   const pick = (value: string) => {
     setChosenInto(null);
-    move.reset();
+    clearSettledError(move);
     setTarget(value === NEW ? { kind: "new" } : { kind: "board", id: value });
   };
   const submit = () => {
@@ -124,14 +125,15 @@ export function MoveProjectDialog({
           <DialogDescription>
             {done
               ? "Its old numbers and links here lead to it there."
-              : "The project goes with all of its tasks, plans, notes, images and history. Each task keeps its id, and its number when that is free there."}
+              : "With all its tasks and their history. Each keeps its number when it's free there."}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4 text-sm">
           {done ? (
             <MoveDone result={done} />
           ) : (
-            <>
+            // Locked while it moves: an edit then would send a second move.
+            <fieldset disabled={move.isPending} className="flex min-w-0 flex-col gap-4">
               <div className="flex flex-col gap-1">
                 <span className="text-xs font-medium text-foreground/80">Board</span>
                 <Select
@@ -174,7 +176,7 @@ export function MoveProjectDialog({
                         aria-invalid={newName !== null}
                         onChange={(e) => {
                           setName(e.target.value);
-                          move.reset();
+                          clearSettledError(move);
                         }}
                         onKeyDown={(e) => e.key === "Enter" && submit()}
                       />
@@ -189,17 +191,18 @@ export function MoveProjectDialog({
                     <span className="text-xs font-medium text-foreground/80">Colour</span>
                     <HueSwatches hue={color} onPick={setColor} />
                   </div>
-                  <Hint>It starts with this board&apos;s settings, with Sail off.</Hint>
                 </div>
               ) : null}
               <PreviewBody
                 preview={preview.data}
                 loading={preview.isFetching && !preview.data}
                 error={preview.error?.message ?? null}
+                onRetry={() => void preview.refetch()}
+                locked={move.isPending}
                 into={into}
                 forced={forced !== null}
                 onInto={(next) => {
-                  move.reset();
+                  clearSettledError(move);
                   setChosenInto(next);
                 }}
               />
@@ -209,7 +212,7 @@ export function MoveProjectDialog({
                   <AlertDescription>{move.error.message}</AlertDescription>
                 </Alert>
               ) : null}
-            </>
+            </fieldset>
           )}
         </DialogPanel>
         <DialogFooter>
@@ -243,6 +246,8 @@ function PreviewBody({
   preview,
   loading,
   error,
+  onRetry,
+  locked,
   into,
   forced,
   onInto,
@@ -250,6 +255,9 @@ function PreviewBody({
   preview: ProjectMovePreview | undefined;
   loading: boolean;
   error: string | null;
+  onRetry: () => void;
+  /** While the move is sent: a switch isn't a form control, so the fieldset doesn't lock it. */
+  locked: boolean;
   into: string | null;
   forced: boolean;
   onInto: (into: string | null) => void;
@@ -257,7 +265,12 @@ function PreviewBody({
   if (error) {
     return (
       <Alert variant="error">
-        <AlertDescription>{error}</AlertDescription>
+        <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+          <span className="min-w-0">{error}</span>
+          <Button size="sm" variant="outline" disabled={loading} onClick={onRetry}>
+            Try again
+          </Button>
+        </AlertDescription>
       </Alert>
     );
   }
@@ -293,7 +306,7 @@ function PreviewBody({
           <Switch
             aria-label={`Put its tasks into ${preview.existing.title}`}
             checked={into === preview.existing.id}
-            disabled={preview.existing.required}
+            disabled={preview.existing.required || locked}
             onCheckedChange={(checked) => onInto(checked ? preview.existing!.id : null)}
           />
         </div>
@@ -303,11 +316,7 @@ function PreviewBody({
           <AlertTitle>{refusal.message}</AlertTitle>
           {refusal.items.length > 0 ? (
             <AlertDescription>
-              <ul className="list-disc pl-4">
-                {refusal.items.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
+              <Itemized items={refusal.items} />
             </AlertDescription>
           ) : null}
         </Alert>
@@ -317,19 +326,26 @@ function PreviewBody({
           {notes.map((note) => (
             <li key={note.title} className="flex flex-col gap-0.5">
               <span className="text-foreground/90">{note.title}</span>
-              {note.items.length > 0 ? (
-                <ul className="list-disc pl-4 text-muted-foreground">
-                  {note.items.slice(0, 8).map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                  {note.items.length > 8 ? <li>and {note.items.length - 8} more</li> : null}
-                </ul>
-              ) : null}
+              {note.items.length > 0 ? <Itemized items={note.items} /> : null}
             </li>
           ))}
         </ul>
       ) : null}
     </div>
+  );
+}
+
+/** A preview's list, behind its count: the counts come first, the names one click deeper. */
+function Itemized({ items }: { items: ReadonlyArray<string> }) {
+  return (
+    <details className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer">{items.length === 1 ? "1 item" : `${items.length} items`}</summary>
+      <ul className="list-disc pl-4">
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

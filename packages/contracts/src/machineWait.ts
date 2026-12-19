@@ -57,7 +57,7 @@ export function machineWait(
   if (machine.worksHere === false) {
     return {
       reason: "not-for-board",
-      detail: `${name} doesn't work for this board; switch it on under Settings → Integrations → Fleet`,
+      detail: `${name} doesn't work for this board; switch it on under Settings → Server → Fleet`,
     };
   }
   if (machine.connection === "needs-update" || (machine.connection === "connected" && machine.runsSail === false)) {

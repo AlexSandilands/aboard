@@ -149,8 +149,11 @@ const challengeOf = (secret: string) => createHash("sha256").update(secret).dige
 
 export interface ServerMoveSender {
   preview(): Promise<ServerMovePreview>;
-  /** Starts a move. To an installed Cortex, also the address the owner opens there to allow it. */
-  start(target: ServerMoveTarget, ownAddress: string): Promise<StartedServerMove>;
+  /**
+   * Starts a move. To an installed Cortex, also the address the owner opens there to allow it. `replace` names a move
+   * waiting for its owner that this one replaces; without it, a waiting move refuses the start.
+   */
+  start(target: ServerMoveTarget, ownAddress: string, replace: string | null): Promise<StartedServerMove>;
   /** The new Cortex's answer, as the owner's browser brings it back. Starts the move on a yes. */
   allowed(answer: { state?: string; code?: string; error?: string }): Promise<ServerMoveView | null>;
   current(): CurrentServerMove;
@@ -938,19 +941,47 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }, VERIFY_EVERY_MS).unref();
   }
 
-  async function begin(target: ServerMoveTarget, own: string): Promise<StartedServerMove> {
+  /** A move still waiting for its owner to allow it in the new Cortex, until that runs out (as `underway`). */
+  const waitingMoves = (): ServerMoveRecord[] =>
+    store.serverMoves
+      .all("from")
+      .filter((m) => dataOf(m).stage === "allowing" && Date.parse(m.createdAt) + ALLOW_MS > now().getTime());
+
+  /** Why a start can't go ahead now; checked on the way in, and again just before it is written. */
+  function startBlock(replace: string | null): void {
     const going = underway();
     if (going && dataOf(going).stage !== "allowing") {
       throw new AppError("CONFLICT", "The server is being moved already. Wait for that move to end.");
     }
+    // Of two windows that both read "no move", one wins: the other names the move it replaces, or is refused.
+    if (waitingMoves().some((m) => m.id !== replace)) {
+      throw new AppError(
+        "CONFLICT",
+        "A move is already waiting for its owner to allow it. Cancel it before starting another.",
+      );
+    }
+  }
+
+  // A start awaits the new Cortex's hello: a second one meanwhile is refused, so two can't both pass the checks.
+  let starting = false;
+
+  async function begin(target: ServerMoveTarget, own: string, replace: string | null): Promise<StartedServerMove> {
+    if (starting) throw new AppError("CONFLICT", "A move is being started already. Wait for it.");
+    starting = true;
+    try {
+      return await beginOnce(target, own, replace);
+    } finally {
+      starting = false;
+    }
+  }
+
+  async function beginOnce(target: ServerMoveTarget, own: string, replace: string | null): Promise<StartedServerMove> {
+    startBlock(replace);
     const found = refusals();
     if (found.length > 0) {
       throw new AppError("CONFLICT", found.map((r) => `${r.message} ${r.items.join("; ")}`).join(" "), {
         refusals: found,
       });
-    }
-    for (const asked of store.serverMoves.all("from").filter((m) => dataOf(m).stage === "allowing")) {
-      save(asked.id, { stage: "cancelled", secret: undefined, state: undefined });
     }
     const id = newServerMoveId();
     const at = now().toISOString();
@@ -987,7 +1018,6 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         address,
         key: randomBytes(32).toString("base64url"),
       };
-      providerSecrets.set(id, { oidc: target.signIn.oidc, workos: target.signIn.workos });
     } else if (target.kind === "address") {
       const address = moveOrigin(target.url);
       if (!address) throw new AppError("VALIDATION", "That isn't an address: it starts with https://");
@@ -1023,7 +1053,21 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       createdAt: at,
       updatedAt: at,
     };
-    store.write(() => store.serverMoves.put(move));
+    // The target answered: only now does a move it replaces end, in the same write that adds this one.
+    startBlock(replace);
+    store.write(() => {
+      for (const asked of store.serverMoves.all("from").filter((m) => dataOf(m).stage === "allowing")) {
+        const ended = { ...dataOf(asked), stage: "cancelled" as const, secret: undefined, state: undefined };
+        store.serverMoves.put({
+          ...asked,
+          state: ended.stage,
+          data: ended,
+          updatedAt: at,
+        });
+      }
+      store.serverMoves.put(move);
+    });
+    if (target.kind === "machine") providerSecrets.set(id, { oidc: target.signIn.oidc, workos: target.signIn.workos });
     logInfo(log, "server-moves", `moving the server to ${data.to}`);
     if (data.stage !== "allowing") void drive(id);
     return { move: viewOf(recordOf(id)), allowUrl };
@@ -1101,7 +1145,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       };
     },
 
-    start: (target, own) => begin(target, own),
+    start: (target, own, replace) => begin(target, own, replace),
 
     async allowed({ state, code, error }) {
       const move = store.serverMoves
@@ -1117,6 +1161,12 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         fail(move.id, "The yes came after the ten minutes it had. Start again.");
         return viewOf(recordOf(move.id));
       }
+      // The exchange is awaited: a start that replaced this move may have ended it meanwhile. Only a move still asked
+      // the same question moves on, or fails, so nothing written over a cancelled one brings it back.
+      const stillAsked = () => {
+        const latest = dataOf(recordOf(move.id));
+        return latest.stage === "allowing" && latest.state === state;
+      };
       let res: Response;
       try {
         res = await doFetch(`${data.address}${SERVER_MOVE_KEY_PATH}`, {
@@ -1127,10 +1177,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
           signal: AbortSignal.timeout(15_000),
         });
       } catch (cause) {
-        fail(move.id, `The new Cortex doesn't answer: ${messageOf(cause)}`);
+        if (stillAsked()) fail(move.id, `The new Cortex doesn't answer: ${messageOf(cause)}`);
         return viewOf(recordOf(move.id));
       }
       const key = ServerMoveKey.safeParse(await res.json().catch(() => null));
+      if (!stillAsked()) return viewOf(recordOf(move.id));
       if (!res.ok || !key.success) {
         fail(move.id, "The new Cortex didn't give a key for the move. Start again.");
         return viewOf(recordOf(move.id));

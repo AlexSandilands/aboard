@@ -40,7 +40,7 @@ function PollRow({ settings }: { settings: AppSettings }) {
 
 /** A link to GitHub, as a button: it opens there in a new tab. */
 const GithubLink = ({ href, label }: { href: string; label: string }) => (
-  <Button size="xs" variant="outline" render={<a href={href} target="_blank" rel="noreferrer" aria-label={label} />}>
+  <Button size="sm" variant="outline" render={<a href={href} target="_blank" rel="noreferrer" aria-label={label} />}>
     {label}
   </Button>
 );
@@ -70,7 +70,7 @@ export function GithubAppSection({ settings }: { settings: AppSettings }) {
   const data = status.data;
   const note = outcome ? githubOutcomeNote(outcome) : null;
   const connectButton = (label: string) => (
-    <Button size="xs" disabled={connect.isPending} onClick={() => connect.mutate()}>
+    <Button size="sm" disabled={connect.isPending} onClick={() => connect.mutate()}>
       {connect.isPending ? <Spinner size="xs" /> : null}
       {label}
     </Button>
@@ -82,7 +82,7 @@ export function GithubAppSection({ settings }: { settings: AppSettings }) {
           <Callout tone={note.tone === "error" ? "error" : "success"}>
             <div className="flex items-start justify-between gap-3">
               <p role="status">{note.text}</p>
-              <Button size="xs" variant="ghost" onClick={dismissOutcome}>
+              <Button size="sm" variant="ghost" onClick={dismissOutcome}>
                 Dismiss
               </Button>
             </div>
@@ -95,7 +95,7 @@ export function GithubAppSection({ settings }: { settings: AppSettings }) {
           title="GitHub App"
           description={`Couldn't read the app's status. ${status.error.message}`}
           control={
-            <Button size="xs" variant="outline" disabled={status.isFetching} onClick={() => void status.refetch()}>
+            <Button size="sm" variant="outline" disabled={status.isFetching} onClick={() => void status.refetch()}>
               {status.isFetching ? "Trying…" : "Try again"}
             </Button>
           }
@@ -106,8 +106,8 @@ export function GithubAppSection({ settings }: { settings: AppSettings }) {
         <SettingsRow
           id="integrations.github.app"
           title="GitHub App"
-          description="This server reaches GitHub through an app of its own, which you make on GitHub in one step and install on the repositories it may use. It reads pull requests and issues, and merges as the app."
-          info="One app serves every board on this server; each board reaches only its own projects' repositories."
+          description="One app for every board on this server."
+          info="You make it on GitHub in one step and install it on the repositories it may use. It reads pull requests and issues, and merges as the app; each board reaches only its own projects' repositories."
           control={connectButton("Connect GitHub")}
         />
       ) : data.state === "unreadable" ? (
@@ -128,7 +128,7 @@ export function GithubAppSection({ settings }: { settings: AppSettings }) {
             control={
               <>
                 <GithubLink href={data.app.installUrl} label="Install on more" />
-                <Button size="xs" variant="destructive-outline" onClick={() => setConfirming(true)}>
+                <Button size="sm" variant="destructive-outline" onClick={() => setConfirming(true)}>
                   Disconnect…
                 </Button>
               </>
@@ -148,14 +148,14 @@ export function GithubAppSection({ settings }: { settings: AppSettings }) {
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <Button
-                      size="xs"
+                      size="sm"
                       variant="destructive"
                       disabled={disconnect.isPending}
                       onClick={() => disconnect.mutate(undefined, { onSuccess: () => setConfirming(false) })}
                     >
                       Disconnect
                     </Button>
-                    <Button size="xs" variant="ghost" onClick={() => setConfirming(false)}>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
                       Cancel
                     </Button>
                   </div>

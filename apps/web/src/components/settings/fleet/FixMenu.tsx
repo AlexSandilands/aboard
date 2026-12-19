@@ -34,11 +34,11 @@ function FixButton({
   const variant = primary.choice === "copy" ? "outline" : "default";
   return (
     <Group aria-label="Fix">
-      <Button size="xs" variant={variant} disabled={pending} onClick={() => onChoose(primary.choice)}>
+      <Button size="sm" variant={variant} disabled={pending} onClick={() => onChoose(primary.choice)}>
         {primary.label}
       </Button>
       <Menu>
-        <MenuTrigger render={<Button size="xs" variant={variant} aria-label="Every way to fix it" />}>
+        <MenuTrigger render={<Button size="sm" variant={variant} aria-label="Every way to fix it" />}>
           <ChevronDownIcon aria-hidden />
         </MenuTrigger>
         <MenuPopup align="end" className="w-72">
@@ -70,7 +70,7 @@ function FixResult({ progress, machine }: { progress: MachineFixProgress; machin
       <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         <Spinner size="xs" className="shrink-0" />
         <span className="min-w-0">{status.text}</span>
-        <Button size="xs" variant="ghost-muted" className="shrink-0" onClick={stop} disabled={dismiss.isPending}>
+        <Button size="sm" variant="ghost-muted" className="shrink-0" onClick={stop} disabled={dismiss.isPending}>
           Stop
         </Button>
       </div>

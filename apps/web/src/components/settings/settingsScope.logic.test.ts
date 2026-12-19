@@ -3,6 +3,7 @@ import {
   filterScopeOptions,
   isScopedGroup,
   overridingProjects,
+  pageProject,
   scopeProject,
   scopeProjects,
   scopeSearch,
@@ -76,5 +77,15 @@ describe("overridingProjects", () => {
     expect(overridingProjects(projects, "planSkill").map((p) => p.id)).toEqual(["a", "c"]);
     expect(overridingProjects(projects, "reviewModel")).toEqual([]);
     expect(overridingProjects(undefined, "reviewSkill")).toEqual([]);
+  });
+});
+
+describe("pageProject", () => {
+  const projects = [{ id: "a" }, { id: "b" }];
+  it("opens the first project when none is asked for, or the one asked for is gone", () => {
+    expect(pageProject(projects, undefined)?.id).toBe("a");
+    expect(pageProject(projects, "gone")?.id).toBe("a");
+    expect(pageProject(projects, "b")?.id).toBe("b");
+    expect(pageProject([], undefined)).toBeNull();
   });
 });

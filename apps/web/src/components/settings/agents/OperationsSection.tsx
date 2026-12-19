@@ -26,7 +26,7 @@ import { memo, useCallback } from "react";
 import { useUpdateProject, useUpdateSettings } from "~/state/mutations";
 import { useOperationSettings, useOverridingProjects, useSettings } from "~/state/queries";
 import { OverriddenInProjects } from "../SettingsScope";
-import { SettingsRow, SettingsSection, SettingsSubsection } from "../settingsLayout";
+import { SettingsLink, SettingsRow, SettingsSection, SettingsSubsection } from "../settingsLayout";
 import { CONTROL_PICKER } from "./SplitCard";
 
 const HEADLESS_LABELS = HEADLESS_HARNESSES.map((h) => PROVIDERS[h].label);
@@ -156,7 +156,9 @@ export function ProjectReviewerRow({ project }: { project: Project }) {
   const updateProject = useUpdateProject();
   if (!settings) return null;
   const ctx = { projectOverride: project.reviewModel };
-  const line = (op: "reviewer" | "boardReviewer") => resolvesTo(op, ctx, settings).text.replace(/^Resolves to /, "");
+  const reviewer = resolvesTo("reviewer", ctx, settings);
+  const board = resolvesTo("boardReviewer", ctx, settings);
+  const line = ({ text }: { text: string }) => text.replace(/^Resolves to /, "");
   return (
     <SettingsRow
       id="project.overrides.reviewer"
@@ -168,10 +170,17 @@ export function ProjectReviewerRow({ project }: { project: Project }) {
           : null
       }
       status={
-        <>
-          <span className="block">Reviewer subagent: {line("reviewer")}</span>
-          <span className="block">Board reviewer: {line("boardReviewer")}</span>
-        </>
+        // Neither can run: one line, not each reason naming its role and the same page.
+        !reviewer.ok && !board.ok ? (
+          <span>
+            Needs a provider: <SettingsLink to="agents.providers">Agents › Providers</SettingsLink>
+          </span>
+        ) : (
+          <>
+            <span className="block">Reviewer subagent: {line(reviewer)}</span>
+            <span className="block">Board reviewer: {line(board)}</span>
+          </>
+        )
       }
       control={
         <ModelChoicePicker

@@ -15,8 +15,27 @@ const { board } = splitBoardPath(typeof location === "undefined" ? "/" : locatio
 /** In front of everything this board serves: `/b/<id>`, or nothing at an address without a board. */
 export const boardBase: string = board ? boardBasePath(board) : "";
 
-/** Where something of this board's is: `path` starts with a slash. */
+/** Where a page of this board's is: `path` starts with a slash. */
 export const onBoard = (path: string): string => `${boardBase}${path}`;
+
+/**
+ * The board an address without one was opened on, once the server has said which (`pinBoard`). A request from the page
+ * names it from then: at such an address the server answers for its default board, which archiving this one changes,
+ * and the page would read and write another board's data before it is sent on.
+ */
+let pinned: string | null = null;
+
+/** Takes the board the server says this page is on; the first answer stands. Returns the page's board. */
+export function pinBoard(id: string): string {
+  pinned ??= board ?? id;
+  return pinned;
+}
+
+/** Whether requests know their board: the address names it, or the server has said. */
+export const boardKnown = (): boolean => board !== null || pinned !== null;
+
+/** Where a program path (`/api/…`, `/events`) of this board is: under the board's id once that is known. */
+export const toBoard = (path: string): string => `${board || !pinned ? boardBase : boardBasePath(pinned)}${path}`;
 
 /** This board's address, for prompts and links that are used outside this page. */
 export const boardUrl = (): string => `${location.origin}${boardBase}`;

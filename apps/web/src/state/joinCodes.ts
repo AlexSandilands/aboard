@@ -1,5 +1,7 @@
 import { JOIN_CODES_PATH, type JoinCodeStatus, type NewJoinCode } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
+import { cancelIfClosed } from "~/lib/request.logic";
 import { ApiError, api } from "~/lib/api";
 import { queryKeys } from "./queries";
 
@@ -25,8 +27,17 @@ export interface JoinCode {
 
 /** One code to join the board with (docs/features/fleet.md#joining-with-a-code): making it and following it. */
 export function useJoinCode(): JoinCode {
+  // Which opening of the window a code is for: one made for a window closed since is cancelled as it arrives.
+  const opening = useRef(0);
   const make = useMutation({
-    mutationFn: () => api<NewJoinCode>(JOIN_CODES_PATH, { method: "POST" }),
+    mutationFn: () => {
+      const asked = opening.current;
+      return cancelIfClosed(
+        api<NewJoinCode>(JOIN_CODES_PATH, { method: "POST" }),
+        () => opening.current === asked,
+        (id) => api<void>(codePath(id), { method: "DELETE" }),
+      );
+    },
   });
   const cancel = useMutation({
     // One that can't be cancelled runs out by itself.
@@ -51,6 +62,7 @@ export function useJoinCode(): JoinCode {
     error: make.error,
     make: () => make.mutate(),
     close: () => {
+      opening.current += 1;
       if (id && (!status.data || status.data.state === "waiting") && !isGone(status.error)) cancel.mutate(id);
       make.reset();
     },

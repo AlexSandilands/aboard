@@ -47,7 +47,7 @@ export function BoardSwitcher() {
           ))}
         </MenuGroup>
         <MenuSeparator />
-        <MenuItem onClick={() => openSettings("integrations.boards")}>
+        <MenuItem onClick={() => openSettings("server.boards")}>
           <LayoutListIcon /> Manage boards
         </MenuItem>
       </MenuPopup>

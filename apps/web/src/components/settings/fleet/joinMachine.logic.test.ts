@@ -1,6 +1,15 @@
 import type { JoinCodeStatus, Machine, TaskHold, TaskStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { canJoinAt, connectCommand, countdown, joinStep, joinUrlFrom, replacedTasks } from "./joinMachine.logic";
+import {
+  canJoinAt,
+  connectCommand,
+  countdown,
+  joinCommand,
+  joinStep,
+  joinUrlFrom,
+  proxyPaths,
+  replacedTasks,
+} from "./joinMachine.logic";
 
 const status = (over: Partial<JoinCodeStatus> = {}): JoinCodeStatus => ({
   id: "c1",
@@ -69,6 +78,19 @@ describe("the connect command", () => {
     expect(canJoinAt("https://board.example.com", { url, listens: false, fixed: false })).toBe(true);
     expect(canJoinAt(null, { url: null, listens: true, fixed: false })).toBe(false);
   });
+
+  it("offers the command only at an address the machine can reach, as the warning says", () => {
+    const url = "http://100.85.171.17:4319";
+    const code = { code: "222S-W6Q2" };
+    expect(joinCommand(url, { url, listens: true, fixed: false }, code, "")).toBe(connectCommand(url, "222S-W6Q2"));
+    // Not listening beyond this computer: a copyable command would never connect.
+    expect(joinCommand(url, { url, listens: false, fixed: false }, code, "")).toBeNull();
+    const proxy = "https://board.example.com";
+    expect(joinCommand(proxy, { url, listens: false, fixed: false }, code, "/b/k3f9x2ab")).toBe(
+      connectCommand(`${proxy}/b/k3f9x2ab`, "222S-W6Q2"),
+    );
+    expect(joinCommand(url, { url, listens: true, fixed: false }, null, "")).toBeNull();
+  });
 });
 
 describe("the tasks of a machine being replaced", () => {
@@ -89,5 +111,12 @@ describe("the tasks of a machine being replaced", () => {
     const { started, planned } = replacedTasks(tasks, "m1");
     expect(started.map((t) => t.id)).toEqual(["b", "c"]);
     expect(planned.map((t) => t.id)).toEqual(["a"]);
+  });
+});
+
+describe("proxyPaths", () => {
+  it("names the paths a machine calls, under the board's own address when the page has one", () => {
+    expect(proxyPaths("")).toEqual(["/fleet/connect", "/fleet/join"]);
+    expect(proxyPaths("/b/main")).toEqual(["/b/main/fleet/connect", "/b/main/fleet/join"]);
   });
 });

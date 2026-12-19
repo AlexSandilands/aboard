@@ -276,7 +276,7 @@ opt-in, and the `providers` setting keeps `{ id, enabled, cliPath }` for each on
 Providers** is a switch per offered provider (`CloudProvidersSection`): the agents the machines use for the board's
 tasks. Each CLI, its path and its login are the machine's own: **On each machine**, under the switches, has a card per
 machine with each switched-on provider's CLI (found, version, a path set for that machine), the board's MCP entry in
-it, its models and **Rescan**, and its card under Settings → Integrations → Fleet says which are ready
+it, its models and **Rescan**, and its card under Settings → Server → Fleet says which are ready
 ([Fleet](fleet.md#status-and-logins)). A
 provider that isn't added, or is switched off, shows nowhere else: not in the plan dialogs and T3 menus
 (`canStartProjectT3Thread`), the Models page's columns, or the model pickers' provider tabs. A provider the board
