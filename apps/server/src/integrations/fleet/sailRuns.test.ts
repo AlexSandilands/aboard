@@ -231,4 +231,15 @@ describe("a custom automation on a machine", () => {
     expect(script.cwd).toBeTruthy();
     expect((script.context as { project: { path: string | null } }).project.path).toBe(script.cwd);
   });
+
+  it("tests a script in a folder project's folder on its machine", async () => {
+    const { s, machine, did } = await setup();
+    const folder = temp("folder-project-");
+    const notes = asOwner(() => s.projects.create({ onMachine: { machineId: machine.id, folder } }));
+    const answer = await asOwner(() =>
+      s.customAutomations.testScript({ projectId: notes.id, script: CHECK, role: "action", name: "Draft" } as never),
+    );
+    expect(answer.exitCode).toBe(0);
+    expect(did.scripts[0]?.cwd).toBe(folder);
+  });
 });

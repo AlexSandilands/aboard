@@ -98,6 +98,16 @@ describe("placesOf", () => {
     const projects = ["q", "off", "p"].map((id) => ({ id, title: id }));
     expect(placesOf(places, SAIL_ORCHESTRATE, projects).map((p) => p.title)).toEqual(["q", "p"]);
   });
+
+  it("offers no pick of a machine for a folder project, which only its own machine can work on", () => {
+    const places = [place(), place({ projectId: "notes" })];
+    const projects = ["p", "notes"].map((id) => ({ id, title: id }));
+    const rows = placesOf(places, SAIL_ORCHESTRATE, projects, new Set(["notes"]));
+    expect(rows.map((r) => [r.title, r.pickable])).toEqual([
+      ["p", true],
+      ["notes", false],
+    ]);
+  });
 });
 
 describe("placesInfo", () => {
