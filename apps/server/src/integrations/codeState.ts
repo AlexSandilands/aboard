@@ -25,16 +25,19 @@ export async function taskCodeState(input: {
   machineId?: string;
 }): Promise<TaskCodeState> {
   const { root, runGit, defaultBranch } = input;
+  // A git that never answered (timed out, not found) is -1: no exit code git gives, so never read as one of its "no".
   const git = (args: string[], cwd: string) =>
-    runGit(args, cwd).catch((error: unknown) => ({ code: 1, stdout: "", stderr: String(error) }));
+    runGit(args, cwd).catch((error: unknown) => ({ code: -1, stdout: "", stderr: String(error) }));
   // The checkout's worktrees, read here so a failure is told from a folder with none: a git that can't read the
   // repository at all leaves everything about it unknown. A folder that isn't a repository (a folder project's) has none.
   let worktrees: GitWorktree[] = [];
   let unreadable = false;
+  let notARepository = false;
   if (root) {
     const list = await git(["worktree", "list", "--porcelain"], root);
     if (list.code === 0) worktrees = parseWorktrees(list.stdout);
-    else unreadable = !NOT_A_REPOSITORY.test(list.stderr);
+    else if (list.code > 0 && NOT_A_REPOSITORY.test(list.stderr)) notARepository = true;
+    else unreadable = true;
   }
   const found = await taskBranches({
     task: input.task,
@@ -51,12 +54,12 @@ export async function taskCodeState(input: {
     ...active,
     ...found,
   ].map((b) => b.name);
-  if (!root) {
+  if (!root || notARepository) {
     return {
       branch: candidates[0] ?? null,
       unpushed: [],
       dirty: [],
-      ...(input.lastCommits ? { lastCommits: [], noCheckout: true as const } : {}),
+      ...(input.lastCommits ? { lastCommits: [], ...(root ? {} : { noCheckout: true as const }) } : {}),
     };
   }
 
@@ -99,29 +102,40 @@ export async function taskCodeState(input: {
   };
   for (const b of found) if (b.worktreePath) paths.add(b.worktreePath);
   for (const path of input.worktrees ?? []) paths.add(path);
+  // The branch a folder has checked out: the worktree list's word for a worktree it names (it reads a repository with
+  // no commits yet too), else HEAD's. Null for a detached HEAD; undefined when git couldn't say.
+  const listed = new Map(worktrees.map((w) => [canonicalPath(w.path), w.branch]));
+  const branchAt = async (path: string): Promise<string | null | undefined> => {
+    const real = canonicalPath(path);
+    if (listed.has(real)) return listed.get(real);
+    const head = await git(["rev-parse", "--abbrev-ref", "HEAD"], path);
+    if (head.code !== 0) return undefined;
+    return head.stdout.trim() === "HEAD" ? null : head.stdout.trim();
+  };
   // The project's own checkout, while it has one of the task's branches checked out (a session in This checkout).
-  const rootHead = await git(["rev-parse", "--abbrev-ref", "HEAD"], root);
-  if (rootHead.code === 0 && names.has(rootHead.stdout.trim())) paths.add(root, true);
+  const rootBranch = await branchAt(root);
+  if (rootBranch && names.has(rootBranch)) paths.add(root, true);
 
   const dirty: TaskCodeState["dirty"] = [];
   // What git failed to read is unknown, never clean: a hand-over judged on it would leave work behind.
   const unreadDirty: string[] = [];
   // Which branch the checkout has out is unknown: it may be one of the task's, with changes.
-  if (rootHead.code !== 0) unreadDirty.push(root);
+  if (rootBranch === undefined) unreadDirty.push(root);
   const unreadUnpushed: string[] = [];
   for (const path of paths) {
     // A worktree already removed holds nothing.
     if (!existsSync(path)) continue;
-    const head = await git(["rev-parse", "--abbrev-ref", "HEAD"], path);
-    const onBranch = head.code === 0 && head.stdout.trim() !== "HEAD" ? head.stdout.trim() : null;
+    const onBranch = await branchAt(path);
     if (onBranch) names.add(onBranch);
+    // Its branch may hold commits origin hasn't, and nothing here can name it to count them.
+    if (onBranch === undefined) unreadUnpushed.push(`the branch checked out in ${path}`);
     const status = await git(["status", "--porcelain"], path);
     if (status.code !== 0) {
       unreadDirty.push(path);
       continue;
     }
     const files = status.stdout.split("\n").filter((line) => line.trim()).length;
-    if (files > 0) dirty.push({ path, branch: onBranch, files });
+    if (files > 0) dirty.push({ path, branch: onBranch ?? null, files });
   }
 
   const unpushed: TaskCodeState["unpushed"] = [];
