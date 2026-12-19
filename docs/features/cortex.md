@@ -505,11 +505,12 @@ build stage of their own. It has no `gh`, so what reads pull requests and issues
 bucket and the variables. It leaves alone those the owner fills in (`variables.ignore`), and can't make the public
 address. It isn't `railway.json`, which Railway closed to new services and stops reading on 2027-01-01.
 
-The **Deploy on Railway** button in the guide and the README opens a Railway template, which lives in the maintainer's
-Railway account and not in the repo. To make it: apply the file to a project, generate a domain for port 4319, check that it
+A **Deploy on Railway** button would open a Railway template, which lives in the maintainer's Railway account and not
+in the repo. It isn't published yet, so the guide and the README have no button: anyone could publish a template at the
+address it would use, and it would ask people for their sign-in keys. To make it: apply the file to a project, generate a domain for port 4319, check that it
 works, then **Project Settings → Generate Template from Project**. In the template, the three variables of the owner are
 required and empty, and `ABOARD_COOKIE_SECRET` is `${{secret(48)}}`, never the project's own. Check that the volume, its
-daily backups and the bucket came along: Railway's docs don't say that they do. Publish it, and put its address behind both buttons.
+daily backups and the bucket came along: Railway's docs don't say that they do. Publish it, and add the button back to the guide and the README with its address.
 
 ### Backup to a GitHub repository
 
