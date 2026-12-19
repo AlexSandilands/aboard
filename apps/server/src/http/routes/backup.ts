@@ -1,7 +1,5 @@
 import {
-  BackupTaskNumber,
   BackupSource,
-  BoardDump,
   CLOUD_BACKUPS_PATH,
   ConnectCloudBackupInput,
   DeployKeyInput,
@@ -10,23 +8,14 @@ import {
   RestoreTasksInput,
 } from "@repo/contracts";
 import type { Hono } from "hono";
-import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { actorOf, handle, parseBody, parseQuery } from "../respond.ts";
 
-const RestoreTaskBody = z.object({
-  dump: BoardDump,
-  number: BackupTaskNumber,
-  force: z.boolean().optional(),
-  /** The backup folder the dump was read from (the CLI runs on this machine), for the task's pasted images. */
-  attachmentsFrom: z.string().nullable().optional(),
-});
-
 /**
- * Git backup status, the repo's machine folders, "Back up now", putting one task back from a backup
- * (the CLI's restore-task), and restoring from the backup repo's commits (Settings → Board → Data → Restore).
+ * Git backup status, the repo's machine folders, "Back up now", and restoring from the backup repo's commits (Settings →
+ * Board → Data → Restore). Putting one task back from a backup file is the CLI's (restore-task), with the server stopped.
  */
-export function registerBackupRoutes(app: Hono, { services, integrations }: AppContext): void {
+export function registerBackupRoutes(app: Hono, { integrations }: AppContext): void {
   app.get(
     "/api/backup/status",
     handle((c) => c.json(integrations.backupStatus())),
@@ -89,15 +78,6 @@ export function registerBackupRoutes(app: Hono, { services, integrations }: AppC
     handle(async (c) => {
       await integrations.disconnectCloudBackup();
       return c.json({ ok: true });
-    }),
-  );
-  app.post(
-    "/api/backup/restore-task",
-    handle(async (c) => {
-      const { dump, number, force, attachmentsFrom } = await parseBody(c, RestoreTaskBody);
-      return c.json(
-        services.backup.restoreTask(dump, number, { force: force ?? false, actor: actorOf(c), attachmentsFrom }),
-      );
     }),
   );
 }

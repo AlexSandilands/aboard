@@ -63,6 +63,8 @@ export const ApprovalTrust = z.object({
   machineId: z.string(),
   deviceId: z.string().nullable(),
   level: MachineTrust.exclude(["ask"]),
+  /** The number of the last lowering of any machine's trust when it approved: later ones withdraw it (ADR 0046). */
+  after: z.number().int().optional(),
 });
 export type ApprovalTrust = z.infer<typeof ApprovalTrust>;
 

@@ -4,23 +4,27 @@ import {
   DEVICES_PATH,
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
+  GITHUB_APP_PATH,
   JOIN_CODES_PATH,
   SESSION_PATH,
   SIGN_IN_PAGE_PATH,
   SIGN_OUT_PATH,
   SIGN_IN_PATH,
   type BoardEvent,
+  type GithubAppStart,
 } from "@repo/contracts";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.ts";
 import { createMachineToolCaller } from "../mcp/server.ts";
+import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import type { RedirectSignIn } from "../integrations/signIn/types.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
 import { UNUSED_CREDENTIAL_MS } from "../services/devices.ts";
 import type { SignInConfig } from "../signInConfig.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
+import { asRequester } from "../services/requester.ts";
 
 const HOST = "board.example.com";
 const ORIGIN = `https://${HOST}`;
@@ -228,7 +232,6 @@ describe("a cloud server's guard", () => {
     expect([...open].toSorted()).toEqual([
       "POST /api/attachments",
       "POST /api/backup/import-tasks",
-      "POST /api/backup/restore-task",
       "POST /api/backup/restore-tasks",
       "POST /api/backup/run",
       "POST /api/integrations/t3/connect",
@@ -501,6 +504,69 @@ describe("a Cortex with local sign-in", () => {
     expect((await letIn(page)).status).toBe(303);
     // Its own work is the owner's as before: the board and MCP.
     expect((await ask("/api/board")).status).toBe(200);
+  });
+
+  it("doesn't take another site's request for a page of this server (m8)", async () => {
+    const { ask } = localCortex();
+    // A link or an image on another site: no Origin on a GET, and Sec-Fetch-Site says where it came from.
+    // `same-site` is a page of another port on this computer (another server's), never this one's own.
+    for (const site of ["cross-site", "same-site"]) {
+      expect([site, (await ask(DEVICES_PATH, { headers: { "sec-fetch-site": site } })).status]).toEqual([site, 403]);
+    }
+    for (const site of ["same-origin", "none"]) {
+      expect([site, (await ask(DEVICES_PATH, { headers: { "sec-fetch-site": site } })).status]).toEqual([site, 200]);
+    }
+  });
+
+  it("takes the browser's way back from GitHub, a navigation from another site, to the GitHub App's two returns (R3)", async () => {
+    const github = createFakeGithubApp();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = createTestHarness({ role: "cortex", signIn: LOCAL_SIGN_IN, integrations: { githubFetch: github.fetch } });
+    const ask = (path: string, headers: Record<string, string>, method = "GET") =>
+      h.app.request(
+        path,
+        { method, headers: { host: "127.0.0.1:4317", ...headers } },
+        { incoming: { socket: { remoteAddress: "127.0.0.1" } } },
+      );
+    const page = { origin: "http://127.0.0.1:4317", "sec-fetch-site": "same-origin" };
+    const start = (await (await ask(`${GITHUB_APP_PATH}/start`, page, "POST")).json()) as GithubAppStart;
+    const state = new URLSearchParams(new URL(start.action).search).get("state")!;
+    const fromGithub = { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+    const query = new URLSearchParams({ code: github.issueCode(), state }).toString();
+    const back = await ask(`${GITHUB_APP_PATH}/callback?${query}`, fromGithub);
+    expect(back.status).toBe(302);
+    expect(back.headers.get("location")).toBe(`https://github.com/apps/${github.app.slug}/installations/new`);
+    const installed = await ask(`${GITHUB_APP_PATH}/installed?installation_id=1&setup_action=install`, fromGithub);
+    expect(installed.headers.get("location")).toContain("github=installed");
+    // The rest of the GitHub App's routes stay a page's of this server.
+    expect((await ask(GITHUB_APP_PATH, fromGithub)).status).toBe(403);
+    expect((await ask(`${GITHUB_APP_PATH}/start`, { "sec-fetch-site": "cross-site" }, "POST")).status).toBe(403);
+  });
+
+  it("lets a program on this computer approve a machine's task, as the owner (m6: #E8's decision, ADR 0046)", async () => {
+    const { h, ask } = localCortex();
+    const { device } = h.services.devices.add({ kind: "runner", name: "vm" });
+    const vm = h.services.fleet.add({
+      instanceId: crypto.randomUUID(),
+      name: "vm",
+      routes: [{ kind: "socket", deviceId: device.id }],
+    });
+    const project = h.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asRequester(h.services.machineTrust.requester(h.services.fleet.get(vm.id)), () =>
+      h.services.tasks.create({ projectId: project.id, title: "From an email", plan, status: "backlog" }),
+    );
+    const gate = h.services.tasks.summary(task.id).gate!;
+    expect(gate.needed).toBe(true);
+    // As curl sends it: this computer's Host, no Origin, no Sec-Fetch-Site and no credential. Under `local` every caller
+    // here is the owner; a page alone would be the browser-only reading, which the owner didn't choose.
+    const res = await ask(
+      `/api/tasks/${task.id}/move`,
+      { method: "POST", headers: { "content-type": "application/json" } },
+      JSON.stringify({ status: "planned", approving: gate.version }),
+    );
+    expect(res.status).toBe(200);
+    expect(h.services.tasks.summary(task.id).gate).toMatchObject({ needed: false, approval: { how: "planned" } });
   });
 
   it("holds this computer to the localhost guard's checks: its own Host and Origin, and no proxy's headers", async () => {

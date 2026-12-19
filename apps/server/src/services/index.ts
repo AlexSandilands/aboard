@@ -182,6 +182,8 @@ export interface ServiceDeps {
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
   ownRunner?: () => string | null;
+  /** A Cortex's: the id of the credential this computer's runner connects with (machineTrust.ts). */
+  ownRunnerDevice?: () => string | null;
   /** Whether nobody signs in on this computer (`local` sign-in), where an agent here is the owner. */
   localSignIn?: boolean;
 }
@@ -256,6 +258,9 @@ export function createServices(deps: ServiceDeps): Services {
   const approvals = createApprovalsService(core, {
     role,
     detail: (id) => all!.tasks.detail(id),
+    trustNow: (deviceId) => all!.devices.trustOf(deviceId),
+    lastLowering: () => all!.devices.lastLowering(),
+    lowestAfter: (deviceId, seq) => all!.devices.lowestAfter(deviceId, seq),
   });
   const workingCopies = createWorkingCopiesService(core, {
     projects,
@@ -425,6 +430,7 @@ export function createServices(deps: ServiceDeps): Services {
     devices,
     fleet,
     ownRunner: deps.ownRunner ?? (() => null),
+    ownRunnerDevice: deps.ownRunnerDevice ?? (() => null),
     localSignIn: deps.localSignIn ?? false,
     approvals: () => approvals,
   });
@@ -435,6 +441,7 @@ export function createServices(deps: ServiceDeps): Services {
   const joinCodes = createJoinCodesService(core, {
     devices,
     fleet,
+    ownRunner: deps.ownRunner ?? (() => null),
     ...(shared ? { wrongCodes: shared.wrongCodes } : {}),
   });
   const sail = createSailService(core, {
@@ -573,5 +580,8 @@ export function createServices(deps: ServiceDeps): Services {
     projectFolders: createProjectFoldersService(core),
     usage,
   };
+  // Trust lowered while this board was archived, or a sweep cut short, is put right as it opens (M40). An archived
+  // board can't be written: it opens anew when it is restored, and is checked then.
+  if (!shared?.readOnly()) approvals.recheckTrust();
   return all;
 }

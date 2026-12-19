@@ -62,14 +62,3 @@ const KINDS = { browser: "owner", client: "client", connector: "connector", runn
 /** A request without a credential is the server's own (a tool it runs for a machine). */
 export const requesterOf = (device: Device | null): Requester =>
   device ? { kind: KINDS[device.kind], id: device.id, name: device.name } : { kind: "board", id: null, name: null };
-
-/**
- * The name of the machine the running code acts for when the owner made it Trusted (ADR 0046), whose agents' tasks the
- * owner alone moves to Planned; null for anyone else.
- */
-export const trustedMachine = (): string | null => {
-  const requester = currentRequester();
-  return requester?.kind === "runner" && requester.trust?.level === "trusted"
-    ? (requester.name ?? "This machine")
-    : null;
-};
