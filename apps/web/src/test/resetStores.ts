@@ -12,7 +12,12 @@ type Store = Pick<StoreApi<object>, "setState"> & { getInitialState: () => objec
 const isStore = (value: unknown): value is Store =>
   typeof value === "function" && "getInitialState" in value && "setState" in value;
 
-const stores: Store[] = [useConnection, useMachineFocus, useThemeEditorStore, ...Object.values(ui).filter(isStore)];
+const stores: Store[] = [
+  useConnection,
+  useMachineFocus,
+  useThemeEditorStore,
+  ...Object.values(ui as Record<string, unknown>).filter(isStore),
+];
 
 afterEach(() => {
   for (const store of stores) store.setState(store.getInitialState(), true);

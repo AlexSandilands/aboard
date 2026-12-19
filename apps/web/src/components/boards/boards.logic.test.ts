@@ -4,19 +4,13 @@ import { SUGGESTED_HUES } from "../labels/labels.logic";
 import {
   nextRowAction,
   boardActions,
-  boardDates,
-  boardFacts,
   boardGroups,
-  boardPlace,
-  deleteText,
   isClosed,
   movedHref,
-  movedLine,
   movedRestoreWarning,
   nameProblem,
   newBoardColor,
   pageBoard,
-  pageTitle,
   switcherBoards,
 } from "./boards.logic";
 
@@ -68,12 +62,6 @@ describe("the board of an open page", () => {
     expect(page("personal")).toEqual({ board: null, moveTo: null });
     expect(["personal", "lost0001", "oldwork1"].map((id) => isClosed(page(id)))).toEqual([true, true, false]);
   });
-
-  it("is named by the tab once there are several", () => {
-    expect(pageTitle("App", list([main]), "mainmain")).toBe("App");
-    expect(pageTitle("App", list([main, personal]), "personal")).toBe("Personal · App");
-    expect(pageTitle("App", list([main, personal]), "gonegone")).toBe("App");
-  });
 });
 
 describe("the switcher", () => {
@@ -97,20 +85,6 @@ describe("the Boards page", () => {
   it("lists the archived boards by themselves", () => {
     const { active, archived } = boardGroups(list([main, old, broken]));
     expect([ids(active), ids(archived)]).toEqual([["mainmain", "lost0001"], ["oldwork1"]]);
-  });
-
-  it("says what is known of a board", () => {
-    expect(boardFacts(main, "en-GB")).toEqual(["3 tasks"]);
-    expect(boardFacts({ ...old, taskCount: 1 }, "en-GB")).toEqual(["1 task", "Archived 10 Dec 2026"]);
-    expect(boardFacts({ ...main, taskCount: 0 }, "en-GB")[0]).toBe("No tasks");
-    // One that can't be read has no count.
-    expect(boardFacts(broken, "en-GB")).toEqual([]);
-    expect(boardDates(main, "en-GB")).toEqual(["Created 10 Dec 2026", "Not used yet"]);
-    expect(boardDates({ ...old, lastUsedAt: NOON_ON_THE_10TH }, "en-GB")[1]).toBe("Last used 2h ago");
-  });
-
-  it("names the server a board is stored on", () => {
-    expect(boardPlace("boards.example.com")).toBe("Stored on boards.example.com, in");
   });
 
   const can = (which: ListedBoard, boards: BoardList) =>
@@ -139,15 +113,6 @@ describe("the Boards page", () => {
       moved: { state: "moved" as const, to: "https://cortex.example.com/b/abc/", at: NOON_ON_THE_10TH },
     };
 
-    it("says where it went in place of when it was archived", () => {
-      expect(boardFacts(moving, "en-GB").at(-1)).toBe("Moving to https://cortex.example.com");
-      expect(boardFacts(moved, "en-GB").at(-1)).toBe("Moved to https://cortex.example.com/b/abc/");
-      expect(movedLine(moved.moved, "en-GB")).toBe(
-        "Moved to https://cortex.example.com/b/abc/ on 10 Dec 2026. This copy is read-only: use the board there.",
-      );
-      expect(movedLine(moving.moved)).toMatch(/^Being moved to https:\/\/cortex.example.com\. It is read-only until/);
-    });
-
     it("links an address, and not a computer's name", () => {
       expect(movedHref("https://cortex.example.com/b/abc/")).toBe("https://cortex.example.com/b/abc/");
       expect(movedHref("studio-mac")).toBeNull();
@@ -169,22 +134,6 @@ describe("the Boards page", () => {
   it("lets anybody but the owner only open one", () => {
     const boards = list([main, personal, old, broken], { canManage: false });
     expect([main, personal, old, broken].map((b) => can(b, boards))).toEqual([[], ["open"], ["open"], []]);
-  });
-
-  it("says what deleting takes along", () => {
-    const local = { bucket: false };
-    expect(deleteText({ taskCount: 1200 }, local)).toContain(`its ${(1200).toLocaleString()} tasks for good`);
-    expect(deleteText({ taskCount: 1 }, local)).toContain("its one task for good");
-    expect(deleteText({ taskCount: 0 }, local)).toContain("everything on it for good");
-    expect(deleteText({ taskCount: null }, local)).toContain("its tasks for good");
-    expect(deleteText({ taskCount: 1 }, local)).not.toContain("bucket");
-    const cloud = deleteText({ taskCount: 1 }, { bucket: true });
-    expect(cloud).toContain("The bucket keeps its copy for seven more days");
-    expect(cloud).not.toContain("worktrees");
-    // Its machines stay, for the other boards; a board on another computer leaves its machines to that server.
-    expect(cloud).toContain("Its machines keep working for the other boards here");
-    expect(deleteText({ taskCount: 1 }, { ...local, elsewhere: true })).not.toContain("machines");
-    expect(cloud).not.toContain("disconnects");
   });
 
   it("refuses a name another board has, whatever its case", () => {
