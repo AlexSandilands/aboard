@@ -413,6 +413,11 @@ export interface DefaultBranchMergeInput {
   /** The head commit every condition was checked at; the merge is refused if the PR moved past it. */
   headOid: string;
   method: MergeMethod;
+  /**
+   * Run after the host's last read, just before it merges: throws to merge nothing. The task's owner may have switched
+   * auto-merge off while the host answered.
+   */
+  stillAllowed?: () => void;
 }
 
 /** The epic's draft PR into the default branch. */

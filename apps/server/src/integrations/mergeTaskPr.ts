@@ -152,11 +152,12 @@ export async function mergeTaskPr(
   // Only once the snapshot's checks pass (or only its account stops it), so a refusal never needs the host.
   const judged = verdict.kind === "ready" || verdict.reason === CANT_MERGE ? verdict.link : null;
   const host = judged ? hosts.forHost(judged.ref.host) : null;
+  let mayMerge: boolean | undefined;
   if (judged && host?.mergeAllowed) {
-    const allowed = await host.mergeAllowed(judged.ref);
+    mayMerge = await host.mergeAllowed(judged.ref);
     // Judged again on the task as it is now: its owner may have switched auto-merge off while the host answered.
     task = services.tasks.summary(taskId);
-    verdict = autoMergeVerdict(services, task, now, allowed);
+    verdict = autoMergeVerdict(services, task, now, mayMerge);
   }
   if (verdict.kind !== "ready") {
     if (verdict.reason === CANT_MERGE && verdict.link) {
@@ -180,7 +181,23 @@ export async function mergeTaskPr(
   const via = input.via ?? "merge_task_pr";
   let already = false;
   try {
-    await merges.mergeIntoDefaultBranch(link, { base: baseRef, headOid, method });
+    await merges.mergeIntoDefaultBranch(link, {
+      base: baseRef,
+      headOid,
+      method,
+      // Judged once more after the host's last read, on this PR at this head: auto-merge switched off, or the task
+      // gaining another PR or something at work, while the host answered stops the merge.
+      stillAllowed: () => {
+        const current = services.tasks.summary(taskId);
+        const again = autoMergeVerdict(services, current, Date.now(), mayMerge);
+        if (again.kind !== "ready") throw refuse(current, again.reason);
+        if (again.link.id !== link.id || again.headOid !== headOid) {
+          throw refuse(current, `PR #${link.ref.number} changed while it was being merged`);
+        }
+        const busyNow = deps.busy?.(taskId);
+        if (busyNow) throw refuse(current, `${busyNow}; merge it once that has finished`);
+      },
+    });
   } catch (error) {
     if (!(error instanceof AlreadyMergedError)) throw error;
     already = true;

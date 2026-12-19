@@ -56,7 +56,9 @@ function setup() {
   const s = h.services;
   // The real mergeTaskPr, over a fake host merge: what Into main calls in the app.
   const merges = {
-    mergeIntoDefaultBranch: async (link: TaskLink, input: DefaultBranchMergeInput) => {
+    mergeIntoDefaultBranch: async (link: TaskLink, { stillAllowed, ...input }: DefaultBranchMergeInput) => {
+      // As the host does, after its last read.
+      stillAllowed?.();
       merged.push({ linkId: link.id, input });
       if (mergeError) {
         onFail?.(link);

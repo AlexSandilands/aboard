@@ -18,14 +18,16 @@ const never = (): never => {
 };
 
 /** GitHub with the app made, and its API answered by the fake that holds the PRs. */
-function cloud(opts: { issue?: (url: string) => Response; down?: () => boolean } = {}) {
+function cloud(
+  opts: { issue?: (url: string) => Response; down?: () => boolean; graphql?: (body: string) => void } = {},
+) {
   const gh = createFakeGithub();
-  const api: FetchFn = (url, init) =>
-    opts.down?.()
-      ? Promise.reject(new TypeError("fetch failed"))
-      : url.endsWith("/graphql")
-        ? gh.fetch(url, init)
-        : Promise.resolve(opts.issue?.(url) ?? Response.json({}, { status: 404 }));
+  const api: FetchFn = (url, init) => {
+    if (opts.down?.()) return Promise.reject(new TypeError("fetch failed"));
+    if (!url.endsWith("/graphql")) return Promise.resolve(opts.issue?.(url) ?? Response.json({}, { status: 404 }));
+    opts.graphql?.(typeof init?.body === "string" ? init.body : "");
+    return gh.fetch(url, init);
+  };
   const github = createFakeGithubApp({ owner: "Kay", api });
   const h = createTestHarness({ role: "cortex", integrations: { githubFetch: github.fetch } });
   const project = h.services.projects.create({ title: "Board", repository: "github.com/kay/board" });
@@ -184,6 +186,27 @@ describe("a cloud server's poll", () => {
     // While the merge asks GitHub what the app may do.
     c.h.services.tasks.update(c.task.id, { autoMerge: false }, "user");
     expect(await merging).toBeInstanceOf(Error);
+    expect(c.gh.mutations.map((m) => m.operation)).not.toContain("MergePullRequest");
+    expect(c.h.services.tasks.summary(c.task.id).status).toBe("review");
+  });
+
+  it("merges nothing once the owner switched auto-merge off while GitHub was asked for the PR's target", async () => {
+    let switchOff = (): void => {};
+    const c = cloud({ graphql: (body) => body.includes("PullRequestMergeTarget") && switchOff() });
+    c.gh.prs.set("kay/board#7", fakePr());
+    await c.connect();
+    c.github.install({ id: 1, account: "kay", repositories: ["board"] });
+    c.h.services.plans.setPlan(
+      c.task.id,
+      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
+      "test",
+    );
+    const added = c.link();
+    await c.h.integrations.refreshLink(added.id);
+    c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
+    c.h.services.tasks.move(c.task.id, { status: "review" }, "test");
+    switchOff = () => void c.h.services.tasks.update(c.task.id, { autoMerge: false }, "user");
+    await expect(c.h.integrations.mergeTaskPr(c.task.id, {}, "agent")).rejects.toThrow(/auto-merge/i);
     expect(c.gh.mutations.map((m) => m.operation)).not.toContain("MergePullRequest");
     expect(c.h.services.tasks.summary(c.task.id).status).toBe("review");
   });
