@@ -584,7 +584,7 @@ values with spaces in full, flags named for a secret and their value (`--passwor
 `-u`, passwords in URLs, pairing codes and long runs of random mixed-case letters and digits, standard base64
 included, become `[redacted]`. Code beside a secret name is kept: a type, a call, another name, a number or a path
 (`password: string`, `PWD=/home/dev`), and so are long runs made of words (an identifier with a digit, a Claude
-project folder). A camelCase or dotted word is kept only beside a name written as code: after a flag, a name in
+project folder, a temp path whose folder names only look random). A camelCase or dotted word is kept only beside a name written as code: after a flag, a name in
 capitals (`API_TOKEN=…`) or a shell assignment with no spaces (`token=…`) it is redacted, since a short passphrase
 looks the same. Text is first cut to four times its limit, so a huge tool output isn't scanned whole, then
 redacted, then cut to the limit; a secret the first cut splits is the last run of non-space characters, which is
