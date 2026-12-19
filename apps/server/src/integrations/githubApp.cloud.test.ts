@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createFakeGithub, fakePr } from "../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
 import { createGitHosts, gitHostIssues } from "./gitHosts.ts";
 import { createGithubApp, githubAppLogin } from "./githubApp.ts";
 import { createGithubHost } from "./githubHost.ts";
@@ -103,6 +104,29 @@ describe("a cloud server's poll", () => {
     await h.integrations.mergePr(added.id, { action: "merge", method: "squash" });
     expect(gh.mutations.map((m) => m.operation)).toEqual(["MergePullRequest"]);
     expect(h.services.tasks.summary(task.id).status).toBe("done");
+  });
+
+  it("merges from the Merge button only for the owner at a browser, never for an agent's credential", async () => {
+    const { gh, github, h, task, connect, link } = cloud();
+    gh.prs.set("kay/board#7", fakePr());
+    await connect();
+    github.install({ id: 1, account: "kay", repositories: ["board"] });
+    h.services.plans.setPlan(task.id, { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] }, "test");
+    const added = link();
+    await h.integrations.refreshLink(added.id);
+    h.services.tasks.move(task.id, { status: "review" }, "test");
+    const merge = { method: "POST", json: { action: "merge", method: "squash" } };
+    // Auto-merge is off: an agent's credential is no person's click.
+    const { token } = h.services.devices.add({ kind: "client", name: "agent" });
+    const agent = await h.request(`/api/links/${added.id}/merge`, {
+      ...merge,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(agent.status).toBe(403);
+    expect(gh.mutations).toEqual([]);
+    const browser = await signInBrowser(h);
+    expect((await browser.request(`/api/links/${added.id}/merge`, merge)).status).toBe(200);
+    expect(gh.mutations.map((m) => m.operation)).toEqual(["MergePullRequest"]);
   });
 
   it("judges merge_task_pr by the app's grant too, not by the account that read the PR last", async () => {
