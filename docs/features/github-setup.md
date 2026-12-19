@@ -76,8 +76,9 @@ commitlint checks every commit in the PR, not only its title.
   - `static checks`: format, lint, typecheck, knip, doc links and `github:check`, once, on Ubuntu (none of them
     depends on the OS).
   - `test (<os>, packages)`: the contracts, desktop, web and scripts tests, then `pnpm desktop:build`.
-  - `test (<os>, server 1/4)` to `server 4/4`: the server suite, which is most of the time, in vitest shards
-    (`--shard`). The shards are split by each file's time on Windows CI, heaviest first, with the table in
+  - `test (ubuntu-latest, server 1/4)` to `server 4/4`, and `test (windows-latest, server 1/6)` to `server 6/6`: the
+    server suite, which is most of the time, in vitest shards (`--shard`). Windows has six, since the same suite takes
+    about three times as long there. The shards are split by each file's time on Windows CI, heaviest first, with the table in
     `apps/server/src/test/shardSequencer.ts`; a file it doesn't list counts as fast. Add a file there once it takes
     seconds.
   - `check (ubuntu-latest)` and `check (windows-latest)`: the required checks. Each is a small job on Ubuntu that
