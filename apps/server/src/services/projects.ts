@@ -39,7 +39,12 @@ function parentToSearch(dir: string): string | null {
   const parent = dirname(dir);
   if (parent === dir) return null;
   const ceilings = (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter).filter(Boolean);
-  return ceilings.some((ceiling) => resolve(ceiling) === parent) ? null : parent;
+  // Windows paths ignore case (`c:\users` is `C:\Users`), and git there compares them so.
+  const same =
+    process.platform === "win32"
+      ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+      : (a: string, b: string) => a === b;
+  return ceilings.some((ceiling) => same(resolve(ceiling), parent)) ? null : parent;
 }
 
 /**

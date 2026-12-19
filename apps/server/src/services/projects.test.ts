@@ -517,6 +517,21 @@ describe("repositoryRootOf", () => {
     // The ceiling itself is still looked in, from itself.
     expect(isPlainFolder(join(root, "ceiling"))).toBe(false);
   });
+
+  it("matches GIT_CEILING_DIRECTORIES whatever its case on Windows, as git there does", () => {
+    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
+    mkdirSync(join(root, ".git"));
+    mkdirSync(join(root, "ceiling", "notes"), { recursive: true });
+    // Named in another case than the folder: on Windows it is the same folder.
+    vi.stubEnv("GIT_CEILING_DIRECTORIES", join(root, "CEILING"));
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    onTestFinished(() => {
+      Object.defineProperty(process, "platform", platform);
+      vi.unstubAllEnvs();
+    });
+    expect(repositoryRootOf(join(root, "ceiling", "notes"))).toBe(join(root, "ceiling", "notes"));
+  });
 });
 
 describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
