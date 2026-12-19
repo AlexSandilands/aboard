@@ -1624,7 +1624,7 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
 
 Start planned's one-agent rule (above) is read at moments; between them, these still let a second agent start or lose
 an entry. Each needs Cortex to hold a lease on the task's start through the launch, which #428 adds. Each comes with
-the repro that showed it (PR #319's round 4 reviews).
+the repro that showed it (PR #319's round 4 and 5 reviews).
 
 - **The launch after the last ask.** Cortex's answer to `startCheck` isn't the last wait. A T3 launch still awaits
   T3's `server.getConfig`, `vcs.listRefs` and `orchestration.launchThread`; a headless one, its push guard, push-history
@@ -1633,7 +1633,8 @@ the repro that showed it (PR #319's round 4 reviews).
 - **A late idle answer.** A machine's thread status read before the run that launched the thread ended, but stored
   on Cortex after it, counts as a read after it (`syncedAt` is when Cortex stored it, compared inclusively). Repro:
   hold the machine's `/fleet/links/status` answer with idle, finish the run, deliver the answer: the next pass
-  launches.
+  launches. A tie does it too: store idle, then finish the run in the same (frozen) millisecond. A lease alone doesn't
+  tell an old or made-up word from a fresh one: the fix needs Cortex's own order of reads and ends.
 - **Reassignment.** Ending a hold marks the old machine's threads idle for display (`holds.ts`), which the rule takes
   as their word, though that machine, offline, still owes its stop report. Repro: thread working on machine A; take A
   offline, reassign to B, back to Planned: B launches. Its sessions are marked unknown, which now counts, so only
@@ -1644,7 +1645,19 @@ the repro that showed it (PR #319's round 4 reviews).
   other way, a Stop while an unrelated link is live gives the entry back.
 - **What `startCheck` doesn't ask.** It answers for a run Cortex sent the machine (`ranOn`), which a reassignment or
   pull-back since doesn't clear, and it doesn't ask whether Sail was paused, put in Preview or Start planned switched
-  off during the machine's wait for T3. Repro: pause Sail while the machine waits for T3: the start goes on.
+  off during the machine's wait for T3. Repros: pause Sail while the machine waits for T3: the start goes on. For the
+  placement, record a running Start planned run with `ranOn(run, A)`, hold A's give-up, place the task on B (`from: A`)
+  or take it back by force, then deliver A's `startCheck` for that run: `{refusal: null}`, with A still recorded. For
+  the switches, the same on A with Start planned's board mode `preview` or `off` and the task's flag still on: both
+  answer null.
+- **A T3 retry after its thread is up.** A retry after T3 went away doesn't ask again, so it doesn't take its own new
+  thread for another agent; but nothing else is asked across that wait either. Repro (machine): link an older idle
+  thread, let the launch return its thread, report its workspace preparation failed, close T3's socket before the
+  first `prepared-run.retry`, and mark the older thread working then; after T3's retry wait the same launch command
+  comes back with the same thread, the preparation retry succeeds and the run records success beside the working
+  thread (round 4 skipped it). On a board running its own runs, the same retry still asks `stillWanted`, which sees
+  the run's own thread and abandons a run whose thread is already up. A lease held through the launch and its retries
+  closes both: the retry needs only the lease, not the rule.
 
 ### Custom automations
 
