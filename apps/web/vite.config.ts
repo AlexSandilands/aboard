@@ -79,5 +79,7 @@ export default defineConfig({
     // The files share one module graph per worker rather than re-importing React and the board's modules for
     // each, which halves the suite. A file that leaves module state behind for the next would break this.
     isolate: false,
+    // So shared stores start each test as they were made.
+    setupFiles: ["src/test/resetStores.ts"],
   },
 });

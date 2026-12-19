@@ -52,6 +52,7 @@ import { readOldFolder } from "./folder.ts";
 import { oldBoardDirOf } from "./service.ts";
 import { BringCrash } from "./bring.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
+import { SERVER_WAIT } from "../test/timeouts.ts";
 
 // Bringing an old board server's boards into Cortex by reading its data folder, and board files (#410): the folder is
 // written by a real board server, then read with that server stopped.
@@ -1085,17 +1086,23 @@ describe("bringing the old folder's boards into a Cortex on this computer", () =
     const list = host.moving.listStaged.bind(host.moving);
     let fail: (error: Error) => void = () => {};
     const failing = new Promise<never>((_, reject) => (fail = reject));
-    let heldId: string | null = null;
+    // The bring says when it holds the board, however long a slow runner takes to get there.
+    let reached: (id: string) => void = () => {};
+    const holding = new Promise<string>((resolve) => (reached = resolve));
     host.moving.listStaged = async (id, board) => {
       const listed = await list(id, board);
-      heldId = id;
+      reached(id);
       await failing;
       return listed;
     };
     const by = { kind: "owner", id: "browser", name: "Test browser" } as const;
     const bringing = host.bringing!.bringOld(by);
-    await vi.waitFor(() => expect(heldId).not.toBeNull());
-    const held = heldId!;
+    const held = await Promise.race([
+      holding,
+      bringing.then(() => {
+        throw new Error("the bring ended before it held the board");
+      }),
+    ]);
 
     // Not on any list, nor a board anything finds, writes to or counts as running.
     expect(host.list().map((b) => b.name)).toEqual(own);
@@ -1549,7 +1556,7 @@ describe("board files", () => {
       const { stream } = boardFileStream([fileBoard], meta, { tempDir: spools });
       expect(readdirSync(spools)).toHaveLength(1);
       stream.destroy();
-      await vi.waitFor(() => expect(readdirSync(spools)).toEqual([]));
+      await vi.waitFor(() => expect(readdirSync(spools)).toEqual([]), SERVER_WAIT);
       // Nor does one whose place can't be made.
       const notAFolder = join(work, "not-a-folder");
       writeFileSync(notAFolder, "");

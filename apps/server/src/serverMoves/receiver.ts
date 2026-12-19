@@ -31,6 +31,7 @@ import { machinesOf, repointMachines, type Repointed } from "./runners.ts";
 import { assemble, removeIncoming, serverMoveDir, stillMissing, writePart } from "./snapshot.ts";
 import { checkStaged, prepareStaged, requestSwitch, setupLinkOf, stagedDir, type CopiedCredentials } from "./staged.ts";
 import { createDevicesService } from "../services/devices.ts";
+import type { ServerMoveTiming } from "./sender.ts";
 
 // The new Cortex's side of a server move (ADR 0043, docs/features/server-moves.md). It answers the old Cortex, which
 // makes every call with the key of this one move: it takes the copy in, builds and checks it apart, and switches to it
@@ -174,11 +175,13 @@ export interface ReceiverDeps {
   host: BoardHost;
   /** Starts the server again on the same config, which switches to the copy first (staged.ts `applySwitch`). */
   relaunch: () => void;
+  timing?: Pick<ServerMoveTiming, "sendBackEveryMs">;
   log: Logger;
   now: () => Date;
 }
 
-export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverDeps): ServerMoveReceiver {
+export function createServerMoveReceiver({ host, relaunch, timing, log, now }: ReceiverDeps): ServerMoveReceiver {
+  const sendBackEveryMs = timing?.sendBackEveryMs ?? SEND_BACK_EVERY_MS;
   const { store, config } = host;
   const codes = new Map<string, PendingCode>();
   let sendBackTimer: NodeJS.Timeout | undefined;
@@ -206,7 +209,7 @@ export function createServerMoveReceiver({ host, relaunch, log, now }: ReceiverD
         log.warn(`[server-moves] ${messageOf(error)}`);
       }
     };
-    sendBackTimer = setTimeout(() => void again(), SEND_BACK_EVERY_MS).unref();
+    sendBackTimer = setTimeout(() => void again(), sendBackEveryMs).unref();
   };
   /**
    * Revokes the credentials that came with the copy (`ReceiverData.copied`), and every passkey setup code: only what was

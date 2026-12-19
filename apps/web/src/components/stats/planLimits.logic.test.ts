@@ -72,8 +72,14 @@ describe("formatReset", () => {
   });
 
   it("names the day and time within a week, and the date after that", () => {
-    expect(formatReset(inMs(3 * 24 * H), now, "en-US")).toMatch(/^resets Fri \d{1,2}:00\s?[AP]M$/);
-    expect(formatReset(inMs(23 * 24 * H), now, "en-US")).toBe("resets Dec 31");
+    // On the hour in this machine's own zone, whatever it is (the browser's zone is what a reset is said in).
+    const friday = new Date(now.getTime() + 3 * 24 * H);
+    friday.setHours(9, 0, 0, 0);
+    const day = friday.toLocaleDateString("en-US", { weekday: "short" });
+    expect(formatReset(friday.toISOString(), now, "en-US")).toMatch(new RegExp(`^resets ${day} 9:00\\s?AM$`));
+    // At noon in this machine's zone, so it is Dec 31 here whatever the zone (at UTC+14, 10:00 UTC is the next day).
+    const far = new Date(2026, 11, 31, 12);
+    expect(formatReset(far.toISOString(), now, "en-US")).toBe("resets Dec 31");
   });
 
   it("says a window with no reset time hasn't started, and one past its time resets now", () => {

@@ -64,6 +64,9 @@ export interface MachineNet {
  * connects (ADR 0027), over an in-memory socket (test/machineSocket.ts). `net.up = false` ends the connection as a
  * machine that can't be reached; `true` connects it again. Nothing polls: a test drives each round with `sync()`.
  */
+/** The first wait before the board asks a machine again (2s on a real board). */
+const RETRY_MS = 50;
+
 export async function createBoardAndRunner(options: PairOptions = {}) {
   const clock = { now: new Date("2026-01-05T10:00:00.000Z") };
   /** Connections being opened again, which the next round waits for. */
@@ -153,6 +156,8 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
         ),
       log: { warn: () => {} },
       ...options.board,
+      // A machine that didn't answer is asked again soon: a test that drops one waits for the next try, not 2s.
+      fleet: { retryMs: RETRY_MS, ...options.board?.fleet },
     },
   });
 

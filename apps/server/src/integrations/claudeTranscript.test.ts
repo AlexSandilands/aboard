@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { condenseTranscript, pageEntries, redact } from "./claudeTranscript.ts";
 
@@ -101,6 +102,27 @@ describe("redact", () => {
     expect(redact("the token expired, so we pass the secret along")).toBe(
       "the token expired, so we pass the secret along",
     );
+  });
+
+  it("redacts tokens in links and bare keys, whatever their length or what comes before them", () => {
+    const key = (seed: string, bytes: number, encoding: "base64" | "base64url") =>
+      createHash("sha256").update(seed).digest().subarray(0, bytes).toString(encoding);
+    const reset = createHash("sha256").update("fixture23").digest("base64url");
+    const hook = glue("aB3cD4eF5gH6", "_iJ7kL8mN9oP0", "-qR1sT2uV3wX4");
+    // A bare key with a slash of its own, a short reset token, one after a numeric id, and longer ones.
+    const cases: Array<[string, (k: string) => string]> = [
+      [key("fixture598", 24, "base64"), (k) => k],
+      [key("fixture4976", 16, "base64url"), (k) => `https://example.test/reset/${k}`],
+      [key("fixture18", 16, "base64url"), (k) => `https://example.test/reset/123456/${k}`],
+      [reset, (k) => `Reset it at https://example.test/reset/${k}`],
+      [hook, (k) => `https://example.test/hook/${k}`],
+    ];
+    for (const [secret, within] of cases) expect(redact(within(secret)).includes(secret)).toBe(false);
+  });
+
+  it("keeps a path shaped like the test run's own temp folder: lower-case hex, no key", () => {
+    const root = ["", "tmp", "t-0a1b2c3d", "folder-ops-x1y2z3", "nope"].join("/");
+    expect(redact(`Folder not found: ${root}`)).toBe(`Folder not found: ${root}`);
   });
 
   it("keeps code and config beside a secret name: types, calls, other names, numbers, paths", () => {

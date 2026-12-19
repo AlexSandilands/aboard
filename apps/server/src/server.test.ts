@@ -82,6 +82,8 @@ describe("startServer", { timeout: 20_000 }, () => {
     async () => {
       const origin = "https://engine.tail1234.ts.net";
       const config = testConfig({
+        // A short folder: the socket's whole path must fit in about a hundred bytes, however long TMPDIR is.
+        homeDir: mkdtempSync(join(tmpdir(), "s-")),
         proxy: "tailscale",
         signIn: { provider: { kind: "tailscale" }, ownerEmail: "alex@github", origin, cookieSecret: "x".repeat(32) },
       });

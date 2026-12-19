@@ -955,6 +955,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     log,
     now,
     ...(overrides?.moveFetch ? { fetch: overrides.moveFetch } : {}),
+    ...(overrides?.serverMoveTiming ? { timing: overrides.serverMoveTiming } : {}),
     ownRunner: () => deps.ownRunner?.() ?? null,
   });
   host.bringing = createBoardBringing(host, {

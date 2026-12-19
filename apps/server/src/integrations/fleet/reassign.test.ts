@@ -14,6 +14,7 @@ import { defaultRunGit, type RunGit } from "../backup.ts";
 import { pickCandidates } from "./picking.ts";
 import { HAND_BACK_RETRY_MS } from "./sync.ts";
 import { AppError } from "../../errors.ts";
+import { SERVER_WAIT } from "../../test/timeouts.ts";
 
 // Reassigning a task from a machine that went away to another one (docs/features/fleet.md#reassigning-a-task), with
 // real git: one origin, and each machine's own clone and worktrees. "engine" has the task, "laptop" takes it over.
@@ -105,7 +106,10 @@ async function setup() {
     // The old machine stops and pushes with real git, which a loaded Windows runner can take more than 5s over.
     await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]), { timeout: 10_000 });
     // What it pushed is safe: its worktrees of the task are cleaned up after, which is waited for too.
-    await vi.waitFor(() => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }));
+    await vi.waitFor(
+      () => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }),
+      SERVER_WAIT,
+    );
   };
   const originHead = (branch: string) => git(repo.origin, "rev-parse", `refs/heads/${branch}`);
   const originBranches = () => git(repo.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n");
@@ -347,7 +351,10 @@ describe("moving a Cortex task to another machine", () => {
       pickCandidates(board.services, fleet, task.id, new Date()).find((c) => c.id === machine.id)?.wait;
     expect(engineWait()).toEqual({ detail: "engine hasn't let go of this task yet" });
     await board.integrations.fleetSync.handBackFinished(machine.id);
-    await vi.waitFor(() => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }));
+    await vi.waitFor(
+      () => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }),
+      SERVER_WAIT,
+    );
     expect(giveUps()).toBe(1);
     expect(board.services.holds.toGiveUp(machine.id)).toEqual([]);
     expect(engineWait()).toBeNull();
@@ -370,7 +377,7 @@ describe("moving a Cortex task to another machine", () => {
     refuse.mockRestore();
     clock.now = new Date(clock.now.getTime() + HAND_BACK_RETRY_MS);
     await board.integrations.fleetSync.handBackFinished(machine.id);
-    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]));
+    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]), SERVER_WAIT);
     expect(giveUps()).toBe(2);
   });
 
@@ -419,9 +426,12 @@ describe("taking a Cortex task back from its machine", () => {
     }
     await asOwner(() => board.integrations.fleetSync.release(task.id, { force }, "user"));
     expect(board.services.tasks.summary(task.id).hold).toBeNull();
-    await vi.waitFor(() => expect(giveUps()).toHaveLength(1));
-    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]));
+    await vi.waitFor(() => expect(giveUps()).toHaveLength(1), SERVER_WAIT);
+    await vi.waitFor(() => expect(board.services.holds.toGiveUp(machine.id)).toEqual([]), SERVER_WAIT);
     // What it pushed is safe: its worktrees for the task are cleaned up after.
-    await vi.waitFor(() => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }));
+    await vi.waitFor(
+      () => expect(net.sent).toContainEqual({ path: fleetTaskCleanPath(task.id), method: "POST" }),
+      SERVER_WAIT,
+    );
   });
 });
