@@ -311,8 +311,13 @@ export function createProjectsService(
   function find(ref: ProjectRef, writing: true): Project | null;
   function find(ref: ProjectRef, writing: false): Project;
   function find(ref: ProjectRef, writing: boolean): Project | null {
-    if (ref.projectId) return get(ref.projectId);
     const path = ref.workspacePath?.trim();
+    if (ref.projectId) {
+      const project = get(ref.projectId);
+      // A folder a machine maps to the project, sent with the remote it has gained.
+      if (hooks.byRepository && path && ref.origin && ref.machineId) noticeRemote(ref.machineId, path, ref.origin);
+      return project;
+    }
     const repository = ref.repository?.trim();
     if (!path && !repository) {
       throw new AppError("VALIDATION", "Provide projectId, workspacePath or repository to identify the project");

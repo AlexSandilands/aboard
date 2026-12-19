@@ -1,4 +1,4 @@
-import { SAIL_ACTIVE_STATUSES, taskLabel } from "@repo/contracts";
+import { taskLabel } from "@repo/contracts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { AppError } from "../errors.ts";
 import { approveMachineReplaced } from "./approvals.ts";
@@ -46,7 +46,7 @@ export function createReplacementsService(
     devices: DevicesService;
     joinCodes: JoinCodesService;
     holds: () => HoldsService;
-    sail: () => Pick<SailService, "endMachineRuns">;
+    sail: () => Pick<SailService, "endMachineRuns" | "hasRunsOn">;
   },
 ): ReplacementsService {
   const { repos } = core;
@@ -65,7 +65,7 @@ export function createReplacementsService(
     if (repos.holds.forMachine(fresh.id).length > 0) {
       return `${fresh.name} has tasks of its own: ${named(fresh.id)}. Take them back to the board first.`;
     }
-    if (repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).some((run) => run.machine?.id === fresh.id)) {
+    if (deps.sail().hasRunsOn(fresh.id)) {
       return `${fresh.name} has a Sail run going. Wait until it has finished.`;
     }
     return null;

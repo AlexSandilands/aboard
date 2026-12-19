@@ -32,6 +32,8 @@ export interface ShellRequest {
   timeoutMs: number;
   /** Ends the command and what it started when aborted. */
   signal?: AbortSignal;
+  /** Sent to a machine: asked before each try, and nothing more is sent once it says no (its automation went off). */
+  stillWanted?: () => boolean;
 }
 
 export interface ShellResult {

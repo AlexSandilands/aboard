@@ -743,6 +743,8 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
         cwd: project.workspaceRoot ?? "",
         taskId: task?.id ?? null,
         ...(sentTo ? { sentTo: { machineId: sentTo.id, projectId: project.id } } : {}),
+        // Sent to a machine and tried again while it is away: not once the automation is off, paused or in Preview.
+        ...(ctx.stillWanted ? { stillWanted: ctx.stillWanted } : {}),
       };
       let ran: Pick<ShellResult, "exitCode" | "output" | "timedOut">;
       try {

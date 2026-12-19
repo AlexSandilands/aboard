@@ -229,3 +229,37 @@ describe("the skill routes", () => {
     }
   });
 });
+
+describe("a machine removed while its skills sync", () => {
+  it("leaves the sync waiting behind it to end quietly, rejecting nobody's promise", async () => {
+    const made = await createBoardAndRunner({});
+    const { board, machine } = made;
+    board.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
+    const syncs = board.integrations.skillSyncs;
+    let fail: (e: Error) => void = () => {};
+    vi.spyOn(board.integrations.remoteWork, "taskless").mockImplementation(
+      () => new Promise((_, reject) => (fail = reject)),
+    );
+    const unhandled: unknown[] = [];
+    const on = (e: unknown) => unhandled.push(e);
+    const before = process.listeners("unhandledRejection");
+    process.removeAllListeners("unhandledRejection");
+    process.on("unhandledRejection", on);
+    try {
+      board.services.skills.add({ body: SKILL });
+      syncs.changed();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      board.services.skills.update("triage", `${SKILL} More.`);
+      syncs.changed();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await board.integrations.fleet.remove(machine.id);
+      fail(new Error("the machine's connection dropped"));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    } finally {
+      process.off("unhandledRejection", on);
+      for (const listener of before) process.on("unhandledRejection", listener);
+      made.stop();
+    }
+    expect(unhandled).toEqual([]);
+  });
+});

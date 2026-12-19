@@ -42,7 +42,10 @@ has left the board.
 The table in the ADR lists it. In short: the project and everything of its tasks move with their ids. The board's own
 settings, machines, devices and General stay. Label colours, templates and custom automations the project uses are copied
 when the other board lacks them. Recurring tasks and the project's own Sail switches arrive off, and the automations
-arrive in Preview.
+arrive in Preview. A task's fence counts ([Fleet](fleet.md#the-dispatch-fence)) go along, so the other board counts on from
+them. A board the task was on before keeps the higher of each count, and the board it left keeps its own as a floor, so
+a project moved there and back never counts lower. Losses machines are still to be told of never move: they are settled
+on the old board first ([Machines](#machines)).
 
 `apps/server/src/projectMoves/tables.ts` sorts every table into what moves and what stays, and a test fails for one that
 is in neither list.
@@ -117,6 +120,20 @@ deletes the new board it made, while nothing is on it, so trying again with the 
 the new board before a stopped move is finished gets no pointer on the old one: there is nothing left to lead to.
 
 ### Machines
+
+Before anything is copied, every machine still to be told it lost one of the project's tasks is told from the old board
+and its answer waited for (`fleetSync.settleLosses`): that board's store on the machine is the one with the task's work,
+sessions and revoked fences, and a give-up the new board sent would reach its own store, which has none of them. In
+order:
+
+- **Before the move takes its turn**, what is owed already is told, so a machine slow to answer holds up no other move
+  on the server. Each wait is bounded (20 seconds); a give-up still going then goes on in the background.
+- **The preview and the move refuse** while such a machine can't be reached, naming the task (one in the trash too) and
+  the machine. Removing a machine that is gone for good under Settings → Fleet forgets what it was still to be told.
+- **In its turn**, the move asks again for what is still owed, and refuses before it takes anything from a machine that
+  holds a task now. Only then does it take the held tasks back, and it waits for those machines too; if one doesn't
+  answer in time, the move is refused saying the tasks were taken back and it can be tried again once they have.
+- A loss that appears after that refuses the move when the rows are read. So no loss moves.
 
 Each machine keeps a store per board ([Fleet](fleet.md#a-machine-for-several-boards)). After the move, the server
 sets the project's folder up again for the new board on each reachable machine that had it ready (`carryFolders`). A

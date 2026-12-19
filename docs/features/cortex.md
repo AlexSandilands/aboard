@@ -351,7 +351,7 @@ The app is the owner's assistant, not a coding agent, so `/mcp` answers it diffe
 - **The board, named.** On a server with several boards, a change has to name its board or a task's id (`chooseBoard(…, {strict})`),
   as each board has its own #12. A read may still name none.
 - **`stop_task`**, for the app alone (`mcp/tools/stop.ts`): turns Sail off for the task, then stops what works on it on the
-  machine that holds it ([Stopping a running task](fleet.md#stopping-a-running-task)), and says what it stopped, what it
+  machine that holds it, or that Sail sent an agent to for it ([Stopping a running task](fleet.md#stopping-a-running-task)), and says what it stopped, what it
   left and where the work is. A machine that can't be reached stops nothing, and the answer says so.
 - **`list_machines`** also says what each machine has running and which tasks it holds.
 
@@ -633,12 +633,11 @@ one, and has no other way to add one. The
 [Docker image](#the-image) needs nothing for it: the connection arrives at the address everything else does.
 
 A task, an epic or a project can also be set to **Any machine**, and then the server picks a ready machine with room
-as each task starts, preferring ones that are always on and less loaded; the machine asks it for the go-ahead before it
-first starts the task ([Any machine](fleet.md#any-machine)).
+as each task starts, preferring ones that are always on and less loaded, and sends the start with the pick
+([Any machine](fleet.md#any-machine)).
 
 A machine that goes quiet for five minutes is [disconnected](fleet.md#disconnected-machines), and its tasks wait for the
-owner, except a task it was picked for and hasn't started, which is picked
-again. A deploy isn't that: the server starts counting again when it starts.
+owner, those it was picked for too. A deploy isn't that: the server starts counting again when it starts.
 
 With several boards, one machine works for all of them over its one connection, with a store for each, shared limits and
 a switch per board ([a machine for several boards](fleet.md#a-machine-for-several-boards)).
@@ -657,7 +656,9 @@ its own runner: what needs a computer is [still refused](#what-needs-a-runner) a
   the address Cortex's guard answers: `http://127.0.0.1:<port>` with `local`, and with another sign-in its public one
   (`publicOrigin`, through the proxy in front of it), which a call to loopback wouldn't get past. The runner then connects [as any machine does](#machines) and shows in the Fleet under
   this computer's name. On the next start the file is kept, with its address put right if Cortex's port changed, so the
-  machine and its device stay the same.
+  machine and its device stay the same. A join that fails (Cortex not answering yet) stops the runner it started, so
+  nothing listens for nobody, and starts it again to join after 5 seconds, twice as long each time up to 5 minutes;
+  its status says why meanwhile.
 - **It is a normal machine.** The owner chooses each project's folder on it ([fleet](fleet.md#projects-on-a-machine)), and
   it updates with the app it runs in, as its card says (`updatesWithApp`, from the config's `insideCortex`). It says
   `checkouts`, so the board never takes it for a board's own runner (`clonesProjects`), which clones its projects and
@@ -1139,7 +1140,8 @@ so its Folder row and placement read it as they read any project's folder there.
   from a folder with no remote is another project's, not the folder's), and the folder is exactly a folder project's
   folder there, Cortex records the address on the project (`noticeRemote` in `services/projects.ts`;
   `Project.onMachine.remote`, `projects.machine_folder_remote`, migration `086`), also when the repository already
-  matched another project. Only passed-on calls feed it; not while the project is being moved, nor on a board that
+  matched another project. A machine that has run one of the project's tasks names it by id; it then sends the folder
+  beside the id whenever the folder has a remote, so the remote is still noticed. Only passed-on calls feed it; not while the project is being moved, nor on a board that
   can't be changed (archived, moved away), which still answers the call.
   Changing the folder or machine clears it, and giving the project a repository drops it with the folder. The project's
   lane header then shows a **Git remote** badge that opens its settings at the Folder row, where a notice says what to do

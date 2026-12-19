@@ -57,8 +57,6 @@ export async function handOverAtStart(
             owned: () => {
               services.machinePicks.picked(taskId, { id: machineId, name: machineName }, picked.reason, {
                 actor: START_ACTOR,
-                // This run starts it there itself (Cortex, ADR 0042): the machine has nothing to ask first.
-                goAhead: true,
               });
               recorded = true;
             },

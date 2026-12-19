@@ -33,7 +33,7 @@ function setup(
       ({
         tasks: { summary: () => ({ number: 1, prefix: null, links: links as TaskLink[] }) },
       }) as never,
-    jobs: { stopFor: (id) => (id === "task" ? ["shell", "script"] : []) },
+    jobs: { stopFor: (id) => (id === "task" ? ["shell", "script"] : []), sentSince: () => [] },
     t3: {
       interruptThread: async (link, reason) => {
         calls.push(`interrupt ${link.ref.threadId}: ${reason}`);

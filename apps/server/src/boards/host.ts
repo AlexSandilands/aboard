@@ -967,6 +967,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
   host.projectMoves = createProjectMoves(host, {
     log,
     ...(overrides?.projectMoveCrash ? { crash: overrides.projectMoveCrash } : {}),
+    ...(overrides?.projectMoveSettleMs !== undefined ? { settleWithinMs: overrides.projectMoveSettleMs } : {}),
   });
 
   try {

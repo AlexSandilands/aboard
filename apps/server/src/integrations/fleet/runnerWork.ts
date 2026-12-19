@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import {
+  taskLabel,
   CarriedSkills,
   SailRun,
   MACHINE_OPERATION_KIND,
@@ -25,12 +26,13 @@ import {
 import { z } from "zod";
 import { needsHeadless } from "../../sail/runner.ts";
 import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
-import type { Runner, RunnerRequest, RunPatch } from "../../sail/types.ts";
+import { RunAbandonedError, type Runner, type RunnerRequest, type RunPatch } from "../../sail/types.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunScript, ScriptRequest } from "../scriptRunner.ts";
 import type { T3Integration } from "../t3.ts";
 import type { RunShell } from "../shellCommand.ts";
+import type { TaskStopper } from "../stopTask.ts";
 import { redact } from "../claudeTranscript.ts";
 import type { RunToolScope } from "../../mcp/runTokens.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
@@ -303,6 +305,8 @@ export function createRunnerWork(deps: {
   linker?: CarriedLinker;
   /** Makes a carried task's epic integration branch on origin when it isn't there yet, before its run starts. */
   ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
+  /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
+  stopper?: Pick<TaskStopper, "guard" | "stops">;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -364,6 +368,8 @@ export function createRunnerWork(deps: {
     const timeoutMs = Math.min(request.timeoutMs, spec.timeoutMs, MAX_OPERATION_TIMEOUT_MS);
     const deadline = Date.now() + timeoutMs;
     const handler: JobHandler<MachineOperationRequest> = async (_job, update, signal) => {
+      // Overtaken while it waited to start (a stop or loss of its task came first): nothing of it runs.
+      overtaken(job);
       try {
         return await operation.run({
           args: args.data,
@@ -380,7 +386,13 @@ export function createRunnerWork(deps: {
     };
     // A finished job of the same id is dropped first, so this send starts afresh rather than answering its outcome.
     if (spec.joinsRunningOnly) deps.jobs.forget(request.id);
-    return deps.jobs.start(request, logged(`operation ${spec.id} (job ${request.id})`, handler), {
+    // One that carries a task (a task's review) is that task's work here: a stop or give-up of the task cancels it, and
+    // its worktree isn't cleaned up under it.
+    const carried = (args.data as { carried?: { task?: { id?: unknown } } }).carried?.task?.id;
+    const job = typeof carried === "string" ? { ...request, taskId: carried } : request;
+    // Cortex sent it before a stop or loss of its task that came here first.
+    overtaken(job);
+    return deps.jobs.start(job, logged(`operation ${spec.id} (job ${request.id})`, handler), {
       timeoutMs,
       cancellable: true,
     });
@@ -422,6 +434,15 @@ export function createRunnerWork(deps: {
     );
   };
 
+  /** `work`, or the signal's reason as soon as it is aborted, whichever comes first. */
+  const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const onAbort = () => reject(signal.reason);
+      if (signal.aborted) return onAbort();
+      signal.addEventListener("abort", onAbort, { once: true });
+      work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    });
+
   const projectHandlers = (project: Project): Record<MachineProjectJobKind, JobHandler<MachineProjectJobRequest>> => {
     const folder = (): string => {
       if (project.workspaceRoot) return project.workspaceRoot;
@@ -433,9 +454,24 @@ export function createRunnerWork(deps: {
         const sent = RunParams.parse(job.params).request as unknown as RunnerRequest;
         // The task Cortex sent with the run, in this machine's project for it: there is no copy of it here.
         const task = sent.carriedTask ? { ...sent.carriedTask, projectId: project.id } : null;
+        // The dispatch fence's side here (fleet.md#the-dispatch-fence): one overtaken when it came is refused by the
+        // handler (`overtaken`); nor does its agent start once the task is stopped or taken from here while it readies.
+        const stopsAtArrival = task ? (deps.stopper?.stops(task.id) ?? 0) : 0;
+        const stoppedSince = () => {
+          if (!task) return;
+          // A job with a count goes by it alone: a late stop of an older placement doesn't end it (`overtaken` does).
+          if (job.fence === undefined && (deps.stopper?.stops(task.id) ?? 0) !== stopsAtArrival) {
+            throw new RunAbandonedError(`${taskLabel(task)} was stopped before its agent started`);
+          }
+          overtaken(job);
+        };
         const checkoutPath = project.workspaceRoot;
         // The server's run, kept here so this machine counts it, can tell how it ended and cleans up its worktree.
-        const adopted = s.sail.adopt({ ...sent.run, taskId: null, checkoutPath }, project.id);
+        // No copy of the task here, so no task on the row: it names the task by id instead (`adoptedForTask`), for the
+        // give-up, the code state and the cleanup to find its worktree.
+        // With the count it was sent under, which a late give-up of an earlier loss leaves alone (runnerRelease).
+        const adopted = s.sail.adopt({ ...sent.run, taskId: null, checkoutPath }, project.id, task?.id, job.fence);
+        if (adopted.status !== "running") throw new RunAbandonedError("it ran on this machine already");
         const record = (patch: RunPatch) => {
           try {
             s.sail.update(adopted.id, patch);
@@ -446,14 +482,27 @@ export function createRunnerWork(deps: {
         };
         update({ checkoutPath });
         try {
-          if (task) await deps.ensureEpicBranch?.(task);
-          // The skill its automation names, as Cortex says this machine should have it: in place before the agent looks.
-          const skills = CarriedSkills.safeParse(sent.carriedSkills);
-          if (skills.success) s.skillSync.install(skills.data);
+          const ready = async () => {
+            if (task) await deps.ensureEpicBranch?.(task);
+            // The skill its automation names, as Cortex says this machine should have it: in place before the agent looks.
+            const skills = CarriedSkills.safeParse(sent.carriedSkills);
+            if (skills.success) s.skillSync.install(skills.data);
+          };
+          // Stoppable while it readies: fetching the task's integration branch can take a while, and takes no signal, so
+          // a stop ends the wait at once and the fetch finishes by itself.
+          if (task && deps.stopper) {
+            await deps.stopper.guard(
+              task.id,
+              sent.label ?? sent.run.automation,
+              (signal) => untilAborted(ready(), signal),
+              job.fence,
+            );
+          } else await ready();
           const request = asRunnerRequest(
             {
               ...sent,
               run: adopted,
+              ...(job.fence === undefined ? {} : { fence: job.fence }),
               // The folder is this machine's, for a run that is told of one; the server has none.
               ...(sent.repo === undefined ? {} : { repo: project.workspaceRoot }),
               ...(sent.runTools ? { runTools: toolsHere(sent.runTools, project.id) } : {}),
@@ -474,6 +523,8 @@ export function createRunnerWork(deps: {
             },
             task !== null,
           );
+          // Right before the start, with nothing awaited between: a stop that came after the guard ended still counts.
+          stoppedSince();
           const result = await deps.runner.start(request, record);
           const { result: _text, output: _output, usage: _usage, ...patch } = result;
           s.sail.settle(adopted.id, "succeeded", patch);
@@ -494,11 +545,27 @@ export function createRunnerWork(deps: {
     };
   };
 
+  /**
+   * Refuses a task's job that Cortex sent before it took the task from this machine or stopped it (its fence count is
+   * below what this machine was told since), however late its request came or however often it was retried.
+   */
+  const overtaken = (job: { taskId?: string; fence?: number }): void => {
+    if (!job.taskId || job.fence === undefined || !deps.services().holds.revoked(job.taskId, job.fence)) return;
+    throw new RunAbandonedError(`its task was taken from ${machineName()} or stopped after this was sent`);
+  };
+
   const startInProject = (raw: unknown): MachineJobState => {
     const request = MachineProjectJobRequest.parse(raw);
+    // A run this machine already took, whose job it forgot (a restart, or one read and deleted) while the board's
+    // answer was lost: told as its record says. Starting it again would be a second agent on the same work.
+    if (request.kind === "project-run" && !deps.jobs.has(request.id) && deps.services().sail.adopted(request.id)) {
+      return fromRecord(request.id, 0);
+    }
     const project = sentProject(request.project);
-    const handler: JobHandler<MachineProjectJobRequest> = (job, update, signal) =>
-      projectHandlers(project)[request.kind](job, update, signal);
+    const handler: JobHandler<MachineProjectJobRequest> = (job, update, signal) => {
+      overtaken(job);
+      return projectHandlers(project)[request.kind](job, update, signal);
+    };
     const { title } = project;
     return deps.jobs.start(request, logged(`${request.kind} job ${request.id} in ${title}`, handler));
   };

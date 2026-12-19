@@ -45,7 +45,8 @@ came from, and calls the tool, with the version `get_task` gave, only once the u
 
 Tasks are referenced as `#42`, steps as `"2.3"` (phase 2, step 3). Some older tasks carry a machine's prefix, `#E7`:
 use it as written. A runner can work for several boards, which may each have a `#12`: when a number is unclear there,
-the call is refused with each task's id, so call again with the id of the one you mean. A link to the board names a
+the call is refused with each task's id, so call again with the id of the one you mean. While one of those boards
+can't say whether it has the number, the call is refused too: call again later, or with the task's id. A link to the board names a
 task in `?task=`, by number or uuid: for `<board>/?task=351`, call `get_task("351")` instead of opening the link.
 
 Cortex runs nothing itself: every task runs on one of the user's machines. `get_task` says `Machine: <name>` before

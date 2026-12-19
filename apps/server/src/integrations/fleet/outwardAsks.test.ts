@@ -124,10 +124,10 @@ describe("a machine's asks over its connection to a Cortex", () => {
     await expect(slow).resolves.toEqual({ text: "merged", isError: false });
     // An answer to an ask given up on is dropped, and breaks nothing.
     server.answer(server.asked[1]!.id, { text: "late", isError: false });
-    const next = outward.ask(null, "goAhead", { taskId: "t" }, 2_000);
+    const next = outward.ask(null, "findTask", { ref: "#1" }, 2_000);
     await until(() => expect(server.asked).toHaveLength(3));
-    server.answer(server.asked[2]!.id, { given: true });
-    await expect(next).resolves.toEqual({ given: true });
+    server.answer(server.asked[2]!.id, { id: "t", title: "One" });
+    await expect(next).resolves.toEqual({ id: "t", title: "One" });
   });
 
   it("fail at once when the connection drops, and say since when it is down", async () => {

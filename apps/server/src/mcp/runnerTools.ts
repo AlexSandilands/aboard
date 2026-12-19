@@ -48,7 +48,8 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "lost means the call may have been made: read the task again before you repeat it.\n" +
   "- The machine may work for several boards of Cortex: a call goes to the board whose task, project or folder it " +
   "names. Two boards can use the same task number, so when a number names a task of each, the call is refused with " +
-  "both tasks' ids: call again with the id of the one you mean.";
+  "both tasks' ids: call again with the id of the one you mean. While a board can't say whether it has the number, " +
+  "the call is refused too: call again later, or with the task's id.";
 
 type Args = Record<string, unknown>;
 
@@ -105,20 +106,22 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
 
   /**
    * Cortex's project for a folder here: the one the user chose it for, else the repository its `origin` names, else the
-   * folder on this machine.
+   * folder on this machine. Its `origin` is reported either way, so a project keyed by its folder that has since got a
+   * remote is offered as the repository's.
    */
   const projectOf = async (path: string, ids: FolderArgument, origins: Record<string, string>): Promise<Args> => {
-    const project = findProject(services, { workspacePath: path });
-    const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;
-    if (boardId) return { [ids.projectId]: boardId };
     const origin = await defaultRunGit(["remote", "get-url", "origin"], path).catch(() => null);
     const repository = origin?.code === 0 ? origin.stdout.trim() : "";
-    // The folder too: without a remote it is the project's key (cortex.md#projects-by-machine-and-folder), and with one
-    // it still names the project it was keyed as before it had one. Cortex adds which machine from the connection,
-    // never from the call. A checkout's root: a worktree's main checkout, or the folder itself when it isn't in a
-    // repository.
+    // A checkout's root: a worktree's main checkout, or the folder itself when it isn't in a repository.
     const root = mainCheckoutOf(path)?.main ?? repositoryRootOf(path);
     if (repository) origins[root] = repository;
+    const project = findProject(services, { workspacePath: path });
+    const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;
+    // With its folder when it has a remote, for Cortex to note it: the id still names the project.
+    if (boardId) return { [ids.projectId]: boardId, ...(repository ? { [ids.folder]: root } : {}) };
+    // The folder too: without a remote it is the project's key (cortex.md#projects-by-machine-and-folder), and with one
+    // it still names the project it was keyed as before it had one. Cortex adds which machine from the connection,
+    // never from the call.
     const folder = { [ids.folder]: root };
     return repository ? { [ids.repository]: repository, ...folder } : folder;
   };

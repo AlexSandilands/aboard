@@ -15,11 +15,30 @@ type Args = Record<string, unknown>;
 const strings = (value: unknown): string[] =>
   typeof value === "string" ? [value] : Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
 
+/**
+ * Every argument of any tool that names a task, whatever the task is to it. They are all on one board, so each says
+ * whose the call is; one left out lets a number two boards have go to either.
+ */
+export const TASK_ARGUMENTS = [
+  "task",
+  "tasks",
+  "epic",
+  "byTask",
+  "beforeTask",
+  "afterTask",
+  "blockedBy",
+  "addBlockedBy",
+  "removeBlockedBy",
+] as const;
+
+/** Every task a call's arguments name, once each. */
+export const taskRefsOf = (args: Args): string[] => [...new Set(TASK_ARGUMENTS.flatMap((name) => strings(args[name])))];
+
 /** What a tool call's arguments name: the tasks, folders and projects that tell whose it is. */
 export function callNames(args: Args): CallNames {
   const session = args.agentSession as { cwd?: unknown } | undefined;
   return {
-    tasks: [...strings(args.task), ...strings(args.epic), ...strings(args.tasks)],
+    tasks: taskRefsOf(args),
     paths: [...strings(args.workspacePath), ...strings(args.moveToWorkspacePath), ...strings(session?.cwd)],
     projectIds: [...strings(args.projectId), ...strings(args.moveToProjectId)],
   };

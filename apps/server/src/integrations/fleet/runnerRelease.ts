@@ -9,6 +9,7 @@ import {
   type GaveUp,
   type KeptWorktree,
   type TaskCodeState,
+  type TaskLink,
   type TaskSummary,
 } from "@repo/contracts";
 import {
@@ -48,9 +49,16 @@ export interface RunnerRelease {
   codeState(request: CodeStateRequest): Promise<TaskCodeState>;
   /**
    * The board has taken the task away (fleet.md#the-old-machine-gives-up): stops what works on it here, then pushes
-   * what wasn't, each to the branch it was on. Asked again while that goes on, it answers the same.
+   * what wasn't, each to the branch it was on. `fence`: the task's fence count at the loss, below which nothing sent for
+   * it starts here any more; asked again for the same loss while that goes on, it answers the same, and a later loss
+   * waits for it, then stops again. `links`: what to stop beside the task's own.
    */
-  giveUp(taskId: string, carried: CarriedTask): Promise<GaveUp>;
+  giveUp(
+    taskId: string,
+    carried: CarriedTask | undefined,
+    fence?: number,
+    links?: readonly TaskLink[],
+  ): Promise<GaveUp>;
   /**
    * Cortex is done with the task here (ADR 0042): removes the worktrees this machine made for it that hold nothing to
    * lose, and answers the ones it kept. Refused while something works on the task here.
@@ -60,7 +68,7 @@ export interface RunnerRelease {
 
 export function createRunnerRelease(deps: {
   services: () => Services;
-  jobs: Pick<MachineJobs, "runningFor">;
+  jobs: Pick<MachineJobs, "runningFor" | "sentSince">;
   runGit: RunGit;
   /** Where this machine makes worktrees: only folders under it are ever removed. */
   worktreesDir: string;
@@ -72,8 +80,12 @@ export function createRunnerRelease(deps: {
   log?: Logger;
 }): RunnerRelease {
   const log = deps.log ?? console;
-  /** Give-ups going, so a board that asks again (its answer was lost) waits for the same one. */
+  /**
+   * Give-ups going, by task and the loss's fence count: a board that asks again (its answer was lost) waits for the same
+   * one. `latest`, by task: the last one asked for, which the next loss of the task waits for before its own stop.
+   */
   const givingUp = new Map<string, Promise<GaveUp>>();
+  const latest = new Map<string, Promise<unknown>>();
 
   /** The worktrees this machine made for the task: its runs' and its sessions', under the worktrees folder only. */
   const worktreesOf = (
@@ -84,7 +96,8 @@ export function createRunnerRelease(deps: {
   ): string[] => {
     const root = canonicalPath(deps.worktreesDir);
     const paths = new Set<string>(more);
-    for (const run of s.sail.runsForTask(task.id, RUNS_LOOKED_AT)) {
+    // Its own runs, and those Cortex sent for it, which name the task only in their key (`adopt`).
+    for (const run of [...s.sail.runsForTask(task.id, RUNS_LOOKED_AT), ...s.sail.adoptedForTask(task.id)]) {
       if (run.worktreePath) paths.add(run.worktreePath);
     }
     for (const link of task.links) {
@@ -147,32 +160,83 @@ export function createRunnerRelease(deps: {
     }
   };
 
-  const giveUpNow = async (task: TaskSummary, noFolder: boolean): Promise<GaveUp> => {
+  /** A task no longer on the board: what works on it here stops, and nothing is pushed, with no task to say where. */
+  const stopGone = async (taskId: string, links: readonly TaskLink[], fence?: number): Promise<GaveUp> => {
+    const stopped = await deps.stopper.stop(taskId, "it is no longer on the board", links, fence);
+    return { id: `gone:${taskId}`, ...stopped, pushed: [], kept: [], branches: [] };
+  };
+
+  const giveUpNow = async (
+    task: TaskSummary,
+    noFolder: boolean,
+    links: readonly TaskLink[],
+    fence?: number,
+  ): Promise<GaveUp> => {
     const s = deps.services();
     const machine = s.settings.get().machineName;
-    const stopped = await deps.stopper.stop(task.id, `${taskLabel(task)} is on another machine now`, task.links);
+    // Only what was sent before the loss (`fence`): a run sent since, the task handed back meanwhile, goes on.
+    const stopped = await deps.stopper.stop(
+      task.id,
+      `${taskLabel(task)} is on another machine now`,
+      [...task.links, ...links],
+      fence,
+    );
     const root = noFolder ? null : s.projects.get(task.projectId).workspaceRoot;
     const nothing: GaveUp = { id: randomUUID(), ...stopped, pushed: [], kept: [], branches: [] };
     if (!root) return nothing;
+    // The worktrees of runs sent since the loss aren't pushed under it: by their jobs while known, and by the count each
+    // run was kept with once its job is forgotten. Asked again before each step that would take a worktree, as a run
+    // sent since can be kept while git is read.
+    const newerNow = (): Set<string> => {
+      if (fence === undefined) return new Set();
+      const ids = [
+        ...deps.jobs.sentSince(task.id, fence),
+        ...s.sail
+          .adoptedForTask(task.id)
+          .filter((run) => (s.sail.adoptedFence(run.id) ?? -1) >= fence)
+          .map((run) => run.id),
+      ];
+      return new Set(
+        ids.flatMap((id) => {
+          const path = s.sail.adopted(id)?.worktreePath;
+          return path ? [canonicalPath(path)] : [];
+        }),
+      );
+    };
+    const taken = (path: string) => newerNow().has(canonicalPath(path));
+    // One snapshot, before git is asked anything: the worktrees to take and those that aren't the loss's. None is added
+    // after an await, when a run sent since may have been kept in one.
+    const newer = newerNow();
+    const worktrees = new Set(worktreesOf(s, task, true).filter((path) => !newer.has(canonicalPath(path))));
     const defaultBranch = await defaultBranchOf(deps.runGit, root).catch(() => null);
     const found = await taskBranches({ task, root, defaultBranch, runGit: deps.runGit });
-    const worktrees = new Set(worktreesOf(s, task, true));
+    // Nor their branches, which another worktree of the task's must not be pushed to either.
+    const newerBranches = new Set<string>();
+    const branchOf = async (path: string) => {
+      const head = await deps.runGit(["rev-parse", "--abbrev-ref", "HEAD"], path).catch(() => null);
+      if (head?.code === 0 && head.stdout.trim() !== "HEAD") newerBranches.add(head.stdout.trim());
+    };
+    for (const path of newer) await branchOf(path);
     for (const link of task.links) {
       if (link.kind !== "t3_thread") continue;
       const path = await deps.threadWorktree(link).catch(() => null);
-      // A thread in the project's own checkout works in the user's folder, which is theirs to commit.
-      if (path && canonicalPath(path) !== canonicalPath(root)) worktrees.add(path);
+      // A thread in the project's own checkout works in the user's folder, which is theirs to commit. Nor is one a run
+      // sent since works in.
+      if (path && canonicalPath(path) !== canonicalPath(root) && !taken(path)) worktrees.add(path);
     }
+    // Runs kept meanwhile: their branches too are left alone.
+    for (const path of newerNow()) if (!newer.has(path)) await branchOf(path);
     const own = new Set([...worktrees].map(canonicalPath));
     const pushed = await pushLeftovers({
       runGit: deps.runGit,
-      worktrees: [...worktrees],
+      worktrees: [...worktrees].filter((path) => !taken(path)),
       root,
-      branches: found.filter((b) => !b.inactive).map((b) => b.name),
+      branches: found.filter((b) => !b.inactive && !newerBranches.has(b.name)).map((b) => b.name),
       never: [defaultBranch, task.integrationBranch].filter((name): name is string => !!name),
       mergedHeads: mergedHeadsOf(task.links),
       // No task number: GitHub would link it to an issue of its own.
       commitMessage: `wip: what ${machine} had left`,
+      taken,
     });
     // A worktree of the task's branch that nobody made for an agent: whatever is uncommitted there is said, not taken.
     for (const branch of found) {
@@ -190,11 +254,30 @@ export function createRunnerRelease(deps: {
   };
 
   return {
-    giveUp(taskId, carried) {
-      const here = carriedHere(deps.services(), carried);
-      const going = givingUp.get(taskId) ?? giveUpNow(here ?? carried.task, here === null);
-      givingUp.set(taskId, going);
-      return going.finally(() => givingUp.delete(taskId));
+    giveUp(taskId, carried, fence, links = []) {
+      // First, before anything is awaited: what Cortex sent before the loss is refused from now on.
+      if (fence !== undefined) deps.services().holds.revoke(taskId, fence);
+      const key = `${taskId}:${fence ?? ""}`;
+      const joined = givingUp.get(key);
+      if (joined) return joined;
+      const here = carried ? carriedHere(deps.services(), carried) : null;
+      // Another loss of the task still being given up: this one goes after it, with a stop of its own, as what was
+      // started here since (handed back, then taken again) is this loss's to stop.
+      const before = latest.get(taskId) ?? Promise.resolve();
+      const going = before
+        .catch(() => {})
+        .then(() =>
+          carried ? giveUpNow(here ?? carried.task, here === null, links, fence) : stopGone(taskId, links, fence),
+        );
+      givingUp.set(key, going);
+      latest.set(taskId, going);
+      void going
+        .catch(() => {})
+        .finally(() => {
+          if (givingUp.get(key) === going) givingUp.delete(key);
+          if (latest.get(taskId) === going) latest.delete(taskId);
+        });
+      return going;
     },
 
     async codeState(request) {

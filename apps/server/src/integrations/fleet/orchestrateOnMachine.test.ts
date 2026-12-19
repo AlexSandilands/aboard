@@ -351,6 +351,38 @@ describe("Orchestrate from a cloud server", () => {
     expect(looks()).toHaveLength(1);
     expect(board.services.sail.lastHandover(SAIL_ORCHESTRATE, project.id)).toBe("Watching the stall");
   });
+
+  it("doesn't send a look that was switched off while it was on its way (fleet.md#the-dispatch-fence)", async () => {
+    const { board, machine, project, net, runOn, stalled, pass, looks, runs } = await setup();
+    runOn(machine.id);
+    stalled("Stuck");
+    // A change of settings to send first, whose answer is held.
+    board.services.settings.update({
+      providers: [
+        { id: "claude-code", enabled: true, cliPath: null },
+        { id: "codex", enabled: true, cliPath: null },
+      ],
+    });
+    let open!: () => void;
+    const held = new Promise<void>((resolve) => (open = resolve));
+    let waiting = false;
+    net.answering = async (path) => {
+      if (path === "/fleet/settings") {
+        waiting = true;
+        await held;
+      }
+    };
+    const going = pass();
+    try {
+      await vi.waitFor(() => expect(waiting).toBe(true));
+      asOwner(() => board.services.sail.setScope("project", project.id, SAIL_ORCHESTRATE, { mode: "off" }));
+    } finally {
+      open();
+      await going;
+    }
+    expect(looks()).toEqual([]);
+    expect(runs()).toMatchObject([{ status: "skipped" }]);
+  });
 });
 
 describe("Orchestrate on a machine of a cloud server", () => {

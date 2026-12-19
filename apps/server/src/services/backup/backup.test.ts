@@ -487,6 +487,38 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
     }
   });
 
+  it("keeps the replaced board's fence counts, for its tasks in the dump and the others, and takes a file from before them", () => {
+    const { s, a: task } = seed();
+    const dump = s.backup.dump();
+    const dbPath = join(tempDir(), "data.sqlite");
+    const existing = openDatabase(dbPath);
+    const holds = createRepos(existing).holds;
+    for (let i = 0; i < 3; i++) holds.bumpFence(task.id, true);
+    holds.bumpFence("not-in-the-dump");
+    existing.close();
+
+    restoreBoard(dbPath, dump, { force: true });
+    const restored = openDatabase(dbPath);
+    try {
+      const again = createRepos(restored).holds;
+      expect([again.fence(task.id), again.stoppedFence(task.id)]).toEqual([3, 3]);
+      expect(again.fence("not-in-the-dump")).toBe(1);
+    } finally {
+      restored.close();
+    }
+
+    // A board from before the counts has none to keep.
+    const older = join(tempDir(), "older.sqlite");
+    openDatabase(older, { migrateTo: "103_no_machine_go_ahead.sql" }).close();
+    restoreBoard(older, dump, { force: true });
+    const fresh = openDatabase(older);
+    try {
+      expect(createRepos(fresh).holds.fence(task.id)).toBe(0);
+    } finally {
+      fresh.close();
+    }
+  });
+
   it("rejects dumps from another app, format or a newer schema, and rolls back on a count mismatch", () => {
     const { s } = seed();
     const dump = s.backup.dump();

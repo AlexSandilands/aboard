@@ -22,6 +22,7 @@ import { createSessionSharingFile } from "../integrations/fleet/sessionSharing.t
 import type { RunnerScope } from "./types.ts";
 import { routeAmongStores, type RoutedStore } from "./route.ts";
 import { callNames, fromBrowser, toolCallOf } from "../http/toolCall.ts";
+import { createRepoGate } from "../sail/repoGate.ts";
 import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktrees.ts";
 
 // A runner's stores (ADR 0038): one per board of the server it works for. The first is the store it always had, in its data
@@ -120,7 +121,13 @@ const findTaskOn = (cortex: CortexLink | null): Pick<RoutedStore, "findTask"> =>
   cortex ? { findTask: async (ref) => FoundTaskReply.parse(await cortex.ask("findTask", { ref })) } : {};
 
 export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
-  const { config, overrides } = deps;
+  const { config } = deps;
+  // One machine, one lock on each plain folder and one fetch gate per repository: every board's store here shares them.
+  const overrides: IntegrationOverrides = {
+    plainFolders: new Set<string>(),
+    repoGate: createRepoGate(),
+    ...deps.overrides,
+  };
   const log = deps.log ?? overrides?.log ?? console;
   const inMemory = config.dbPath === ":memory:";
   const stores = new Map<string, Store>();

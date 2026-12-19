@@ -489,7 +489,9 @@ session's transcript and a pasted image, stay far below it.
   `/fleet/*`, the descriptor and the update and nothing else (`servedOverConnection`), and before `welcome` the
   descriptor alone.
 - **Both ends ping** every 30 seconds and drop a connection that doesn't answer. The runner opens another, after 2
-  seconds and then twice as long each time up to 5 minutes; after a refusal it waits the 5 minutes at once.
+  seconds and then twice as long each time up to 5 minutes; after a refusal it waits the 5 minutes at once. A machine
+  that doesn't say who it is within 10 seconds is closed, not refused, so a slow handshake tries again on the usual
+  wait.
 - **The runner says it is there** once it is welcomed and every minute after (`heartbeat {status: "ready"}`,
   `HEARTBEAT_EVERY_MS`), with its load ([Any machine](#any-machine)). A ping is answered by the socket alone; this comes
   from the server, so one that hangs goes quiet. What follows when it stops is
@@ -504,7 +506,8 @@ session's transcript and a pasted image, stay far below it.
   `ask {id, board, method}` with the params as its body; Cortex answers `answer {id, ok, error?}` with the result as the
   body, in any order. Cortex answers only on the connection in place, after `welcome`, with the credential still active,
   and only for a board that lists the machine (`boards/machines.ts`, `fleetSync.ask`); board `null` is the one the
-  machine knows the server by. The methods are `callTool` ([tools on a machine](#tools-on-a-machine)), `attachment` (a
+  machine knows the server by. Once that board is archived, no other answers in its place: `findTask` finds nothing
+  there, so a task of another board is still that board's alone, and anything else for it is refused. Any other archived or deleted board finds nothing either, so its store left on the machine never holds up a number; one that couldn't be opened is still asked, and refuses. The methods are `callTool` ([tools on a machine](#tools-on-a-machine)), `attachment` (a
   task's image, for an agent there), `findTask` (which task a reference names, for
   [routing among boards](#a-machine-for-several-boards)), `taskLinks` (a task's links now, for
   [stopping](#stopping-a-running-task) it), and `callRunTool` and `findRunPr` for a run Cortex sent
@@ -621,11 +624,11 @@ The window offers it once the machine has joined, and the machine's card later o
 hint, as two computers can share one, so the confirmation asks whether the old install is gone.
 
 **Refused**, with what to do, while the old machine isn't [disconnected](#disconnected-machines), and while the new one
-holds tasks or has a run going. `replaces.refusal` on the new machine in `GET /api/fleet` has the reason.
+holds tasks or has a run going: its own, one Cortex sent it, or a held task's whose agent went there (`sail.hasRunsOn`). `replaces.refusal` on the new machine in `GET /api/fleet` has the reason.
 
 **The old record stays** and takes over the new install's id and connection, in one write. So everything that names it
 stands: name, prefix, note, limits, the projects and tasks set to run there, approvals. The old install's credentials are
-revoked, and its runs end as Cortex last knew them. Asked twice, the second does nothing.
+revoked, and its runs end as Cortex last knew them, those of tasks whose agents went there included. Asked twice, the second does nothing.
 
 **Its tasks stay with it** (`holds.comeBackReplaced`): no copy was lost, as there was none. A task that had started gets
 Sail off and an attention request saying that work never pushed is gone and that it goes on from what was last pushed,
@@ -1236,12 +1239,12 @@ task goes, instead of the user naming one
   offline when it was online for less than 22 of 24 hours on two of the last three days Cortex watched for at least
   12 hours. Until then it is always on.
 - **The pick is not a choice.** It is kept in `machine_picks` (`services/machinePicks.ts`): the machine, its name, the
-  reason, when, when it got the go-ahead, and the machines that dropped it. The task's setting still says Any machine,
-  and `taskRunsOn` answers the picked machine while the pick stands. Each pick is logged (`machine_picked`, with
-  `again` when it replaces a lost one), and the [Logbook](mcp.md) says it in words.
-- **The go-ahead comes with the pick.** Cortex starts the run on the machine itself, so a pick made by Start planned or
-  by a session the user starts is recorded with its go-ahead at once (`machinePicks.picked(…, {goAhead: true})`): the
-  machine never asks, and the pick never moves again. Only one start records a pick (`HandOverOptions.owned`, called
+  reason and when. The task's setting still says Any machine, and `taskRunsOn` answers the picked machine while the pick
+  stands. Each pick is logged (`machine_picked`), and the [Logbook](mcp.md) says it in words.
+- **The pick comes with the start.** Cortex starts the run on the machine itself, so a pick made by Start planned or by a
+  session the user starts goes with the start: the machine never asks whether it may begin, and the pick never moves
+  again. (ADR 0039 also planned a go-ahead the machine would ask for, and a re-pick of a task whose machine dropped out
+  before it, which Cortex sending the start itself made unreachable; they were removed.) Only one start records a pick (`HandOverOptions.owned`, called
   once `handOver`'s guard is passed), so when Sail and the user start the task at once, the one that loses leaves the
   winner's pick as it is. A hand-over or launch that fails clears the pick (`machinePicks.failed`), so the next start
   picks again. A restart before the machine took the task drops each pick whose machine doesn't hold it
@@ -1287,14 +1290,19 @@ A finished task a machine holds is let go by itself, so it doesn't sit held for 
 - **When.** After each read of the machine's log that left nothing more to read, the read loop runs a pass for that
   machine: not awaited, and one at a time per machine (a call during one does nothing). It runs only for a machine that
   is connected. First it tells the machine of tasks it lost while it was away ([the old machine gives
-  up](#the-old-machine-gives-up)), then reads its sessions' and threads' status ([tasks on a machine](#tasks-on-a-machine-of-cortex)): when that
-  fails, nothing is judged that pass.
+  up](#the-old-machine-gives-up)), then reads its sessions' and threads' status ([tasks on a machine](#tasks-on-a-machine-of-cortex)), 500 to
+  a request until every one was asked about: when that fails, nothing is judged that pass. An answer for a task taken
+  back or moved while it was asked brings nothing back, and neither does one for a task that gained an agent link on
+  that machine since: a session started while the status was read, or while the machine cleaned up, keeps the hold until
+  a later pass reads it too.
 - **Which tasks.** Each task the machine holds that is archived, Done (`handBack: "done"`) or Done as won't do
   (`"wont_do"`), and that nothing still works on: no busy agent link (`agentAtWorkOn`), no Cortex run queued or going,
   and no run [given up on while the machine was away](#a-machine-that-couldnt-be-reached) still to be corrected.
 - **How.** Cortex sends `POST /fleet/tasks/:id/clean` (`CleanTaskRequest`: the carried task, the head commits of its
-  merged PRs as `mergedHeads`, and the worktrees of its runs), then drops the hold (`holds.unplace`, logged `released`
-  with `handedBack` and what was kept). The machine (`runnerRelease.clean`) refuses (CONFLICT) while a job for the task
+  merged PRs as `mergedHeads`, and the worktrees of the runs that went to that machine, `sentTo` or `ranOn`: another
+  machine's run may name the same path), then drops the hold (`holds.unplace`, logged `released` with `handedBack` and
+  what was kept). A reply that comes late releases nothing: a task reopened while the machine cleaned up keeps its hold,
+  and one taken back or moved meanwhile isn't released again (`holds.unplace` compares `holds.generation`). The machine (`runnerRelease.clean`) refuses (CONFLICT) while a job for the task
   runs there; a refusal is no failure, and the task is asked for again after `HAND_BACK_RETRY_MS` (2 minutes).
 - **Cleaning up on the machine.** It removes each worktree of the task under its worktrees folder, never a project's
   checkout, through `removeWorktree` with the Sail and session branch prefixes: one with uncommitted changes is kept
@@ -1315,7 +1323,8 @@ PRs and nothing still working on it, sends the machine the same `POST /fleet/tas
 dropping the hold, and with `onlyMerged`: the machine removes only the worktrees whose tip is in what merged, and leaves
 every other one alone, even one with nothing to lose, since it may be another open PR's that an idle agent comes back
 to. It is
-sent once per machine and set of merged heads; a refusal is asked again by a later pass. Only the server log says so.
+sent once per machine and set of merged heads; one that fails or is refused is asked again by a pass at least two
+minutes later (`HAND_BACK_RETRY_MS`), not at every read of the machine's log. Only the server log says so.
 
 ### Archiving, deleting and moving a held task
 
@@ -1359,9 +1368,8 @@ a check of its link. It looks every 15 seconds.
   disconnect lasts), Sail turned off for it, and a `machine_disconnected` Logbook entry. The panel's callout adds what
   the user can do, and that Sail is off while it is.
 - **The task stays the machine's.** Nothing starts on it elsewhere, and nothing takes it over. The user waits,
-  [reassigns it](#reassigning-a-task) or [takes it back](#taking-a-task-back). (A task picked on Any machine without
-  its go-ahead would be taken back and picked again, `machinePicks.mustAsk`; Cortex gives the go-ahead with every pick,
-  so none is.)
+  [reassigns it](#reassigning-a-task) or [takes it back](#taking-a-task-back), also one picked for it on Any machine,
+  which was sent its start with the pick.
 - **When it is heard from again** the flags go and `machine_reconnected` is logged. Sail stays off until the user
   turns it on.
 - **No notification.** Contact is lost whenever a laptop sleeps, so there is the card's flag and no more.
@@ -1399,7 +1407,14 @@ machine pushed ([above](#reassigning-a-task)), and the Logbook's `branch_forked`
 A machine that loses a task (taken back, pulled back, reassigned, or deleted meanwhile) is told with
 `POST /fleet/tasks/:id/give-up`, carrying the task: at once when it is connected, else in the hand-back pass after
 Cortex next reads its log (`holds.toGiveUp`). Asked twice it answers the same (`GaveUp`, by its id), so a lost answer
-costs nothing. A machine that refuses is asked again after `HAND_BACK_RETRY_MS`.
+costs nothing. A machine that refuses is asked again after `HAND_BACK_RETRY_MS`. Each give-up answers one loss, by its
+fence count (`fence`, [the dispatch fence](#the-dispatch-fence)): a late reply to an earlier one leaves a later loss of
+the same task waiting for its own, and on the machine a later loss waits for the one being given up, then stops again,
+as what started since is its to stop. A task no longer on the board (deleted, or gone with a whole-board restore,
+`gone_holds`, kept in the database until it answers) is given up by its id alone: what works on it there stops, and
+nothing is pushed. A task restored on its own replaces the one its machine held, which is told the same way as a
+take-back. After a restore the give-up also carries the task's links from before it (`links`), which the machine stops
+beside the task's own: the backup's copy may not name a session that runs there.
 
 1. **What is going is [stopped](#stopping-a-running-task)** there.
 2. **What wasn't pushed is** (`integrations/fleet/leftovers.ts`): in each worktree made for the task, uncommitted work is
@@ -1420,7 +1435,12 @@ that machine meanwhile.
 
 `integrations/stopTask.ts` ends what works on a task on this computer and answers what it stopped and what it couldn't
 (`StoppedWork`). A give-up uses it, and `POST /fleet/tasks/:id/stop` alone, which leaves the task held
-(`fleetSync.stopHeld` on Cortex). The connected app's `stop_task` calls it, once it has turned Sail off for the task
+(`fleetSync.stopHeld` on Cortex). On Cortex a stop also ends a start still on its way to a machine
+([the dispatch fence](#the-dispatch-fence)), and each machine Sail sent an agent to for the task while no machine held it
+(`fleetSync.stopOn`, by the run's `sentTo` or `ranOn`) is asked too. The stop moves the task's fence count on first and
+carries it, so what was sent before and reaches a machine after is refused there. A holder that can't be reached is
+named in what was left when something else stopped; with nothing stopped, the stop is refused as before. The machine cancels the task's commands and scripts,
+which carry its id, and a review of it, whose reviewer process the stop ends too. The connected app's `stop_task` calls it, once it has turned Sail off for the task
 ([cortex.md](cortex.md#what-the-app-is-offered)); no button does yet.
 
 | What                                              | How it is stopped                                                           |
@@ -1772,14 +1792,112 @@ run does.
 **Cortex's settings.** A runner's own settings were never set by anyone, so Cortex sends the ones a machine works by
 (`MACHINE_SETTING_KEYS`): auto-review, the round limit, the board reviewer and its budget, the built-in review skill,
 the operation models, tiers and profiles, which providers are on, and ticket systems. They go with
-`PUT /fleet/settings` before a run and on each round of the log when they changed. Each send carries a `revision` (a
-hash of what was sent), which the runner keeps in `runner_state` and reports with every answer to the log read
-(`ChangesResponse.settingsRevision`): a machine that reports another one, or none, is sent them again. Where each CLI
-is (`cliPath`) stays the machine's own.
+`PUT /fleet/settings` before a run and on each round of the log when they changed, one at a time per machine, so an
+older send can't land after a newer one. Each send carries a `revision`, a hash of what the machine keeps and runs by:
+the settings, the CLI paths set for it from Cortex and Share session history (not the providers in use, which it holds
+only until a restart). The runner keeps it in `runner_state` and reports it with every answer to the log read
+(`ChangesResponse.settingsRevision`): a machine that reports another one, or none, is sent them again. A send whose
+answer is lost counts as unsent, so the next round sends what is current then, even when that is what was sent before
+it. A refusal is said, never taken as sent: the CLI path setter shows the machine as unanswered. Which CLI paths a
+machine runs by has one source, `remoteWork.clisCurrent`: it forgets them before any send that could change them, learns
+them from an answer that took them, and from a refusal only when they were known before it. A provider read whose paths
+aren't known, or changed while it ran, isn't kept, and the settings Ask is refused until they are. Where each CLI is
+(`cliPath`) stays the machine's own unless one is set for it from Cortex. What Cortex keeps of a machine's models,
+limits and MCP servers is kept by the CLI paths it was read with, so a changed path reads them again, and an answer that
+arrives after a newer Rescan's doesn't replace it. On the machine, the MCP server lists are kept a minute by provider,
+CLI and folder, and a Rescan reads them again.
+
+#### The dispatch fence
+
+Between deciding a run and the agent starting there is time: Cortex sends the settings, then POSTs the job, which it
+tries again for up to 15 minutes while the machine can't be reached, and the machine readies the task's branch first.
+The start is checked at set points on both sides, not continuously: on Cortex before each try and last as each try's
+request is written; on the machine when a job's handler starts, for every job (an operation is also checked as it
+arrives), and for a run once more right before it is handed to the machine's runner. A change that comes after the last of those (or that the machine hasn't heard of yet,
+below) doesn't end it:
+
+- **Cortex** (`dispatchFence` in `remoteWork.ts`) checks the start on each try of the POST, the first and every
+  retry: before it, after sending the settings, and last as the request is written (`beforeWrite`, through
+  `fleet.request` down to the connection), after the machine's own check, which reads its descriptor again every 30
+  seconds and can take a while. A stop also ends the wait between tries at once. It ends as stopped
+  (`RunAbandonedError`, a skipped run) once:
+  - the task was [stopped](#stopping-a-running-task): Cortex's own stopper wraps the sending, so Stop finds a start
+    still on its way and ends it there, beside asking the holder;
+  - the run isn't wanted any more: what the automation asks (`stillWanted`, Start planned's task still startable), and
+    for every Sail run that the automation is still on where it was recorded, not paused or put in Preview;
+  - its task was approved when it set out and needs approval now;
+  - its task's title, description, plan or project changed since it set out (`approvals.contentNow`), approved again
+    or not: what it carries is the task as it was, which nobody approved;
+  - the task was stopped since, here or by another process on the same database (`holds.stoppedFence`);
+  - for a run sent to the task's holder, the task isn't held there under the same hold any more: taken back, pulled
+    back, reassigned or handed over again (`holds.generation` and the fence count, which every hold placed or ended
+    moves on).
+- **Settings first.** A machine that answers `PUT /fleet/settings` with a refusal (anything but a 404, from a version
+  that takes none) gets no run: the run fails saying so, rather than starting on the settings it had. A machine not
+  reached with them is a failed try, asked again like the POST: no start goes before its settings have.
+- **Fence counts.** Cortex keeps a count per task (`task_fences`) that every hold placed or ended and every stop moves
+  on (`holds.fence`, `holds.stopped`); it outlives restarts, the task itself and restores, so it never goes back and
+  never ties, as clocks can. A task's job carries the count when it set out (`fence`); a give-up carries the count at
+  the loss, and a stop the count at the stop.
+- **The runner** keeps the highest count it was told for each task (`revoked_fences`, `holds.revoke`), before it does
+  anything else with the give-up or stop, and refuses a job of the task with a lower one (`overtaken` in
+  `runnerWork.ts`), however late or often it was sent, also when the stop got there first. Every job is checked as its
+  handler starts (a project job is registered first, so its POST is answered as running and it ends there); an
+  operation is checked as it arrives too, before it is registered; and a run once more right before it is handed to the machine's runner (`runner.start`), with nothing
+  awaited between that check and the call. What the runner does after that (picking T3 Code or headless, starting the
+  process or thread) isn't checked again: a stop then stops the run that started. It registers a run's preparation with
+  its stopper (`guard`), so a stop or give-up while it fetches the integration branch ends it, and at that last check
+  compares the task's stop count with what it was when the job arrived (a job with a count goes by its count instead).
+- **Only older work.** A stop or give-up at a count ends only what was sent below it, and work with no count (the
+  machine's own): a run, command or script sent at that count or later is a newer placement's (the task handed back
+  meanwhile), and goes on. While such work is there, a late give-up stops only the links it carried, not the ones Cortex
+  has now, and doesn't push the newer runs' worktrees or their branches: by their jobs while known (`jobs.sentSince`), and
+  by the count each run Cortex sent was kept with (`sail.adopt`'s `fence`, `sail_runs.fence`) once its job is forgotten.
+- **Catching up.** A board whose counts went back (a new file, an import onto one) would send counts a machine already
+  refuses. So before a start of a task goes to a machine, Cortex reads what that machine refuses below (`GET
+  /fleet/fences`, `FenceFloors`, once per machine per process) and raises that task's counts, and no other's, to at
+  least that (`holds.catchUp`), the stop count too: what was sent under a lower count is as good as stopped there. A
+  machine that can't be read yet is read again before each try, and the job is built on each try after that read, so
+  what is written carries the count it was checked against. One from before the counts (a 404) refuses nothing by
+  them. The raise and what it is compared with happen in one transaction: when the task's count or stop count had moved
+  on from the start's own while the machine was asked (a stop, a hold placed or ended), the raise still happens but the
+  start doesn't take it, and ends at its next check. `FENCE_LIMIT` (2³¹) is the import limit: a machine's count is
+  taken on trust, so the board catches up to one no higher than that; one above it is passed over and logged, and
+  changes nothing (the machine then goes on refusing what the board sends of that task, which fails closed). The
+  board's own stops and placements count on past it, one at a time, so they never tie, and they are kept as they are
+  when the board opens again. Past `FENCE_COUNT_MAX` (the largest whole number the database and JavaScript both count
+  exactly, less one) the board moves no count on: a stop there stops what it can without one, and a start of the task
+  is sent nowhere. Only a count past that, which no board writes (one from a build before the limits), is brought
+  back to `FENCE_LIMIT` as the board opens.
+- **Bound before it waits.** A start binds what it is checked against (approval, content, holder and hold, the stop
+  count) before anything is awaited, the read above included, and a review before it reads the task to send. The only
+  thing that may move its count afterwards is the catch-up's raise of its own task (`reconcile`); anything else that
+  changed meanwhile ends it at the next check.
+- **Stop always runs.** A stop whose count can't be moved on still stops what it can, here and on the machines.
+
+A reassigned task goes on from what the old machine pushed: with the fence, the old machine refuses what was on its way
+to it once it has been told, and the give-up stops what had started there.
+
+**Not covered yet: a machine that isn't told.** A count refuses only what the machine heard of. A job that reached a
+machine just before its link went (held up readying its branch, say) can still start there after Cortex moved the task
+on, until the give-up reaches it; so can one the machine was still readying when it was removed. Even on a healthy
+connection there is a window: between Cortex recording the new hold and the give-up arriving on the old machine, a job
+already there passes its checks. A half-open link (one side still sees it up, the other doesn't) widens that window
+until the connection's pings end it, and after a reconnect the machine runs what it already had until Cortex's next
+pass for it has told it every loss it missed (`holds.toGiveUp`, sent by the sync pass without waiting). Closing that takes a
+lease scoped to each connection and placement, with the move waiting for the old machine's answer or for its last grant
+to run out, and a check right before the agent's process or thread starts. That is its own piece of work, not this one.
 
 **Commands and scripts.** A custom automation's shell or script action is a job: it runs in the machine's folder for
 the project, as the user the runner runs as, with the values in its environment. The run's summary ends in
-`on <machine>`.
+`on <machine>`. One of a task is registered with Cortex's stopper too, and fenced as a run is: a stop of its task sends
+no further try of it. Every one, with a task or without, asks on each try whether its automation is still on where its
+run was recorded, not paused or put in Preview (the action's `stillWanted`), as a run does.
+
+**A task's review.** The board reviewer's run for a task on a machine goes as an operation (below), but it is the task's
+work: Cortex's stopper holds it while it is on its way, it is fenced on every try as a run is (`taskless` with
+`taskId`), and it carries the task's count, which the machine checks when it comes and again right before the reviewer
+starts. A stop while it is on its way, or a stop that reaches the machine first, means it never starts.
 
 #### Jobs without a task
 
@@ -2294,8 +2412,11 @@ other boards have taken of the machine (`boards/machineShare.ts`), so Start plan
 
 **Agents on the machine** keep one address. A tool call at the unprefixed `/mcp`, and `/api/tasks/:ref`, goes to the
 store of the task it names, else of its project, else of its folder (`runner/route.ts`); the store asks Cortex
-(`findTask`) which task a reference names. A number two boards share, or a folder two boards' projects share, is refused
-with both ids, never guessed. A batch of tool calls is refused too, as each may be for another board. The front door
+(`findTask`) which task a reference names. Every argument that names a task counts (`TASK_ARGUMENTS` in
+`http/toolCall.ts`, which Cortex's own board routing reads too): `task`, `tasks`, `epic`, `byTask`, `beforeTask`,
+`afterTask` and the `blockedBy` lists. A number two boards share, or a folder two boards' projects share, is refused
+with both ids, never guessed; so is a number while a board can't say whether it has it (its `findTask` failed), as it
+may be that board's. An id needs only the board that has it. A batch of tool calls is refused too, as each may be for another board. The front door
 runs the first store's guard before it looks, as that refusal names tasks. A run's own MCP address is its store's.
 
 **Replacing** a machine on one board replaces it on every board (`SharedMachines.replace`): refused while the new install
@@ -2515,7 +2636,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/integrations/fleet/workWait.ts`                                            | Where each run of work without a task goes                                                                                                         |
 | `packages/contracts/src/machinePick.ts`                                                     | Any machine: the pick's rule and reason, the readings, always on (ADR 0039)                                                                        |
 | `apps/server/src/integrations/fleet/picking.ts`                                             | The board's machines as candidates for a pick, and the pick for a task                                                                             |
-| `apps/server/src/services/machinePicks.ts`, `db/repos/machinePicks.ts`                      | The picks made, their go-ahead, a lost pick                                                                                                        |
+| `apps/server/src/services/machinePicks.ts`, `db/repos/machinePicks.ts`                      | The picks made, and one that no longer stands                                                                                                      |
 | `apps/server/src/runner/load.ts`                                                            | A runner's processor and memory reading, sent with its heartbeat                                                                                   |
 | `apps/server/src/db/repos/machineUptime.ts`                                                 | How long each machine was online each day, for always on                                                                                           |
 | `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts`                                  | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks                                         |

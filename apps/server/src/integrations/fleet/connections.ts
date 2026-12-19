@@ -27,13 +27,37 @@ export const connectionDevice = (url: string): string | null =>
 /** How long a machine gets to say who it is once it has connected. */
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 
+/**
+ * What a request's `beforeWrite` threw: it was never written, so it can't have arrived. Carries the throw as `cause`, for
+ * the caller to tell from a connection that failed.
+ */
+export class NotSentError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "NotSentError";
+  }
+}
+
+/** A request the machine didn't answer in time: slow, not refused. */
+class NoAnswerError extends Error {}
+
 const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
 export interface MachineConnections {
   /** Takes over a socket the guard let in for `device`: asks who it is and makes it the machine's route. */
   accept(device: Pick<Device, "id" | "name">, socket: WebSocket): Promise<void>;
   /** A request to the machine connected as `deviceId`. Rejects when it isn't, or the connection drops before it answers. */
-  request(deviceId: string, path: string, init: RequestInit, timeoutMs: number): Promise<Response>;
+  request(
+    deviceId: string,
+    path: string,
+    init: RequestInit,
+    timeoutMs: number,
+    /**
+     * Asked last, in the same turn as the frame is written: a throw (`NotSentError`) sends nothing. For a check that
+     * mustn't fall behind anything the request awaits first (the dispatch fence).
+     */
+    beforeWrite?: () => void,
+  ): Promise<Response>;
   /** Whether the machine with this credential is connected now. */
   connected(deviceId: string): boolean;
   /** The connection as a route. Throws when the machine isn't connected. */
@@ -65,6 +89,8 @@ export interface ConnectionsDeps {
    */
   ask?: (machine: MachineAsker, board: string | null, method: string, params: unknown) => Promise<unknown>;
   pingEveryMs?: number;
+  /** How long a machine has to say who it is once connected (HANDSHAKE_TIMEOUT_MS); for tests. */
+  handshakeTimeoutMs?: number;
   log?: Logger;
 }
 
@@ -76,7 +102,7 @@ export interface MachineAsker {
 
 /** One socket, with the requests waiting for an answer on it. */
 interface Connection {
-  send(path: string, init: RequestInit, timeoutMs: number): Promise<Response>;
+  send(path: string, init: RequestInit, timeoutMs: number, beforeWrite?: () => void): Promise<Response>;
   end(why: string | null): void;
   /** Resolves with why, in a sentence, once the socket has closed. */
   ended: Promise<string>;
@@ -117,7 +143,7 @@ function createConnection(
   });
 
   return {
-    async send(path, init, timeoutMs) {
+    async send(path, init, timeoutMs, beforeWrite) {
       const method = (init.method ?? "GET").toUpperCase();
       if (!METHODS.has(method)) throw new Error(`${method} can't be sent to a machine`);
       const headers = new Headers(init.headers);
@@ -126,11 +152,16 @@ function createConnection(
       const body = init.body == null ? undefined : new Uint8Array(await new Response(init.body).arrayBuffer());
       if (body && body.length > MAX_FLEET_BODY_BYTES) throw new Error("That is too large to send to a machine");
       if (socket.readyState !== socket.OPEN) throw new Error("The connection is closed");
+      try {
+        beforeWrite?.();
+      } catch (error) {
+        throw new NotSentError(error);
+      }
       const id = ++lastId;
       return new Promise<Response>((resolve, reject) => {
         const timer = setTimeout(() => {
           waiting.delete(id);
-          reject(new Error(`The machine didn't answer within ${Math.round(timeoutMs / 1000)} seconds`));
+          reject(new NoAnswerError(`The machine didn't answer within ${Math.round(timeoutMs / 1000)} seconds`));
         }, timeoutMs);
         timer.unref();
         waiting.set(id, {
@@ -213,13 +244,16 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
       });
       let descriptor: MachineDescriptor;
       try {
-        const res = await connection.send(FLEET_DESCRIPTOR_PATH, {}, HANDSHAKE_TIMEOUT_MS);
+        const res = await connection.send(FLEET_DESCRIPTOR_PATH, {}, deps.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS);
         descriptor = await deps.readDescriptor(res, device.name);
         if (!deps.active(device.id)) throw new Error(NOT_IN_TIME);
         deps.admit(device, descriptor);
       } catch (error) {
-        log.warn(`[fleet] refused the connection of ${device.name}: ${messageOf(error)}`);
-        connection.end(messageOf(error));
+        // A machine that was only slow to say who it is (asleep, on a bad network) isn't refused: a refusal has it wait
+        // its longest before it tries again, where a closed connection has it try again soon.
+        const slow = error instanceof NoAnswerError;
+        log.warn(`[fleet] ${slow ? "closed" : "refused"} the connection of ${device.name}: ${messageOf(error)}`);
+        connection.end(slow ? null : messageOf(error));
         return;
       }
       if (socket.readyState !== socket.OPEN) return;
@@ -246,7 +280,8 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
       deps.joined(device, descriptor);
     },
 
-    request: async (deviceId, path, init, timeoutMs) => current(deviceId).send(path, init, timeoutMs),
+    request: async (deviceId, path, init, timeoutMs, beforeWrite) =>
+      current(deviceId).send(path, init, timeoutMs, beforeWrite),
 
     connected: (deviceId) => connected.has(deviceId) && deps.active(deviceId),
 

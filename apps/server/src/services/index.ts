@@ -316,11 +316,12 @@ export function createServices(deps: ServiceDeps): Services {
   recurringClockMoved = () => recurring.clockMoved();
   const runShell = deps.runShell ?? runShellCommand;
   const runScriptFile = deps.runScript ?? runScript;
-  // A custom automation's command or script for a task a machine holds runs on that machine.
-  const shellHere = deps.stoppable?.shell(runShell) ?? runShell;
-  const scriptHere = deps.stoppable?.script(runScriptFile) ?? runScriptFile;
-  const taskShell: RunShell = (request) => deps.heldWork?.shell(request) ?? shellHere(request);
-  const taskScript: RunScript = (request) => deps.heldWork?.script(request) ?? scriptHere(request);
+  // A custom automation's command or script for a task a machine holds runs on that machine. Either way a stop of its
+  // task ends it: here its process, there the send, whose signal fences each try (fleet.md#the-dispatch-fence).
+  const anyShell: RunShell = (request) => deps.heldWork?.shell(request) ?? runShell(request);
+  const anyScript: RunScript = (request) => deps.heldWork?.script(request) ?? runScriptFile(request);
+  const taskShell = deps.stoppable?.shell(anyShell) ?? anyShell;
+  const taskScript = deps.stoppable?.script(anyScript) ?? anyScript;
   // One cache for the server's life: custom automations read each project's repository URL on every pass.
   const repoUrl = createRepoUrls(deps.runGit ?? defaultRunGit);
   const boardVariables = () => settings.get().automationVariables;
@@ -529,8 +530,6 @@ export function createServices(deps: ServiceDeps): Services {
     approvals,
     disconnects: createDisconnectsService(core, {
       tasks: () => all!.tasks,
-      holds: () => all!.holds,
-      machinePicks: () => all!.machinePicks,
     }),
     machinePicks: createMachinePicksService(core),
     replacements: createReplacementsService(core, {

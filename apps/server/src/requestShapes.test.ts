@@ -42,10 +42,12 @@ const files = sources(SRC).map((path) => ({
 }));
 
 /**
- * Files that pass a request on rather than make one: the runner and the executor seam, and a machine starting the
- * request a board sent it (which carries the board's shape: a job's, or an agent operation's `shape`).
+ * Files that pass a request on rather than make one: the runner and the executor seam, Sail's engine adding its
+ * still-on check to an automation's request, and a machine starting the request a board sent it (which carries the
+ * board's shape: a job's, or an agent operation's `shape`).
  */
 const RELAYS = new Set([
+  "sail/engine.ts",
   "sail/runner.ts",
   "integrations/headlessExecutor.ts",
   "integrations/structuredRun.ts",
