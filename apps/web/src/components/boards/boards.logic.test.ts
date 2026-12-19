@@ -5,6 +5,7 @@ import {
   nextRowAction,
   boardActions,
   boardGroups,
+  deleteText,
   isClosed,
   movedHref,
   movedRestoreWarning,
@@ -81,6 +82,11 @@ describe("the switcher", () => {
 describe("the Boards page", () => {
   beforeEach(() => void vi.useFakeTimers({ now: new Date(2026, 11, 10, 14) }));
   afterEach(() => void vi.useRealTimers());
+
+  it("says the bucket keeps a deleted board's copy for days only when there is one", () => {
+    expect(deleteText({ taskCount: 3 }, { bucket: true })).toContain("seven more days");
+    expect(deleteText({ taskCount: 3 }, { bucket: false })).not.toContain("seven more days");
+  });
 
   it("lists the archived boards by themselves", () => {
     const { active, archived } = boardGroups(list([main, old, broken]));

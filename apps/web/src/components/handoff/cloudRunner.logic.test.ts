@@ -47,6 +47,14 @@ describe("cloudThreadHint", () => {
     }
   });
 
+  it("says why no machine can take a task on Any machine now", () => {
+    const reason = "every machine is at its limit";
+    const none = { machineId: null, reason, skipped: [] };
+    expect(cloudThreadHint(task(), project, [machine], none)).toContain(reason);
+    const picked = { machineId: "m1", name: "engine", reason, runnersUp: [] };
+    expect(cloudThreadHint(task(), project, [machine], picked)).not.toContain(reason);
+  });
+
   // U14: "runner" is the server's word, not the user's.
   it("never says runner", () => {
     for (const over of [{}, { status: "in_progress" }, { kind: "epic" }] as const) {
