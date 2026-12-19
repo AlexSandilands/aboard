@@ -3,7 +3,7 @@ import { tmpdir, userInfo } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join, win32 } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readPrivateJson, restrictOnWindows, windowsTool, writePrivateJson } from "./privateFile.ts";
+import { createPrivateJson, readPrivateJson, restrictOnWindows, windowsTool, writePrivateJson } from "./privateFile.ts";
 import { PROCESS_TEST_TIMEOUT } from "./test/timeouts.ts";
 
 // Files that hold a credential (a runner's connection.json): readable by the user alone, on every platform (U-C1c).
@@ -151,6 +151,39 @@ describe("a private file", () => {
     expect(readdirSync(dir)).toEqual(["connection.json"]);
   });
 
+  it("on Windows, creates no file it couldn't restrict, and a read after a good create sets nothing again", () => {
+    const dir = mkdtempSync(join(tmpdir(), "private-"));
+    dirs.push(dir);
+    const path = join(dir, "cookie-secret.json");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() => createPrivateJson(path, { secret: "s" }, { platform: "win32", run: failing().run })).toThrow(
+      /readable by this user alone/,
+    );
+    // Neither the file nor its temp copy.
+    expect(readdirSync(dir)).toEqual([]);
+
+    const { calls, run } = fakePowerShell();
+    createPrivateJson(path, { secret: "s" }, { platform: "win32", run });
+    expect(calls.map((c) => c.path)).toEqual([expect.stringMatching(/cookie-secret\.json\.\d+\..+\.tmp$/)]);
+    expect(readdirSync(dir)).toEqual(["cookie-secret.json"]);
+    expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ secret: "s" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("on Windows, keeps a file already there as it was, and repairs it on its first read", () => {
+    const { dir, path } = existing("theirs");
+    const { calls, run } = fakePowerShell();
+    createPrivateJson(path, { token: "mine" }, { platform: "win32", run });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ token: "theirs" });
+    expect(readdirSync(dir)).toEqual(["connection.json"]);
+    // Only the temp copy was restricted: the file that was there isn't counted as done.
+    expect(calls).toHaveLength(1);
+    expect(readPrivateJson(path, { platform: "win32", run })).toEqual({ token: "theirs" });
+    expect(calls.map((c) => c.path).at(-1)).toBe(path);
+    readPrivateJson(path, { platform: "win32", run });
+    expect(calls).toHaveLength(2);
+  });
+
   // The only check against Windows itself: everything above fakes powershell.exe.
   it.runIf(process.platform === "win32")(
     "on Windows, leaves only this user's SID on a file that had an inherited entry and one granted by SID",
@@ -203,7 +236,10 @@ describe("a private file", () => {
       const fresh = join(dir, "machine-tokens.json");
       writePrivateJson(fresh, { token: "t" });
       expect(look(fresh)).toEqual(onlyMine);
-      expect(readdirSync(dir).sort()).toEqual(["connection.json", "machine-tokens.json"]);
+      const created = join(dir, "cookie-secret.json");
+      createPrivateJson(created, { secret: "s" });
+      expect(look(created)).toEqual(onlyMine);
+      expect(readdirSync(dir).sort()).toEqual(["connection.json", "cookie-secret.json", "machine-tokens.json"]);
       // So CI's log shows it ran: the only check of the script against Windows itself.
       process.stdout.write(`[privateFile win32] SID-only ACL verified for ${me}\n`);
     },
