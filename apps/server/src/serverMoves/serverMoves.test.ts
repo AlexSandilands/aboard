@@ -58,10 +58,14 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+/** A move's tries and checks, which a real one spaces out over seconds, a few tenths of a second apart. */
+const FAST_MOVES = { retryMs: [100, 200, 400], verifyEveryMs: 200, sendBackEveryMs: 200 };
+
 /** A Cortex that starts again, on the same port and data dir, when a move switches it to the copy. */
 async function cortex(
-  overrides: IntegrationOverrides = {},
+  given: IntegrationOverrides = {},
 ): Promise<{ now: () => BoardsServer; restarted: () => Promise<void> }> {
+  const overrides: IntegrationOverrides = { serverMoveTiming: FAST_MOVES, ...given };
   let current = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port: await freePort() }, overrides);
   let restarting: Promise<void> = Promise.resolve();
   const hook = (s: BoardsServer) =>
