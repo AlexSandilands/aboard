@@ -40,6 +40,7 @@ import type { ServerMoveHosting } from "./serverMoves/hosting.ts";
 import type { RunnerScope } from "./runner/types.ts";
 import { requestLabel, track } from "./integrations/loopMonitor.ts";
 import { deviceOfMachine } from "./services/machineTrust.ts";
+import type { DevicesChange } from "./serverMoves/index.ts";
 
 export interface AppContext {
   config: Pick<Config, "port" | "webPort" | "token" | "userHome" | "role"> &
@@ -86,7 +87,7 @@ export interface GuardedBy {
   /** The owner's passkeys, the server's: what `passkey` sign-in checks. */
   passkeys: PasskeysService;
   /** Why devices and passkeys aren't changed now: the server moves away, or moved (`ServerMoves.devicesRefusal`). */
-  devicesRefusal?: () => string | null;
+  devicesRefusal?: (change?: DevicesChange) => string | null;
 }
 
 /** One for the process: what it keeps is about apps, not boards. */
@@ -177,7 +178,7 @@ export function createApp(ctx: AppContext): Hono {
           failedSignIns: ctx.server.failedSignIns,
           appSignIns: ctx.server.appSignIns,
           boardName: (id: string) => ctx.server!.boards.list().find((board) => board.id === id)?.name ?? null,
-          devicesRefusal: () => ctx.server!.serverMoves()?.devicesRefusal() ?? null,
+          devicesRefusal: (change) => ctx.server!.serverMoves()?.devicesRefusal(change) ?? null,
         }
       : {}),
   };
@@ -204,7 +205,8 @@ export function createApp(ctx: AppContext): Hono {
       },
       redirectOf: (id) => ctx.services.connectorAccess.redirectOf(id),
       passkeys: ctx.services.passkeys,
-      refusal: () => ctx.server?.serverMoves()?.devicesRefusal() ?? null,
+      refusal: (change) => ctx.server?.serverMoves()?.devicesRefusal(change) ?? null,
+      revoked: () => ctx.server?.serverMoves()?.revoked(),
     });
     registerFleetConnectRoute(app, ctx);
     registerFleetJoinRoutes(app, ctx);

@@ -536,7 +536,7 @@ function MoveProgress({ move, allowUrl }: { move: ServerMoveView; allowUrl: stri
           ) : null}
           {can.cancel ? (
             <Button size="sm" variant="outline" disabled={cancel.isPending} onClick={() => cancel.mutate(move.id)}>
-              {cancel.isPending ? "Cancelling…" : "Cancel move"}
+              {cancel.isPending ? "Cancelling…" : move.stage === "rolling-back" ? "Stop and run here" : "Cancel move"}
             </Button>
           ) : null}
           {can.dismiss ? (
@@ -665,7 +665,10 @@ function MoveProgress({ move, allowUrl }: { move: ServerMoveView; allowUrl: stri
         ) : null}
         {move.stage === "rolled-back" ? (
           <Callout tone="success">
-            <p>The server is here again, with every board on. The new host is read-only.</p>
+            <p>
+              The server is here again, with every board on. The new host is read-only, and your devices, apps and
+              passkeys from here no longer open it.
+            </p>
           </Callout>
         ) : null}
         {move.stage === "done" ? <Runners move={move} /> : null}

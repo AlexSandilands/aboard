@@ -580,7 +580,9 @@ on it and choose **Move…**. It goes to either:
 Every board here is read-only while it moves, so wait for agents to finish first: the move says what is still running.
 Once the new server runs, the move lists your machines (they follow it by themselves) and, moving to passkeys, a link
 that adds your passkey there: passkeys belong to an address. Sign in there and look around, then **Finish the move**, or
-**Roll back** to carry on here. Apps you connected by signing in have to connect again at the new address.
+**Roll back** to carry on here. Apps you connected by signing in have to connect again at the new address. Once you
+roll back, the new server keeps its copy read-only for a week, and only what you signed in with there still opens it:
+your devices, apps and passkeys from here no longer do.
 
 If the new server doesn't come up, the move waits for it. Five minutes on, **Cancel move** takes the server back here. If
 the new one starts later after all, stop it there: this one is your server again.

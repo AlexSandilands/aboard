@@ -1,6 +1,6 @@
 import { MOVE_PART_BYTES } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { fileProblem, partRange, sizeLine } from "./boardFiles.logic";
+import { fileProblem, leftOutLine, partRange, sizeLine } from "./boardFiles.logic";
 
 describe("partRange", () => {
   it("cuts a file into move parts, the last one short", () => {
@@ -24,5 +24,17 @@ describe("sizeLine", () => {
     expect(sizeLine(512)).toBe("512 B");
     expect(sizeLine(1536)).toBe("1.5 KB");
     expect(sizeLine(300 * 1024 * 1024)).toBe("300 MB");
+  });
+});
+
+describe("leftOutLine", () => {
+  it("names the boards an export of every board leaves out", () => {
+    expect(leftOutLine([{ name: "Main", error: null }])).toBeNull();
+    expect(
+      leftOutLine([
+        { name: "Main", error: null },
+        { name: "Side", error: "unreadable" },
+      ]),
+    ).toBe("Left out, as they can't be read: Side.");
   });
 });

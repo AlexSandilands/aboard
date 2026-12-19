@@ -6,13 +6,15 @@ import {
   type BackupDiffTask,
   type BackupRow,
   type BoardDump,
+  type MovedAway,
+  type MovedAwayNow,
   type TaskBundle,
   type TaskNumberValue,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { pointerOf, pointersById } from "../../projectMoves/pointers.ts";
 import type { ApprovalsService } from "../approvals.ts";
-import type { Core } from "../core.ts";
+import type { Core, Effects } from "../core.ts";
 import { isOwner } from "../requester.ts";
 import { syncEpicStatus } from "../tasks.ts";
 import { dumpBoard } from "./dump.ts";
@@ -87,9 +89,54 @@ export function createBackupService(
     /** In the cloud, where a project is named by its repository and has no folder. */
     byRepository?: boolean;
     approvals: Pick<ApprovalsService, "restored" | "recheckTrust">;
+    /**
+     * Where a task that moved away with its project is now, followed across the server's boards; unset, this board's
+     * own pointer is taken to be right.
+     */
+    whereIs?: (ref: string) => MovedAwayNow | null;
   },
 ): BackupService {
   const { db, repos } = core;
+  /**
+   * The pointer to where a task moved, while the task is still there. A stale one (the board it went to was restored
+   * from before the move, or the task was purged there) stops nothing: the task is on no board, so it can come back.
+   */
+  const livePointer = (taskId: string): MovedAway | null => {
+    const pointer = pointerOf(db, taskId);
+    if (!pointer || !deps.whereIs) return pointer;
+    const found = deps.whereIs(taskId);
+    // Named by the board that has it: one it went on to from a board restored since, which kept no pointer, too.
+    if (found?.now) return { ...pointer, board: { id: found.now.boardId, name: found.now.boardName } };
+    // A board on the list that can't be read may have it: only a look at every board says it is on none.
+    return found?.unreadable ? pointer : null;
+  };
+  /**
+   * The project of a task restored without it: one that moved away with its project, whose board was since restored from
+   * before the move, so the project is on no board, nor the task. It comes back from the backup, as it was there.
+   */
+  /** Of a project the backup has and the board doesn't, the project here that has its repository, which keeps it out. */
+  const repositoryHere = (row: BackupRow): { title: string } | undefined =>
+    typeof row.repository === "string"
+      ? (db.prepare("SELECT title FROM projects WHERE repository = ?").get(row.repository) as
+          | { title: string }
+          | undefined)
+      : undefined;
+  const restoreProjectOf = (backup: BoardDump, number: TaskNumberValue, projectId: string, fx: Effects): void => {
+    const row = backup.projects.find((p) => String(p.id) === projectId);
+    if (!row) throw new AppError("NOT_FOUND", `Task #${number}'s project (${projectId}) is not on the board`);
+    const same = repositoryHere(row);
+    if (same) {
+      throw new AppError(
+        "CONFLICT",
+        `Task #${number}'s project isn't on the board, and the project "${same.title}" has its repository: move the task there instead`,
+      );
+    }
+    // A board found by repository keeps no folder of this computer's, nor the key made of one.
+    insertRows(db, "projects", [
+      { ...row, ...(deps.byRepository ? { workspace_root: null, workspace_key: null } : {}) },
+    ]);
+    fx.project(projectId);
+  };
   return {
     ...createTransferService(core, { attachmentsDir, ...deps }),
     dump: () => dumpBoard(db),
@@ -97,8 +144,16 @@ export function createBackupService(
       const backup = upgradeDump(dump);
       const board = dumpBoard(db);
       const onBoard = new Map(board.tasks.map((b) => [String(b.task.id), bundleKey(b)]));
-      const movedAway = pointersById(db);
+      const movedAway = new Map(
+        [...pointersById(db).keys()].flatMap((id) => {
+          const pointer = livePointer(id);
+          return pointer ? [[id, pointer] as const] : [];
+        }),
+      );
       const boardProjects = new Set(board.projects.map((p) => String(p.id)));
+      // One that isn't here comes back with its task, unless a project here has its repository (`restoreProjectOf`).
+      for (const p of backup.projects)
+        if (!boardProjects.has(String(p.id)) && !repositoryHere(p)) boardProjects.add(String(p.id));
       const projectNames = new Map(
         [...backup.projects, ...board.projects].map((p) => [String(p.id), String(p.title)] as const),
       );
@@ -160,7 +215,7 @@ export function createBackupService(
       assertOwnRows(bundle);
       const taskId = String(bundle.task.id);
       // A second copy here would put one task on two boards; its project's backup is the other board's to restore.
-      const moved = repos.tasks.getAny(taskId) ? null : pointerOf(db, taskId);
+      const moved = repos.tasks.getAny(taskId) ? null : livePointer(taskId);
       if (moved)
         throw new AppError("CONFLICT", `${movedAwayText(moved)} It lives there now, so it isn't restored here.`);
       const events = current.logbook_entries.filter((e) => e.task_id === taskId).map(({ id: _id, ...event }) => event);
@@ -192,9 +247,9 @@ export function createBackupService(
           repos.tasks.delete(taskId);
         }
         const projectId = String(bundle.task.project_id);
-        if (!repos.projects.get(projectId)) {
-          throw new AppError("NOT_FOUND", `Task #${number}'s project (${projectId}) is not on the board`);
-        }
+        if (!repos.projects.get(projectId)) restoreProjectOf(current, number, projectId, fx);
+        // A stale pointer to where it went (livePointer): it lives here again.
+        db.prepare("DELETE FROM moved_tasks WHERE task_id = ?").run(taskId);
         // Restoring a task brings it back to the board, even one that was in the backup's trash.
         const task: BackupRow = {
           ...bundle.task,

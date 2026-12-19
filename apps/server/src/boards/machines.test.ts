@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { DEFAULT_SAIL_ENGINE, DEVICES_PATH, limitsOf, type AddDeviceResult, type Machine } from "@repo/contracts";
@@ -11,6 +12,7 @@ import { createSql } from "../db/repos/sql.ts";
 import { createConnectionFile } from "../integrations/fleet/connectionFile.ts";
 import { CAPABILITIES } from "../http/routes/fleetApi.ts";
 import { startServer, type RunningServer } from "../server.ts";
+import { git } from "../test/gitRepo.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { machineRoom } from "../sail/automations/startPlanned.ts";
@@ -19,8 +21,9 @@ import { asOwner } from "../test/signIn.ts";
 import { asRequester } from "../services/requester.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import type { BoardHost } from "./host.ts";
+import { askedBoard, type MachineBoard } from "./machines.ts";
 import { openServerStore } from "./store.ts";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 
 // The machines of a server with several boards (ADR 0038): one list, one connection, a store for each board there.
 
@@ -84,7 +87,56 @@ const storeOf = (runner: RunningServer, boardId: string | null): AppContext =>
 
 const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 
+describe("what a machine asks", () => {
+  // `ctx` is all it is read for: the board's instance id.
+  const board = (id: string, instanceId: string) => ({ id, ctx: { instanceId } }) as unknown as MachineBoard;
+  const [main, side] = [board("main", "i-main"), board("side", "i-side")];
+
+  it("goes to a board that runs, never to one archived while the server moves away", () => {
+    const own = { boardId: null, knownAs: "i-side", own: null };
+    expect(askedBoard([main, side], own)?.id).toBe("side");
+    expect(askedBoard([main, side], { ...own, knownAs: "i-gone", own: side })?.id).toBe("side");
+    expect(askedBoard([main, side], { ...own, knownAs: null })?.id).toBe("main");
+    expect(askedBoard([main], { ...own, boardId: "side" })).toBeNull();
+    // Every board archived (a server move): nothing, where the connection itself still goes through one of them.
+    expect(askedBoard([], { ...own, own: side })).toBeNull();
+  });
+});
+
 describe("a machine of a server with several boards", { timeout: 30_000 }, () => {
+  it("keeps a board whose store on a machine has a worktree with changes that aren't committed", async () => {
+    const server = await start({});
+    const home = server.boards!.defaultId();
+    const side = (await server.boards!.create({ name: "Side", color: 3 }, home)).id;
+    const runner = await start({ role: "runner" });
+    const runnerHome = (runner.ctx.config as Config).homeDir;
+    createConnectionFile(runnerHome).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    await until(() => expect(machinesOn(boardCtx(server, side))[0]?.connection).toBe("connected"));
+    await until(() => expect(storeOf(runner, side)).toBeDefined());
+
+    const repo = mkdtempSync(join(tmpdir(), "dirty-checkout-"));
+    cleanups.push(() => rmSync(repo, { recursive: true, force: true }));
+    git(repo, "init", "-q");
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "init");
+    const worktree = join(runnerHome, "boards", side, "worktrees", "sessions", "repo", "wip");
+    git(repo, "worktree", "add", "-q", "-b", "wip", worktree);
+    writeFileSync(join(worktree, "wip.txt"), "uncommitted");
+
+    await server.boards!.archive(side);
+    await expect(server.boards!.delete(side, "Side")).rejects.toThrow(/kept its store of the board.*aren't committed/);
+    expect(existsSync(join(worktree, "wip.txt"))).toBe(true);
+    expect(server.boards!.list().map((b) => b.id)).toContain(side);
+
+    rmSync(join(worktree, "wip.txt"));
+    await server.boards!.delete(side, "Side");
+    expect(server.boards!.list().map((b) => b.id)).not.toContain(side);
+    expect(existsSync(join(runnerHome, "boards", side))).toBe(false);
+  });
+
   it("works for every board over one connection, each with a store of its own there", async () => {
     const server = await start({});
     const home = server.boards!.defaultId();

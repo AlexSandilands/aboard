@@ -2,8 +2,11 @@ import { join } from "node:path";
 import { BRAND, Health, brandEnv } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  FOLLOWED_MOVE,
+  afterLocalStart,
   localCortexUrl,
   managedServer,
+  oldBoardPlace,
   runnerPlace,
   sandboxPlaceProblem,
   serviceHandover,
@@ -57,6 +60,16 @@ describe("the server the app looks after", () => {
     expect(localCortexUrl(env)).toBe("http://127.0.0.1:5000");
     expect(localCortexUrl({})).toBe("http://127.0.0.1:4319");
     expect(runnerPlace(env, HOME)).toEqual({ home: "/data/runner", port: 5001 });
+  });
+
+  it("offers the old board folder the Cortex it starts reads", () => {
+    const [own, set] = [join(HOME, `.${BRAND.id}`), "/data/board"];
+    expect(oldBoardPlace({}, HOME)).toBe(own);
+    expect(oldBoardPlace({ [brandEnv("HOME")]: set }, HOME)).toBe(set);
+    expect(oldBoardPlace({ [brandEnv("HOME")]: "/data/other", [brandEnv("BOARD_HOME")]: set }, HOME)).toBe(set);
+    for (const env of [{}, { [brandEnv("HOME")]: set }, { [brandEnv("BOARD_HOME")]: set }]) {
+      expect(plan("this-computer", env).env[brandEnv("BOARD_HOME")] ?? own).toBe(oldBoardPlace(env, HOME));
+    }
   });
 
   it("runs the runner alone for a Cortex elsewhere", () => {
@@ -124,5 +137,20 @@ describe("the sandbox shell's Cortex and runner", () => {
     for (const runnerHome of [undefined, "", RUNNER_HOME, SANDBOX, `${SANDBOX}-2`]) {
       expect(sandboxPlaceProblem({ ...env, [brandEnv("RUNNER_HOME")]: runnerHome }, SANDBOX)).toMatch(/RUNNER_HOME/);
     }
+  });
+});
+
+describe("what the app does once this computer's start is done", () => {
+  it("shows the server, or joins the Cortex chosen", () => {
+    expect(afterLocalStart(null, "this-computer")).toBe("show");
+    expect(afterLocalStart(null, "elsewhere")).toBe("join");
+    expect(afterLocalStart(null, null)).toBe("show");
+  });
+
+  // Following the server where it moved showed a page already: the address that didn't answer, or the server there,
+  // and joined it. Showing again would put "starting" over the first, and join twice.
+  it("does nothing once following a move showed a page", () => {
+    expect(afterLocalStart(FOLLOWED_MOVE, "this-computer")).toBe("nothing");
+    expect(afterLocalStart(FOLLOWED_MOVE, "elsewhere")).toBe("nothing");
   });
 });

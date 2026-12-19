@@ -63,11 +63,13 @@ A task moving back to a board it left gets its number there again. Text that men
 
 ### What the old board keeps
 
-A pointer per task in `moved_tasks`: the task's id, number and title, and the board and number it went to. Each board also
+A pointer per task in `moved_tasks`: the task's id, number and title, and the board and number it went to. An old number is looked up in every reading of it, as a machine's prefix may hold digits (`#E27` is `E` 27 or `E2` 7). Each board also
 records its side of each move in `project_moves` (`in` or `out`). Both are in the board's backup
 ([Backup](backup.md#moving-a-project-to-another-board)).
 
-The pointers lead to the task wherever it is now, following them when it moved on again (`whereIs`):
+The pointers lead to the task wherever it is now, following them when it moved on again (`whereIs`). Where the walk
+breaks (a board on the way was restored from before the task came or went on, or is gone), every other board is looked
+in for the task, and a board that can't be read counts as one that may have it (`unreadable`):
 
 | Where                                            | What happens                                                                                                  |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |

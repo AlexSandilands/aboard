@@ -9,13 +9,22 @@
  * A folder is a dump (a machine folder, or a flat backup from before machine folders) or a git backup repo, whose
  * machine `--machine` picks (not needed when it holds one).
  */
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { BRAND, parseTaskNumberRef, taskNumberValue, type BoardDump, type TaskNumberValue } from "@repo/contracts";
+import {
+  BRAND,
+  brandEnv,
+  parseTaskNumberRef,
+  taskNumberValue,
+  type BoardDump,
+  type TaskNumberValue,
+} from "@repo/contracts";
 import { boardConfig } from "./boards/folders.ts";
 import { boardsOnDisk } from "./boards/onDisk.ts";
-import { loadConfig, type Config } from "./config.ts";
+import { folderKind, runnerEvidence } from "./boards/legacyFolder.ts";
+import { defaultHomeDir, loadConfig, type Config } from "./config.ts";
 import { createContext } from "./context.ts";
 import { openDatabase } from "./db/database.ts";
 import { AppError } from "./errors.ts";
@@ -32,6 +41,50 @@ const USAGE = `Usage:
 
 Each takes --board <name or id>, for another board than the first one.
 A backup repo with several machines needs --machine: the machine's folder or name.`;
+
+/**
+ * The server's env as this command reads it: only where the data is matters, as the command serves nothing. A cloud
+ * host's sign-in needs variables only the server has (and its address, or a proxy, would refuse a sign-in that lets
+ * anyone in), so the command stands in for it, on this computer only, with a secret of its own that nothing keeps.
+ *
+ * The data is `CORTEX_HOME`'s when it is set, as the launcher reads it (`localCortexEnv`). Otherwise it is `HOME`'s, as a
+ * cloud host sets it, unless `HOME` holds something else: an old install's names the board server's folder from before
+ * Cortex, which this command never opens (opening upgrades it), and a background service's may name its runner's. Then
+ * it is Cortex's default.
+ */
+function offline(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { [brandEnv("BIND")]: _bind, [brandEnv("PROXY")]: _proxy, [brandEnv("TOKEN")]: _token, ...rest } = env;
+  const home = env[brandEnv("HOME")]?.trim() || undefined;
+  const cortexHome = env[brandEnv("CORTEX_HOME")]?.trim() || undefined;
+  let dataHome = cortexHome ?? home;
+  if (!cortexHome && home) {
+    // A cloud host's data dir is Cortex's (`cortex`), or empty before its first start; a runner's, or one that can't be
+    // told, is no board this command writes to or exports.
+    const kind = folderKind(home);
+    const choose = (what: string) =>
+      new AppError("CONFLICT", `${home} ${what}. Set ${brandEnv("CORTEX_HOME")} to the Cortex data dir you mean.`);
+    if (kind === "unclear") throw choose("holds what may be a board's and a runner's");
+    const cortex = defaultHomeDir("cortex");
+    const cortexThere = folderKind(cortex) === "cortex";
+    // A board database of this version alone, with nothing of a runner's: a cloud host's first board, or a runner's
+    // store from before the mark. With a Cortex at its default place too, which one is meant isn't for this command.
+    if (kind === "runner" && !runnerEvidence(home)) {
+      if (cortexThere) throw choose(`may be a runner's folder, and this computer's Cortex is in ${cortex}`);
+    } else if (kind === "old-board" || kind === "runner") {
+      const what = kind === "old-board" ? "holds the board server's data from before Cortex" : "is a runner's folder";
+      // Opening it would upgrade it in place, and Cortex's own folder would be made empty: neither is meant.
+      if (!cortexThere) throw choose(`${what}, which this leaves as it is, and there is no Cortex in ${cortex}`);
+      dataHome = undefined;
+      console.log(`${home} ${what}, which this leaves as it is: using Cortex's, in ${cortex}.`);
+    }
+  }
+  return {
+    ...rest,
+    [brandEnv("HOME")]: dataHome,
+    [brandEnv("SIGN_IN")]: "stand-in",
+    [brandEnv("COOKIE_SECRET")]: randomBytes(32).toString("hex"),
+  };
+}
 
 /** The board a command is about, and its own config. */
 interface Target {
@@ -55,6 +108,12 @@ function targetOf(config: Config, ref: string | undefined): Target {
   if (!board) {
     const why = wanted ? `There is no board "${ref!.trim()}" here` : "The first board was deleted, so pass --board";
     throw new AppError("NOT_FOUND", `${why}. The boards: ${boards.map((b) => `"${b.name}"`).join(", ")}`);
+  }
+  if (board.held) {
+    throw new AppError(
+      "CONFLICT",
+      `The board "${board.name}" is one a bring that was cut short left, which the server takes off again when it starts. Start it, then bring the boards in again.`,
+    );
   }
   return {
     config: boardConfig(config, board),
@@ -85,7 +144,8 @@ const fromCwd = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(),
 
 /** Opening a database that isn't there makes an empty one, which would then be the board. */
 function requireDatabase({ config, name }: Target): void {
-  if (name === null || existsSync(config.dbPath)) return;
+  if (existsSync(config.dbPath)) return;
+  if (name === null) throw new AppError("NOT_FOUND", `There is no board in ${config.homeDir}`);
   throw new AppError("NOT_FOUND", `The database of the board "${name}" isn't there: ${config.dbPath}`);
 }
 
@@ -198,7 +258,7 @@ async function main(): Promise<void> {
     console.log(USAGE);
     return;
   }
-  const config = loadConfig();
+  const config = loadConfig(offline(process.env));
   const target = targetOf(config, values.board);
   switch (command) {
     case "export":
