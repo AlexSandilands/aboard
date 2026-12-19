@@ -22,11 +22,12 @@ Amended by #421 and #425, recording decisions made on tasks:
   start. A connected app is never offered either tool (`LEFT_OUT_OF_CONNECTOR`). Starting a planning or project thread
   from the board was removed (#E16).
 - **What the owner brings in is approved as the owner brings it** (`approvalsFor`, `oldBoards/fit.ts`). Only the owner
-  can bring boards in, and anyone else would bring only tasks that wait. From an old board server's folder or file, a
-  task approved there keeps its approval and every other is approved by the owner who brought it (`how: "moved"`),
-  as the old board had no gate, except one made from an email, which waits. A file exported from another Cortex keeps
-  each task's approval as it was, a task waiting there waits here too. Either way an approval another server's Trusted
-  machine gave is dropped and the task waits: no trust setting here could take it back.
+  can bring boards in, and anyone else would bring only tasks that wait. First an approval another server's Trusted
+  machine gave is dropped (`keptApproval`): no trust setting here could take it back. Every other approval the task
+  brings is kept. Then, from an old board server's folder or file (`approved`), a task with no kept approval is approved
+  by the owner who brought it (`how: "moved"`), as the old board had no gate, except one made from an email, which
+  waits. From a file exported by another Cortex (`exactly`) nothing is added: a task waiting there, or whose Trusted
+  approval was dropped, waits here.
 
 Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. Every server is a Cortex since [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md), on this computer
 too, so it applies to every board.

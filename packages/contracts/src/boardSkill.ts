@@ -37,9 +37,9 @@ before you repeat it.
 Nothing starts on a task until the user has approved it. Whether a task you create is approved depends on where you
 call from: through the runner of the computer Cortex runs on, with nobody signing in there, you act as the user;
 through another machine, on the trust the user gave it; and a task made from an email always waits. Go by what
-\`get_task\` says (**Approval: needed** while it waits). \`NEEDS_APPROVAL\` means the task waits for the user: tell them,
-and don't start the work another way. Don't turn Sail on for a task (\`sail: "on"\`) unless the user told you to: for an
-approved task that alone lets Sail start it. Until an approved task starts, a change to its title, description, plan,
+\`get_task\` says (**Approval: needed** while it waits; a task a Trusted machine approved also waits, in Backlog, for
+the user to move or start it). \`NEEDS_APPROVAL\` means the task waits for the user: tell them, and don't start the work
+another way. Don't turn Sail on for a task (\`sail: "on"\`) unless the user told you to. Until an approved task starts, a change to its title, description, plan,
 project or machine can take the approval back, so make only the changes the user asked for; step progress, notes,
 labels and the Sail flag don't. Pass \`cameFrom: "email"\` for a task made from an email.
 

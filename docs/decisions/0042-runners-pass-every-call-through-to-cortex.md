@@ -32,7 +32,8 @@ the board and once on each machine, with rules for which one owns what.
 
 - **A runner connected to a Cortex keeps no copy of that Cortex's tasks.** Every task, its plan, links, notes and runs
   are written on Cortex only, by whoever writes them, in the order they arrive. There is no log of task edits to replay (a slim
-  change log of runs, notifications and settings stays: [0038](0038-a-machine-works-for-every-board-of-one-server.md)), no held
+  change log stays, of three kinds of entry, `run`, `notice` and `repo_pr`, whose long poll also answers with the
+  settings revision: [0038](0038-a-machine-works-for-every-board-of-one-server.md)), no held
   edit and no machine-prefixed number for a new task.
 - **An agent on the machine calls the runner as before, and every call goes to Cortex.** The runner passes the tool,
   its arguments and the agent's name to Cortex, which runs it as `<agent> on <machine>` with the same rules, refusals
@@ -79,8 +80,9 @@ the board and once on each machine, with rules for which one owns what.
   moved, and the board sends it nothing more of the task. Until it hears, both may work on the same branches: the stop
   is best effort, and a machine that isn't told is the start lease's gap ([Fleet](../features/fleet.md), "Not covered yet").
 - **What a machine that lost a task says of it is not refused any more.** With one history there is nothing to keep
-  apart. The stop 0028 sends the old machine ends its agent once it hears; it doesn't keep two agents off one branch
-  before then (see the point above).
+  apart. The stop 0028 sends the old machine is an attempt once it hears: the runner stops what it can, pushes, and reports
+  what it couldn't stop (a thread that can't be interrupted, a run still ending). It doesn't keep two agents off one
+  branch before then (see the point above).
 - **A machine installed again keeps its tasks.** Cortex's record says where they run, so nothing is lost with the old
   install but work it hadn't pushed; a task that had started is flagged for the user to look at.
 

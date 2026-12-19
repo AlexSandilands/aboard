@@ -38,7 +38,8 @@ The outline was decided on #347, with the same rules for a board at home and a c
 - **Each machine writes only to a branch of its own** (no longer holds: see Status). The new machine makes a fresh branch on origin at what was last
   pushed, and the pull request goes on from that one. The old branch is kept as a record. The same goes for a task taken
   back without its machine and handed to another while the first hasn't let go.
-- **The old machine, once it hears, stops the agent and pushes what it had left** (it hears after the hold moved: see Status) to the branch that work was on. Nobody
+- **The old machine, once it hears, stops the agent and pushes what it had left** (it hears after the hold moved, and
+  the stop is an attempt: the runner reports what it couldn't stop; see Status) to the branch that work was on. Nobody
   force-pushes: work that can't be pushed plainly stays on the machine, and the Logbook says where.
 - **A machine that answers goes through the same steps first**, before the task leaves it, so the new one starts from
   everything (no longer holds: see Status).

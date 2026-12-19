@@ -5,8 +5,9 @@ Status: Accepted. Amended by #421 and recorded by #425:
   instance id is `ownRunner()` and whose credential is the one this Cortex's own `localRunner.join` made in its process
   (`ownRunnerDevice()`). A code can't join as that runner.
 - **With `local` sign-in every caller on this computer that brings no credential is the owner** (#E8's decision, kept):
-  an agent's flag or move there approves as the owner's browser does. "Only the owner's own browser approves this way"
-  holds for every other sign-in.
+  a request from there that carries the version of the task it showed (`approving`) approves by flag or move, as the
+  owner's browser does. The MCP tools `update_task` and `move_task` send no such version, so an agent's flag or move
+  approves nothing on any sign-in; the owner's own browser is what approves this way.
 
 Amends [0030](0030-the-owner-approves-what-others-add.md): its rejected "approve a source once" now holds for a machine the owner
 picks, and turning Sail on or moving a task to Planned approves it as a start does. Corrects

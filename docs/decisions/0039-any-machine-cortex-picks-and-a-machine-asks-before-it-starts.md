@@ -2,7 +2,8 @@
 
 Status: Accepted. Amended by [0044](0044-cortex-decides-every-run-of-work-without-a-task.md): work without a task
 follows Any machine too, with a pick for each run and no go-ahead. Superseded in part by what was built: the pick holds,
-but a machine doesn't ask before it starts, and a task placed on its pick is never picked again. Every pick was sent with its start, so the
+but a machine doesn't ask before it starts, and silence alone never makes the board pick again while the hold stands (a
+release clears the pick, and a later start on Any machine picks afresh). Every pick was sent with its start, so the
 go-ahead was given the moment the task was picked and the board never waited for a question. #420 deleted what could
 never run, and recorded it as the decision: the go-ahead, the re-pick after five silent minutes, the list of machines a
 task was lost from, and the `goAhead` capability (with it the rule that a machine too old to ask is never picked). A hand-over

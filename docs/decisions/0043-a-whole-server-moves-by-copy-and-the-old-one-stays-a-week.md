@@ -72,7 +72,7 @@ it runs on, and a passkey is bound to the address it was made at.
 ### Secrets and sign-in
 
 - **Secrets travel open inside the move** and are sealed again on the new host under its own cookie secret, as each
-  host keeps its own (a `local` Cortex too: it keeps one in a private file in its data dir, made on its first start). They travel only over the key's https call or the
+  host keeps its own (a `local` Cortex too: unless a secret is supplied, it keeps one in a private file in its data dir, made on its first start). They travel only over the key's https call or the
   runner's own connection.
 - **The new host signs in another way.** `local` can't be kept: the wizard offers Tailscale (preselected when the target
   is on the owner's tailnet, which its runner says), passkeys (otherwise preselected), OpenID Connect and WorkOS. On an
@@ -130,7 +130,7 @@ it runs on, and a passkey is bound to the address it was made at.
 | One board move (0037) per board | Devices, machines and settings stay behind, and every machine joins again |
 | Restore from the bucket on the new host | Only a cloud Cortex has a bucket, and nothing turns the old one off or re-points the runners |
 | A new `moved` frame on the connection | A runner too old for it can't decode it and drops the connection; a Fleet call answers 404 instead |
-| Carry the cookie secret | Each host has its own (a `local` Cortex keeps one in its data dir), and sealing again needs neither |
+| Carry the cookie secret | Each host has its own (a `local` Cortex keeps one in its data dir unless a secret is supplied), and sealing again needs neither |
 | Keep `local` sign-in on the new host | It lets in whoever is on that computer, the wrong owner on a shared or always-on machine |
 | Delete the old copy at once | Leaves nothing to go back to if the new host turns out wrong |
 | Swap the data while the server runs | Every board's context, cache and timer would have to be rebuilt in place; starting again does it |
