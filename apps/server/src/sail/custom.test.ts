@@ -173,7 +173,7 @@ async function setup(
         last = seen;
         expect(still && jobs("DELETE") >= ended).toBe(true);
       },
-      { interval: 20 },
+      { ...SERVER_WAIT, interval: 20 },
     );
     await tick();
   };
