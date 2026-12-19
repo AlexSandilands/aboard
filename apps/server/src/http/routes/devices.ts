@@ -14,7 +14,7 @@ import {
   type SessionInfo,
   type SignOutOthersResult,
 } from "@repo/contracts";
-import type { Hono, MiddlewareHandler } from "hono";
+import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import type { Integrations } from "../../integrations/types.ts";
@@ -61,6 +61,21 @@ export const machinesOf = (integrations: Pick<Integrations, "fleet">): Map<strin
   );
 
 /**
+ * Who `GET /api/session` says is calling: a board's, and an unavailable board's too (boards/front.ts). This answer is an
+ * agent's first use, if it had none, and the guard ends its limit right after: so it says the limit is gone (m44).
+ */
+export function sessionOf(c: Context, config: Pick<AppContext["config"], "signIn">): SessionInfo {
+  const device = deviceOf(c)!;
+  const agent = device.kind === "client" || device.kind === "connector";
+  return {
+    device: agent ? { ...device, expiresAt: null } : device,
+    owner: device.kind === "browser",
+    local: isLocalOwner(device),
+    signIn: config.signIn?.provider.kind ?? null,
+  };
+}
+
+/**
  * The credentials Cortex has handed out. No tool gives one, and only its signed-in owner manages them. Registered only
  * on Cortex: a runner hands out none.
  */
@@ -76,17 +91,7 @@ export function registerDeviceRoutes(
 
   app.get(
     SESSION_PATH,
-    handle((c) => {
-      const device = deviceOf(c)!;
-      // This answer is an agent's first use, if it had none: the guard ends its limit right after.
-      const agent = device.kind === "client" || device.kind === "connector";
-      return c.json({
-        device: agent ? { ...device, expiresAt: null } : device,
-        owner: device.kind === "browser",
-        local: isLocalOwner(device),
-        signIn: config.signIn?.provider.kind ?? null,
-      } satisfies SessionInfo);
-    }),
+    handle((c) => c.json(sessionOf(c, config))),
   );
   // Covers the path itself too, and whatever is added under it.
   app.use(`${DEVICES_PATH}/*`, ownerOnly);

@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { relative, sep } from "node:path";
 import { serve } from "@hono/node-server";
+import { listenForServe } from "./http/serveSocket.ts";
 import { WebSocketServer } from "ws";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Context, Hono } from "hono";
@@ -15,7 +16,7 @@ import type { Config } from "./config.ts";
 import { sweepStaleAcpDirs } from "./integrations/acp/driver.ts";
 import { isPidAlive } from "./integrations/agentSessions.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
-import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
+import { connectionCredentialId, createConnectionFile } from "./integrations/fleet/connectionFile.ts";
 import { createOutward } from "./integrations/fleet/outward.ts";
 import { acceptsPeer } from "./http/addresses.ts";
 import { instanceIdOf } from "./instance.ts";
@@ -116,7 +117,10 @@ export async function startServer(
   const listen = (hostname: string) =>
     new Promise<Server>((resolve, reject) => {
       // Compression off, as `ws` has it: it costs memory for every machine connected, and most messages are small.
-      const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FLEET_FRAME_BYTES });
+      const sockets = new WebSocketServer({
+        noServer: true,
+        maxPayload: MAX_FLEET_FRAME_BYTES,
+      });
       const s = serve(
         {
           fetch: served.fetch,
@@ -150,6 +154,20 @@ export async function startServer(
     throw error;
   });
 
+  // With Tailscale sign-in, where `tailscale serve` reaches it: the login it names is believed there alone.
+  const forServe =
+    runtime.signIn?.provider.kind === "tailscale"
+      ? await listenForServe(runtime.homeDir, served.fetch, {
+          server: new WebSocketServer({
+            noServer: true,
+            maxPayload: MAX_FLEET_FRAME_BYTES,
+          }),
+        }).catch((error: unknown) => {
+          server.close();
+          served.close();
+          throw error;
+        })
+      : null;
   const address = server.address();
   runtime.port = typeof address === "object" && address ? address.port : runtime.port;
   // Once for the computer, by its runner: Cortex has no agent apps of the user's.
@@ -192,12 +210,18 @@ export async function startServer(
           }
           served.endConnections?.();
           removeServerFile(runtime.homeDir);
-          server.close(() => {
+          // Both listeners closed before the databases are: serve's removes its socket file as it closes.
+          const closed = (listener: Server) =>
+            new Promise<void>((done) => {
+              listener.close(() => done());
+              // SSE streams never end on their own; without this close() waits for every open board tab.
+              listener.closeAllConnections();
+            });
+          void (async () => {
+            await Promise.all([closed(server), ...(forServe ? [closed(forServe)] : [])]);
             served.close();
             resolve();
-          });
-          // SSE streams never end on their own; without this close() waits for every open board tab.
-          server.closeAllConnections();
+          })();
         });
       // Its runner first: it reads the boards' settings as it stops.
       const runners = async () => {
@@ -290,6 +314,7 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides): Served 
     app: (ctx) => withWeb(createApp(ctx)),
     closedApp: (boards, board) => withWeb(createClosedApp(boards, board)),
     ownRunner: () => (runnerHere ? instanceIdOf(runnerHere.homeDir) : null),
+    ...(runnerHere ? { ownRunnerDevice: connectionCredentialId(runnerHere.homeDir) } : {}),
   });
   const current = (): AppContext => {
     const [board] = host.readable();

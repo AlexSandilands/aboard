@@ -93,7 +93,11 @@ reads the file and sends it along), names a folder there (`workspacePath`, `move
 project) or answers with a path (as `get_task`'s images: `cortex-image:<id>`, which the runner fetches); then
 `prepare` and `withImages` in `runnerTools.ts`, and `passedOn` on Cortex's side, say how. `start_task_thread` and
 `message_task_thread` are passed on like the rest: Cortex starts the thread or session on the machine the task runs
-on, which may not be the caller's ([epics.md](epics.md#t3-code-threads)).
+on ([epics.md](epics.md#t3-code-threads)). Only the owner starts a thread (ADR 0030), so on Cortex both refuse
+(`threadCallerRefusal` in `mcp/shared.ts`) an app's credential made by hand (`client`), an agent of a machine at Ask,
+and an agent of a Trusted or Full machine for a thread on another machine. The owner, a Sail
+run's agent and, under `local` sign-in, this computer's runner may, for any machine; a connected app is given neither
+tool (`LEFT_OUT_OF_CONNECTOR`). `epic_overview` says the same.
 `link` with an `agentSession` also records the tmux session the board opened the session in, found by its `launch`
 token, or by a guarded fallback without one ([agent sessions](agent-sessions.md#on-a-machine)). The token appears only
 in a prompt the board writes (`selfLinkLine`), so the shipped skills don't mention it.

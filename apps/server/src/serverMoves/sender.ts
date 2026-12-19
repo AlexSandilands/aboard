@@ -530,7 +530,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     } catch (error) {
       throw new Unreachable(
         `${data.address} doesn't reach the new Cortex yet (${messageOf(error)}). On ${data.to}, put it behind its address, ` +
-          `such as \`tailscale serve --bg ${data.address?.startsWith("https://") ? "" : "--http=80 "}http://127.0.0.1:<its port>\``,
+          (data.signIn?.kind === "tailscale"
+            ? "with `tailscale serve --bg unix:<its Cortex data folder>/serve/tailscale.sock`, where Tailscale sign-in believes who serve names"
+            : `such as \`tailscale serve --bg ${data.address?.startsWith("https://") ? "" : "--http=80 "}http://127.0.0.1:<its port>\``),
       );
     }
     if (!res.ok) throw new Unreachable(`${data.address} answers ${res.status}, not as the new Cortex`);

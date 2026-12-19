@@ -40,9 +40,12 @@ const tailnet = () =>
     readClientMetadata: testMetadata,
   });
 
-/** A browser on a tailnet device, signed in to Tailscale as `login`, reaching the server through `tailscale serve`. */
-const deviceAs = (h: ReturnType<typeof tailnet>, login?: string, peer = "127.0.0.1") =>
-  testBrowser(h, { origin: ORIGIN, headers: serve(login), peer });
+/**
+ * A browser on a tailnet device, signed in to Tailscale as `login`, reaching the server through `tailscale serve`, which
+ * connects to the server's own socket (http/serveSocket.ts): the connection has no address.
+ */
+const deviceAs = (h: ReturnType<typeof tailnet>, login?: string) =>
+  testBrowser(h, { origin: ORIGIN, headers: serve(login), throughServe: true });
 
 describe("signing in with Tailscale", () => {
   it("says who Tailscale names, and signs the owner's login in with one click", async () => {
@@ -91,7 +94,7 @@ describe("signing in with Tailscale", () => {
     // The same browser, now as someone else on the tailnet.
     const browser = deviceAs(h, OWNER);
     const again = await browser.request(SIGN_IN_PATH);
-    const asGuest = testBrowser(h, { origin: ORIGIN, headers: serve("guest@example.com"), peer: "127.0.0.1" });
+    const asGuest = deviceAs(h, "guest@example.com");
     for (const [name, value] of browser.cookies) asGuest.cookies.set(name, value);
     expect((await asGuest.request(again.headers.get("location")!)).status).toBe(403);
   });
@@ -105,15 +108,18 @@ describe("signing in with Tailscale", () => {
     expect(browser.cookies.size).toBe(0);
   });
 
-  it("believes the login only from tailscale serve on this computer", async () => {
+  it("believes the login only from tailscale serve's socket: every header over loopback or the network is nobody (M2)", async () => {
     const h = tailnet();
-    // Another computer can't reach a tailscale server at all: it listens on loopback (signInConfig.ts).
-    expect((await deviceAs(h, OWNER, "192.168.1.20").request(SIGN_IN_PATH)).status).toBe(403);
-    // Without its other headers, it isn't Tailscale's request.
-    const bare = testBrowser(h, { origin: ORIGIN, headers: { "tailscale-user-login": OWNER }, peer: "127.0.0.1" });
-    const res = await bare.request(SIGN_IN_PATH);
-    expect(res.status).toBe(403);
-    expect(bare.cookies.size).toBe(0);
+    // Every header `serve` sets, from another computer, or from a program on this one over loopback.
+    for (const peer of ["192.168.1.20", "127.0.0.1", "::ffff:127.0.0.1"]) {
+      const forged = testBrowser(h, { origin: ORIGIN, headers: serve(OWNER), peer });
+      for (const path of [SIGN_IN_PAGE_PATH, SIGN_IN_PATH]) expect((await forged.request(path)).status).toBe(403);
+      expect(forged.cookies.size).toBe(0);
+    }
+    // Through the socket without serve's other headers: it isn't Tailscale's request.
+    const bare = testBrowser(h, { origin: ORIGIN, headers: { "tailscale-user-login": OWNER }, throughServe: true });
+    expect((await bare.request(SIGN_IN_PATH)).status).toBe(403);
+    expect(h.services.devices.list().filter((d) => d.kind === "browser")).toEqual([]);
   });
 
   it("refuses a login header on a server Tailscale doesn't stand before", async () => {

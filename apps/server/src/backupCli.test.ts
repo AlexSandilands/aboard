@@ -57,6 +57,9 @@ it("restores a task of a cloud server only while it is stopped, and says so", { 
     const refused = await backup("restore-task", dump, "1");
     expect(refused.code).toBe(1);
     expect(refused.out).toContain("Stop it, then restore the task");
+    // No route takes a dump file now (m9): the running server restores from Settings.
+    expect(refused.out).toContain("Settings → Board → Data → Restore");
+    expect(refused.out).not.toContain("credential");
     expect(asked).toEqual(["/api/health"]);
   } finally {
     await new Promise((resolve) => server.close(resolve));

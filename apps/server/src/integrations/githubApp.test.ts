@@ -107,6 +107,39 @@ describe("connecting", () => {
     await expect(app.finish("not a code!", stateOf(app.start(ORIGIN)))).rejects.toThrow("isn't one");
   });
 
+  it("keeps GitHub disconnected after a conversion that was under way (M42)", async () => {
+    const { github, secrets, make, connect } = setup();
+    await connect();
+    // Another board's app over the same secrets, whose conversion GitHub answers only after Disconnect.
+    let resume: (() => void) | null = null;
+    const held = new Promise<void>((resolve) => (resume = resolve));
+    let paused = true;
+    let begin!: () => void;
+    const began = new Promise<void>((resolve) => (begin = resolve));
+    const slow = createGithubApp({
+      secrets,
+      repositories: () => [],
+      fetch: async (...args) => {
+        const res = await github.fetch(...args);
+        if (paused) {
+          begin();
+          await held;
+        }
+        return res;
+      },
+    });
+    const pending = slow.finish(github.issueCode(), stateOf(slow.start(ORIGIN)));
+    await began;
+    const other = make([]);
+    other.disconnect();
+    expect(other.connected()).toBe("none");
+    paused = false;
+    resume!();
+    await expect(pending).rejects.toThrow("disconnected, or connected again");
+    expect(other.connected()).toBe("none");
+    expect(secrets.values.size).toBe(0);
+  });
+
   it("forgets the app when disconnected", async () => {
     const { app, connect, github } = setup();
     await connect();
@@ -288,6 +321,14 @@ describe("the routes", () => {
       `${GITHUB_APP_PATH}/callback?${new URLSearchParams({ code: github.issueCode(), state: stateOf(start) }).toString()}`,
     );
     expect(again.headers.get("location")).toContain("github=failed");
+    // A code GitHub no longer takes is told as having taken too long, by the error's reason, not its words (m32).
+    const late = (await (
+      await browser.request(`${GITHUB_APP_PATH}/start`, { method: "POST" })
+    ).json()) as GithubAppStart;
+    const lapsed = await browser.request(
+      `${GITHUB_APP_PATH}/callback?${new URLSearchParams({ code: "spent", state: stateOf(late) }).toString()}`,
+    );
+    expect(lapsed.headers.get("location")).toContain("github=expired");
 
     github.install({ id: 1, account: "kay", repositories: ["board"] });
     const installed = await browser.request(`${GITHUB_APP_PATH}/installed?installation_id=1&setup_action=install`);

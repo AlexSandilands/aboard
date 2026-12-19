@@ -71,7 +71,15 @@ const StoredApp = z.object({
 });
 type StoredApp = z.infer<typeof StoredApp>;
 
-const StoredState = z.object({ hash: z.string(), expiresAt: z.number() });
+/** The details of a refusal because connecting took too long, which the callback tells the owner as such (m32). */
+export const EXPIRED = { reason: "expired" } as const;
+
+const StoredState = z.object({
+  hash: z.string(),
+  expiresAt: z.number(),
+  /** Set once the state is used: the conversion under way, which stores its app only while this is still the state. */
+  converting: z.string().optional(),
+});
 
 const Conversion = z
   .object({
@@ -436,7 +444,7 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
     async finish(code, state) {
       const pending = deps.secrets.get(GITHUB_APP_STATE_SECRET);
       const parsed = pending.state === "ok" ? StoredState.safeParse(JSON.parse(pending.value)) : null;
-      const expected = parsed?.success ? Buffer.from(parsed.data.hash, "hex") : null;
+      const expected = parsed?.success && parsed.data.hash ? Buffer.from(parsed.data.hash, "hex") : null;
       const given = sha256(state);
       if (!expected || expected.length !== given.length || !timingSafeEqual(expected, given)) {
         throw new AppError(
@@ -444,38 +452,60 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
           "That GitHub sign-in wasn't started here, or was already used: connect GitHub again",
         );
       }
-      // Used once, whatever happens next.
-      deps.secrets.remove(GITHUB_APP_STATE_SECRET);
-      if (parsed!.data!.expiresAt <= now()) {
-        throw new AppError("VALIDATION", "Connecting GitHub took more than ten minutes: connect it again");
-      }
-      if (!/^[A-Za-z0-9_-]{1,200}$/.test(code))
-        throw new AppError("VALIDATION", "GitHub sent back a code that isn't one");
-      const answer = await call(`/app-manifests/${code}/conversions`, { auth: null, method: "POST" });
-      if (answer.status === 404 || answer.status === 422) {
-        throw new AppError(
-          "VALIDATION",
-          "GitHub didn't take the code back: it works once, for an hour. Connect GitHub again",
-        );
-      }
-      const made = Conversion.safeParse(
-        classifyRestResponse(GITHUB_APP_HOST, answer.status, answer.headers, answer.text),
+      // Used once, whatever happens next: no hash matches it now. It stays as this conversion's mark while GitHub
+      // answers, so that Disconnect, or connecting again, meanwhile wins over the conversion (M42).
+      const converting = randomBytes(16).toString("base64url");
+      deps.secrets.set(
+        GITHUB_APP_STATE_SECRET,
+        JSON.stringify({ hash: "", expiresAt: parsed!.data!.expiresAt, converting }),
       );
-      if (!made.success) throw new AppError("INTERNAL", "GitHub answered with an app this server can't read");
-      const record: StoredApp = {
-        appId: made.data.id,
-        slug: made.data.slug,
-        name: made.data.name,
-        owner: made.data.owner?.login ?? "",
-        htmlUrl: made.data.html_url,
-        pem: made.data.pem,
-        createdAt: new Date(now()).toISOString(),
+      const current = (): boolean => {
+        const mark = deps.secrets.get(GITHUB_APP_STATE_SECRET);
+        if (mark.state !== "ok") return false;
+        const read = StoredState.safeParse(JSON.parse(mark.value));
+        return read.success && read.data.converting === converting;
       };
-      deps.secrets.set(GITHUB_APP_SECRET, JSON.stringify(record));
-      tokens.clear();
-      installations.clear();
-      jwt = null;
-      return { slug: record.slug, installUrl: urls(record).installUrl };
+      const done = () => {
+        if (current()) deps.secrets.remove(GITHUB_APP_STATE_SECRET);
+      };
+      try {
+        if (parsed!.data!.expiresAt <= now()) {
+          throw new AppError("VALIDATION", "Connecting GitHub took more than ten minutes: connect it again", EXPIRED);
+        }
+        if (!/^[A-Za-z0-9_-]{1,200}$/.test(code))
+          throw new AppError("VALIDATION", "GitHub sent back a code that isn't one");
+        const answer = await call(`/app-manifests/${code}/conversions`, { auth: null, method: "POST" });
+        if (answer.status === 404 || answer.status === 422) {
+          throw new AppError(
+            "VALIDATION",
+            "GitHub didn't take the code back: it works once, for an hour. Connect GitHub again",
+            EXPIRED,
+          );
+        }
+        const made = Conversion.safeParse(
+          classifyRestResponse(GITHUB_APP_HOST, answer.status, answer.headers, answer.text),
+        );
+        if (!made.success) throw new AppError("INTERNAL", "GitHub answered with an app this server can't read");
+        if (!current()) {
+          throw new AppError("CONFLICT", "GitHub was disconnected, or connected again, while it answered");
+        }
+        const record: StoredApp = {
+          appId: made.data.id,
+          slug: made.data.slug,
+          name: made.data.name,
+          owner: made.data.owner?.login ?? "",
+          htmlUrl: made.data.html_url,
+          pem: made.data.pem,
+          createdAt: new Date(now()).toISOString(),
+        };
+        deps.secrets.set(GITHUB_APP_SECRET, JSON.stringify(record));
+        tokens.clear();
+        installations.clear();
+        jwt = null;
+        return { slug: record.slug, installUrl: urls(record).installUrl };
+      } finally {
+        done();
+      }
     },
 
     disconnect() {

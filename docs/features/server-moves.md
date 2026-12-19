@@ -22,10 +22,11 @@ once a second one has joined. A single board doesn't move between servers any mo
    now, and offers two targets:
    - **A joined machine**: the machines of this server, the ones that can take it first, the rest saying why not (not
      connected, too old, not in the background service, a Cortex runs there already). The owner picks how they sign in
-     there: **Tailscale** is picked when the machine says its tailnet name, at `https://<tailnet name>`, otherwise
-     **Passkey**; **OpenID Connect** and **WorkOS** are offered too, with their fields. `local` is never offered. The
-     address field says what the machine needs first: `tailscale serve --bg <port>`, or an https proxy in front of the
-     port.
+     there: **Passkey**, at `https://<tailnet name>` when the machine says its tailnet name; **Tailscale**, **OpenID
+     Connect** and **WorkOS** are offered too, with their fields. Tailscale is never picked by itself: agents run there. `local` is never offered. The
+     address field says what the machine needs first: for Tailscale sign-in, `tailscale serve --bg unix:<socket>` with
+     the socket the machine names ([Tailscale](cortex.md#tailscale); not on Windows); for another sign-in at a `.ts.net`
+     address, `tailscale serve --bg <port>`; otherwise an https proxy in front of the port.
    - **A Cortex you installed**: its address. **Continue on the new Cortex** opens its question, where its signed-in
      owner says yes; the browser comes back and the copy starts. It has to be empty.
 3. The section follows the move: each step, the parts copied, **Try again now** while the new host can't be reached,
@@ -33,7 +34,10 @@ once a second one has joined. A single board doesn't move between servers any mo
    server back here, once the new host hasn't answered for five minutes after the switch and hasn't come up on the copy.
 4. After the switch (**verifying**) it shows the new address, each machine (took the new address, connected there or
    not, or why it didn't), the command that connects a machine that didn't follow, and, moving to passkeys, **Add a
-   passkey there**, a one-time link good for 30 minutes. It lists what is still to check (a machine not connected
+   passkey there**, a one-time link good for 30 minutes; one that lapses unused before the owner has a passkey there is
+   replaced by a new one. One that was used, or that a recovery code (`sign-in setup`) took the place of, is not, nor
+   is one after the owner has a passkey there, signed in or not: holding the move key gives no new way in. The link
+   shows only while it still works and the owner isn't signed in there; an owner with a passkey there signs in as usual. It lists what is still to check (a machine not connected
    there, the owner not signed in there yet), then **Finish the move** or **Roll back**.
 5. Finished, the old Cortex says where the server went and until when it keeps its copy. On the new host the section
    says **Moved here from …**, with **Move back…** until then; after the week, for a copy left on a joined machine,
@@ -142,6 +146,10 @@ again on the old copy (`backFrom`).
   its own, so verify and Roll back reach it only through its runner, which the move re-points only at Finish
   (`viaRunner` in `sender.ts`). The machine finds the copy it keeps by the return key, not the move's id, which differs
   when the server had gone to a Cortex at an address.
+- **The copy keeps no passkey of another host name.** A passkey belongs to its host name (the RP ID), so the old
+  host's can't sign in at a new one. Left in the copy, they would count as keys: the sign-in page would show no setup
+  instructions, and the owner could remove the one passkey that works there. `prepareStaged` drops them when the host
+  name changes, and keeps them at the same host, on another port alike.
 - **A move's secrets stay out of the server's database.** A provider's secret for a machine's Cortex is kept in memory
   until that Cortex has started (a server that starts again before then asks for the move again), and a move that is
   over drops its key and the browser's secrets from its row. The database is backed up to the bucket.

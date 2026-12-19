@@ -432,8 +432,15 @@ calls back through it. It is the only way a machine is reached.
 [device](cortex.md#devices) of the kind `runner`.
 
 `connect` (`connectCli.ts`) asks the board who it is, refuses when the machine already works for another, and writes
-`connection.json` (address, credential, the board's id and name) in the runner's data dir, readable by the user only. The
-runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
+`connection.json` (address, credential, the board's id and name) in the runner's data dir, readable by the user only
+(`privateFile.ts`: mode 0600; on Windows a protected DACL with one entry, Full control for the SID of the user the
+process runs as, taken from its token rather than looked up by name, set in one update by Windows PowerShell and read
+back by SID. A new file gets it before it holds anything, and a write that can't set it fails and leaves the old file.
+The first time a process reads a file, its DACL is set the same way in place: no inherited entry or one granted by name
+survives, and the file isn't written again, so a read can't undo another process's write or `connect stop`. A failure
+there is logged and tried again on the next read; the DACL is never made wider, though one that failed only at the
+check read back may already be restricted. The runner keeps a connection it
+couldn't save what the board's welcome said in memory, and warns). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
 `connect stop` ends it and forgets the credential.
 
 **A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`, or **Make a credential by
@@ -564,11 +571,19 @@ Left out, the code is asked for, or read from standard input. Case and the dash 
 | `GET /fleet/join`                  | Open to anyone: the product, the instance id and the protocol version                                  |
 | `POST /fleet/join`                 | Open to anyone with a code, but never to a browser: an `Origin` is refused                             |
 
-**A machine is its install**: the instance id in its data dir, not its name.
+**A machine is its install**: the instance id in its data dir, not its name. The id is no secret (`GET /api/fleet`, the
+runner's descriptor), so a code never takes the place of a machine whose credential still works unless the join shows
+that credential (`connect` sends the one it has, only to the address `connection.json` saved it for: any address
+can answer with the board's id), and never of [this computer's runner](cortex.md#this-computers-runner),
+which only Cortex's own in-process code joins as (`joinCodes.take`). As it connects, a credential a code gave takes the
+place of one that still works only if its join proved that one (`joinCodes.mayReplace`, from the device's `replaces`,
+kept with the new credential so a restart or newer codes don't lose it): two codes swapped for one new
+install before either connected can't displace each other. That runner is the owner under `local` sign-in by
+the credential its `connection.json` names, not by its instance id (`services/machineTrust.ts`).
 
 | What joins                                 | What happens                                                                                                      |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| An install the board knows                 | It gets its place back, with its name, prefix and tasks. Its old credential works until the new one has connected |
+| An install the board knows                 | It gets its place back, with its name, prefix and tasks, once it shows the credential it has, or that one is revoked |
 | Another install, with a name the board has | A machine of its own, "engine 2", which may [replace the old one](#replacing-a-machine)                           |
 
 **The window** (`AddMachineDialog.tsx`, `JoinMachinePart.tsx`) makes the code as it opens and asks after it every 2

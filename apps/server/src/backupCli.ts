@@ -158,11 +158,11 @@ async function restoreTask(
   const attachmentsFrom = from.folder;
   const running = await runningServerUrl(dataDir);
   if (running) {
-    // Cortex takes a restored task only from a device's credential at its public address, and this command has neither.
+    // A running server takes no dump file (m9): it restores from its git backup in Settings.
     throw new AppError(
       "CONFLICT",
-      `A server is running on ${dataDir}. Stop it, then restore the task, or send the backup to it ` +
-        "with a device's credential (docs/features/cortex.md).",
+      `A server is running on ${dataDir}. Stop it, then restore the task, or restore it from the server's git backup ` +
+        "in Settings → Board → Data → Restore.",
     );
   }
   refuseArchived(target);

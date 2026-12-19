@@ -23,7 +23,13 @@ import { scrub } from "../../logging.ts";
 import { OAuthError, TooManyClientsError, type ConnectorAccess } from "../../services/connectorAccess.ts";
 import { createFailureLimit, type FailureLimit } from "../../services/failureLimit.ts";
 import { publicOrigin, type SignInConfig } from "../../signInConfig.ts";
-import { clearConnectingCookie, readConnectingCookie, setConnectingCookie, type Connecting } from "../authCookies.ts";
+import {
+  clearConnectingCookie,
+  readConnectingCookie,
+  setConnectingCookie,
+  useConnecting,
+  type Connecting,
+} from "../authCookies.ts";
 import { clientAddressOf } from "../caller.ts";
 import { escapeHtml, page, type StartSignIn } from "./auth.ts";
 import { RESOURCE_PATH } from "../connectPaths.ts";
@@ -206,9 +212,10 @@ export function registerConnectRoutes(
   app.post(CONNECT_CONFIRM_PATH, async (c) => {
     // The guard refuses another site's Origin; a form of ours always sends one.
     if (c.req.header("origin") !== origin()) return startAgain(c);
-    const connecting = await readConnectingCookie(c, signIn.cookieSecret);
+    // The form first: the cookie is read, and its answer taken, once the whole request is here.
     const form: Record<string, unknown> = await c.req.parseBody().catch(() => ({}));
-    if (!connecting?.signedIn || form.nonce !== connecting.nonce) return startAgain(c);
+    const connecting = await readConnectingCookie(c, signIn.cookieSecret);
+    if (!connecting?.signedIn || form.nonce !== connecting.nonce || !useConnecting(connecting)) return startAgain(c);
     clearConnectingCookie(c);
     const { redirectUri, state } = connecting;
     if (form.decision !== "allow") {

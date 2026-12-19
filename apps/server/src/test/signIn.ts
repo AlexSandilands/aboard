@@ -1,5 +1,6 @@
 import { SIGN_IN_PATH } from "@repo/contracts";
 import { STAND_IN_PATH, type StandInAccount } from "../integrations/signIn/standIn.ts";
+import { markThroughServe } from "../http/serveSocket.ts";
 import { asRequester } from "../services/requester.ts";
 import type { createTestHarness } from "./harness.ts";
 
@@ -9,8 +10,17 @@ type Harness = Pick<ReturnType<typeof createTestHarness>, "app">;
 interface Via {
   origin: string;
   headers: Record<string, string>;
-  /** The address the proxy connects from. */
-  peer: string;
+  /** The address the proxy connects from; none over a socket. */
+  peer?: string;
+  /** Whether it connects to the socket `tailscale serve` is given (http/serveSocket.ts). */
+  throughServe?: boolean;
+}
+
+/** The connection a request through `via` comes in on, as `@hono/node-server` passes it. */
+function incomingFrom(via: Via) {
+  const env = { incoming: { socket: { remoteAddress: via.peer } } };
+  if (via.throughServe) markThroughServe(env.incoming);
+  return env;
 }
 
 /** A browser on a test's cloud server: it keeps its cookies and follows nothing by itself. */
@@ -24,7 +34,8 @@ export function testBrowser({ app }: Harness, via?: Via) {
   ): Promise<Response> => {
     const headers = new Headers(init.headers);
     for (const [name, value] of Object.entries(via?.headers ?? {})) headers.set(name, value);
-    headers.set("host", new URL(serverOrigin).host);
+    // serve sends `Host: localhost` to a Unix socket, and the address asked for in X-Forwarded-Host.
+    headers.set("host", via?.throughServe ? "localhost" : new URL(serverOrigin).host);
     if (cookies.size > 0) headers.set("cookie", [...cookies].map(([name, value]) => `${name}=${value}`).join("; "));
     const write = init.method !== undefined && init.method !== "GET";
     const from = origin === undefined ? (write ? serverOrigin : null) : origin;
@@ -33,7 +44,7 @@ export function testBrowser({ app }: Harness, via?: Via) {
     const res = await app.request(
       path,
       { ...init, headers, ...(json === undefined ? {} : { body: JSON.stringify(json) }) },
-      via && { incoming: { socket: { remoteAddress: via.peer } } },
+      via && incomingFrom(via),
     );
     for (const line of res.headers.getSetCookie()) {
       const [, name, value] = /^([^=]+)=([^;]*)/.exec(line)!;
