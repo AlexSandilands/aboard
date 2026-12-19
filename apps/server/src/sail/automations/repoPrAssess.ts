@@ -188,12 +188,15 @@ export async function assessRepoPr(
   const skip = (code: SkipCode, why: string): Assessment => ({ kind: "skip", code, why });
   const me = pr.viewer;
   const author = pr.author;
+  // The viewer and, where the viewer is the app, its owner: their own PRs are never "other people's".
+  const steers = steersOf(pr);
   if (pr.state !== "open" || pr.draft) return skip("not_open", "not open, or a draft");
-  if (!author || author === me || !settings.authors.has(author)) return skip("author", "its author isn't on the list");
+  if (!author || steers.has(author) || !settings.authors.has(author)) {
+    return skip("author", "its author isn't on the list");
+  }
   const head = pr.headOid;
 
   // The user's control comments (theirs, without a marker): the newest one wins.
-  const steers = steersOf(pr);
   const controls = pr.comments
     .filter((c) => c.author !== null && steers.has(c.author) && parseReviewMarker(c.body) === null)
     .flatMap((c) => {

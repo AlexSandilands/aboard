@@ -255,6 +255,13 @@ const clipBody = (text: string): string =>
   text.length > MAX_REVIEW_BODY ? `${text.slice(0, MAX_REVIEW_BODY)}\n\n_…cut off_` : text;
 
 /** The body, with comments that can't be placed on the diff added under it, cut to what GitHub takes. */
+/** The caller's `beforePost` said not to post: its own error, passed back as it was. */
+class CallerRefusal extends Error {
+  constructor(override readonly cause: unknown) {
+    super("The caller refused the post", { cause });
+  }
+}
+
 export function foldReviewComments(body: string, comments: readonly ReviewComment[]): string {
   if (comments.length === 0) return clipBody(body);
   const items = comments.map((c) => `**\`${c.path}:${c.line}\`**\n\n${c.body}`);
@@ -644,8 +651,14 @@ export function createGithubHost(
         if (sha.length < 7 || !(head.toLowerCase().startsWith(sha) || sha.startsWith(head.toLowerCase()))) {
           throw new StaleReviewError(head, input.reviewedSha);
         }
-        const post = (comments: readonly ReviewComment[], body: string) =>
-          api.graphql(ref, POST_REVIEW_MUTATION, {
+        const post = (comments: readonly ReviewComment[], body: string) => {
+          // After the last read, before anything is sent: the caller's last word on posting at all.
+          try {
+            input.beforePost?.();
+          } catch (refusal) {
+            throw new CallerRefusal(refusal);
+          }
+          return api.graphql(ref, POST_REVIEW_MUTATION, {
             input: {
               pullRequestId: id,
               commitOID: head,
@@ -656,6 +669,7 @@ export function createGithubHost(
                 : {}),
             },
           });
+        };
         // GitHub can create the review and still answer with an error ("internal error, try again"): a review that is
         // there counts as posted, or the retry would review the same commit twice. Only after an error that may be
         // that: a clear refusal posted nothing, and an older review at this head must not stand in for it.
@@ -701,6 +715,7 @@ export function createGithubHost(
         const review = posted.data.addPullRequestReview.pullRequestReview;
         return { id: review.databaseId ?? null, url: review.url, headOid: head, folded };
       } catch (error) {
+        if (error instanceof CallerRefusal) throw error.cause;
         if (error instanceof AppError) throw error;
         // Say whose failure it is: the card would otherwise read like one of ours. The reason stays, so a caller can
         // tell a failure that may pass from one that won't.

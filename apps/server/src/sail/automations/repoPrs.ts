@@ -766,6 +766,45 @@ const SKIP_MOVED = (n: number): ActionResult => ({
   summary: `PR #${n} moved on while it was being reviewed`,
 });
 
+/** Skipped because of something the owner changed: released, so a later pass reviews the PR under what they say now. */
+const ownerSkip = (item: RepoPrData, why: string): ActionResult => ({
+  status: "skipped",
+  release: true,
+  summary: `PR #${item.number}: ${why}, so nothing was posted`,
+});
+
+/** The owner changed their word before Sail posted: `result` is the run's. */
+class OwnerChangedError extends Error {
+  constructor(readonly result: ActionResult) {
+    super(result.summary ?? "The owner changed Review PRs meanwhile");
+  }
+}
+
+/**
+ * Whether Sail may still post on the PR as the owner says now, not as when the review started: Sail paused or in
+ * Preview, Review PRs or other people's PRs switched off for the project, the author taken off the list, or the PR
+ * linked to a task. The skip to return when it may not, else the settings it posts under.
+ */
+function ownerSays(
+  services: Services,
+  ctx: Pick<ActionContext<Record<string, unknown>>, "stillWanted">,
+  item: RepoPrData,
+): { skip: ActionResult } | { settings: OtherPrsSettings } {
+  const skip = (why: string) => ({ skip: ownerSkip(item, why) });
+  if (ctx.stillWanted?.() === false) return skip("Sail was paused, or Review PRs turned off or put in Preview");
+  const self = services.sail.automations().find((a) => a.key === SAIL_REVIEW_PRS);
+  const resolved = self ? services.sail.resolve(self, item.projectId, null) : null;
+  if (!resolved?.enabled || resolved.preview || !resolved.config) return skip("Review PRs was switched off meanwhile");
+  const settings = otherPrsSettings(resolved.config);
+  if (resolved.config.otherPrs !== true || !settings.authors.has(item.author)) {
+    return skip("other people's PRs were switched off meanwhile");
+  }
+  if (taskPrNumbers(services, item.projectId, item.host, item.repo.toLowerCase()).has(item.number)) {
+    return skip("it was linked to a task meanwhile");
+  }
+  return { settings };
+}
+
 /** Reviews one of other people's PRs and posts the decision. */
 export async function actRepoPr(
   candidate: Candidate,
@@ -838,30 +877,28 @@ export async function actRepoPr(
   }
   const block = standingBlock(fresh);
   if (block) return { status: "skipped", summary: `PR #${item.number}: ${block.why}, so nothing was posted` };
-  // The owner's word, read again now too: the review ran for minutes, and approving may have been switched off, the
-  // automation turned off, or the PR linked to a task (then it is that task's PR, not someone else's) meanwhile.
-  const self = services.sail.automations().find((a) => a.key === SAIL_REVIEW_PRS);
-  const resolved = self ? services.sail.resolve(self, item.projectId, null) : null;
-  if (!resolved?.enabled || resolved.preview || !resolved.config) {
-    return {
-      status: "skipped",
-      summary: `PR #${item.number}: Review PRs was switched off meanwhile, so nothing was posted`,
-    };
-  }
-  settings = otherPrsSettings(resolved.config);
-  if (resolved.config.otherPrs !== true || !settings.authors.has(item.author)) {
-    return {
-      status: "skipped",
-      summary: `PR #${item.number}: other people's PRs were switched off meanwhile, so nothing was posted`,
-    };
-  }
-  if (taskPrNumbers(services, item.projectId, item.host, item.repo.toLowerCase()).has(item.number)) {
-    return { status: "skipped", summary: `PR #${item.number} was linked to a task meanwhile, so nothing was posted` };
-  }
+  // The owner's word, read again now too: the review ran for minutes, and Sail may have been paused or put in Preview,
+  // approving switched off, the automation turned off, or the PR linked to a task (then it is that task's PR, not
+  // someone else's) meanwhile.
+  const said = ownerSays(services, ctx, item);
+  if ("skip" in said) return said.skip;
+  settings = said.settings;
   const current: RepoPrData = { ...item, plan: { ...item.plan, gate: approvalGate(fresh, settings) } };
 
   const issues = normaliseIssues(verdict.issues);
   const settled = settleDecision(verdict, current, settings);
+  /**
+   * Asked again by the host after its own last read, just before it posts, and before a hand-off is written: the owner's
+   * word may have changed while GitHub answered. A changed decision (approving switched off) posts nothing; the next
+   * pass reviews the PR again under what the owner says now.
+   */
+  const stillSays = () => {
+    const now = ownerSays(services, ctx, item);
+    if ("skip" in now) throw new OwnerChangedError(now.skip);
+    if (settleDecision(verdict, current, now.settings).outcome !== settled.outcome) {
+      throw new OwnerChangedError(ownerSkip(item, "Review PRs' settings changed while it was posting"));
+    }
+  };
   // A small re-check after an approval or a ready-for-approval uses no round, when the reviewer says so.
   const small = (settled.outcome === "approved" || settled.outcome === "ready") && verdict.counted === false;
   // A look again because the gate passed at the same commit is never a round.
@@ -889,11 +926,13 @@ export async function actRepoPr(
         body: rendered.body,
         comments: rendered.comments,
         event: settled.outcome === "approved" ? "approve" : "request_changes",
+        beforePost: stillSays,
       });
       url = posted.url;
     } else {
       // Checked before the comment and the board: a hand-off about a commit that is gone helps nobody.
       if ((await gitHosts.prHead(ref)) !== item.headOid) return SKIP_MOVED(item.number);
+      stillSays();
       const body = renderHandoff({
         summary: verdict.summary,
         issues,
@@ -917,6 +956,7 @@ export async function actRepoPr(
     }
   } catch (error) {
     if (error instanceof StaleReviewError) return SKIP_MOVED(item.number);
+    if (error instanceof OwnerChangedError) return error.result;
     return retryLater(error, item);
   }
 

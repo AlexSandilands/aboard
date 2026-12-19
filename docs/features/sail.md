@@ -1020,10 +1020,13 @@ server does it all with its GitHub App, and only the reviewing agent runs on a m
   again (`readRepoPr`) before it posts anything: a moved head skips the run, `/sail stop`, a person's standing
   review or a closed PR skips it with nothing posted (`standingBlock`), and the gate is worked out afresh, so an
   approval never rests on a check that has since turned red or a `Closes #n` that was removed. It reads the owner's
-  settings again too: with Review PRs or **Others'** switched off, the author no longer listed, or the PR linked to a
-  task since, it posts nothing. A review counts as the owner's when it is by the signed-in login or one of the owner's
-  own logins (`owners` on the PR read, `steersOf`), so `/sail stop` or a standing review from the owner's other
-  account steers it as well.
+  word again too (`ownerSays`), once after that read and once more just before posting (`beforePost`, which the host
+  runs after its own last read of the PR, and before a hand-off comment): with Sail paused or in Preview, Review PRs or
+  **Others'** switched off, the author no longer listed, the PR linked to a task since, or a setting changed that
+  changes the decision (approving switched off), it posts nothing and releases the run's key, so a later pass reviews
+  the PR under what the owner says now. Comments count as the owner's when they are by the signed-in login or one of
+  the owner's own logins (`owners` on the PR read, `steersOf`), so `/sail stop` from the owner's other account steers
+  it as well, and a PR by any of them is never one of other people's.
 - **What the server does with it** (`settleDecision`). Minor points and nits are always FYI. An approval with a
   blocking or major point open is a request for changes, and a request for changes with none open is a clean
   review (minor points never block a merge). A request for changes in `cap_reached` is a hand-off for

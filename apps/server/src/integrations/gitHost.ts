@@ -346,6 +346,11 @@ export interface PostReviewInput {
    * can't take another's review for its own). Sail's plain header when left out.
    */
   header?: string;
+  /**
+   * Run after the host's last read of the PR, just before each post (the first, and one with its comments folded into
+   * the body): throws to post nothing. The owner may have changed their mind while the host answered.
+   */
+  beforePost?: () => void;
 }
 
 export interface PostedReview {

@@ -57,6 +57,8 @@ function github() {
   const reviews: Array<PostReviewInput & { number: number }> = [];
   const comments: Array<{ number: number; body: string }> = [];
   const read = { lists: 0 };
+  /** What happens while the host reads the PR once more, just before it posts a review. */
+  const posting: { meanwhile: (() => unknown) | null } = { meanwhile: null };
   let id = 900;
   const change = (number: number, next: Partial<RepoPr>) => pulls.set(number, { ...pulls.get(number)!, ...next });
   const host: GitHostActions = {
@@ -71,6 +73,9 @@ function github() {
     unchangedSince: async () => false,
     prHead: async ({ number }) => pulls.get(number)!.headOid,
     postReview: async ({ number }, input) => {
+      // As GitHub's host does: it reads the PR's head, then asks before it sends the review.
+      await posting.meanwhile?.();
+      input.beforePost?.();
       reviews.push({ ...input, number });
       const url = `https://github.com/acme/app/pull/${number}#pullrequestreview-${reviews.length}`;
       return { id: reviews.length, url, headOid: pulls.get(number)!.headOid, folded: 0 };
@@ -89,7 +94,7 @@ function github() {
       return { id: Number(nodeId.slice(3)), nodeId, url: `https://github.com/acme/app#${nodeId}` };
     },
   };
-  return { host, pulls, change, reviews, comments, read };
+  return { host, pulls, change, reviews, comments, read, posting };
 }
 
 /** `everywhere` switches it on for the board, so every machine has the setting, whether or not it has the project. */
@@ -370,6 +375,42 @@ describe("other people's PRs in a cloud server's project", () => {
       });
     await pass(board);
     expect(asked).toHaveLength(1);
+    expect(hub.reviews).toEqual([]);
+  });
+  it("posts nothing once Sail was paused or put in Preview while the review ran", async () => {
+    for (const change of ["pause", "preview"] as const) {
+      const { board, machine, hub, asked, answer, runOn, pass } = await setup();
+      runOn(machine.id);
+      answer.meanwhile = () =>
+        asOwner(() =>
+          change === "pause" ? board.services.sail.setPaused(true) : board.services.sail.updateEngine({ dryRun: true }),
+        );
+      await pass(board);
+      expect([change, asked.length, hub.reviews]).toEqual([change, 1, []]);
+    }
+  });
+
+  it("posts no approval once the owner switched approving off while GitHub was read before posting", async () => {
+    const { board, machine, hub, asked, project, runOn, pass } = await setup();
+    runOn(machine.id);
+    hub.posting.meanwhile = () =>
+      asOwner(() =>
+        board.services.sail.setScope("project", project.id, SAIL_REVIEW_PRS, {
+          mode: "on",
+          config: { otherPrs: true, otherAuthors: "alice", otherApprove: false },
+        }),
+      );
+    await pass(board);
+    expect(asked).toHaveLength(1);
+    expect(hub.reviews).toEqual([]);
+  });
+
+  it("leaves the owner's own PR alone when the server reads it as its GitHub App", async () => {
+    const { machine, hub, asked, runOn, pass, board } = await setup({ otherAuthors: `alice, ${ME}` });
+    hub.change(42, { author: ME, viewer: "review-app[bot]", owners: [ME] });
+    runOn(machine.id);
+    await pass(board);
+    expect(asked).toEqual([]);
     expect(hub.reviews).toEqual([]);
   });
 });
