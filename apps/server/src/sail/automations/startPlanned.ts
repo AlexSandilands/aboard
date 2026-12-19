@@ -150,6 +150,18 @@ export function workingAgents(services: Services, now: Date): number {
 /** One per entry into Planned, so moving a task out and back in is another try. */
 const startKey = (task: TaskSummary) => `start:${task.id}:${task.statusChangedAt}`;
 
+/**
+ * Another Start planned run of the task that is still queued or running: its agent may still be at work, so a new entry
+ * into Planned (In Progress and back) starts nothing beside it. The entry is tried once that run has ended.
+ */
+const startUnderWay = (services: Services, taskId: string, except?: string): boolean =>
+  services.sail
+    .runsForTask(taskId, 20)
+    .some(
+      (r) =>
+        r.automation === SAIL_START_PLANNED && r.id !== except && !r.dryRun && SAIL_ACTIVE_STATUSES.includes(r.status),
+    );
+
 /** The agent automations, whose runs take room. */
 const agentKeys = (services: Services) =>
   services.sail
@@ -167,7 +179,13 @@ export const agentsAtWork = (services: Services, now: Date): number =>
  */
 export function wouldStart(services: Services, task: TaskSummary): boolean {
   const { sail } = services;
-  if (notStartable(task) !== null || sail.hasRun(SAIL_START_PLANNED, startKey(task), false)) return false;
+  if (
+    notStartable(task) !== null ||
+    sail.hasRun(SAIL_START_PLANNED, startKey(task), false) ||
+    startUnderWay(services, task.id)
+  ) {
+    return false;
+  }
   const self = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
   const resolved = self && sail.resolve(self, task.projectId, task.parent?.id ?? null);
   return resolved?.enabled === true && !resolved.preview && !sail.isAutoPaused(SAIL_START_PLANNED, task.projectId);
@@ -339,9 +357,11 @@ export const startPlanned = defineAutomation({
     // Priority tasks first, whatever their project; then project order, then board position.
     const candidates = projects
       .flatMap(({ project }, projectIndex) =>
-        // A lane with no folder (General) has nothing to check out, and no T3 project to start a thread in. A cloud
-        // server's projects have no folder, only a repository, and start on a machine.
-        !project.workspaceRoot && !project.t3ProjectId && !(handsOverByRoom && project.repository)
+        // A lane with no folder (General) has nothing to check out, and no T3 project to start a thread in. Cortex's
+        // projects have no folder, only a repository or a machine's folder (onMachine), and start on a machine.
+        !project.workspaceRoot &&
+        !project.t3ProjectId &&
+        !(handsOverByRoom && (project.repository || project.onMachine))
           ? []
           : services.tasks
               .summaries({ projectId: project.id, status: "planned" })
@@ -384,6 +404,7 @@ export const startPlanned = defineAutomation({
       .filter((c) => !c.preview)
       .map((c) => c.candidate)
       .filter((c) => !services.sail.hasRun(SAIL_START_PLANNED, c.dedupeKey, false))
+      .filter((c) => !startUnderWay(services, c.taskId))
       // A task a machine's own Sail starts takes none of this server's room, even before its run is back here.
       .filter((c) => ownsTask?.(c.taskId) !== false);
     // Hand-overs take none of the room below.
@@ -402,7 +423,8 @@ export const startPlanned = defineAutomation({
   },
   act: async (candidate, { services, runner, run, config, boardUrl }) => {
     const task = services.tasks.summary(candidate.taskId!);
-    const reason = notStartable(task);
+    const reason =
+      notStartable(task) ?? (startUnderWay(services, task.id, run.id) ? "its last start is still running" : null);
     if (reason) return { status: "skipped", summary: `Skipped ${taskLabel(task)}: ${reason}` };
 
     const prompt = [

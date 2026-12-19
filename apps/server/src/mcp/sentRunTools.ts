@@ -2,8 +2,10 @@ import type { Hono } from "hono";
 import {
   ACTOR_HEADER,
   CallRunToolParams,
+  customAutomationId,
   FindRunPrParams,
   SAIL_ACTIVE_STATUSES,
+  SAIL_ACTOR,
   SAIL_IMPROVE,
   SAIL_ORCHESTRATE,
   type BridgeRequestMethod,
@@ -15,6 +17,7 @@ import { AppError } from "../errors.ts";
 import { asInternal } from "../http/publicGuard.ts";
 import { improveRunTools } from "../sail/automations/improveAutomations.ts";
 import { orchestrateRunTools } from "../sail/automations/orchestrate.ts";
+import { CHECK_ITEM_BOARD_TOOLS } from "../sail/custom.ts";
 import type { Services } from "../services/types.ts";
 import { resolvePr } from "./hostTools.ts";
 import { RUN_TOOLS_PATH } from "./runTools.ts";
@@ -38,6 +41,24 @@ const TOOLS_OF: Readonly<Record<string, (run: SentRun) => Pick<RunToolScope, "bo
   [SAIL_IMPROVE]: (run) => improveRunTools(run, run.sentTo.id),
 };
 
+/**
+ * What a custom automation's run may call: an agent for one item a check found, in an automation that treats its items
+ * as untrusted, is served the check item's board slice, as on a board (sail/custom.ts). Its other runs get no board
+ * tools here.
+ */
+function customToolsOf(services: Services, run: SentRun): Pick<RunToolScope, "board" | "host"> | null {
+  const id = customAutomationId(run.automation);
+  if (!id || !run.dedupeKey.startsWith(`check:${run.projectId}:`)) return null;
+  let action;
+  try {
+    ({ action } = services.customAutomations.get(id));
+  } catch {
+    return null;
+  }
+  if (action.kind !== "agent" || !action.check || !action.untrustedItems) return null;
+  return { board: { tools: CHECK_ITEM_BOARD_TOOLS, projectId: run.projectId, actor: SAIL_ACTOR } };
+}
+
 /** How long a token for one call lives: longer than the machine waits for its answer. */
 const CALL_TTL_MS = 2 * 60_000;
 
@@ -49,18 +70,20 @@ function sentRun(services: Services, machineId: string, runId: string) {
   } catch {
     // Not found: refused as any other run that isn't the machine's.
   }
-  const tools = run && TOOLS_OF[run.automation];
+  const scope =
+    run?.projectId && run.sentTo
+      ? (TOOLS_OF[run.automation]?.(run as SentRun) ?? customToolsOf(services, run as SentRun))
+      : null;
   if (
     !run?.projectId ||
-    !tools ||
+    !scope ||
     run.dryRun ||
     run.sentTo?.id !== machineId ||
     !SAIL_ACTIVE_STATUSES.includes(run.status)
   ) {
     throw new AppError("CONFLICT", "This run has ended here, so its tools answer no more: stop");
   }
-  const sent = run as SentRun;
-  return { run, scope: tools(sent), projectId: run.projectId };
+  return { run, scope, projectId: run.projectId };
 }
 
 /** Answers what a run on a machine asks its server: one of its board tools, or which pull request it may read. */
