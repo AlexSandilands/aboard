@@ -74,7 +74,8 @@ describe("handing a finished task back", () => {
   });
 
   it("is started by the board's own read of the machine's log", async () => {
-    const pair = await setup();
+    // The hand-back follows a read the machine holds open while it has nothing new: held 0.2s, not 8s.
+    const pair = await setup({ board: { fleet: { pollWaitMs: 200 } } });
     const { board, task } = pair;
     finish(pair);
     board.integrations.fleetSync.start();

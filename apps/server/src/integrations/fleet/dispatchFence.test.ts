@@ -156,7 +156,33 @@ async function setup(opts: { start?: Runner["start"]; dbPath?: string } = {}) {
     };
     return { state, open: held.open };
   };
-  return { ...pair, agents, commands, project, automation, later, task, sailTask, holdSettings, holdNext, setUpOn };
+  /**
+   * Stops the task while its start waits on `held`, which goes on once the machine has the stop, as it would anyway:
+   * held until the stop ends, the machine's stop would wait on that start and Cortex on the machine, for 10s.
+   */
+  const stopWhileHeld = async (taskId: string, held: { open: () => void }) => {
+    const before = pair.net.sent.length;
+    const stopping = board.integrations.stopTask(taskId, "requested");
+    await vi.waitFor(() =>
+      expect(pair.net.sent.slice(before).map((sent) => sent.path)).toContainEqual(expect.stringMatching(/\/stop$/)),
+    );
+    held.open();
+    await stopping;
+  };
+  return {
+    ...pair,
+    agents,
+    commands,
+    project,
+    automation,
+    later,
+    task,
+    sailTask,
+    holdSettings,
+    holdNext,
+    setUpOn,
+    stopWhileHeld,
+  };
 }
 
 describe("a start on its way to a machine", () => {
@@ -179,14 +205,14 @@ describe("a start on its way to a machine", () => {
   });
 
   it("isn't sent once its owner turned Sail off and stopped the task", async () => {
-    const { board, agents, sailTask, holdSettings } = await setup();
+    const { board, agents, sailTask, holdSettings, stopWhileHeld } = await setup();
     const made = await sailTask();
     const settings = holdSettings();
     const going = board.integrations.sailSettled();
     try {
       await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
       asOwner(() => board.services.tasks.update(made.id, { sail: false }, "user"));
-      await board.integrations.stopTask(made.id, "requested");
+      await stopWhileHeld(made.id, settings);
     } finally {
       settings.open();
       await going;
@@ -195,13 +221,13 @@ describe("a start on its way to a machine", () => {
   });
 
   it("isn't sent after Stop, even while it is still wanted", async () => {
-    const { board, agents, sailTask, holdSettings } = await setup();
+    const { board, agents, sailTask, holdSettings, stopWhileHeld } = await setup();
     const made = await sailTask();
     const settings = holdSettings();
     const going = board.integrations.sailSettled();
     try {
       await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
-      await board.integrations.stopTask(made.id, "requested");
+      await stopWhileHeld(made.id, settings);
     } finally {
       settings.open();
       await going;
@@ -255,7 +281,7 @@ describe("a start on its way to a machine", () => {
   });
 
   it("without a hold (a custom automation's), isn't sent after Stop", async () => {
-    const { board, agents, automation, later, task, holdSettings } = await setup();
+    const { board, agents, automation, later, task, holdSettings, stopWhileHeld } = await setup();
     automation("Tell", ON_PLANNED);
     later(1);
     const made = task("Build it");
@@ -264,7 +290,7 @@ describe("a start on its way to a machine", () => {
     const going = board.integrations.sailSettled();
     try {
       await vi.waitFor(() => expect(settings.state.waiting).toBe(true));
-      await board.integrations.stopTask(made.id, "requested");
+      await stopWhileHeld(made.id, settings);
     } finally {
       settings.open();
       await going;

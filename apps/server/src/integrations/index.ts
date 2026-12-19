@@ -289,6 +289,10 @@ export interface IntegrationOverrides {
   fleet?: {
     /** How long a machine may be quiet before it counts as disconnected, and how often that is looked at. */
     contact?: { disconnectAfterMs?: number; lookEveryMs?: number };
+    /** The first wait before a machine that didn't answer is asked again, which doubles from there (2s). */
+    retryMs?: number;
+    /** How long one read of a machine's log is held open while it has nothing to say (8s). */
+    pollWaitMs?: number;
   };
   /** A runner's own checks and update: the programs it probes for logins, and what an update downloads and runs. */
   runnerHost?: {
@@ -898,6 +902,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     fleet,
     bringImage,
     runGit: overrides.runGit ?? defaultRunGit,
+    ...(overrides.fleet?.retryMs !== undefined ? { retryMs: overrides.fleet.retryMs } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const machineProviders: MachineProvidersIntegration = createMachineProviders({
@@ -968,6 +973,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     bringImage,
     bus: deps.bus,
     runGit: overrides.runGit ?? defaultRunGit,
+    ...(overrides.fleet?.retryMs !== undefined ? { retryMs: overrides.fleet.retryMs } : {}),
+    ...(overrides.fleet?.pollWaitMs !== undefined ? { pollWaitMs: overrides.fleet.pollWaitMs } : {}),
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
   });
