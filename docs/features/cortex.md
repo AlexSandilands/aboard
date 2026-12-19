@@ -911,7 +911,7 @@ The server starts no agent and runs no command itself. `sail/placement.ts` sorts
 - **Run here** (`runsWithoutComputer`): those that only change the board or ask a git host, such as Recurring tasks
   and Auto-archive.
 - **Run on the machines** (`CLOUD_MACHINE_AUTOMATIONS`, and every custom automation). Start planned tasks, Review PRs, Fix
-  PRs, Merge ready PRs and Task sessions work over tasks, and each machine runs them for the tasks it holds
+  PRs, Merge ready PRs and Task sessions work over tasks: Cortex decides each run and sends it to the task's machine
   ([Fleet](fleet.md#sail-on-the-machine)). Start planned here only hands an [approved](#approval) task to the machine it is set to run on, or
   leaves it waiting ([Fleet](fleet.md#waiting-for-a-machine)). The rest is [work without a task](#work-without-a-task).
 - Orchestrate runs on one machine, and sees other machines' work only once it is pushed: its run tool `machine_status(task)`

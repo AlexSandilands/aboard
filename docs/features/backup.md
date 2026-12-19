@@ -233,7 +233,7 @@ clone's last pull).
 ### The setup for a folder of the user's own
 
 A board on a computer once set up its backup in a folder the user chose, with any remote, signed in with the
-computer's own git logins, through a guided dialog. That dialog went in #401 with the board role, and its routes
+computer's own git logins, through a guided dialog. That dialog went with the board role, and its routes
 (setup info, making the repo with `gh repo create`, checking a remote) went after it. Cortex's backup signs in with a
 deploy key instead ([Cortex](cortex.md#backup-to-a-github-repository)), and checks the repository through that.
 
