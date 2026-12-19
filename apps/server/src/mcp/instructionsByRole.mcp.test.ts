@@ -54,6 +54,19 @@ describe("what an agent is told about linking itself and screenshots", () => {
     expect(link).toContain("PR"); // PRs and tickets are still linked here
     expect(cortex.property("link", "agentSession")).toContain("NEEDS_RUNNER");
 
+    // Every argument too: a bare thread id, the caller's own thread or session, a path to read.
+    expect(link).not.toContain("a T3 thread ID");
+    expect(cortex.property("link", "value")).not.toContain("the board adds the environment");
+    expect(cortex.property("link", "t3Thread")).not.toContain("bare thread id");
+    expect(cortex.property("link", "t3Thread")).toContain("Not your own");
+    for (const name of ["add_to_backlog", "create_task"]) {
+      expect(cortex.tool(name).description).not.toContain("your thread id");
+      expect(cortex.property(name, "links")).not.toContain("T3 thread id");
+      expect(cortex.property(name, "t3Thread")).not.toContain("bare thread id");
+    }
+    expect(cortex.tool("get_task").description).not.toContain("absolute file paths");
+    expect(cortex.tool("get_task").description).not.toContain("your own session or thread");
+
     const step = cortex.tool("update_step").description ?? "";
     expect(step).not.toContain("absolute paths of PNG");
     expect(step).toContain("put screenshots in the PR");
@@ -70,5 +83,10 @@ describe("what an agent is told about linking itself and screenshots", () => {
     expect(runner.tool("link").description).not.toContain("Don't link your own session");
     expect(runner.tool("update_step").description).toContain("absolute paths of PNG");
     expect(runner.property("update_step", "images")).toContain("Absolute paths of image files");
+    expect(runner.property("link", "value")).toContain("T3 thread ID");
+    expect(runner.property("link", "t3Thread")).toContain("bare thread id");
+    expect(runner.tool("add_to_backlog").description).toContain("your thread id");
+    expect(runner.property("create_task", "links")).toContain("T3 thread id");
+    expect(runner.tool("get_task").description).toContain("absolute file paths");
   });
 });

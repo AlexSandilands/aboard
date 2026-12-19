@@ -27,6 +27,7 @@ import {
   directOnCortex,
   run,
   t3ThreadField,
+  t3ThreadFieldOnCortex,
   taskField,
   textResult,
   type ToolRegistrar,
@@ -45,7 +46,7 @@ export const registerLinkTools: ToolRegistrar = (server, tc) => {
       description:
         "Attach a link to a task. Idempotent. `value` may be a GitHub/Azure DevOps/Bitbucket PR URL (GitHub PRs " +
         "show live state: checks, review, conflicts), a ticket key or URL from a ticket system the board is set up " +
-        "for, a t3code:// thread link, a T3 thread ID, or any URL. " +
+        `for, a t3code:// thread link, ${direct ? "" : "a T3 thread ID, "}or any URL. ` +
         "Link the task's ticket when the task is created or picked up, and the PR once you have opened it: with " +
         "auto-review on that is after the local review loop ends (move_task to review and finish the loop first; " +
         "Sail's PR review waits for it, and a PR opened earlier is reviewed on GitHub too), otherwise before " +
@@ -64,10 +65,12 @@ export const registerLinkTools: ToolRegistrar = (server, tc) => {
           .string()
           .optional()
           .describe(
-            'PR URL, ticket key or URL, t3code:// link, T3 thread ID (the full ID T3\'s "Copy thread ID" gives; the board ' +
-              "adds the environment and checks the thread exists) or URL.",
+            direct
+              ? "PR URL, ticket key or URL, t3code:// link or URL. A bare T3 thread id needs a runner here (NEEDS_RUNNER)."
+              : 'PR URL, ticket key or URL, t3code:// link, T3 thread ID (the full ID T3\'s "Copy thread ID" gives; the board ' +
+                  "adds the environment and checks the thread exists) or URL.",
           ),
-        t3Thread: t3ThreadField.optional(),
+        t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
         agentSession: z
           .object({
             // The schema still takes every harness, so a session of one the board doesn't offer can be linked by
@@ -76,9 +79,11 @@ export const registerLinkTools: ToolRegistrar = (server, tc) => {
               `${orList(OFFERED_HARNESSES.map((h) => `"${h}"`))}: the CLI you are running in.`,
             ),
             sessionId: z.string().describe(
-              `Your session id, a UUID: ${OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h])
-                .map((h) => `$${h.idEnvVar} in ${h.label}`)
-                .join(", ")}. Read that one variable with the shell; don't guess it.`,
+              direct
+                ? "A session id, which this server can't link (NEEDS_RUNNER)."
+                : `Your session id, a UUID: ${OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h])
+                    .map((h) => `$${h.idEnvVar} in ${h.label}`)
+                    .join(", ")}. Read that one variable with the shell; don't guess it.`,
             ),
             cwd: z.string().describe("Absolute path of the folder the session runs in (your cwd)."),
             launch: z

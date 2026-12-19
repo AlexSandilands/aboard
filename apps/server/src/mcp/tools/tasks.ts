@@ -51,6 +51,8 @@ import {
   RICH_MARKDOWN_HINT,
   run,
   t3ThreadField,
+  t3ThreadFieldOnCortex,
+  directOnCortex,
   taskField,
   taskResult,
   textResult,
@@ -72,6 +74,13 @@ const linksField = z
   .optional()
   .describe(
     "Ticket keys, PR URLs, URLs or a bare T3 thread id to attach. Ticket keys in the title may be linked automatically; unlink removes a wrong one.",
+  );
+/** `linksField` for an agent calling Cortex itself, which can't look up a bare T3 thread id or tell which is yours. */
+const linksFieldOnCortex = z
+  .array(z.string().min(1))
+  .optional()
+  .describe(
+    "Ticket keys, PR URLs or URLs to attach. Not your own thread or session: this server can't tell which is yours. Ticket keys in the title may be linked automatically; unlink removes a wrong one.",
   );
 
 /**
@@ -160,7 +169,10 @@ function newTaskMachine(ctx: AppContext, args: { machine?: string | undefined; m
  * Task lifecycle tools: add_to_backlog, create_task, create_epic, move_task, close_task, update_task,
  * add_note, request_attention.
  */
-export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor, passedOn }) => {
+export const registerTaskTools: ToolRegistrar = (server, tc) => {
+  const { services, ctx, actor, passedOn } = tc;
+  const direct = directOnCortex(tc);
+  const linksArg = direct ? linksFieldOnCortex : linksField;
   server.registerTool(
     "add_to_backlog",
     {
@@ -173,8 +185,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         "doesn't know the repo yet it creates a project for it, and the result starts by saying so. For work that belongs to no code project (a " +
         "document to update, something to review), pass general: true instead: it files the task in the General " +
         "project. Pass the ticket key in links if there is one, " +
-        "epic when it is part of a larger feature, blockedBy when other tasks must finish first, and, if you are " +
-        "filing work you will do in T3 Code, your thread id in links. Set sail only if the user has said whether Sail may start it, autoMerge " +
+        "epic when it is part of a larger feature, blockedBy when other tasks must finish first" +
+        (direct ? ". " : ", and, if you are filing work you will do in T3 Code, your thread id in links. ") +
+        "Set sail only if the user has said whether Sail may start it, autoMerge " +
         "only if the user has said its PR may be merged without them, priority only if the user has asked for it, and machine " +
         "only if the user has named the machine it should run on. Pass " +
         "manual: true for a to-do a person does rather than code (agents and Sail leave it alone). Pass " +
@@ -195,14 +208,14 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         epic: epicField.optional(),
         template: templateField.optional(),
         blockedBy: blockedByField.optional(),
-        links: linksField,
+        links: linksArg,
         labels: labelsField.optional(),
         sail: sailField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
         manual: manualField.optional(),
         machine: machineField.optional(),
-        t3Thread: t3ThreadField.optional(),
+        t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
         cameFrom: cameFromField(),
         actor: actorField,
       },
@@ -249,8 +262,11 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         "Create a task you are about to work on, with its plan, in one call. Lands in Planned. A plan is required: " +
         "either structured `phases` or a `markdown` checklist. A good plan has 1-4 phases, each with 3-8 concrete, " +
         "verifiable steps ('Add links table migration', not 'Do backend'). Optionally attach links (PR URLs, ticket " +
-        "keys, URLs; link the ticket now, not at PR time) and, when running inside T3 Code, your thread id, so the " +
-        "user can jump back to your thread. Tag it with labels for the kind of work (ui, backend, ...) and set " +
+        "keys, URLs; link the ticket now, not at PR time)" +
+        (direct
+          ? ". "
+          : " and, when running inside T3 Code, your thread id, so the user can jump back to your thread. ") +
+        "Tag it with labels for the kind of work (ui, backend, ...) and set " +
         "suggestedModel to the tier its implementation needs, epic when it is part of a larger feature, and " +
         "blockedBy when other tasks must be Done first. For work that belongs to no code project, pass general: true " +
         "instead of workspacePath. When the result asks about the Sail flag, ask the user " +
@@ -272,14 +288,14 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         template: templateField.optional(),
         blockedBy: blockedByField.optional(),
         ...planInputFields,
-        links: linksField,
+        links: linksArg,
         labels: labelsField.optional(),
         sail: sailField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
         manual: manualField.optional(),
         machine: machineField.optional(),
-        t3Thread: t3ThreadField.optional(),
+        t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
         cameFrom: cameFromField(),
         actor: actorField,
       },
@@ -343,9 +359,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           .array(z.string().min(1))
           .optional()
           .describe('Existing tasks to put in the epic: "#42", "42" or uuids, all in the same project.'),
-        links: linksField,
+        links: linksArg,
         labels: labelsField.optional(),
-        t3Thread: t3ThreadField.optional(),
+        t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
         delivery: deliveryField.optional(),
         actor: actorField,
       },

@@ -23,8 +23,10 @@ the agent's own session ([cortex.md](cortex.md)); a runner appends `PASS_THROUGH
 into Cortex's project, and Cortex's by `repository`, since it reads no folders ([Connector names](#connector-names)).
 Only a runner's carry the bullets on linking the agent's own session or thread and attaching screenshots by path, which
 Cortex can't do; Cortex's say to put screenshots in the PR, so an agent there isn't told one thing and then the opposite. The tools'
-text follows the same split (`directOnCortex` in `shared.ts`): on Cortex, `link` says not to link one's own session and
-`update_step`'s `images` says it answers `NEEDS_RUNNER` (`mcp/instructionsByRole.mcp.test.ts`).
+text follows the same split (`directOnCortex` in `shared.ts`): on Cortex, `link` and the `links` and `t3Thread` of
+`add_to_backlog` and `create_task` say not to link one's own session or thread and drop the bare thread id,
+`update_step`'s `images` says it answers `NEEDS_RUNNER`, and `get_task` gives images as addresses to fetch
+(`mcp/instructionsByRole.mcp.test.ts`).
 
 ### Connector names
 

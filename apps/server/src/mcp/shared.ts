@@ -354,6 +354,16 @@ export const t3ThreadField = z
       "id, which needs no environmentId and which the board checks.",
   );
 
+/** `t3ThreadField` for an agent calling Cortex itself, which can't tell its thread or look up a bare id: another thread. */
+export const t3ThreadFieldOnCortex = z
+  .object({
+    environmentId: z.string().min(1).describe("The T3 Code environment the thread is in."),
+    threadId: z.string().min(1).describe("The thread's id."),
+  })
+  .describe(
+    "A T3 Code thread to link, by its environment and id. Not your own: this server can't tell which is yours.",
+  );
+
 export const planPhasesField = z
   .array(
     z.object({
