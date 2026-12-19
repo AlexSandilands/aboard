@@ -109,7 +109,7 @@ export function needsMachine(
   );
 }
 
-// Moving a started task (#234, ADR 0020): a session that writes code, started from the hand-off window on another
+// Moving a started task (ADR 0020): a session that writes code, started from the hand-off window on another
 // machine than the one with the task's code, moves the task there first. The board checks the machine with the code
 // before it does, and refuses while work there isn't pushed or an agent is still at work on it.
 

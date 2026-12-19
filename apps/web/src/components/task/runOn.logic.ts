@@ -733,7 +733,7 @@ export function withoutPlace<T extends RunOnPlace>(pending: readonly T[], place:
   return pending.filter((p) => !samePlace(p, place));
 }
 
-// Moving a started task (#234, ADR 0020): a session that writes code, started from the hand-off window on another
+// Moving a started task (ADR 0020): a session that writes code, started from the hand-off window on another
 // machine than the one with the task's code, moves the task there first. The strip's chip picks the machine.
 
 /**
@@ -851,7 +851,7 @@ export function moveBlocker(status: LaunchStatus | null): string | null {
 }
 
 /**
- * The branch a moved session starts from by default (#234): the task's branch as its links name it (an open PR's head
+ * The branch a moved session starts from by default: the task's branch as its links name it (an open PR's head
  * first, as the server lists them), which the new machine fetches from origin. Null when the task names none.
  */
 export function moveStartBranch(
@@ -879,7 +879,7 @@ function withTaskBranch(taskBranches: readonly TaskBranch[] | undefined, branch:
 /**
  * A moved session's launch options with the branch to carry on from (`moveBranch`, from the move check or the task's
  * links) on origin's refs, so the window starts from it even when its links name no branch (a CLI session's) or this
- * checkout hasn't fetched it (#234). The new machine fetches origin before it makes the worktree.
+ * checkout hasn't fetched it. The new machine fetches origin before it makes the worktree.
  */
 export function withMoveSessionBranch(
   options: SessionLaunchOptions | undefined,

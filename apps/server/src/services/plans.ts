@@ -153,7 +153,7 @@ export function createPlans(
     gate(task, stepCount);
     const deleted = deletionsOf(task.id, plan);
     if (opts?.protectStarted) {
-      // A call that keeps some existing steps but drops a whole phase is a partial update (the #25 mistake),
+      // A call that keeps some existing steps but drops a whole phase is a partial update (a common agent mistake),
       // not a rewrite, so it is protected even when the dropped steps are untouched todos.
       const keepsExisting = deleted.length < repos.plans.countSteps(task.id);
       const protectedSteps = deleted.filter(

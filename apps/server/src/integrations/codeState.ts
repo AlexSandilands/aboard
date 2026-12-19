@@ -4,10 +4,9 @@ import type { RunGit } from "./backup.ts";
 import { canonicalPath } from "../sail/worktrees.ts";
 import { taskBranches } from "./taskBranches.ts";
 
-// What the machine with a task's code has that origin doesn't (#234): a move to another machine waits until it is
-// pushed, since machines share only what is pushed (ADR 0020). The board looks in its own checkout when the code is
-// here; a runner answers `GET /fleet/tasks/:id/code` for a task it holds, and `POST` for one Cortex sends with the
-// request (ADR 0042), which Orchestrate's machine_status asks for.
+// What the machine with a task's code has that origin doesn't: a move to another machine waits until it is pushed,
+// since machines share only what is pushed (ADR 0020). A runner answers `POST /fleet/tasks/:id/code`, with the task
+// sent in the request (ADR 0042), which Orchestrate's machine_status asks for.
 
 export async function taskCodeState(input: {
   task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">;

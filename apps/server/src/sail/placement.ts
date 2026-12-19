@@ -16,10 +16,10 @@ import type { Services } from "../services/types.ts";
 import { improveMachineOf } from "./automations/improveAutomations.ts";
 import type { Automation, Candidate } from "./types.ts";
 
-// Which server's Sail acts on what (docs/features/fleet.md#sail-on-the-machine). Cortex runs every task's Sail and
-// sends a run to the task's machine with the task (ADR 0042); a machine runs only the scheduled automations pinned to
-// it and the work without a task a cloud server gives it. Each candidate has exactly one server that acts on it, so
-// nothing runs twice.
+// Which server's Sail acts on what (docs/features/fleet.md#sail-on-the-machine). Cortex decides every run, of a task
+// (ADR 0042) or of work without one (ADR 0044), and sends it to a machine; a runner's engine only drains work given out
+// before ADR 0044 (services/workPlaces.ts). Each candidate has exactly one server that acts on it, so nothing runs
+// twice.
 
 /**
  * The built-in automations a runner's engine loads: it holds no tasks, so of these it acts only on other people's PRs
@@ -82,9 +82,9 @@ export const runsWithoutComputer = (automation: Pick<Automation, "key" | "needsA
   !automation.needsAgent && customAutomationId(automation.key) === null;
 
 /**
- * The automations a cloud server has switches for though it starts no agent: a machine runs them over the tasks it
- * holds, Orchestrate's look over a project, which the server decides on, on the one the project runs on, and Improve
- * automations' review of each machine's own runs, on that machine.
+ * The automations Cortex has switches for though it starts no agent itself: it sends each run to a machine, a task's
+ * to the task's, Orchestrate's look over a project to the one the project runs on, and Improve automations' review of
+ * a machine's own runs to that machine.
  */
 const CLOUD_MACHINE_AUTOMATIONS: ReadonlySet<string> = new Set([
   SAIL_START_PLANNED,
@@ -96,10 +96,10 @@ const CLOUD_MACHINE_AUTOMATIONS: ReadonlySet<string> = new Set([
   SAIL_IMPROVE,
 ]);
 
-/** What a cloud server does of these is give the task to its machine, whose own Sail then starts the agent. */
+/** These start a task's agent through the hand-over (`handOverFirst`, integrations/fleet/startOn.ts), not as a run sent here. */
 const HANDS_OVER: ReadonlySet<string> = new Set([SAIL_START_PLANNED, SAIL_TASK_SESSIONS]);
 
-/** Whether an automation can be switched on at a cloud server: it runs there, or on the machines it hands tasks to. */
+/** Whether an automation can be switched on at Cortex: it runs there, or Cortex sends its runs to machines. */
 export const runsFromCloud = (automation: Pick<Automation, "key" | "needsAgent">): boolean =>
   runsWithoutComputer(automation) ||
   CLOUD_MACHINE_AUTOMATIONS.has(automation.key) ||
@@ -120,7 +120,7 @@ type WorkMachine = { machine: RunMachine; wait: null } | { machine: null; wait: 
 
 /**
  * Cortex's (fleet.md#choosing-a-machine-on-cortex), which starts no agent itself. Start planned
- * and Task sessions only hand tasks over, and only ones whose machine can take them now (`canTake`). One with no
+ * and Task sessions start a task on its machine, and only one whose machine can take it now (`canTake`). One with no
  * machine, or whose machine is away, isn't a candidate yet, so it spends no attempt: the pass after its machine is back
  * starts it.
  *
@@ -152,8 +152,8 @@ export function cloudPlacement(
     return where.any && where.machineId === null;
   };
   /**
-   * The machine a run is sent to: undefined for what isn't sent (it only changes the board, or a machine's own Sail
-   * looks after it), null when no machine can take it now.
+   * The machine a run is sent to: undefined for what isn't sent here (it only changes the board, starts through the
+   * hand-over, or follows a held task through remoteWork), null when no machine can take it now.
    */
   const resolve = (candidate: Candidate, automation: Automation): RunMachine | null | undefined => {
     const s = deps.services();

@@ -6,7 +6,7 @@ import type { IntegrationOverrides } from "../integrations/index.ts";
 import { boardsServer, type BoardsServer } from "./boards.ts";
 
 // Real Cortex servers on free ports, and the owner's browser on one: for tests of bringing the old board server's boards
-// into Cortex and of board files (#399, #410).
+// into Cortex and of board files.
 
 export const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",

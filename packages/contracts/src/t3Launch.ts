@@ -170,7 +170,7 @@ export const StartT3ThreadInput = z.object({
   followUp: z.boolean().optional(),
   /**
    * A session that writes code on a started task, run on another machine than the one with its code: the task moves
-   * there first (#234). A machine's id, or `here`; absent or where the code is, it runs where it is.
+   * there first. A machine's id, or `here`; absent or where the code is, it runs where it is.
    */
   moveTo: RunOn.optional(),
   approving: ApprovingVersion.optional(),

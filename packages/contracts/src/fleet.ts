@@ -7,13 +7,13 @@ import { AnyServerRole } from "./schemas.ts";
 import { SailLimitsOverride } from "./sailLimits.ts";
 import { TimeZone } from "./timeZone.ts";
 
-// The machine API: what a board (bridge) and a runner on another machine say to each other
-// (docs/features/fleet.md, ADR 0015). Everything is under `/fleet/`, except the three requests two versions that can't
-// talk still have to make (`/machine/descriptor`, `/machine/pair` and `/machine/update`).
+// The machine API: what Cortex and a runner say to each other over the connection the runner opened
+// (docs/features/fleet.md, ADR 0027). Everything is under `/fleet/`, except the two requests two versions that can't
+// talk still have to make (`/machine/descriptor` and `/machine/update`).
 
 /**
- * The version of the machine API a server speaks. A board and a runner exchange anything beyond the descriptor and
- * pairing only when theirs are compatible; app versions don't matter. Raise it when a change would make an older
+ * The version of the machine API a server speaks. Cortex and a runner exchange anything beyond the descriptor only
+ * when theirs are compatible; app versions don't matter. Raise it when a change would make an older
  * peer misread a newer one. 2 moved the API from `/machine/` to `/fleet/`, with Sail's present names (ADR 0024).
  */
 export const MACHINE_PROTOCOL_VERSION = 2;
@@ -129,8 +129,8 @@ export const MachineCapability = z.enum([
 export type MachineCapability = z.infer<typeof MachineCapability>;
 
 /**
- * `GET /machine/descriptor`, served without a token: who this server is. A board reads it before it sends a pairing
- * code or a token anywhere, and sends neither unless `instanceId` is the one it expects.
+ * `GET /machine/descriptor`, served without a token: who this server is. Cortex asks it first over a new connection,
+ * to learn the machine's protocol and identity.
  */
 export const MachineDescriptor = z.object({
   /** The product id, so a board can tell our server from whatever else answers on the address. */
@@ -144,7 +144,7 @@ export const MachineDescriptor = z.object({
   role: AnyServerRole,
   /** Capabilities this board doesn't know yet are dropped, not an error: a newer runner stays readable. */
   capabilities: z.array(z.string()).transform((list) => list.filter((c) => MachineCapability.safeParse(c).success)),
-  /** Whether a board is paired with it. A runner serves one board, so a paired one refuses any other. */
+  /** Whether the runner is connected to a Cortex now. */
   paired: z.boolean(),
   /**
    * A runner that is part of a board's own install on that machine (a desktop app that lets other machines run tasks
@@ -154,7 +154,7 @@ export const MachineDescriptor = z.object({
 });
 export type MachineDescriptor = z.infer<typeof MachineDescriptor>;
 
-/** The board a runner is paired with. */
+/** The Cortex a runner is connected to. */
 export const PairedBoard = z.object({
   instanceId: z.uuid(),
   name: z.string().trim().min(1).max(100),
@@ -604,8 +604,8 @@ export const Machine = z.object({
   /** Part of the board install on that machine, which updates it (MachineDescriptor.updatesWithApp); never asked to. */
   updatesWithApp: z.boolean(),
   /**
-   * A board's own runner (ADR 0017): it clones the projects it is given and uses that board's T3 Code connection. A
-   * Cortex's runner updates with its app too, but has folders the user chose and a T3 Code connection of its own.
+   * A runner that clones the projects it is given rather than using folders the user chose: an older version's board
+   * runner (ADR 0017). Cortex's own runner updates with its app too, but has folders the user chose.
    */
   clonesProjects: z.boolean(),
   /** The update this board asked for, as the runner last reported it; null when none was asked. */

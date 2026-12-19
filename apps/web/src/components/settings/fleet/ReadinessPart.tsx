@@ -123,7 +123,7 @@ export function ReadinessPart({
   const fixes = useMachineFixes(machine.id, canFix).data?.fixes;
   const fixesShown = canFix ? (fixes ?? NO_FIXES) : undefined;
   const active = useSettingsSelect(activeIds) ?? NO_PROVIDERS;
-  // Each project's checks there that fail join the machine's own (#228): one list of what to fix on it.
+  // Each project's checks there that fail join the machine's own: one list of what to fix on it.
   const projectsRead = useMachineProjects(machine.id);
   const projects = projectsRead.data?.projects ?? NO_PROJECTS;
   if (machine.connection === "needs-update" || !machine.logins) {
