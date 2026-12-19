@@ -38,7 +38,7 @@ app needs the sandbox started again. `--runner` adds a second runner that joins 
 ### Sign-in and devices
 
 A Cortex has one owner, and `brandEnv("SIGN_IN")` says how they prove it. Each way is a provider in
-`integrations/signIn/`, of one of three kinds, and all of them end in the same place (`finish` in `http/routes/auth.ts`):
+`integrations/signIn/`, of one of four kinds, and all of them end in the same place (`finish` in `http/routes/auth.ts`):
 the owner check, then this browser's device and session cookie, or an app's [confirm page](#connecting-an-app). So
 devices, the desktop app, connecting an app and moving the server work the same whichever it is. Why it is built this way is
 in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md) and, for the choice of providers,
@@ -918,8 +918,9 @@ The server starts no agent and runs no command itself. `sail/placement.ts` sorts
   has the server ask the task's machine what it has of the task's code (its branches, what isn't pushed, each branch's
   newest commit, uncommitted changes), carrying the task, since the machine keeps no copy
   ([Sail](sail.md#work-on-another-machine)). A fix goes through `start_task_session`, which runs on that machine.
-- Merge ready PRs merges here, through the [app](#merging-on-the-server), the tasks nobody holds. A task taken back by force
-  from a machine that was away waits until that machine has let go of it ([Fleet](fleet.md#taking-a-task-back)).
+- Merge ready PRs merges here, through the [app](#merging-on-the-server), a task that runs on a machine too. A task taken
+  back by force from a machine that was away doesn't wait for that machine to let go: it holds no copy, and only a new Any
+  machine pick keeps off it until it answers ([Fleet](fleet.md#taking-a-task-back)).
 - Improve automations sends a run to each machine that ran an automation the user opted in, which reads only that
   machine's runs and sessions ([Suggestions](suggestions.md#the-improve-automation)).
 

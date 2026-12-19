@@ -3,7 +3,10 @@
 Status: Accepted, amended by [0031](0031-a-machine-joins-with-a-short-code.md) for a machine that is replaced by a new install,
 and by [0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md) for a cloud board's task on Any machine that
 hasn't started, and by [0042](0042-runners-pass-every-call-through-to-cortex.md) (#405): a machine holds no copy, so what it says of a lost
-task is no longer refused. Since #401 that is so on every server; the rest holds as written
+task is no longer refused. Since #401 that is so on every server. Its branch rule no longer holds: a machine keeps no
+copy, so a reassigned or replaced machine's task goes on from what the old machine pushed, on the same branches, with no
+fresh branch forked. #405 and #401 made it so; #420 recorded it as the decision, and stops the board sending the old
+machine anything more of a reassigned task. The rest holds as written
 
 Builds on [0016](0016-held-tasks-single-writer.md) and [0027](0027-runners-connect-outward.md), which left open when a
 machine counts as disconnected. Amends 0016: what a machine logs for a task it no longer holds was skipped; it is now
@@ -27,7 +30,7 @@ The outline was decided on #347, with the same rules for a board at home and a c
 - **The board decides who holds a task, at once and without the old machine.** From then on what the old machine says of
   the task is refused and written in the Logbook, with the text it wrote there. Nothing is merged in and nothing is
   thrown away.
-- **Each machine writes only to a branch of its own.** The new machine makes a fresh branch on origin at what was last
+- **Each machine writes only to a branch of its own** (no longer holds: see Status). The new machine makes a fresh branch on origin at what was last
   pushed, and the pull request goes on from that one. The old branch is kept as a record. The same goes for a task taken
   back without its machine and handed to another while the first hasn't let go.
 - **The old machine, once it hears, stops the agent and pushes what it had left** to the branch that work was on. Nobody

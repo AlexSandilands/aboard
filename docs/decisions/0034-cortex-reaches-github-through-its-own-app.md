@@ -1,6 +1,15 @@
 # 0034 A cloud server reaches GitHub through a GitHub App of its own, and merges what nobody else is merging
 
-Status: Accepted
+Status: Accepted. The app, its secrets and the one merge per task hold. Amended in three places by what was built
+later, recorded by #425:
+- **No `gh` at home.** Every server is a Cortex since [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md),
+  so the one on this computer reaches GitHub through its app too; `gh` is a runner's, for what runs on its machine.
+- **No merges by a machine's Sail.** A machine keeps no copy and runs no Sail of its own
+  ([0042](0042-runners-pass-every-call-through-to-cortex.md), [0044](0044-cortex-decides-every-run-of-work-without-a-task.md)):
+  Cortex's Sail, the Merge button and `merge_task_pr` merge every task, through the app.
+- **No wait after a forced take-back** (decided on #405). A machine holds no copy to give up, so the task goes on at
+  once; the machine is still told to stop and push, and until it has answered only a new Any machine pick keeps off it.
+  The section "After a forced take-back" below no longer holds.
 
 Amends [0006](0006-github-graphql-via-gh-token.md) for the cortex role (the token isn't `gh`'s there), builds on
 [0016](0016-held-tasks-single-writer.md), [0028](0028-a-lost-machines-tasks-are-reassigned-by-hand.md) and
@@ -41,14 +50,14 @@ The outline was decided with the owner on #345 (2026-12-14).
   neither can read a repository that only the other tracks.
 - **Tokens are kept in memory** and asked for again five minutes before their hour ends, or when GitHub refuses one. An
   installation removed on GitHub makes the repository say "not installed", with the way to install it.
-- **Boards on a computer keep using `gh`**, unchanged. The role decides; nothing mixes the two.
+- **Boards on a computer keep using `gh`**, unchanged (no longer holds: see Status). The role decides; nothing mixes the two.
 
 ### Who merges
 
 - **A merge that starts on the server goes through the app and shows as the app**: the web Merge button,
   `merge_task_pr` and the server's Sail. It sends nothing to a machine. Whether the server may merge is judged from the
   permissions the app was granted on that repository, not from the account of whoever polled last.
-- **A task a machine holds is merged by that machine's Sail with the machine's own login**, as before, and the server's
+- **A task a machine holds is merged by that machine's Sail with the machine's own login** (no longer holds: see Status), as before, and the server's
   Sail never touches it.
 - **The Merge button merges a held task too**, after a warning when an agent or a Sail run is at work on it. The machine
   sees the merge at its next look and finishes the task.
@@ -62,6 +71,8 @@ The outline was decided with the owner on #345 (2026-12-14).
   own copy.
 
 ### After a forced take-back
+
+No longer holds: see Status.
 
 - **The server's Sail keeps off a task a machine lost until that machine has let go**: it reconnects and gives its copy
   up, its log shows it no longer has the task, or the owner removes it. There is no timeout, since silence doesn't say

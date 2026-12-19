@@ -1,6 +1,10 @@
 # 0042 A runner of Cortex keeps no copy of a task: its agents' calls go to Cortex, and its work comes with the task
 
-Status: Accepted. Built (#395, #405).
+Status: Accepted. Built (#395, #405). Amended: 0028's branch rule doesn't stay (Consequences below); a task
+moved to another machine goes on from what was pushed, on the same branches (#405, kept by #420).
+No upgrade or compatibility path is built for this or the rest of the Cortex work while it is unreleased: nobody runs
+a copy-keeping machine, so migrations may drop what only the old design used (decided on #395, #405, #406, #E15 and
+#E17).
 
 Carries out "Cortex is required" of [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md#cortex-is-required)
 (#395). Supersedes the held copies of [0016](0016-held-tasks-single-writer.md), and with them the hand-over of
@@ -68,8 +72,9 @@ the board and once on each machine, with rules for which one owns what.
   the machine, then has the machine run the board's reviewer in the task's worktree there and records what it found.
 - **A finished task needs no hand-back.** Once a task is Done, Won't do or archived and nothing runs for it there,
   Cortex lets go of the record and tells the machine to clean up the task's worktrees that hold nothing unpushed.
-- **A task moved to another machine moves with no wait for a copy.** The branch rules of 0028 stay: each machine writes
-  to a branch of its own, and the old machine is told to stop and push.
+- **A task moved to another machine moves with no wait for a copy.** The new machine goes on from what the old one
+  pushed, on the same branches; no fresh branch is forked. The old machine is told to stop and push, and the board sends
+  it nothing more of the task once it is reassigned.
 - **What a machine that lost a task says of it is not refused any more.** With one history there is nothing to keep
   apart; the stop 0028 sends the old machine is what keeps two agents off one branch.
 - **A machine installed again keeps its tasks.** Cortex's record says where they run, so nothing is lost with the old

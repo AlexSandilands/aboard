@@ -1,6 +1,10 @@
 # 0043 A whole Cortex moves to another host by one copy, the old one goes off first and stays a week to move back to
 
-Status: Accepted
+Status: Accepted. Amended by #419 for a roll back: the new host shuts every person's credential that came over with
+the copy out of it (every device but the machines', every passkey and passkey setup code), so only credentials made
+there open the copy it keeps for the week, and the owner signs in there again to read it. Machines keep theirs: they
+open no board, and the week's send-back needs them. This replaced forwarding each revoke made on the old host to the new
+one. A new host refuses a roll back only before it changes anything ([Moving the server](../features/server-moves.md#roll-back-and-move-back))
 
 Amends [0037](0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md), which moves one board between a computer and
 Cortex and leaves devices and machines behind, with a move of the whole server from one Cortex to another. Builds on

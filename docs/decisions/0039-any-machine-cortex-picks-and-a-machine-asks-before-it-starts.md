@@ -1,9 +1,16 @@
 # 0039 On a cloud board a task can run on any machine: the board picks one when it starts, and the machine asks before it does
 
 Status: Accepted. Amended by [0044](0044-cortex-decides-every-run-of-work-without-a-task.md): work without a task
-follows Any machine too, with a pick for each run and no go-ahead.
+follows Any machine too, with a pick for each run and no go-ahead. Superseded in part by what was built: the pick holds,
+but a machine doesn't ask before it starts, and a pick is never made again. Every pick was sent with its start, so the
+go-ahead was given the moment the task was picked and the board never waited for a question. #420 deleted what could
+never run, and recorded it as the decision: the go-ahead, the re-pick after five silent minutes, the list of machines a
+task was lost from, and the `goAhead` capability (with it the rule that a machine too old to ask is never picked). A
+picked machine that goes quiet keeps the task, as any machine does ([0028](0028-a-lost-machines-tasks-are-reassigned-by-hand.md)):
+the user reassigns or takes it back. The sections "Never started twice" and "Picking again" no longer hold
 
-Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. A board on a computer is unchanged.
+Applies to a [cloud server](0025-cortex-cloud-server.md) and its machines. Every server is a Cortex since [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md), on this computer
+too, so it applies to every board.
 
 Amends [0029](0029-a-cloud-boards-pick-only-says-where.md) ("nothing picks a machine for the user", "there is no
 fallback"), [0028](0028-a-lost-machines-tasks-are-reassigned-by-hand.md) (a lost machine's tasks that haven't started)
@@ -55,6 +62,8 @@ prefer ones that are always on, and look again just before sending.
 
 ### Never started twice
 
+No longer holds: see Status.
+
 - **A machine asks the board for the go-ahead right before it first starts a task it was picked for**, and doesn't start
   without it. The board says yes only while the machine still holds the task, and then counts the task as started there.
 - **The board gives the go-ahead or picks again, never both.** Both are decided in one write, so whichever comes first
@@ -66,6 +75,8 @@ prefer ones that are always on, and look again just before sending.
 - **A machine too old to ask is never picked.**
 
 ### Picking again
+
+No longer holds: see Status.
 
 - **A picked machine the board hasn't heard from for five minutes** (`DISCONNECT_AFTER_MS`, 0028) before it asked for the
   go-ahead loses the task. The board takes it back at once, without the machine, and leaves it in Planned with its Sail
