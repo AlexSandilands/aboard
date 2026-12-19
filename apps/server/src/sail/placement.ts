@@ -17,15 +17,10 @@ import { improveMachineOf } from "./automations/improveAutomations.ts";
 import type { Automation, Candidate } from "./types.ts";
 
 // Which server's Sail acts on what (docs/features/fleet.md#sail-on-the-machine). Cortex runs every task's Sail and
-// sends a run to the task's machine with the task (ADR 0042); a machine runs only the scheduled automations pinned to
-// it and the work without a task a cloud server gives it. Each candidate has exactly one server that acts on it, so
-// nothing runs twice.
+// sends a run to the task's machine with the task (ADR 0042), and decides every run without a task too (ADR 0044); a
+// machine runs no Sail of its own. Each candidate has exactly one server that acts on it, so nothing runs twice.
 
-/**
- * The built-in automations a runner's engine loads: it holds no tasks, so of these it acts only on other people's PRs
- * a cloud server gave it (`reviewsOthersIn`). The rest are about the board (its lanes, recurring tasks,
- * Orchestrate's look over a project) and stay there.
- */
+/** The built-in automations whose runs work on a task's code, which Cortex sends to the task's machine. */
 export const RUNNER_AUTOMATIONS: ReadonlySet<string> = new Set([
   SAIL_START_PLANNED,
   SAIL_REVIEW_PRS,
@@ -230,28 +225,12 @@ export function cloudPlacement(
 }
 
 /**
- * A runner's: the scheduled automations pinned to it, and the work without a task a cloud server gave it (ADR 0032). It
- * holds no tasks (ADR 0042), so none of their candidates is its own: Cortex runs every task's Sail and sends the
- * run here with the task.
+ * A runner's: nothing. Cortex decides every run, with a task or without (ADRs 0042, 0044), and sends each here as a
+ * job; the runner's engine isn't even started (integrations/index.ts), and this keeps a pass asked of it empty.
  */
-export function runnerPlacement(services: () => Services): Placement {
-  /** Whether work without a task is this machine's: what Cortex gave it (ADR 0032). */
-  const ownsWork = (automation: Automation, projectId: string): boolean =>
-    services().runnerSail.ownsWork(automation.key, projectId);
-  return {
-    runsHere(automation) {
-      if (RUNNER_AUTOMATIONS.has(automation.key)) return true;
-      return customOf(services(), automation.key) !== null;
-    },
-    looksAt(automation, projectId) {
-      const custom = customOf(services(), automation.key);
-      return custom?.trigger.kind !== "schedule" || ownsWork(automation, projectId);
-    },
-    // Cortex gives each project's to one machine.
-    reviewsOthersIn: (projectId) => services().runnerSail.ownsWork(SAIL_REVIEW_PRS, projectId),
-    owns(candidate, automation) {
-      if (candidate.taskId) return false;
-      return candidate.projectId != null && ownsWork(automation, candidate.projectId);
-    },
-  };
-}
+export const runnerPlacement = (): Placement => ({
+  runsHere: () => false,
+  looksAt: () => false,
+  reviewsOthersIn: () => false,
+  owns: () => false,
+});

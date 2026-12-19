@@ -795,7 +795,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runEnded,
     boardUrl: () => boardUrlOf(deps.config),
     // Each candidate is one server's (fleet.md).
-    placement: isRunner ? runnerPlacement(deps.services) : cortexPlacement(),
+    placement: isRunner ? runnerPlacement() : cortexPlacement(),
     reminders: !isRunner,
     freshness: heldFreshness,
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -1301,7 +1301,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       hosts.start();
       poller.start();
       backup.start();
-      sail.start();
+      // A runner runs no Sail of its own: Cortex decides every run and sends it as a job (ADR 0044).
+      if (!isRunner) sail.start();
       modelPrices.start();
       // Review rounds live on Cortex (ADR 0042): its watchdog nudges, reviews or stalls them, and puts back the ones a
       // restart cut short.

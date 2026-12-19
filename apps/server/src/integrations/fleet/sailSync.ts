@@ -1,20 +1,14 @@
 import { createHash } from "node:crypto";
-import {
-  FLEET_SAIL_PATH,
-  MachineSailAck,
-  type SailMachine,
-  type SailWork,
-  type MachineSailConfig,
-} from "@repo/contracts";
+import { FLEET_SAIL_PATH, MachineSailAck, type SailMachine, type MachineSailConfig } from "@repo/contracts";
 import { startOfDay } from "../../sail/limits.ts";
 import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 
-// A board's side of Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine):
-// what the board's Sail is goes to every machine that runs its own, whenever it changes, so the machine runs
-// the same automations by the same switches while the board is off. The machine answers with what it took.
+// A board's side of Sail on a connected machine (docs/features/fleet.md#sail-on-the-machine): what holds the runs it
+// sends there (the machine's limits, Pause Sail, the approval gate) goes to every machine whenever it changes. The
+// machine answers with what it took.
 
 /** Changes come in bursts (a run publishes several); one send after the burst is enough. */
 const PUSH_DEBOUNCE_MS = 500;
@@ -51,8 +45,6 @@ export function createSailSync(deps: {
   const latest = new Map<string, string>();
   /** Per machine, what it last took: the revision, and whether Pause Sail was on in it. */
   const taken = new Map<string, { revision: string; paused: boolean }>();
-  /** Per machine, the work in the config of `latest`. */
-  const given = new Map<string, readonly SailWork[]>();
   /** Machines being sent to now, so a burst of changes sends each once. */
   const sending = new Map<string, Promise<void>>();
   let again = new Set<string>();
@@ -61,9 +53,7 @@ export function createSailSync(deps: {
 
   /** What a machine's Sail runs on, with a revision so an unchanged config isn't sent again. */
   const configFor = async (machineId: string): Promise<MachineSailConfig> => {
-    const body = services().sail.machineConfig(machineId, {
-      projectWork: deps.fleet.can(machineId, "projectWork") === true,
-    });
+    const body = services().sail.machineConfig(machineId);
     // What is sent names itself: the same Sail gives the same revision, so an unchanged one isn't sent again.
     const revision = createHash("sha256").update(JSON.stringify(body)).digest("base64url").slice(0, 16);
     return { revision, ...body };
@@ -74,7 +64,6 @@ export function createSailSync(deps: {
     if (deps.fleet.can(machineId, "sail") === false) return;
     const config = await configFor(machineId);
     latest.set(machineId, config.revision);
-    given.set(machineId, config.work ?? []);
     if (taken.get(machineId)?.revision === config.revision) return;
     const res = await deps.fleet.request(machineId, FLEET_SAIL_PATH, {
       method: "PUT",
@@ -139,10 +128,10 @@ export function createSailSync(deps: {
     },
 
     settled(machineId, held) {
-      const work = given.get(machineId);
       // Another config than the last one worked out: what it has isn't known, so it may still have any of it.
-      if (!held?.revision || !work || held.revision !== latest.get(machineId)) return;
-      const freed = services().workPlaces.release(machineId, work);
+      if (!held?.revision || held.revision !== latest.get(machineId)) return;
+      // It is given no work without a task (ADR 0044): whatever it held from before is free.
+      const freed = services().workPlaces.release(machineId, []);
       if (freed.length === 0) return;
       const name = services().fleet.get(machineId).name;
       logInfo(log, "fleet", `${name} let go of ${freed.length} automation${freed.length === 1 ? "" : "s"} in projects`);

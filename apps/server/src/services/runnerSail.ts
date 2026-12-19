@@ -1,145 +1,24 @@
-import { CustomAutomation, MachineSailConfig, type SailSetting, type MachineSailAck } from "@repo/contracts";
+import { MachineSailConfig, type MachineSailAck } from "@repo/contracts";
 import { SAIL_ENGINE_KEY, SAIL_MACHINE_TOTALS_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
 import { GATED_STATE } from "../db/repos/index.ts";
 import type { Core } from "./core.ts";
 
-// A runner's side of Sail on the machine (docs/features/fleet.md#sail-on-the-machine): the board
-// sends what its Sail is, and the runner takes it as its own, so the same engine runs here over the tasks it
-// holds, by the board's switches and automations, with this machine's limits. Kept as sent, so a project adopted
-// later (a hand-over) gets its switches then.
+// A runner's side of Sail on the machine (docs/features/fleet.md#sail-on-the-machine): Cortex decides every run and
+// sends it here as a job (ADR 0044), so the runner runs no engine of its own. What it keeps of the board's Sail is what
+// holds the runs it is sent: this machine's limits, Pause Sail and the approval gate.
 
 /** Where the config last sent is kept, in `runner_state`. */
 const STATE_KEY = "sail";
-/** Why an automation is paused here, when the board paused it. */
-const PAUSED_ON_BOARD = "Paused on the board after failing in a row";
 
 export interface RunnerSailService {
-  /**
-   * Takes the board's Sail as this runner's own: switches and config under this runner's ids for the board's
-   * projects, the engine settings, the custom automations, Pause Sail and where automations paused themselves.
-   * Answers with the revision taken.
-   */
+  /** Takes the board's limits, Pause Sail and approval gate as this runner's own. Answers with the revision taken. */
   apply(config: MachineSailConfig): MachineSailAck;
-  /** Applies the config last sent again: a project adopted since gets its switches. Nothing when none was sent. */
-  reapply(): void;
-  /**
-   * Whether an automation's work without a task in one of this runner's projects is this machine's, by the list
-   * Cortex gave it (ADR 0032). None before the first list.
-   */
-  ownsWork(automation: string, projectId: string): boolean;
   /** The revision last taken; null when the board never sent one. */
   revision(): string | null;
 }
 
 export function createRunnerSailService(core: Core): RunnerSailService {
   const { repos } = core;
-
-  /** This runner's project for one of the board's ids; null when it has none. */
-  const projectFor = (boardId: string): string | null =>
-    repos.workingCopies.projectFor(boardId, null)?.projectId ?? null;
-
-  /** The work this machine was given, as `automation\nproject` by this runner's ids; null when the board gives none. */
-  let given: ReadonlySet<string> | null | undefined;
-  const workOf = (config: MachineSailConfig | null): ReadonlySet<string> | null =>
-    config?.work
-      ? new Set(
-          config.work.flatMap((work) => {
-            const projectId = projectFor(work.projectId);
-            return projectId ? [`${work.automation}\n${projectId}`] : [];
-          }),
-        )
-      : null;
-
-  const write = (config: MachineSailConfig): void => {
-    core.write((fx) => {
-      // Switches: the board's, by this runner's project ids. A project this runner doesn't have has no tasks here.
-      const wanted: SailSetting[] = config.settings.flatMap((setting) => {
-        if (setting.scopeKind !== "project") return [setting];
-        const projectId = setting.scopeId ? projectFor(setting.scopeId) : null;
-        return projectId ? [{ ...setting, scopeId: projectId }] : [];
-      });
-      const key = (s: Pick<SailSetting, "scopeKind" | "scopeId" | "automation">) =>
-        `${s.scopeKind}:${s.scopeId ?? ""}:${s.automation}`;
-      const keep = new Set(wanted.map(key));
-      for (const own of repos.sailSettings.all()) {
-        if (!keep.has(key(own))) repos.sailSettings.delete(own.scopeKind, own.scopeId, own.automation);
-      }
-      for (const setting of wanted) repos.sailSettings.upsert(setting);
-
-      repos.settings.set(SAIL_ENGINE_KEY, config.engine);
-      if (config.machineTotals) repos.settings.set(SAIL_MACHINE_TOTALS_KEY, config.machineTotals);
-      else repos.settings.delete(SAIL_MACHINE_TOTALS_KEY);
-      repos.settings.set(SAIL_PAUSED_KEY, config.paused);
-
-      // Custom automations under the board's ids. One a newer board shaped differently is left out until updated.
-      const custom = config.custom.flatMap((sent) => {
-        const parsed = CustomAutomation.safeParse(sent);
-        if (!parsed.success) return [];
-        const armedProjects = Object.fromEntries(
-          Object.entries(parsed.data.armedProjects).flatMap(([scope, at]) => {
-            // An epic's key is its id, the same on both sides; a project's is the board's id.
-            if (scope.startsWith("epic:")) return [[scope, at]];
-            const projectId = projectFor(scope);
-            return projectId ? [[projectId, at]] : [];
-          }),
-        );
-        return [
-          {
-            ...parsed.data,
-            armedProjects,
-            machineId: parsed.data.machineId ?? null,
-          },
-        ];
-      });
-      const sentIds = new Set(custom.map((c) => c.id));
-      // Gone first, so a name freed by one and taken by another doesn't clash.
-      for (const own of repos.sailCustom.all()) if (!sentIds.has(own.id)) repos.sailCustom.delete(own.id);
-      for (const automation of custom) {
-        if (repos.sailCustom.get(automation.id)) repos.sailCustom.update(automation);
-        else {
-          const clash = repos.sailCustom.byName(automation.name);
-          if (clash) repos.sailCustom.delete(clash.id);
-          repos.sailCustom.insert(automation);
-        }
-      }
-
-      // Paused where the board says, and only there.
-      const paused = new Set(
-        config.autoPaused.flatMap((p) => {
-          const projectId = projectFor(p.projectId);
-          return projectId ? [`${p.automation}\n${projectId}`] : [];
-        }),
-      );
-      const at = core.now().toISOString();
-      for (const own of repos.sailAutoPauses.paused()) {
-        if (!paused.has(`${own.automation}\n${own.projectId}`)) {
-          repos.sailAutoPauses.resume(own.automation, own.projectId, at);
-        }
-      }
-      for (const entry of paused) {
-        const [automation, projectId] = entry.split("\n") as [string, string];
-        if (!repos.sailAutoPauses.get(automation, projectId)?.pausedAt) {
-          repos.sailAutoPauses.pause(automation, projectId, at, PAUSED_ON_BOARD);
-        }
-      }
-
-      // The values custom automations read, the board's and each project's, under this runner's ids.
-      repos.settings.set("automationVariables", config.variables.board);
-      for (const mapping of repos.workingCopies.allProjects()) {
-        const project = repos.projects.get(mapping.projectId);
-        if (!project || mapping.boardId === null) continue;
-        const variables = config.variables.projects[mapping.boardId] ?? [];
-        if (JSON.stringify(variables) !== JSON.stringify(project.variables)) {
-          repos.projects.update({ ...project, variables });
-        }
-      }
-
-      repos.workingCopies.setState(STATE_KEY, JSON.stringify(config));
-      repos.workingCopies.setState(GATED_STATE, config.approvals ? "1" : "0");
-      fx.sail();
-    });
-    given = workOf(config);
-  };
 
   const stored = (): MachineSailConfig | null => {
     const raw = repos.workingCopies.state(STATE_KEY);
@@ -153,16 +32,16 @@ export function createRunnerSailService(core: Core): RunnerSailService {
 
   return {
     apply(config) {
-      write(config);
+      core.write((fx) => {
+        repos.settings.set(SAIL_ENGINE_KEY, config.engine);
+        if (config.machineTotals) repos.settings.set(SAIL_MACHINE_TOTALS_KEY, config.machineTotals);
+        else repos.settings.delete(SAIL_MACHINE_TOTALS_KEY);
+        repos.settings.set(SAIL_PAUSED_KEY, config.paused);
+        repos.workingCopies.setState(STATE_KEY, JSON.stringify(config));
+        repos.workingCopies.setState(GATED_STATE, config.approvals ? "1" : "0");
+        fx.sail();
+      });
       return { revision: config.revision };
-    },
-    reapply() {
-      const config = stored();
-      if (config) write(config);
-    },
-    ownsWork(automation, projectId) {
-      if (given === undefined) given = workOf(stored());
-      return given?.has(`${automation}\n${projectId}`) ?? false;
     },
     revision: () => stored()?.revision ?? null,
   };

@@ -4,7 +4,6 @@ import {
   customAutomationKey,
   MACHINE_REMOVED,
   SAIL_ORCHESTRATE,
-  SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
   type CustomTrigger,
 } from "@repo/contracts";
@@ -267,65 +266,39 @@ describe("a scheduled automation of a cloud server", () => {
     expect(runs(key).filter((run) => run.projectId === general.id)).toEqual([]);
   });
 
-  it("gives a machine no work without a task, with the switches and variables of every project", async () => {
+  it("gives a machine only what holds the runs it is sent: no work, switches, automations or variables", async () => {
     const { board, machine, runOn, automation } = await setup();
-    const other = asOwner(() =>
-      board.services.projects.create({ title: "Other", repository: "github.com/acme/other" }),
-    );
-    const variables = [{ name: "channel", value: "#other" }];
-    asOwner(() => board.services.projects.update(other.id, { variables }));
-    asOwner(() => board.services.sail.setScope("project", other.id, SAIL_REVIEW_PRS, { mode: "on" }));
     runOn(machine.id);
     automation("Nightly", HOURLY, SHELL);
-    const onTasks = automation("Release", ON_DONE, SHELL);
-    const config = board.services.sail.machineConfig(machine.id, { projectWork: true });
-    expect(config).toMatchObject({ work: [] });
-    // A schedule is no machine's to run.
-    expect(config.custom.map((c) => c.id)).toEqual([onTasks.id]);
-    // A task of the other project may come to it at any moment, and must be run by that project's switches.
-    expect(config.settings).toContainEqual(expect.objectContaining({ scopeId: other.id, automation: SAIL_REVIEW_PRS }));
-    expect(config.variables.projects).toEqual({ [other.id]: variables });
+    automation("Release", ON_DONE, SHELL);
+    const config = board.services.sail.machineConfig(machine.id);
+    expect(Object.keys(config).sort()).toEqual(["approvals", "engine", "paused"]);
   });
 
   it("takes over from a machine that ran it by itself, without a lost or doubled slot", async () => {
-    const { board, runner, machine, did, project, runOn, automation, passes, later, sync, runs } = await setup();
+    const { board, machine, did, project, runOn, automation, passes, later, sync, runs } = await setup();
     runOn(machine.id);
-    const { key, id } = automation("Nightly", HOURLY, SHELL);
+    const { key } = automation("Nightly", HOURLY, SHELL);
     // As a server from before ADR 0044 left it: the machine's, by the list in the config it last took.
     board.db
       .prepare("INSERT INTO sail_work (automation, project_id, machine_id) VALUES (?, ?, ?)")
       .run(key, project.id, machine.id);
-    const { proposal: _proposal, approval: _approval, ...custom } = board.services.customAutomations.get(id);
-    const config = board.services.sail.machineConfig(machine.id, { projectWork: true });
-    runner.services.runnerSail.apply({
-      ...config,
-      revision: "before",
-      work: [{ automation: key, projectId: project.id }],
-      custom: [...config.custom, { ...custom, machineId: null }],
-    });
 
     later(60);
-    await passes(runner);
-    expect(did.commands).toHaveLength(1);
     // The server leaves it to the machine until it has let go.
     expect(
       sailPlace(board.services, board.integrations.fleet, { automation: key, projectId: project.id }).wait,
     ).toMatchObject({ reason: "letting-go", detail: `Waiting for ${machine.name} to let go of it` });
     await passes(board);
-    expect(did.commands).toHaveLength(1);
+    expect(did.commands).toHaveLength(0);
 
-    // It hears it has none, and the server reads what it did before it runs a slot itself.
+    // It hears it has none, and the server runs the slot itself from then on.
     await sync();
     await sync();
     expect(board.services.workPlaces.ownerOf(key, project.id)).toBeNull();
-    await passes(runner, board);
+    await passes(board);
     expect(did.commands).toHaveLength(1);
-    expect(runs(key)).toMatchObject([{ machine: { id: machine.id } }]);
-
-    later(60);
-    await passes(runner, board);
-    expect(did.commands).toHaveLength(2);
-    expect(runs(key)).toMatchObject([{ sentTo: { id: machine.id } }, { machine: { id: machine.id } }]);
+    expect(runs(key)).toMatchObject([{ sentTo: { id: machine.id } }]);
   });
 
   it("runs nothing that is off in a project new to it when it is handed a task there", async () => {

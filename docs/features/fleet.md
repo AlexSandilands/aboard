@@ -2124,14 +2124,15 @@ job. `runsSail` is false for every machine, so `boardPlacement` leaves no candid
 `cloudPlacement` (`sail/placement.ts`) says where each run is sent (`sendsTo`) and which machine it counts on
 (`countsOn`).
 
-A runner still runs the same engine ([ADR 0008](../decisions/0008-autopilot-engine.md)) under `runnerPlacement`, and
-Cortex still sends it the Sail settings (`PUT /fleet/sail`, `MachineSailConfig`, `integrations/fleet/sailSync.ts`): every
-switch and its config by the board's project ids, the engine settings with the machine's limits laid in, the custom
-automations that aren't on a schedule, Pause Sail, where automations paused themselves, and the automation variables,
-with an empty `work` list (`cloudMachineConfig` in `services/sail.ts`). The machine holds no task
-and is given no work, so its engine starts nothing; what it uses of the config is its limits, which its heartbeat's free
-slots are counted by ([Any machine](#any-machine)). Each config is named by a `revision` (a hash of it), sent when it
-differs from what the machine has, which every answer to the log read says (`ChangesResponse.sail`).
+A runner runs no Sail of its own: its engine is never started, and `runnerPlacement` gives it nothing to act on.
+Cortex sends it only what holds the runs it sends there (`PUT /fleet/sail`, `MachineSailConfig`,
+`integrations/fleet/sailSync.ts`, `cloudMachineConfig` in `services/sail.ts`): the engine settings with the machine's
+limits laid in (and the totals on a server with several boards), Pause Sail and whether the approval gate is on. No
+switches, custom automations, auto-pauses or variables go: what a run needs of them, Cortex works out before it sends
+it (a script's environment, say). Its limits are what its heartbeat's free slots are counted by
+([Any machine](#any-machine)). Each config is named by a `revision` (a hash of it), sent when it differs from what the
+machine has, which every answer to the log read says (`ChangesResponse.sail`). Work without a task a machine still held
+from before ADR 0044 (`sail_work`) is released once the machine has the current config (`sailSync.settled`).
 
 **Limits per machine.** Max concurrent, the daily run and spend caps and quiet hours are each machine's
 (`SailLimits`, `machines.sail_limits_json`; none set means the board's own), by the machine's clock. The machine's
