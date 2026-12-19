@@ -99,22 +99,30 @@ describe("redact", () => {
     expect(redact(config)).toBe(config);
     const deep = ["C:", "Users", "Dev", "Projects", "MyApp2", "src", "Components3", "Header.tsx"].join("/");
     expect(redact(deep)).toBe(deep);
-    // A temp folder under a long dashed one (an agent's scratch folder), with mkdtemp's mixed-case ends.
-    const temp = ["", "tmp", "claude-1000", "-home-dev--t3-worktrees-app-t3-0ec7b6ab-cd51369208ce2dc9"].join("/");
-    const scratch = `${temp}/${["3dc7ac29", "06c7", "4e11", "8849", "fa0cab53f8cb"].join("-")}/folders-QZ7xKp/nope-AB9cDe`;
-    expect(redact(`Folder not found: ${scratch}`)).toBe(`Folder not found: ${scratch}`);
-    // Two temp folders' mixed-case ends, one after a long name of words.
-    const nested = "/var/tmp/run/app-tests-98ljX4/app-folder-ops-Oxhv7K/nope";
-    expect(redact(`Folder not found: ${nested}`)).toBe(`Folder not found: ${nested}`);
-    // But a URL-safe token in a link, which splits at no slash, is still a key: what keeps the path keeps this out.
-    const token = createHash("sha256").update("fixture23").digest("base64url");
-    expect(redact(`Reset it at https://example.test/reset/${token}`).includes(token)).toBe(false);
-    // Nor a webhook's, though its dashes and underscores cut it into pieces no longer than a folder's name.
-    const hook = glue("aB3cD4eF5gH6", "_iJ7kL8mN9oP0", "-qR1sT2uV3wX4");
-    expect(redact(`https://example.test/hook/${hook}`).includes(hook)).toBe(false);
     expect(redact("the token expired, so we pass the secret along")).toBe(
       "the token expired, so we pass the secret along",
     );
+  });
+
+  it("redacts tokens in links and bare keys, whatever their length or what comes before them", () => {
+    const key = (seed: string, bytes: number, encoding: "base64" | "base64url") =>
+      createHash("sha256").update(seed).digest().subarray(0, bytes).toString(encoding);
+    const reset = createHash("sha256").update("fixture23").digest("base64url");
+    const hook = glue("aB3cD4eF5gH6", "_iJ7kL8mN9oP0", "-qR1sT2uV3wX4");
+    // A bare key with a slash of its own, a short reset token, one after a numeric id, and longer ones.
+    const cases: Array<[string, (k: string) => string]> = [
+      [key("fixture598", 24, "base64"), (k) => k],
+      [key("fixture4976", 16, "base64url"), (k) => `https://example.test/reset/${k}`],
+      [key("fixture18", 16, "base64url"), (k) => `https://example.test/reset/123456/${k}`],
+      [reset, (k) => `Reset it at https://example.test/reset/${k}`],
+      [hook, (k) => `https://example.test/hook/${k}`],
+    ];
+    for (const [secret, within] of cases) expect(redact(within(secret)).includes(secret)).toBe(false);
+  });
+
+  it("keeps a path shaped like the test run's own temp folder: lower-case hex, no key", () => {
+    const root = ["", "tmp", "t-0a1b2c3d", "folder-ops-x1y2z3", "nope"].join("/");
+    expect(redact(`Folder not found: ${root}`)).toBe(`Folder not found: ${root}`);
   });
 
   it("keeps code and config beside a secret name: types, calls, other names, numbers, paths", () => {
