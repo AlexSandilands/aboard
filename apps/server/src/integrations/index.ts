@@ -1304,9 +1304,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // A runner runs no Sail of its own: Cortex decides every run and sends it as a job (ADR 0044).
       if (!isRunner) sail.start();
       modelPrices.start();
-      // Review rounds live on Cortex (ADR 0042): its watchdog nudges, reviews or stalls them, and puts back the ones a
-      // restart cut short.
-      reviews.start();
+      // Review rounds live on Cortex alone (ADR 0042): its watchdog nudges, reviews or stalls them, and puts back the
+      // ones a restart cut short. A runner keeps none.
+      if (!isRunner) reviews.start();
       // What these read and tidy is on the user's computer: T3 Code, sessions, worktrees, transcripts.
       if (!isCortex) {
         t3.start();

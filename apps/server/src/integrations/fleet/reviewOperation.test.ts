@@ -71,6 +71,45 @@ describe("a board review of a task on a machine", () => {
     expect(active).toBe(false);
   });
 
+  it("answers no review of a task stopped after its machine finished reviewing it", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    let stop = (): void => {};
+    // The reviewer finishes as the stop is made: nothing is left on the machine for the stop to end.
+    const runHeadless = () => {
+      stop();
+      return Promise.resolve({ summary: "Clean", findings: [], costUsd: 0.1, usage: [] });
+    };
+    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const s = board.services;
+    const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    s.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: randomUUID(),
+          cwd: folder,
+          machine: { id: runner.instanceId, name: "engine" },
+        },
+      },
+      "claude",
+    );
+    s.tasks.move(task.id, { status: "review" }, "user");
+    stop = () => void s.holds.stopped(task.id);
+    const review = reviewOnMachine(board.integrations.remoteWork)(
+      machine.id,
+      s.tasks.summary(task.id),
+      { provider: "claude-code", budgetUsd: 1, model: null, effort: null, prompt: "Review" },
+      { id: "round1", images: [] },
+    );
+    await expect(review).rejects.toThrow(/was stopped/);
+  });
+
   it("never starts when the task was stopped while it was on its way to the machine", async () => {
     const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
     stops.push(() => rmSync(folder, { recursive: true, force: true }));

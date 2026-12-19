@@ -454,6 +454,56 @@ describe("review fallbacks", () => {
     expect(round()).toMatchObject({ status: "submitted", summary: "Clean on laptop" });
   });
 
+  it("puts a review back in the queue that the previous machine gave up when the task moved", async () => {
+    let fail!: (error: Error) => void;
+    const { s, task, fallbacks, round, machine } = setup({
+      headless: true,
+      review: () => new Promise((_resolve, reject) => (fail = reject)),
+    });
+    const other = s.fleet.add({ instanceId: "laptop-1", name: "laptop", routes: [{ kind: "socket", deviceId: "e" }] });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    await fallbacks.tick();
+    // Reassigned: the previous machine is told to stop the review, which then fails there.
+    s.holds.place(task.id, other.id, "user", { from: machine.id });
+    fail(new Error("It was cancelled on engine"));
+    await fallbacks.idle();
+    expect(round()).toMatchObject({ status: "pending", error: "The task moved to another machine mid-review" });
+  });
+
+  it("keeps a review whose send caught the task's fence up with the machine's", async () => {
+    const { s, task, fallbacks, round } = setup({
+      headless: true,
+      review: () => {
+        // As the dispatch does when the machine refuses below a higher count (a restore): same hold, raised count.
+        const fence = s.holds.fence(task.id);
+        s.holds.catchUp(task.id, fence + 15, fence);
+        return Promise.resolve({ summary: "Clean", findings: [], costUsd: null });
+      },
+    });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    await fallbacks.tick();
+    await fallbacks.idle();
+    expect([round()?.status, round()?.error, round()?.summary]).toEqual(["submitted", null, "Clean"]);
+  });
+
+  it("fails a review its task's stop ended, and doesn't send it again", async () => {
+    let fail!: (error: Error) => void;
+    const { s, task, fallbacks, round, jobs } = setup({
+      headless: true,
+      review: () => new Promise((_resolve, reject) => (fail = reject)),
+    });
+    s.tasks.move(task.id, { status: "review" }, "user");
+    await fallbacks.tick();
+    // Same machine, stopped: reviewOnMachine answers this rather than the review.
+    s.holds.stopped(task.id);
+    fail(new Error("#1 was stopped"));
+    await fallbacks.idle();
+    expect(round()).toMatchObject({ status: "failed", error: "#1 was stopped", summary: null });
+    await fallbacks.tick();
+    await fallbacks.idle();
+    expect(jobs).toHaveLength(1);
+  });
+
   it("records why a headless review failed", async () => {
     const { s, task, fallbacks, round } = setup({
       headless: true,

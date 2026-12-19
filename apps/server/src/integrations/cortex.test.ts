@@ -330,6 +330,20 @@ describe("a cloud server after a restart", () => {
     }
   });
 
+  it("leaves the review watchdog to Cortex: a runner keeps no rounds", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const h = createTestHarness({ role: "runner", pollers: true, integrations: { log: { warn() {}, info() {} } } });
+    try {
+      const asked = vi.spyOn(h.services.reviews, "roundsWithStatus");
+      h.integrations.start();
+      vi.advanceTimersByTime(REVIEW_WATCHDOG_INTERVAL_MS * 2);
+      expect(asked).not.toHaveBeenCalled();
+    } finally {
+      h.integrations.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("runs its timers without any of them asking for a computer", async () => {
     const warn = vi.fn<(...args: unknown[]) => void>();
     const error = vi.spyOn(console, "error");

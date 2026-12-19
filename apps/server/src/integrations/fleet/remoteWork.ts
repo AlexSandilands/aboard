@@ -276,6 +276,8 @@ export interface TaskBinding {
   check: () => void;
   readonly fence: number | null;
   reconcile: (raised: number | null) => void;
+  /** Whether the task was stopped since it was bound, by the count it set out with or a catch-up raised it to. */
+  stopped: () => boolean;
 }
 
 /** How a job the board re-attached to ended (`RemoteWork.reattach`). */
@@ -1062,6 +1064,11 @@ export function createRemoteWork(deps: {
       get fence() {
         return fence;
       },
+      /**
+       * Whether the task was stopped since this set out: by its own count, which a catch-up raised (`reconcile`), so a
+       * catch-up is never taken for a stop. An answer that came back after a stop is no answer for the task.
+       */
+      stopped: () => taskId !== null && fence !== null && services().holds.stoppedFence(taskId) > fence,
       /**
        * Takes the count a catch-up raised the task's to (`catchUpWith`) as this start's own: the only way its count moves.
        * Anything else that moved it since (a hold placed or ended, a stop) still ends the start at the next check.
