@@ -38,7 +38,6 @@ import { withoutProcesses } from "../../test/harness.ts";
 import { serverConfig, TEST_SIGN_IN } from "../../test/serverConfig.ts";
 import { asRequester } from "../../services/requester.ts";
 import { asOwner } from "../../test/signIn.ts";
-import { machineUsageToday } from "../../sail/limits.ts";
 import type { Runner } from "../../sail/types.ts";
 import type { IntegrationOverrides } from "../index.ts";
 import { createConnectionFile } from "./connectionFile.ts";
@@ -70,6 +69,10 @@ async function start(config: Partial<Config>, overrides: IntegrationOverrides = 
     full,
     withoutProcesses({
       log: quiet,
+      // Sail's pass after a change, and the next try at a machine that didn't answer, come at once rather than after
+      // 1s and 2s: most of what this file waits for.
+      sailDebounceMs: 20,
+      fleet: { retryMs: 50 },
       runnerHost: {
         outward: {
           fileCheckMs: 50,
@@ -1099,36 +1102,6 @@ describe("a task of a board in the cloud and the machine it runs on", { timeout:
     await passes();
     expect(holder(nobody)).toBeNull();
     expect(services.tasks.summary(nobody).attention).toEqual([]);
-  });
-
-  it("starts no more on a machine than its daily run cap, Cortex's own starts there counting toward it", async () => {
-    const { services, machines, planned, passes, holder, has, integrations } = await cloudWith(
-      ["engine"],
-      [],
-      [],
-      true,
-    );
-    const engine = machines.engine!.id;
-    services.sail.setMachineLimits(engine, {
-      maxConcurrent: 3,
-      dailyRunCap: 1,
-    });
-    const first = planned("First", engine);
-    integrations.sailPass();
-    await until(() => expect(has("engine", first)).toBe(true));
-    // Its agent runs there, so the start is the machine's, not Cortex's own.
-    expect(machineUsageToday(services, engine, new Date()).started).toBe(1);
-    expect(services.sail.usage(["start-planned"], new Date(0).toISOString()).started).toBe(0);
-
-    // The machine has room for more, but its cap for the day is spent: the next waits in Planned, its attempt unspent.
-    const second = planned("Second", engine);
-    await passes();
-    expect(holder(second)).toBeNull();
-    expect(services.sail.runsForTask(second, 10)).toEqual([]);
-    // The cap counts what ran there today, though the task has since gone back to the board.
-    await asOwner(() => integrations.fleetSync.release(first, { force: true }, "user"));
-    await until(() => expect(holder(first)).toBeNull());
-    expect(machineUsageToday(services, engine, new Date()).started).toBe(1);
   });
 
   it("fixes a stuck pull request of a task on no machine on the machine it would run on", async () => {

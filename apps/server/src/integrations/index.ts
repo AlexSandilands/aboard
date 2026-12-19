@@ -238,6 +238,8 @@ export interface IntegrationOverrides {
   tailnetName?: () => Promise<string | null>;
   /** Tests: stops a move of a project between boards at a point, as if the server died there (ADR 0040). */
   projectMoveCrash?: (point: "started" | "images" | "loaded" | "removed") => void;
+  /** Tests: how long Sail waits after a change for more before it passes over the board (1s). */
+  sailDebounceMs?: number;
   /** Tests: how long a project move waits for machines to say they stopped work on tasks they lost. */
   projectMoveSettleMs?: number;
   /** Tests: stops a bring of old boards after its `n`th board is listed, as if the server died there. */
@@ -772,6 +774,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     bus: deps.bus,
     runner,
+    ...(overrides.sailDebounceMs !== undefined ? { debounceMs: overrides.sailDebounceMs } : {}),
     baseMergeCheck: createBaseMergeChecks({
       services: deps.services,
       fleet: () => fleet,

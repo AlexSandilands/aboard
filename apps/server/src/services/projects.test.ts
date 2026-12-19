@@ -509,7 +509,9 @@ describe("repositoryRootOf", () => {
     mkdirSync(join(root, ".git"));
     mkdirSync(join(root, "ceiling", "notes"), { recursive: true });
     vi.stubEnv("GIT_CEILING_DIRECTORIES", join(root, "ceiling"));
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     expect(isPlainFolder(join(root, "ceiling", "notes"))).toBe(true);
     expect(repositoryRootOf(join(root, "ceiling", "notes"))).toBe(join(root, "ceiling", "notes"));
     // The ceiling itself is still looked in, from itself.
