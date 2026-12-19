@@ -21,8 +21,9 @@ import type { ResolveMatch } from "./notifications.ts";
 import type { ProjectsService, Services } from "./types.ts";
 
 // A runner's side of its board (docs/features/fleet.md): which of its projects are which of the board's, and the
-// ordered log of what its own Sail did and the notifications it raised, which the board reads. It keeps no copy of the
-// board's tasks: a call about one carries the task (`carried`, ADR 0042).
+// ordered log of the notifications it raised, which the board reads (with what its own Sail did from before it ran
+// none, until those entries drain). It keeps no copy of the board's tasks: a call about one carries the task
+// (`carried`, ADR 0042).
 
 /** Entries in one answer to the board; it asks again for the rest. */
 const ENTRIES_PER_READ = 200;
@@ -94,7 +95,11 @@ export interface WorkingCopiesService {
    * keys) aren't logged, so this logs none now; the log's older entries are still read until they drain.
    */
   logRun(run: SailRun): void;
-  /** Logs what this runner's Sail did on another person's PR, with the board's id for its project. Nothing on Cortex. */
+  /**
+   * Logs what this runner's Sail did on another person's PR, with the board's id for its project. Nothing on Cortex.
+   * Only Sail's Review PRs reports one (repoPrReviews' `reviewed`, `rewait`, `clearReady`), and a runner starts no
+   * engine, so this logs none now; the log's older entries are still read until they drain.
+   */
   logRepoPr(reviewed: RepoPrReviewed): void;
   /** Logs a notification raised here, for the board's inbox. Nothing on Cortex. */
   logNotice(input: NotifyInput): void;
