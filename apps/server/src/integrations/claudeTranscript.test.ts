@@ -109,6 +109,9 @@ describe("redact", () => {
     // But a URL-safe token in a link, which splits at no slash, is still a key: what keeps the path keeps this out.
     const token = createHash("sha256").update("fixture23").digest("base64url");
     expect(redact(`Reset it at https://example.test/reset/${token}`).includes(token)).toBe(false);
+    // Nor a webhook's, though its dashes and underscores cut it into pieces no longer than a folder's name.
+    const hook = glue("aB3cD4eF5gH6", "_iJ7kL8mN9oP0", "-qR1sT2uV3wX4");
+    expect(redact(`https://example.test/hook/${hook}`).includes(hook)).toBe(false);
     expect(redact("the token expired, so we pass the secret along")).toBe(
       "the token expired, so we pass the secret along",
     );
