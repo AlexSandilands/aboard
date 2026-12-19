@@ -60,6 +60,9 @@ const BUSY_SESSION: ReadonlySet<string> = new Set(["busy", "input", "approval", 
 export const runAgentWorking = (task: Pick<TaskSummary, "links">, run: SailRun, at: number, working = false): boolean =>
   t3RunWorking(task, run, at, working ? WORKING_THREAD : BUSY_THREAD);
 
+/** Session statuses that say its agent is done: anything else (idle, unknown, unreadable) may still be at work. */
+const ENDED_SESSION: ReadonlySet<string> = new Set(["not_running", "finished", "failed"]);
+
 /** A run that launched or messaged a thread, and when it ended: a word on the thread from before then is the launch's. */
 export interface ThreadHandoff {
   threadUrl: string;
@@ -70,8 +73,8 @@ export interface ThreadHandoff {
  * The agents linked to the task that may still be at work on it: the one rule for whether a new agent may start
  * beside them (Start planned's, docs/features/sail.md (Start planned tasks)). Every T3 thread and agent session linked to it
  * counts, however old and whoever started it, unless its latest word says it is done: a thread archived or settled,
- * or read idle (or anything but busy) after the last run that launched or messaged it ended, and a session read as not
- * busy. A thread with no word since then is unknown, and counts: the poll at a launch reads a thread that hasn't
+ * or read idle (or anything but busy) after the last run that launched or messaged it ended, and a session read as
+ * ended (`ENDED_SESSION`); an idle, unknown or unreadable session counts. A thread with no word since then is unknown, and counts: the poll at a launch reads a thread that hasn't
  * started yet as idle, and a machine reports a thread only when it changes, so its last word stands however long ago
  * it came. There is no window after which an unknown agent stops counting; settling, archiving or unlinking it does.
  */
@@ -82,7 +85,7 @@ export function liveAgentLinks(task: Pick<TaskSummary, "links">, handoffs: reado
     if (at > (lastHandoff.get(h.threadUrl) ?? -Infinity)) lastHandoff.set(h.threadUrl, at);
   }
   return task.links.filter((l): l is BusyLink => {
-    if (l.kind === "agent_session") return !l.snapshot || BUSY_SESSION.has(l.snapshot.status);
+    if (l.kind === "agent_session") return !l.snapshot || !ENDED_SESSION.has(l.snapshot.status);
     if (l.kind !== "t3_thread") return false;
     const { snapshot } = l;
     if (snapshot?.archived || snapshot?.settled) return false;

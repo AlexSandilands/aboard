@@ -558,10 +558,13 @@ export function createSailRunner(deps: {
     // T3 answers the launch at once and makes the worktree afterwards, starting with a `git fetch` in the project's
     // checkout. Launches in one pass would fetch side by side and all but one fail, so each holds the repository's gate
     // until T3 is past preparing its workspace.
+    let launched = false;
     const launchAndSettle = async () => {
-      // Inside the repository's gate and after T3's wait, with only this between it and the launch.
-      await request.beforeLaunch?.();
+      // Inside the repository's gate and after T3's wait, with only this between it and the launch. Not again on a
+      // retry once a thread is up: that thread, linked to the task by now, is this run's own.
+      if (!launched) await request.beforeLaunch?.();
       const launch = await launchThread();
+      launched = true;
       // The launch knows best: the model's provider may not be ready, or T3 may no longer offer it.
       update({
         runner: "t3",
@@ -801,15 +804,19 @@ export function createSailRunner(deps: {
       readOnly: request.access === "read-only",
       pushGuard: true,
     });
+    // Before the agent runs, the run records no worktree, so cleanup would never find this one: a start that ends there
+    // removes it, with the branch made for it (the agent never ran, so the branch holds nothing of its own).
+    const repoRoot = project.workspaceRoot;
+    const discard = async () => {
+      await removeWorktree(runGit, worktree.path).catch(() => null);
+      await runGit(["branch", "-D", worktree.branch], repoRoot).catch(() => null);
+    };
     // Before the agent costs anything: it must be reading the commit it was asked about.
     if (request.expectHead) {
       try {
         await checkHead(worktree.path, request.expectHead);
       } catch (error) {
-        // The run records no worktree yet, so cleanup would never find this one: remove it now, with its branch (the
-        // agent never ran, so the branch holds nothing of its own).
-        await removeWorktree(runGit, worktree.path).catch(() => null);
-        await runGit(["branch", "-D", worktree.branch], project.workspaceRoot).catch(() => null);
+        await discard();
         throw error;
       }
     }
@@ -827,6 +834,7 @@ export function createSailRunner(deps: {
         pushTo: worktree.pushTo,
       },
       worktree.path,
+      discard,
     );
   };
 
@@ -838,9 +846,15 @@ export function createSailRunner(deps: {
     update: (patch: RunPatch) => void,
     where: Parameters<typeof runOnDriver>[4],
     worktreePath?: string,
+    discard?: () => Promise<void>,
   ): Promise<RunnerResult> => {
     // After the worktree is made and every wait: the last word before the agent starts.
-    await request.beforeLaunch?.();
+    try {
+      await request.beforeLaunch?.();
+    } catch (error) {
+      await discard?.();
+      throw error;
+    }
     const s = deps.services();
     const machine = deps.machine?.() ?? null;
     const { outcome, sessionId } = await runOnDriver(

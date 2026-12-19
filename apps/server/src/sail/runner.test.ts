@@ -104,6 +104,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       workspaces?: Array<Partial<ThreadWorkspace> | null>;
       /** Fails the request to prepare a workspace again. */
       retryFailure?: Error;
+      /** One failure per retry of T3's preparation, before `retryFailure`. */
+      retryFailures?: Error[];
       prepareMs?: number;
       agent?: (job: AgentJob) => Promise<string>;
       /** The plain folders in use, shared with another runner's, as a runner's boards share one. */
@@ -130,6 +132,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const nudgeFailures = [...(opts.nudgeFailures ?? [])];
     const workspaces = [...(opts.workspaces ?? [{}])];
     const retries: Array<{ runId: string; commandId: string }> = [];
+    const retryFailures = [...(opts.retryFailures ?? [])];
     const t3: Pick<
       T3Integration,
       "status" | "test" | "launchTaskThread" | "sendToThread" | "threadWorkspace" | "retryPreparation"
@@ -163,7 +166,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       },
       retryPreparation: async (_link, runId, commandId) => {
         retries.push({ runId, commandId });
-        if (opts.retryFailure) throw opts.retryFailure;
+        const failure = retryFailures.shift() ?? opts.retryFailure;
+        if (failure) throw failure;
       },
     };
     const runner = createSailRunner({
@@ -307,8 +311,10 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     );
   });
 
-  it("asks before a headless agent starts, and starts none it refuses", async () => {
+  it("asks before a headless agent starts, and starts none it refuses, leaving no worktree or branch of its own", async () => {
     const { jobs, start } = setup();
+    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
+    const before = { worktrees: git(repo.checkout, "worktree", "list"), branches: branches() };
     const refused = new RunAbandonedError("its T3 Code thread may still be at work");
     await expect(
       start({
@@ -317,6 +323,9 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       }),
     ).rejects.toBe(refused);
     expect(jobs).toEqual([]);
+    // The run recorded no worktree, so cleanup would never find the one it made.
+    expect(git(repo.checkout, "worktree", "list")).toBe(before.worktrees);
+    expect(branches()).toBe(before.branches);
   });
 
   it("lets one run at a time work in a plain folder, across the runners of every board on the machine", async () => {
@@ -1563,6 +1572,24 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         await expect(start({ options: { runner: "t3" }, beforeLaunch })).rejects.toBe(refused);
         expect(asked).toEqual([0, 1]);
         expect(launches).toHaveLength(1);
+      });
+
+      it("doesn't ask again on a retry after its thread is up: the thread is its own, not another agent", async () => {
+        const failedRun = { runStatus: "failed", worktreePath: null, latestRunId: "run-7", lastError: FETCH_FAILED };
+        const { start, launches } = setup({
+          t3: T3_UP,
+          holdMs: 10_000,
+          workspaces: [failedRun, failedRun, failedRun, { runStatus: "preparing", worktreePath: null }, {}],
+          retryFailures: [t3Unavailable("T3 Code is not running")],
+        });
+        const asked: number[] = [];
+        // Cortex would see the thread this run launched as linked to the task, and refuse.
+        const beforeLaunch = async () => {
+          asked.push(launches.length);
+          if (launches.length > 0) throw new RunAbandonedError("its T3 Code thread may still be at work");
+        };
+        expect((await start({ options: { runner: "t3" }, beforeLaunch })).runner).toBe("t3");
+        expect(asked).toEqual([0]);
       });
 
       it("shares one wait between looking for T3 and launching", async () => {

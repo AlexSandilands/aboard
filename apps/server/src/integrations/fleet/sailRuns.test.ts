@@ -3,8 +3,12 @@ import {
   CustomAction,
   customAutomationKey,
   customEnvName,
+  SAIL_AUTO_ARCHIVE,
+  SAIL_FIX_PRS,
   SAIL_START_PLANNED,
+  SAIL_UNSTICK,
   t3DesktopThreadUrl,
+  type AgentSessionStatus,
   type CustomTrigger,
   type T3ThreadRef,
 } from "@repo/contracts";
@@ -291,6 +295,65 @@ describe("Start planned on a machine", () => {
       report(s, made.id, 1, "idle");
       await passes();
       expect(did.agents).toHaveLength(7);
+    });
+  });
+
+  describe("never beside another agent run going on the task, or a session not read as ended", () => {
+    it("counts any other agent run of the task, before it links anything, and no run that starts no agent", async () => {
+      const { s, did, sailTask, passes } = await setup();
+      const made = await sailTask();
+      let runs = 0;
+      const going = (automation: string) =>
+        s.sail.start(
+          s.sail.record({
+            automation,
+            candidate: { dedupeKey: `other:${++runs}`, summary: "Other", taskId: made.id, projectId: made.projectId },
+            dryRun: false,
+          })!.id,
+        );
+      const done = (id: string) => s.sail.finish(id, { status: "succeeded", summary: "Done" });
+      // Archiving starts no agent.
+      going(SAIL_AUTO_ARCHIVE);
+      expect(wouldStart(s, s.tasks.summary(made.id))).toBe(true);
+      // Fix PRs, Unstick and an automation the board no longer knows (a custom one deleted since) all may have one.
+      for (const automation of [SAIL_FIX_PRS, SAIL_UNSTICK, customAutomationKey("gone")]) {
+        const run = going(automation);
+        expect(wouldStart(s, s.tasks.summary(made.id))).toBe(false);
+        done(run.id);
+      }
+      const fixing = going(SAIL_FIX_PRS);
+      await passes();
+      expect(did.agents).toHaveLength(0);
+      done(fixing.id);
+      await passes();
+      expect(did.agents).toHaveLength(1);
+    });
+
+    it("counts a linked session that is unknown, unreadable or idle, and not one read as ended", async () => {
+      const { s, did, sailTask, passes } = await setup();
+      const made = await sailTask();
+      const link = s.links.add(
+        made.id,
+        { agentSession: { harness: "claude-code", sessionId: "11111111-1111-4111-8111-111111111111", cwd: "/w" } },
+        "agent",
+      );
+      const read = (status: AgentSessionStatus) => s.links.setSnapshot(link.id, { status, inApp: false });
+      const startable = () => wouldStart(s, s.tasks.summary(made.id));
+      expect(startable()).toBe(false);
+      for (const status of ["unknown", "idle", "busy", "running"] as const) {
+        read(status);
+        expect({ status, startable: startable() }).toEqual({ status, startable: false });
+      }
+      for (const status of ["not_running", "finished", "failed"] as const) {
+        read(status);
+        expect({ status, startable: startable() }).toEqual({ status, startable: true });
+      }
+      read("unknown");
+      await passes();
+      expect(did.agents).toHaveLength(0);
+      read("not_running");
+      await passes();
+      expect(did.agents).toHaveLength(1);
     });
   });
 
