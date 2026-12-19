@@ -1471,7 +1471,10 @@ user choose it (`projectFolderRefusal`): a full path (on Windows with its drive 
 to a folder that is there, outside the runner's data dir, every board's store in it and its worktrees, and not a folder
 that holds them (a filesystem root included). A job without a task for it (its checks, a checklist proposal, an
 activity read, its icons, a review) carries that folder too (`folderTarget` in `fleet/repositoryOf.ts`), so a machine that
-has run none of its tasks adopts it first rather than refusing it as not set up. The runner records each folder in its mapping
+has run none of its tasks adopts it first rather than refusing it as not set up. So do the launch dialogs' requests
+(T3 Code's project options and a detached session's), where the folder Cortex sends wins over the machine's mapping,
+so a folder the owner moved is followed. A git remote the folder has gained (`onMachine.remote`) changes none of this
+until the owner keys the project by it. The runner records each folder in its mapping
 of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth. Cortex
 reads what the runner reports, `checkouts` in `/fleet/status` beside `pushes`, live in memory, and keeps a copy too.
 
