@@ -877,6 +877,51 @@ describe("one agent and one stop per task on a machine", () => {
     expect([...accounted]).toEqual([worktree]);
   });
 
+  it("gives up nothing of a folder a session on another machine names, whatever is at that path here", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "adopted-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+    const trees = join(folder, "worktrees");
+    const root = join(folder, "repo");
+    mkdirSync(root);
+    git(root, "init", "-q", "-b", "main");
+    git(root, "config", "user.name", "T");
+    git(root, "config", "user.email", "t@example.invalid");
+    git(root, "commit", "--allow-empty", "-qm", "init");
+    const pair = await createBoardAndRunner({
+      runnerWorktreesDir: trees,
+      runner: { log: { info() {}, warn() {} }, sailGit: defaultRunGit },
+    });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const s = board.services;
+    const project = asOwner(() =>
+      s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: root } }),
+    );
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const elsewhere = join(folder, "elsewhere");
+    git(root, "worktree", "add", "-q", "-b", "unrelated", elsewhere);
+    writeFileSync(join(elsewhere, "scratch.txt"), "edit");
+    // A session another machine ran, in a folder that has the same path as this one's.
+    s.links.add(
+      task.id,
+      {
+        agentSession: {
+          harness: "claude-code",
+          sessionId: "6f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f",
+          cwd: elsewhere,
+          machine: { id: "different-instance", name: "laptop" },
+        },
+      },
+      "claude",
+    );
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    runner.services.workingCopies.folderProject(carried.project);
+    const gave = await runner.integrations.runnerHost.release.giveUp(task.id, carried);
+    expect([...gave.pushed, ...gave.kept]).toEqual([]);
+  });
+
   it("leaves a run sent since a loss alone when that loss's give-up comes late, after its job was forgotten", async () => {
     const folder = mkdtempSync(join(tmpdir(), "adopted-"));
     stops.push(() => rmSync(folder, { recursive: true, force: true }));

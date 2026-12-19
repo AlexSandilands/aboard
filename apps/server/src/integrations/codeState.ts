@@ -2,7 +2,10 @@ import { existsSync } from "node:fs";
 import type { TaskCodeState, TaskSummary } from "@repo/contracts";
 import type { RunGit } from "./backup.ts";
 import { canonicalPath } from "../sail/worktrees.ts";
-import { taskBranches } from "./taskBranches.ts";
+import { parseWorktrees, taskBranches, type GitWorktree } from "./taskBranches.ts";
+
+/** What git says of a folder that isn't a repository: nothing to read, rather than a failure to read it. */
+const NOT_A_REPOSITORY = /not a git repository/i;
 
 // What the machine with a task's code has that origin doesn't (#234): a move to another machine waits until it is
 // pushed, since machines share only what is pushed (ADR 0020). The board looks in its own checkout when the code is
@@ -23,11 +26,23 @@ export async function taskCodeState(input: {
   machineId?: string;
 }): Promise<TaskCodeState> {
   const { root, runGit, defaultBranch } = input;
+  const git = (args: string[], cwd: string) =>
+    runGit(args, cwd).catch((error: unknown) => ({ code: 1, stdout: "", stderr: String(error) }));
+  // The checkout's worktrees, read here so a failure is told from a folder with none: a git that can't read the
+  // repository at all leaves everything about it unknown. A folder that isn't a repository (a folder project's) has none.
+  let worktrees: GitWorktree[] = [];
+  let unreadable = false;
+  if (root) {
+    const list = await git(["worktree", "list", "--porcelain"], root);
+    if (list.code === 0) worktrees = parseWorktrees(list.stdout);
+    else unreadable = !NOT_A_REPOSITORY.test(list.stderr);
+  }
   const found = await taskBranches({
     task: input.task,
     root,
     defaultBranch,
     runGit,
+    worktrees,
     ...(input.machineId ? { machineId: input.machineId } : {}),
   });
   // The branch to carry on from: an open PR's head first, then the newest active branch, then any.
@@ -46,8 +61,16 @@ export async function taskCodeState(input: {
     };
   }
 
-  const git = (args: string[], cwd: string) =>
-    runGit(args, cwd).catch((error: unknown) => ({ code: 1, stdout: "", stderr: String(error) }));
+  if (unreadable) {
+    return {
+      branch: null,
+      unpushed: [],
+      dirty: [],
+      ...(input.lastCommits ? { lastCommits: [] } : {}),
+      unreadDirty: [root],
+      unreadUnpushed: [...new Set(found.map((b) => b.name))],
+    };
+  }
   // Only a branch origin has: the new machine starts from origin's copy, and a branch never pushed (one with no commits
   // of its own yet) isn't there to start from. With none, the window starts from the default branch.
   let branch: string | null = null;
@@ -84,6 +107,8 @@ export async function taskCodeState(input: {
   const dirty: TaskCodeState["dirty"] = [];
   // What git failed to read is unknown, never clean: a hand-over judged on it would leave work behind.
   const unreadDirty: string[] = [];
+  // Which branch the checkout has out is unknown: it may be one of the task's, with changes.
+  if (rootHead.code !== 0) unreadDirty.push(root);
   const unreadUnpushed: string[] = [];
   for (const path of paths) {
     // A worktree already removed holds nothing.
@@ -105,11 +130,16 @@ export async function taskCodeState(input: {
   for (const name of names) {
     if (name === defaultBranch || name.startsWith("-")) continue;
     const exists = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${name}^{commit}`], root);
-    if (exists.code !== 0) continue;
+    // 1 is `--quiet`'s "no such branch here"; anything else is git failing to say.
+    if (exists.code === 1) continue;
+    if (exists.code !== 0) {
+      unreadUnpushed.push(name);
+      continue;
+    }
     const count = await git(["rev-list", "--count", `refs/heads/${name}`, "--not", "--remotes=origin"], root);
-    const commits = Number(count.stdout.trim());
-    if (count.code !== 0 || !Number.isInteger(commits)) unreadUnpushed.push(name);
-    else if (commits > 0) unpushed.push({ branch: name, commits });
+    const printed = count.stdout.trim();
+    if (count.code !== 0 || !/^\d+$/.test(printed)) unreadUnpushed.push(name);
+    else if (Number(printed) > 0) unpushed.push({ branch: name, commits: Number(printed) });
     if (!input.lastCommits) continue;
     const last = await git(["log", "-1", "--format=%cI%x00%s", `refs/heads/${name}`, "--"], root);
     const [at, subject] = last.stdout.trim().split("\0");

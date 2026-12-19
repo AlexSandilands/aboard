@@ -1458,7 +1458,7 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   the task's runs sent there), within 30 seconds. The machine answers `taskCodeState` with `lastCommits`
   (`runnerRelease.codeState`): the task's branches, the commits on each that origin lacks (as its
   checkout last fetched), each branch's newest commit (`git log -1 --format=%cI%x00%s`) and worktrees with uncommitted
-  files. No machine, offline, no answer and a machine with no folder for the project (`noCheckout`: it read nothing, and says so) are results, not errors (`machineStatusText`). It is read only and starts no
+  files. No machine, offline, no answer and a machine with no folder for the project (`noCheckout`: it read nothing, and says so) are results, not errors (`machineStatusText`). What git there failed to read is marked unknown, never clean or pushed (`unreadDirty`, `unreadUnpushed`): a status or count that failed, a branch git couldn't check, and a checkout whose worktrees git couldn't list at all (a folder that isn't a repository has none, and is no failure). The prompt treats unknown as inconclusive, like no answer. The same state refuses a move of a task off this computer (`codeStateRefusal`, `launchOn.ts`). It is read only and starts no
   agent, so there is no cap on it; the prompt has the run call it on a task In Progress or in Review whose PR is missing
   or behind what its thread says, and, for work there but not pushed with nothing at work on the task, ask for a session
   with `start_task_session` naming the branch.

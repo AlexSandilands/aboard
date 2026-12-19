@@ -209,7 +209,8 @@ export function createRunnerRelease(deps: {
     const newer = newerNow();
     const worktrees = new Set(worktreesOf(s, task, true).filter((path) => !newer.has(canonicalPath(path))));
     const defaultBranch = await defaultBranchOf(deps.runGit, root).catch(() => null);
-    const found = await taskBranches({ task, root, defaultBranch, runGit: deps.runGit });
+    // A session another machine ran names a folder there, whatever is at that path here.
+    const found = await taskBranches({ task, root, defaultBranch, runGit: deps.runGit, machineId: deps.instanceId });
     // Nor their branches, which another worktree of the task's must not be pushed to either.
     const newerBranches = new Set<string>();
     const branchOf = async (path: string) => {

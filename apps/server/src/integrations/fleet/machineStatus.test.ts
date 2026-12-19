@@ -213,4 +213,49 @@ describe("what git couldn't read", () => {
     expect(answer).toContain("couldn't");
     expect(codeStateRefusal(state, "engine")).not.toBeNull();
   });
+
+  it("reads a checkout whose git fails at every call as unknown, not as one without the task's branches", async () => {
+    const root = mkdtempSync(join(tmpdir(), "state-"));
+    dirs.push(root);
+    mkdirSync(join(root, ".git"));
+    const state = await taskCodeState({
+      task: {
+        links: [],
+        integrationBranch: null,
+        workingBranch: { name: "feature", base: null, setBy: "agent", setAt: "2026-12-01T00:00:00Z" },
+      } as never,
+      root,
+      defaultBranch: "main",
+      runGit: () => Promise.resolve({ code: 128, stdout: "", stderr: "fatal: unable to read index" }),
+    });
+    const answer = machineStatusText(
+      "#1",
+      { kind: "answered", machine: { id: "1", name: "engine" }, state },
+      Date.now(),
+    );
+    expect(answer).not.toContain("Uncommitted changes: none.");
+    expect(answer).toContain("couldn't");
+    expect(codeStateRefusal(state, "engine")).not.toBeNull();
+  });
+
+  it("takes a count git printed nothing for as unknown", async () => {
+    const root = mkdtempSync(join(tmpdir(), "state-"));
+    dirs.push(root);
+    const state = await taskCodeState({
+      task: {
+        links: [],
+        integrationBranch: null,
+        workingBranch: { name: "feature", base: null, setBy: "agent", setAt: "2026-12-01T00:00:00Z" },
+      } as never,
+      root,
+      defaultBranch: "main",
+      runGit: (args) =>
+        Promise.resolve({
+          code: 0,
+          stdout: args[0] === "rev-list" ? "" : args[0] === "worktree" ? "" : "main",
+          stderr: "",
+        }),
+    });
+    expect(state.unreadUnpushed).toEqual(["feature"]);
+  });
 });
