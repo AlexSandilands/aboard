@@ -68,6 +68,10 @@ export function createPasskeysRepo(sql: Sql) {
     rename(id: string, name: string): void {
       sql.run("UPDATE passkeys SET name = ? WHERE id = ?", name, id);
     },
+    /** Every passkey, as a server moves to another host name, where none of them signs in. */
+    removeAll(): void {
+      sql.run("DELETE FROM passkeys");
+    },
     remove(id: string): boolean {
       return Number(sql.run("DELETE FROM passkeys WHERE id = ?", id).changes) > 0;
     },
@@ -87,6 +91,13 @@ export function createPasskeysRepo(sql: Sql) {
     setupCodeLive: (hash: string, now: string): boolean =>
       sql.get<{ n: number }>(
         "SELECT count(*) AS n FROM passkey_setup_codes WHERE hash = ? AND expires_at > ?",
+        hash,
+        now,
+      )!.n > 0,
+    /** Whether `hash` is the code there is, and it ran out at `now` unused: not taken, nor replaced by another. */
+    setupCodeLapsed: (hash: string, now: string): boolean =>
+      sql.get<{ n: number }>(
+        "SELECT count(*) AS n FROM passkey_setup_codes WHERE hash = ? AND expires_at <= ?",
         hash,
         now,
       )!.n > 0,

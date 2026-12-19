@@ -9,6 +9,8 @@ export interface DeviceRecord extends Device {
   boardId: string | null;
   /** A machine's credential's: how far the owner trusts its agents (ADR 0046). `ask` for every other kind. */
   trust: MachineTrust;
+  /** A machine's credential a join code gave: the one the join proved the install has, which this may replace. */
+  replaces: string | null;
 }
 
 interface DeviceRow {
@@ -23,6 +25,7 @@ interface DeviceRow {
   /** Only in the server's table (db/serverDatabase.ts). */
   board_id?: string | null;
   trust: string;
+  replaces: string | null;
 }
 
 const recordOf = (r: DeviceRow): DeviceRecord => ({
@@ -37,6 +40,7 @@ const recordOf = (r: DeviceRow): DeviceRecord => ({
   boardId: r.board_id ?? null,
   // Read as `ask` unless it is one this version knows: a level it can't read gives nothing.
   trust: MachineTrust.safeParse(r.trust).data ?? "ask",
+  replaces: r.replaces,
 });
 
 /**
@@ -63,6 +67,7 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
         expires_at: d.expiresAt,
         instance_id: d.instanceId,
         trust: d.trust,
+        replaces: d.replaces,
         ...(inServer ? { board_id: d.boardId } : {}),
       });
     },
@@ -86,8 +91,26 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
     moveOfBoard(from: string, to: string): void {
       sql.run("UPDATE devices SET board_id = ? WHERE board_id = ?", to, from);
     },
+    /** The owner lowered a machine's trust to `level` at `at`. Kept in the server's database only. */
+    addLowering(id: string, level: MachineTrust, at: string): void {
+      if (inServer) sql.insert("trust_lowerings", { device_id: id, level, at });
+    },
+    /** The number of the last lowering of any machine's trust, 0 before the first. */
+    lastLowering(): number {
+      if (!inServer) return 0;
+      const row = sql.get<{ seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'trust_lowerings'");
+      return row?.seq ?? 0;
+    },
+    /** The levels a machine's trust was lowered to after the lowering numbered `seq`. */
+    loweredAfter(id: string, seq: number): MachineTrust[] {
+      if (!inServer) return [];
+      return sql
+        .all<{ level: string }>("SELECT level FROM trust_lowerings WHERE device_id = ? AND seq > ?", id, seq)
+        .map((r) => MachineTrust.safeParse(r.level).data ?? "ask");
+    },
     /** How many rows went. */
     delete(id: string): number {
+      if (inServer) sql.run("DELETE FROM trust_lowerings WHERE device_id = ?", id);
       return Number(sql.run("DELETE FROM devices WHERE id = ?", id).changes);
     },
     deleteExpired(now: string): void {

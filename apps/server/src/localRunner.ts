@@ -101,7 +101,7 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
   /** Joins `runner` to this Cortex with a code made here, as `connect` would. */
   async function join(runner: RunningServer): Promise<void> {
     const url = cortexUrl();
-    const { code } = deps.joinCodes().create();
+    const { code } = deps.joinCodes().create({ thisComputer: true });
     const joined = await (deps.joinBoard ?? joinBoardAt)(url, {
       code,
       machine: { instanceId: runner.ctx.instanceId, name: runner.ctx.services.settings.get().machineName },
@@ -121,8 +121,7 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
       if (other) {
         throw new Error(
           `This computer's runner already runs at ${other}, in another process, so ${BRAND.name} starts none of its ` +
-            `own. Connect that one to this Cortex (\`${SERVER_LAUNCHER_NAME} connect ${cortexUrl()} <code>\`), or ` +
-            "stop it and start Cortex again.",
+            "own. Stop that one and start Cortex again: Cortex joins this computer's runner itself, and a code can't.",
         );
       }
       const config = localRunnerConfig(deps.cortex, deps.runner);

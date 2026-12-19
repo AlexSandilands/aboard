@@ -188,6 +188,9 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     const cortex = await startCortex(homes);
     await until(() => expect(cortex.localRunner!.status().state).toBe("failed"));
     expect(cortex.localRunner!.status().error).toContain(`already runs at ${other.url}`);
+    // A code can't join this computer's runner (joinCodes.take): only stopping that one gets Cortex its own.
+    expect(cortex.localRunner!.status().error).toContain("Stop that one");
+    expect(cortex.localRunner!.status().error).not.toContain(" connect ");
     expect(cortex.localRunner!.server()).toBeNull();
   });
 });

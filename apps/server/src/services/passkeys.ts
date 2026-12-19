@@ -61,6 +61,8 @@ export interface PasskeysService {
   issueSetupCode(): string;
   /** Whether `code` is the live setup code. It stays live: `register` uses it up. */
   setupCodeLive(code: string): boolean;
+  /** Whether `code` ran out unused, and no code has taken its place. */
+  setupCodeLapsed(code: string): boolean;
 }
 
 /** Field by field, so a column added later isn't sent to the browser by itself. */
@@ -223,5 +225,6 @@ export function createPasskeysService(
     },
 
     setupCodeLive: (code) => repo.setupCodeLive(sha256(code), now()),
+    setupCodeLapsed: (code) => repo.setupCodeLapsed(sha256(code), now()),
   };
 }

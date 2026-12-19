@@ -299,7 +299,15 @@ export function createOutward(deps: OutwardDeps): Outward {
       // Renamed, or a cloud board restored into a new home: the credential it accepted says it is the same one. And
       // whether it is a Cortex, which decides whether this machine keeps copies of its tasks.
       target = { ...to, board, cortex };
-      deps.file.write(target);
+      // Kept in memory if the file can't take it (Windows couldn't make it private, say): a throw here would end the
+      // process from inside the socket's callback, and the same file would end the next one too (R2).
+      try {
+        deps.file.write(target);
+      } catch (cause) {
+        log.warn(
+          `[fleet] couldn't save what ${board.name} said about itself, so it lasts until a restart: ${messageOf(cause)}`,
+        );
+      }
     }
     logInfo(log, "fleet", `connected to ${board.name} at ${to.url}`);
     if (!machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, protocolVersion)) {
