@@ -149,7 +149,8 @@ or quiet hours of its own under them; boards take turns when the machine is full
 they go to. A machine has its own max concurrent, daily caps and quiet hours (`SailLimits`), set on its **Limits** tab in
 Settings › Server › Fleet; until set it goes by the board's, in Settings → Sail → Limits & safety. The engine asks `machineAgentHold`
 (`sail/limits.ts`) for the machine a run counts on, by that machine's clock, and a run counts toward the machine it ran
-on (`sail_runs.ran_on_id`). See [Fleet](fleet.md#tasks-on-a-machine-of-cortex).
+on (`sail_runs.ran_on_id`). A scheduled custom automation's check goes by the machine it runs on too, so a check
+script isn't run in the machine's quiet hours because the board's allow it. See [Fleet](fleet.md#tasks-on-a-machine-of-cortex).
 
 Quiet hours and the caps only hold back automations with `needsAgent`; board-only actions (archiving a card)
 go ahead.
@@ -1018,7 +1019,11 @@ server does it all with its GitHub App, and only the reviewing agent runs on a m
 - **Read again before posting.** The poll can be minutes old by the time the agent answers, so `actRepoPr` reads the PR
   again (`readRepoPr`) before it posts anything: a moved head skips the run, `/sail stop`, a person's standing
   review or a closed PR skips it with nothing posted (`standingBlock`), and the gate is worked out afresh, so an
-  approval never rests on a check that has since turned red or a `Closes #n` that was removed.
+  approval never rests on a check that has since turned red or a `Closes #n` that was removed. It reads the owner's
+  settings again too: with Review PRs or **Others'** switched off, the author no longer listed, or the PR linked to a
+  task since, it posts nothing. A review counts as the owner's when it is by the signed-in login or one of the owner's
+  own logins (`owners` on the PR read, `steersOf`), so `/sail stop` or a standing review from the owner's other
+  account steers it as well.
 - **What the server does with it** (`settleDecision`). Minor points and nits are always FYI. An approval with a
   blocking or major point open is a request for changes, and a request for changes with none open is a clean
   review (minor points never block a merge). A request for changes in `cap_reached` is a hand-off for
@@ -1542,7 +1547,11 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
 
 - **Eligible** (`notStartable` is the rule; the action re-checks it, so a flag turned off between the check and the
   action skips the run): not an epic or archived, in Planned, `task.sail === true` (Default and Off never
-  start), a plan (`progress.total > 0`), not `blocked` by unfinished tasks and [approved](cortex.md#approval). The caps and quiet hours are the
+  start), a plan (`progress.total > 0`), not `blocked` by unfinished tasks and [approved](cortex.md#approval). A
+  project with a repository or a folder on a machine (`onMachine`, [folder projects](fleet.md)) qualifies; one with
+  neither has nowhere to run. While a Start planned run for the task is still under way, no second one starts
+  (`startUnderWay`): the check skips it and the action refuses with "its last start is still running", so two passes
+  at once, or the task leaving Planned and coming back while its agent starts, run one agent. The caps and quiet hours are the
   engine's. Candidates go priority tasks first (the priority flag, see [board-layout.md](board-layout.md#the-priority-lane)),
   then by project (in the board's order) and board position, and the engine starts as many as the cap leaves room for.
 - **Dedupe** `start:<taskId>:<statusChangedAt>`: once per entry into Planned, so moving a task out and back in is the
