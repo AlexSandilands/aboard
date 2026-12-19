@@ -1563,8 +1563,9 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   waiting:
   - Any run of the task still queued or running counts, whatever automation made it (Fix PRs, Unstick, a custom
     agent, before its CLI has named a session), unless it was recorded as starting no agent. That is saved with the
-    run as it is recorded (`starts_agent`, from its automation then; one the board doesn't know starts one), so
-    editing a custom agent into a shell command while its agent runs changes nothing. A run from before that was saved
+    run as it is recorded (`starts_agent`, from the automation the engine read at the start of the pass and launches,
+    never read again), so editing a custom agent into a shell command during the pass or while its agent runs changes
+    nothing. A run from before that was saved
     counts unless a built-in automation that starts none made it.
   - Any T3 thread or agent session linked to the task counts unless its latest word says it is done. A thread is done
     when it is settled or archived, or a snapshot read after the last run that launched or messaged it ended

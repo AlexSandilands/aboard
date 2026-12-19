@@ -430,7 +430,16 @@ export function createSailEngine(deps: {
       const on = sentTo?.id ?? ranOn;
       if (agent && (on ? machineAgentHold(s, on, at) : agentHold(s, engine, at))) continue;
       if (automation.background && !automation.needsAgent && background >= SAIL_BACKGROUND_MAX) continue;
-      const run = self(() => s.sail.record({ automation: automation.key, candidate, dryRun: false, sentTo, ranOn }));
+      const run = self(() =>
+        s.sail.record({
+          automation: automation.key,
+          candidate,
+          dryRun: false,
+          sentTo,
+          ranOn,
+          startsAgent: automation.needsAgent,
+        }),
+      );
       if (!run) continue;
       const stillOn = () => {
         const current = deps.services();

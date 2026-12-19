@@ -2,8 +2,9 @@ import { CustomAction, customAutomationKey, SAIL_AUTO_ARCHIVE, type SailRun } fr
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { placementTo } from "../../test/sail.ts";
+import type { WorkMachine } from "../../integrations/fleet/workWait.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
+import { cloudPlacement } from "../placement.ts";
 import { NO_GIT_HOSTS } from "../../integrations/gitHosts.ts";
 import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Automation, type Runner, type RunnerRequest } from "../types.ts";
 import { autoArchive } from "./autoArchive.ts";
@@ -35,9 +36,19 @@ interface Behaviour {
   whileWaiting?: (taskId: string) => void;
   /** The thread is on the machine, which reports on it only when it changes (fleet/sync.ts). */
   remote?: boolean;
+  /** The agent is still at work until this settles. */
+  working?: Promise<void>;
 }
 
-function setup(opts: { now?: () => Date; behaviour?: Behaviour; alsoBuiltIn?: Automation[] } = {}) {
+function setup(
+  opts: {
+    now?: () => Date;
+    behaviour?: Behaviour;
+    alsoBuiltIn?: Automation[];
+    /** Work of a task no machine holds goes to the test's machine, as a custom automation's does. */
+    sendsWork?: boolean;
+  } = {},
+) {
   const requests: RunnerRequest[] = [];
   let threads = 0;
   const behaviour: Behaviour = opts.behaviour ?? {};
@@ -86,17 +97,22 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour; alsoBuiltIn?: Au
       if (behaviour.onStart) behaviour.onStart(request, taskId);
       else if (!behaviour.fail || behaviour.headless) s.tasks.move(taskId, { status: "in_progress" }, "agent");
       if (behaviour.fail) return Promise.reject(new Error(behaviour.fail));
-      return Promise.resolve({ ...patch, result: null });
+      return (behaviour.working ?? Promise.resolve()).then(() => ({ ...patch, result: null }));
     },
   };
   // Placed as Cortex places it: a start hands the task to the machine its project runs on, which the test's machine
   // can always take. The fake runner stands in for the hand-over and the start sent with it.
   const noMachine = { machine: null, wait: { reason: "no-machine", detail: "" } } as const;
+  let workGoes: WorkMachine = noMachine;
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
     runner,
-    placement: placementTo(() => h.services, noMachine),
+    placement: cloudPlacement(() => true, {
+      services: () => h.services,
+      workMachine: () => workGoes,
+      taskWorkMachine: () => workGoes,
+    }),
     boardUrl: () => "http://127.0.0.1:5317",
     debounceMs: 5,
     tickMs: 1_000_000,
@@ -110,6 +126,7 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour; alsoBuiltIn?: Au
     name: "engine",
     routes: [{ kind: "socket", deviceId: "d-1" }],
   });
+  if (opts.sendsWork) workGoes = { machine: { id: machine.id, name: machine.name }, wait: null };
   /** How many tasks the machine starts at once: Cortex starts as many as it has room for. */
   const machineCap = (maxConcurrent: number) => s.sail.setMachineLimits(machine.id, { maxConcurrent });
   const project = projectOnMachine(s, machine.id, "Alpha", "github.com/acme/app");
@@ -1024,5 +1041,56 @@ describe("start planned tasks: another agent run of the task", () => {
     // A custom automation reads as a shell command now, but may have been an agent when its run began.
     kept(customAutomationKey(shell.id));
     expect(liveAgent(s, t.id)).toMatch(/still going/);
+  });
+
+  it("records what the automation it launches starts, not what it reads as after an edit during the pass", async () => {
+    let go!: () => void;
+    const gate = new Promise<void>((resolve) => (go = resolve));
+    let finish!: () => void;
+    // Built in, so it runs before any custom automation in a pass, and the pass waits for it.
+    const waiting: Automation = {
+      ...autoArchive,
+      key: "test_waiting",
+      alwaysOn: true,
+      check: () => gate.then(() => []),
+    };
+    const { s, task, engine, requests, turnOn, machineCap } = setup({
+      alsoBuiltIn: [waiting],
+      sendsWork: true,
+      behaviour: { headless: true, onStart: () => {}, working: new Promise((resolve) => (finish = resolve)) },
+    });
+    const look = asOwner(() =>
+      s.customAutomations.create({
+        name: "Look",
+        trigger: { kind: "status_change", to: "planned", from: null },
+        filters: { labels: [], excludeLabels: [] },
+        action: CustomAction.parse({ kind: "agent", prompt: "Look around" }),
+      } as never),
+    );
+    const key = customAutomationKey(look.id);
+    asOwner(() => s.sail.setScope("board", null, key, { mode: "on" }));
+    // Room for both on the machine: only the rule can hold the second back.
+    machineCap(3);
+    const agent = s.customAutomations.get(look.id).action;
+    const t = task("Build", { sail: false });
+    const first = engine.pass();
+    try {
+      // Turned into a shell command while the pass waits, which still launches the agent it read at its start.
+      asOwner(() =>
+        s.customAutomations.update(look.id, { action: CustomAction.parse({ kind: "shell", command: "echo hello" }) }),
+      );
+      go();
+      await vi.waitFor(() => expect(requests.map((r) => r.run.automation)).toEqual([key]));
+      asOwner(() => s.customAutomations.update(look.id, { action: agent }));
+      s.tasks.update(t.id, { sail: true }, "user");
+      turnOn();
+      await engine.pass();
+      expect(requests).toHaveLength(1);
+      expect(liveAgent(s, t.id)).toMatch(/still going/);
+    } finally {
+      finish();
+      await first;
+      await engine.idle();
+    }
   });
 });

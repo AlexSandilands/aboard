@@ -304,17 +304,19 @@ describe("Start planned on a machine", () => {
       const { s, did, sailTask, passes } = await setup();
       const made = await sailTask();
       let runs = 0;
-      const going = (automation: string) =>
+      /** A run going on the task, recorded as the engine records it: with whether its automation starts an agent. */
+      const going = (automation: string, startsAgent = true) =>
         s.sail.start(
           s.sail.record({
             automation,
             candidate: { dedupeKey: `other:${++runs}`, summary: "Other", taskId: made.id, projectId: made.projectId },
             dryRun: false,
+            startsAgent,
           })!.id,
         );
       const done = (id: string) => s.sail.finish(id, { status: "succeeded", summary: "Done" });
       // Archiving starts no agent.
-      going(SAIL_AUTO_ARCHIVE);
+      going(SAIL_AUTO_ARCHIVE, false);
       expect(wouldStart(s, s.tasks.summary(made.id))).toBe(true);
       // Fix PRs, Unstick and an automation the board no longer knows (a custom one deleted since) all may have one.
       for (const automation of [SAIL_FIX_PRS, SAIL_UNSTICK, customAutomationKey("gone")]) {

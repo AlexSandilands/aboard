@@ -200,6 +200,11 @@ export interface RecordRunInput {
   sentTo?: RunMachine | null;
   /** On a cloud server, the machine a task's run goes to with its task (`placement.countsOn`), whose caps it counts toward. */
   ranOn?: string | null;
+  /**
+   * Whether the run starts an agent, from the automation the engine launches it with, which an edit during the pass
+   * doesn't change. Unsaid, it counts as one.
+   */
+  startsAgent?: boolean;
 }
 
 /** Sail settings, the engine's limits and pause, and the run history (docs/features/sail.md). */
@@ -1464,7 +1469,7 @@ export function createSailService(
     ranOn(runId, machineId) {
       core.write(() => repos.sailRuns.setRanOn(runId, machineId));
     },
-    record({ automation, candidate, dryRun, sentTo = null, ranOn = null }) {
+    record({ automation, candidate, dryRun, sentTo = null, ranOn = null, startsAgent = true }) {
       const at = nowIso();
       const run: SailRun = {
         id: randomUUID(),
@@ -1498,8 +1503,8 @@ export function createSailService(
         if (repos.sailRuns.exists(automation, candidate.dedupeKey, dryRun)) return null;
         repos.sailRuns.insert(run);
         if (ranOn && !dryRun) repos.sailRuns.setRanOn(run.id, ranOn);
-        // What it starts as, which a later change to its automation doesn't change; one the board doesn't know may.
-        if (!dryRun) repos.sailRuns.setStartsAgent(run.id, find(automation)?.needsAgent ?? true);
+        // What it starts as, which a later change to its automation doesn't change.
+        if (!dryRun) repos.sailRuns.setStartsAgent(run.id, startsAgent);
         written(run);
         if (dryRun) logRun(fx, run);
         fx.sail();
