@@ -10,8 +10,9 @@
  * machine `--machine` picks (not needed when it holds one).
  */
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   BRAND,
@@ -241,8 +242,9 @@ async function restoreTask(
   );
 }
 
-async function main(): Promise<void> {
+async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<void> {
   const { positionals, values } = parseArgs({
+    args: argv,
     allowPositionals: true,
     options: {
       dir: { type: "string" },
@@ -258,7 +260,7 @@ async function main(): Promise<void> {
     console.log(USAGE);
     return;
   }
-  const config = loadConfig(offline(process.env));
+  const config = loadConfig(offline(env));
   const target = targetOf(config, values.board);
   switch (command) {
     case "export":
@@ -285,9 +287,21 @@ async function main(): Promise<void> {
   }
 }
 
-try {
-  await main();
-} catch (error) {
-  console.error(`[${BRAND.id} backup] ${error instanceof Error ? error.message : String(error)}`);
-  process.exit(1);
+/**
+ * `pnpm backup` with `argv` as its arguments and `env` as the server's environment. It prints to the console, and
+ * resolves to the exit code. The test suite calls it here rather than start a process for each command.
+ */
+export async function runBackupCommand(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
+  try {
+    await main(argv, env);
+    return 0;
+  } catch (error) {
+    console.error(`[${BRAND.id} backup] ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+}
+
+const entry = process.argv[1];
+if (entry && realpathSync(resolve(entry)) === realpathSync(fileURLToPath(import.meta.url))) {
+  process.exitCode = await runBackupCommand(process.argv.slice(2));
 }
