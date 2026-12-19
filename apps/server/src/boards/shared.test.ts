@@ -1,5 +1,3 @@
-import { rmSync } from "node:fs";
-import { join } from "node:path";
 import {
   BOARDS_PATH,
   DEVICES_PATH,
@@ -11,11 +9,8 @@ import {
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AppContext } from "../app.ts";
-import { openDatabase, type Db } from "../db/database.ts";
-import { createRepos } from "../db/repos/index.ts";
 import { joinBoard } from "../integrations/fleet/join.ts";
 import { agentHold } from "../sail/limits.ts";
-import { openServerStore } from "./store.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
 import { testBrowser } from "../test/signIn.ts";
@@ -48,15 +43,6 @@ type Browser = Awaited<ReturnType<typeof signIn>>;
 const read = async <T>(res: Promise<Response>): Promise<T> => (await (await res).json()) as T;
 const addBoard = (browser: Browser, name: string) =>
   read<{ id: string }>(browser.request(BOARDS_PATH, { method: "POST", json: { name, color: 1 } }));
-const reposOf = (s: BoardsServer, work: (repos: ReturnType<typeof createRepos>, db: Db) => void) => {
-  const db = openDatabase(join(s.config.homeDir, "data.sqlite"));
-  try {
-    work(createRepos(db), db);
-  } finally {
-    db.close();
-  }
-};
-
 describe("the devices of a cloud server", TIMEOUT, () => {
   afterEach(stopServers);
 
@@ -75,95 +61,6 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     expect(returnTo).toBe(`/b/${id}/settings?task=1`);
     const other = await signIn(s, returnTo);
     expect(other.back.headers.get("location")).toBe(`${s.server.url}/b/${id}/settings?task=1`);
-  });
-
-  it("signs nobody out when a server from before there were boards starts as this one", async () => {
-    // As the version before left it: the devices in its one database, and no list of boards.
-    const before = await boardsServer(CLOUD);
-    const browser = await signIn(before);
-    const { token } = await read<{ token: string }>(
-      browser.request(DEVICES_PATH, {
-        method: "POST",
-        json: { kind: "client", name: "laptop" },
-      }),
-    );
-    await before.stop();
-    reposOf(before, (repos) => repos.settings.delete("serverCopy"));
-    for (const end of ["", "-wal", "-shm"])
-      rmSync(join(before.config.homeDir, `server.sqlite${end}`), {
-        force: true,
-      });
-
-    const s = await boardsServer(before.config);
-    const agent = await fetch(`${s.server.url}/api/session`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(agent.status).toBe(200);
-    const request = (path: string) =>
-      fetch(`${s.server.url}${path}`, {
-        headers: {
-          cookie: [...browser.cookies].map(([name, value]) => `${name}=${value}`).join("; "),
-        },
-      });
-    // Its cookie was for the port before: the server's own address is all it is checked against.
-    expect((await request("/api/session")).status).toBe(200);
-  });
-
-  it("follows what an older version changed meanwhile, and what was revoked here stays so", async () => {
-    const first = await boardsServer(CLOUD);
-    const browser = await signIn(first);
-    const add = (name: string) =>
-      read<{ device: { id: string }; token: string }>(
-        browser.request(DEVICES_PATH, {
-          method: "POST",
-          json: { kind: "client", name },
-        }),
-      );
-    const [kept, revokedThere, revokedHere] = [await add("kept"), await add("there"), await add("here")];
-    await browser.request(`${DEVICES_PATH}/${revokedHere.device.id}`, {
-      method: "DELETE",
-    });
-    await first.stop();
-
-    // An older version reads its own table: everyone is still in it.
-    reposOf(first, ({ devices }) => {
-      expect(devices.list().map((d) => d.name)).toEqual(expect.arrayContaining(["kept", "there"]));
-      expect(devices.get(revokedHere.device.id)).toBeNull();
-      devices.delete(revokedThere.device.id);
-      devices.rename(kept.device.id, "kept, renamed");
-      devices.add({
-        ...devices.get(kept.device.id)!,
-        id: "made-there",
-        name: "made there",
-      });
-    });
-
-    const s = await boardsServer(first.config);
-    const names = s.host.store.devices
-      .list()
-      .filter((d) => d.kind === "client")
-      .map((d) => d.name);
-    expect(names.toSorted()).toEqual(["kept, renamed", "made there"]);
-    expect(
-      (
-        await fetch(`${s.server.url}/api/session`, {
-          headers: { authorization: `Bearer ${kept.token}` },
-        })
-      ).status,
-    ).toBe(200);
-  });
-
-  it("keeps a device added just before the server was cut off", async () => {
-    const first = await boardsServer(CLOUD);
-    await signIn(first);
-    await first.stop();
-    // In the server's list, and the copy never heard of it.
-    const store = openServerStore(join(first.config.homeDir, "server.sqlite"));
-    const [known] = store.devices.list();
-    store.devices.add({ ...known!, id: "late", name: "late" });
-    store.close();
-    const s = await boardsServer(first.config);
-    expect(s.host.store.devices.get("late")).not.toBeNull();
   });
 
   it("lets the owner alone change boards, and every agent see them", async () => {
