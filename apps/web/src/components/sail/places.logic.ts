@@ -58,10 +58,14 @@ export function placesOf(
   places: readonly SailPlace[],
   automation: string,
   projects: ReadonlyArray<{ id: string; title: string }>,
-): Array<{ place: SailPlace; title: string }> {
+  /** Projects keyed by a folder on one machine: worked on there whatever is picked, so there is nothing to pick. */
+  folderProjects: ReadonlySet<string> = new Set(),
+): Array<{ place: SailPlace; title: string; pickable: boolean }> {
   return projects.flatMap(({ id, title }) => {
     const place = places.find((p) => p.automation === automation && p.projectId === id);
-    return place?.on ? [{ place, title }] : [];
+    // Nor where no machine can have the project.
+    const pickable = !folderProjects.has(id) && place?.wait?.reason !== "no-repository";
+    return place?.on ? [{ place, title, pickable }] : [];
   });
 }
 

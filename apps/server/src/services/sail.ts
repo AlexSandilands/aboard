@@ -53,7 +53,6 @@ import {
   type SailRun,
   type SailRunPage,
   type RunMachine,
-  AutomationVariables,
   type SailLimits,
   type MachineSailConfig,
   type UpdateSailLimitsInput,
@@ -271,6 +270,8 @@ export interface SailService {
   epicsWithOwnSetting(automation: Pick<Automation, "key" | "epicScope">): ReadonlySet<string>;
   /** Newest first. */
   runsForTask(taskId: string, limit?: number): SailRun[];
+  /** Every real run of a task that may have an agent at work: queued or running, or one handed to a thread. */
+  agentRunsForTask(taskId: string): SailRun[];
   /** One run. Throws NOT_FOUND. */
   run(runId: string): SailRun;
   /** Newest first. */
@@ -365,17 +366,10 @@ export interface SailService {
   /** Sets a machine's limits, partially over what it has now; `reset` goes back to the board's. */
   setMachineLimits(machineId: string, input: UpdateSailLimitsInput): MachineLimits;
   /**
-   * What a connected machine runs Sail by: the board's switches, engine settings with the machine's limits, the custom
-   * automations set off by tasks, Pause Sail and the auto-pauses, and an empty list of `work`: Cortex decides every run
-   * of work without a task (ADR 0044).
+   * What holds the runs Cortex sends a connected machine (ADR 0044): the engine settings with the machine's limits,
+   * the totals on a server with several boards, Pause Sail and the approval gate. The machine runs no Sail of its own.
    */
-  machineConfig(
-    machineId: string,
-    options?: {
-      /** The machine goes by the list of work it is given (its `projectWork`). */
-      projectWork?: boolean;
-    },
-  ): Omit<MachineSailConfig, "revision">;
+  machineConfig(machineId: string): Omit<MachineSailConfig, "revision">;
   /**
    * Records a candidate as a run: queued, or skipped with "Would …" in dry-run. Null when the dedupe key already
    * has one (another pass got there first).
@@ -862,7 +856,8 @@ export function createSailService(
   const usage = (agentAutomations: readonly string[], since: string, machineId: string | null = null) => {
     const agents = new Set(agentAutomations);
     return {
-      started: repos.sailRuns.startedSince(agentAutomations, since, machineId),
+      // A run a runner keeps for its board is an agent's, whatever automation sent it (`adopt`).
+      started: repos.sailRuns.startedSince(agentAutomations, since, machineId, ADOPTED_PREFIX),
       spendUsd: repos.sailRuns.spendSince(since, machineId),
       active: repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter(
         (r) =>
@@ -872,7 +867,9 @@ export function createSailService(
           // which stays with the run once the task has left the machine.
           workedOn(r) === machineId &&
           !r.dryRun &&
-          agents.has(r.automation) &&
+          // A run a runner keeps for its board is an agent's, whatever automation sent it: the runner knows none of the
+          // board's custom automations (`adopt`).
+          (agents.has(r.automation) || r.dedupeKey.startsWith(ADOPTED_PREFIX)) &&
           !r.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX) &&
           !r.dedupeKey.startsWith(FIX_RESOLVE_KEY_PREFIX) &&
           !r.dedupeKey.startsWith(FIX_VERDICT_KEY_PREFIX) &&
@@ -1137,46 +1134,13 @@ export function createSailService(
     return { limits, own: own !== null, here: limits, shared: false };
   };
 
-  /** The values custom automations read. Read here, not through the settings service, which reads this one. */
-  const automationVariables = (): MachineSailConfig["variables"] => ({
-    board: AutomationVariables.catch([]).parse(repos.settings.get("automationVariables") ?? []),
-    projects: Object.fromEntries(
-      repos.projects
-        .list()
-        .filter((p) => p.variables.length > 0)
-        .map((p) => [p.id, p.variables]),
-    ),
-  });
-
-  /**
-   * What a cloud server sends a machine (ADR 0044): no work without a task, which the server decides and sends as jobs,
-   * so no scheduled automation and no other people's pull requests. A machine that had some before goes by the empty
-   * list as by any other, and lets go of it (workPlaces.release).
-   *
-   * Every project's switches, auto-pauses and variables go: a task of a project new to
-   * the machine can be handed to it or made there at any time, and without them it would run what is off in that project.
-   */
-  const cloudMachineConfig = (machineId: string, projectWork: boolean): ReturnType<SailService["machineConfig"]> => {
+  const cloudMachineConfig = (machineId: string): ReturnType<SailService["machineConfig"]> => {
     const limits = machineLimitsOf(machineId);
-    const custom = repos.sailCustom
-      .all()
-      .filter((c) => c.trigger.kind !== "schedule")
-      // Off until the owner's yes, so it is no machine's business yet.
-      .filter((c) => !awaitsFirstYes(c));
     return {
       paused: loadSailStatus(repos).paused,
       engine: { ...loadSailEngine(repos), ...limits.here },
       ...(limits.shared ? { machineTotals: limits.limits } : {}),
-      settings: repos.sailSettings.all(),
-      custom: custom.map(({ proposal: _proposal, approval: _approval, ...c }) => ({
-        ...c,
-        machineId: null,
-      })),
-      autoPaused: repos.sailAutoPauses.paused().map((p) => ({ automation: p.automation, projectId: p.projectId })),
-      variables: automationVariables(),
       approvals: repos.gated(),
-      // An empty list, not none: a machine from before it that is sent none runs a schedule wherever it is on.
-      ...(projectWork ? { work: [] } : {}),
     };
   };
 
@@ -1411,6 +1375,7 @@ export function createSailService(
     },
     run: runOf,
     runsForTask: (taskId, limit = RUN_LIMIT) => repos.sailRuns.forTask(taskId, limit),
+    agentRunsForTask: (taskId) => repos.sailRuns.agentRunsForTask(taskId),
     runsForProject: (projectId, limit = RUN_LIMIT) => repos.sailRuns.forProject(projectId, limit),
     automationRunsForProject: (automation, projectId, limit = RUN_LIMIT) =>
       repos.sailRuns.forProjectAutomation(projectId, automation, limit),
@@ -1795,7 +1760,7 @@ export function createSailService(
         });
       return machineLimitsOf(machineId);
     },
-    machineConfig: (machineId, { projectWork = false } = {}) => cloudMachineConfig(machineId, projectWork),
+    machineConfig: (machineId) => cloudMachineConfig(machineId),
     keepFromMachine(run, machine) {
       const kept = core.write((fx) => {
         const before = repos.sailRuns.get(run.id);

@@ -149,7 +149,11 @@ or quiet hours of its own under them; boards take turns when the machine is full
 they go to. A machine has its own max concurrent, daily caps and quiet hours (`SailLimits`), set on its **Limits** tab in
 Settings › Server › Fleet; until set it goes by the board's, in Settings → Sail → Limits & safety. The engine asks `machineAgentHold`
 (`sail/limits.ts`) for the machine a run counts on, by that machine's clock, and a run counts toward the machine it ran
-on (`sail_runs.ran_on_id`). See [Fleet](fleet.md#tasks-on-a-machine-of-cortex).
+on (`sail_runs.ran_on_id`). A scheduled custom automation's check goes by the machine it runs on too, so a check
+script isn't run in the machine's quiet hours because the board's allow it; on Any machine it is picked as its items'
+agents would be (`checkOn` with `needsAgent`), so a machine in its quiet hours is passed over for one that isn't. A
+command or script sent to a machine is told the folder it runs in there (`PROJECT_PATH`, the context's `project.path`),
+which the machine sets: Cortex knows none for a folder project, and only a `~` path for one under the home folder. See [Fleet](fleet.md#tasks-on-a-machine-of-cortex).
 
 Quiet hours and the caps only hold back automations with `needsAgent`; board-only actions (archiving a card)
 go ahead.
@@ -203,9 +207,10 @@ so they need no hook of their own. Events published while the engine itself writ
    isn't held: it starts no agent, so the caps and quiet hours don't apply to it, and it counts toward neither the daily run cap nor the concurrency count.
    Before any of that, a candidate the server can't place is dropped (`sail/placement.ts`, `cloudPlacement`). The
    server runs no agent itself: it runs every automation of a task and sends each agent run to the task's machine as a
-   job carrying the task ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)), and sends each run of what has no task to a
-   machine as a job ([Cortex](cortex.md#work-without-a-task)). A machine's own engine acts on none of them
-   (`runnerPlacement`). Work whose machine can't take it now is held like this, not recorded.
+   job carrying the task ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)), and sends each run of what has no task that needs a
+   machine to one as a job ([Cortex](cortex.md#work-without-a-task)); what only acts on the board (Recurring tasks) runs
+   on the server. A runner starts no engine of its own
+   (`runnerPlacement` would act on none). Work whose machine can't take it now is held like this, not recorded.
 7. Records a `queued` run, marks it `running`, and calls the action. Agent actions, and automations marked
    `background` (custom shell commands and scripts), go on in the background; other board-only actions are awaited, one
    after another.
@@ -1018,7 +1023,16 @@ server does it all with its GitHub App, and only the reviewing agent runs on a m
 - **Read again before posting.** The poll can be minutes old by the time the agent answers, so `actRepoPr` reads the PR
   again (`readRepoPr`) before it posts anything: a moved head skips the run, `/sail stop`, a person's standing
   review or a closed PR skips it with nothing posted (`standingBlock`), and the gate is worked out afresh, so an
-  approval never rests on a check that has since turned red or a `Closes #n` that was removed.
+  approval never rests on a check that has since turned red or a `Closes #n` that was removed. It reads the owner's
+  word again too (`ownerSays`), once after that read and once more immediately before each post (`beforePost`, which
+  the host runs after its own last read of the PR and its token, before the review, a hand-off comment or its edit, and
+  before a resend after GitHub refuses a cached token: `beforeSend` in `githubApi.ts`): with Sail paused or in Preview,
+  Review PRs or **Others'** switched off, the author no longer listed, the PR linked to a task since, or a setting
+  changed that changes the decision (approving switched off, or a sensitive path or a linked issue asked for, the gate
+  worked out again from the settings then), it posts nothing and releases the run's key, so a later pass reviews
+  the PR under what the owner says now. Comments count as the owner's when they are by the signed-in login or one of
+  the owner's own logins (`owners` on the PR read, `steersOf`), so `/sail stop` from the owner's other account steers
+  it as well, and a PR by any of them is never one of other people's.
 - **What the server does with it** (`settleDecision`). Minor points and nits are always FYI. An approval with a
   blocking or major point open is a request for changes, and a request for changes with none open is a clean
   review (minor points never block a merge). A request for changes in `cap_reached` is a hand-off for
@@ -1450,7 +1464,7 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   the task's runs sent there), within 30 seconds. The machine answers `taskCodeState` with `lastCommits`
   (`runnerRelease.codeState`): the task's branches, the commits on each that origin lacks (as its
   checkout last fetched), each branch's newest commit (`git log -1 --format=%cI%x00%s`) and worktrees with uncommitted
-  files. No machine, offline, no answer and a machine with no folder for the project (`noCheckout`: it read nothing, and says so) are results, not errors (`machineStatusText`). It is read only and starts no
+  files. No machine, offline, no answer and a machine with no folder for the project (`noCheckout`: it read nothing, and says so) are results, not errors (`machineStatusText`). What git there failed to read is marked unknown, never clean or pushed (`unreadDirty`, `unreadUnpushed`): a status or count that failed, a branch git couldn't check (a git that never answered, timed out say, is a failure, never its "no such branch"), a worktree whose branch neither the worktree list nor its HEAD names (`the branch checked out in <path>`), and a checkout whose worktrees git couldn't list at all. A folder that isn't a repository has nothing to read and is no failure, but only one with no `.git` in it or a folder above it and no task worktree with one (`gitAbout`): a checkout whose `.git` git can't read (a broken HEAD) is unknown, and a repository with no commits yet has its branch from the worktree list. The prompt treats unknown as inconclusive, like no answer. The same state refuses a move of a task off this computer (`codeStateRefusal`, `launchOn.ts`). It is read only and starts no
   agent, so there is no cap on it; the prompt has the run call it on a task In Progress or in Review whose PR is missing
   or behind what its thread says, and, for work there but not pushed with nothing at work on the task, ask for a session
   with `start_task_session` naming the branch.
@@ -1542,7 +1556,32 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
 
 - **Eligible** (`notStartable` is the rule; the action re-checks it, so a flag turned off between the check and the
   action skips the run): not an epic or archived, in Planned, `task.sail === true` (Default and Off never
-  start), a plan (`progress.total > 0`), not `blocked` by unfinished tasks and [approved](cortex.md#approval). The caps and quiet hours are the
+  start), a plan (`progress.total > 0`), not `blocked` by unfinished tasks and [approved](cortex.md#approval). A
+  project with a repository or a folder on a machine (`onMachine`, [folder projects](fleet.md)) qualifies; one with
+  neither has nowhere to run. While any agent may still be at work on the task, no second one starts. The rule is
+  `liveAgent` (`sail/liveAgent.ts`), with `liveAgentLinks` (`runThreads.ts`) for the links. It errs on the side of
+  waiting:
+  - Any run of the task still queued or running counts, whatever automation made it (Fix PRs, Unstick, a custom
+    agent, before its CLI has named a session), unless its automation is known to start no agent; one the board no
+    longer knows counts.
+  - Any T3 thread or agent session linked to the task counts unless its latest word says it is done. A thread is done
+    when it is settled or archived, or a snapshot read after the last run that launched or messaged it ended
+    (`agentRunsForTask`: every real run of the task that may have an agent, with no limit) says idle, failed or
+    stopped. A session is done when its snapshot says not running, finished or failed; idle, unknown or unreadable
+    counts.
+  - A link nobody has heard from counts. No limit on how many starts are read, no time after which a quiet one stops
+    counting: settling, archiving or unlinking it says it is done. A machine's snapshot taken while the run that
+    launched it was still going (the idle of a thread just started) never ends it.
+
+  The check leaves such a task out, so a link that was already silent usually shows as the task not starting rather
+  than a skip; the action, when it gets there, skips it naming the thread, session or run, and gives its key back
+  (`release`). The same rule is asked once more right before the launch, on the side that launches: on Cortex the T3
+  wait's `stillWanted` (`startRefusal`), and on a machine its runner's `beforeLaunch`, called inside the repository's
+  one-run lock after T3's waits, which asks Cortex (`startCheck`, a bridge request Cortex answers with `startRefusal` for
+  a run it sent that machine). A refusal abandons the run and the entry is tried again once that agent is done; a
+  headless refusal removes the worktree and branch it made, which the run never recorded. A T3 retry after its thread
+  is up doesn't ask again: that thread is the run's own. What the rule can't close is [left to the start
+  lease](#gaps-left-to-the-start-lease-428). The caps and quiet hours are the
   engine's. Candidates go priority tasks first (the priority flag, see [board-layout.md](board-layout.md#the-priority-lane)),
   then by project (in the board's order) and board position, and the engine starts as many as the cap leaves room for.
 - **Dedupe** `start:<taskId>:<statusChangedAt>`: once per entry into Planned, so moving a task out and back in is the
@@ -1578,6 +1617,32 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   by the field's `builtinLabel`), `baseRef` (the worktree's start; blank is the default branch) and `graceMinutes`
   (15). A task of an integration epic ignores `baseRef`: it starts from its epic's branch (`workspace.prBase`, below)
   and its prompt says to open its PR against it.
+
+#### Gaps left to the start lease (#428)
+
+Start planned's one-agent rule (above) is read at moments; between them, these still let a second agent start or lose
+an entry. Each needs Cortex to hold a lease on the task's start through the launch, which #428 adds. Each comes with
+the repro that showed it (PR #319's round 4 reviews).
+
+- **The launch after the last ask.** Cortex's answer to `startCheck` isn't the last wait. A T3 launch still awaits
+  T3's `server.getConfig`, `vcs.listRefs` and `orchestration.launchThread`; a headless one, its push guard, push-history
+  reads and the provider's setup before the process starts. Repro: resume the older thread during `vcs.listRefs` in the
+  paired T3 runner; the new thread launches beside it.
+- **A late idle answer.** A machine's thread status read before the run that launched the thread ended, but stored
+  on Cortex after it, counts as a read after it (`syncedAt` is when Cortex stored it, compared inclusively). Repro:
+  hold the machine's `/fleet/links/status` answer with idle, finish the run, deliver the answer: the next pass
+  launches.
+- **Reassignment.** Ending a hold marks the old machine's threads idle for display (`holds.ts`), which the rule takes
+  as their word, though that machine, offline, still owes its stop report. Repro: thread working on machine A; take A
+  offline, reassign to B, back to Planned: B launches. Its sessions are marked unknown, which now counts, so only
+  threads are left.
+- **A refusal that crosses an idle.** Whether an abandoned start gives its entry back is decided by reading the rule
+  again when Cortex hears of it, not by why it was refused. Repro: refuse at the machine because an older thread is
+  working, make it idle before Cortex reads the job's result: the key is spent and the task stays in Planned. The
+  other way, a Stop while an unrelated link is live gives the entry back.
+- **What `startCheck` doesn't ask.** It answers for a run Cortex sent the machine (`ranOn`), which a reassignment or
+  pull-back since doesn't clear, and it doesn't ask whether Sail was paused, put in Preview or Start planned switched
+  off during the machine's wait for T3. Repro: pause Sail while the machine waits for T3: the start goes on.
 
 ### Custom automations
 

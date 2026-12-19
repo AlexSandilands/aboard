@@ -113,8 +113,8 @@ export interface GitHostActions {
   /** Whether nothing the author wrote changed from `base` to `head` (only merges, or a rebase of the same change). */
   unchangedSince(ref: PrRef, base: string, head: string, baseRef: string): Promise<boolean>;
   /** A conversation comment on the PR, posted or edited (the hand-off comment), and a reply on a review thread. */
-  postComment(ref: PrRef, body: string): Promise<PostedComment>;
-  editComment(at: RepoAt, nodeId: string, body: string): Promise<PostedComment>;
+  postComment(ref: PrRef, body: string, beforePost?: () => void): Promise<PostedComment>;
+  editComment(at: RepoAt, nodeId: string, body: string, beforePost?: () => void): Promise<PostedComment>;
   replyOnThread(at: RepoAt, threadId: string, body: string): Promise<void>;
   /** The commands an agent fixing the PR runs, in its host's CLI. */
   agentHints(pr: { host: string; repo: string; number: number }): PrAgentHints;
@@ -153,8 +153,8 @@ export function gitHostActions(
     listOpenPrs: async (host, repo) => (await on(host)).listOpenPrs(host, repo),
     readRepoPr: async (ref) => (await on(ref.host)).readRepoPr(ref),
     unchangedSince: async (ref, base, head, baseRef) => (await on(ref.host)).unchangedSince(ref, base, head, baseRef),
-    postComment: async (ref, body) => (await on(ref.host)).postComment(ref, body),
-    editComment: async (at, nodeId, body) => (await on(at.host)).editComment(at, nodeId, body),
+    postComment: async (ref, body, beforePost) => (await on(ref.host)).postComment(ref, body, beforePost),
+    editComment: async (at, nodeId, body, beforePost) => (await on(at.host)).editComment(at, nodeId, body, beforePost),
     replyOnThread: async (at, threadId, body) => (await on(at.host)).replyOnThread(at, threadId, body),
     agentHints: (pr) => hosts.agentHints(pr),
     definitionFor: (host) => (hosts.forHost(host) ?? hosts.all()[0]!).definition,

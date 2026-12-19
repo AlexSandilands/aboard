@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentHarness, AgentSessionRef, LaunchToken } from "./agentSessions.ts";
 import { CarriedTask } from "./carriedTask.ts";
+import { CopiedProject } from "./copiedProject.ts";
 import { ModelChoice } from "./modelProfiles.ts";
 import { ProviderId } from "./providers.ts";
 import { SuggestedModel } from "./modelTiers.ts";
@@ -145,8 +146,9 @@ export type MachineTranscriptRequest = z.infer<typeof MachineTranscriptRequest>;
 const carried = CarriedTask.optional();
 
 /**
- * `POST /fleet/t3`: Cortex acting in the machine's own T3 Code for a task the machine holds
- * (docs/features/fleet.md#t3-code-on-the-machine). The machine answers the thread it started, which Cortex links.
+ * `POST /fleet/t3`: Cortex acting in the machine's own T3 Code (docs/features/fleet.md#t3-code-on-the-machine): the
+ * launch dialog's project options, asked before any hand-over with the project (a folder project's folder too), and a
+ * start for a task the machine holds, answered with the thread it started, which Cortex links.
  */
 export const FLEET_T3_PATH = "/fleet/t3";
 export const MachineT3Request = z.discriminatedUnion("op", [
@@ -166,6 +168,11 @@ export const MachineT3Request = z.discriminatedUnion("op", [
     projectId: z.string().min(1),
     task: z.object({ labels: z.array(z.string()), suggestedModel: SuggestedModel.nullable() }),
     choice: ModelChoice.optional(),
+    /**
+     * A project keyed by a folder on the machine, with no repository: so a machine that has run none of its tasks yet
+     * maps it there first.
+     */
+    project: CopiedProject.optional(),
   }),
   /** Starts a thread from the dialog and links it. Answers the link. */
   z.object({
@@ -213,7 +220,7 @@ export type MachineT3Request = z.infer<typeof MachineT3Request>;
 
 /**
  * `POST /fleet/sessions`: Cortex starting a CLI session on the machine. The machine makes the session's folder (a
- * worktree, or its checkout of the project) and, with `start`, starts the CLI itself in a detached tmux session
+ * worktree, or its checkout of the project, or a folder project's own folder where it isn't a git repository) and, with `start`, starts the CLI itself in a detached tmux session
  * (`detachedSessions`, docs/features/agent-sessions.md#on-a-machine).
  */
 export const FLEET_SESSIONS_PATH = "/fleet/sessions";
@@ -276,7 +283,12 @@ export const MachineDetachedSessionRequest = z.discriminatedUnion("op", [
    * The project's folder on the machine and its branches, and whether each CLI can start there. By the board's
    * project id, as a task the machine doesn't hold yet is handed over only once the session starts (ADR 0020).
    */
-  z.object({ op: z.literal("options"), projectId: z.string().min(1) }),
+  z.object({
+    op: z.literal("options"),
+    projectId: z.string().min(1),
+    /** As for `projectOptions` of `/fleet/t3`: a folder project the machine may not have mapped yet. */
+    project: CopiedProject.optional(),
+  }),
   /** Opens a session it holds the task of again: left as it is while it runs in tmux, resumed there once it ended. */
   z.object({
     op: z.literal("open"),

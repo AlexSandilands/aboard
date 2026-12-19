@@ -212,6 +212,34 @@ describe("readRepoPr", () => {
   });
 });
 
+describe("postComment", () => {
+  it("asks the caller after reading the PR's id, just before posting, and posts nothing it refuses", async () => {
+    const sent: string[] = [];
+    const api: GithubApi = {
+      graphql: async (_at, query, _variables, opts) => {
+        if (query.startsWith("mutation")) opts?.beforeSend?.();
+        sent.push(/^(?:query|mutation)\s+(\w+)/.exec(query)![1]!);
+        return { repository: { pullRequest: { id: "PR_1" } } };
+      },
+      graphqlBatch: () => Promise.reject(new Error("no batch")),
+      rest: () => Promise.reject(new Error("no rest")),
+    };
+    const stop = new Error("Sail was paused");
+    const asked: string[][] = [];
+    const posting = createGithubRepoPrs(api).postComment(
+      { host: "github.com", repo: "acme/app", number: 42 },
+      "Hi",
+      () => {
+        asked.push([...sent]);
+        throw stop;
+      },
+    );
+    await expect(posting).rejects.toBe(stop);
+    expect(asked).toEqual([["PullRequestNodeId"]]);
+    expect(sent).toEqual(["PullRequestNodeId"]);
+  });
+});
+
 describe("mapRepoPrChecks", () => {
   const run = (name: string, status: string, conclusion: string | null, required = false) => ({
     kind: "CheckRun",

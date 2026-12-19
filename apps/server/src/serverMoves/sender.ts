@@ -718,6 +718,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     const address = dataOf(recordOf(id)).address!;
     save(id, {
       stage: "verifying",
+      // It arrived: a retry's "trying again" from on the way is over, before verify's own read says anything.
+      error: null,
       runners: moved.map((m) => ({ ...m, connected: false })),
       // A machine that didn't take the new address joins it as any machine does.
       connectCommand: moved.some((m) => m.state !== "moved") ? connectCommandFor(address) : null,

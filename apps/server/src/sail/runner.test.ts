@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve as resolvePath } from "node:path";
@@ -31,6 +40,7 @@ const BOARD_TOKEN = ["board", "test", "value"].join("-");
 const RUN_TOKEN = ["run", "test", "value"].join("-");
 import { GUARD_HOOK_NAME, GUARD_REPLACED_NOTE, type ProbeHooks } from "./pushGuard.ts";
 import { createSailRunner, headlessRun } from "./runner.ts";
+import { folderKey } from "./worktrees.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
 import { MachineWaitError, RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
 
@@ -94,6 +104,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       workspaces?: Array<Partial<ThreadWorkspace> | null>;
       /** Fails the request to prepare a workspace again. */
       retryFailure?: Error;
+      /** One failure per retry of T3's preparation, before `retryFailure`. */
+      retryFailures?: Error[];
       prepareMs?: number;
       agent?: (job: AgentJob) => Promise<string>;
       /** The plain folders in use, shared with another runner's, as a runner's boards share one. */
@@ -120,6 +132,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const nudgeFailures = [...(opts.nudgeFailures ?? [])];
     const workspaces = [...(opts.workspaces ?? [{}])];
     const retries: Array<{ runId: string; commandId: string }> = [];
+    const retryFailures = [...(opts.retryFailures ?? [])];
     const t3: Pick<
       T3Integration,
       "status" | "test" | "launchTaskThread" | "sendToThread" | "threadWorkspace" | "retryPreparation"
@@ -153,7 +166,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       },
       retryPreparation: async (_link, runId, commandId) => {
         retries.push({ runId, commandId });
-        if (opts.retryFailure) throw opts.retryFailure;
+        const failure = retryFailures.shift() ?? opts.retryFailure;
+        if (failure) throw failure;
       },
     };
     const runner = createSailRunner({
@@ -298,6 +312,23 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     );
   });
 
+  it("asks before a headless agent starts, and starts none it refuses, leaving no worktree or branch of its own", async () => {
+    const { jobs, start } = setup();
+    const branches = () => git(repo.checkout, "branch", "--list", "sail/*");
+    const before = { worktrees: git(repo.checkout, "worktree", "list"), branches: branches() };
+    const refused = new RunAbandonedError("its T3 Code thread may still be at work");
+    await expect(
+      start({
+        options: { runner: "headless" },
+        beforeLaunch: () => Promise.reject(refused),
+      }),
+    ).rejects.toBe(refused);
+    expect(jobs).toEqual([]);
+    // The run recorded no worktree, so cleanup would never find the one it made.
+    expect(git(repo.checkout, "worktree", "list")).toBe(before.worktrees);
+    expect(branches()).toBe(before.branches);
+  });
+
   it("lets one run at a time work in a plain folder, across the runners of every board on the machine", async () => {
     const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
     mkdirSync(folder, { recursive: true });
@@ -312,18 +343,64 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       },
     });
     const two = setup({ plainFolders });
-    for (const b of [one, two]) b.h.services.projects.update(b.project.id, { workspaceRoot: folder });
+    // The other board names it by a link to it: the same folder.
+    const link = `${folder}-link`;
+    symlinkSync(folder, link, "junction");
+    one.h.services.projects.update(one.project.id, { workspaceRoot: folder });
+    two.h.services.projects.update(two.project.id, { workspaceRoot: link });
     const running = one.start({ options: { runner: "headless" } });
     try {
       await vi.waitFor(() => expect(one.jobs).toHaveLength(1), SERVER_WAIT);
       await expect(two.start({ options: { runner: "headless" } })).rejects.toThrow(MachineWaitError);
-      expect(two.jobs.map((job) => job.cwd)).not.toContain(folder);
+      expect(two.jobs.map((job) => job.cwd)).toEqual([]);
     } finally {
       finish();
       await running;
+      rmSync(link, { force: true });
       rmSync(folder, { recursive: true, force: true });
     }
   });
+
+  // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
+  it.skipIf(process.platform === "win32")(
+    "keys a plain folder's one run, and runs it, where a link and the `..` after it lead",
+    async () => {
+      const folder = realpathSync(join(repo.worktrees, ".."));
+      const plain = join(folder, `plain-${randomUUID().slice(0, 8)}`);
+      mkdirSync(join(plain, "child"), { recursive: true });
+      const alias = `${plain}-alias`;
+      symlinkSync(join(plain, "child"), alias);
+      let finish!: () => void;
+      const first = new Promise<void>((resolve) => (finish = resolve));
+      const plainFolders = new Set<string>();
+      const one = setup({
+        plainFolders,
+        agent: async () => {
+          await first;
+          return result({ result: "Done", session_id: SESSION });
+        },
+      });
+      const two = setup({ plainFolders });
+      one.h.services.projects.update(one.project.id, { workspaceRoot: plain });
+      // `alias/..` is the same folder, though its spelling reads as the folder that holds it.
+      two.h.services.projects.update(two.project.id, { workspaceRoot: `${alias}/..` });
+      const running = one.start({ options: { runner: "headless" } });
+      try {
+        await vi.waitFor(() => expect(one.jobs).toHaveLength(1));
+        await expect(two.start({ options: { runner: "headless" } })).rejects.toThrow(MachineWaitError);
+        expect(two.jobs).toEqual([]);
+      } finally {
+        finish();
+        await running;
+      }
+      // And once it is free, the run works in its folder as that board spells it, which leads to the same one.
+      await two.start({ options: { runner: "headless" } });
+      expect(two.jobs.map((job) => job.cwd)).toEqual([`${alias}/..`]);
+      expect(folderKey(two.jobs[0]!.cwd)).toBe(folderKey(plain));
+      rmSync(alias, { force: true });
+      rmSync(plain, { recursive: true, force: true });
+    },
+  );
 
   it("runs in a project folder that isn't a git repository itself, recording no worktree; T3 only can't", async () => {
     const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
@@ -1478,6 +1555,42 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           RunAbandonedError,
         );
         expect(launches).toHaveLength(2);
+      });
+
+      it("asks before the launch, after T3's waits, and launches nothing it refuses", async () => {
+        const { start, launches } = setup({
+          t3: T3_UP,
+          holdMs: 10_000,
+          launchFailures: [t3Unavailable("T3 Code is not running")],
+        });
+        const asked: number[] = [];
+        const refused = new RunAbandonedError("its T3 Code thread may still be at work");
+        const beforeLaunch = async () => {
+          asked.push(launches.length);
+          // The first launch went (and T3 wasn't there); the one after the wait is refused.
+          if (asked.length > 1) throw refused;
+        };
+        await expect(start({ options: { runner: "t3" }, beforeLaunch })).rejects.toBe(refused);
+        expect(asked).toEqual([0, 1]);
+        expect(launches).toHaveLength(1);
+      });
+
+      it("doesn't ask again on a retry after its thread is up: the thread is its own, not another agent", async () => {
+        const failedRun = { runStatus: "failed", worktreePath: null, latestRunId: "run-7", lastError: FETCH_FAILED };
+        const { start, launches } = setup({
+          t3: T3_UP,
+          holdMs: 10_000,
+          workspaces: [failedRun, failedRun, failedRun, { runStatus: "preparing", worktreePath: null }, {}],
+          retryFailures: [t3Unavailable("T3 Code is not running")],
+        });
+        const asked: number[] = [];
+        // Cortex would see the thread this run launched as linked to the task, and refuse.
+        const beforeLaunch = async () => {
+          asked.push(launches.length);
+          if (launches.length > 0) throw new RunAbandonedError("its T3 Code thread may still be at work");
+        };
+        expect((await start({ options: { runner: "t3" }, beforeLaunch })).runner).toBe("t3");
+        expect(asked).toEqual([0]);
       });
 
       it("shares one wait between looking for T3 and launching", async () => {

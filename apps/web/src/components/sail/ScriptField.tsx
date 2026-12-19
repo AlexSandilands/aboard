@@ -30,6 +30,7 @@ import {
   SCRIPT_FILE_MAX_BYTES,
   SCRIPT_LANGUAGES,
   scriptNeeds,
+  testableProjects,
   testHeadline,
   type ScriptRole,
 } from "./scripts.logic";
@@ -198,8 +199,7 @@ export function ScriptTest({
   sample: TaskSummary | null;
 }) {
   const check = kind === "check";
-  // It runs in the machine's clone of the project's repository: a project without one has nowhere to run.
-  const runnable = projects.filter((p) => p.repository);
+  const runnable = testableProjects(projects);
   const [projectId, setProjectId] = useState("");
   const [withTask, setWithTask] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -247,7 +247,9 @@ export function ScriptTest({
       </div>
 
       {runnable.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No project has a repository a machine can run it in.</p>
+        <p className="text-xs text-muted-foreground">
+          No project has a repository or a folder a machine can run it in.
+        </p>
       ) : (
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-40 flex-col gap-1.5">

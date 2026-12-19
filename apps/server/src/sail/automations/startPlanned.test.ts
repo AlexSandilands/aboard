@@ -29,6 +29,10 @@ interface Behaviour {
   abandon?: boolean;
   /** Which runner it is, and so what it records: a thread, or a worktree and a session. */
   headless?: boolean;
+  /** Something that changes while the runner waits for T3 Code, before it asks `stillWanted`. */
+  whileWaiting?: (taskId: string) => void;
+  /** The thread is on the machine, which reports on it only when it changes (fleet/sync.ts). */
+  remote?: boolean;
 }
 
 function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
@@ -45,6 +49,12 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
       if (!s.holds.get(taskId)) {
         repos.holds.insert({ taskId, machineId: machine.id, heldAt: new Date().toISOString() });
       }
+      if (behaviour.whileWaiting) {
+        behaviour.whileWaiting(taskId);
+        if (request.stillWanted?.() === false) {
+          return Promise.reject(new RunAbandonedError("an older start's agent is at work again"));
+        }
+      }
       if (behaviour.abandon) {
         // A task started by hand while the runner waited for T3 Code.
         s.tasks.move(taskId, { status: "in_progress" }, "user");
@@ -60,7 +70,13 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
               runner: "t3",
               threadUrl: s.links.add(
                 taskId,
-                { t3Thread: { environmentId: "env-1", threadId: `thread-${++threads}` } },
+                {
+                  t3Thread: {
+                    environmentId: "env-1",
+                    threadId: `thread-${++threads}`,
+                    ...(behaviour.remote ? { machine: { id: "engine-1", name: "engine" } } : {}),
+                  },
+                },
                 "sail",
               ).url,
             } as const);
@@ -625,6 +641,112 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     s.tasks.move(t.id, { status: "planned" }, "user");
     await pass();
     expect(requests).toHaveLength(2);
+  });
+
+  it("starts no second agent while the first start's thread still works, and does once it is done", async () => {
+    const { machineCap, s, task, pass, requests, turnOn, thread } = setup();
+    const t = task("Flagged");
+    machineCap(3);
+    turnOn();
+    await pass();
+    expect(requests).toHaveLength(1);
+    thread(t.id, "working");
+    // Sent back to Planned while its agent is still at it: its start ended once the thread was up.
+    s.tasks.move(t.id, { status: "planned" }, "user");
+    await pass();
+    expect(requests).toHaveLength(1);
+    // The same entry is tried once the agent is done.
+    thread(t.id, "idle");
+    await pass();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("sees an earlier start's working thread past a later start that launched nothing", async () => {
+    const { machineCap, s, task, pass, requests, turnOn, thread, behaviour } = setup();
+    const t = task("Flagged");
+    machineCap(3);
+    turnOn();
+    await pass();
+    thread(t.id, "idle");
+    // Its next entry's start fails before any thread is up.
+    behaviour.fail = "T3 isn't connected";
+    s.tasks.move(t.id, { status: "in_progress" }, "user");
+    s.tasks.move(t.id, { status: "planned" }, "user");
+    await pass();
+    expect(requests).toHaveLength(2);
+    delete behaviour.fail;
+    // The first thread is at work again, and the task enters Planned once more.
+    thread(t.id, "working");
+    s.tasks.move(t.id, { status: "in_progress" }, "user");
+    s.tasks.move(t.id, { status: "planned" }, "user");
+    await pass();
+    await pass();
+    expect(requests).toHaveLength(2);
+    thread(t.id, "idle");
+    await pass();
+    expect(requests).toHaveLength(3);
+  });
+
+  it("counts a machine's thread busy past ten minutes as at work: the machine reports only changes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { machineCap, s, task, pass, requests, turnOn, thread } = setup({ behaviour: { remote: true } });
+    const t = task("Flagged");
+    machineCap(3);
+    turnOn();
+    await pass();
+    thread(t.id, "working");
+    vi.setSystemTime(Date.now() + 1_000);
+    s.tasks.move(t.id, { status: "planned" }, "user");
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    await pass();
+    expect(requests).toHaveLength(1);
+    // The control: once the machine says it is idle, the entry starts.
+    thread(t.id, "idle");
+    await pass();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("gives the entry back when the wait ended because an older start's thread went back to work", async () => {
+    const { machineCap, s, task, pass, requests, turnOn, thread, behaviour } = setup();
+    const t = task("Flagged");
+    machineCap(3);
+    turnOn();
+    await pass();
+    thread(t.id, "idle");
+    s.tasks.move(t.id, { status: "planned" }, "user");
+    behaviour.whileWaiting = (id) => thread(id, "working");
+    await pass();
+    expect(requests).toHaveLength(2);
+    delete behaviour.whileWaiting;
+    await pass();
+    expect(requests).toHaveLength(2);
+    thread(t.id, "idle");
+    await pass();
+    expect(requests).toHaveLength(3);
+  });
+
+  it("sees a start under way however many dry runs came after it", async () => {
+    const { machineCap, s, task, pass, requests, turnOn } = setup();
+    const t = task("Flagged");
+    machineCap(3);
+    // An earlier entry's start, its headless agent still at work.
+    const going = s.sail.record({
+      automation: SAIL_START_PLANNED,
+      candidate: { dedupeKey: `start:${t.id}:earlier`, summary: "Start", taskId: t.id },
+      dryRun: false,
+    })!;
+    s.sail.start(going.id);
+    // Then a Preview stretch: dry runs of the task, newer than it.
+    for (let i = 0; i < 25; i++) {
+      s.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: { dedupeKey: `start:${t.id}:dry-${i}`, summary: "Start", taskId: t.id },
+        dryRun: true,
+      });
+    }
+    turnOn();
+    await pass();
+    expect(requests).toEqual([]);
   });
 
   it("never retries a failed start, flags the task and notifies, until the task re-enters Planned", async () => {

@@ -15,6 +15,8 @@ import {
   taskLabel,
   taskNumberValue,
   type CarriedTask,
+  type CopiedProject,
+  type Project,
   type ConnectMachineT3Result,
   type MachineSessionOpened,
   type MachineSessionOptions,
@@ -46,9 +48,10 @@ import {
 } from "./detachedSessions.ts";
 import type { CarriedLinker } from "./carriedLinks.ts";
 
-// Interactive work Cortex starts on a task this runner holds (docs/features/fleet.md#interactive-work):
-// threads in this machine's own T3 Code, and CLI sessions started here in a detached tmux session
-// (detachedSessions.ts). Both answer at once, unlike a job: the board's dialog is waiting.
+// Interactive work Cortex starts on this runner (docs/features/fleet.md#interactive-work): threads in this machine's
+// own T3 Code, and CLI sessions started here in a detached tmux session (detachedSessions.ts), for a task it holds. The
+// launch dialogs' project options are asked before any hand-over, with the project (and a folder project's folder) sent.
+// Both answer at once, unlike a job: the board's dialog is waiting.
 
 export interface RunnerInteractive {
   t3(request: unknown): Promise<unknown>;
@@ -199,15 +202,24 @@ export function createRunnerInteractive(deps: {
     return machineT3Status(deps.t3.status(), settings.t3Token() !== null, settings.t3Access());
   };
 
+  /**
+   * The board's project here, by its id: its checkout, or for a folder project (no repository) the board sent, the
+   * project at that folder, which a machine that has run none of its tasks yet makes now.
+   */
+  const projectHere = (projectId: string, sent: CopiedProject | undefined): Project | null => {
+    const s = deps.services();
+    // Cortex's word on a folder project's folder comes first: the owner may have pointed it elsewhere since it was
+    // mapped here, which folderProject follows (and judges), as a carried task's start does.
+    if (sent?.folder && sent.id === projectId && sent.remote === null) return s.workingCopies.folderProject(sent);
+    return s.workingCopies.boardProjects().find((p) => p.boardId === projectId)?.project ?? null;
+  };
+
   return {
     async t3(raw) {
       const request = MachineT3Request.parse(raw);
       if (request.op === "projectOptions") {
         // A task the board hands over only once a session starts from these (ADR 0020): by its project here.
-        const project = deps
-          .services()
-          .workingCopies.boardProjects()
-          .find((p) => p.boardId === request.projectId)?.project;
+        const project = projectHere(request.projectId, request.project);
         if (!project?.workspaceRoot) {
           throw new AppError("CONFLICT", `That project isn't set up on ${deps.machine().name}`);
         }
@@ -370,10 +382,8 @@ export function createRunnerInteractive(deps: {
     async detached(raw) {
       const request = MachineDetachedSessionRequest.parse(raw);
       const host = detachedHost();
-      const s = deps.services();
       if (request.op === "options") {
-        const project = s.workingCopies.boardProjects().find((p) => p.boardId === request.projectId)?.project;
-        const root = project?.workspaceRoot;
+        const root = projectHere(request.projectId, request.project)?.workspaceRoot;
         if (!root) throw new AppError("CONFLICT", `That project isn't set up on ${deps.machine().name}`);
         const [found, { isRepo, branches, defaultBranch }] = await Promise.all([
           findCommands(host),

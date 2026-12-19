@@ -1,4 +1,10 @@
-import { CUSTOM_SCRIPT_MAX, customEnvName, type CustomScriptLanguage, type TestScriptResult } from "@repo/contracts";
+import {
+  CUSTOM_SCRIPT_MAX,
+  customEnvName,
+  type CustomScriptLanguage,
+  type Project,
+  type TestScriptResult,
+} from "@repo/contracts";
 
 /** The languages a script can be written in, with what each needs on this machine (the board checks when it runs). */
 export const SCRIPT_LANGUAGES: ReadonlyArray<{ value: CustomScriptLanguage; label: string; needs: string }> = [
@@ -169,3 +175,10 @@ export function itemsSummary(items: NonNullable<TestScriptResult["items"]>): str
   const more = items.dropped > 0 ? ` (${items.dropped} more past the limit are left out)` : "";
   return `${n} item${n === 1 ? "" : "s"}${more}. A real run starts one agent for each one it hasn't seen before.`;
 }
+
+/**
+ * The projects a script's Test run can run in: on a machine, in its clone of the project's repository, or in a folder
+ * project's folder there. A project with neither has nowhere to run.
+ */
+export const testableProjects = <P extends Pick<Project, "repository" | "onMachine">>(projects: readonly P[]): P[] =>
+  projects.filter((p) => p.repository !== null || p.onMachine !== null);

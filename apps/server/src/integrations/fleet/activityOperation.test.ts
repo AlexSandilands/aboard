@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACTIVITY_READ_OPERATION, ACTIVITY_ROWS_MAX, ActivityReport, type ActivityCommit } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -302,5 +303,23 @@ describe("activity.read: usage", () => {
     expect(sent).toHaveLength(ACTIVITY_ROWS_MAX);
     // The two oldest days went.
     expect(sent[0]!.day).toBe(day(2));
+  });
+
+  it("reads a plain folder's usage, with no commits, as a folder project has no repository", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "plain-activity-"));
+    try {
+      let asked = false;
+      const usage: Pick<UsageService, "report"> = {
+        report: () => {
+          asked = true;
+          return Promise.resolve([]);
+        },
+      };
+      const report = await read(folder, {}, usage);
+      expect(report.commits).toEqual([]);
+      expect(asked).toBe(true);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

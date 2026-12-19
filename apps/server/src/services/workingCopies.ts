@@ -12,14 +12,18 @@ import {
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { AppError } from "../errors.ts";
+import { isFullPath, projectFolderRefusal } from "../integrations/fleet/projectFolders.ts";
+import { folderKey } from "../sail/worktrees.ts";
 import type { Core } from "./core.ts";
 import type { ResolveMatch } from "./notifications.ts";
 import type { ProjectsService, Services } from "./types.ts";
 
 // A runner's side of its board (docs/features/fleet.md): which of its projects are which of the board's, and the
-// ordered log of what its own Sail did and the notifications it raised, which the board reads. It keeps no copy of the
-// board's tasks: a call about one carries the task (`carried`, ADR 0042).
+// ordered log of the notifications it raised, which the board reads (with what its own Sail did from before it ran
+// none, until those entries drain). It keeps no copy of the board's tasks: a call about one carries the task
+// (`carried`, ADR 0042).
 
 /** Entries in one answer to the board; it asks again for the rest. */
 const ENTRIES_PER_READ = 200;
@@ -87,10 +91,15 @@ export interface WorkingCopiesService {
   onAppended(listener: () => void): void;
   /**
    * Logs a run of this machine's own Sail as it now stands, inside the write that changed it, under the board's
-   * id for its project. Nothing on Cortex.
+   * id for its project. Nothing on Cortex. A runner runs no engine of its own and the runs Cortex sends it (`machine:`
+   * keys) aren't logged, so this logs none now; the log's older entries are still read until they drain.
    */
   logRun(run: SailRun): void;
-  /** Logs what this runner's Sail did on another person's PR, with the board's id for its project. Nothing on Cortex. */
+  /**
+   * Logs what this runner's Sail did on another person's PR, with the board's id for its project. Nothing on Cortex.
+   * Only Sail's Review PRs reports one (repoPrReviews' `reviewed`, `rewait`, `clearReady`), and a runner starts no
+   * engine, so this logs none now; the log's older entries are still read until they drain.
+   */
   logRepoPr(reviewed: RepoPrReviewed): void;
   /** Logs a notification raised here, for the board's inbox. Nothing on Cortex. */
   logNotice(input: NotifyInput): void;
@@ -111,6 +120,8 @@ export function createWorkingCopiesService(
     services: () => Services;
     /** A runner logs; Cortex has nothing to log. */
     logs: boolean;
+    /** The home folder, and the runner's own folders (its data dir, its worktrees): never a project's folder. */
+    folders?: { home: string; own: readonly string[] };
   },
 ): WorkingCopiesService {
   const { repos } = core;
@@ -168,14 +179,20 @@ export function createWorkingCopiesService(
     return mapping && (mapping.boardId === project.id || mapping.boardId === null) ? mapping : null;
   };
 
-  /** The runner's project rooted at `folder`, if it has one (not one whose folder merely holds it). */
-  const projectAt = (folder: string): Project | null => {
-    try {
-      const found = deps.projects.resolve({ workspacePath: folder });
-      return found.workspaceRoot === folder ? found : null;
-    } catch {
-      return null;
-    }
+  /**
+   * The runner's projects rooted at `folder` (not one whose folder merely holds it), by its key (`folderKey`): a link to
+   * it, `..` after one, a trailing slash or another case names the same folder. Each project's root is read again,
+   * so a link retargeted since it was chosen counts where it leads now.
+   */
+  const projectsAt = (folder: string): Project[] => {
+    const key = folderKey(folder);
+    return deps.projects.list().filter((p) => p.workspaceRoot !== null && folderKey(p.workspaceRoot) === key);
+  };
+
+  /** Whether `p` is another board project's than `boardProjectId`'s. */
+  const ownedElsewhere = (p: Project, boardProjectId: string) => {
+    const owner = copies.project(p.id)?.boardId;
+    return Boolean(owner) && owner !== boardProjectId;
   };
 
   const service: WorkingCopiesService = {
@@ -223,19 +240,34 @@ export function createWorkingCopiesService(
       const known = mapping ? deps.projects.get(mapping.projectId) : null;
       const folder = project.folder ?? null;
       if (!folder) return known ?? adopt(project, null);
-      if (!existsSync(folder)) {
-        const machine = deps.services().settings.get().machineName;
-        throw new AppError("CONFLICT", `${project.title}'s folder on ${machine}, ${folder}, isn't there any more`);
+      const machineName = () => deps.services().settings.get().machineName;
+      if (isFullPath(folder) && !existsSync(folder)) {
+        throw new AppError(
+          "CONFLICT",
+          `${project.title}'s folder on ${machineName()}, ${folder}, isn't there any more`,
+        );
       }
-      if (known?.workspaceRoot === folder) return known;
+      // As the folders a user chooses are judged (projectFolders.ts): Cortex's word alone doesn't make a file, a
+      // relative path or the runner's own data a project's folder.
+      const refusal = projectFolderRefusal(folder, {
+        home: deps.folders?.home ?? homedir(),
+        forbidden: deps.folders?.own ?? [],
+        machineName,
+      });
+      if (refusal) throw new AppError("CONFLICT", `${project.title} can't use that folder: ${refusal}`);
+      // Kept as Cortex spells it, judged by its key. Another board project's folder is refused even to a project that
+      // already has it by name: a link retargeted since would otherwise carry it into the other's folder.
+      const at = projectsAt(folder);
+      if (at.some((p) => p.id !== known?.id && ownedElsewhere(p, project.id))) {
+        throw new AppError("CONFLICT", `${folder} is already another project's folder on ${machineName()}`);
+      }
+      if (known && at.some((p) => p.id === known.id)) return known;
       return core.write(() => {
         // The runner's project at exactly that folder, never one whose folder merely holds it: resolving `/notes/drafts`
         // would find `/notes`, another of the board's projects, and the two would take turns with its folder.
-        const existing = projectAt(folder);
-        const owner = existing ? copies.project(existing.id) : null;
-        if (owner?.boardId && owner.boardId !== project.id) {
-          const machine = deps.services().settings.get().machineName;
-          throw new AppError("CONFLICT", `${folder} is already another project's folder on ${machine}`);
+        const existing = projectsAt(folder).find((p) => p.id !== known?.id) ?? null;
+        if (existing && ownedElsewhere(existing, project.id)) {
+          throw new AppError("CONFLICT", `${folder} is already another project's folder on ${machineName()}`);
         }
         const mapped = { boardId: project.id, remote: project.remote, remoteUrl: project.remoteUrl };
         if (known && !existing) {
@@ -276,11 +308,11 @@ export function createWorkingCopiesService(
         const mapping = ownMapping(project);
         const machine = machineName || deps.services().settings.get().machineName;
         // A project of this runner's already at that folder: one an agent made there, or another of the board's.
-        const existing = projectAt(folder);
-        const owner = existing ? copies.project(existing.id) : null;
-        if (owner?.boardId && owner.boardId !== project.id) {
+        const at = projectsAt(folder);
+        if (at.some((p) => ownedElsewhere(p, project.id))) {
           throw new AppError("CONFLICT", `That folder is already the checkout of another project on ${machine}`);
         }
+        const existing = at.find((p) => p.id !== mapping?.projectId) ?? at[0] ?? null;
         if (mapping) {
           const running = repos.sailRuns
             .withStatus(SAIL_ACTIVE_STATUSES)

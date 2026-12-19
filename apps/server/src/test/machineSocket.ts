@@ -83,6 +83,10 @@ export interface MachineLine {
   cortex(): CortexLink | null;
   /** Who the board said it is in its last welcome. */
   board(): PairedBoard | null;
+  /** Sends an ask whatever the welcome said, as a machine that doesn't heed it would. */
+  askAnyway(method: string, params: unknown): Promise<unknown>;
+  /** Whether the last welcome offered asks. */
+  offersAsks(): boolean;
 }
 
 /** `app`, a runner, connects to `board` with the credential of `device`. Call `connect` to open the connection. */
@@ -194,6 +198,18 @@ export function machineLine(
     drop,
 
     board: () => last?.board ?? null,
+
+    offersAsks: () => last?.asks === true,
+
+    askAnyway(method, params) {
+      const on = socket;
+      if (!on) return Promise.reject(new Error("not connected"));
+      const id = ++lastAsk;
+      return new Promise<unknown>((resolve, reject) => {
+        waiting.set(id, { resolve, reject });
+        toBoard(on, { type: "ask", id, board: null, method }, new TextEncoder().encode(JSON.stringify(params ?? null)));
+      });
+    },
 
     cortex() {
       if (!last?.asks) return null;
