@@ -1522,7 +1522,10 @@ is in no backup, as the machines say it again ([Backup](backup.md)).
   must be absolute once `~` is expanded, is resolved through symlinks, may not be inside the runner's data dir or
   worktrees nor hold them, and must be the top of a main checkout (not bare, not a linked worktree, not a folder
   inside a repository) whose `origin` (as configured, not as an `insteadOf` rewrite sends it) names the same
-  `host/owner/repo`. Each refusal is a sentence the dialog shows as it is.
+  `host/owner/repo`. The runner's project it records the folder on, made or brought back from the archive, must have
+  that folder's own key (`folderKey`) and no other board project, or it is refused and nothing is brought back: the
+  projects table keys folders more loosely (`a\b` as `a/b` off Windows). Each refusal is a sentence the dialog shows
+  as it is.
 - A clone is the task-less operation `project.clone` ([jobs without a task](#jobs-without-a-task)): into a folder
   that doesn't exist or is empty, outside the runner's own, from a URL that names the same repository over https,
   ssh or git (nothing git would read as an option or a command), with prompts off. git's progress lines reach

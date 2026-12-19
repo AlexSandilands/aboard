@@ -195,6 +195,25 @@ export function createWorkingCopiesService(
     return Boolean(owner) && owner !== boardProjectId;
   };
 
+  /**
+   * Refuses the project the projects table made or brought back for `folder` unless it is that folder and nobody else's.
+   * The table finds a folder by a looser key (`a\b` and `a/b` alike) and brings an archived one back whoever's it was;
+   * thrown inside the write, so bringing it back is undone.
+   */
+  const assertMadeFor = (made: Project, folder: string, boardProjectId: string, machine: string): void => {
+    if (
+      made.workspaceRoot &&
+      folderKey(made.workspaceRoot) === folderKey(folder) &&
+      !ownedElsewhere(made, boardProjectId)
+    ) {
+      return;
+    }
+    throw new AppError(
+      "CONFLICT",
+      `${folder} can't be told apart from ${made.workspaceRoot ?? "another folder"} on ${machine}: choose another folder`,
+    );
+  };
+
   const service: WorkingCopiesService = {
     projectFor(project) {
       const mapping = copies.projectFor(project.id, project.remote);
@@ -280,18 +299,7 @@ export function createWorkingCopiesService(
         // one is left unmapped rather than two projects claiming one folder.
         if (known) copies.dropProject(known.id);
         const made = existing ?? deps.projects.create({ title: project.title, workspaceRoot: folder });
-        // The projects table finds a folder by a looser key (`a\b` and `a/b` alike), so an archived project it brings
-        // back may be another folder: refused, which undoes bringing it back, unless it is this folder and nobody else's.
-        if (
-          !made.workspaceRoot ||
-          folderKey(made.workspaceRoot) !== folderKey(folder) ||
-          ownedElsewhere(made, project.id)
-        ) {
-          throw new AppError(
-            "CONFLICT",
-            `${folder} can't be told apart from ${made.workspaceRoot ?? "another folder"} on ${machineName()}: choose another folder`,
-          );
-        }
+        assertMadeFor(made, folder, project.id, machineName());
         const named = made.title === project.title ? made : deps.projects.update(made.id, { title: project.title });
         copies.setProject({ projectId: named.id, ...mapped });
         return named;
@@ -356,6 +364,7 @@ export function createWorkingCopiesService(
         // The runner's project at exactly that folder, else a new one there: never one whose folder merely holds it,
         // which resolving the path would find (a project rooted at ~/Projects for a clone in ~/Projects/app).
         const made = existing ?? deps.projects.create({ title: project.title, workspaceRoot: folder });
+        assertMadeFor(made, folder, project.id, machine);
         const adopted = made.title === project.title ? made : deps.projects.update(made.id, { title: project.title });
         copies.setProject({
           projectId: adopted.id,

@@ -1237,6 +1237,47 @@ describe("a folder project's folder on its machine", () => {
     },
   );
 
+  describe("a checkout chosen on the machine brings back no archived project but its own", () => {
+    const pair = async () => {
+      const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "checkout-archived-")));
+      stops.push(() => rmSync(dir, { recursive: true, force: true }));
+      const made = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: join(dir, "trees") });
+      stops.push(made.stop);
+      return { dir, runner: made.runner };
+    };
+
+    // A backslash is part of a name only off Windows.
+    it.skipIf(process.platform === "win32")("refuses another folder its projects table keys alike", async () => {
+      const { dir, runner } = await pair();
+      mkdirSync(join(dir, "trees", "own"), { recursive: true });
+      const own = runner.services.projects.create({ title: "Own", workspaceRoot: join(dir, "trees", "own") });
+      runner.services.projects.update(own.id, { archived: true });
+      const lookalike = join(dir, "trees\\own");
+      mkdirSync(lookalike);
+      expect(() => runner.services.workingCopies.setCheckout({ id: "p-1", ...COPIED }, lookalike)).toThrow(
+        /can't be told apart from/,
+      );
+      expect(runner.services.projects.get(own.id).archivedAt).not.toBeNull();
+      expect(runner.services.workingCopies.boardProjectId(own.id)).toBeNull();
+    });
+
+    it("refuses a folder whose archived project is another board project's", async () => {
+      const { dir, runner } = await pair();
+      const folder = join(dir, "app");
+      mkdirSync(folder);
+      const theirs = runner.services.workingCopies.setCheckout({ id: "p-1", ...COPIED }, folder);
+      runner.services.projects.update(theirs.id, { archived: true });
+      expect(() =>
+        runner.services.workingCopies.setCheckout(
+          { id: "p-2", title: "Other", remote: "github.com/acme/other", remoteUrl: "https://github.com/acme/other" },
+          folder,
+        ),
+      ).toThrow(/can't be told apart from/);
+      expect(runner.services.projects.get(theirs.id).archivedAt).not.toBeNull();
+      expect(runner.services.workingCopies.boardProjectId(theirs.id)).toBe("p-1");
+    });
+  });
+
   it("doesn't let a link retargeted at another project's folder carry its project there", async () => {
     const dir = mkdtempSync(join(tmpdir(), "folder-retarget-"));
     stops.push(() => rmSync(dir, { recursive: true, force: true }));
