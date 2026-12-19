@@ -260,7 +260,7 @@ export function activityReadOperation(deps: {
       // Taken before anything is read, so what lands meanwhile is read again next time rather than missed.
       const readTo = (deps.now?.() ?? new Date()).toISOString();
       const since = args.since === null ? null : Math.floor(Date.parse(args.since) / 1000);
-      // A folder project with no repository (#396) has no commits, only its agents' usage.
+      // A folder project with no repository has no commits, only its agents' usage.
       const read = isPlainFolder(cwd)
         ? []
         : await readCommits({ cwd, runGit: deps.runGit, since, branches: args.branches, signal });

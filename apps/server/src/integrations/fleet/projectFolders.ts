@@ -210,7 +210,7 @@ export function checkCloneTarget(input: string, rules: FolderRules): { error: st
 }
 
 /**
- * Why `folder` can't be a folder project's folder here (one with no repository, #396), or null when it can: a full
+ * Why `folder` can't be a folder project's folder here (one with no repository), or null when it can: a full
  * path to a folder that is there, outside the runner's own (judged with its symlinks resolved).
  */
 export function projectFolderRefusal(
