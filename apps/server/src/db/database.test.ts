@@ -812,6 +812,58 @@ describe("migrations", () => {
     db.close();
   });
 
+  it("drops pairing and the machines' copies of tasks, and keeps each hold and lost hold (087, 088)", () => {
+    dir = mkdtempSync(join(tmpdir(), "board-db-"));
+    const path = join(dir, "board.db");
+    const old = openDatabase(path, { migrateTo: "086_sail_run_ran_on.sql" });
+    const at = "2026-12-01T09:00:00.000Z";
+    old.exec(`
+      INSERT INTO fleet (id, instance_id, name, prefix, routes_json, created_at)
+        VALUES ('m1', 'i1', 'engine', 'E', '[]', '${at}');
+      INSERT INTO projects (id, title, position, created_at, updated_at) VALUES ('p', 'P', 'a0', '${at}', '${at}');
+      INSERT INTO tasks (id, number, project_id, title, status, position, created_by, created_at, updated_at, status_changed_at)
+        VALUES ('held', 1, 'p', 'Held', 'in_progress', 'a0', 'user', '${at}', '${at}', '${at}'),
+               ('lost', 2, 'p', 'Lost', 'in_progress', 'a1', 'user', '${at}', '${at}', '${at}');
+      INSERT INTO task_holds (task_id, machine_id, held_at, after_log_id, branch, base_json)
+        VALUES ('held', 'm1', '${at}', 7, 'feat/held', '{"title":"Held"}');
+      INSERT INTO lost_holds (task_id, machine_id, lost_at, state_json, branch, forked, report_id)
+        VALUES ('lost', 'm1', '${at}', '{"title":"Lost"}', 'feat/lost', 1, NULL);
+      INSERT INTO held_edits (id, task_id, machine_id, op, args_json, created_at)
+        VALUES ('e1', 'held', 'm1', 'add_note', '{"text":"hi"}', '${at}');
+      INSERT INTO working_copies (task_id, role, created_at) VALUES ('held', 'held', '${at}');
+      INSERT INTO fleet_tokens (id, secret_hash, board_instance_id, board_name, created_at)
+        VALUES ('k1', 'hash', 'b1', 'Board', '${at}');
+      INSERT INTO fleet_pairing_codes (code_hash, created_at, expires_at) VALUES ('c1', '${at}', '${at}');
+    `);
+    old.close();
+
+    const db = openDatabase(path);
+    const all = (sql: string) => db.prepare(sql).all();
+    const gone = [
+      "fleet_tokens",
+      "fleet_pairing_codes",
+      "held_edits",
+      "held_intents",
+      "replaced_holds",
+      "working_copies",
+    ];
+    expect(all(`SELECT name FROM sqlite_master WHERE name IN (${gone.map((n) => `'${n}'`).join(", ")})`)).toEqual([]);
+    expect(all("SELECT id, status FROM tasks ORDER BY number")).toEqual([
+      { id: "held", status: "in_progress" },
+      { id: "lost", status: "in_progress" },
+    ]);
+    expect(all("SELECT * FROM task_holds")).toEqual([
+      { task_id: "held", machine_id: "m1", held_at: at, after_log_id: 7 },
+    ]);
+    expect(all("SELECT task_id, machine_id, lost_at FROM lost_holds")).toEqual([
+      { task_id: "lost", machine_id: "m1", lost_at: at },
+    ]);
+    const lostColumns = (all("PRAGMA table_info(lost_holds)") as Array<{ name: string }>).map((c) => c.name);
+    expect(lostColumns).not.toContain("state_json");
+    expect(all("PRAGMA foreign_key_check")).toEqual([]);
+    db.close();
+  });
+
   it("drops the digest, its switches, runs, usage, inbox items and model choice, and keeps the rest (092)", () => {
     dir = mkdtempSync(join(tmpdir(), "board-db-"));
     const path = join(dir, "board.db");
