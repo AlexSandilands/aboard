@@ -301,6 +301,7 @@ export function createRunnerRelease(deps: {
         runGit: deps.runGit,
         worktrees: [...worktrees],
         lastCommits: true,
+        machineId: deps.instanceId,
       });
     },
 

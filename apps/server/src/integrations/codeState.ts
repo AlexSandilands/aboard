@@ -19,9 +19,17 @@ export async function taskCodeState(input: {
   worktrees?: readonly string[];
   /** Also read the newest commit on each of the task's branches (`lastCommits`). */
   lastCommits?: boolean;
+  /** This machine's instance id: a session another machine ran names a folder there, whatever is at that path here. */
+  machineId?: string;
 }): Promise<TaskCodeState> {
   const { root, runGit, defaultBranch } = input;
-  const found = await taskBranches({ task: input.task, root, defaultBranch, runGit });
+  const found = await taskBranches({
+    task: input.task,
+    root,
+    defaultBranch,
+    runGit,
+    ...(input.machineId ? { machineId: input.machineId } : {}),
+  });
   // The branch to carry on from: an open PR's head first, then the newest active branch, then any.
   const active = found.filter((b) => !b.inactive);
   const candidates = [
@@ -74,6 +82,9 @@ export async function taskCodeState(input: {
   if (rootHead.code === 0 && names.has(rootHead.stdout.trim())) paths.add(root, true);
 
   const dirty: TaskCodeState["dirty"] = [];
+  // What git failed to read is unknown, never clean: a hand-over judged on it would leave work behind.
+  const unreadDirty: string[] = [];
+  const unreadUnpushed: string[] = [];
   for (const path of paths) {
     // A worktree already removed holds nothing.
     if (!existsSync(path)) continue;
@@ -81,7 +92,11 @@ export async function taskCodeState(input: {
     const onBranch = head.code === 0 && head.stdout.trim() !== "HEAD" ? head.stdout.trim() : null;
     if (onBranch) names.add(onBranch);
     const status = await git(["status", "--porcelain"], path);
-    const files = status.code === 0 ? status.stdout.split("\n").filter((line) => line.trim()).length : 0;
+    if (status.code !== 0) {
+      unreadDirty.push(path);
+      continue;
+    }
+    const files = status.stdout.split("\n").filter((line) => line.trim()).length;
     if (files > 0) dirty.push({ path, branch: onBranch, files });
   }
 
@@ -92,14 +107,22 @@ export async function taskCodeState(input: {
     const exists = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${name}^{commit}`], root);
     if (exists.code !== 0) continue;
     const count = await git(["rev-list", "--count", `refs/heads/${name}`, "--not", "--remotes=origin"], root);
-    const commits = count.code === 0 ? Number(count.stdout.trim()) || 0 : 0;
-    if (commits > 0) unpushed.push({ branch: name, commits });
+    const commits = Number(count.stdout.trim());
+    if (count.code !== 0 || !Number.isInteger(commits)) unreadUnpushed.push(name);
+    else if (commits > 0) unpushed.push({ branch: name, commits });
     if (!input.lastCommits) continue;
     const last = await git(["log", "-1", "--format=%cI%x00%s", `refs/heads/${name}`, "--"], root);
     const [at, subject] = last.stdout.trim().split("\0");
     if (last.code === 0 && at && subject !== undefined) lastCommits.push({ branch: name, at, subject });
   }
-  return { branch, unpushed, dirty, ...(input.lastCommits ? { lastCommits } : {}) };
+  return {
+    branch,
+    unpushed,
+    dirty,
+    ...(input.lastCommits ? { lastCommits } : {}),
+    ...(unreadDirty.length ? { unreadDirty } : {}),
+    ...(unreadUnpushed.length ? { unreadUnpushed } : {}),
+  };
 }
 
 /** The refusal's words for what is left at `where` ("Engine", "this machine"); null when nothing is. */
@@ -116,6 +139,15 @@ export function codeStateRefusal(
       detail: `Push ${branches.join(", ")} there first, then start again.`,
     };
   }
+  const unpushedUnknown = state.unreadUnpushed ?? [];
+  if (unpushedUnknown.length > 0) {
+    const one = unpushedUnknown.length === 1;
+    return {
+      reason: "unpushed",
+      headline: `${where === "this machine" ? "This machine" : where} couldn't say whether ${unpushedUnknown.join(", ")} ${one ? "is" : "are"} pushed.`,
+      detail: `Check ${one ? "it" : "them"} there with git and push what isn't, then start again.`,
+    };
+  }
   if (state.dirty.length > 0) {
     const first = state.dirty[0]!;
     const files = state.dirty.reduce((sum, d) => sum + d.files, 0);
@@ -123,6 +155,14 @@ export function codeStateRefusal(
       reason: "dirty",
       headline: `${where === "this machine" ? "This machine" : where} has uncommitted changes${first.branch ? ` on ${first.branch}` : ""}.`,
       detail: `${files} file${files === 1 ? "" : "s"} changed in ${first.path}${state.dirty.length > 1 ? ` and ${state.dirty.length - 1} more` : ""}: commit and push them first, then start again.`,
+    };
+  }
+  const dirtyUnknown = state.unreadDirty ?? [];
+  if (dirtyUnknown.length > 0) {
+    return {
+      reason: "dirty",
+      headline: `${where === "this machine" ? "This machine" : where} couldn't say whether ${dirtyUnknown[0]} has uncommitted changes.`,
+      detail: `Check it there with git${dirtyUnknown.length > 1 ? ` (and ${dirtyUnknown.length - 1} more)` : ""}, commit and push what is left, then start again.`,
     };
   }
   return null;
