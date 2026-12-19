@@ -78,11 +78,16 @@ export function canonicalPath(path: string): string {
 }
 
 /**
- * The one key a folder is known by on this machine: its real path, lowercased for a Windows drive or share. Judging a
- * folder project's folder, finding its project, its ownership and the one-run lock in a plain folder all use it, so no
- * spelling (a link, `..` after one, a trailing slash, another case) reads as two folders to one and one to another.
+ * The one key a folder is known by on this machine: its real path, and on Windows also lowercased with its slashes
+ * one way. Judging a folder project's folder, finding its project, its ownership and the one-run lock in a plain
+ * folder all use it, so no spelling (a link, `..` after one, a trailing slash, another case on Windows) reads as two
+ * folders to one and one to another. Elsewhere the real path is used as it is: a backslash or a space is part of a name
+ * there, so `a\b` is another folder than `a/b`.
  */
-export const folderKey = (path: string): string => normalizeWorkspaceKey(canonicalPath(path));
+export const folderKey = (path: string): string => {
+  const real = canonicalPath(path);
+  return process.platform === "win32" ? normalizeWorkspaceKey(real) : real;
+};
 
 const safeName = (name: string) => name.replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || "repo";
 

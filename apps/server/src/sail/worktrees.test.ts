@@ -483,6 +483,11 @@ describe("Sail worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(folderKey(`${alias}/..`)).toBe(folderKey(notes));
       expect(folderKey(`${notes}/`)).toBe(folderKey(notes));
       expect(folderKey(`${alias}/../child`)).toBe(folderKey(join(notes, "child")));
+      // A backslash is part of a name here, not a separator: `a\\b` is another folder than `a/b`.
+      mkdirSync(join(dir, "a", "b"), { recursive: true });
+      mkdirSync(join(dir, "a\\b"));
+      expect(folderKey(join(dir, "a\\b"))).not.toBe(folderKey(join(dir, "a", "b")));
+      expect(folderKey(join(dir, " a"))).not.toBe(folderKey(join(dir, "a")));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -1216,11 +1216,18 @@ describe("a folder project's folder on its machine", () => {
       // of the runner's rooted at its own folder.
       mkdirSync(join(trees, "own"), { recursive: true });
       const own = runner.services.projects.create({ title: "Own", workspaceRoot: trees });
+      const ownInside = runner.services.projects.create({ title: "Own inside", workspaceRoot: join(trees, "own") });
       const ok = join(dir, "ok");
       mkdirSync(join(ok, "child"), { recursive: true });
       symlinkSync(join(ok, "child"), join(trees, "out"));
       const out = mapped("p-3", `${join(trees, "out")}/..`);
       expect(out.id).not.toBe(own.id);
+      // A folder whose name holds a backslash is its own folder, never the runner's project in its own folder spelt with
+      // a slash. The runner's projects table keys both alike, so it is refused rather than mapped to that one.
+      const lookalike = join(dir, "trees\\own");
+      mkdirSync(lookalike);
+      expect(() => mapped("p-4", lookalike)).toThrow(/already uses this workspace: Own inside/);
+      expect(runner.services.workingCopies.boardProjectId(ownInside.id)).toBeNull();
     },
   );
 

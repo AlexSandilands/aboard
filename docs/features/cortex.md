@@ -1121,7 +1121,8 @@ so its Folder row and placement read it as they read any project's folder there.
   adopts it as its project there (`workingCopies.folderProject`) rather than cloning: a project of its own at exactly
   that folder, even inside another project's folder (`/notes/drafts` beside `/notes`). The folder is kept as Cortex
   spells it and known by one key (`folderKey`: the real path the file system gives the spelling as typed, so `..` after
-  a link goes where the link leads, lowercased for a Windows drive or share). Judging it, finding its project, checking
+  a link goes where the link leads; on Windows also lowercased with its slashes one way, and elsewhere used as it
+  is, since a backslash or space is part of a name there). Judging it, finding its project, checking
   who owns it and the one-run lock below all use that key, so a link to it, `..` after one, a trailing slash or another
   case names the same folder: one of the board's projects can't take another's folder by any of them, even by a link
   it already had that has since been pointed at the other's folder, and an agent's project there is adopted whatever
