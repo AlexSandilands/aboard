@@ -940,8 +940,9 @@ and the install script's own check): `1.5.0-rc.2` before `1.5.0-rc.10`, and ever
 Cortex leaves Insiders, its runners stay on the rc with it until a normal release passes it, and then both move on.
 
 **Protocol mismatch.** A machine whose `protocolVersion` Cortex can't talk to (`machineProtocolCompatible`)
-keeps its connection and gets `needs-update`. Nothing is exchanged with it: its status isn't read and
-`fleet.request` refuses. The one request still sent is the update, which is how the mismatch ends, so
+keeps its connection and gets `needs-update`. Nothing is exchanged with it: its status isn't read,
+`fleet.request` refuses, and its welcome offers no asks, which Cortex refuses from it all the same (`asksTaken` in
+`connections.ts`), as a runner asks nothing of a Cortex of another protocol (`outward.ts`). The one request still sent is the update, which is how the mismatch ends, so
 **`UpdateMachineRequest` and `MachineUpdateState` must stay readable by every version**: add optional fields, never
 change or remove one.
 

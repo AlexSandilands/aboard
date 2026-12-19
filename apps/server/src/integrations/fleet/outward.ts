@@ -238,7 +238,10 @@ export function createOutward(deps: OutwardDeps): Outward {
           }
           pairing = pairingWith(head.board);
           welcomed(to, head.board, head.protocolVersion, head.asks === true);
-          if (head.asks === true) asker = { ws, lastId: 0, waiting: new Map() };
+          // A server of another protocol is only there to be updated (or to update this machine): nothing is asked of it.
+          if (head.asks === true && machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, head.protocolVersion)) {
+            asker = { ws, lastId: 0, waiting: new Map() };
+          }
           beat(ws);
         } else {
           answer(ws, head, body, to, pairing)

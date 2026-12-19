@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { MachineFrame, type BoardFrame } from "@repo/contracts";
+import { MACHINE_PROTOCOL_VERSION, MachineFrame, type BoardFrame } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { ConnectionFile, StoredConnection } from "./connectionFile.ts";
@@ -21,7 +21,7 @@ const until = (check: () => void) => vi.waitFor(check, { timeout: 5_000, interva
 type Ask = Extract<MachineFrame, { type: "ask" }> & { params: unknown };
 
 /** A server's end: lets every machine in, says whether it takes asks, and hands the test what it is asked. */
-async function fakeServer(asks: boolean) {
+async function fakeServer(asks: boolean, protocolVersion = MACHINE_PROTOCOL_VERSION) {
   const sockets = new WebSocketServer({ noServer: true });
   const http = createServer();
   http.on("upgrade", (request, socket, head) =>
@@ -48,7 +48,7 @@ async function fakeServer(asks: boolean) {
       if (frame?.head.type !== "ask") return;
       asked.push({ ...frame.head, params: JSON.parse(new TextDecoder().decode(frame.body)) as unknown });
     });
-    ws.send(encodeFrame({ type: "welcome", board, protocolVersion: 2, ...(asks ? { asks: true } : {}) }));
+    ws.send(encodeFrame({ type: "welcome", board, protocolVersion, ...(asks ? { asks: true } : {}) }));
   });
   const answer = (id: number, result: unknown) =>
     socket!.send(
@@ -166,6 +166,13 @@ describe("a machine's asks over its connection to a Cortex", () => {
       name: "CortexUnreachableError",
       sent: false,
     });
+    expect(server.asked).toHaveLength(0);
+  });
+
+  it("aren't made to a Cortex of another protocol, which is only there to be updated", async () => {
+    const server = await fakeServer(true, MACHINE_PROTOCOL_VERSION + 1);
+    const { outward } = await connectedTo(server);
+    await expect(outward.ask(null, "callTool", {}, 1_000)).rejects.toMatchObject({ name: "CortexUnreachableError" });
     expect(server.asked).toHaveLength(0);
   });
 });
