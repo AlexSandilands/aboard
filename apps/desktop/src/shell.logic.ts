@@ -553,8 +553,27 @@ export function trayMcpItem(runnerUrl: string | null, cortexUrl: string | null):
     };
   if (cortexUrl)
     return {
-      label: "Copy Cortex's MCP URL",
+      label: "Copy the server's MCP URL",
       url: `${cortexUrl.replace(/\/+$/, "")}/mcp`,
     };
   return { label: "Copy MCP URL", url: null };
+}
+
+/** The tray's fixed words: the board list's heading and its sign-in item. The server, as the app's pages say. */
+export const TRAY_TEXT = { boards: "Server", signIn: "Sign in to the server…" } as const;
+
+/** The tray's tooltip: the app, the board on screen, and a server here that isn't running. */
+export function trayToolTip(productName: string, boardName: string | null, serverDown: boolean): string {
+  return `${productName}${boardName ? ` · ${boardName}` : ""}${serverDown ? " · this computer's server isn't running" : ""}`;
+}
+
+/** What the app asks before this computer stops running tasks for the server at `url`, to run the server here. */
+export function takeoverDialog(url: string): { message: string; detail: string; buttons: [string, string] } {
+  return {
+    message: "This computer runs tasks for another server",
+    detail:
+      `A computer runs tasks for one server. To run the server here, this computer stops working for ${url}; ` +
+      "remove it from that server's machines afterwards. Nothing on that server is deleted.",
+    buttons: ["Stop and run the server here", "Cancel"],
+  };
 }

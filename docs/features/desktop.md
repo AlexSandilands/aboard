@@ -37,14 +37,17 @@ versions before Cortex was the only server, reads as no choice, so the first run
   one board. Use this computer on that Cortex's page goes through the same code, so its dialog says to stop by removing
   the machine on Cortex.
 - **Boards from before Cortex.** When this computer's old board server left its data (`data.sqlite` in
-  `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), the first run says where, and that nothing in that folder changes.
-  **This computer** starts this computer's Cortex with that folder as its `BOARD_HOME` (`localCortexEnv`), and Cortex's
-  Settings › Integrations › Boards brings the boards in ([Migrating into Cortex](board-moves.md#migrating-into-cortex)).
+  `brandEnv("HOME")` or `~/.<id>`, `findOldBoard`), the first run leads with **Bring in my old boards** (recommended)
+  above **This computer**. Both start this computer's Cortex with that folder as its `BOARD_HOME` (`localCortexEnv`);
+  Bring in my old boards then opens it at Settings › Integrations › Boards' Bring them in row
+  (`OLD_BOARDS_SETTINGS_PATH` in contracts), only once that choice has taken this computer: every choice clears it
+  first, so a cancelled one doesn't carry over. The owner's click there brings them in
+  ([Migrating into Cortex](board-moves.md#migrating-into-cortex)). Bringing boards in is for the owner at a page
+  (`ownerOnlyTo`), so the app doesn't ask for it itself.
   **Export the old boards to a file…** is for a Cortex in the cloud or elsewhere: it asks where to save, runs
   `old-boards export` from the bundle (`runBundleCommand`), which reads the folder and changes nothing, and shows the
   file on a page of its own with **Show the file**. The app never runs the old board server.
-- **Windows** has no background service, so the first run says this computer's Cortex runs while the app is open, and to
-  put Cortex on an always-on machine for work overnight.
+- **Windows** has no background service, so the first run says this computer's server runs while the app is open.
 - **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
   two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
   `service cortex on`, and Somewhere else, when the service runs this computer's Cortex, `service cortex off` and
@@ -52,10 +55,10 @@ versions before Cortex was the only server, reads as no choice, so the first run
 - **A runner that works for another server.** Before This computer starts anything, the app asks where the runner
   connects (`ownRunner.worksElsewhere`: its API, or `connect status` while it is down). If that is a server other than
   this computer's own Cortex or the Cortex elsewhere being left (a runner joined with `connect` before this version,
-  say), Cortex here would start no runner beside it. So a dialog asks first: **Stop and run Cortex here** runs
+  say), Cortex here would start no runner beside it. So a dialog asks first: **Stop and run the server here** runs
   `connect stop` and goes on; **Cancel** changes nothing, as `setup this-machine` refuses then.
 - **Changing it.** The tray's **Where the server runs…** shows the first run again, with **Back** to leave it as it
-  was; so does **Choose where the server runs** on Can't reach Cortex and on the sign-in pages. A new choice first takes
+  was; so does **Choose where the server runs** on Can't reach the server and on the sign-in pages. A new choice first takes
   the runner off the Cortex elsewhere the user leaves (`connect stop`, only when its connection names that Cortex), then
   stops the server the app started, signs the app out of the Cortex it leaves, and starts the new one. The same choice
   again keeps the server running, and the app's handle on it.
@@ -123,7 +126,7 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
 - The tray menu: Open, the board on screen ([Boards on a Cortex](#boards-on-a-cortex)), **Copy MCP URL** (this computer's
   runner's `/mcp`, `http://127.0.0.1:<runner port>/mcp`, whenever one runs here: agents on this computer register it as
   `cortex`, and it passes every call on to Cortex with what only this computer knows, a folder, a session to link or an
-  image's path. With no runner here the item reads **Copy Cortex's MCP URL** and copies Cortex's own `/mcp`, which serves
+  image's path. With no runner here the item reads **Copy the server's MCP URL** and copies Cortex's own `/mcp`, which serves
   all its boards but refuses those. Neither carries a token: an agent of a Cortex elsewhere needs a credential of its
   own; `trayMcpItem` in `shell.logic.ts`), **Where the server runs…** ([the first run](#where-the-server-runs); off in dev), **Tray icon**, **Start at login**
   (packaged only; starts hidden), **Check for updates automatically**, the update item ([updates](#updates)),
@@ -193,7 +196,7 @@ The app shows one board at a time, of the one [Cortex](cortex.md) it runs or was
 elsewhere. The choice is in the tray, in a submenu named after the board on screen, and in Settings › Board › Desktop
 app › **Board on screen**. Both list Cortex's boards from its `GET /api/boards` (`readBoards` in `boardServers.ts`),
 archived ones left out but for the one on screen. When it can't list them a line says why: Not connected (no address
-yet), Not signed in (in the tray, **Sign in to Cortex…**), or Can't be reached. **Look again** reads the list again,
+yet), Not signed in (in the tray, **Sign in to the server…**), or Can't be reached. **Look again** reads the list again,
 and the app reads it every two minutes by itself.
 
 - **The address.** One Cortex, saved in `prefs.json` as an origin (`cortexUrl`) by the first run: this computer's
@@ -213,7 +216,7 @@ and the app reads it every two minutes by itself.
 - **Another version.** A Cortex page may be newer or older than the app. The new bridge methods are optional, the web
   app shows the board rows only when the shell has all of them (`boardsBridgeOf`), and `DesktopBoards` drops what a
   newer shell adds.
-- **No copy of a Cortex board is kept.** When it can't be reached the app shows [Can't reach Cortex](#the-apps-own-pages);
+- **No copy of a Cortex board is kept.** When it can't be reached the app shows [Can't reach the server](#the-apps-own-pages);
   a board already open stays on screen, read only, as a board does when its server goes away.
 
 ### Signing in to Cortex
@@ -238,13 +241,18 @@ and shows the app's sign-in page instead.
 ### The app's own pages
 
 Pages the app shows instead of a board (`shellPage.logic.ts`): the first run's Where should the server run? (three
-choices, This computer marked Recommended, and **Export the old boards to a file…** when there are old boards) and its
-address page, Starting the server, The server on this computer isn't running (**Start it again**, **Choose where the
-server runs**, **Open log folder**), Can't reach Cortex (**Try again**, **Choose where the server runs**, and the
-error), the old boards' export, and the sign-in pages above. **Choose where the server runs** is left out in dev
+choices of one short line each, This computer marked Recommended; with old boards, Bring in my old boards first ("Runs here. Confirm the import in Settings.") and
+recommended, and **Export the old boards to a file…**) and its
+address page (which says "After sign-in, this computer will run tasks for this server.", since connecting joins this
+computer's runner to it), Starting the server, The server on this computer isn't running (**Start it again**, **Choose where the
+server runs**, **Open log folder**), Can't reach the server (**Try again**, **Choose where the server runs**, and the
+error), the old boards' export, and the sign-in pages above (Sign in to `<host>`). They say "the server", never Cortex,
+as the first run does, and an empty line is left out. **Choose where the server runs** is left out in dev
 (`canChoose`). They are `data:` URLs without script: each button is a link to
 `https://app.invalid/<action>`, which the window catches while one of these pages is on screen (`shellActionOf`) and
-nowhere else. A Cortex page that fails to load shows Can't reach Cortex too.
+nowhere else. A Cortex page that fails to load shows Can't reach the server too. They take the default theme's colours from
+`STANDALONE_PAGE_TOKENS_CSS` in contracts, as the server's sign-in pages do. Filled buttons and tags take the message
+action pair, which stays readable in dark, where white on the accent doesn't.
 
 ### Use this computer
 

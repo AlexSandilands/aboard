@@ -73,9 +73,7 @@ export function SailSection({ task }: { task: TaskDetail }) {
         </EditingControls>
       )}
       {flag && flagged ? <FlagNotice task={task} runId={flag.id} reason={flagged} /> : null}
-      {runs.length === 0 ? (
-        <p className="px-1.5 text-xs text-muted-foreground">Sail hasn&apos;t run on this task.</p>
-      ) : (
+      {runs.length === 0 ? null : (
         // Keyed by task, so Show older starts closed on each task while the fold choice carries over.
         <RunList
           key={task.id}

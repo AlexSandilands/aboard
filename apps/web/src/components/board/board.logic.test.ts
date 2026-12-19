@@ -1,6 +1,7 @@
 import type { AttentionReason, BoardSnapshot, Project, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  attentionDetail,
   attentionItems,
   attentionLabel,
   buildLanes,
@@ -770,5 +771,27 @@ describe("buildLanes: column sorts", () => {
     const [lane] = buildLanes(board(tasks), { ...noFilters, priorityLane: true }, [], sorts);
     expect(lane!.priority).toBe(true);
     expect(lane!.cells.backlog.map((t) => t.id)).toEqual(["p-new", "p-old", "q-new"]);
+  });
+});
+
+describe("attentionDetail", () => {
+  // U1: the sidebar row's subtitle repeated its own badge ("Choose a machine" over "Choose a machine: Sail can't…").
+  it("drops the words the badge already says", () => {
+    expect(attentionDetail({ kind: "blocked_step", message: "Blocked: agree limits" })).toBe("Agree limits");
+  });
+
+  // code-web-astra R5: the badge is the whole prompt; the card says it too.
+  it("says nothing under Choose a machine", () => {
+    expect(
+      attentionDetail({ kind: "choose_machine", message: "Choose a machine: Sail can't start this without one" }),
+    ).toBeNull();
+  });
+
+  it("says nothing when the message is the badge", () => {
+    expect(attentionDetail({ kind: "import_failed", message: "Import failed" })).toBeNull();
+  });
+
+  it("keeps a message that adds something", () => {
+    expect(attentionDetail({ kind: "pr_checks_failing", message: "#87 checks failing" })).toBe("#87 checks failing");
   });
 });

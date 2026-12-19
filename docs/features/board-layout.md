@@ -345,7 +345,7 @@ An epic has no flags (no plan to start, no PR, no priority), and neither does a 
 show the section only once Sail has run on them, with the runs alone (collapsed unless a run needs a look).
 
 Under the settings come the run notice and the task's Sail runs (status, automation and age with **Retry** on the
-same line; what it did; runner, the thread and session as links, cost; and the error), or "Sail hasn't run on this task". The collapsed header reads what it may do
+same line; what it did; runner, the thread and session as links, cost; and the error), or nothing when Sail hasn't run on it. The collapsed header reads what it may do
 ("May start, review", "Not automated"; "Runs on this epic" for an epic, "Runs on this task" for a task for a person), from the same chips
 (`mayState`, so a task that follows the board's Auto-review counts review when the board has it on), or the attention
 message when a run needs a look.

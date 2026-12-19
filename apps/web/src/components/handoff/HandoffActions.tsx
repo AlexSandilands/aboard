@@ -198,16 +198,18 @@ function HeldT3Item({ task, on }: { task: TaskSummary; on: { machineId: string; 
 }
 
 /** An entry that can't be picked now, with why under it. */
-function HintedItem({ icon, label, hint }: { icon: ReactNode; label: string; hint: string }) {
+/** A thread or session that can't start yet: greyed, with why said once under them (HandoffHint). */
+function UnavailableItem({ icon, label }: { icon: ReactNode; label: string }) {
   return (
     <MenuItem disabled>
       {icon}
-      <span className="flex min-w-0 flex-col">
-        <span>{label}</span>
-        <span className="max-w-72 text-xs whitespace-normal text-muted-foreground">{hint}.</span>
-      </span>
+      {label}
     </MenuItem>
   );
+}
+
+function HandoffHint({ hint }: { hint: string }) {
+  return <p className="max-w-72 px-2 pb-1.5 text-xs text-muted-foreground">{hint}.</p>;
 }
 
 /** Copies a short pointer to the task (see taskReferenceLine), for a new session on any task status. */
@@ -291,18 +293,13 @@ export function HandoffMenu({
             </MenuItem>
           </>
         ) : t3Menus ? (
-          <HintedItem
-            icon={<T3Icon className="size-4.5 self-start sm:size-4" />}
-            label="New T3 Code thread…"
-            hint={cloudThreadHint(task, runOn.project, runOn.machines, anyPick)}
-          />
+          <UnavailableItem icon={<T3Icon className="size-4.5 sm:size-4" />} label="New T3 Code thread…" />
         ) : null}
         {!sessionOn ? (
-          <HintedItem
-            icon={<SquareTerminalIcon className="self-start" />}
-            label="New CLI session…"
-            hint={cloudThreadHint(task, runOn.project, runOn.machines, anyPick)}
-          />
+          <>
+            <UnavailableItem icon={<SquareTerminalIcon />} label="New CLI session…" />
+            <HandoffHint hint={cloudThreadHint(task, runOn.project, runOn.machines, anyPick)} />
+          </>
         ) : null}
         <SessionLaunchItems
           clis={taskClis}

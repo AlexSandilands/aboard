@@ -7,6 +7,11 @@ describe("stripFlags", () => {
     const kinds = ["agent_request", "session_failed", "import_failed", "pr_conflict"] as const;
     expect(stripFlags(kinds.map((kind) => ({ kind }))).map((r) => r.kind)).toEqual(["session_failed", "pr_conflict"]);
   });
+
+  // code-web-astra R5: the card and the sidebar say Choose a machine, and the panel's Run on is where to do it.
+  it("leaves choosing a machine to the Run on chip", () => {
+    expect(stripFlags([{ kind: "choose_machine" as const }])).toEqual([]);
+  });
 });
 
 describe("flagSection", () => {
