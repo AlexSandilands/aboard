@@ -7,6 +7,7 @@ import {
   BRAND_REPOSITORY,
   HOSTING_GUIDE_URL,
   boardFileName,
+  OLD_BOARDS_SETTINGS_PATH,
   JOIN_CODES_PATH,
   NewJoinCode,
   brandEnv,
@@ -107,7 +108,10 @@ import {
   parseDesktopNotification,
   pendingWhatsNew,
   shouldClearCache,
+  takeoverDialog,
+  TRAY_TEXT,
   trayMcpItem,
+  trayToolTip as trayToolTipText,
   updateMenuItem,
   updateMode,
   updateNotification,
@@ -596,7 +600,9 @@ async function loadShown(): Promise<void> {
     return;
   }
   shellPage = null;
-  void win.loadURL(boardPageUrl(pages, shown.board));
+  const page = boardPageUrl(pages, shown.board);
+  void win.loadURL(openOldBoards ? `${page}${OLD_BOARDS_SETTINGS_PATH}` : page);
+  openOldBoards = false;
   void refreshBoards();
 }
 
@@ -636,12 +642,19 @@ const firstRunPage = (): Extract<ShellPage, { kind: "first-run" }> => ({
   back: chosenSetup() !== null,
 });
 
+/**
+ * Set by the first run's Bring in my old boards once This computer is taken, until its board opens. Every choice
+ * clears it first, so one cancelled or failed doesn't send a later one to Settings.
+ */
+let openOldBoards = false;
+
 /** A choice under way: a second click while it runs would start the server twice and lose the app's hold on one. */
 let choosing = false;
 
 async function oneChoice(choose: () => Promise<void>): Promise<void> {
   if (choosing) return;
   choosing = true;
+  openOldBoards = false;
   try {
     await choose();
   } finally {
@@ -652,7 +665,11 @@ async function oneChoice(choose: () => Promise<void>): Promise<void> {
 async function runShellAction(action: ShellAction, url: string): Promise<void> {
   switch (action) {
     case "choose-this-computer":
-      return oneChoice(chooseThisComputer);
+      return oneChoice(() => chooseThisComputer());
+    case "bring-old-boards":
+      // This computer, opened at the row that brings the old boards in: the owner's click there brings them, as only
+      // the owner at a page may (#409, #410).
+      return oneChoice(() => chooseThisComputer({ oldBoards: true }));
     case "choose-cloud":
     case "choose-elsewhere":
       return showShellPage({
@@ -837,11 +854,7 @@ async function takeRunnerBack(url: string): Promise<boolean> {
   const options: Electron.MessageBoxOptions = {
     type: "question",
     title: productName,
-    message: "This computer runs tasks for another server",
-    detail:
-      `A computer runs tasks for one server. To run Cortex here, this computer stops working for ${url}; ` +
-      "remove it from that server's machines afterwards. Nothing on that server is deleted.",
-    buttons: ["Stop and run Cortex here", "Cancel"],
+    ...takeoverDialog(url),
     defaultId: 1,
     cancelId: 1,
     noLink: true,
@@ -863,10 +876,11 @@ async function handOverService(setup: DesktopSetup): Promise<void> {
 }
 
 /** This computer: start its Cortex, with this computer's runner inside it, and open it with no more questions. */
-async function chooseThisComputer(): Promise<void> {
+async function chooseThisComputer({ oldBoards = false } = {}): Promise<void> {
   const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
   const elsewhere = await ownRunner.worksElsewhere(leaving);
   if (elsewhere && !(await takeRunnerBack(elsewhere))) return;
+  openOldBoards = oldBoards;
   await switchTo("this-computer", localCortexUrl(process.env));
   forgetBoardSignals();
   showShellPage({ kind: "cortex-starting" });
@@ -882,7 +896,7 @@ async function chooseElsewhere(address: string): Promise<void> {
   const checked = await checkCortexAddress(address, plainFetch);
   let error = checked.ok ? null : checked.error;
   if (checked.ok && checked.url === localCortexUrl(process.env)) {
-    error = "That is this computer's own Cortex: choose This computer for it.";
+    error = "That is this computer's own server: choose This computer for it.";
   }
   if (!checked.ok || error) {
     showShellPage({ ...asked, error });
@@ -1100,7 +1114,7 @@ function buildTrayMenu(): Menu {
   return Menu.buildFromTemplate([
     { label: `Open ${productName}`, icon: menuIcon("app-window", dark), click: showWindow },
     {
-      label: shownName(shown, boardList) ?? "Cortex",
+      label: shownName(shown, boardList) ?? TRAY_TEXT.boards,
       icon: menuIcon("layout-grid", dark),
       submenu: boardMenuItems(dark),
     },
@@ -1204,14 +1218,12 @@ function refreshTrayMenu(): void {
 
 /** The tray's tooltip: the app, the board on screen, and a server that isn't running. */
 function trayToolTip(): string {
-  const name = shownName(shown, boardList);
-  const where = name ? ` · ${name} (Cortex)` : "";
-  return `${productName}${where}${localProblem && !server ? " · this computer's server isn't running" : ""}`;
+  return trayToolTipText(productName, shownName(shown, boardList), !!localProblem && !server);
 }
 
 /** The tray's board list: Cortex's boards, or a line saying why there are none, with what to do about it. */
 function boardMenuItems(dark: boolean): MenuItemConstructorOptions[] {
-  const items: MenuItemConstructorOptions[] = [{ label: "Cortex", enabled: false }];
+  const items: MenuItemConstructorOptions[] = [{ label: TRAY_TEXT.boards, enabled: false }];
   for (const board of boardList.boards) {
     const on = shellPage === null && isShown(shown, board);
     items.push({
@@ -1237,7 +1249,7 @@ function boardMenuItems(dark: boolean): MenuItemConstructorOptions[] {
 function listMenuItem(list: DesktopBoardList, note: string, dark: boolean): MenuItemConstructorOptions {
   if (list.status !== "signed-out") return { label: note, enabled: false };
   return {
-    label: "Sign in to Cortex…",
+    label: TRAY_TEXT.signIn,
     icon: menuIcon("log-in", dark),
     click: () => {
       showWindow();
@@ -1540,7 +1552,7 @@ if (app.requestSingleInstanceLock()) {
   ipcMain.handle(USE_THIS_COMPUTER_CHANNEL, (event, code: unknown) =>
     fromBoard(event)
       ? thisComputer.use(code)
-      : { outcome: "failed", error: "Only a Cortex page can ask to use this computer." },
+      : { outcome: "failed", error: "Only a page of the server can ask to use this computer." },
   );
   nativeTheme.on("updated", () => {
     // Hidden windows catch up on "show" (see createWindow).

@@ -66,6 +66,6 @@ export async function readBoards(origin: string, fetch: ServerFetch, shown: stri
   }
   if (response.status === 401) return empty("signed-out");
   const boards = response.ok ? listedBoards(await response.json().catch(() => null), shown) : null;
-  if (!boards) return empty("unreachable", `Cortex answered ${response.status} for its boards.`);
+  if (!boards) return empty("unreachable", `The server answered ${response.status} for its boards.`);
   return { status: "ok", boards, error: null };
 }

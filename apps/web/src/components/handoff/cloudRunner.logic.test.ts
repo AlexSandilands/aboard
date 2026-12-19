@@ -37,20 +37,18 @@ const hint = (
 describe("cloudThreadHint", () => {
   it("says why no machine can take a task on Any machine now", () => {
     const none = { machineId: null, reason: "engine is offline", skipped: [] };
-    expect(cloudThreadHint(task(), project, [machine], none)).toBe(
-      "Needs a runner: no machine can take it now (engine is offline)",
-    );
+    expect(cloudThreadHint(task(), project, [machine], none)).toBe("No machine can take it now: engine is offline");
   });
 
   it("asks for a machine when none is connected, whatever the task is", () => {
     for (const over of [{}, { status: "backlog" }, { status: "in_progress" }, { kind: "epic" }] as const) {
-      expect(hint(over, { machines: [] })).toContain("connect a machine");
+      expect(hint(over, { machines: [] })).toBe("Connect a machine first");
     }
   });
 
   it("never says one is missing when one is connected", () => {
     for (const over of [{}, { status: "backlog" }, { status: "in_progress" }, { kind: "epic" }] as const) {
-      expect(hint(over)).not.toContain("connect a machine");
+      expect(hint(over)).not.toContain("Connect a machine");
     }
   });
 
@@ -59,7 +57,15 @@ describe("cloudThreadHint", () => {
     expect(hint({ status: "backlog" })).toContain("under Run on");
     // The choice is locked once the task has started.
     expect(hint({ status: "in_progress" })).toContain("back to Planned");
-    expect(hint({ kind: "epic" })).toContain("epic");
+    expect(hint({ kind: "epic" })).toContain("its tasks one by one");
+  });
+
+  // U14: "runner" is the server's word, not the user's.
+  it("never says runner", () => {
+    for (const over of [{}, { status: "in_progress" }, { kind: "epic" }] as const) {
+      expect(hint(over)).not.toMatch(/runner/i);
+      expect(hint(over, { machines: [] })).not.toMatch(/runner/i);
+    }
   });
 
   it("asks for the repository a machine would clone", () => {

@@ -760,9 +760,11 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
 - **Local review** shows only the rounds a task already has, with no way to start another.
 - **An epic's delivery** offers **Integration branch** once GitHub is connected, and says to connect it until then
   (`/api/integrations/status`, which any device may read).
-- **Run on** offers the machines and **No machine**. A task with no machine says **Choose a machine**, one whose
-  machine can't take it now **Waiting for <machine>**. The picker offers machines that are offline too, and shows each
-  one's note and how many tasks it runs at once ([Fleet](fleet.md#choosing-a-machine-on-cortex)).
+- **Run on** offers the project default, **No machine** (which holds even once the project has a default), Any machine
+  and the machines. A task with no machine says **Choose a machine** on its card, one whose machine can't take it now
+  **Waiting for <machine>**. The picker offers machines that are offline too, with each one's note and a dot: green
+  ready, amber to set up or waiting, grey away. How many tasks a machine runs at once is set on the machine only
+  ([Fleet](fleet.md#choosing-a-machine-on-cortex)).
 - **Providers** (Settings, Agents) is a switch for each provider: which ones the machines use for the board's tasks. The
   board sends them the list with its other settings, and each machine keeps its own CLI paths and logins. With none on,
   no task starts and each says so ([Fleet](fleet.md#waiting-for-a-machine)).

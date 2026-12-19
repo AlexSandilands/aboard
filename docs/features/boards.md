@@ -75,8 +75,14 @@ one, as after archiving the first, it moves itself to `/b/<id>/`.
 - **The switcher** (`BoardSwitcher`) is at the top of the sidebar while there is another board to go to. Archived
   boards aren't in it, apart from the one that is open. It has no unread count: notifications, pop-ups and badges are
   delivered by a board's own open page.
-- **An archived board** shows a banner with **Restore** and is read-only the way an offline one is
-  ([Live sync](live-sync.md#offline)). What is the server's still works (`EditingControls ofServer`).
+- **An archived board** shows a banner with **Restore** and is read-only, like an offline one
+  ([Live sync](live-sync.md#offline)): what it holds still reads, with its controls disabled, and the board's own
+  add and lane actions (`EditingControls hideWhenArchived`) go rather than show disabled. The page writes nothing by
+  itself: it doesn't fill in its time zone or mark an opened task's notifications read until the boards list says the
+  board is open (`currentBoardTakesWrites`, `taskToMarkRead`), and a held task's offline note offers no Try now and no
+  reassignment (`offlineCallout`). What is the server's still works (`EditingControls ofServer`).
+- **A board deleted under an open page:** the stream's error makes the page read the boards list again, which shows it
+  closed.
 - **A board that was deleted or couldn't be opened** shows `ClosedBoard` in place of the app, with the other boards. It
   hears no events, so the page asks for the list every five seconds and opens once the board does.
 

@@ -157,7 +157,8 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   "Showing on board", is pressed and clears it. **Add task** opens the palette with the epic preselected.
 - A **Sail** button in the top bar switches automations on or off for the epic's tasks
   ([Sail](sail.md#switches-and-scopes); the band's header has the same button).
-- **Its tasks run on** in the top bar chooses where the epic's tasks run: a machine,
+- **Run on** in the top bar (the chip reads "Run on engine", or "Run on" while it follows the project) chooses where
+  the epic's tasks run: a machine,
   [Any machine](fleet.md#any-machine), or none to follow the project. A task's own choice still wins. It saves the
   choice only; nothing is handed over until a task starts. An epic starts with no choice: a task that becomes an
   epic drops its own machine (`makeEpic`), and migration 082 cleared any an epic kept from before. A task follows its
