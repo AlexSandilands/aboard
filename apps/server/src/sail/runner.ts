@@ -79,7 +79,7 @@ import {
   type RunnerResult,
   type RunPatch,
 } from "./types.ts";
-import { createWorktree, defaultBranchOf, removeWorktree, type Worktree } from "./worktrees.ts";
+import { canonicalPath, createWorktree, defaultBranchOf, removeWorktree, type Worktree } from "./worktrees.ts";
 
 // Carries out Sail's agent actions (docs/features/sail.md#runners): a new T3 Code thread, a nudge into
 // the task's live thread, or `claude -p` (or another CLI's headless mode) in a worktree of its own.
@@ -769,8 +769,9 @@ export function createSailRunner(deps: {
     if (isPlainFolder(project.workspaceRoot)) {
       const folder = project.workspaceRoot;
       // One run at a time there: two agents editing the same files, with no git to tell their changes apart, would
-      // undo each other's. The next one waits for a later pass (MachineWaitError), as for a machine that is busy.
-      const key = normalizeWorkspaceKey(folder);
+      // undo each other's. The next one waits for a later pass (MachineWaitError), as for a machine that is busy. By
+      // the real folder: two boards may name it two ways (a link to it, a trailing slash).
+      const key = normalizeWorkspaceKey(canonicalPath(folder));
       if (inPlainFolders.has(key)) {
         throw new MachineWaitError(`another of Sail's runs is working in ${folder}, which isn't a git repository`);
       }

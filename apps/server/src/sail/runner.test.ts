@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
@@ -311,15 +311,20 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       },
     });
     const two = setup({ plainFolders });
-    for (const b of [one, two]) b.h.services.projects.update(b.project.id, { workspaceRoot: folder });
+    // The other board names it by a link to it: the same folder.
+    const link = `${folder}-link`;
+    symlinkSync(folder, link, "dir");
+    one.h.services.projects.update(one.project.id, { workspaceRoot: folder });
+    two.h.services.projects.update(two.project.id, { workspaceRoot: link });
     const running = one.start({ options: { runner: "headless" } });
     try {
       await vi.waitFor(() => expect(one.jobs).toHaveLength(1));
       await expect(two.start({ options: { runner: "headless" } })).rejects.toThrow(MachineWaitError);
-      expect(two.jobs.map((job) => job.cwd)).not.toContain(folder);
+      expect(two.jobs.map((job) => job.cwd)).toEqual([]);
     } finally {
       finish();
       await running;
+      rmSync(link, { force: true });
       rmSync(folder, { recursive: true, force: true });
     }
   });

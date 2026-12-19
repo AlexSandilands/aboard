@@ -13,9 +13,9 @@ import {
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute } from "node:path";
 import { AppError } from "../errors.ts";
-import { projectFolderRefusal } from "../integrations/fleet/projectFolders.ts";
+import { isFullPath, projectFolderRefusal } from "../integrations/fleet/projectFolders.ts";
+import { canonicalPath } from "../sail/worktrees.ts";
 import type { Core } from "./core.ts";
 import type { ResolveMatch } from "./notifications.ts";
 import type { ProjectsService, Services } from "./types.ts";
@@ -173,14 +173,15 @@ export function createWorkingCopiesService(
     return mapping && (mapping.boardId === project.id || mapping.boardId === null) ? mapping : null;
   };
 
-  /** The runner's project rooted at `folder`, if it has one (not one whose folder merely holds it). */
+  /**
+   * The runner's project rooted at `folder`, if it has one (not one whose folder merely holds it), by the real folder:
+   * a link to it or a trailing slash names the same one.
+   */
   const projectAt = (folder: string): Project | null => {
-    try {
-      const found = deps.projects.resolve({ workspacePath: folder });
-      return found.workspaceRoot === folder ? found : null;
-    } catch {
-      return null;
-    }
+    const real = canonicalPath(folder);
+    return (
+      deps.projects.list().find((p) => p.workspaceRoot !== null && canonicalPath(p.workspaceRoot) === real) ?? null
+    );
   };
 
   const service: WorkingCopiesService = {
@@ -229,7 +230,7 @@ export function createWorkingCopiesService(
       const folder = project.folder ?? null;
       if (!folder) return known ?? adopt(project, null);
       const machineName = () => deps.services().settings.get().machineName;
-      if (isAbsolute(folder) && !existsSync(folder)) {
+      if (isFullPath(folder) && !existsSync(folder)) {
         throw new AppError(
           "CONFLICT",
           `${project.title}'s folder on ${machineName()}, ${folder}, isn't there any more`,
@@ -243,7 +244,8 @@ export function createWorkingCopiesService(
         machineName,
       });
       if (refusal) throw new AppError("CONFLICT", `${project.title} can't use that folder: ${refusal}`);
-      if (known?.workspaceRoot === folder) return known;
+      // Kept as Cortex spells it, judged by the real folder: a link to it, or a trailing slash, is the same folder.
+      if (known?.workspaceRoot && canonicalPath(known.workspaceRoot) === canonicalPath(folder)) return known;
       return core.write(() => {
         // The runner's project at exactly that folder, never one whose folder merely holds it: resolving `/notes/drafts`
         // would find `/notes`, another of the board's projects, and the two would take turns with its folder.

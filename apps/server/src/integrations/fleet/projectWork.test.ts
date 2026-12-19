@@ -8,7 +8,7 @@ import {
   type CustomTrigger,
 } from "@repo/contracts";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1164,6 +1164,31 @@ describe("a folder project's folder on its machine", () => {
     expect(() => mapped("p-own", trees)).toThrow(/runner's own/);
     expect(() => mapped("p-holds-own", dir)).toThrow(/holds the runner's own/);
     expect(mapped("p-ok", project).workspaceRoot).toBe(project);
+  });
+
+  it("is one folder however it is spelt: a link to it, or a trailing slash", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "folder-spelling-"));
+    stops.push(() => rmSync(dir, { recursive: true, force: true }));
+    const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: join(dir, "trees") });
+    stops.push(pair.stop);
+    const { runner } = pair;
+    const real = join(dir, "notes");
+    mkdirSync(real);
+    const link = join(dir, "notes-link");
+    symlinkSync(real, link, "dir");
+    const mapped = (id: string, folder: string) =>
+      runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
+    const first = mapped("p-1", real);
+    // Another of the board's projects can't take it by a link to it.
+    expect(() => mapped("p-2", link)).toThrow(/already another project's folder/);
+    // The same project named by the link, or with a trailing slash, is the same project.
+    expect(mapped("p-1", link).id).toBe(first.id);
+    expect(mapped("p-1", `${real}/`).id).toBe(first.id);
+    // An agent's project at a folder becomes the board's when Cortex names it with a trailing slash.
+    const drafts = join(dir, "drafts");
+    mkdirSync(drafts);
+    const agents = runner.services.projects.create({ title: "Drafts", workspaceRoot: drafts });
+    expect(mapped("p-3", `${drafts}/`).id).toBe(agents.id);
   });
 
   it("is still sent to the launch dialogs once it has gained a git remote the owner hasn't keyed it by", async () => {
