@@ -12,9 +12,10 @@ call on to your Cortex. That is the same on every such computer:
 Agents there need no credential. The runner tells Cortex which machine the call came from, so an agent can name its
 project by its folder, link its own session to a task and attach screenshots by path.
 
-An agent can also call Cortex itself: `http://127.0.0.1:4319/mcp` on this computer (what **Copy MCP URL** in the tray
-gives), or a Cortex in the cloud with a credential of its own ([Connecting an agent](hosting.md#connecting-an-agent)).
-There it has to name the project by its repository, and it can't link its own session or attach images by path.
+An agent can also call Cortex itself: `http://127.0.0.1:4319/mcp` on this computer (**Copy MCP URL** in the tray
+gives the runner's address; it offers Cortex's only when no runner runs here), or a Cortex in the cloud with a credential of its own ([Connecting an agent](hosting.md#connecting-an-agent)).
+There it has to name the project by its repository, and it can't link its own session or attach images by path: put
+screenshots in the PR instead.
 
 ## Add the server
 
@@ -41,7 +42,8 @@ T3 Code threads, Antigravity sessions and sessions you start yourself on the com
 computer's own MCP config. Sail's headless runs, and sessions started from the board, are given the runner's address
 by themselves.
 
-If you moved the runner with `ABOARD_RUNNER_PORT` (this computer's Cortex), `ABOARD_PORT` or the installer's `--port`,
+If you moved the runner with `ABOARD_RUNNER_PORT` (this computer's Cortex), `ABOARD_PORT` (a runner started with
+`--runner`) or the installer's `--port`,
 use that port. To see what answers on a port, run `curl http://127.0.0.1:4318/api/health` on the computer: a runner
 reports `"role":"runner"`, Cortex `"role":"cortex"`.
 

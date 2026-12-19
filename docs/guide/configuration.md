@@ -6,7 +6,9 @@ The defaults work for most people; nothing here is required.
 
 With **This computer** chosen at the [first run](install.md), Cortex keeps everything in `~/.aboard-cortex/`, and
 this computer's runner, which runs its tasks, keeps its own in `~/.aboard-runner/`. Set `ABOARD_CORTEX_HOME` and
-`ABOARD_RUNNER_HOME` to use other folders (`ABOARD_HOME` when you run `aboard-server` by hand). The browser and the
+`ABOARD_RUNNER_HOME` to use other folders, however you start it: the app, the background service, `aboard-server
+--cortex` or `pnpm start`. (`ABOARD_HOME` names the old board's folder there; it moves the data only of a Cortex
+started without `--cortex`, as in the [cloud](hosting.md).) The browser and the
 desktop app open the same Cortex, so you see the same boards however you open them. If you have
 [several boards](boards.md), each has a folder of its own in there.
 
@@ -16,7 +18,8 @@ The board server from before Cortex kept its data in `~/.aboard/`. Cortex only r
 ## Network and ports
 
 Cortex on this computer listens only on `127.0.0.1`, port 4319, and its runner on port 4318. Set `ABOARD_CORTEX_PORT`
-and `ABOARD_RUNNER_PORT` to move them (`ABOARD_PORT` when you run `aboard-server` by hand). All environment variables
+and `ABOARD_RUNNER_PORT` to move them (`ABOARD_PORT` and `ABOARD_BIND` only for a Cortex started without `--cortex`, or a
+runner started with `--runner`). All environment variables
 use the `ABOARD_` prefix. With `ABOARD_CORTEX_BIND=private` Cortex also listens on your network and tailnet, only for
 [machines that connect to it](fleet.md#a-machine-that-connects-by-itself): a caller from another computer needs a
 credential of its own, and the board's page opens on this computer alone. A [runner](fleet.md) on another machine
@@ -109,7 +112,7 @@ The desktop app, for Windows and Linux, starts Cortex for you and keeps it runni
 
 - Closing the window hides it to the tray; agents can still reach MCP. **Quit** from the tray stops the server the
   app started. One the Linux background service runs keeps running.
-- The tray menu has **Copy MCP URL** (Cortex's own `/mcp`), **Where the server runs…**, **Start at login** (starts
+- The tray menu has **Copy MCP URL** (this computer's runner's `/mcp`, which agents here register), **Where the server runs…**, **Start at login** (starts
   hidden in the tray) and **Restart server**.
 - If Cortex is already running on its port, the app uses it instead of starting a second one.
 - Links to PRs, tickets and T3 Code threads open in your browser or T3 Code, not inside the app.
