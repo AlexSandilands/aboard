@@ -731,7 +731,9 @@ export function createGithubHost(
     },
     async readRepoPr(ref) {
       await requireSignedIn(ref.host);
-      return asAppError(() => repoPrs.readRepoPr(ref));
+      const pr = await asAppError(() => repoPrs.readRepoPr(ref));
+      const owners = [...ownLogins()];
+      return owners.length > 0 ? { ...pr, owners } : pr;
     },
     async unchangedSince(ref, base, head, baseRef) {
       await requireSignedIn(ref.host);

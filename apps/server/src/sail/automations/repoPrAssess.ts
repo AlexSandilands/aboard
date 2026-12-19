@@ -92,6 +92,9 @@ export type SkipCode =
 
 export type Assessment = { kind: "skip"; code: SkipCode; why: string } | { kind: "review"; plan: RepoPrPlan };
 
+/** Whose `/sail` comments steer Sail on the PR: the viewer, and the app's owner where the viewer is the app. */
+const steersOf = (pr: RepoPr): ReadonlySet<string> => new Set([pr.viewer, ...(pr.owners ?? [])]);
+
 /** Skips after which nobody needs to approve the PR any more: it closed, it was stopped, or a person reviewed it. */
 export const ENDS_WAIT: ReadonlySet<SkipCode> = new Set(["not_open", "stopped", "person_reviewed"]);
 
@@ -101,9 +104,9 @@ export const ENDS_WAIT: ReadonlySet<SkipCode> = new Set(["not_open", "stopped", 
  */
 export function standingBlock(pr: RepoPr): { code: SkipCode; why: string } | null {
   if (pr.state !== "open" || pr.draft) return { code: "not_open", why: "not open, or a draft" };
-  const me = pr.viewer;
+  const steers = steersOf(pr);
   const controls = pr.comments
-    .filter((c) => c.author === me && parseReviewMarker(c.body) === null)
+    .filter((c) => c.author !== null && steers.has(c.author) && parseReviewMarker(c.body) === null)
     .flatMap((c) => {
       const command = parseControlCommand(c.body);
       return command ? [{ at: ts(c.createdAt), command }] : [];
@@ -190,8 +193,9 @@ export async function assessRepoPr(
   const head = pr.headOid;
 
   // The user's control comments (theirs, without a marker): the newest one wins.
+  const steers = steersOf(pr);
   const controls = pr.comments
-    .filter((c) => c.author === me && parseReviewMarker(c.body) === null)
+    .filter((c) => c.author !== null && steers.has(c.author) && parseReviewMarker(c.body) === null)
     .flatMap((c) => {
       const command = parseControlCommand(c.body);
       return command ? [{ at: ts(c.createdAt), command, id: c.id }] : [];

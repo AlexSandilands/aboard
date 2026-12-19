@@ -275,6 +275,11 @@ export interface RepoPr {
   isCrossRepository: boolean;
   /** The signed-in account, which Sail posts as. */
   viewer: string;
+  /**
+   * Who steers Sail on the PR with `/sail stop` and `/sail resume` besides the viewer: on a cloud server, which reads as
+   * its GitHub App, the app's owner (ADR 0034). Lower case; absent or empty where the viewer is the user.
+   */
+  owners?: string[];
   /** Issues the PR closes (`Closes #n`). */
   closingIssues: number[];
   /** Open issues in the same repository that mention the PR: often a bug report against it. */

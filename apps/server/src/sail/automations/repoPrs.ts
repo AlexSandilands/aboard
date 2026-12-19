@@ -775,7 +775,7 @@ export async function actRepoPr(
   if (data.kind === "repo_pr_poll_failed") return { status: "failed", error: data.error };
   const item = data;
   const { services, gitHosts, runner, config, run } = ctx;
-  const settings = otherPrsSettings(config);
+  let settings = otherPrsSettings(config);
   const ref = { host: item.host, repo: item.repo, number: item.number };
   const project = services.projects.get(item.projectId);
 
@@ -838,6 +838,26 @@ export async function actRepoPr(
   }
   const block = standingBlock(fresh);
   if (block) return { status: "skipped", summary: `PR #${item.number}: ${block.why}, so nothing was posted` };
+  // The owner's word, read again now too: the review ran for minutes, and approving may have been switched off, the
+  // automation turned off, or the PR linked to a task (then it is that task's PR, not someone else's) meanwhile.
+  const self = services.sail.automations().find((a) => a.key === SAIL_REVIEW_PRS);
+  const resolved = self ? services.sail.resolve(self, item.projectId, null) : null;
+  if (!resolved?.enabled || resolved.preview || !resolved.config) {
+    return {
+      status: "skipped",
+      summary: `PR #${item.number}: Review PRs was switched off meanwhile, so nothing was posted`,
+    };
+  }
+  settings = otherPrsSettings(resolved.config);
+  if (resolved.config.otherPrs !== true || !settings.authors.has(item.author)) {
+    return {
+      status: "skipped",
+      summary: `PR #${item.number}: other people's PRs were switched off meanwhile, so nothing was posted`,
+    };
+  }
+  if (taskPrNumbers(services, item.projectId, item.host, item.repo.toLowerCase()).has(item.number)) {
+    return { status: "skipped", summary: `PR #${item.number} was linked to a task meanwhile, so nothing was posted` };
+  }
   const current: RepoPrData = { ...item, plan: { ...item.plan, gate: approvalGate(fresh, settings) } };
 
   const issues = normaliseIssues(verdict.issues);
