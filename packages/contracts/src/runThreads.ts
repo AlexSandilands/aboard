@@ -68,7 +68,7 @@ export interface ThreadHandoff {
 
 /**
  * The agents linked to the task that may still be at work on it: the one rule for whether a new agent may start
- * beside them (Start planned's, docs/features/sail.md#start-planned). Every T3 thread and agent session linked to it
+ * beside them (Start planned's, docs/features/sail.md (Start planned tasks)). Every T3 thread and agent session linked to it
  * counts, however old and whoever started it, unless its latest word says it is done: a thread archived or settled,
  * or read idle (or anything but busy) after the last run that launched or messaged it ended, and a session read as not
  * busy. A thread with no word since then is unknown, and counts: the poll at a launch reads a thread that hasn't

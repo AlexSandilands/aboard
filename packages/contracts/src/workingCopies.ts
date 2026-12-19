@@ -300,7 +300,7 @@ export type TaskLinksReply = z.infer<typeof TaskLinksReply>;
 
 /**
  * `startCheck`: a machine asking Cortex, right before it launches the agent of a start Cortex sent it (run `runId`),
- * whether it still may. `refusal` says why not, null when it may (docs/features/sail.md#start-planned).
+ * whether it still may. `refusal` says why not, null when it may (docs/features/sail.md (Start planned tasks)).
  */
 export const StartCheckParams = z.object({ runId: z.string() });
 export type StartCheckParams = z.infer<typeof StartCheckParams>;

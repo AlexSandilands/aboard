@@ -359,7 +359,7 @@ export interface RunnerRequest {
   /**
    * Awaited right before the agent launches, after every wait (T3 Code coming up, the repository's gate, the worktree):
    * throws a RunAbandonedError to launch nothing. A machine asks Cortex here whether a start it sent still may
-   * (`startCheck`, docs/features/sail.md#start-planned).
+   * (`startCheck`, docs/features/sail.md (Start planned tasks)).
    */
   beforeLaunch?: () => Promise<void>;
   /**

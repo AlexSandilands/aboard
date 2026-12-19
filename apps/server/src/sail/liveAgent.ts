@@ -4,7 +4,7 @@ import { STARTS_AGENTS } from "./limits.ts";
 
 /**
  * Why no new agent may start on the task now, or null when one may: the board's one answer to "does this task have a
- * live agent?" (docs/features/sail.md#start-planned). An agent run of it still queued or running (`except`, the run
+ * live agent?" (docs/features/sail.md (Start planned tasks)). An agent run of it still queued or running (`except`, the run
  * asking, aside), or any thread or session linked to it whose latest word isn't that it is done (`liveAgentLinks`).
  * Asked where an agent is about to launch: by Start planned's check and action on Cortex, and by the machine right
  * before its launch, after every wait (`startRefusal`).
