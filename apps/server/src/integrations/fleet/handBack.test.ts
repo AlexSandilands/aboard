@@ -753,6 +753,27 @@ describe("a held task put back from a backup", () => {
     expect(s.holds.generation(task.id)).toBe(before);
   });
 
+  it("leaves a start on its way going when SQLite rolls a forced restore back by itself", async () => {
+    const { board, machine, task } = await setup({ boardRole: "cortex" });
+    const s = board.services;
+    const bound = board.integrations.remoteWork.bindTask(machine.id, task.id);
+    const dump = s.backup.dump();
+    const bundle = dump.tasks.find((b) => b.task.id === task.id)!;
+    bundle.task = { ...bundle.task, title: "x".repeat(2_000_000) };
+    // No room for the task's row: SQLite ends the transaction itself (SQLITE_FULL), after the hold was ended.
+    const pages = (board.db.prepare("PRAGMA page_count").get() as { page_count: number }).page_count;
+    board.db.exec(`PRAGMA max_page_count = ${pages}`);
+    try {
+      expect(() => asOwner(() => s.backup.restoreTask(dump, task.number, { force: true, actor: "user" }))).toThrow(
+        /full/i,
+      );
+    } finally {
+      board.db.exec("PRAGMA max_page_count = 1073741823");
+    }
+    expect(s.holds.get(task.id)?.machineId).toBe(machine.id);
+    expect(() => bound.check()).not.toThrow();
+  });
+
   it("leaves a start on its way to the machine going when a forced restore fails after it ended the hold", async () => {
     const { board, machine, task } = await setup({ boardRole: "cortex" });
     const s = board.services;

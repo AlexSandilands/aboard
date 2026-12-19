@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // The migrations before 069 are checked at the schema they left, with the names it had.
 import { SCHEMA_BEFORE_SAIL } from "../test/boardBeforeSail.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { migrationNames, openDatabase, schemaVersion } from "./database.ts";
+import { migrationNames, onRollback, openDatabase, readTransaction, schemaVersion, transaction } from "./database.ts";
 
 describe("migrations", () => {
   let dir: string | null = null;
@@ -986,4 +986,57 @@ describe("commits", () => {
     },
     PROCESS_TEST_TIMEOUT,
   );
+});
+
+describe("undoing what a write changed beside the database", () => {
+  const memory = () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE t (v TEXT)");
+    return db;
+  };
+
+  it("runs every undo, latest first, when one throws, and throws the write's own error", () => {
+    const db = memory();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const ran: string[] = [];
+    const failing = new Error("the write failed");
+    expect(() =>
+      transaction(db, () => {
+        onRollback(db, () => ran.push("first"));
+        onRollback(db, () => {
+          throw new Error("an undo failed");
+        });
+        onRollback(db, () => ran.push("last"));
+        throw failing;
+      }),
+    ).toThrow(failing);
+    expect(ran).toEqual(["last", "first"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("an undo failed"));
+  });
+
+  it("keeps nothing a read registered for a later write that fails", () => {
+    const db = memory();
+    const ran: string[] = [];
+    readTransaction(db, () => onRollback(db, () => ran.push("read")));
+    expect(() =>
+      transaction(db, () => {
+        throw new Error("the write failed");
+      }),
+    ).toThrow("the write failed");
+    expect(ran).toEqual([]);
+  });
+
+  it("undoes, and throws SQLite's own error, when SQLite rolled the write back by itself", () => {
+    const db = memory();
+    const pages = (db.prepare("PRAGMA page_count").get() as { page_count: number }).page_count;
+    db.exec(`PRAGMA max_page_count = ${pages}`);
+    const ran: string[] = [];
+    expect(() =>
+      transaction(db, () => {
+        onRollback(db, () => ran.push("undone"));
+        db.prepare("INSERT INTO t (v) VALUES (?)").run("x".repeat(2_000_000));
+      }),
+    ).toThrow(/full/i);
+    expect(ran).toEqual(["undone"]);
+  });
 });

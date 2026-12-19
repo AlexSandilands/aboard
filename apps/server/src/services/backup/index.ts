@@ -264,8 +264,8 @@ export function createBackupService(
         if (!repos.projects.get(projectId)) restoreProjectOf(current, number, projectId, fx);
         // A stale pointer to where it went (livePointer): it lives here again.
         db.prepare("DELETE FROM moved_tasks WHERE task_id = ?").run(taskId);
-        // Ended here, not by the cascade, so a start still on its way to the holder sees it (holds.generation). After
-        // every refusal: the generation lives outside the transaction, and a rolled-back restore mustn't move it.
+        // Ended here, not by the cascade, so a start still on its way to the holder sees it (holds.generation). A restore
+        // refused after this rolls the generation back with the write (`onRollback`), so the start goes on.
         if (holder) repos.holds.delete(taskId);
         // Restoring a task brings it back to the board, even one that was in the backup's trash.
         const task: BackupRow = {

@@ -155,18 +155,19 @@ const FOREIGN_KEYS_OFF = "-- migrate: foreign_keys off";
  * (localRunner.ts), and a write to one must never think it is inside another's transaction.
  */
 const depths = new WeakMap<Db, number>();
-/** What to undo outside the database when the transaction open on it rolls back, in the order registered. */
+/**
+ * What to undo outside the database if the write open on it rolls back, in the order registered. Only a write
+ * (`transaction`) has a list: a read commits nothing that could be undone.
+ */
 const undos = new WeakMap<Db, Array<() => void>>();
 
 /**
- * Undoes `undo` if the transaction open on `db` rolls back: for state kept beside the database (in memory) that a write
- * changes. Outside a transaction there is nothing to roll back, so it is never run.
+ * Undoes `undo` if the write open on `db` rolls back: for state kept beside the database (in memory) that a write
+ * changes. Outside a write there is nothing to roll back, so it is never run. `undo` must be synchronous: it runs before
+ * the write's error is thrown on, and nothing waits for it.
  */
 export function onRollback(db: Db, undo: () => void): void {
-  if ((depths.get(db) ?? 0) === 0) return;
-  const list = undos.get(db) ?? [];
-  list.push(undo);
-  undos.set(db, list);
+  undos.get(db)?.push(undo);
 }
 
 /** Runs `fn` in a transaction. Nested calls join the outer transaction. */
@@ -175,14 +176,26 @@ export function transaction<T>(db: Db, fn: () => T): T {
   if (depth > 0) return fn();
   db.exec("BEGIN IMMEDIATE");
   depths.set(db, 1);
+  undos.set(db, []);
   try {
     const result = fn();
     db.exec("COMMIT");
     return result;
   } catch (error) {
-    db.exec("ROLLBACK");
-    // Latest first, so each puts back what was there before it.
-    for (const undo of (undos.get(db) ?? []).reverse()) undo();
+    const undoing = undos.get(db) ?? [];
+    undos.delete(db);
+    // SQLite may have rolled back by itself already (a full disk): rolling back again would throw over the cause.
+    if (db.isTransaction) db.exec("ROLLBACK");
+    // Latest first, so each puts back what was there before it; one that fails leaves the others to run.
+    for (const undo of undoing.reverse()) {
+      try {
+        undo();
+      } catch (failed) {
+        console.warn(
+          `[db] couldn't undo what a rolled-back write changed: ${failed instanceof Error ? failed.message : String(failed)}`,
+        );
+      }
+    }
     throw error;
   } finally {
     depths.delete(db);
