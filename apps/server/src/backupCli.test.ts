@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { BOARDS_PATH, BRAND, brandEnv, SERVICE_SWITCHES_FILE, type BoardSnapshot, type Health } from "@repo/contracts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { runBackupCommand } from "./backupCli.ts";
+import { isEntry, runBackupCommand } from "./backupCli.ts";
 import { openDatabase } from "./db/database.ts";
 import { startServer } from "./server.ts";
 import { writeServerFile } from "./serverFile.ts";
@@ -319,4 +319,13 @@ it("is about the first board, running or not, unless it is told another", { time
   expect(existsSync(personal.folder)).toBe(false);
   // Bringing the whole board back is what makes it again.
   expect((await backup("import", dump, "--board", "Personal")).out).toContain("Restored 1 task(s)");
+});
+
+it("runs as the program only when node was started on it, and an argument that is no file is not it", () => {
+  const self = fileURLToPath(new URL("./backupCli.ts", import.meta.url));
+  expect(isEntry(self, import.meta.url)).toBe(false);
+  expect(isEntry(self, new URL("./backupCli.ts", import.meta.url).href)).toBe(true);
+  // `node -e '…' -- missing` leaves argv[1] a word that names no file: importing the module must not throw.
+  expect(isEntry("nonexistent-arg", new URL("./backupCli.ts", import.meta.url).href)).toBe(false);
+  expect(isEntry(undefined, new URL("./backupCli.ts", import.meta.url).href)).toBe(false);
 });

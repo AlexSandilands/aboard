@@ -301,7 +301,16 @@ export async function runBackupCommand(argv: string[], env: NodeJS.ProcessEnv = 
   }
 }
 
-const entry = process.argv[1];
-if (entry && realpathSync(resolve(entry)) === realpathSync(fileURLToPath(import.meta.url))) {
+/** Whether node was started on the module at `url`: `entry` is `process.argv[1]`, which may name no file at all. */
+export function isEntry(entry: string | undefined, url: string): boolean {
+  if (!entry) return false;
+  try {
+    return realpathSync(resolve(entry)) === realpathSync(fileURLToPath(url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntry(process.argv[1], import.meta.url)) {
   process.exitCode = await runBackupCommand(process.argv.slice(2));
 }
