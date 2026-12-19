@@ -1,8 +1,7 @@
 import {
   customAutomationKey,
-  type ApplyAutomationDraftInput,
   type AutomationBundle,
-  type AutomationDraft,
+  type AutomationRequest,
   type CreateCustomAutomationInput,
   type CustomAutomation,
   type ImportAutomationInput,
@@ -67,32 +66,37 @@ export const useImportCustomAutomation = () =>
     api<ImportedAutomation>("/api/sail/custom/import", { body: input }),
   );
 
-/** The file for an automation: what it shares, without its projects and the tools filling its slots. */
+/**
+ * The file for an automation: what it shares, without its projects and the tools filling its slots. A skill the board
+ * doesn't hold is read from `machineId`, when given.
+ */
 export const useExportCustomAutomation = () =>
-  useCustomMutation((id: string) => api<AutomationBundle>(`/api/sail/custom/${enc(id)}/export`));
+  useCustomMutation(({ id, machineId }: { id: string; machineId?: string | null }) =>
+    api<AutomationBundle>(`/api/sail/custom/${enc(id)}/export${machineId ? `?machineId=${enc(machineId)}` : ""}`),
+  );
 
 export const useDeleteCustomAutomation = () =>
   useCustomMutation((id: string) => api<void>(`/api/sail/custom/${enc(id)}`, { method: "DELETE" }));
 
-/** One draft; an error once it was imported, dismissed or expired. */
-export function useAutomationDraft(id: string | undefined) {
+/** What waits for the owner's yes on an automation; null when nothing does. */
+export function useAutomationRequest(id: string) {
   return useQuery({
-    queryKey: [...queryKeys.automationDrafts, id],
-    queryFn: ({ signal }) => api<AutomationDraft>(`/api/sail/drafts/${enc(id ?? "")}`, { signal }),
-    enabled: Boolean(id),
+    queryKey: [...queryKeys.customAutomations, id, "request"],
+    queryFn: ({ signal }) => api<AutomationRequest | null>(`/api/sail/custom/${enc(id)}/request`, { signal }),
     staleTime: 0,
     retry: false,
   });
 }
 
-/** Applies a draft that replaces a custom automation: it changes in place, keeping its id and history. */
-export const useApplyAutomationDraft = () =>
-  useCustomMutation(({ id, ...input }: ApplyAutomationDraftInput & { id: string }) =>
-    api<ImportedAutomation>(`/api/sail/drafts/${enc(id)}/apply`, { body: input }),
+/** The owner's yes to the version they read: the server refuses it when that has changed since. */
+export const useApproveAutomation = () =>
+  useCustomMutation(({ id, version }: { id: string; version: string }) =>
+    api<CustomAutomation>(`/api/sail/custom/${enc(id)}/approve`, { body: { version } }),
   );
 
-export const useDismissAutomationDraft = () =>
-  useCustomMutation((id: string) => api<void>(`/api/sail/drafts/${enc(id)}`, { method: "DELETE" }));
+/** Takes a proposed change away, or an automation that never got a yes with it. */
+export const useDismissAutomationRequest = () =>
+  useCustomMutation((id: string) => api<void>(`/api/sail/custom/${enc(id)}/request`, { method: "DELETE" }));
 
 /**
  * Runs a draft script once, for real (it can act): the result is shown where it was asked for, so a failure is

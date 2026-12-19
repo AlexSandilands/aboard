@@ -1,5 +1,6 @@
 import { taskNumberValue, SAIL_ALL_RUNS, RUN_DELETE_IDS_MAX, type SailRun, type SailRunFilter } from "@repo/contracts";
 import { ListChecksIcon, SearchIcon, Trash2Icon } from "lucide-react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { useEffect, useMemo, useState } from "react";
 import { SettingsGroup } from "~/components/settings/settingsLayout";
 import { Button } from "~/components/ui/button";
@@ -160,15 +161,17 @@ export function RunHistory({
                 : "Select all loaded"}
           </label>
           <div className="ms-auto flex items-center gap-2">
-            <Button
-              size="xs"
-              variant="destructive-outline"
-              disabled={ticked.length === 0}
-              onClick={() => setTarget({ kind: "ids", ids: ticked })}
-            >
-              <Trash2Icon />
-              Delete selected
-            </Button>
+            <EditingControls>
+              <Button
+                size="xs"
+                variant="destructive-outline"
+                disabled={ticked.length === 0}
+                onClick={() => setTarget({ kind: "ids", ids: ticked })}
+              >
+                <Trash2Icon />
+                Delete selected
+              </Button>
+            </EditingControls>
             <Button
               size="xs"
               variant="ghost-muted"
@@ -213,9 +216,11 @@ export function RunHistory({
         onLoadMore={() => void history.fetchNextPage()}
         cleanUp={
           <Menu>
-            <MenuTrigger render={<Button size="xs" variant="ghost-muted" disabled={runs.length === 0} />}>
-              Clean up…
-            </MenuTrigger>
+            <EditingControls>
+              <MenuTrigger render={<Button size="xs" variant="ghost-muted" disabled={runs.length === 0} />}>
+                Clean up…
+              </MenuTrigger>
+            </EditingControls>
             <MenuPopup align="end">
               <MenuItem onClick={() => setSelecting(true)}>
                 <ListChecksIcon />
@@ -580,8 +585,8 @@ function DeleteDialog({
                 </p>
               ) : null}
               <p className="text-muted-foreground">
-                Runs aren't part of backups, so this can't be undone, and the Stats page and digests count runs, so
-                deleting them changes those too.
+                Runs aren't part of backups, so this can't be undone, and the Stats page counts runs, so deleting them
+                changes those too.
               </p>
             </>
           )}

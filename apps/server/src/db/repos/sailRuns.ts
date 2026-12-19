@@ -50,6 +50,8 @@ interface RunRow {
   machine_id: string | null;
   machine_name: string | null;
   checkout_path: string | null;
+  sent_to_id: string | null;
+  sent_to_name: string | null;
 }
 
 const toRun = (r: RunRow): SailRun => ({
@@ -80,6 +82,7 @@ const toRun = (r: RunRow): SailRun => ({
   updatedAt: r.updated_at,
   machine: r.machine_id ? { id: r.machine_id, name: r.machine_name ?? "" } : null,
   checkoutPath: r.checkout_path,
+  sentTo: r.sent_to_id ? { id: r.sent_to_id, name: r.sent_to_name ?? "" } : null,
 });
 
 const toRow = (r: SailRun) => ({
@@ -111,6 +114,8 @@ const toRow = (r: SailRun) => ({
   machine_id: r.machine?.id ?? null,
   machine_name: r.machine?.name ?? null,
   checkout_path: r.checkoutPath ?? null,
+  sent_to_id: r.sentTo?.id ?? null,
+  sent_to_name: r.sentTo?.name ?? null,
 });
 
 /** What a hand delete weighs about a run before it goes (see the service's `deleteRuns`). */
@@ -122,6 +127,13 @@ export interface RunDeleteFacts {
   createdAt: string;
   runner: string | null;
   worktreePath: string | null;
+  /** The machine the run's work was done on (its own run there, sent there, or counted there), else null. */
+  machineId: string | null;
+  /**
+   * Its task is still held by a machine, or was taken from one that hasn't been told yet: either way the machine hasn't
+   * been told to clean up after it.
+   */
+  heldTask: boolean;
   /** On a task that isn't done or archived. */
   openTask: boolean;
   /** The newest succeeded answer of a scheduled agent in its project: what its next run is handed. */
@@ -280,10 +292,17 @@ export function createSailRunsRepo(sql: Sql) {
           created_at: string;
           runner: string | null;
           worktree_path: string | null;
+          machine: string | null;
+          held_task: number;
           open_task: number;
           latest_answer: number;
         }>(
           `SELECT r.id, r.automation, r.task_id, r.status, r.created_at, r.runner, r.worktree_path,
+             COALESCE(r.machine_id, r.sent_to_id, r.ran_on_id) AS machine,
+             r.task_id IS NOT NULL AND (
+               EXISTS (SELECT 1 FROM task_holds h WHERE h.task_id = r.task_id)
+               OR EXISTS (SELECT 1 FROM lost_holds l WHERE l.task_id = r.task_id)
+             ) AS held_task,
              r.task_id IS NOT NULL AND EXISTS (
                SELECT 1 FROM tasks t WHERE t.id = r.task_id AND t.status <> 'done' AND t.archived_at IS NULL
                  AND t.deleted_at IS NULL
@@ -307,6 +326,8 @@ export function createSailRunsRepo(sql: Sql) {
           createdAt: r.created_at,
           runner: r.runner,
           worktreePath: r.worktree_path,
+          machineId: r.machine,
+          heldTask: r.held_task === 1,
           openTask: r.open_task === 1,
           latestAnswer: r.latest_answer === 1,
         }));
@@ -327,6 +348,36 @@ export function createSailRunsRepo(sql: Sql) {
     update(run: SailRun): void {
       sql.update("sail_runs", toRow(run));
     },
+    /**
+     * On a cloud server: the machine a run's agent went to (`086_sail_run_ran_on.sql`), whose caps it counts toward.
+     * Not part of SailRun, so a save of the run leaves it as it is.
+     */
+    setRanOn(id: string, machineId: string): void {
+      sql.run("UPDATE sail_runs SET ran_on_id = ? WHERE id = ?", machineId, id);
+    },
+    /** A machine's runs adopted for a task it has no row of, by the end of their key (`ADOPTED_TASK_MARK` and the id). */
+    adoptedForTask(keyEnd: string): SailRun[] {
+      return sql
+        .all<RunRow>(
+          "SELECT * FROM sail_runs WHERE dedupe_key LIKE 'machine:%' AND substr(dedupe_key, -length(?)) = ?",
+          keyEnd,
+          keyEnd,
+        )
+        .map(toRun);
+    },
+    /** On a machine: the task's count an adopted run was sent with (migration 104). Not part of SailRun either. */
+    setFence(id: string, fence: number): void {
+      sql.run("UPDATE sail_runs SET fence = ? WHERE id = ?", fence, id);
+    },
+    fenceOf(id: string): number | null {
+      return sql.get<{ fence: number | null }>("SELECT fence FROM sail_runs WHERE id = ?", id)?.fence ?? null;
+    },
+    /** The machine `setRanOn` recorded, or null. */
+    ranOn(id: string): string | null {
+      return (
+        sql.get<{ ran_on_id: string | null }>("SELECT ran_on_id FROM sail_runs WHERE id = ?", id)?.ran_on_id ?? null
+      );
+    },
     /** Marks a run as given up on because `machineId` couldn't be reached (migration 060). */
     markUnreachable(id: string, machineId: string): void {
       sql.run("UPDATE sail_runs SET unreachable_machine_id = ? WHERE id = ?", machineId, id);
@@ -335,25 +386,16 @@ export function createSailRunsRepo(sql: Sql) {
     clearUnreachable(id: string): void {
       sql.run("UPDATE sail_runs SET unreachable_machine_id = NULL WHERE id = ?", id);
     },
+    /** None of the runs given up on because `machineId` couldn't be reached can be read there any more. */
+    forgetUnreachable(machineId: string): void {
+      sql.run("UPDATE sail_runs SET unreachable_machine_id = NULL WHERE unreachable_machine_id = ?", machineId);
+    },
     /** The failed runs given up on because `machineId` couldn't be reached, oldest first. */
     unreachableOn(machineId: string): SailRun[] {
       return sql
         .all<RunRow>(
           `SELECT * FROM sail_runs WHERE unreachable_machine_id = ? AND status = 'failed' ORDER BY created_at, id`,
           machineId,
-        )
-        .map(toRun);
-    },
-    /** Task-less runs of these automations that were retried since `since` (by when the run last changed). */
-    retriedTaskless(automations: readonly string[], since: string): SailRun[] {
-      if (automations.length === 0) return [];
-      return sql
-        .all<RunRow>(
-          `SELECT * FROM sail_runs WHERE task_id IS NULL AND dedupe_key LIKE ? AND updated_at >= ?
-           AND automation IN (SELECT value FROM json_each(?))`,
-          `${RETRIED_PREFIX}%`,
-          since,
-          jsonList(automations),
         )
         .map(toRun);
     },
@@ -382,16 +424,36 @@ export function createSailRunsRepo(sql: Sql) {
      * The newest real run of a scheduled agent in a project that succeeded and left an answer: the one whose handover
      * the next run gets. A failed or skipped run leaves no answer to pick, so the one before it still counts.
      */
-    lastScheduledAnswer(automation: string, projectId: string, options: { own?: boolean } = {}): SailRun | null {
+    lastScheduledAnswer(automation: string, projectId: string, sentTo: string | null = null): SailRun | null {
       const row = sql.get<RunRow>(
         `SELECT * FROM sail_runs WHERE automation = ? AND project_id = ? AND task_id IS NULL AND dry_run = 0
          AND status = 'succeeded' AND json_extract(output_json, '$.kind') = 'scheduled_agent'
-         ${options.own ? "AND machine_id IS NULL" : ""}
+         AND (? IS NULL OR sent_to_id = ?)
          ORDER BY finished_at DESC, rowid DESC LIMIT 1`,
         automation,
         projectId,
+        sentTo,
+        sentTo,
       );
       return row ? toRun(row) : null;
+    },
+    /**
+     * The machines real runs of these automations in the project worked on since `since` (each once, by id): sent
+     * there, replayed from there, or gone there with their task.
+     */
+    machinesSince(projectId: string, automations: readonly string[], since: string): string[] {
+      return sql
+        .all<{ machine: string }>(
+          `SELECT DISTINCT COALESCE(machine_id, sent_to_id, ran_on_id) AS machine FROM sail_runs
+           WHERE dry_run = 0 AND created_at >= ? AND automation IN (SELECT value FROM json_each(?))
+           AND (project_id = ? OR task_id IN (SELECT id FROM tasks WHERE project_id = ?))
+           AND COALESCE(machine_id, sent_to_id, ran_on_id) IS NOT NULL ORDER BY machine`,
+          since,
+          jsonList(automations),
+          projectId,
+          projectId,
+        )
+        .map((r) => r.machine);
     },
     /** The run that made this headless session, if any. */
     forSession(sessionId: string): SailRun | null {
@@ -494,19 +556,22 @@ export function createSailRunsRepo(sql: Sql) {
         .all<RunRow>(
           // A run replayed from a machine has its worktree there: that machine cleans it up.
           `SELECT * FROM sail_runs WHERE runner = 'headless' AND worktree_path IS NOT NULL
-           AND finished_at IS NOT NULL AND machine_id IS NULL ORDER BY finished_at, id`,
+           AND finished_at IS NOT NULL AND machine_id IS NULL AND sent_to_id IS NULL ORDER BY finished_at, id`,
         )
         .map(toRun);
     },
     /** Real runs that finished at or after `from` and before `to`, oldest first, leaving out these automations. */
-    between(from: string, to: string, except: readonly string[]): SailRun[] {
+    between(from: string, to: string, except: readonly string[], machineId: string | null = null): SailRun[] {
       return sql
         .all<RunRow>(
           `SELECT * FROM sail_runs WHERE dry_run = 0 AND finished_at >= ? AND finished_at < ?
-           AND automation NOT IN (SELECT value FROM json_each(?)) ORDER BY finished_at, id`,
+           AND automation NOT IN (SELECT value FROM json_each(?))
+           AND (? IS NULL OR COALESCE(machine_id, sent_to_id, ran_on_id) = ?) ORDER BY finished_at, id`,
           from,
           to,
           jsonList(except),
+          machineId,
+          machineId,
         )
         .map(toRun);
     },
@@ -514,7 +579,8 @@ export function createSailRunsRepo(sql: Sql) {
      * Real runs of these automations that started at or after `since`, leaving out the ones that start no agent: Fix
      * PRs give-ups, thread resolving and no-action records, failed check scripts and Start planned's hand-overs to a
      * machine, retried or not. Only the runs made where
-     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it.
+     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it, sent to it or, on a
+     * cloud server, that ran there (`ran_on_id`).
      */
     startedSince(automations: readonly string[], since: string, machineId: string | null = null): number {
       // A retried run's key is `retried:<id>:<key>`, and an id has no colon.
@@ -527,7 +593,8 @@ export function createSailRunsRepo(sql: Sql) {
       ].flatMap((prefix) => [`${prefix}%`, `${RETRIED_PREFIX}%:${prefix}%`]);
       return (
         sql.get<{ n: number }>(
-          `SELECT COUNT(*) AS n FROM sail_runs WHERE dry_run = 0 AND started_at >= ? AND machine_id IS ?
+          `SELECT COUNT(*) AS n FROM sail_runs WHERE dry_run = 0 AND started_at >= ?
+           AND COALESCE(machine_id, sent_to_id, ran_on_id) IS ?
            AND automation IN (SELECT value FROM json_each(?))
            ${noAgent.map(() => "AND dedupe_key NOT LIKE ?").join(" ")}`,
           since,
@@ -539,12 +606,12 @@ export function createSailRunsRepo(sql: Sql) {
     },
     /**
      * What real runs created at or after `since` cost, in USD. Like `startedSince`, only the runs made where
-     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it.
+     * `machineId` says: null for this server's own, a machine's id for the runs replayed from it or sent to it.
      */
     spendSince(since: string, machineId: string | null = null): number {
       return (
         sql.get<{ total: number | null }>(
-          "SELECT SUM(cost_usd) AS total FROM sail_runs WHERE dry_run = 0 AND created_at >= ? AND machine_id IS ?",
+          "SELECT SUM(cost_usd) AS total FROM sail_runs WHERE dry_run = 0 AND created_at >= ? AND COALESCE(machine_id, sent_to_id, ran_on_id) IS ?",
           since,
           machineId,
         )?.total ?? 0
@@ -630,8 +697,9 @@ export function createSailRunsRepo(sql: Sql) {
      * no real run of the same automation on the task has succeeded since (for a Review PRs run, one that answers it:
      * `reviewRunAnswers`), and the task hasn't changed status since.
      * A flagged Unstick run also clears when anyone but Sail has logged activity on the task since.
+     * With `machineId`, only the runs that worked on that machine count (an Improve run reads only its own machine's).
      */
-    attentionFor(taskIds: readonly string[]): Map<string, string> {
+    attentionFor(taskIds: readonly string[], machineId: string | null = null): Map<string, string> {
       const rows = sql.all<
         Pick<RunRow, "automation" | "dedupe_key" | "updated_at"> & { task_id: string; message: string }
       >(
@@ -639,18 +707,32 @@ export function createSailRunsRepo(sql: Sql) {
          FROM sail_runs r JOIN tasks t ON t.id = r.task_id
          WHERE r.task_id IN (SELECT value FROM json_each(?)) AND r.needs_attention = 1
            AND r.dismissed_at IS NULL AND r.updated_at >= t.status_changed_at
+           AND (? IS NULL OR COALESCE(r.machine_id, r.sent_to_id, r.ran_on_id) = ?)
            AND NOT (r.automation = ? AND EXISTS (
              SELECT 1 FROM logbook_entries e WHERE e.task_id = r.task_id AND e.actor <> ? AND e.at > r.updated_at
            ))
            AND ${NOT_ANSWERED}
          ORDER BY r.updated_at, r.id`,
         jsonList(taskIds),
+        machineId,
+        machineId,
         SAIL_UNSTICK,
         SAIL_ACTOR,
         SAIL_REVIEW_PRS,
       );
       // Ordered oldest first, so the latest flagged run's message wins.
       return new Map(unanswered(rows).map((r) => [r.task_id, r.message]));
+    },
+    /** Which of these runs worked on the machine: made there, sent there or counted there. */
+    onMachine(ids: readonly string[], machineId: string): Set<string> {
+      if (ids.length === 0) return new Set();
+      const rows = sql.all<{ id: string }>(
+        `SELECT id FROM sail_runs WHERE id IN (SELECT value FROM json_each(?))
+         AND COALESCE(machine_id, sent_to_id, ran_on_id) = ?`,
+        jsonList(ids),
+        machineId,
+      );
+      return new Set(rows.map((r) => r.id));
     },
   };
 }

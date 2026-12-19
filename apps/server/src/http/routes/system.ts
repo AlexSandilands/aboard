@@ -2,8 +2,9 @@ import {
   AgentHarness,
   AskSettingsInput,
   ConnectT3Input,
-  RepairT3AntigravityLinkInput,
+  FillTimeZoneInput,
   MergePrInput,
+  type MergeWarning,
   ResumeMode,
   ResumeSessionInput,
   StatsQuery,
@@ -12,12 +13,12 @@ import {
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
+import { AppError } from "../../errors.ts";
 import { manualFix } from "../../sail/automations/fixPrs.ts";
-import { browseDirectory } from "../../fs.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, idParam } from "../respond.ts";
 
 /** Board snapshot, links, settings, integrations and the folder picker. */
-export function registerSystemRoutes(app: Hono, { services, integrations }: AppContext): void {
+export function registerSystemRoutes(app: Hono, { services, integrations, config }: AppContext): void {
   app.get(
     "/api/board",
     handle((c) => c.json(services.board.snapshot())),
@@ -28,6 +29,8 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
     "/api/stats",
     handle(async (c) => {
       const { weeks, projectIds } = parseQuery(c, StatsQuery);
+      // What the machines made and used since their last read, when that is a while ago (stats.md#commits).
+      await integrations.activity.freshen(projectIds?.length ? projectIds : null);
       return c.json(await services.stats.weekly(weeks, projectIds));
     }),
   );
@@ -47,6 +50,10 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
       await integrations.refreshLink(id);
       return c.json(services.links.get(id));
     }),
+  );
+  app.get(
+    "/api/links/:id/merge",
+    handle((c) => c.json({ busy: integrations.mergeWarning(idParam(c)) } satisfies MergeWarning)),
   );
   app.post(
     "/api/links/:id/merge",
@@ -104,15 +111,6 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
     }),
   );
 
-  // Deletes the stray file blocking one link T3 Code makes in an Antigravity profile (a profile hash and a path from the
-  // fixed list, never a free path); answers with the broken links left. See docs/features/agent-sessions.md.
-  app.post(
-    "/api/providers/antigravity/t3-links/repair",
-    handle(async (c) =>
-      c.json({ t3Links: integrations.repairT3AntigravityLink(await parseBody(c, RepairT3AntigravityLinkInput)) }),
-    ),
-  );
-
   // Each enabled provider's plan limits, for the Stats page; `?refresh=1` reads again, at most once a minute.
   app.get(
     "/api/provider-limits",
@@ -139,11 +137,20 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
     "/api/settings",
     handle(async (c) => {
       const input = await parseBody(c, UpdateSettingsInput);
+      if (config.role === "cortex" && (input.backupDir !== undefined || input.backupRemote !== undefined)) {
+        throw new AppError("VALIDATION", "A board in the cloud backs up to the repository its deploy key is for");
+      }
       const settings = services.settings.update(input);
       // Switching the price fetch back on fetches now if the list is a day old, not at the next hourly check.
       if (input.modelPriceFetch === true) void integrations.modelPrices.refresh().catch(() => undefined);
       return c.json(settings);
     }),
+  );
+
+  // A signed-in browser offers its time zone while the cloud server has none; the server decides whether to take it.
+  app.post(
+    "/api/settings/time-zone",
+    handle(async (c) => c.json(services.settings.fillTimeZone((await parseBody(c, FillTimeZoneInput)).timeZone))),
   );
 
   // LiteLLM's model prices: where usage estimates' prices come from, and Refresh now (at most once a minute).
@@ -190,13 +197,5 @@ export function registerSystemRoutes(app: Hono, { services, integrations }: AppC
   app.post(
     "/api/integrations/t3/connect",
     handle(async (c) => c.json(await integrations.connectT3((await parseBody(c, ConnectT3Input)).value))),
-  );
-
-  app.get(
-    "/api/fs/browse",
-    handle((c) => {
-      const { path } = parseQuery(c, z.object({ path: z.string().optional() }));
-      return c.json(browseDirectory(path));
-    }),
   );
 }

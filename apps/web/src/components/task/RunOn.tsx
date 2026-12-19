@@ -1,4 +1,12 @@
-import { RUN_HERE, taskLabel, type Machine, type Project, type TaskSummary } from "@repo/contracts";
+import {
+  ANY_MACHINE,
+  machineWait,
+  RUN_HERE,
+  taskLabel,
+  type Machine,
+  type Project,
+  type TaskSummary,
+} from "@repo/contracts";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -7,44 +15,51 @@ import {
   HistoryIcon,
   LaptopIcon,
   LockIcon,
+  CircleSlashIcon,
   ServerIcon,
+  ServerCogIcon,
   SparklesIcon,
   Undo2Icon,
   WifiOffIcon,
 } from "lucide-react";
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
 import { MACHINE_FILL, MACHINE_INK } from "~/components/sessions/machineTone";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
-import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
-import { useCancelHeldIntent, usePullBack, useSetRunOn } from "~/state/mutations";
-import { useBoard, useTaskActiveRun } from "~/state/queries";
+import { useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
+import { useConnection, useReadOnly } from "~/state/connection";
+import { useBoard, useMachinePickPreview, useTaskActiveRun } from "~/state/queries";
 import {
+  anyMachineNeed,
+  epicRunOnChipText,
+  anyPreviewText,
   canChooseRunOn,
   canMoveForSession,
   codeValueOf,
   moveOptions,
   heldLabel,
-  intentText,
-  handOverTo,
   heldSinceText,
+  machineNeed,
   machineUsable,
+  stuckPrHandOver,
   placementOf,
   ranLabel,
+  reassignOptions,
+  reassignText,
   placementTitle,
   runOnChipText,
   runOnGroups,
-  runOnMenuLabel,
   runOnOptions,
   sinceText,
   stripShowsMachine,
   machineNumberParts,
   withFolder,
+  offlineCallout,
   type Placement,
   type RunOnOption,
 } from "./runOn.logic";
@@ -57,13 +72,13 @@ type RunOnTask = Pick<
   TaskSummary,
   "id" | "number" | "numberPrefix" | "projectId" | "kind" | "manual" | "archivedAt" | "status" | "runOn" | "hold"
 > &
-  Partial<Pick<TaskSummary, "ranOn">>;
+  Partial<Pick<TaskSummary, "ranOn" | "epicRunOn" | "machinePick">>;
 
 const NO_MACHINES: Machine[] = [];
 
 /**
  * The folder the task works in where it runs: its project's checkout on the machine, as the machine last reported
- * it (#202), or the project's folder here. Null while unknown.
+ * it, or the project's folder here. Null while unknown.
  */
 function useRunFolder(
   placement: Placement,
@@ -79,7 +94,7 @@ function useRunFolder(
 }
 
 /** The machines, the task's project and where the task is, read from the live queries. */
-export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "workspaceRoot" | "runOn">) {
+export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "workspaceRoot" | "runOn" | "repository">) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
   const boardProject = useBoard().data?.projects.find((p) => p.id === task.projectId);
   const project = projectOverride ?? boardProject;
@@ -92,14 +107,22 @@ export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "works
 }
 
 const MACHINE_ICON = {
-  here: LaptopIcon,
+  here: CircleSlashIcon,
   machine: ServerIcon,
+  any: ServerCogIcon,
   project: SparklesIcon,
 } as const;
 
 function OptionIcon({ option, selected }: { option: RunOnOption; selected: boolean }) {
   if (selected) return <CheckIcon className="size-4 text-primary" />;
-  const Icon = option.value === null ? MACHINE_ICON.project : option.machine ? MACHINE_ICON.machine : MACHINE_ICON.here;
+  const Icon =
+    option.value === null
+      ? MACHINE_ICON.project
+      : option.value === ANY_MACHINE
+        ? MACHINE_ICON.any
+        : option.machine
+          ? MACHINE_ICON.machine
+          : MACHINE_ICON.here;
   return <Icon className="size-4 text-muted-foreground" />;
 }
 
@@ -111,12 +134,12 @@ export function RunOnItems({
   options,
   value,
   onPick,
-  label = "Run on",
+  label,
 }: {
   options: RunOnOption[];
   value: string | null;
   onPick: (option: RunOnOption) => void;
-  /** The first part's heading: "Run on" for a task, "Runs on" for a project. */
+  /** The first part's heading, "Runs on" for a project; none under a chip that already says Run on. */
   label?: string;
 }) {
   return (
@@ -124,7 +147,7 @@ export function RunOnItems({
       {runOnGroups(options).map((group, i) => (
         <MenuGroup key={group.label ?? "run-on"}>
           {i > 0 ? <MenuSeparator /> : null}
-          <MenuGroupLabel>{group.label ?? label}</MenuGroupLabel>
+          {(group.label ?? label) ? <MenuGroupLabel>{group.label ?? label}</MenuGroupLabel> : null}
           {group.options.map((option) => (
             <MenuItem
               key={option.value ?? "default"}
@@ -139,19 +162,30 @@ export function RunOnItems({
                   {option.machine ? (
                     <span
                       aria-hidden
-                      className={cn("size-1.5 rounded-full", option.disabled ? "bg-muted-foreground/50" : "bg-success")}
+                      className={cn(
+                        "size-1.5 rounded-full",
+                        option.disabled || option.group === "offline"
+                          ? "bg-muted-foreground/50"
+                          : option.group === "ready"
+                            ? "bg-success"
+                            : "bg-warning",
+                      )}
                     />
                   ) : null}
                 </span>
                 <span
                   className={cn(
-                    "text-xs break-all",
+                    "text-xs",
                     option.needsSetUp ? "text-warning-foreground" : "text-muted-foreground",
-                    option.state?.state === "ready" && option.state.folder && "font-mono text-[11px]",
+                    // A folder may break anywhere; words don't.
+                    option.group === "ready" && option.state?.state === "ready" && option.state.folder
+                      ? "font-mono text-[11px] break-all"
+                      : "wrap-break-word",
                   )}
                 >
                   {option.detail}
                 </span>
+                {option.note ? <span className="text-xs text-foreground/75">{option.note}</span> : null}
               </span>
             </MenuItem>
           ))}
@@ -161,10 +195,111 @@ export function RunOnItems({
   );
 }
 
+/** Why each machine can't take the project's tasks now, from the fleet's last word of it. */
+export function useMachineWaits(projectId: string | undefined) {
+  const fleet = useFleet().data;
+  const project = useBoard().data?.projects.find((p) => p.id === projectId);
+  return (machineId: string) => {
+    const machine = fleet?.machines.find((m) => m.id === machineId);
+    return machine ? machineWait(machine, project ?? null, fleet?.providersInUse) : null;
+  };
+}
+
+/**
+ * What a Planned task needs of a machine before it can start (machineNeed); null for nothing. On Any
+ * machine, the board's pick preview says whether some machine can take it now (anyMachineNeed).
+ */
+export function useMachineNeed(task: RunOnTask) {
+  const fleet = useFleet().data;
+  const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
+  const placement = fleet ? placementOf(task, project, fleet.machines) : null;
+  const onAny = task.status === "planned" && placement?.state === "any";
+  const preview = useMachinePickPreview(task.id, onAny);
+  if (!fleet) return null;
+  return (
+    machineNeed(task, project, fleet.machines, fleet.providersInUse) ??
+    anyMachineNeed(task, project, fleet.machines, preview.data)
+  );
+}
+
+/** In the panel of a Planned task: it needs a machine chosen, or waits for the one it runs on. */
+export function MachineNeedCallout({ task }: { task: RunOnTask & Pick<TaskSummary, "attention"> }) {
+  const need = useMachineNeed(task);
+  // A task with no machine says so on its card and the Run on chip; nothing more to say here.
+  if (!need || need.kind === "choose") return null;
+  const Icon = ClockIcon;
+  return (
+    <div className="shrink-0 px-3 pt-2">
+      <div
+        role="status"
+        className="flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-foreground/85"
+      >
+        <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+        <p>
+          <span className="font-medium text-foreground">{need.title}.</span> {need.detail}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * On a stuck PR's flag (stuckPrHandOver): Hand to the machine the task is set to run on, or a pick of the ones that
+ * can take it. Only when the user asks: the server never hands a task over for this by itself.
+ */
+export function StuckHandOverButton({ task }: { task: RunOnTask & Pick<TaskSummary, "id" | "attention" | "gate"> }) {
+  const fleet = useFleet().data;
+  const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
+  const handOver = useHandOver(task.id);
+  const readOnly = useReadOnly();
+  const machines = fleet ? stuckPrHandOver(task, project, fleet.machines, fleet.providersInUse) : null;
+  if (!machines || readOnly) return null;
+  const give = (machineId: string) => handOver.mutate({ machineId, approving: task.gate?.version ?? undefined });
+  const title = "The server can merge this but not fix it: a machine's agents can.";
+  const [machine] = machines;
+  if (machine && machines.length === 1) {
+    return (
+      <Button size="xs" variant="outline" title={title} disabled={handOver.isPending} onClick={() => give(machine.id)}>
+        {handOver.isPending ? <Spinner size="xs" /> : null}
+        Hand to {machine.name}
+      </Button>
+    );
+  }
+  return (
+    <Menu>
+      <MenuTrigger render={<Button size="xs" variant="outline" title={title} disabled={handOver.isPending} />}>
+        {handOver.isPending ? <Spinner size="xs" /> : null}
+        Hand to a machine
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {machines.map((m) => (
+          <MenuItem key={m.id} onClick={() => give(m.id)}>
+            <ServerIcon aria-hidden className="size-3.5" />
+            {m.name}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/** A card's line for the same: "Choose a machine", or "Waiting for engine". */
+export function MachineNeedLine({ task }: { task: RunOnTask }) {
+  const need = useMachineNeed(task);
+  if (!need) return null;
+  const Icon = need.kind === "choose" ? ServerIcon : ClockIcon;
+  return (
+    <p title={need.detail} className="flex min-w-0 items-center gap-1 text-2xs text-muted-foreground">
+      <Icon aria-hidden className="size-3 shrink-0" />
+      <span className="truncate">{need.title}</span>
+    </p>
+  );
+}
+
 /** The menu's options for the task's project, with each machine's checkout of it, and Set up for one without. */
 function useTaskRunOnMenu(
   task: RunOnTask,
-  project: Pick<Project, "workspaceRoot" | "runOn"> | undefined,
+  project: Pick<Project, "workspaceRoot" | "runOn" | "repository"> | undefined,
   machines: Machine[],
   choosable: boolean,
   /** The panel's pick hands the task over at once; the hand-off window's is only saved, and its launch does (ADR 0023). */
@@ -173,7 +308,7 @@ function useTaskRunOnMenu(
   const label = taskLabel(task);
   const setRunOn = useSetRunOn(task.id, {
     handOver,
-    ...(handOver ? { errorTitle: `${label} wasn't handed over` } : {}),
+    ...(handOver ? { errorTitle: `${label}'s machine wasn't changed` } : {}),
   });
   // Each machine's Projects view is read once the pointer or focus reaches the chip, not by every open panel: it
   // refetches on each fleet.changed, and the server reads every project's remote for it.
@@ -183,12 +318,16 @@ function useTaskRunOnMenu(
     machines.filter(machineUsable).map((m) => m.id),
     choosable && warm,
   );
-  const options = runOnOptions(project, machines, checkoutOf, loading);
+  const waitOf = useMachineWaits(task.projectId);
+  const options = runOnOptions(project, machines, checkoutOf, loading, waitOf, {
+    epicRunOn: task.epicRunOn,
+    task: true,
+  });
   const value = task.runOn ?? null;
   const current = options.find((o) => o.value === value)?.label ?? "Project default";
   const setUp = useRunOnSetUp({
     projectId: task.projectId,
-    target: { kind: "task", taskId: task.id, label, handOver },
+    target: { kind: "task", taskId: task.id, label },
     current,
     apply: (machineId) => setRunOn.mutate(machineId),
   });
@@ -204,8 +343,6 @@ function useTaskRunOnMenu(
     onPick,
     dialog: setUp.dialog,
     pending: setRunOn.isPending,
-    /** The machine a pick is handing the task to right now. */
-    handingTo: handOver && setRunOn.isPending ? handOverTo(setRunOn.variables ?? null, project, machines) : null,
     triggerProps: { onPointerEnter: warmUp, onFocus: warmUp },
     onOpenChange: (open: boolean) => open && warmUp(),
   };
@@ -220,6 +357,7 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
   const { machines, project, placement, choosable } = useRunOn(task);
   const menu = useTaskRunOnMenu(task, project, machines, choosable, true);
   const folder = useRunFolder(placement, task.projectId, project);
+  const need = useMachineNeed(task);
   if (placement.state === "held") return <HeldChip task={task} placement={placement} folder={folder} />;
   if (placement.state === "ran" && !choosable) {
     // History, not a control: nothing goes on there any more, so nothing to click.
@@ -234,8 +372,9 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
     );
   }
   if (!choosable) return null;
-  const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
-  const chip = runOnChipText(placement, menu.handingTo);
+  const waiting = need !== null && need.kind !== "choose";
+  const Icon = waiting ? ClockIcon : placement.state === "any" ? ServerCogIcon : ServerIcon;
+  const chip = runOnChipText(placement, waiting);
   return (
     <>
       <Menu onOpenChange={menu.onOpenChange}>
@@ -244,13 +383,9 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
           render={
             <button
               type="button"
-              aria-label="Where it runs"
+              aria-label="Run on"
               disabled={menu.pending}
-              title={withFolder(
-                placementTitle(placement) ?? "Runs on this machine. Choose a connected machine to hand it over.",
-                placement,
-                folder,
-              )}
+              title={withFolder(placementTitle(placement) ?? "Choose a machine", placement, folder)}
               className="inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
             />
           }
@@ -282,23 +417,30 @@ function HeldChip({
   folder: string | null;
 }) {
   const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState<"pull" | "force" | null>(null);
+  const [confirm, setConfirm] = useState<"pull" | "force" | { reassignTo: string; name: string } | null>(null);
+  const { machines, project } = useRunOn(task);
+  // Read once the popover opens, as the machine menu does.
+  const { checkoutOf, loading } = useProjectCheckouts(
+    task.projectId,
+    machines.filter((m) => machineUsable(m) && m.id !== placement.machineId).map((m) => m.id),
+    open,
+  );
+  const others = reassignOptions({ ...task, hold: task.hold ?? null }, project, machines, checkoutOf, loading);
   const run = useTaskActiveRun(task.id);
   const pullBack = usePullBack(task.id);
-  const cancelIntent = useCancelHeldIntent(task.id);
-  const tone = placement.offline
-    ? "text-muted-foreground"
-    : placement.waiting + placement.intents.length > 0
-      ? "border-transparent bg-warning/8 text-warning-foreground dark:bg-warning/16"
-      : "text-foreground/80";
+  const reassign = useReassign(task.id, { errorTitle: `${taskLabel(task)} wasn't reassigned` });
+  const tone = placement.offline ? "text-muted-foreground" : "text-foreground/80";
   const label = taskLabel(task);
-  const go = (force: boolean) =>
-    pullBack.mutate(force, {
-      onSuccess: () => {
-        setOpen(false);
-        setConfirm(null);
-      },
-    });
+  const onSuccess = () => {
+    setOpen(false);
+    setConfirm(null);
+  };
+  const pending = pullBack.isPending || reassign.isPending;
+  const go = () => {
+    if (confirm === null) return;
+    if (typeof confirm === "object") reassign.mutate(confirm.reassignTo, { onSuccess });
+    else pullBack.mutate(confirm === "force", { onSuccess });
+  };
   return (
     <Popover
       open={open}
@@ -311,7 +453,7 @@ function HeldChip({
         render={
           <button
             type="button"
-            aria-label={`Where it runs: ${heldLabel(placement)}`}
+            aria-label={`Run on: ${heldLabel(placement)}`}
             title={withFolder(placementTitle(placement) ?? "", placement, folder) || undefined}
             className={cn(
               "inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0",
@@ -327,13 +469,17 @@ function HeldChip({
       <PopoverPopup side="bottom" align="start" padding="compact" className="w-80 text-xs leading-relaxed">
         {confirm ? (
           <div className="space-y-2">
-            {confirm === "pull" ? (
+            {typeof confirm === "object" ? (
               <>
-                <p className="font-medium text-foreground">Pull {label} back to this machine?</p>
-                <p className="text-muted-foreground">
-                  {placement.machineName} gives the task back with everything it did, and this machine fetches its
-                  branch. Runs, reviews and sessions happen here from then on.
+                <p className="font-medium text-foreground">
+                  Reassign {label} to {confirm.name}?
                 </p>
+                <p className="text-muted-foreground">{reassignText(placement, confirm.name)}</p>
+              </>
+            ) : confirm === "pull" ? (
+              <>
+                <p className="font-medium text-foreground">Pull {label} back?</p>
+                <p className="text-muted-foreground">It comes back with everything {placement.machineName} did.</p>
               </>
             ) : (
               <>
@@ -341,8 +487,8 @@ function HeldChip({
                   Take {label} back without {placement.machineName}?
                 </p>
                 <p className="text-muted-foreground">
-                  What {placement.machineName}&apos;s agent did since it was last reached, and hasn&apos;t sent, is
-                  lost. Commits it pushed are kept. {placement.machineName} drops its copy when it&apos;s next reached.
+                  Its work since it was last reached stays out. Once {placement.machineName} is back, that work goes to
+                  its branch.
                 </p>
               </>
             )}
@@ -353,11 +499,11 @@ function HeldChip({
               <Button
                 variant={confirm === "force" ? "destructive" : "default"}
                 size="xs"
-                disabled={pullBack.isPending}
-                onClick={() => go(confirm === "force")}
+                disabled={pending}
+                onClick={go}
               >
-                {pullBack.isPending ? <Spinner size="xs" /> : null}
-                {confirm === "force" ? "Take back" : "Pull back"}
+                {pending ? <Spinner size="xs" /> : null}
+                {typeof confirm === "object" ? "Reassign" : confirm === "force" ? "Take back" : "Pull back"}
               </Button>
             </div>
           </div>
@@ -369,54 +515,23 @@ function HeldChip({
               <div className="min-w-0">
                 <p className="font-medium text-foreground">{placement.machineName}</p>
                 <p className="text-muted-foreground">
-                  {[
-                    placement.offline ? capitalize(sinceText(placement.machine?.lastSeenAt ?? null)) : "Connected",
-                    placement.waiting > 0
-                      ? `${placement.waiting} ${placement.waiting === 1 ? "change" : "changes"} made here waiting for it`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {placement.offline ? capitalize(sinceText(placement.machine?.lastSeenAt ?? null)) : "Connected"}
                 </p>
               </div>
             </div>
-            {placement.intents.length > 0 ? (
-              <div className="space-y-1">
-                <p className="font-medium text-foreground">Waiting for {placement.machineName} to give it back</p>
-                {placement.intents.map((intent) => (
-                  <div
-                    key={intent.id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-border px-2 py-1"
-                  >
-                    <span className="min-w-0">
-                      <span className="block text-foreground">{intentText(intent, task.id)}</span>
-                      <span className="block text-muted-foreground">{askedText(intent.requestedAt)}</span>
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      disabled={cancelIntent.isPending}
-                      onClick={() => cancelIntent.mutate(intent.id)}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
             <PullBackAction
               disabledReason={
                 run
                   ? run.status === "queued"
-                    ? "Sail has a run queued for this task. Pull it back once that finishes."
-                    : `Sail is running on ${placement.machineName} for this task. Pull it back once that finishes.`
+                    ? "After the queued Sail run"
+                    : "After the Sail run under way"
                   : placement.offline
-                    ? `${placement.machineName} has to be reached to give the task back with its last changes.`
+                    ? `Once ${placement.machineName} is back`
                     : null
               }
               onClick={() => setConfirm("pull")}
             >
-              Pull back to this machine…
+              Pull back…
             </PullBackAction>
             {/* Also while a run hangs there: it can, for up to its grace period, on a machine that can't be reached. */}
             {placement.offline ? (
@@ -424,6 +539,16 @@ function HeldChip({
                 Take back without {placement.machineName}…
               </PullBackAction>
             ) : null}
+            {others.map((other) => (
+              <PullBackAction
+                key={other.machineId}
+                icon={ArrowRightIcon}
+                disabledReason={other.disabledReason}
+                onClick={() => setConfirm({ reassignTo: other.machineId, name: other.name })}
+              >
+                Reassign to {other.name}…
+              </PullBackAction>
+            ))}
           </div>
         )}
       </PopoverPopup>
@@ -431,23 +556,19 @@ function HeldChip({
   );
 }
 
-/** "Asked just now", "Asked 5m ago". */
-const askedText = (at: string) => {
-  const elapsed = formatElapsedDurationLabel(at);
-  return elapsed === "just now" ? "Asked just now" : `Asked ${elapsed} ago`;
-};
-
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function PullBackAction({
   children,
   disabledReason,
   danger = false,
+  icon: Icon = Undo2Icon,
   onClick,
 }: {
   children: ReactNode;
   disabledReason: string | null;
   danger?: boolean;
+  icon?: typeof Undo2Icon;
   onClick: () => void;
 }) {
   return (
@@ -457,7 +578,7 @@ function PullBackAction({
       onClick={onClick}
       className="flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:hover:bg-transparent"
     >
-      <Undo2Icon
+      <Icon
         className={cn("mt-0.5 size-4 shrink-0", danger ? "text-destructive-foreground" : "text-muted-foreground")}
       />
       <span className="min-w-0">
@@ -491,6 +612,8 @@ export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
 export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "warning" | "error" | undefined }) {
   const { machines, project, placement, choosable } = useRunOn(task);
   const menu = useTaskRunOnMenu(task, project, machines, choosable, false);
+  // On Any machine, the machine a session started now would go to: the launch picks again as it starts.
+  const preview = useMachinePickPreview(task.id, placement.state === "any").data;
   const chip = cn(
     "border-border bg-background/60 text-foreground/85",
     tone === "warning" && "border-warning/45 text-warning-foreground hover:text-warning-foreground",
@@ -511,24 +634,79 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
     );
   }
   if (!stripShowsMachine(placement, choosable)) return null;
-  const Icon = placement.state === "will" ? ServerIcon : LaptopIcon;
+  const Icon = placement.state === "any" ? ServerCogIcon : ServerIcon;
   return (
     <>
       <Menu onOpenChange={menu.onOpenChange}>
         <MenuTrigger
           {...menu.triggerProps}
-          render={<ComposerControl size="xs" aria-label="Where it runs" className={chip} />}
+          render={
+            <ComposerControl
+              size="xs"
+              aria-label="Run on"
+              className={chip}
+              title={
+                (placement.state === "any" ? anyPreviewText(preview).title : null) ??
+                placementTitle(placement) ??
+                undefined
+              }
+            />
+          }
         >
           {menu.pending ? <Spinner size="xs" /> : <Icon />}
-          {placement.state === "will" ? placement.machine.name : "This machine"}
+          {placement.state === "will"
+            ? placement.machine.name
+            : placement.state === "any"
+              ? anyPreviewText(preview).label
+              : "Run on"}
           <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
-          <RunOnItems label={runOnMenuLabel(task)} options={menu.options} value={menu.value} onPick={menu.onPick} />
+          <RunOnItems options={menu.options} value={menu.value} onPick={menu.onPick} />
         </MenuPopup>
       </Menu>
       {menu.dialog}
     </>
+  );
+}
+
+/**
+ * An epic's chip in its panel: where its tasks run, a machine or Any machine, which each follows
+ * unless it has a machine of its own (fleet.md#any-machine). Not set, they follow the project's default.
+ */
+export function EpicRunOnChip({ task }: { task: RunOnTask }) {
+  const { machines, project } = useRunOn(task);
+  const waitOf = useMachineWaits(task.projectId);
+  const setRunOn = useSetRunOn(task.id, { handOver: false, errorTitle: `${taskLabel(task)}'s machine wasn't changed` });
+  if (task.archivedAt || machines.length === 0) return null;
+  const options = runOnOptions(project, machines, undefined, undefined, waitOf, { epic: true });
+  const value = task.runOn ?? null;
+  const chip = epicRunOnChipText(value, project, machines);
+  const Icon = value === ANY_MACHINE ? ServerCogIcon : value ? ServerIcon : SparklesIcon;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label="Run on"
+            disabled={setRunOn.isPending}
+            title={chip.title}
+            className="inline-flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-xs text-foreground/80 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent data-popup-open:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0"
+          />
+        }
+      >
+        {setRunOn.isPending ? <Spinner size="xs" /> : <Icon className="text-muted-foreground" />}
+        <span className="max-w-44 min-w-0 truncate">
+          <span className="max-sm:hidden">{chip.full}</span>
+          <span className="sm:hidden">{chip.short}</span>
+        </span>
+        <ChevronDownIcon aria-hidden className="opacity-60" />
+      </MenuTrigger>
+      <MenuPopup align="start" className="max-w-80 min-w-64">
+        <RunOnItems options={options} value={value} onPick={(option) => setRunOn.mutate(option.value)} />
+      </MenuPopup>
+    </Menu>
   );
 }
 
@@ -539,7 +717,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
  */
 export function MachineNumber({ task, placement }: { task: RunOnTask; placement: Placement }) {
   const number = taskLabel(task);
-  if (placement.state === "here") {
+  if (placement.state === "here" || placement.state === "any") {
     return <span className="shrink-0 font-mono tabular-nums text-muted-foreground/70">{number}</span>;
   }
   const { letter, rest } = machineNumberParts(task, placement);
@@ -557,7 +735,6 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
     );
   }
   const offline = placement.state === "held" && placement.offline;
-  const waiting = placement.state === "held" && placement.waiting + placement.intents.length > 0 && !offline;
   return (
     <span
       title={placementTitle(placement) ?? undefined}
@@ -573,9 +750,6 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
     >
       <b className={cn("font-bold", offline ? "line-through" : MACHINE_INK)}>{letter}</b>
       {rest}
-      {waiting ? (
-        <span aria-hidden className="absolute -end-1 -top-1 size-1.5 rounded-full bg-warning ring-2 ring-card" />
-      ) : null}
       <span className="sr-only">{placementTitle(placement)}</span>
     </span>
   );
@@ -584,8 +758,10 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
 /** In the task panel while the machine holding the task can't be reached: what that means, and Try now. */
 export function MachineOfflineCallout({ placement }: { placement: Placement }) {
   const check = useCheckMachine();
+  const archived = useConnection((state) => state.archived);
   if (placement.state !== "held" || !placement.offline || !placement.machine) return null;
   const { machineName, machine } = placement;
+  const { text, retry } = offlineCallout(placement, { archived });
   return (
     <div
       role="status"
@@ -595,60 +771,20 @@ export function MachineOfflineCallout({ placement }: { placement: Placement }) {
         <span className="font-medium text-foreground">
           {machineName} {sinceText(machine.lastSeenAt)}.
         </span>{" "}
-        Its agent carries on there. What you change here is shown now and lands on {machineName} when it&apos;s back.
+        {text}
       </p>
-      <Button variant="outline" size="xs" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
-        {check.isPending ? <Spinner size="xs" /> : null}
-        Try now
-      </Button>
+      {retry ? (
+        <Button variant="outline" size="xs" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
+          {check.isPending ? <Spinner size="xs" /> : null}
+          Try now
+        </Button>
+      ) : null}
     </div>
   );
 }
 
-/** The steps that edits made here, still waiting for the machine holding the task, change (TaskHold.waitingSteps). */
-const WaitingStepsContext = createContext<{
-  steps: ReadonlySet<string>;
-  machineName: string;
-} | null>(null);
-
-export function WaitingStepsProvider({ task, children }: { task: Pick<TaskSummary, "hold">; children: ReactNode }) {
-  const steps = task.hold?.waitingSteps;
-  const machineName = task.hold?.machineName ?? "";
-  const value = useMemo(
-    () => (steps && steps.length > 0 ? { steps: new Set(steps), machineName } : null),
-    [steps, machineName],
-  );
-  return <WaitingStepsContext.Provider value={value}>{children}</WaitingStepsContext.Provider>;
-}
-
-/** A clock beside a step whose change made here hasn't reached the machine yet. Nothing otherwise. */
-export function StepWaitingMark({ stepId }: { stepId: string }) {
-  const waiting = useContext(WaitingStepsContext);
-  if (!waiting?.steps.has(stepId)) return null;
-  const text = `Changed here, waiting for ${waiting.machineName}: shown already, applied once it can be reached`;
-  return (
-    <span title={text} className="flex shrink-0 text-warning-foreground">
-      <ClockIcon aria-hidden className="size-3.5" />
-      <span className="sr-only">{text}</span>
-    </span>
-  );
-}
-
-/** In place of a Logbook entry's age while the edit that wrote it waits for the machine. */
-export function EventWaitingMark({ machineName }: { machineName: string }) {
-  return (
-    <span
-      title={`Waiting for ${machineName}: shown already, applied once it can be reached`}
-      className="flex shrink-0 items-center gap-1 text-2xs text-warning-foreground"
-    >
-      <ClockIcon aria-hidden className="size-3" />
-      waiting for {machineName}
-    </span>
-  );
-}
-
 /**
- * The strip's pick of where a session that writes code runs on a started task (#234): where the task's code is until
+ * The strip's pick of where a session that writes code runs on a started task: where the task's code is until
  * the user picks another machine, which the task then moves to at launch. `moveTo` is what the launch sends: null while
  * the pick is where the code already is, or when the window doesn't offer a move (a session that doesn't write code).
  */
@@ -677,7 +813,7 @@ export function useMovePick(task: RunOnTask | undefined, writesCode: boolean) {
 export type MovePick = ReturnType<typeof useMovePick>;
 
 /**
- * The hand-off strip's machine chip for a session that writes code on a started task (#234): a menu of where it runs,
+ * The hand-off strip's machine chip for a session that writes code on a started task: a menu of where it runs,
  * reading "Engine → Devbox" while the pick moves the task. Tinted while the line under the strip warns or refuses.
  */
 export function MoveStripControl({
@@ -711,7 +847,7 @@ export function MoveStripControl({
       <MenuTrigger
         onPointerEnter={warmUp}
         onFocus={warmUp}
-        render={<ComposerControl size="xs" aria-label="Where this session runs" className={chip} />}
+        render={<ComposerControl size="xs" aria-label="Run on" className={chip} />}
       >
         {checking ? <Spinner size="xs" /> : <Icon />}
         {move.toName ? (
@@ -727,7 +863,6 @@ export function MoveStripControl({
       </MenuTrigger>
       <MenuPopup align="start" className="max-w-80 min-w-64">
         <RunOnItems
-          label="This session runs on"
           options={options}
           value={move.pick}
           onPick={(option) => option.value && move.setPick(option.value)}

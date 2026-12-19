@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptsPeer, addressKind } from "./addresses.ts";
+import { acceptsPeer, addressKind, joinAddressOf } from "./addresses.ts";
 
 describe("addressKind", () => {
   it("tells this machine, the tailnet, a LAN and the internet apart", () => {
@@ -51,5 +51,43 @@ describe("acceptsPeer", () => {
     expect(acceptsPeer({ localAddress: "::ffff:10.0.0.4", remoteAddress: "::ffff:203.0.113.9" })).toBe(false);
     expect(acceptsPeer({ localAddress: "10.0.0.4" })).toBe(false);
     expect(acceptsPeer({})).toBe(false);
+  });
+});
+
+describe("joinAddressOf", () => {
+  const onTailnet = () => "100.101.102.103";
+  it("is a cloud server's public address, which always answers", () => {
+    const signIn = { provider: { kind: "workos" }, origin: "https://board.example.com" } as never;
+    expect(joinAddressOf({ signIn, port: 8080, bind: "public" }, onTailnet)).toEqual({
+      url: "https://board.example.com",
+      listens: true,
+      fixed: true,
+    });
+  });
+
+  it("is a Cortex with local sign-in's address on the tailnet, as a board's is", () => {
+    const signIn = { provider: { kind: "local" }, origin: null } as never;
+    const url = "http://100.101.102.103:4319";
+    expect(joinAddressOf({ signIn, port: 4319, bind: "private" }, onTailnet)).toEqual({
+      url,
+      listens: true,
+      fixed: false,
+    });
+    expect(joinAddressOf({ signIn, port: 4319, bind: "loopback" }, onTailnet)).toEqual({
+      url,
+      listens: false,
+      fixed: false,
+    });
+  });
+
+  it("is a board's address on the tailnet, answered there only when it is told to listen", () => {
+    const url = "http://100.101.102.103:4317";
+    expect(joinAddressOf({ port: 4317, bind: "private" }, onTailnet)).toEqual({ url, listens: true, fixed: false });
+    expect(joinAddressOf({ port: 4317, bind: "loopback" }, onTailnet)).toEqual({ url, listens: false, fixed: false });
+    expect(joinAddressOf({ port: 4317, bind: "private" }, () => null)).toEqual({
+      url: null,
+      listens: true,
+      fixed: false,
+    });
   });
 });

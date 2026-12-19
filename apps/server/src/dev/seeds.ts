@@ -1,5 +1,4 @@
 import {
-  CHANGE_LOG_FORMAT,
   taskLabel,
   sailSessionName,
   BOARD_REVIEWER,
@@ -9,31 +8,44 @@ import {
   type PlanInput,
   attachmentToken,
   type PrSnapshot,
+  type ProjectIcon,
   type T3ThreadSnapshot,
   type TaskStatus,
   type TicketSystem,
 } from "@repo/contracts";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { createContext } from "../context.ts";
+import { instanceIdOf } from "../instance.ts";
 import { childEnvironment } from "../integrations/childEnv.ts";
 import { CART_DRAWER_DESIGN, EDGE_CACHE_CONTEXT, INVOICE_PDFS_SPEC, REFUNDS_RATE_LIMIT } from "./longDescriptions.ts";
 import { ageLinks, seedModelPrices, seedUsage } from "./usageSeed.ts";
 import { transaction, type Db } from "../db/database.ts";
 import type { Services } from "../services/types.ts";
+import { LOCAL_OWNER } from "../http/caller.ts";
+import { asRequester, requesterOf } from "../services/requester.ts";
+import type { SignInConfig } from "../signInConfig.ts";
 
 /**
- * Example boards for `pnpm sandbox`. Seeds go through the services, like the REST and MCP layers do, so they
- * stay valid as the schema changes. Poller-owned state (PR checks, T3 thread status) goes through
- * `links.setSnapshot`, the same call the pollers make.
+ * Example boards for `pnpm sandbox`, whose server is this computer's Cortex (ADR 0041). Seeds go through the services,
+ * like the REST and MCP layers do, so they stay valid as the schema changes. Poller-owned state (PR checks, T3 thread
+ * status) goes through `links.setSnapshot`, the same call the pollers make. A Cortex has no folders of its own, so
+ * projects go by a made-up repository, or by a machine and a folder on it where that is what a scenario shows.
  */
 
 const AGENT = "claude-code";
 
+/** A made-up repository for a project, as a Cortex keys one. Never a real one. */
+const acme = (name: string) => `github.com/acme/${name}`;
+
 export interface SeedOptions {
-  /** Workspace of the first project, so project-scoped features (skills, T3 launch) have a real folder. */
-  workspaceRoot?: string;
+  /**
+   * This computer's runner, which the sandbox's Cortex runs inside it: its data dir, and a folder on it for the scenarios
+   * that show a project's folder (its skills, launching an agent, the branch picker). Without it, they go by repository.
+   */
+  thisComputer?: { homeDir: string; folder: string };
   /** The data dir being seeded, for a scenario that needs files of its own (deleted with the sandbox). */
   dataDir?: string;
   /** The data dir of the sandbox's runner (`--runner`), for a scenario that prepares something there. */
@@ -41,6 +53,43 @@ export interface SeedOptions {
 }
 
 type Scenario = (s: Services, opts: SeedOptions) => void;
+
+/**
+ * The machine this computer's runner becomes once it joins, listed now so a project can be placed on it: the seed gives
+ * the runner its id, and the join finds the machine by it and keeps it (joinCodes.take). Null without one.
+ */
+function thisComputer(s: Services, opts: SeedOptions): { machineId: string; folder: string } | null {
+  if (!opts.thisComputer) return null;
+  const { homeDir, folder } = opts.thisComputer;
+  const instanceId = instanceIdOf(homeDir);
+  const machine =
+    s.fleet.byInstance(instanceId) ??
+    // A route the join replaces with the runner's credential.
+    s.fleet.add({ instanceId, name: hostname(), routes: [{ kind: "socket", deviceId: "seed-this-computer" }] });
+  return { machineId: machine.id, folder };
+}
+
+/**
+ * Puts a task on the machine it runs on, which on a Cortex is where its review runs: this computer's runner, or without
+ * it a made-up one that never connects.
+ */
+function runOnMachine(s: Services, opts: SeedOptions, taskId: string): void {
+  if (s.holds.get(taskId)) return;
+  const instanceId = "00000000-0000-4000-8000-00000000e003";
+  const machineId =
+    thisComputer(s, opts)?.machineId ??
+    (
+      s.fleet.byInstance(instanceId) ??
+      s.fleet.add({ instanceId, name: "Workstation", routes: [{ kind: "socket", deviceId: "seed-workstation" }] })
+    ).id;
+  s.holds.place(taskId, machineId, "user");
+}
+
+/** A project on this computer's runner at `folder` (its own unless given), or by `repository` without the runner. */
+function placed(s: Services, opts: SeedOptions, repository: string, folder?: string) {
+  const here = thisComputer(s, opts);
+  return here ? { onMachine: { machineId: here.machineId, folder: folder ?? here.folder } } : { repository };
+}
 
 interface TaskSpec {
   title: string;
@@ -114,12 +163,13 @@ The checkout pages use three different voices, and two of the error messages bla
 `;
 
 const basic: Scenario = (s, opts) => {
+  // On this computer's runner, so its skills and launching an agent there have a real folder.
   const shop = s.projects.create({
     title: "Web shop",
-    workspaceRoot: opts.workspaceRoot,
+    ...placed(s, opts, acme("shop")),
     icon: { kind: "lucide", name: "shopping-cart", color: "blue" },
   });
-  const billing = s.projects.create({ title: "Billing API" });
+  const billing = s.projects.create({ title: "Billing API", repository: acme("billing-api") });
 
   addTask(s, shop.id, {
     title: "Dark mode for checkout",
@@ -263,9 +313,12 @@ const basic: Scenario = (s, opts) => {
 };
 
 const review: Scenario = (s, opts) => {
-  const project = s.projects.create({ title: "Review states", workspaceRoot: opts.workspaceRoot });
+  const project = s.projects.create({ title: "Review states", repository: acme("review-states") });
   const inReview = (title: string) => addTask(s, project.id, { title, status: "review" });
-  const open = (taskId: string) => s.reviews.openRound(taskId, { trigger: "manual", actor: AGENT, force: true });
+  const open = (taskId: string) => {
+    runOnMachine(s, opts, taskId);
+    return s.reviews.openRound(taskId, { trigger: "manual", actor: AGENT, force: true });
+  };
 
   open(inReview("Round pending, no reviewer yet"));
 
@@ -323,7 +376,7 @@ const review: Scenario = (s, opts) => {
 };
 
 const threads: Scenario = (s, opts) => {
-  const project = s.projects.create({ title: "Links and threads", workspaceRoot: opts.workspaceRoot });
+  const project = s.projects.create({ title: "Links and threads", repository: acme("shop") });
   const now = new Date().toISOString();
   let prNumber = 100;
   let threadNumber = 0;
@@ -342,7 +395,7 @@ const threads: Scenario = (s, opts) => {
     host = "github.com",
   ) => {
     prNumber += 1;
-    const id = addTask(s, project.id, { title, status, links: [`https://${host}/example/shop/pull/${prNumber}`] });
+    const id = addTask(s, project.id, { title, status, links: [`https://${host}/acme/shop/pull/${prNumber}`] });
     const link = s.tasks.detail(id).links[0]!;
     if (snapshot)
       s.links.setSnapshot(link.id, {
@@ -485,7 +538,7 @@ const threads: Scenario = (s, opts) => {
           },
         ],
       },
-      links: ["t3code://threads/sandbox-env/thread-flags", "https://github.com/example/shop/pull/190"],
+      links: ["t3code://threads/sandbox-env/thread-flags", "https://github.com/acme/shop/pull/190"],
     });
     const [threadLink, prLink] = s.tasks.detail(id).links;
     const title = "Implementing the usage poller";
@@ -506,7 +559,7 @@ const threads: Scenario = (s, opts) => {
   {
     const task = s.tasks.create({
       projectId: project.id,
-      sourceUrl: "https://github.com/example/shop/issues/77",
+      sourceUrl: "https://github.com/acme/shop/issues/77",
       actor: AGENT,
     });
     s.imports.fail(task.id, "gh isn't signed in: run `gh auth login` and retry");
@@ -553,8 +606,8 @@ const threads: Scenario = (s, opts) => {
   });
 
   // Agent sessions in each status. The ids are made up, so the pollers would find none of them running; the
-  // pollers are off in a sandbox, and opening one reads its real status first.
-  const sessionCwd = opts.workspaceRoot ?? "/work/links";
+  // pollers are off in a sandbox, and opening one reads its real status first. They ran in a folder on this computer.
+  const sessionCwd = opts.thisComputer?.folder ?? "/home/you/work/shop";
   const session = (title: string, harness: AgentHarness, snapshot: AgentSessionSnapshot | null, n: number) => {
     const taskId = addTask(s, project.id, { title, status: "in_progress" });
     const sessionId = `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -782,17 +835,12 @@ const threads: Scenario = (s, opts) => {
  */
 const showcase: Scenario = (s, opts) => {
   const now = new Date().toISOString();
-  const shop = s.projects.create({
-    title: "storefront",
-    workspaceRoot: opts.workspaceRoot,
-    icon: { kind: "lucide", name: "shopping-bag", color: "violet" },
-  });
-  const payments = s.projects.create({
-    title: "payments-api",
-    icon: { kind: "lucide", name: "credit-card", color: "emerald" },
-  });
-  const mobile = s.projects.create({ title: "mobile-app", icon: { kind: "lucide", name: "smartphone", color: "sky" } });
-  const docs = s.projects.create({ title: "docs-site", icon: { kind: "lucide", name: "book-open", color: "amber" } });
+  const project = (title: string, icon: Omit<Extract<ProjectIcon, { kind: "lucide" }>, "kind">) =>
+    s.projects.create({ title, repository: acme(title), icon: { kind: "lucide", ...icon } });
+  const shop = project("storefront", { name: "shopping-bag", color: "violet" });
+  const payments = project("payments-api", { name: "credit-card", color: "emerald" });
+  const mobile = project("mobile-app", { name: "smartphone", color: "sky" });
+  const docs = project("docs-site", { name: "book-open", color: "amber" });
 
   s.labels.setColor("bug", 0);
   s.labels.setColor("ui", 265);
@@ -800,7 +848,9 @@ const showcase: Scenario = (s, opts) => {
   s.labels.setColor("perf", 35);
 
   const pr = (taskId: string, number: number, snapshot: Omit<PrSnapshot, "title" | "headRef" | "updatedAt">) => {
-    const link = s.links.add(taskId, { value: `https://github.com/example/shop/pull/${number}` }, AGENT);
+    // In the task's project's repository.
+    const { repository } = s.projects.get(s.tasks.summary(taskId).projectId);
+    const link = s.links.add(taskId, { value: `https://${repository}/pull/${number}` }, AGENT);
     const title = s.tasks.summary(taskId).title;
     s.links.setSnapshot(link.id, { ...snapshot, title, headRef: `feat/pr-${number}`, updatedAt: now });
   };
@@ -877,6 +927,7 @@ const showcase: Scenario = (s, opts) => {
     plan: steps("Fix", ["Reproduce with JPY and BHD", "Round in minor units", "Add regression tests"], true),
   });
   pr(rounding, 214, { state: "open", checks: "passing", reviewDecision: "approved", mergeable: "mergeable" });
+  runOnMachine(s, opts, rounding);
   s.reviews.openRound(rounding, { trigger: "manual", actor: AGENT, force: true });
   s.reviews.submit(
     rounding,
@@ -932,8 +983,8 @@ const showcase: Scenario = (s, opts) => {
     true,
   );
 
-  // An epic for the README demo (scripts/demo): its blocker is In Progress with its last two steps open, so they
-  // can tick off live; finishing it frees three Sail-flagged tasks, two of which hold up a fourth.
+  // An epic with a dependency chain: its blocker is In Progress with its last two steps open; finishing it frees
+  // three Sail-flagged tasks, two of which hold up a fourth.
   const checkout = s.tasks.create({
     projectId: shop.id,
     title: "One-page checkout",
@@ -1042,6 +1093,7 @@ const showcase: Scenario = (s, opts) => {
     plan: steps("Retry", ["Exponential backoff", "Dead-letter after 10 tries", "Alert on dead letters"], true),
   });
   pr(webhooks, 87, { state: "open", checks: "failing", reviewDecision: "changes_requested", mergeable: "mergeable" });
+  runOnMachine(s, opts, webhooks);
   s.reviews.openRound(webhooks, { trigger: "manual", actor: AGENT, force: true });
   s.reviews.submit(
     webhooks,
@@ -1091,9 +1143,8 @@ const showcase: Scenario = (s, opts) => {
 
   // A task as `#N Title`, for notification bodies and evidence.
   const label = (taskId: string) => `#${s.tasks.summary(taskId).number} ${s.tasks.summary(taskId).title}`;
-  // Suggested changes: one to a custom automation's prompt (accepting it only changes the database), one to the
-  // built-in review skill (accepting it writes a skill to the home folder, so try that one in tests only), and one
-  // already rejected.
+  // Suggested changes to a custom automation's prompt: one waiting for the user, and one already rejected. A Cortex
+  // has no skill files of its own to change, so none is to a skill.
   const nudge = s.customAutomations.create({
     name: "Nudge stale work",
     trigger: { kind: "stale", status: "in_progress", hours: 48 },
@@ -1107,24 +1158,18 @@ const showcase: Scenario = (s, opts) => {
     const { text, hash } = s.suggestions.read(target);
     return s.suggestions.suggest({ target, baseHash: hash, proposed: edit(text), rationale, evidence }, "improver");
   };
+  const rejected = suggest(
+    `automation:${nudge.id}`,
+    (text) => text.replace("two days", "a day"),
+    "Tasks waiting on a review sat for a day before anyone looked.",
+    [label(webhooks), `https://${acme("payments-api")}/pull/87`],
+  ).suggestion;
+  s.suggestions.reject(rejected.id, "user");
   suggest(
     `automation:${nudge.id}`,
     (text) => `${text}\nIf a step is blocked on the user, say what you need from them in one sentence.`,
     "Notes left by this automation on blocked tasks didn't say what the user had to do, so the tasks stayed stuck.",
     [label(refunds), label(biometric)],
-  );
-  const rejected = suggest(
-    "builtin:review",
-    (text) => text.replace("You are an independent reviewer.", "You are a strict, independent reviewer."),
-    "Reviews passed changes with missing tests.",
-    [label(webhooks)],
-  ).suggestion;
-  s.suggestions.reject(rejected.id, "user");
-  suggest(
-    "builtin:review",
-    (text) => `${text.trim()}\n\nFlag a changed code path with no test as a major finding.`,
-    "Two of the last five reviews passed a change whose new branch had no test, and both came back as bugs:\n\n- #3 shipped a rounding bug\n- the webhook retry missed a crash case",
-    [label(webhooks), "https://github.com/acme/shop/pull/7"],
   );
 
   // The attention inbox: what the board has told you, newest last. The first two are read.
@@ -1401,10 +1446,10 @@ function spreadOverWeeks(db: Db): void {
  * the columns against fifteen in backlog (the same cards, laid out wide or narrow), and a single card as the floor.
  * Labels and ticket keys make the cards as busy as real ones.
  */
-const dense: Scenario = (s, opts) => {
+const dense: Scenario = (s) => {
   const project = s.projects.create({
     title: "Dense board",
-    workspaceRoot: opts.workspaceRoot,
+    repository: acme("dense-board"),
     icon: { kind: "lucide", name: "layout-grid", color: "violet" },
   });
   const statuses: TaskStatus[] = ["backlog", "planned", "in_progress", "review", "done"];
@@ -1420,7 +1465,11 @@ const dense: Scenario = (s, opts) => {
       });
     }
   }
-  const epics = s.projects.create({ title: "With an epic", icon: { kind: "lucide", name: "layers", color: "amber" } });
+  const epics = s.projects.create({
+    title: "With an epic",
+    repository: acme("onboarding"),
+    icon: { kind: "lucide", name: "layers", color: "amber" },
+  });
   for (let i = 1; i <= 5; i++) addTask(s, epics.id, { title: `Loose card ${i}`, status: "backlog" });
   const epic = s.tasks.create({
     projectId: epics.id,
@@ -1432,14 +1481,26 @@ const dense: Scenario = (s, opts) => {
   for (const [i, status] of statuses.entries()) {
     addTask(s, epics.id, { title: `Onboarding step ${i + 1}`, status, epicId: epic, labels: ["ux"] });
   }
-  const spread = s.projects.create({ title: "15 spread", icon: { kind: "lucide", name: "columns-3", color: "sky" } });
-  const backlog = s.projects.create({ title: "15 in backlog", icon: { kind: "lucide", name: "list", color: "teal" } });
+  const spread = s.projects.create({
+    title: "15 spread",
+    repository: acme("spread"),
+    icon: { kind: "lucide", name: "columns-3", color: "sky" },
+  });
+  const backlog = s.projects.create({
+    title: "15 in backlog",
+    repository: acme("backlog"),
+    icon: { kind: "lucide", name: "list", color: "teal" },
+  });
   for (let i = 0; i < 15; i++) {
     const labels = labelSets[i % labelSets.length];
     addTask(s, spread.id, { title: `Card ${i + 1}`, status: statuses[i % statuses.length]!, labels });
     addTask(s, backlog.id, { title: `Card ${i + 1}`, status: "backlog", labels });
   }
-  const one = s.projects.create({ title: "Single card", icon: { kind: "lucide", name: "square", color: "green" } });
+  const one = s.projects.create({
+    title: "Single card",
+    repository: acme("single-card"),
+    icon: { kind: "lucide", name: "square", color: "green" },
+  });
   addTask(s, one.id, { title: "The only card", status: "backlog" });
 };
 
@@ -1448,7 +1509,7 @@ const dense: Scenario = (s, opts) => {
  * over every column, every project with an epic whose children span the columns. For checking that opening the
  * panel stays smooth (and flash-free) when the transition snapshots hundreds of cards.
  */
-const huge: Scenario = (s, opts) => {
+const huge: Scenario = (s) => {
   const statuses: TaskStatus[] = ["backlog", "planned", "in_progress", "review", "done"];
   const labelSets = [["frontend"], ["backend", "perf"], ["bug"], ["docs", "frontend", "ux"], []];
   const icons = [
@@ -1462,7 +1523,7 @@ const huge: Scenario = (s, opts) => {
   for (const [p, icon] of icons.entries()) {
     const project = s.projects.create({
       title: `Project ${p + 1}`,
-      workspaceRoot: p === 0 ? opts.workspaceRoot : undefined,
+      repository: acme(`project-${p + 1}`),
       icon: { kind: "lucide", ...icon },
     });
     const epic = s.tasks.create({
@@ -1488,13 +1549,13 @@ const huge: Scenario = (s, opts) => {
 /**
  * The showcase board with Sail set up, for Settings → Sail: the agent automations in Preview (so the
  * sandbox never starts an agent) with a few "would" runs this week, Auto-archive on, a failed run to retry, an agent's
- * draft to review, a custom automation whose tool slot is empty and one with a check script, an agent's proposed
+ * proposed automation to say yes to, a custom automation whose tool slot is empty and one with a check script, an agent's proposed
  * change to that one, and recurring rules in three projects.
  */
 const sail: Scenario = (s, opts) => {
   showcase(s, opts);
   s.sail.updateEngine({ dailySpendCapUsd: 5, quietHours: { enabled: true } });
-  for (const key of ["start_planned", "review_prs", "fix_prs", "digest"]) {
+  for (const key of ["start_planned", "review_prs", "fix_prs"]) {
     s.sail.setScope("board", null, key, { mode: "preview" });
   }
   s.sail.setScope("board", null, "auto_archive", { mode: "on" });
@@ -1523,24 +1584,27 @@ const sail: Scenario = (s, opts) => {
   if (first) {
     s.sail.setScope("project", first.id, "review_prs", { config: { otherPrs: true, otherAuthors: "mara-k" } });
     const now = new Date().toISOString();
-    s.repoPrReviews.record({
-      host: "github.com",
-      repo: "acme/storefront",
-      number: 418,
-      projectId: first.id,
-      url: "https://github.com/acme/storefront/pull/418",
-      title: "Pin the payment SDK and update the CI matrix",
-      author: "mara-k",
-      headOid: "4f1c2e9a0b7d3c5e8f6a1b2c3d4e5f6a7b8c9d0e",
-      round: 1,
-      outcome: "ready",
-      reason: "gate",
-      reasonDetail: "touches sensitive paths: .github/workflows/ci.yml, pnpm-lock.yaml",
-      handoffCommentId: null,
-      handoffCommentUrl: null,
-      taskId: null,
-      readySince: now,
-      updatedAt: now,
+    s.repoPrReviews.reviewed({
+      closes: null,
+      handoff: null,
+      state: {
+        host: "github.com",
+        repo: "acme/storefront",
+        number: 418,
+        projectId: first.id,
+        url: "https://github.com/acme/storefront/pull/418",
+        title: "Pin the payment SDK and update the CI matrix",
+        author: "mara-k",
+        headOid: "4f1c2e9a0b7d3c5e8f6a1b2c3d4e5f6a7b8c9d0e",
+        round: 1,
+        outcome: "ready",
+        reason: "gate",
+        reasonDetail: "touches sensitive paths: .github/workflows/ci.yml, pnpm-lock.yaml",
+        handoffCommentId: null,
+        handoffCommentUrl: null,
+        readySince: now,
+        updatedAt: now,
+      },
     });
   }
   // Merge ready PRs (Into main off): an epic delivering through a branch of its own, and Review tasks flagged
@@ -1573,18 +1637,18 @@ const sail: Scenario = (s, opts) => {
       });
     }
   }
-  s.customAutomations.draft(
-    {
-      automation: {
-        name: "Changes requested → fix",
-        description: "When a reviewer requests changes on a task's PR, an agent addresses them on the PR's branch.",
-        trigger: { kind: "pr_event", event: "checks_failing" },
-        action: { kind: "agent", prompt: "Fix the failing checks on the pull request of #{{task.number}}." },
-      },
-      note: "Drafted from your request to fix failing checks.",
+  // What an agent's draft_automation writes: a new automation, off until the user says yes to it.
+  const proposed = (input: Parameters<typeof s.automationRequests.propose>[0]) =>
+    asRequester({ kind: "client", id: null, name: AGENT }, () => s.automationRequests.propose(input));
+  proposed({
+    automation: {
+      name: "Changes requested → fix",
+      description: "When a reviewer requests changes on a task's PR, an agent addresses them on the PR's branch.",
+      trigger: { kind: "pr_event", event: "checks_failing" },
+      action: { kind: "agent", prompt: "Fix the failing checks on the pull request of #{{task.number}}." },
     },
-    AGENT,
-  );
+    note: "Drafted from your request to fix failing checks.",
+  });
   // Recurring rules in several projects, one of them paused, for the Recurring tasks detail.
   const bump = s.templates.create({
     name: "Dependency bump",
@@ -1602,26 +1666,23 @@ const sail: Scenario = (s, opts) => {
     s.recurring.create(rulesB.id, { name: "Weekly dependency bump", templateId: bump.id, schedule: weekly(3) });
   if (rulesC) s.recurring.create(rulesC.id, { name: "Security audit", templateId: audit.id, schedule: weekly(2) });
   // A change an agent proposed to the flaky test report (draft_automation's `replaces`), for the before/after review.
-  s.customAutomations.draft(
-    {
-      automation: {
-        name: "Flaky test report",
-        trigger: { kind: "schedule", schedule: { kind: "weekly", days: [1, 4], time: "08:00" } },
-        action: {
-          kind: "agent",
-          prompt:
-            "Open a task with the evidence for {{item.key}}.\nLink the three most recent failing runs and say which commit first failed.",
-          check: {
-            language: "node",
-            body: "// Reads the last week of CI runs; prints nothing in the sandbox.\n// Now also skips tests quarantined in .flaky.json.\n",
-          },
+  proposed({
+    automation: {
+      name: "Flaky test report",
+      trigger: { kind: "schedule", schedule: { kind: "weekly", days: [1, 4], time: "08:00" } },
+      action: {
+        kind: "agent",
+        prompt:
+          "Open a task with the evidence for {{item.key}}.\nLink the three most recent failing runs and say which commit first failed.",
+        check: {
+          language: "node",
+          body: "// Reads the last week of CI runs; prints nothing in the sandbox.\n// Now also skips tests quarantined in .flaky.json.\n",
         },
       },
-      note: "You asked for it twice a week, and for the runs to be linked. It also skips tests you already quarantined.",
-      replaces: flaky.id,
     },
-    AGENT,
-  );
+    note: "You asked for it twice a week, and for the runs to be linked. It also skips tests you already quarantined.",
+    replaces: flaky.id,
+  });
   // Run health: a run deferred because its PR moved on, one deferred for a rate limit, Fix PRs failing three times in a
   // row in one project (so it pauses itself there), giving up on two PRs (a tuning hint), and a run of an automation the
   // board no longer has.
@@ -1697,17 +1758,17 @@ const crowded: Scenario = (s, opts) => {
   const names = ["billing-service", "auth-gateway", "admin-console", "search-indexer", "data-pipeline", "ios-widgets"];
   const more = ["android-app", "design-system", "marketing-site", "infra-terraform", "notifications", "analytics-etl"];
   const rest = ["partner-portal", "support-bot", "cli-tools", "billing-web", "ledger", "warehouse-sync"];
-  for (const title of [...names, ...more, ...rest]) s.projects.create({ title });
+  for (const title of [...names, ...more, ...rest]) s.projects.create({ title, repository: acme(title) });
 };
 
 /**
  * A task whose work is on several branches, for the hand-off dialogs' pinned "This task" group: a small git repository
- * in the data dir with two task worktrees, and links that name branches (an open PR, a T3 thread, a Codex session in a
- * worktree, a draft PR with no worktree, a merged PR).
+ * in the data dir with two task worktrees, which the project has on this computer's runner, and links that name
+ * branches (an open PR, a T3 thread, a Codex session in a worktree, a draft PR with no worktree, a merged PR).
  */
 const branches: Scenario = (s, opts) => {
-  const base = opts.dataDir ?? opts.workspaceRoot;
-  if (!base) throw new Error("The branches seed needs a folder for its repository");
+  const base = opts.dataDir;
+  if (!base) throw new Error("The branches seed needs the data dir for its repository");
   const repo = join(base, "branches-repo");
   const worktrees = join(base, "branches-worktrees");
   mkdirSync(repo, { recursive: true });
@@ -1728,15 +1789,16 @@ const branches: Scenario = (s, opts) => {
   const codexWorktree = join(worktrees, "branch-picker-cli");
   git(repo, "worktree", "add", "--quiet", taskWorktree, "feat/handoff-task-branch");
   git(repo, "worktree", "add", "--quiet", codexWorktree, "codex/branch-picker-cli");
+  git(repo, "remote", "add", "origin", `https://${acme("branch-picker")}.git`);
 
-  // The CLI dialogs, offered when their CLI is on PATH. Launching from them opens a real terminal.
+  // The CLI dialogs, offered when their CLI is on PATH. Launching from them opens a real terminal on the runner.
   s.settings.update({
     providers: [
       { id: "claude-code", enabled: true },
       { id: "codex", enabled: true },
     ],
   });
-  const project = s.projects.create({ title: "Branch picker", workspaceRoot: repo });
+  const project = s.projects.create({ title: "Branch picker", ...placed(s, opts, acme("branch-picker"), repo) });
   const now = new Date().toISOString();
   const prSnapshot = (headRef: string, state: PrSnapshot["state"], title: string): PrSnapshot => ({
     state,
@@ -1751,9 +1813,9 @@ const branches: Scenario = (s, opts) => {
     title: "Provide branch name on code handoff menu",
     status: "in_progress",
     links: [
-      "https://github.com/example/shop/pull/48",
-      "https://github.com/example/shop/pull/52",
-      "https://github.com/example/shop/pull/61",
+      `https://${acme("branch-picker")}/pull/48`,
+      `https://${acme("branch-picker")}/pull/52`,
+      `https://${acme("branch-picker")}/pull/61`,
     ],
   });
   const [merged, draft, open] = s.tasks.detail(taskId).links;
@@ -1778,19 +1840,20 @@ const branches: Scenario = (s, opts) => {
   addTask(s, project.id, { title: "A task with no branch yet", status: "planned" });
 };
 
-/** The repository of the `machine` seed, as its board's project names it: a URL a runner accepts, cloned by hand below. */
-export const MACHINE_SEED_REMOTE = "https://github.com/example/machine-demo.git";
+/** The repository of the `machine` seed, as its project names it: a URL a runner accepts, cloned by hand below. */
+export const MACHINE_SEED_REMOTE = `https://${acme("machine-demo")}.git`;
 
 /**
- * A board for trying work on a connected machine (`pnpm sandbox --runner --pollers --seed machine`): one project whose
- * repository the sandbox's runner already has a clone of, a few planned tasks, and two custom automations in Preview:
- * an agent when a task moves to In progress, and a script when it moves to Review. The project's `origin` is a made-up
- * GitHub URL, which is what a runner clones by; the clone it would make is put in the runner's data dir here, pointing
- * at a bare repository beside the board's, so fetches and pushes on the runner work with no network.
+ * A board for trying work on a connected machine (`pnpm sandbox --runner --pollers --seed machine`): one project by its
+ * repository, which the sandbox's second runner already has a clone of, a few planned tasks, and two custom automations
+ * in Preview: an agent when a task moves to In progress, and a script when it moves to Review. The repository is a
+ * made-up GitHub URL, which is what a runner clones by; the clone it would make is put in that runner's home here,
+ * pointing at a bare repository in the sandbox's data dir, so fetches and pushes on the runner work with no network.
  */
 const machine: Scenario = (s, opts) => {
   if (!opts.dataDir) throw new Error("The machine seed needs the data dir for its repositories");
   const origin = join(opts.dataDir, "machine-origin.git");
+  // Only to make the first commit in, which goes to the bare repository.
   const repo = join(opts.dataDir, "machine-repo");
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", ["-c", "user.name=Seed", "-c", "user.email=seed@example.com", ...args], {
@@ -1821,12 +1884,10 @@ const machine: Scenario = (s, opts) => {
     const other = join(projects, "notes");
     mkdirSync(other, { recursive: true });
     git(other, "init", "--quiet", "--initial-branch=main");
-    git(other, "remote", "add", "origin", "https://github.com/example/notes.git");
+    git(other, "remote", "add", "origin", `https://${acme("notes")}.git`);
   }
-  // What the board hands over is the repository's name on a host; its own fetches of it just find nothing new.
-  git(repo, "remote", "set-url", "origin", MACHINE_SEED_REMOTE);
 
-  const project = s.projects.create({ title: "Machine demo", workspaceRoot: repo });
+  const project = s.projects.create({ title: "Machine demo", repository: MACHINE_SEED_REMOTE });
   for (const title of ["Add a changelog", "Tidy the README", "Add a licence file"]) {
     addTask(s, project.id, { title, status: "planned" });
   }
@@ -1855,18 +1916,14 @@ const machine: Scenario = (s, opts) => {
  * as away.
  */
 const handback: Scenario = (s) => {
-  const project = s.projects.create({ title: "Shop", workspaceRoot: "/nonexistent/shop" });
+  const project = s.projects.create({ title: "Shop", repository: acme("shop") });
   const engine = s.fleet.add({
     instanceId: "00000000-0000-4000-8000-00000000e001",
     name: "Engine",
     prefix: "E",
-    routes: [{ kind: "direct", url: "http://127.0.0.1:9/" }],
+    routes: [{ kind: "socket", deviceId: "seed-engine" }],
   });
-  const holdOn = (taskId: string) => {
-    const request = s.holds.prepare(taskId, engine.id, null);
-    s.holds.confirm(taskId, engine.id, request.state, 0, "user");
-    return request;
-  };
+  const holdOn = (taskId: string) => s.holds.place(taskId, engine.id, "user");
   // Screenshots the agent on the machine attached, not copied to the board yet: their pills say where they are.
   const capture = (name: string, n: number) => attachmentToken(`00000000-0000-4000-8000-0000000000c${n}`, name);
   holdOn(
@@ -1892,24 +1949,10 @@ const handback: Scenario = (s) => {
     }),
   );
   holdOn(addTask(s, project.id, { title: "Retry failed card payments", status: "done", labels: ["backend"] }));
-  // Handed over, finished there and given back: what the machine's `released` entry does on the board.
+  // Handed over, finished there and given back: the card still says where it ran.
   const back = addTask(s, project.id, { title: "Send receipts by email", status: "done", labels: ["backend"] });
-  const { state } = holdOn(back);
-  s.holds.apply(engine.id, {
-    epoch: "seed",
-    head: 1,
-    held: [],
-    entries: [
-      {
-        id: 1,
-        version: CHANGE_LOG_FORMAT,
-        kind: "released",
-        taskId: back,
-        at: new Date().toISOString(),
-        payload: { state, events: [], handBack: { reason: "done", kept: [] } },
-      },
-    ],
-  });
+  holdOn(back);
+  s.holds.unplace(back, "user", { handedBack: true });
   addTask(s, project.id, {
     title: "Show stock on the product page",
     status: "review",
@@ -1919,8 +1962,81 @@ const handback: Scenario = (s) => {
   });
 };
 
+/**
+ * Pull requests ready to merge in each way the server's Merge treats them (ADR 0034): a plain one, one an agent is at
+ * work on (the dialog warns), and one stuck on a conflict and a failing check, which a cloud board offers to hand to a
+ * machine.
+ */
+const merging: Scenario = (s) => {
+  const project = s.projects.create({ title: "Shop", repository: acme("shop") });
+  // The machine the stuck one can be handed to.
+  s.fleet.add({
+    instanceId: "00000000-0000-4000-8000-00000000e002",
+    name: "Engine",
+    prefix: "E",
+    routes: [{ kind: "socket", deviceId: "seed-engine" }],
+  });
+  const now = new Date().toISOString();
+  let prNumber = 300;
+  const withPr = (title: string, snapshot: Pick<PrSnapshot, "checks" | "mergeable">, extra: string[] = []) => {
+    prNumber += 1;
+    const id = addTask(s, project.id, {
+      title,
+      status: "review",
+      labels: ["web"],
+      links: [`https://${acme("shop")}/pull/${prNumber}`, ...extra],
+    });
+    const pr = s.tasks.detail(id).links.find((l) => l.kind === "pr")!;
+    s.links.setSnapshot(pr.id, {
+      state: "open",
+      reviewDecision: "approved",
+      mergeMethods: ["merge", "squash"],
+      autoMergeAllowed: true,
+      canMerge: true,
+      autoMerge: null,
+      ...snapshot,
+      title,
+      headRef: `feature/pr-${prNumber}`,
+      headOid: `head-${prNumber}`,
+      updatedAt: now,
+    });
+    return id;
+  };
+  const ready = { checks: "passing", mergeable: "mergeable" } as const;
+  withPr("Add a size guide to product pages", ready);
+  const busy = withPr("Cache the product images", ready, ["t3code://threads/sandbox-env/thread-images"]);
+  const thread = s.tasks.detail(busy).links.find((l) => l.kind === "t3_thread")!;
+  s.links.setSnapshot(thread.id, {
+    title: "Caching the product images",
+    status: "working",
+    lastActivityAt: now,
+    model: "claude-opus",
+    branch: null,
+  });
+  withPr("Retry failed card payments", { checks: "failing", mergeable: "conflicting" });
+};
+
+/** A board of somebody's own, beside the one for work (`--boards`). */
+const personal: Scenario = (s) => {
+  // Not code: a project with a title alone.
+  const flat = s.projects.create({ title: "Flat", icon: { kind: "lucide", name: "house", color: "green" } });
+  const site = s.projects.create({
+    title: "Recipe site",
+    repository: acme("recipes"),
+    icon: { kind: "lucide", name: "cooking-pot", color: "orange" },
+  });
+  addTask(s, flat.id, { title: "Compare power companies", status: "backlog", labels: ["money"] });
+  addTask(s, flat.id, { title: "Plan the move in March", status: "planned" });
+  addTask(s, flat.id, { title: "Renew the contents insurance", status: "done", labels: ["money"] });
+  addTask(s, site.id, { title: "Scale a recipe to the number of guests", status: "in_progress", labels: ["web"] });
+  addTask(s, site.id, { title: "Print a recipe on one page", status: "review", labels: ["web"] });
+  addTask(s, site.id, { title: "Import recipes from a photo", status: "backlog" });
+};
+
 export const SCENARIOS = {
+  personal,
   handback,
+  merging,
   machine,
   branches,
   basic,
@@ -1948,6 +2064,18 @@ const SEED_TICKET_SYSTEM: TicketSystem = {
   importInstructions: "",
 };
 
+/**
+ * The sandbox's server is this computer's Cortex, where the owner is whoever is at it (ADR 0041). The seed writes as that
+ * owner, so what only the owner may change (a project's repository, Sail's settings) goes in as it would from the page.
+ */
+const SEED_SIGN_IN: SignInConfig = {
+  provider: { kind: "local" },
+  ownerEmail: "",
+  origin: null,
+  // Nothing is signed in while seeding; the server makes its own secret when it starts.
+  cookieSecret: "the seed signs no cookies",
+};
+
 export const isScenarioName = (name: string): name is ScenarioName => Object.hasOwn(SCENARIOS, name);
 
 /**
@@ -1956,6 +2084,8 @@ export const isScenarioName = (name: string): name is ScenarioName => Object.has
  */
 export function seedDatabase(dbPath: string, scenario: ScenarioName, opts: SeedOptions = {}): void {
   const ctx = createContext({
+    role: "cortex",
+    signIn: SEED_SIGN_IN,
     dbPath,
     port: 0,
     webPort: 0,
@@ -1977,9 +2107,11 @@ export function seedDatabase(dbPath: string, scenario: ScenarioName, opts: SeedO
     transaction(ctx.db, () => {
       // Every scenario's tasks link tickets, which need a system to belong to.
       ctx.services.settings.update({ ticketSystems: [SEED_TICKET_SYSTEM] });
-      SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts });
+      asRequester(requesterOf(LOCAL_OWNER), () =>
+        SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts }),
+      );
       if (scenario === "stats") {
-        seedUsage(ctx.services, ctx.db, opts);
+        seedUsage(ctx.services, ctx.db, { cwd: opts.thisComputer?.folder });
         spreadOverWeeks(ctx.db);
         ageLinks(ctx.db);
       }

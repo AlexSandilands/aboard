@@ -1,13 +1,7 @@
 import {
-  HOSTED_RUNNER_PAIRING_PATH,
-  HOSTED_RUNNER_PATH,
-  type ConnectMachineInput,
-  type ConnectMachineResult,
   type ConnectMachineT3Response,
-  type HostedRunnerPairingCode,
-  type HostedRunnerStatus,
-  type UpdateHostedRunnerInput,
   type Machine,
+  type MachineBoardInput,
   type MachineCheckoutCheck,
   type MachineFixesResponse,
   type MachineFixId,
@@ -16,19 +10,34 @@ import {
   type MachineProjectView,
   type MachineProjectsView,
   type MachineProjectT3,
+  type MachineProviders,
+  type MachineProvidersResponse,
+  type ProviderReportPart,
+  type RescanMachineProvidersInput,
+  type SetMachineCliPathInput,
   type FleetResponse,
   type ProjectChecklistView,
+  type ReplaceMachineInput,
+  type SetMachineTrustInput,
   type SetProjectChecklistInput,
   type UpdateMachineInput,
 } from "@repo/contracts";
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { mergeMachineEntries } from "~/components/settings/agents/machineProviders.logic";
+import {
+  keepPreviousData,
+  type QueryClient,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { create } from "zustand";
 import { toastManager } from "~/components/ui/toast";
-import { ApiError, api } from "~/lib/api";
+import { api } from "~/lib/api";
 import { queryKeys } from "./queries";
 
 /*
- * The machines this board is connected to (Settings › Integrations › Fleet). Every change publishes
+ * The machines this board is connected to (Settings › Server › Fleet). Every change publishes
  * `fleet.changed`, and useBoardEvents refetches the list on it, so the mutations here don't touch its cache.
  */
 
@@ -46,26 +55,23 @@ export function useFleet(enabled = true) {
 const failed = (title: string) => (error: unknown) =>
   toastManager.add({ type: "error", title, description: error instanceof Error ? error.message : String(error) });
 
-/** Connects a machine. The add dialog shows a failure itself, so this raises no toast. */
-export function useConnectMachine() {
-  return useMutation({
-    mutationFn: (input: ConnectMachineInput) =>
-      api<ConnectMachineResult>("/api/fleet", { method: "POST", body: input }),
-  });
-}
-
-export function useDismissMachineInstall() {
-  return useMutation({
-    mutationFn: (id: string) => api<void>(`/api/fleet/installs/${enc(id)}`, { method: "DELETE" }),
-    onError: failed("Couldn't dismiss the install"),
-  });
-}
-
 export function useUpdateMachine() {
   return useMutation({
     mutationFn: ({ id, ...input }: UpdateMachineInput & { id: string }) =>
       api<Machine>(`/api/fleet/${enc(id)}`, { method: "PATCH", body: input }),
     onError: failed("Couldn't save the machine"),
+  });
+}
+
+/** The machine's trust level. The server refuses this computer's own runner, which is always trusted. */
+export function useSetMachineTrust() {
+  return useMutation({
+    mutationFn: ({ id, ...input }: SetMachineTrustInput & { id: string }) =>
+      api<Machine>(`/api/fleet/${enc(id)}/trust`, {
+        method: "PUT",
+        body: input,
+      }),
+    onError: failed("Couldn't change the machine's trust"),
   });
 }
 
@@ -76,7 +82,24 @@ export function useRemoveMachine() {
   });
 }
 
-/** Tries every route to the machine now. */
+/** Whether the machine works for a board of this server, and what the board asks of its limits for itself. */
+export function useSetMachineBoard() {
+  return useMutation({
+    mutationFn: ({ id, boardId, ...input }: MachineBoardInput & { id: string; boardId: string }) =>
+      api<Machine>(`/api/fleet/${enc(id)}/boards/${enc(boardId)}`, { method: "PUT", body: input }),
+    onError: failed("Couldn't change what the machine does for the board"),
+  });
+}
+
+/** Puts a new install in the place of a wiped machine, `id`. The confirmation shows a refusal itself. */
+export function useReplaceMachine() {
+  return useMutation({
+    mutationFn: ({ id, ...input }: ReplaceMachineInput & { id: string }) =>
+      api<Machine>(`/api/fleet/${enc(id)}/replace`, { method: "POST", body: input }),
+  });
+}
+
+/** Checks the machine now. */
 export function useCheckMachine() {
   return useMutation({
     mutationFn: (id: string) => api<Machine>(`/api/fleet/${enc(id)}/check`, { method: "POST" }),
@@ -92,20 +115,11 @@ export function useRunMachineProjectChecks() {
   });
 }
 
-/** Checks again now what the machine is ready for: the ssh login sessions there need, and its status. */
+/** Checks again now what the machine is ready for: its status. */
 export function useCheckMachineReadiness() {
   return useMutation({
     mutationFn: (id: string) => api<Machine>(`/api/fleet/${enc(id)}/readiness`, { method: "POST" }),
     onError: failed("Couldn't check the machine"),
-  });
-}
-
-/** Pairs again with a machine that dropped this board. */
-export function useRepairMachine() {
-  return useMutation({
-    mutationFn: ({ id, code }: { id: string; code: string }) =>
-      api<Machine>(`/api/fleet/${enc(id)}/pair`, { method: "POST", body: { code } }),
-    onError: failed("Couldn't pair with the machine"),
   });
 }
 
@@ -167,7 +181,8 @@ export function useProjectCheckouts(
     const result = results[i];
     const view = result?.data;
     if (on && !view && result?.isPending) pending.add(id);
-    byMachine.set(id, view && !view.blocked ? view.projects.find((p) => p.projectId === projectId) : undefined);
+    // A machine that can't be asked now still says where the project was, from the board's map (seenAt).
+    byMachine.set(id, view ? view.projects.find((p) => p.projectId === projectId) : undefined);
   });
   return { checkoutOf: (machineId) => byMachine.get(machineId), loading: (machineId) => pending.has(machineId) };
 }
@@ -310,56 +325,21 @@ export function useAddMachineProjectToT3() {
 
 /**
  * A machine to open and bring into view on the Fleet page, set by whatever sends the user there to do something
- * about it (connecting its T3 Code). The page clears it once shown.
+ * about it: the part that connects its T3 Code, or the whole card, which Settings itself scrolls to when it is opened
+ * at `machineAnchor`. The page clears it once shown.
  */
-export const useMachineFocus = create<{ id: string | null; focus: (id: string | null) => void }>((set) => ({
+export const useMachineFocus = create<{
+  id: string | null;
+  part: "t3" | "card";
+  focus: (id: string | null, part?: "t3" | "card") => void;
+}>((set) => ({
   id: null,
-  focus: (id) => set({ id }),
+  part: "t3",
+  focus: (id, part = "t3") => set({ id, part }),
 }));
 
-// --- This board's own runner, for another board (docs/features/fleet.md#a-board-that-is-also-a-runner) ---
-
-/** While the runner is on, the board pairing with it shows up without a reload: nothing publishes that here. */
-const HOSTED_RUNNER_REFETCH_MS = 5_000;
-
-export function useHostedRunner() {
-  return useQuery({
-    queryKey: queryKeys.hostedRunner,
-    queryFn: ({ signal }) => api<HostedRunnerStatus>(HOSTED_RUNNER_PATH, { signal }),
-    refetchInterval: (query) => (query.state.data?.enabled ? HOSTED_RUNNER_REFETCH_MS : false),
-  });
-}
-
-export function useConfigureHostedRunner() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: UpdateHostedRunnerInput) =>
-      api<HostedRunnerStatus>(HOSTED_RUNNER_PATH, { method: "PATCH", body: input }),
-    onSuccess: (status) => queryClient.setQueryData(queryKeys.hostedRunner, status),
-    // A refusal over runs in flight is a question the section asks itself, with Stop anyway.
-    onError: (error, input) =>
-      error instanceof ApiError && error.code === "CONFLICT" && !input.force
-        ? undefined
-        : failed("Couldn't change whether other machines run tasks here")(error),
-  });
-}
-
-/** A one-time code for another board; it is shown here once and never kept. */
-export function useHostedRunnerPairingCode() {
-  return useMutation({
-    mutationFn: () => api<HostedRunnerPairingCode>(HOSTED_RUNNER_PAIRING_PATH, { method: "POST" }),
-    onError: failed("Couldn't make a pairing code"),
-  });
-}
-
-export function useUnpairHostedRunner() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<HostedRunnerStatus>(HOSTED_RUNNER_PAIRING_PATH, { method: "DELETE" }),
-    onSuccess: (status) => queryClient.setQueryData(queryKeys.hostedRunner, status),
-    onError: failed("Couldn't unpair the board"),
-  });
-}
+/** The settings target of a machine's card. */
+export const machineAnchor = (id: string): string => `server.fleet.machine.${id}`;
 
 // --- A project's checklist on each machine (docs/features/fleet.md#a-projects-checklist) ---
 
@@ -399,11 +379,11 @@ export function useSaveProjectChecklist(projectId: string) {
   );
 }
 
-export function useRegenerateProjectChecklist(projectId: string) {
+export function useProposeProjectChecklist(projectId: string) {
   return useChecklistMutation(
     projectId,
     () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/generate`, { method: "POST" }),
-    "Couldn't read the repository",
+    "Couldn't propose checks",
   );
 }
 
@@ -412,5 +392,55 @@ export function useRunProjectChecks(projectId: string) {
     projectId,
     () => api<ProjectChecklistView>(`/api/projects/${enc(projectId)}/checklist/run`, { method: "POST" }),
     "Couldn't run the checks",
+  );
+}
+
+// --- Each machine's agent CLIs, their models and plan limits (docs/features/plan-limits.md) ---
+
+/**
+ * Every machine's report of `parts`, as it said just now or last said. Cortex serves a fresh stored report without
+ * asking, so reading it each time Settings or Stats opens is cheap; `machineProviders.changed` and `fleet.changed`
+ * refetch it.
+ */
+export function useMachineProviders(parts: readonly ProviderReportPart[], enabled = true) {
+  const key = parts.join(",");
+  return useQuery({
+    queryKey: [...queryKeys.machineProviders, key],
+    queryFn: ({ signal }) => api<MachineProvidersResponse>(`/api/fleet/providers?parts=${enc(key)}`, { signal }),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Reads every connected machine again past its caches, or only `machineId`. Resolves once they answered or the wait
+ * for them ran out (the answer says which); the stored reports publish `machineProviders.changed`.
+ */
+export function useRescanMachineProviders() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RescanMachineProvidersInput) =>
+      api<MachineProvidersResponse>("/api/fleet/providers/rescan", { method: "POST", body: input }),
+    // A machine that didn't answer stores nothing, so no event says so: its card learns it from this answer.
+    onSuccess: (answer) => mergeMachineProviders(queryClient, answer.machines),
+    onError: failed("Couldn't rescan"),
+  });
+}
+
+/** Where one provider's CLI is on one machine; null looks it up on PATH there. Answers that machine's new report. */
+export function useSetMachineCliPath() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ machineId, ...input }: SetMachineCliPathInput & { machineId: string }) =>
+      api<MachineProviders>(`/api/fleet/${enc(machineId)}/cli-path`, { method: "PUT", body: input }),
+    onSuccess: (entry) => mergeMachineProviders(queryClient, [entry]),
+    onError: failed("Couldn't save the CLI path"),
+  });
+}
+
+/** Writes fresh answers into every cached read of the reports, each part it carries over the one cached. */
+function mergeMachineProviders(queryClient: QueryClient, fresh: readonly MachineProviders[]) {
+  queryClient.setQueriesData<MachineProvidersResponse>({ queryKey: queryKeys.machineProviders }, (cached) =>
+    cached ? { machines: mergeMachineEntries(cached.machines, fresh) } : cached,
   );
 }

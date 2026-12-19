@@ -1,27 +1,24 @@
-// Pure helpers for Settings → Agents → Providers: what each provider's dot says, what the list and the Add provider dialog
-// show, and the CLI checks the menus read. Detection comes from `GET /api/providers` (useProviders).
+// Pure helpers for Settings → Agents → Providers: what each provider's dot says, and what the list and the Add provider
+// dialog show. Detection comes from `GET /api/providers` (useProviders).
+import type { AgentHarness } from "@repo/contracts";
 import {
-  AgentHarness,
   OFFERED_HARNESSES,
   OFFERED_PROVIDERS,
   PROVIDERS,
   ProviderId,
   providerOffered,
-  type AgentCliStatus,
   type AppSettings,
   mcpProviderOf,
   BRAND,
   userMcpServers,
   HandoffTarget,
+  type MachineProviders,
   type OperationSettings,
   type ProviderSetting,
   type ProviderStatus,
-  type ProvidersStatus,
-  type T3IntegrationStatus,
   relaxedNotes,
   requestNeeds,
   resolveOperationModel,
-  t3ProviderStatus,
 } from "@repo/contracts";
 import type { IntegrationDot, IntegrationTone } from "./integrations.logic";
 
@@ -38,8 +35,8 @@ export function t3Dot(t3: ProviderStatus["t3"] | undefined): IntegrationDot {
 
 /**
  * A CLI provider: green when its CLI runs and the board's MCP server is registered with it, amber with the reason when
- * either is missing. Whether the harness reports the server as connected is detail, not a condition: it can't always
- * tell.
+ * either is missing. A CLI that doesn't run is only named: the card's Not working line under it says why. Whether the
+ * harness reports the server as connected is detail, not a condition: it can't always tell.
  */
 export function cliDot(
   name: string,
@@ -49,7 +46,7 @@ export function cliDot(
 ): IntegrationDot {
   if (!status?.cli) return failed ? dot("warning", `Couldn't check ${name}`) : dot("muted", "Checking");
   if (!status.cli.found) {
-    return dot("warning", `${name} CLI not working${status.cli.error ? `: ${status.cli.error}` : ""}`);
+    return dot("warning", `${name} CLI not working`);
   }
   const mcp = status.mcp;
   if (!mcp) return dot("success", "Ready");
@@ -129,13 +126,16 @@ export const shownProviders = <T extends Pick<ProviderSetting, "id">>(providers:
 
 /**
  * The targets a custom hand-off's Starts picker offers: every one the board offers, plus the saved one when it is a
- * provider the board has since hidden, so the picker still shows what is saved.
+ * provider the board has since hidden, so the picker still shows what is saved. Each starts on the machine that has
+ * the task (docs/features/agent-sessions.md#started-by-a-cloud-board).
  */
 export function offeredHandoffTargets(current: HandoffTarget): HandoffTarget[] {
-  return HandoffTarget.options.filter((target) => providerOffered(target) || target === current);
+  return HandoffTarget.options.filter((target) => target === current || providerOffered(target));
 }
 
-/** The list after adding a provider: on, with no CLI path of its own, at the end. Adding one already there is a no-op. */
+/**
+ * The list after adding a provider: on, with no CLI path of its own, at the end. Adding one already there is a no-op.
+ */
 export function withProvider(providers: readonly ProviderSetting[], id: ProviderId): ProviderSetting[] {
   if (providers.some((p) => p.id === id)) return [...providers];
   return [...providers, { id, enabled: true, cliPath: null }];
@@ -177,64 +177,15 @@ export function providerNotes(id: ProviderId): string[] {
 }
 
 /**
- * What stops working when a provider is switched off or removed, for the confirm. Sessions and threads already
- * linked to tasks still open; the CLI path is kept while it is only switched off.
+ * A provider's row on the Providers page: on the surface only that one in use isn't held to every limit (ADR 0022: a
+ * note, nothing to accept); what it is for and the notes themselves are behind its info.
  */
-export function providerLosses(id: ProviderId): string[] {
-  switch (id) {
-    case "t3-code":
-      return [
-        "“New T3 Code thread” leaves the hand-off, Plan tasks and Suggest epics menus.",
-        "T3 Code models leave the model pickers.",
-      ];
-    case "claude-code":
-      return [
-        "“New Claude Code session” leaves the hand-off menus and the launch and plan dialogs.",
-        "Claude Code models leave the tier and custom-model pickers.",
-      ];
-    case "codex":
-      return [
-        "“New Codex session” leaves the hand-off menus and the launch and plan dialogs.",
-        "Codex leaves the Headless runs select and the tier and custom-model pickers.",
-      ];
-    case "copilot-cli":
-      return [
-        "“New Copilot CLI session” leaves the hand-off menus and the launch and plan dialogs.",
-        "Copilot models leave the tier and custom-model pickers.",
-      ];
-    case "antigravity":
-      return ["Antigravity models leave the tier and custom-model pickers."];
-  }
-}
-
-/**
- * The cached providers with T3 Code's part replaced by a fresh integration status (the `integrations.changed` event),
- * so an open page follows T3 starting or stopping without re-running the CLI and MCP checks. The event doesn't carry
- * whether a token is saved, so that stays as cached. Nothing cached yet stays nothing: the first fetch will be current.
- */
-export function withT3Status(
-  status: ProvidersStatus | undefined,
-  t3: T3IntegrationStatus,
-): ProvidersStatus | undefined {
-  if (!status) return status;
+export function providerRow(id: ProviderId, on: boolean): { info: string; status: string | null } {
+  const notes = providerNotes(id);
   return {
-    ...status,
-    providers: status.providers.map((p) =>
-      p.id === "t3-code" ? { ...p, t3: t3ProviderStatus(t3, p.t3?.tokenSet ?? false) } : p,
-    ),
+    info: [PROVIDERS[id].blurb, ...notes].join(" "),
+    status: on && notes.length > 0 ? "Not held to every limit." : null,
   };
-}
-
-/**
- * Each harness's CLI check, for the menus and the session rows. Whether the CLI is found doesn't depend on the
- * provider being added: a linked session still reopens. What the menus offer is filtered by handoffClis.
- */
-export function agentClisOf(status: ProvidersStatus | undefined): AgentCliStatus[] | undefined {
-  if (!status) return undefined;
-  return AgentHarness.options.map((harness) => {
-    const cli = status.providers.find((p) => p.id === harness)?.cli;
-    return { harness, available: cli?.found ?? false, path: cli?.path ?? null };
-  });
 }
 
 /** The offered harnesses the user added and switched on: what the tier and custom-model pickers offer. */
@@ -251,39 +202,77 @@ export interface AskStatus {
   runsOn: string | null;
   /** The lockdown note the provider carries for Ask (needsNote), else null. */
   warning: string | null;
-  /** Where the setup button goes: the provider's CLI path when its CLI isn't found, else the Providers list. */
-  setUp: { entryId: string; label: string };
+  /** Where the setup button goes, or null when nothing here sets it up. */
+  setUp: { entryId: string; label: string } | null;
 }
 
 const OPEN_PROVIDERS = { entryId: "agents.providers", label: "Open Providers" };
+const OPEN_FLEET = { entryId: "server.fleet", label: "Open Fleet" };
+
+/** The machines the settings Ask can run on: connected and new enough to say what they have, in the order given. */
+export function askMachines(machines: readonly MachineProviders[]): MachineProviders[] {
+  return machines.filter((m) => m.state === "live" || m.state === "unanswered");
+}
 
 /**
- * What the settings Ask runs on. It resolves the Ask operation with the needs the server runs it with
- * (requestNeeds("ask")), so the row names the provider and model that will answer, and needs one added and on that can
- * run it, with its CLI found.
+ * The machine the settings Ask runs on, of the machines in the order Providers shows them (this computer first): the
+ * one picked (`chosen`) while it can, else the first that can. Null when none can.
+ */
+export function askMachine(machines: readonly MachineProviders[], chosen?: string | null): MachineProviders | null {
+  const can = askMachines(machines);
+  return can.find((m) => m.machine.id === chosen) ?? can[0] ?? null;
+}
+
+/**
+ * The id of a provider's CLI path row on a machine's card. The first card's is the provider's own
+ * (`agents.providers.codex.cli-path`), which links and search open; every other card's names its machine.
+ */
+export function cliPathRowId(provider: ProviderId, machineId: string, primary: boolean): string {
+  return primary
+    ? `agents.providers.${provider}.cli-path`
+    : `agents.providers.machine-${machineId}.${provider}.cli-path`;
+}
+
+/**
+ * What the settings Ask runs on, or why it can't: the Ask operation's provider and model, on `machine` (askMachine),
+ * since the server runs no agent itself. `machine` undefined while the machines load. `primaryId` is the machine whose
+ * card comes first (orderMachines), so a missing CLI's button opens the card of the machine that lacks it.
  */
 export function askStatus(
   settings: OperationSettings | undefined,
-  statuses: readonly ProviderStatus[] | undefined,
+  machine: MachineProviders | null | undefined,
+  primaryId?: string | null,
 ): AskStatus {
   const none = { provider: null, runsOn: null, warning: null, setUp: OPEN_PROVIDERS };
+  // Until both load the row is shown as available: a miss only shows when the question is asked.
   if (!settings) return { unavailable: null, ...none };
   const resolved = resolveOperationModel("ask", { needs: requestNeeds("ask") }, settings);
   if (!resolved.ok) return { unavailable: resolved.reason, ...none };
+  if (machine === null) {
+    return { unavailable: "Ask runs on one of your machines, and none is connected.", ...none, setUp: OPEN_FLEET };
+  }
   const label = PROVIDERS[resolved.provider].label;
-  const runsOn = resolved.model
-    ? `${label} · ${resolved.model}${resolved.effort ? ` (${resolved.effort})` : ""}`
-    : label;
+  const model = resolved.model ? ` · ${resolved.model}${resolved.effort ? ` (${resolved.effort})` : ""}` : "";
+  const runsOn = `${label}${model}${machine ? ` on ${machine.machine.name}` : ""}`;
   const available = { provider: label, runsOn, warning: resolved.warning };
-  const cli = statuses?.find((p) => p.id === resolved.provider)?.cli;
-  if (!cli || cli.found) return { unavailable: null, ...available, setUp: OPEN_PROVIDERS };
-  const path = settings.providers.find((p) => p.id === resolved.provider)?.cliPath;
+  const part = machine?.report.providers;
+  const cli = part?.ok ? part.value.providers.find((p) => p.id === resolved.provider)?.cli : undefined;
+  if (!machine || !cli || cli.found) return { unavailable: null, ...available, setUp: OPEN_PROVIDERS };
+  const path = machine.cliPaths[resolved.provider];
+  const name = machine.machine.name;
   return {
     unavailable: path
-      ? `The ${label} CLI wasn't found at ${path}.`
-      : `The ${label} CLI (${PROVIDERS[resolved.provider].cli}) wasn't found on your PATH.`,
+      ? `The ${label} CLI wasn't found at ${path} on ${name}.`
+      : `The ${label} CLI (${PROVIDERS[resolved.provider].cli}) wasn't found on ${name}'s PATH.`,
     ...available,
-    setUp: { entryId: `agents.providers.${resolved.provider}.cli-path`, label: `Set the ${label} CLI path` },
+    setUp: {
+      entryId: cliPathRowId(
+        resolved.provider,
+        machine.machine.id,
+        (primaryId ?? machine.machine.id) === machine.machine.id,
+      ),
+      label: `Set the ${label} CLI path`,
+    },
   };
 }
 

@@ -194,6 +194,12 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
         ...(tools ? { runTools: { url: tools.url, configPath: tools.configPath } } : {}),
         ...(own ? { ownMcp: own.ownMcp } : {}),
       };
+      // The user's other entries for a board, switched off so the run has exactly one.
+      const hidden =
+        own && deps.userHome && driver.otherBoards
+          ? await driver.otherBoards({ userHome: deps.userHome, cwd: job.cwd, url: own.ownMcp.url })
+          : [];
+      if (own && hidden.length > 0) argsInput.ownMcp = { ...own.ownMcp, hidden };
       const refusal =
         own && deps.userHome ? await driver.ownMcpRefusal?.({ input: argsInput, userHome: deps.userHome }) : null;
       if (refusal) throw new Error(refusal);

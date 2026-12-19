@@ -21,12 +21,24 @@ import {
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import { linkText } from "../format.ts";
-import { actorField, run, t3ThreadField, taskField, textResult, type ToolRegistrar } from "../shared.ts";
+import {
+  NO_SELF_LINK_ON_CORTEX,
+  actorField,
+  directOnCortex,
+  run,
+  t3ThreadField,
+  t3ThreadFieldOnCortex,
+  taskField,
+  textResult,
+  type ToolRegistrar,
+} from "../shared.ts";
 
 const HARNESS_NAMES = orList(OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h].label));
 
 /** link: attach PRs, ticket keys, T3 threads, agent sessions and URLs; unlink: take one off again. */
-export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor }) => {
+export const registerLinkTools: ToolRegistrar = (server, tc) => {
+  const { services, ctx, actor, passedOn } = tc;
+  const direct = directOnCortex(tc);
   server.registerTool(
     "link",
     {
@@ -34,26 +46,31 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
       description:
         "Attach a link to a task. Idempotent. `value` may be a GitHub/Azure DevOps/Bitbucket PR URL (GitHub PRs " +
         "show live state: checks, review, conflicts), a ticket key or URL from a ticket system the board is set up " +
-        "for, a t3code:// thread link, a T3 thread ID, or any URL. " +
+        `for, a t3code:// thread link, ${direct ? "" : "a T3 thread ID, "}or any URL. ` +
         "Link the task's ticket when the task is created or picked up, and the PR once you have opened it: with " +
         "auto-review on that is after the local review loop ends (move_task to review and finish the loop first; " +
         "Sail's PR review waits for it, and a PR opened earlier is reviewed on GitHub too), otherwise before " +
-        `move_task to review. ${SELF_LINK_WHEN} ${selfLinkHostLine("t3-code", null, "")} It lets the user jump back to ` +
-        `your thread. In ${HARNESS_NAMES} ` +
-        "(inside T3 Code too, except Antigravity, which links only its T3 thread there), also pass `agentSession` with your own session: the board can reopen it in a terminal and " +
-        'shows whether it is running. Give a session a `label` saying what it does ("Implementing #107", "Planning #107", or "Orchestrating #107" for an epic you run): ' +
-        `the board shows it as the session's name, and linking the same session again with a new label renames it. ${SELF_LINK_SUBAGENT} ` +
-        `${SELF_LINK_ENV_RULE} ${SELF_LINK_OTHER_HOST} ${SELF_LINK_FAILED} Pass one of value, t3Thread or agentSession per call.`,
+        "move_task to review. " +
+        (direct
+          ? `${NO_SELF_LINK_ON_CORTEX} Pass one of value or t3Thread per call.`
+          : `${SELF_LINK_WHEN} ${selfLinkHostLine("t3-code", null, "")} It lets the user jump back to ` +
+            `your thread. In ${HARNESS_NAMES} ` +
+            "(inside T3 Code too, except Antigravity, which links only its T3 thread there), also pass `agentSession` with your own session: the board can reopen it in a terminal and " +
+            'shows whether it is running. Give a session a `label` saying what it does ("Implementing #107", "Planning #107", or "Orchestrating #107" for an epic you run): ' +
+            `the board shows it as the session's name, and linking the same session again with a new label renames it. ${SELF_LINK_SUBAGENT} ` +
+            `${SELF_LINK_ENV_RULE} ${SELF_LINK_OTHER_HOST} ${SELF_LINK_FAILED} Pass one of value, t3Thread or agentSession per call.`),
       inputSchema: {
         task: taskField,
         value: z
           .string()
           .optional()
           .describe(
-            'PR URL, ticket key or URL, t3code:// link, T3 thread ID (the full ID T3\'s "Copy thread ID" gives; the board ' +
-              "adds the environment and checks the thread exists) or URL.",
+            direct
+              ? "PR URL, ticket key or URL, t3code:// link or URL. A bare T3 thread id needs a runner here (NEEDS_RUNNER)."
+              : 'PR URL, ticket key or URL, t3code:// link, T3 thread ID (the full ID T3\'s "Copy thread ID" gives; the board ' +
+                  "adds the environment and checks the thread exists) or URL.",
           ),
-        t3Thread: t3ThreadField.optional(),
+        t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
         agentSession: z
           .object({
             // The schema still takes every harness, so a session of one the board doesn't offer can be linked by
@@ -62,9 +79,11 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
               `${orList(OFFERED_HARNESSES.map((h) => `"${h}"`))}: the CLI you are running in.`,
             ),
             sessionId: z.string().describe(
-              `Your session id, a UUID: ${OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h])
-                .map((h) => `$${h.idEnvVar} in ${h.label}`)
-                .join(", ")}. Read that one variable with the shell; don't guess it.`,
+              direct
+                ? "A session id, which this server can't link (NEEDS_RUNNER)."
+                : `Your session id, a UUID: ${OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h])
+                    .map((h) => `$${h.idEnvVar} in ${h.label}`)
+                    .join(", ")}. Read that one variable with the shell; don't guess it.`,
             ),
             cwd: z.string().describe("Absolute path of the folder the session runs in (your cwd)."),
             launch: z
@@ -75,7 +94,11 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
               ),
           })
           .optional()
-          .describe(`Your own ${HARNESS_NAMES} session, so the user can reopen it from the board.`),
+          .describe(
+            direct
+              ? "Your own session, which this server can't link: it answers NEEDS_RUNNER here."
+              : `Your own ${HARNESS_NAMES} session, so the user can reopen it from the board.`,
+          ),
         label: z
           .string()
           .optional()
@@ -99,34 +122,35 @@ export const registerLinkTools: ToolRegistrar = (server, { services, ctx, actor 
         }
         const id = services.tasks.resolveId(args.task);
         const { input, warning } = await ctx.integrations
-          .resolveLinkInput({
-            ...(args.value ? { value: args.value } : {}),
-            ...(args.t3Thread ? { t3Thread: args.t3Thread } : {}),
-            ...(agentSession?.success
-              ? {
-                  agentSession:
-                    // An agent on a runner links a session that is on this machine: the link says which, so the
-                    // board it is shown on knows where the session's files are.
-                    ctx.config.role === "runner"
+          .resolveLinkInput(
+            {
+              ...(args.value ? { value: args.value } : {}),
+              ...(args.t3Thread
+                ? {
+                    t3Thread: passedOn
+                      ? // In the T3 Code of the machine that passed the call on (ADR 0042).
+                        { ...args.t3Thread, machine: { id: passedOn.instanceId, name: passedOn.name } }
+                      : args.t3Thread,
+                  }
+                : {}),
+              ...(agentSession?.success
+                ? {
+                    agentSession: passedOn
                       ? {
+                          // From a runner of a Cortex that passed its agent's call on (ADR 0042): the link says which
+                          // machine the session is on, so the board it is shown on knows where its files are, and the
+                          // terminal is what that runner found for it.
                           ...withoutTmux(agentSession.data),
-                          machine: { id: ctx.instanceId, name: services.settings.get().machineName },
-                          // A session the board opened here in tmux, that links itself (Codex): where to find it.
-                          ...tmuxOf(
-                            ctx.integrations.runnerHost.interactive.terminalFor({
-                              taskId: id,
-                              harness: agentSession.data.harness,
-                              sessionId: agentSession.data.sessionId,
-                              cwd: agentSession.data.cwd,
-                              launch: args.agentSession?.launch,
-                            }),
-                          ),
+                          machine: { id: passedOn.instanceId, name: passedOn.name },
+                          ...tmuxOf(passedOn.tmux ?? null),
                         }
                       : withoutTmux(agentSession.data),
-                }
-              : {}),
-            ...(args.label ? { label: args.label } : {}),
-          })
+                  }
+                : {}),
+              ...(args.label ? { label: args.label } : {}),
+            },
+            { fromMachine: Boolean(passedOn) },
+          )
           .catch((error: unknown) => {
             // Only here: the panel's users have no t3Thread to pass, so the message itself doesn't mention it.
             if (error instanceof AppError && args.value && isT3ThreadId(args.value)) {

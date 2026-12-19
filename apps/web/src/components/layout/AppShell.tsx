@@ -17,13 +17,18 @@ import { AppDialogs } from "~/components/settings/AppDialogs";
 import { ThemeEditorHost } from "~/components/settings/ThemeEditorHost";
 import { isEditorPath } from "~/components/settings/settingsNav.logic";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useFillTimeZone } from "~/components/settings/useFillTimeZone";
 import { AppSidebar } from "~/components/sidebar/AppSidebar";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail, useSidebar } from "~/components/ui/sidebar";
+import { pagePath } from "~/lib/boardAddress";
+import { isReadOnly } from "~/state/connection";
 import { queryKeys, useBoardEvents } from "~/state/queries";
 import { anyDialogOpen, type DeletableTask, useDialogs, usePalette } from "~/state/ui";
 import { closeTaskWindow, dockTaskWindow } from "~/components/task/taskWindowExit";
 import { closeAppWindow } from "./AppRouteModal";
 import { isAppModalPath } from "./appModal.logic";
+import { ArchivedBanner } from "~/components/boards/ArchivedBanner";
+import { OfflineBanner } from "./OfflineBanner";
 import { IS_MAC, isEditableTarget, isInsidePopup, isRecordingShortcut } from "./keyboard";
 import { resolveCommand, runsImmediately } from "./keyboard.logic";
 import { PendingRunOn } from "~/components/task/RunOnSetUp";
@@ -52,6 +57,7 @@ export function AppShell({
 }) {
   useBoardEvents();
   useNotificationDelivery();
+  useFillTimeZone();
 
   return (
     <SidebarProvider className="h-dvh! min-h-0!">
@@ -73,8 +79,10 @@ export function AppShell({
         <AppSidebar />
         <SidebarRail />
       </Sidebar>
-      <SidebarInset className="min-h-0 flex-row overflow-hidden" inert={background}>
-        {children}
+      <SidebarInset className="min-h-0 overflow-hidden" inert={background}>
+        <OfflineBanner />
+        <ArchivedBanner />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-row">{children}</div>
       </SidebarInset>
       <GlobalKeybindings onBack={onBack} newTaskProjectId={newTaskProjectId ?? undefined} />
       <CommandPalette />
@@ -149,12 +157,13 @@ function GlobalKeybindings({
         if (!palette.open) palette.openPalette();
         return;
       case "idea.new":
+        if (isReadOnly()) return;
         palette.openPalette({ kind: "new-task", projectId: newTaskProjectId });
         return;
       case "settings.open":
         // A toggle: in Settings it closes the window, though not from an editor, whose form it would drop.
-        if (!location.pathname.startsWith("/settings")) openSettings();
-        else if (!isEditorPath(location.pathname)) closeAppWindow();
+        if (!pagePath().startsWith("/settings")) openSettings();
+        else if (!isEditorPath(pagePath())) closeAppWindow();
         return;
       case "back":
         onBack?.();
@@ -170,10 +179,10 @@ function GlobalKeybindings({
         return;
       case "panel.toggle":
         // The panel behind a window stays as it is.
-        if (isAppModalPath(location.pathname)) return;
+        if (isAppModalPath(pagePath())) return;
         // Off the board (the social feed) the selected task is the one the board was left on: reopen it. From the task
         // window it closes the task once the window has animated out.
-        if (selectedTaskId && location.pathname === "/") {
+        if (selectedTaskId && pagePath() === "/") {
           if (!(expanded && closeTaskWindow())) void closeTask();
         } else if (lastTaskId.current) void openTask(lastTaskId.current, { reveal: false });
         return;
@@ -183,6 +192,7 @@ function GlobalKeybindings({
         else void setExpanded(true);
         return;
       case "task.delete": {
+        if (isReadOnly()) return;
         const cardId = focusedCardId(target);
         const task = deletable(cardId ?? selectedTaskId ?? "");
         if (!task) return;
@@ -204,18 +214,18 @@ function GlobalKeybindings({
     if (event.isComposing || isRecordingShortcut(event.target)) return;
     const palette = usePalette.getState();
     const dialogs = useDialogs.getState();
-    const settingsOpen = location.pathname.startsWith("/settings");
+    const settingsOpen = pagePath().startsWith("/settings");
     const command = resolveCommand(
       event,
       {
         editableFocus: isEditableTarget(event.target),
         popupFocus: isInsidePopup(event.target),
-        overlayOpen: palette.open || dialogs.digestOpen,
+        overlayOpen: palette.open,
         paletteOpen: palette.open,
         dialogOpen: anyDialogOpen(dialogs),
         settingsOpen,
         // On the board only: behind a window the panel still shows, but its shortcuts are off.
-        panelOpen: selectedTaskId !== null && location.pathname === "/",
+        panelOpen: selectedTaskId !== null && pagePath() === "/",
         cardFocus: focusedCardId(event.target) !== null,
         canGoBack: onBack !== null,
       },

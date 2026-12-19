@@ -4,22 +4,21 @@ import {
   ApiErrorBody,
   BRAND,
   FLEET_DESCRIPTOR_PATH,
-  FLEET_PAIR_PATH,
   MACHINE_PROTOCOL_VERSION,
   FLEET_SESSION_PATH,
   FLEET_UPDATE_PATH,
   MachineDescriptor,
   MachineSession,
-  PairMachineResult,
+  boardBasePath,
   machineProtocolCompatible,
-  type PairMachineInput,
-  type PairedBoard,
+  splitBoardPath,
 } from "@repo/contracts";
 import { addressKind } from "../http/addresses.ts";
-import type { FleetSecrets } from "./fleetSecrets.ts";
+import { connectionDevice, NotSentError, type MachineConnections } from "./fleet/connections.ts";
+import { messageOf as reasonOf } from "./util.ts";
 
-// The board's side of the machine API (docs/features/fleet.md#the-boards-client, ADR 0015): the only code
-// that sends a pairing code or a token to another machine, and the rules for when it may.
+// The board's side of the machine API (docs/features/fleet.md#the-boards-client, ADR 0015): its requests to a machine,
+// over the connection the machine opened (ADR 0027), which is the credential.
 
 export type FleetClientErrorReason =
   /** Plain http to somewhere that isn't loopback or the tailnet, or not a URL we can use. */
@@ -28,17 +27,13 @@ export type FleetClientErrorReason =
   | "unreachable"
   /** Something answered that isn't a runner of ours. */
   | "not-a-runner"
-  /** A runner answered, but not the one this token belongs to. Nothing was sent to it. */
+  /** A runner answered, but not the one expected there. Nothing was sent to it. */
   | "wrong-machine"
   /** The runner speaks another protocol version; one side needs updating first. */
   | "protocol-mismatch"
-  /** This board holds no token for the runner. */
-  | "not-paired"
-  /** The runner no longer accepts our token: it was unpaired there. */
+  /** The runner no longer works for this board: it was disconnected there. */
   | "revoked"
-  /** The runner is paired with another board. */
-  | "paired-elsewhere"
-  /** The runner refused, with its reason as the message (a wrong pairing code, say). */
+  /** The runner refused, with its reason as the message. */
   | "rejected";
 
 export class FleetClientError extends Error {
@@ -54,42 +49,28 @@ export class FleetClientError extends Error {
 /** A runner the board knows: who it must be, and one address to reach it at. */
 export interface MachineTarget {
   instanceId: string;
-  /** `http://100.101.102.103:4318`, an SSH tunnel's `http://127.0.0.1:<port>`, or an https URL. */
+  /** The connection the machine opened (`connection://<device id>`). */
   url: string;
 }
 
 export interface FleetClientDeps {
-  secrets: FleetSecrets;
-  /** Who this board is, sent when pairing. */
-  board: () => PairedBoard;
-  fetch?: typeof fetch;
-  /** Every address a host name resolves to; tests swap in their own. */
-  resolve?: (hostname: string) => Promise<string[]>;
+  /** The connections machines opened to this board. */
+  connections: Pick<MachineConnections, "request">;
   now?: () => Date;
 }
 
 export interface FleetClient {
-  /**
-   * Who answers at `url`: its descriptor, read with no credentials. Throws `not-a-runner` unless it is a runner of
-   * ours; the caller decides what a protocol mismatch means for it.
-   */
+  /** Who answers over `url`, a connection: its descriptor. Throws `not-a-runner` unless it is a runner of ours. */
   describe(url: string): Promise<MachineDescriptor>;
   /**
-   * Pairs with the runner at `url` using a code its user got from `<id>-server pair`, and stores the token. With
-   * `expectedInstanceId` (pairing again with a machine the board knows) any other runner is refused before the
-   * code is sent.
-   */
-  pair(url: string, code: string, expectedInstanceId?: string): Promise<MachineDescriptor>;
-  /**
-   * A request to a paired runner's machine API with the board's token. The token is sent only once the address has
-   * answered, just now, as the runner it belongs to, on a compatible protocol. A 401 throws `revoked`; other
-   * statuses are the caller's to read. `anyProtocol` drops the protocol check, for the one request that is how a
-   * mismatch ends: the update.
+   * A request to a runner's machine API over its connection, once it has answered, just now, as the runner expected
+   * there, on a compatible protocol. A 401 throws `revoked`; other statuses are the caller's to read. `anyProtocol` drops
+   * the protocol check, for the one request that is how a mismatch ends: the update.
    */
   request(target: MachineTarget, path: string, init?: RequestInit, options?: MachineRequestOptions): Promise<Response>;
-  /** What the runner says our token is good for: the check that a pairing still stands. */
+  /** What the runner says the connection is for: the check that it still works for this board. */
   session(target: MachineTarget): Promise<MachineSession>;
-  /** Unpairs: tells the runner to drop our token if it can be reached, and forgets it here either way. */
+  /** Tells the runner to drop the connection it opened, and connect to this board no more. */
   unpair(target: MachineTarget): Promise<void>;
 }
 
@@ -98,6 +79,11 @@ export interface MachineRequestOptions {
   anyProtocol?: boolean;
   /** How long to wait for the answer, for a request the runner holds open or works on for a while. */
   timeoutMs?: number;
+  /**
+   * Asked after the machine is checked and right before the request is written (connections.ts): a throw sends nothing
+   * and is thrown as it was.
+   */
+  beforeWrite?: () => void;
 }
 
 const TIMEOUT_MS = 10_000;
@@ -113,83 +99,102 @@ const safeForPlainHttp = (address: string) => {
   return kind === "loopback" || kind === "tailnet";
 };
 
+/**
+ * The origins to try for `url`, in order, for anything that sends a credential to another computer. https goes
+ * anywhere: the certificate vouches for the host and encrypts the path. Plain http goes only to loopback (this computer)
+ * or the tailnet (WireGuard), by IP address: a name is resolved here and its addresses used, so what was checked is
+ * what is connected to. IPv4 first: every server listens on it, and a tailnet name resolves to an IPv6 address too.
+ */
+export async function safeOrigins(url: string, resolve = resolveAll): Promise<string[]> {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new FleetClientError("insecure-address", `"${url}" is not a URL`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new FleetClientError("insecure-address", "The URL can't carry a user name or password");
+  }
+  if (parsed.protocol === "https:") return [parsed.origin];
+  if (parsed.protocol !== "http:") {
+    throw new FleetClientError("insecure-address", `The URL must be http or https, not ${parsed.protocol}`);
+  }
+  const host = parsed.hostname;
+  const literal = host.replace(/^\[(.*)\]$/, "$1");
+  let addresses: string[];
+  if (isIP(literal)) addresses = [literal];
+  else {
+    try {
+      addresses = await resolve(host);
+    } catch {
+      throw new FleetClientError("unreachable", `Can't find ${host}`);
+    }
+  }
+  if (addresses.length === 0 || !addresses.every(safeForPlainHttp)) {
+    throw new FleetClientError(
+      "insecure-address",
+      `${host} isn't on this machine or the tailnet, so plain http to it could be read on the way. ` +
+        "Use its Tailscale address, an SSH tunnel or https.",
+    );
+  }
+  return [...new Set(addresses)]
+    .toSorted((a, b) => isIP(a) - isIP(b))
+    .map((address) => `http://${isIP(address) === 6 ? `[${address}]` : address}:${parsed.port || "80"}`);
+}
+
+/** The board a machine connects to, from what was typed: the server, and the board on it when the address names one. */
+export function boardAddress(url: string): string {
+  const { origin, pathname } = new URL(url);
+  const { board } = splitBoardPath(pathname);
+  return board ? `${origin}${boardBasePath(board)}` : origin;
+}
+
+/** `safeOrigins` for a board's address, with the board kept in each. */
+export async function safeBoardAddresses(
+  url: string,
+  resolve?: (host: string) => Promise<string[]>,
+): Promise<string[]> {
+  const origins = await safeOrigins(url, resolve);
+  const path = boardAddress(url).slice(new URL(url).origin.length);
+  return origins.map((origin) => `${origin}${path}`);
+}
+
+/** A descriptor answer. Throws `not-a-runner` unless it is from a runner of ours; `from` says where, in a sentence. */
+export async function readDescriptor(res: Response, from: string): Promise<MachineDescriptor> {
+  const parsed = res.ok ? MachineDescriptor.safeParse(await res.json().catch(() => null)) : null;
+  if (!parsed?.success || parsed.data.id !== BRAND.id || parsed.data.role !== "runner") {
+    throw new FleetClientError("not-a-runner", `${from} isn't a ${BRAND.name} runner`);
+  }
+  return parsed.data;
+}
+
 export function createFleetClient(deps: FleetClientDeps): FleetClient {
-  const fetchFn = deps.fetch ?? fetch;
-  const resolve = deps.resolve ?? resolveAll;
   const now = deps.now ?? (() => new Date());
-  /** Origin → the instance id it proved to be, and when. */
+  /** Address → the instance id it proved to be, and when. */
   const verified = new Map<string, { instanceId: string; at: number; compatible: boolean }>();
 
-  /**
-   * The origins to try, in order. https goes anywhere: the certificate vouches for the host and encrypts the path.
-   * Plain http goes only to loopback (an SSH tunnel) or the tailnet (WireGuard), by IP address: a name is resolved
-   * here and its addresses used, so what was checked is what is connected to. IPv4 first: every runner listens on
-   * it, and a tailnet name resolves to an IPv6 address too.
-   */
-  async function originsOf(url: string): Promise<string[]> {
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch {
-      throw new FleetClientError("insecure-address", `"${url}" is not a URL`);
-    }
-    if (parsed.username || parsed.password) {
-      throw new FleetClientError("insecure-address", "A machine's URL can't carry a user name or password");
-    }
-    if (parsed.protocol === "https:") return [parsed.origin];
-    if (parsed.protocol !== "http:") {
-      throw new FleetClientError("insecure-address", `A machine's URL is http or https, not ${parsed.protocol}`);
-    }
-    const host = parsed.hostname;
-    const literal = host.replace(/^\[(.*)\]$/, "$1");
-    let addresses: string[];
-    if (isIP(literal)) addresses = [literal];
-    else {
-      try {
-        addresses = await resolve(host);
-      } catch {
-        throw new FleetClientError("unreachable", `Can't find ${host}`);
-      }
-    }
-    if (addresses.length === 0 || !addresses.every(safeForPlainHttp)) {
-      throw new FleetClientError(
-        "insecure-address",
-        `${host} isn't on this machine or the tailnet, so plain http to it could be read on the way. ` +
-          "Use its Tailscale address, an SSH tunnel or https.",
-      );
-    }
-    return [...new Set(addresses)]
-      .toSorted((a, b) => isIP(a) - isIP(b))
-      .map((address) => `http://${isIP(address) === 6 ? `[${address}]` : address}:${parsed.port || "80"}`);
-  }
-
-  /** One request, never following a redirect: a redirect would carry what we send to an address nobody checked. */
   async function send(
     origin: string,
     path: string,
     init: RequestInit = {},
     timeoutMs: number = TIMEOUT_MS,
+    beforeWrite?: () => void,
   ): Promise<Response> {
-    let res: Response;
+    const device = connectionDevice(origin);
     try {
-      res = await fetchFn(`${origin}${path}`, { ...init, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
-    } catch {
-      throw new FleetClientError("unreachable", `Nothing answers at ${origin}`);
+      if (device === null) throw new Error(`${origin} isn't a machine's connection`);
+      return await deps.connections.request(device, path, init, timeoutMs, beforeWrite);
+    } catch (error) {
+      // The caller's own refusal, not the machine's: nothing was sent.
+      if (error instanceof NotSentError) throw error.cause;
+      throw new FleetClientError("unreachable", reasonOf(error));
     }
-    if ((res.status >= 300 && res.status < 400) || res.type === "opaqueredirect") {
-      throw new FleetClientError("not-a-runner", `${origin} answered with a redirect, which a runner never does`);
-    }
-    return res;
   }
 
   async function describeOrigin(origin: string): Promise<MachineDescriptor> {
     verified.delete(origin);
     const res = await send(origin, FLEET_DESCRIPTOR_PATH);
-    const parsed = res.ok ? MachineDescriptor.safeParse(await res.json().catch(() => null)) : null;
-    if (!parsed?.success || parsed.data.id !== BRAND.id || parsed.data.role !== "runner") {
-      throw new FleetClientError("not-a-runner", `${origin} isn't a ${BRAND.name} runner`);
-    }
-    return parsed.data;
+    return readDescriptor(res, origin);
   }
 
   function requireCompatible(descriptor: MachineDescriptor): void {
@@ -209,19 +214,9 @@ export function createFleetClient(deps: FleetClientDeps): FleetClient {
     );
   }
 
-  /** The first of `url`'s origins that answers, and who it says it is. */
+  /** Who answers over `url`. */
   async function reach(url: string): Promise<{ origin: string; descriptor: MachineDescriptor }> {
-    const origins = await originsOf(url);
-    for (const [i, origin] of origins.entries()) {
-      try {
-        return { origin, descriptor: await describeOrigin(origin) };
-      } catch (error) {
-        // Only silence moves on to the next address; an answer, right or wrong, is the answer.
-        const last = i === origins.length - 1;
-        if (last || !(error instanceof FleetClientError) || error.reason !== "unreachable") throw error;
-      }
-    }
-    throw new FleetClientError("unreachable", `Nothing answers at ${url}`);
+    return { origin: url, descriptor: await describeOrigin(url) };
   }
 
   /** The origin for `target`, proved (now, or within `VERIFIED_FOR_MS`) to be that runner on our protocol. */
@@ -234,8 +229,7 @@ export function createFleetClient(deps: FleetClientDeps): FleetClient {
         now().getTime() - known.at < VERIFIED_FOR_MS
       );
     };
-    const proved = (await originsOf(target.url)).find(fresh);
-    if (proved) return proved;
+    if (fresh(target.url)) return target.url;
     const { origin, descriptor } = await reach(target.url);
     requireMachine(descriptor, target.instanceId, origin);
     if (!anyProtocol) requireCompatible(descriptor);
@@ -257,54 +251,25 @@ export function createFleetClient(deps: FleetClientDeps): FleetClient {
       return (await reach(url)).descriptor;
     },
 
-    async pair(url, code, expectedInstanceId) {
-      const { origin, descriptor } = await reach(url);
-      if (expectedInstanceId) requireMachine(descriptor, expectedInstanceId, origin);
-      requireCompatible(descriptor);
-      const input: PairMachineInput = { code, board: deps.board() };
-      const res = await send(origin, FLEET_PAIR_PATH, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      if (!res.ok) {
-        throw new FleetClientError(res.status === 409 ? "paired-elsewhere" : "rejected", await messageOf(res));
-      }
-      const result = PairMachineResult.safeParse(await res.json().catch(() => null));
-      // The token belongs to whoever answered the descriptor; an answer naming another machine is not kept.
-      if (!result.success || result.data.instanceId !== descriptor.instanceId) {
-        throw new FleetClientError("not-a-runner", `${origin} gave an answer to pairing that can't be used`);
-      }
-      deps.secrets.set(descriptor.instanceId, {
-        token: result.data.token,
-        tokenId: result.data.tokenId,
-        pairedAt: now().toISOString(),
-      });
-      return { ...descriptor, paired: true };
-    },
-
     async request(target, path, init = {}, options = {}) {
       // As the runner will read it: `/fleet/../api/board` is not a machine path, and a token goes to no other.
       const { pathname, search, host } = new URL(path, "http://machine.invalid");
-      if (host !== "machine.invalid" || !(pathname.startsWith("/fleet/") || pathname === FLEET_UPDATE_PATH)) {
+      // A board's store there has its own address in front (ADR 0038).
+      const { path: onBoard } = splitBoardPath(pathname);
+      if (host !== "machine.invalid" || !(onBoard.startsWith("/fleet/") || onBoard === FLEET_UPDATE_PATH)) {
         throw new Error(`${path} is not a machine API path`);
       }
-      const stored = deps.secrets.get(target.instanceId);
-      if (!stored) throw new FleetClientError("not-paired", "This board isn't paired with that machine");
       const origin = await verify(target, options.anyProtocol === true);
-      const headers = new Headers(init.headers);
-      headers.set("authorization", `Bearer ${stored.token}`);
-      const res = await send(origin, `${pathname}${search}`, { ...init, headers }, options.timeoutMs).catch(
+      const res = await send(origin, `${pathname}${search}`, init, options.timeoutMs, options.beforeWrite).catch(
         (error: unknown) => {
-          // Not sent again here, since it may have arrived; but the next call asks afresh who answers where, and so
-          // moves on to the name's other addresses.
-          verified.delete(origin);
+          // Not sent again here, since it may have arrived; but the next call asks afresh who answers.
+          if (error instanceof FleetClientError) verified.delete(origin);
           throw error;
         },
       );
       if (res.status === 401) {
         verified.delete(origin);
-        throw new FleetClientError("revoked", "The machine no longer accepts this board; pair it again");
+        throw new FleetClientError("revoked", "The machine no longer works for this board");
       }
       return res;
     },
@@ -318,13 +283,10 @@ export function createFleetClient(deps: FleetClientDeps): FleetClient {
 
     async unpair(target) {
       try {
-        if (deps.secrets.get(target.instanceId)) await client.request(target, FLEET_SESSION_PATH, { method: "DELETE" });
+        await client.request(target, FLEET_SESSION_PATH, { method: "DELETE" });
       } catch (error) {
-        // Unreachable or already revoked: the token is forgotten here regardless, and `pair revoke` on the machine
-        // ends it there.
+        // Unreachable, or already gone: revoking its credential ends it anyway.
         if (!(error instanceof FleetClientError)) throw error;
-      } finally {
-        deps.secrets.remove(target.instanceId);
       }
     },
   };

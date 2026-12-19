@@ -61,10 +61,12 @@ export interface LoopMonitorOptions {
 }
 
 /**
- * The monitor running in this process. A board that hosts a runner starts a second server in its process; one monitor
- * covers both, since they share the thread (and the job labels).
+ * The monitor running in this process. Cortex starts its runner as a second server in its process; one monitor covers
+ * both, since they share the thread (and the job labels), and so it does for a server's boards.
  */
 let running: LoopMonitor | null = null;
+/** Started while another ran, which the first of them takes over from: a board can be archived while the rest run. */
+const waiting = new Set<LoopMonitor>();
 
 /** Always on while the server runs; its timer is unref'd so it never keeps the process alive. */
 export function createLoopMonitor(options: LoopMonitorOptions): LoopMonitor {
@@ -101,7 +103,11 @@ export function createLoopMonitor(options: LoopMonitorOptions): LoopMonitor {
 
   const monitor: LoopMonitor = {
     start() {
-      if (timer || running) return;
+      if (timer) return;
+      if (running) {
+        waiting.add(monitor);
+        return;
+      }
       running = monitor;
       last = now();
       histogram = monitorEventLoopDelay({ resolution: 20 });
@@ -110,11 +116,18 @@ export function createLoopMonitor(options: LoopMonitorOptions): LoopMonitor {
       timer.unref();
     },
     stop() {
+      waiting.delete(monitor);
       if (timer) clearInterval(timer);
       timer = null;
       histogram?.disable();
       histogram = null;
-      if (running === monitor) running = null;
+      if (running !== monitor) return;
+      running = null;
+      const [next] = waiting;
+      if (next) {
+        waiting.delete(next);
+        next.start();
+      }
     },
   };
   return monitor;

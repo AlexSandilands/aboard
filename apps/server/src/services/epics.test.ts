@@ -10,8 +10,8 @@ const plan = (...titles: string[]): PlanInput => ({
 function setup() {
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const other = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+  const other = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
   const epic = s.tasks.create({ projectId: project.id, title: "Storefront Revamp", kind: "epic" });
   const child = (title: string) => s.tasks.create({ projectId: project.id, title, epicId: epic.id, plan: plan("a") });
   return { ...h, s, project, other, epic, child };

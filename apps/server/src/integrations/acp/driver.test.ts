@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { BRAND } from "@repo/contracts";
+import { BRAND, CLOUD_MCP_NAME, LOCAL_MCP_NAME } from "@repo/contracts";
 import {
   FAKE_GEMINI_DIR,
   FAKE_SESSION_ID,
@@ -505,9 +505,9 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     );
   });
 
-  it("gives a digest (no tools, no schema) no server at all", async () => {
-    const { outcome, log } = await runPlan({ turns: [[{ say: "# Digest" }]] }, { access: "none", untrusted: false });
-    expect(outcome).toMatchObject({ ok: true, result: "# Digest" });
+  it("gives a no-tools run with no schema no server at all", async () => {
+    const { outcome, log } = await runPlan({ turns: [[{ say: "# Summary" }]] }, { access: "none", untrusted: false });
+    expect(outcome).toMatchObject({ ok: true, result: "# Summary" });
     const session = request(log, "session/new")!;
     expect(session.mcpServers).toEqual([]);
     expect((session[META] as { antigravity: object }).antigravity).not.toHaveProperty("eagerMcpServers");
@@ -1007,6 +1007,10 @@ describe("the ACP driver's edits (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT
     mcpServers: {
       [BRAND.id]: { serverUrl: "http://127.0.0.1:4317/mcp" },
       linear: { serverUrl: "http://127.0.0.1:8/linear" },
+      // Other entries for a board: the names the board suggests, and this board's address under a name of theirs.
+      [LOCAL_MCP_NAME]: { serverUrl: "http://127.0.0.1:4317/mcp" },
+      [CLOUD_MCP_NAME]: { serverUrl: "https://cortex.example.com/mcp" },
+      "my board": { serverUrl: "http://localhost:9/mcp/" },
     },
   };
 

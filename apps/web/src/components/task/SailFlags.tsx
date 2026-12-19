@@ -42,7 +42,7 @@ export function SailFlags({ task }: { task: TaskDetail }) {
   const settings = useSettings().data;
   const globalReview = settings?.autoReview ?? false;
   const change = (next: AutomationChange, onError?: () => void) =>
-    updateTask({ id: task.id, ...automationUpdate(next, globalReview) }, onError ? { onError } : undefined);
+    updateTask({ id: task.id, ...automationUpdate(next, globalReview, task) }, onError ? { onError } : undefined);
   const may = mayState(task, globalReview);
   if (task.manual) return null;
   return (
@@ -109,8 +109,8 @@ export function Row({ label, hint, children }: { label: string; hint: string; ch
 }
 
 /**
- * The task's reviewer model, for the reviewer subagent and the board reviewer, in the Local review section. Inherit follows the project's, then the
- * board's, and says what that comes down to for this task.
+ * The task's reviewer model, for the reviewer subagent and the board reviewer, in the Local review section. Inherit
+ * follows the project's, then the board's, and says what that comes down to for this task.
  */
 export function ReviewModelPicker({
   task,

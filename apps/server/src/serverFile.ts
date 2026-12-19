@@ -7,10 +7,25 @@ import { z } from "zod";
 // which swaps the database file) can find out whether one is using this data dir, whatever port it chose.
 
 const SERVER_FILE = "server.json";
-const ServerFile = z.object({ pid: z.number(), url: z.string() });
+const ServerFile = z.object({
+  pid: z.number(),
+  url: z.string(),
+  /** Where browsers open it, when that isn't `url`: a cloud server's public address, for a setup link to name. */
+  publicUrl: z.string().optional(),
+});
 
-export function writeServerFile(homeDir: string, url: string): void {
-  writeFileSync(join(homeDir, SERVER_FILE), `${JSON.stringify({ pid: process.pid, url })}\n`);
+export function writeServerFile(homeDir: string, url: string, publicUrl?: string): void {
+  writeFileSync(join(homeDir, SERVER_FILE), `${JSON.stringify({ pid: process.pid, url, publicUrl })}\n`);
+}
+
+/** The address browsers open the server on `homeDir` at, as it last wrote it; null when it wrote none. Not checked. */
+export function recordedPublicUrl(homeDir: string): string | null {
+  try {
+    const file = ServerFile.parse(JSON.parse(readFileSync(join(homeDir, SERVER_FILE), "utf8")));
+    return file.publicUrl ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Removes the file if this process wrote it (another server may have started on the data dir since). */
@@ -20,18 +35,6 @@ export function removeServerFile(homeDir: string): void {
     if (ServerFile.parse(JSON.parse(readFileSync(path, "utf8"))).pid === process.pid) rmSync(path);
   } catch {
     // Missing or unreadable: nothing of ours to remove.
-  }
-}
-
-/** The port in `homeDir`'s server file, as the server there last wrote it; null when there is none. Not checked. */
-export function recordedServerPort(homeDir: string): number | null {
-  try {
-    const port = Number(
-      new URL(ServerFile.parse(JSON.parse(readFileSync(join(homeDir, SERVER_FILE), "utf8"))).url).port,
-    );
-    return Number.isInteger(port) && port > 0 ? port : null;
-  } catch {
-    return null;
   }
 }
 

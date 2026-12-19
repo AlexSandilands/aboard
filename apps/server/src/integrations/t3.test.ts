@@ -322,6 +322,7 @@ function fakeServices(
           title: input.title ?? "untitled",
           workspaceRoot: input.workspaceRoot ?? null,
           workspaceKey: key,
+          repository: null,
           icon: input.icon ?? null,
           t3ProjectId: input.t3ProjectId ?? null,
           reviewSkill: null,
@@ -661,6 +662,7 @@ describe("T3 thread launch", () => {
     title: "Acme",
     workspaceRoot: "c:/code/acme",
     workspaceKey: normalizeWorkspaceKey("c:/code/acme"),
+    repository: null,
     icon: null,
     t3ProjectId: null,
     reviewSkill: null,
@@ -721,6 +723,7 @@ describe("T3 thread launch", () => {
       ...acme,
       workspaceRoot: "/srv/acme",
       workspaceKey: normalizeWorkspaceKey("/srv/acme"),
+      repository: null,
     };
     const launchWith = (project: Project, findProject?: (p: Project) => Promise<{ id: string } | null>) => {
       const fake = fakeServices({ token: "tok", projects: [project] });
@@ -974,6 +977,26 @@ describe("T3 thread launch", () => {
     expect(socket.closed).toBe(true);
   });
 
+  it("says which board a thread and the board's own messages are about, and leaves what somebody wrote", async () => {
+    const { services } = fakeServices({ token: "tok", projects: [acme] });
+    const socket = fakeSocket((frame) => success(frame.id, { threadId: "th-new", resumed: false }));
+    const t3 = createT3Integration({
+      t3Home: makeT3Home(),
+      bus: new EventBus(),
+      services: () => services,
+      boardRef: () => ({ id: "k3f9x2ab", name: "Personal" }),
+      fetch: t3Fetch(),
+      openSocket: socket.open,
+    });
+    await t3.startThread("task-1", LAUNCH, "user");
+    const link = threadLink("l1", "th-wt") as ThreadLink;
+    await t3.sendToThread(link, "Review round 1 is waiting", "cmd-1");
+    await t3.sendToThread(link, "Use the blue one", "cmd-2", { asTyped: true });
+    const [launch, nudge, typed] = socket.sent.map((frame) => JSON.stringify(frame.payload));
+    for (const sent of [launch, nudge]) expect(sent).toContain('pass board: \\"k3f9x2ab\\"');
+    expect(typed).toContain('"text":"Use the blue one"');
+  });
+
   it("launches a thread and links it to the task", async () => {
     const { t3, socket, added } = setup((frame) => success(frame.id, { threadId: "th-new", resumed: false }));
     const commandId = "6f1c7f2e-2d8f-4f0b-9a57-0c7f0e5b1d2a";
@@ -1077,14 +1100,6 @@ describe("T3 thread launch", () => {
     expect(socket.sent.find((f) => f.tag === "orchestration.launchThread")!.payload).toMatchObject({
       title: "Sail · Start planned · #9",
     });
-  });
-
-  it("starts a thread about a whole project, titled by the caller, without linking it", async () => {
-    const { t3, socket, added } = setup((frame) => success(frame.id, { threadId: "th-proj", resumed: false }));
-    const ref = await t3.startProjectThread("proj-acme", LAUNCH, "Suggest epics: Acme");
-    expect(socket.sent[0]!.payload).toMatchObject({ projectId: "t3-p1", title: "Suggest epics: Acme" });
-    expect(ref).toEqual({ environmentId: ENV_ID, threadId: "th-proj" });
-    expect(added).toEqual([]);
   });
 
   describe("right after a restart", () => {
@@ -1317,14 +1332,6 @@ describe("T3 thread launch", () => {
       expect(socket.sent.map((f) => f.tag)).not.toContain("orchestration.launchThread");
     });
 
-    it("leaves a project thread's images unclaimed, and makes a thread id when none was given", async () => {
-      const { t3, socket, claimed } = setup(reply, "tok", uploads().fetch, images());
-      await t3.startProjectThread("proj-acme", { ...LAUNCH, attachmentIds: [IMAGE_A] }, "Suggest epics: Acme");
-      const launch = socket.sent.find((f) => f.tag === "orchestration.launchThread")!.payload as { threadId: string };
-      expect(launch.threadId).toMatch(/^[0-9a-f-]{36}$/);
-      expect(claimed).toEqual([]);
-    });
-
     it("sends no thread id and no attachments without images", async () => {
       const { t3, socket } = setup(reply);
       await t3.startThread("task-1", LAUNCH, "user");
@@ -1375,6 +1382,24 @@ describe("T3 thread launch", () => {
     await expect(t3.sendToThread(threadLink("l2", "th-wt", "other-env") as ThreadLink, "x", "c")).rejects.toThrow(
       "different T3 Code environment",
     );
+  });
+
+  it("interrupts the turn going in a linked thread and holds its queue, and does nothing when none is", async () => {
+    const { t3, socket } = setup((frame) => success(frame.id, { sequence: 1 }));
+    await t3.discover();
+    expect(await t3.interruptThread(threadLink("l1", "th-run") as ThreadLink, "the task moved away")).toBe(true);
+    expect(socket.sent.map((f) => f.payload)).toEqual([
+      {
+        type: "run.interrupt",
+        commandId: expect.any(String),
+        threadId: "th-run",
+        runId: expect.any(String),
+        reason: "the task moved away",
+        holdQueue: true,
+      },
+    ]);
+    expect(await t3.interruptThread(threadLink("l2", "th-wt") as ThreadLink, "x")).toBe(false);
+    expect(socket.sent).toHaveLength(1);
   });
 
   it("reads a linked thread's worktree from the shell", async () => {

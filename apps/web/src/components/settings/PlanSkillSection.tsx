@@ -51,11 +51,7 @@ export function ProjectPlanSkillRow({ project, settings }: { project: Project; s
     <SettingsRow
       id="project.overrides.plan-skill"
       title="Planning skill"
-      description={
-        project.workspaceRoot
-          ? "What a Plan tasks… session in this project follows."
-          : "Set the project's workspace folder to pick one of its own skills."
-      }
+      description="What a Plan tasks… session in this project follows."
       info="The project's own skills (in its .claude/skills, .github/skills or .agents/skills folders) are listed first."
       override={
         project.planSkill

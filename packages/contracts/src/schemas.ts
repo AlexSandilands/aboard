@@ -11,6 +11,7 @@ import {
   TerminalOpenIn,
   TerminalSetting,
 } from "./agentSessions.ts";
+import { ApprovingVersion, CameFrom, TaskGate } from "./approvals.ts";
 import { AutomationVariables } from "./automationVariables.ts";
 import { BackupSettings, MachineName } from "./backup.ts";
 import { ModelChoice } from "./modelProfiles.ts";
@@ -26,6 +27,7 @@ import { TaskPrReviewers } from "./prReview.ts";
 import { PlanSkillRef, ReviewSkillRef, TaskReview, TaskReviewSummary } from "./reviews.ts";
 import { SavedViews } from "./savedViews.ts";
 import { TicketRef, TicketSystem, TicketSystems } from "./ticketSystems.ts";
+import { TimeZone } from "./timeZone.ts";
 
 // ── Enums ────────────────────────────────────────────────────────────────
 
@@ -151,24 +153,38 @@ const IsoDate = z.string();
 // ── Entities ─────────────────────────────────────────────────────────────
 
 /**
- * An archive or delete of a project that waits for tasks of it a machine holds to come back
- * (fleet.md#archiving-or-deleting-a-project-with-held-tasks). Derived from the held tasks' waiting actions.
+ * On a board in the cloud, where a project with no repository is: the machine its folder is on and the folder there,
+ * which together are its key (docs/features/cortex.md#projects-by-machine-and-folder).
  */
-export const ProjectWaiting = z.object({
-  action: z.enum(["archive", "delete"]),
-  /** The held tasks it waits for, and their labels ("#3", "#E5") and machines, for the notice. */
-  taskIds: z.array(z.string()),
-  tasks: z.array(z.string()),
-  machines: z.array(z.string()),
-  requestedAt: IsoDate,
+export const ProjectOnMachine = z.object({
+  /** The machine's id on the board (`machines`); kept when the machine is removed, which the board then says. */
+  machineId: z.string().min(1),
+  /** The folder's absolute path on that machine, as its runner read it. */
+  folder: z.string().min(1).max(1024),
+  /**
+   * The address of a git remote the folder has gained since (`github.com/owner/repo`), as a call its machine passed on
+   * named it: the board offers to key the project by it. Null (or absent) while none has been seen. Set by the board
+   * only; one given on create or update is ignored.
+   */
+  remote: z.string().nullable().optional(),
 });
-export type ProjectWaiting = z.infer<typeof ProjectWaiting>;
+export type ProjectOnMachine = z.infer<typeof ProjectOnMachine>;
 
 export const Project = z.object({
   id: z.string(),
   title: z.string(),
   workspaceRoot: z.string().nullable(),
   workspaceKey: z.string().nullable(),
+  /**
+   * The address of its repository, `github.com/owner/repo` (repositoryAddressOf): read from the folder's git remote or
+   * given. In the cloud it is the project's key (docs/features/cortex.md#projects-by-repository).
+   */
+  repository: z.string().nullable(),
+  /**
+   * In the cloud, a project with no repository: the machine and folder that are its key instead, and the only machine
+   * its work runs on. Null (or absent) for every other project, General included.
+   */
+  onMachine: ProjectOnMachine.nullable().optional(),
   icon: ProjectIcon.nullable(),
   t3ProjectId: z.string().nullable(),
   /** Overrides the global review skill for this project's tasks; null inherits it. */
@@ -186,8 +202,6 @@ export const Project = z.object({
    * user added one. Written only through `PUT /api/projects/:id/checklist`.
    */
   checklist: ProjectChecklist.nullable().optional(),
-  /** Its archive or delete waiting for held tasks to come back; absent when nothing waits. */
-  waiting: ProjectWaiting.optional(),
   position: z.string(),
   collapsed: z.boolean(),
   archivedAt: IsoDate.nullable(),
@@ -520,6 +534,8 @@ export const AttentionReason = z.object({
     "import_failed",
     "sail",
     "agent_request",
+    "machine_disconnected",
+    "choose_machine",
   ]),
   severity: z.enum(["warning", "error"]),
   message: z.string(),
@@ -591,6 +607,10 @@ export const TaskImport = z.object({
   sourceUrl: z.string(),
   /** When the import last changed (its last attempt), so a dismissed failure returns when a retry fails again. */
   updatedAt: IsoDate.optional(),
+  /** While it is pending: the machine whose agent reads it, once it was sent to one. */
+  machine: z.string().nullable().optional(),
+  /** While it is pending: why it waits, when no machine can run it now. */
+  waiting: z.string().nullable().optional(),
 });
 export type TaskImport = z.infer<typeof TaskImport>;
 
@@ -637,59 +657,27 @@ export const MovedTo = z.object({
 });
 export type MovedTo = z.infer<typeof MovedTo>;
 
-/**
- * What only the board can do to a held task, so it waits for the task to come back
- * (fleet.md#archiving-deleting-and-moving-a-held-task).
- */
-export const HeldIntentAction = z.enum(["archive", "delete", "move_project", "archive_project", "delete_project"]);
-export type HeldIntentAction = z.infer<typeof HeldIntentAction>;
-
-/** One action waiting for the machine to give a held task back. */
-export const HeldIntent = z.object({
-  id: z.string(),
-  action: HeldIntentAction,
+/** A task that came with its project from another board and took a new number here: "was #12 on Main" (ADR 0040). */
+export const MovedFrom = z.object({
+  board: z.string(),
+  number: z.number().int(),
+  numberPrefix: z.string(),
+  at: z.string(),
   /**
-   * The task it is done to: the held task itself, or its epic when the epic's archive, delete or move waits for it. For
-   * a project's archive or delete, the held task itself, with the project in `projectId`.
+   * The number was this same board's, before a migration into Cortex gave a machine's number (`#E7`) a board number:
+   * a reference to it still finds the task here.
    */
-  targetId: z.string(),
-  /** For a move: the project it goes to. For archive_project and delete_project: the project. */
-  projectId: z.string().optional(),
-  requestedAt: IsoDate,
+  sameBoard: z.boolean().optional(),
 });
-export type HeldIntent = z.infer<typeof HeldIntent>;
-
-/**
- * An archive, delete or move of this task (an epic) that waits for tasks of it a machine holds to come back: shown on
- * the epic, which no machine holds itself.
- */
-export const WaitingOnHeld = z.object({
-  action: HeldIntentAction,
-  /** For a move: the project it goes to. */
-  projectId: z.string().optional(),
-  /** The held tasks it waits for ("#3", "#E5"), and the machines holding them. */
-  tasks: z.array(z.string()),
-  machines: z.array(z.string()),
-});
-export type WaitingOnHeld = z.infer<typeof WaitingOnHeld>;
-
-/** `DELETE /api/tasks/:id/held-intents`: takes back what waits to be done to the task, of one action or all. */
-export const CancelHeldIntentsQuery = z.object({ action: HeldIntentAction.optional() });
-export type CancelHeldIntentsQuery = z.infer<typeof CancelHeldIntentsQuery>;
+export type MovedFrom = z.infer<typeof MovedFrom>;
 
 /** The machine holding a task (fleet.md#held-tasks), on the task's summary. */
 export const TaskHold = z.object({
   machineId: z.string(),
   machineName: z.string(),
   since: IsoDate,
-  /** Edits made on the board that the machine hasn't taken yet: they show here already, and may still be refused. */
-  waiting: z.number().int().nonnegative(),
-  /** The steps those edits change, so the panel can mark them as waiting. */
-  waitingSteps: z.array(z.string()).optional(),
-  /** The Logbook entries those edits wrote here, which read "waiting for <machine>" until the machine answers. */
-  waitingEvents: z.array(z.number().int()).optional(),
-  /** Archive, delete or move asked here, carried out once the machine gives the task back; oldest first. */
-  intents: z.array(HeldIntent).optional(),
+  /** Since when the board counts the machine as disconnected (nothing heard for five minutes); null while it doesn't. */
+  disconnectedAt: IsoDate.nullable().optional(),
 });
 export type TaskHold = z.infer<typeof TaskHold>;
 
@@ -704,6 +692,34 @@ export const TaskRanOn = z.object({
 });
 export type TaskRanOn = z.infer<typeof TaskRanOn>;
 
+/**
+ * The branch a task's work goes on since it was reassigned to another machine (fleet.md#handover-branches): made fresh
+ * from what was pushed of the branch before it, which nothing on the task writes to again.
+ */
+export const WorkingBranch = z.object({
+  /** Null when origin had none of the branches before it: the next agent makes one from the task's usual base. */
+  name: z.string().min(1).nullable(),
+  /** The branch it was forked from, and the commit it started at; null with `name`. */
+  from: z.string().min(1).nullable(),
+  base: z.string().min(1).nullable(),
+  /** Every branch the task's work was on before, oldest first: kept on origin as a record. */
+  retired: z.array(z.string()),
+});
+export type WorkingBranch = z.infer<typeof WorkingBranch>;
+
+/**
+ * The machine a cloud board picked for a task on Any machine (ADR 0039). `machineId` is null once its hand-over failed
+ * or the task left it: the next start picks again.
+ */
+export const TaskMachinePick = z.object({
+  machineId: z.string().nullable(),
+  machineName: z.string(),
+  /** Why that machine, in a sentence with no full stop. */
+  reason: z.string(),
+  at: IsoDate,
+});
+export type TaskMachinePick = z.infer<typeof TaskMachinePick>;
+
 export const TaskSummary = z.object({
   id: z.string(),
   number: z.number().int(),
@@ -711,10 +727,15 @@ export const TaskSummary = z.object({
   numberPrefix: z.string().optional(),
   /** The connected machine that holds the task and orders its changes; null for a task the board holds itself. */
   hold: TaskHold.nullable().optional(),
-  /** What waits to be done to this task (an epic) for held tasks of it to come back; absent when nothing does. */
-  waitingOnHeld: z.array(WaitingOnHeld).optional(),
-  /** Where the task is to run: a connected machine's id or `here`; null follows its project's default (runOn.ts). */
+  /**
+   * Where the task is to run: a connected machine's id, `here`, or `any` (Any machine, a cloud board's); null follows its
+   * epic's, then its project's default (runOn.ts). On a cloud board's epic, the choice for its tasks.
+   */
   runOn: z.string().nullable().optional(),
+  /** A cloud board's task in an epic: the epic's `runOn`, which the task follows when it has none of its own. */
+  epicRunOn: z.string().nullable().optional(),
+  /** A cloud board's task on Any machine that was picked for (ADR 0039); absent before. */
+  machinePick: TaskMachinePick.optional(),
   /** The last machine that held the task, also once it is back; null or absent for one that never ran on a machine. */
   ranOn: TaskRanOn.nullable().optional(),
   projectId: z.string(),
@@ -791,6 +812,8 @@ export const TaskSummary = z.object({
    * branch, which the task starts from and opens its pull request against. Null otherwise.
    */
   integrationBranch: z.string().nullable(),
+  /** Set once the task was reassigned to another machine with work pushed; null or absent otherwise. */
+  workingBranch: WorkingBranch.nullable().optional(),
   /** An integration epic's merge into the default branch; null for anything else. */
   integrationMerge: IntegrationMerge.nullable(),
   /** Local review badge; null when the task has never been reviewed. */
@@ -801,6 +824,10 @@ export const TaskSummary = z.object({
   import: TaskImport.nullable(),
   /** Set on the archived copy of a task that was moved to another machine; null otherwise. */
   movedTo: MovedTo.nullable(),
+  /** Its number on the board it came from with its project, when it had to take another here; null otherwise. */
+  movedFrom: MovedFrom.nullable().optional(),
+  /** Where it came from and whether the owner approved it (approvals.ts); absent on a board without the gate. */
+  gate: TaskGate.nullable().optional(),
 });
 export type TaskSummary = z.infer<typeof TaskSummary>;
 
@@ -872,12 +899,18 @@ export const BoardEvent = z.discriminatedUnion("type", [
    * something new. Sent whole: the list is short.
    */
   z.object({ type: z.literal("providers.changed"), providers: ProviderSettings }),
+  /** A connected machine's report of its agent CLIs, models or plan limits was read again (machineProviders.ts). */
+  z.object({ type: z.literal("machineProviders.changed"), machineId: z.string() }),
+  /** One of the board's skills was added, changed or removed, or a machine's choice for one (Settings › Agents › Skills). */
+  z.object({ type: z.literal("skills.changed") }),
+  /** A cloud board's time zone was set: its times show in it, in every window. */
+  z.object({ type: z.literal("time_zone.changed"), timeZone: TimeZone }),
   /** The whole board was replaced (restored from a backup); clients refetch everything. */
   z.object({ type: z.literal("board.reset") }),
   /** A connected machine was added, changed or removed, or its connection changed; Settings refetches the list. */
   z.object({ type: z.literal("fleet.changed") }),
-  /** The runner this board hosts for another board started, stopped or was paired; Settings refetches it. */
-  z.object({ type: z.literal("runner.changed") }),
+  /** One of the server's boards was made, changed, archived, restored or deleted; sent to every board's pages. */
+  z.object({ type: z.literal("boards.changed") }),
 ]);
 export type BoardEvent = z.infer<typeof BoardEvent>;
 
@@ -911,6 +944,10 @@ export type PlanInput = z.infer<typeof PlanInput>;
 export const CreateProjectInput = z.object({
   title: z.string().trim().min(1).optional(),
   workspaceRoot: z.string().trim().min(1).optional(),
+  /** A git remote or `host/owner/repo`, stored as the address. Read from the folder's remote when left out. */
+  repository: z.string().trim().min(1).max(500).optional(),
+  /** In the cloud, instead of a repository: the machine and folder a project with none is keyed by. */
+  onMachine: ProjectOnMachine.optional(),
   icon: ProjectIcon.nullable().optional(),
   t3ProjectId: z.string().optional(),
 });
@@ -919,6 +956,13 @@ export type CreateProjectInput = z.infer<typeof CreateProjectInput>;
 export const UpdateProjectInput = z.object({
   title: z.string().trim().min(1).optional(),
   workspaceRoot: z.string().trim().min(1).nullable().optional(),
+  /** As on create; null forgets it. A new folder without one has it read again. */
+  repository: z.string().trim().min(1).max(500).nullable().optional(),
+  /**
+   * In the cloud: points a project with no repository at a folder, on its machine or another. Giving such a project a
+   * `repository` keys it by that instead, and its machine and folder go.
+   */
+  onMachine: ProjectOnMachine.optional(),
   icon: ProjectIcon.nullable().optional(),
   collapsed: z.boolean().optional(),
   archived: z.boolean().optional(),
@@ -928,7 +972,10 @@ export const UpdateProjectInput = z.object({
   planSkill: PlanSkillRef.nullable().optional(),
   /** Replaces the project's automation variable overrides. */
   variables: AutomationVariables.optional(),
-  /** Where the project's tasks run unless a task says otherwise: a connected machine's id; null for this machine. */
+  /**
+   * Where the project's tasks run unless a task or its epic says otherwise: a connected machine's id, or `any` (Any
+   * machine, a cloud board's); null for this machine.
+   */
   runOn: z.string().trim().min(1).max(200).nullable().optional(),
 });
 export type UpdateProjectInput = z.infer<typeof UpdateProjectInput>;
@@ -987,6 +1034,8 @@ export const CreateTaskInput = z
      * plan is copied into a Backlog task unless "planned" is asked for.
      */
     status: z.enum(["backlog", "planned"]).optional(),
+    /** What it was made from, when others wrote that: kept with its origin, and it then always needs approval. */
+    cameFrom: CameFrom.optional(),
     actor: z.string().optional(),
   })
   .refine((input) => input.title !== undefined || input.sourceUrl !== undefined || input.template !== undefined, {
@@ -1034,6 +1083,11 @@ export const UpdateTaskInput = z.object({
   addBlockedBy: z.array(z.string().trim().min(1)).optional(),
   /** Blockers to remove. Removing a relation that doesn't exist does nothing. */
   removeBlockedBy: z.array(z.string().trim().min(1)).optional(),
+  /**
+   * With `sail: true` from the owner, signed in: the `TaskGate.version` they saw, which turning Sail on approves (ADR
+   * 0046). One the task has changed from since leaves it waiting; the flag is set all the same.
+   */
+  approving: ApprovingVersion.optional(),
 });
 export type UpdateTaskInput = z.infer<typeof UpdateTaskInput>;
 
@@ -1046,6 +1100,8 @@ export const MoveTaskInput = z.object({
   beforeId: z.string().nullable().optional(),
   /** Place after this task (same project+status). */
   afterId: z.string().nullable().optional(),
+  /** With a move to Planned from the owner, signed in: the version they saw, which the move approves, as `UpdateTaskInput`'s. */
+  approving: ApprovingVersion.optional(),
 });
 export type MoveTaskInput = z.infer<typeof MoveTaskInput>;
 
@@ -1069,8 +1125,6 @@ export type TaskRefsInput = z.infer<typeof TaskRefsInput>;
 /** What a delete put in the trash: the ids to pass back to restore for Undo. */
 export const DeleteTasksResult = z.object({
   deleted: z.array(z.string()),
-  /** Tasks a machine holds (or epics waiting for one), deleted once it gives them back. */
-  waiting: z.array(z.string()).optional(),
 });
 export type DeleteTasksResult = z.infer<typeof DeleteTasksResult>;
 
@@ -1180,7 +1234,7 @@ export const AppSettings = z
     /** Whether a T3 orchestration:read token is stored (the token itself is never returned). */
     t3TokenSet: z.boolean(),
     /**
-     * Let agents start T3 threads (start_task_thread) and message them (message_task_thread) over MCP. Off by
+     * Let agents start T3 threads or CLI sessions (start_task_thread) and message threads (message_task_thread) over MCP. Off by
      * default: unlike the launch dialog, nobody sees the model or access before the agent starts.
      */
     agentT3Threads: z.boolean(),
@@ -1244,6 +1298,10 @@ export const AppSettings = z
     modelPriceOverrides: ModelPriceOverrides,
     /** Fetch model prices from LiteLLM once a day; off uses the overrides and the built-in table only. */
     modelPriceFetch: z.boolean(),
+    /**
+     * The zone Cortex's clock runs in. Null until a browser fills it in, when the server goes by its host's clock.
+     */
+    timeZone: TimeZone.nullable(),
   })
   .extend(BackupSettings.shape);
 
@@ -1292,6 +1350,8 @@ export const UpdateSettingsInput = z.object({
   /** Replaces the whole set of price overrides. */
   modelPriceOverrides: ModelPriceOverrides.optional(),
   modelPriceFetch: z.boolean().optional(),
+  /** A cloud server's only. */
+  timeZone: TimeZone.optional(),
   backupEnabled: z.boolean().optional(),
   backupDir: z.string().trim().nullable().optional(),
   backupRemote: z.string().trim().nullable().optional(),
@@ -1302,6 +1362,10 @@ export const UpdateSettingsInput = z.object({
   t3Token: z.string().trim().nullable().optional(),
 });
 export type UpdateSettingsInput = z.infer<typeof UpdateSettingsInput>;
+
+/** Whether `POST /api/settings/time-zone` set the zone, or left the one that was there. */
+export const FillTimeZoneResult = z.object({ filled: z.boolean(), settings: AppSettings });
+export type FillTimeZoneResult = z.infer<typeof FillTimeZoneResult>;
 
 /** A T3 pairing link or code (exchanged for a token by the server) or a raw bearer token. */
 export const ConnectT3Input = z.object({ value: z.string().trim().min(1) });
@@ -1341,7 +1405,19 @@ export const FsBrowseResult = z.object({
 });
 export type FsBrowseResult = z.infer<typeof FsBrowseResult>;
 
-export const ApiErrorCode = z.enum(["NOT_FOUND", "PLAN_REQUIRED", "VALIDATION", "CONFLICT", "INTERNAL"]);
+/**
+ * `NEEDS_RUNNER`: what was asked needs the user's own computer, and this server is in the cloud (ADR 0025).
+ * `NEEDS_APPROVAL`: the owner hasn't approved the task, or only the owner may do this (ADR 0030).
+ */
+export const ApiErrorCode = z.enum([
+  "NOT_FOUND",
+  "PLAN_REQUIRED",
+  "VALIDATION",
+  "CONFLICT",
+  "NEEDS_RUNNER",
+  "NEEDS_APPROVAL",
+  "INTERNAL",
+]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
 export const ApiErrorBody = z.object({
@@ -1350,20 +1426,26 @@ export const ApiErrorBody = z.object({
 export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
 
 /**
- * What a server is for. `board` serves the board and its web app; `runner` is the headless server on another
- * machine that runs tasks for a board (docs/features/fleet.md) and serves no web app.
+ * What a server is for. `cortex` serves the board and its web app, on this computer or in the cloud
+ * (docs/features/cortex.md); `runner` is the headless server on a machine that runs its tasks (docs/features/fleet.md)
+ * and serves no web app.
  */
-export const ServerRole = z.enum(["board", "runner"]);
+export const ServerRole = z.enum(["runner", "cortex"]);
 export type ServerRole = z.infer<typeof ServerRole>;
+
+/** A role as another server may answer it: `board` is an old board server, which this version only reads from. */
+export const AnyServerRole = z.enum(["board", ...ServerRole.options]);
+export type AnyServerRole = z.infer<typeof AnyServerRole>;
 
 /**
  * `GET /api/health`. `id` lets a client (the desktop shell) tell our server apart from whatever else holds the port;
- * `role` tells a board from a runner. Servers from before runners didn't send it, and were all boards.
+ * `role` what it is. A `board` is an old board server, from before Cortex served every board; servers from before
+ * runners didn't send a role, and were all boards.
  */
 export const Health = z.object({
   ok: z.literal(true),
   id: z.string(),
   version: z.string(),
-  role: ServerRole.default("board"),
+  role: AnyServerRole.default("board"),
 });
 export type Health = z.infer<typeof Health>;

@@ -1,10 +1,11 @@
 # Plan limits
 
-Board task: #254.
+Board tasks: #254, and #E12 for each machine's on Cortex.
 
 How much of each subscription's quota is left: Claude Code's 5-hour and weekly windows, Codex's, and Antigravity's for
-each model group. The board reads them from each provider's own CLI on this machine, under the user's own login, through
-what the CLI documents for its own clients. The Stats page shows them in its Plan limits section.
+each model group. Each machine reads them from each provider's own CLI there, under the user's own login, through what
+the CLI documents for its own clients. Cortex, which has no CLIs, asks each connected machine and keeps what it last
+said ([Each machine's report](#each-machines-report)); the Stats page's Plan limits section shows them per machine.
 
 > [!IMPORTANT]
 > Only documented interfaces are used: `agy usage --json`, Codex's app-server `account/rateLimits/read` and Claude Code's
@@ -13,9 +14,12 @@ what the CLI documents for its own clients. The Stats page shows them in its Pla
 
 ## How it works
 
-`GET /api/provider-limits` (`apps/server/src/http/routes/system.ts`) answers `ProviderLimitsResponse`
+A machine reads its CLIs with `integrations/providerLimits.ts`, which answers `ProviderLimitsResponse`
 (`packages/contracts/src/providerLimits.ts`): one `ProviderLimits` per **enabled** provider, in the user's Providers
-order, and `refreshAfter`. `?refresh=1` reads again. `integrations/providerLimits.ts` does the reading.
+order, and `refreshAfter`. Cortex gets that as the `limits` part of the machine's report. `GET /api/provider-limits`
+(`apps/server/src/http/routes/system.ts`, where `?refresh=1` reads again on a machine) still answers one list: on Cortex, for each
+enabled provider the limits of the first machine that could read them (`providerLimits: PARTLY` in `CLOUD_STANDS`,
+`integrations/cortex.ts`). The Stats page reads the reports instead, so it can show every machine.
 
 ### Sources
 
@@ -51,19 +55,95 @@ then 5-hour, weekly, monthly.
 
 ### Freshness
 
-Nothing is polled. A provider is read when the page asks, and its answer is kept for five minutes
+Nothing is polled. A provider is read when the route is asked, and its answer is kept for five minutes
 (`PROVIDER_LIMITS_CACHE_MS`), keyed by the CLI path set for it, so a changed path reads again. A read still running is
 joined, never started twice. `?refresh=1` reads every provider again, at most once a minute
 (`PROVIDER_LIMITS_REFRESH_MS`): a refresh asked for sooner is answered from the cache, and `refreshAfter` says when the
 next one may read.
 
-Only this machine's CLIs are read. A connected machine's logins aren't.
+A machine reads only its own CLIs; Cortex reads none ([below](#each-machines-report)).
+
+## Each machine's report
+
+Cortex has no CLIs, so what Settings › Agents › Providers, the model pickers and Stats › Plan limits show is asked of
+each connected machine: `POST /fleet/providers` (`FLEET_PROVIDERS_PATH`, behind the `providerReports` capability,
+`packages/contracts/src/machineProviders.ts`) with the parts wanted, answered by the machine's own readers, each part
+caught on its own:
+
+| Part        | What the machine reads                                                                 | Its cache there, and how long Cortex serves it |
+| ----------- | -------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `providers` | `createProviders`: each provider's CLI (path, version), MCP entry, T3 Code, model count | 1 minute                                       |
+| `models`    | `agentModels.ts`: the models each CLI lists                                            | 10 minutes                                     |
+| `limits`    | `providerLimits.ts`: this page's readers                                               | 5 minutes                                      |
+| `userMcp`   | `userMcp.ts`: the MCP servers the user set up in each enabled CLI                      | 1 minute                                       |
+
+`integrations/fleet/machineProviders.ts` is Cortex's side, `remoteWork.providerReport` the call (20 seconds):
+
+- **Kept per machine and part.** Each part comes back as `{ok, value | error, readAt}` and is kept in the board's
+  `machine_reports` table (migration 089), a row per machine and part, the error too: a limits read that failed shows
+  its error, not the limits before it. It is a board table, not the server's, because a machine answers each board
+  from that board's own store, whose settings say which providers are on and where each CLI is.
+- **Read when asked.** `GET /api/fleet/providers?parts=…` (`&machine=`) answers every machine of the
+  board, not replaced, as `MachineProviders`: its state, the parts asked for and the CLI paths set for it. A part kept
+  for less than the machine's own cache of it (`PROVIDER_REPORT_FRESH_MS`) is served as kept; an older one is asked of
+  each connected machine in parallel, and a read already under way for the same machine and parts is joined. A part is
+  kept stamped with when Cortex got it, not when the machine says it read it, so a machine whose clock is off is neither
+  asked at every read nor served past its window. A `limits` or `userMcp` part read before a provider was switched on is
+  stale however new it is; once the machine has been asked with the providers on now, its answer is fresh for its
+  window whatever it lists, so one that can't list a provider isn't asked at every read. Each machine is sent the board's settings before it is asked (nothing goes when it
+  has them), so it reads for the providers switched on now; the Ask does the same.
+  `POST /api/fleet/providers/rescan` (`machineId`, `parts`) asks again past every cache, the machine's too. Only it
+  does, and it is the owner's (`OWNERS_WRITES`): a read past the caches starts each machine's CLIs, so any device that
+  can read the board mustn't be able to set that off.
+- **On connect.** A machine that connects has its `providers`, `models` and `userMcp` read in the background
+  (`PARTS_ON_CONNECT`), at most once in half an hour; not its limits, which start each CLI, so they wait until Stats
+  opens.
+- **Never failing on one machine.** A machine counted as disconnected isn't asked (`offline`, with when it was last
+  seen); one that doesn't answer is `unanswered` with why; one without `providerReports` is `needsUpdate`. Each still
+  answers what it last said, and the others answer as usual. A machine whose last read failed is asked again at the
+  next read however fresh its parts are, so the refetch that another machine's answer sets off after a Rescan doesn't
+  show it as fine, and one that is back says so at once.
+- **Live.** Each stored answer publishes `machineProviders.changed {machineId}`, which refetches the reports, the
+  model lists and the MCP servers in every open page.
+
+`GET /api/providers`, `/api/agent-models` and `/api/providers/:id/mcp-servers` answer on Cortex from the same reports
+(`PARTLY` in `CLOUD_STANDS`): a provider as the first machine that found its CLI has it; every model any machine
+lists, with `machines` on one only some of them list; the MCP servers set up on any machine. Their `?refresh=1` is
+ignored there: any device that can read the board can send it, and reading every machine past its caches is the owner's
+Rescan.
+
+**A CLI's path is per machine.** `PUT /api/fleet/:id/cli-path` (`{provider, path}`, owner-only) keeps it in
+`fleet.cli_paths_json`, sends it to that machine with the board's settings (`cliPaths` beside them; the settings'
+`providers` go as `{id, enabled}` only) and reads its `providers` part again. The map holds only what was set from
+here: a path, or null for one cleared (its name on PATH), so a CLI never set from here keeps the machine's own path,
+and setting one CLI's path leaves the others alone. A machine that is offline or needs an update can't be given a path
+(its card's field is off) until it can take it.
+
+### The section
+
+Stats › Plan limits (`PlanLimitsSection.tsx`) reads `GET /api/fleet/providers?parts=limits` when the page opens and
+shows a block per machine, this computer first (`orderMachines`): its name, a dot and word for its state, and a line
+under it (`machineLimits` in `planLimits.logic.ts`):
+
+| Machine                        | Its line                                                 | Under it                                  |
+| ------------------------------ | -------------------------------------------------------- | ----------------------------------------- |
+| Online                         | "Checked 3 min ago"                                      | A row per enabled provider                |
+| Offline                        | "Since 2 h ago. Limits as of 2 h ago." (dimmed)         | Its last rows, or "It hasn't reported its limits yet." |
+| Didn't answer, needs an update | Why, then "Limits as of …" when it has any               | Its last rows, or why                     |
+| Its read failed                | When it was read                                         | The error                                 |
+
+Each provider's row shows the window nearest its limit and opens in place to every window, grouped by model group;
+bars turn amber from 75% used and red from 90%. Beside the bar it says which window and when it resets; on a phone,
+with no room beside it, when it resets goes under the bar. **Refresh** rescans the limits of every connected machine; it waits
+while every machine it can ask is inside its minute (`refreshWaits`), and with none connected it is off. A machine that
+didn't answer counts as connected, so Refresh can ask it again.
 
 ### The sandbox
 
 The isolated sandbox reads no real login: `PUT /api/demo/provider-limits` (`http/routes/demo.ts`) sets what the route
-answers instead, and `scripts/sandbox.ts` sets `src/dev/providerLimitsDemo.ts` for the `showcase` and `stats` seeds.
-`{ providers: null }` reads the CLIs again.
+answers instead, and `apps/server/scripts/sandbox.ts` sets `src/dev/providerLimitsDemo.ts` for the `showcase` and
+`stats` seeds, on the Cortex and on each of its runners, whose answers the Stats page shows. `{ providers: null }`
+reads the CLIs again.
 
 ### Tests
 
@@ -71,44 +151,16 @@ Recorded answers are in `apps/server/src/integrations/fixtures/limits/` (agy 1.5
 replaced, Claude Code 2.1.333 signed in and with an empty home). The probes (`ProviderLimitProbes`) are injected through
 `IntegrationOverrides.providerLimitProbes`, and the test harness finds no CLI, so no test starts one.
 
-## The section
-
-The Stats page opens with Plan limits (`apps/web/src/components/stats/PlanLimitsSection.tsx`), above the period's stats,
-when at least one provider is enabled (`limitProviders`, the same list the server reads). With none, the section and
-its rail entry aren't there. It isn't part of the period's stats: the project and period pickers leave it alone, and it
-shows while the stats load and when nothing happened. The layout was chosen from a clickable mockup
-(https://claude.ai/artifact/YNn7XLeae5uPGXotGTS5bX, layout D).
-
-- **One card, a row per provider**, in the Providers order: the window nearest its limit (`tightestWindow`) as a bar,
-  its % used, then which window it is and when it resets. The rows share their columns, so the bars and figures line
-  up down the list however many providers there are.
-- **A row opens in place** to show every window, model groups as sub-headings. A provider with one window has nothing
-  more to show and doesn't open. A lone provider starts open.
-- **Colour**: bars in the page's primary colour, amber from 75% used and red from 90% (`limitTone`).
-- **Resets** (`formatReset`): a countdown within two days ("resets in 2h 41m"), the day and time within a week, the
-  date after that. A window with nothing used and no reset time says "not started"; one already in use with no reset
-  time (Claude's extra usage) shows its note ("$12.40 of $50.00") and no reset.
-- **A provider that wasn't read** is one row with an icon and the server's `message`: signed out, outdated,
-  unsupported, or an error (in red).
-- **Heading**: "Checked N min ago" (the oldest read) and **Refresh**, which asks for `?refresh=1` and is disabled until
-  `refreshAfter`. A failed Refresh says "Couldn't refresh" there; after a failed first read, Refresh asks again. While the first read runs, each enabled provider has a row with a spinner.
-- **Narrow**: in a card under 28rem the summary's window and reset are left out, and an open row puts each reset under
-  its bar.
-
-`useProviderLimits(providers)` (`state/queries.ts`) reads the route each time the page opens, keyed by the enabled
-providers so switching one on or off reads again; the server's cache makes that cheap. Refresh writes its answer into
-the same query. The rail lists the section first (`stats.limits`, no cards) only while it is shown, and it can be
-picked even when the stats have no charts.
-
 ## Decisions
 
 - **The CLIs' own interfaces, not their endpoints.** T3 Code reads the same three. It copies agy's token file into a
   home of its own; the board runs `agy usage` as the user instead, so it never touches a token.
 - **Read on demand.** Limits matter when someone looks; a background poll would start three CLIs every few minutes for
   nobody.
-- **A list, not a card per provider.** Only enabled providers show, so it may be one provider or many. Cards left a
-  lone provider in a third of the row and went ragged with several; one row per provider grows a line at a time and
-  keeps every window a click away.
+- **Each machine's own, kept.** A login is a machine's, so each machine's limits are shown apart rather than merged,
+  and what each last said is kept, so a machine that is off still shows how its quota stood, and when.
+- **A quick read, not a job.** The report is a plain request over the connection, like a task's code state, not a
+  task-less job: it is a few seconds of reading, and one machine's silence must not hold up the others.
 
 ## Code map
 
@@ -117,8 +169,7 @@ picked even when the stats have no charts.
 | Types and constants      | `packages/contracts/src/providerLimits.ts`                                                |
 | Readers, cache, refresh  | `apps/server/src/integrations/providerLimits.ts`                                          |
 | Codex's app-server       | `apps/server/src/integrations/codexAppServer.ts` (`codexRateLimits`)                      |
-| Route                    | `apps/server/src/http/routes/system.ts`; the sandbox's in `http/routes/demo.ts`           |
+| Route                    | `apps/server/src/http/routes/system.ts`; the sandbox's in `http/routes/demo.ts`; Cortex's answer in `integrations/cortex.ts` |
+| Each machine's report    | `packages/contracts/src/machineProviders.ts`; the machine's answer in `http/routes/fleetApi.ts`; Cortex's side in `integrations/fleet/machineProviders.ts` and `remoteWork.ts`; `GET /api/fleet/providers` in `http/routes/fleet.ts`; `machine_reports` (migration 089) |
+| The section              | `apps/web/src/components/stats/PlanLimitsSection.tsx`, `planLimits.logic.ts`                |
 | Sandbox data             | `apps/server/src/dev/providerLimitsDemo.ts`                                               |
-| The section              | `apps/web/src/components/stats/PlanLimitsSection.tsx`, `planLimits.logic.ts`              |
-| Query and Refresh        | `apps/web/src/state/queries.ts` (`useProviderLimits`, `useRefreshProviderLimits`)         |
-| Rail entry               | `STATS_SECTIONS` in `apps/web/src/components/stats/statsNav.logic.ts`                     |

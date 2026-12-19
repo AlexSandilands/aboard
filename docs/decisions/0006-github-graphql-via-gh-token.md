@@ -1,6 +1,9 @@
 # 0006 GitHub through its GraphQL API, with the token `gh` holds
 
-Status: Accepted, refined by [0014](0014-git-hosts.md): GitHub is now one git host kind behind the GitHost registry
+Status: Superseded by [0034](0034-cortex-reaches-github-through-its-own-app.md) for the server, which every server is
+since [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md): Cortex reads and merges through a
+GitHub App of its own. `gh`'s token is a runner's alone, for its machine's own calls. Refined before that by
+[0014](0014-git-hosts.md): GitHub is one git host kind behind the GitHost registry
 
 ## Context
 

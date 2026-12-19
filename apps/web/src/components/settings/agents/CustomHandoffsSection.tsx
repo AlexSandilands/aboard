@@ -8,8 +8,6 @@ import {
   HandoffTarget,
   handoffTargetHarness,
   handoffTargetLabel,
-  providerActive,
-  PROVIDERS,
   type AppSettings,
   type CustomHandoff,
   type CustomHandoffWorkspace,
@@ -23,7 +21,7 @@ import { ChevronDownIcon, GripVerticalIcon, PlusIcon, StarIcon, ZapIcon } from "
 import { useRef, useState } from "react";
 import { HandoffTargetIcon } from "~/components/handoff/CustomHandoffMenu";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
-import { offeredHandoffTargets } from "../providers.logic";
+import { offeredHandoffTargets, shownProviders } from "../providers.logic";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { useSortableSensors } from "~/components/task/ManagedSections";
 import { Button } from "~/components/ui/button";
@@ -52,7 +50,6 @@ import {
 import {
   SETTINGS_PICKER_WIDTH,
   SettingsGroup,
-  SettingsLink,
   SettingsRow,
   SettingsSectionHeader,
   SettingsSubsection,
@@ -268,8 +265,9 @@ function HandoffEditor({
   remove: () => void;
 }) {
   const harness = handoffTargetHarness(handoff.target);
-  const targetName = PROVIDERS[handoff.target].label;
-  const providerOn = providerActive(settings, handoff.target);
+  const targets = offeredHandoffTargets(handoff.target);
+  // Without a provider there is no Models section to set a tier in, so only a saved choice shows.
+  const picksModel = shownProviders(settings.providers).length > 0 || handoff.model !== "inherit";
   const { warning } = customHandoffModel(handoff, null, settings);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   return (
@@ -308,17 +306,9 @@ function HandoffEditor({
         <SettingsRow
           title="Starts"
           description="What a click on it starts."
-          status={
-            providerOn ? null : (
-              <span className="text-warning-foreground">
-                {targetName} isn't added and on in <SettingsLink to="agents.providers">Providers</SettingsLink>, so the
-                menus don't offer this hand-off.
-              </span>
-            )
-          }
           control={
             <Select
-              items={offeredHandoffTargets(handoff.target).map((value) => ({
+              items={targets.map((value) => ({
                 value,
                 label: handoffTargetLabel(value),
               }))}
@@ -332,7 +322,7 @@ function HandoffEditor({
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup alignItemWithTrigger={false}>
-                {offeredHandoffTargets(handoff.target).map((value) => (
+                {targets.map((value) => (
                   <SelectItem key={value} value={value}>
                     <span className="flex items-center gap-2">
                       <HandoffTargetIcon target={value} className="size-4 sm:size-4" />
@@ -388,9 +378,7 @@ function HandoffEditor({
           title="Start without the dialog"
           description={
             handoff.skipDialog
-              ? harness
-                ? "A click starts it straight away, on the model below."
-                : "A click starts it straight away, on the model below. Access never goes above T3 Code's default."
+              ? `A click starts it straight away, on ${picksModel ? "the model below" : "the task's own model"}.${harness ? "" : " Access never goes above T3 Code's default."}`
               : "A click opens the launch dialog with all of this filled in, to change before sending."
           }
           control={
@@ -401,31 +389,33 @@ function HandoffEditor({
             />
           }
         />
-        <SettingsRow
-          title="Model"
-          description={handoff.skipDialog ? "Used for every launch." : "Picked in the dialog when it opens."}
-          info="Task's model runs each task on what a plain hand-off of it would: a custom model one of its labels picks, else its suggested tier. A tier or a custom model uses the model set for it in Models above."
-          status={
-            warning ? (
-              <span role="note" className="text-warning-foreground">
-                {warning}
-              </span>
-            ) : null
-          }
-          control={
-            <ModelChoicePicker
-              op="launch"
-              value={handoff.model}
-              inherit={{ label: "Task's model", detail: "A label's custom model, else the suggested tier" }}
-              // A CLI can only start on its own models; T3 Code's come from the tier or custom model picked.
-              lockedProvider={harness}
-              ariaLabel={`${handoff.name} model`}
-              size="sm"
-              className={CONTROL_PICKER}
-              onChange={(model) => save({ model: model ?? "inherit" })}
-            />
-          }
-        />
+        {picksModel ? (
+          <SettingsRow
+            title="Model"
+            description={handoff.skipDialog ? "Used for every launch." : "Picked in the dialog when it opens."}
+            info="Task's model runs each task on what a plain hand-off of it would: a custom model one of its labels picks, else its suggested tier. A tier or a custom model uses the model set for it in Models above."
+            status={
+              warning ? (
+                <span role="note" className="text-warning-foreground">
+                  {warning}
+                </span>
+              ) : null
+            }
+            control={
+              <ModelChoicePicker
+                op="launch"
+                value={handoff.model}
+                inherit={{ label: "Task's model", detail: "A label's custom model, else the suggested tier" }}
+                // A CLI can only start on its own models; T3 Code's come from the tier or custom model picked.
+                lockedProvider={harness}
+                ariaLabel={`${handoff.name} model`}
+                size="sm"
+                className={CONTROL_PICKER}
+                onChange={(model) => save({ model: model ?? "inherit" })}
+              />
+            }
+          />
+        ) : null}
         <SettingsRow
           title="Show on"
           description="The projects whose tasks offer it."

@@ -9,7 +9,6 @@ import {
   type PriceTable,
   totalTokens,
   type AgentHarness,
-  type CopiedUsage,
   type CostSource,
   type TaskLink,
   type TaskUsage,
@@ -52,7 +51,7 @@ export interface RunUsageRecord {
   sessionId: string | null;
   runId: string;
   taskId: string | null;
-  /** What it was for: an automation id or one of the board's own runs (review, import, ask, digest). */
+  /** What it was for: an automation id or one of the board's own runs (review, import, ask). */
   purpose: string;
   /** The model it ran on, for output that doesn't name one (Codex). */
   model: string | null;
@@ -60,6 +59,11 @@ export interface RunUsageRecord {
   costUsd: number | null;
   /** When it ended. */
   at: string;
+  /**
+   * Run on a connected machine, which reads the session's files itself and reports them (activity reports): no files
+   * here are looked for, and nothing is stored when that machine has reported the session already.
+   */
+  fromMachine?: boolean;
 }
 
 /**
@@ -87,6 +91,16 @@ export interface AttributedUsage {
  */
 export const BOARD_RUN_PURPOSES: ReadonlySet<string> = new Set(["review", "import", "ask", "checklist"]);
 
+/** A session or thread as a board that reads this machine's activity is sent it, whole (UsageService.report). */
+export interface UsageReport {
+  /** A session, or a thread as `{harness: "t3", sessionId: threadId}`. */
+  key: SessionKey;
+  /** Every row stored for it: a thread's own turns and the rows of each session behind it. */
+  rows: UsageRow[];
+  /** A thread's: the provider sessions behind it. */
+  behind: SessionKey[];
+}
+
 export interface UsageService {
   /**
    * Reads what was appended to an agent session's files since the last read; true when anything was added. Reads of
@@ -105,6 +119,15 @@ export interface UsageService {
   recordRun(run: RunUsageRecord): Promise<void>;
   /** Reads every linked session and thread again (archived tasks included). */
   sweep(): Promise<void>;
+  /**
+   * For the board that reads this machine's activity (`activity.read`): reads each session and thread again, and
+   * answers those with a row written at or after `since` (every one, with none), each with all its rows.
+   */
+  report(input: {
+    sessions: ReadonlyArray<{ harness: AgentHarness; sessionId: string; cwd: string | null }>;
+    threads: readonly string[];
+    since: string | null;
+  }): Promise<UsageReport[]>;
   /** A task's usage: every session and thread it links, in full, and its board runs. Null when there is none. */
   taskUsage(taskId: string): TaskUsage | null;
   /** Every row used on the local days `[fromDay, toDay)`, attributed and priced once for stats and board_logbook. */
@@ -113,13 +136,6 @@ export interface UsageService {
   prices(): PriceSource;
   /** Cost of rows in the board's price table and the user's overrides; null when the model has no price. */
   rowCost(row: Pick<UsageRow, "model" | "tokens" | "reportedCostUsd" | "source">): number | null;
-  /**
-   * On a runner: what the task's sessions and runs here have used, to send with its changes. The whole of it each
-   * time, so the board can write it over what it had.
-   */
-  copyOf(taskId: string): CopiedUsage[];
-  /** On a board, inside a write: keeps what a machine sent of a held task's usage, marked as that machine's. */
-  keepFromMachine(machineId: string, taskId: string, rows: readonly CopiedUsage[]): void;
   /** Stops the deferred card refreshes (shutdown, tests). */
   stop(): void;
 }
@@ -347,8 +363,12 @@ export function createUsageService(
 
   const recordRun: UsageService["recordRun"] = async (run) => {
     if (run.usage.length === 0 && run.costUsd === null) return;
-    // A run whose session keeps a transcript is counted from it, never twice.
+    // A run on a machine whose activity report brought its session already: counted from that, never twice, whichever
+    // came first.
+    if (run.fromMachine && run.sessionId && usage.reportedByMachine(run.harness, run.sessionId)) return;
+    // A run whose session keeps a transcript here is counted from it, never twice.
     if (
+      !run.fromMachine &&
       run.sessionId &&
       (await locator.files(run.harness, run.sessionId.toLowerCase(), null, { fresh: true })).length > 0
     ) {
@@ -401,6 +421,35 @@ export function createUsageService(
       }
       await setImmediate();
     }
+  };
+
+  const report: UsageService["report"] = async ({ sessions, threads, since }) => {
+    const out: UsageReport[] = [];
+    const changed = (keys: readonly SessionKey[]) =>
+      since === null || keys.some((key) => usage.changedSince(key, since));
+    for (const s of sessions) {
+      const key: SessionKey = { harness: s.harness, sessionId: s.sessionId.toLowerCase() };
+      try {
+        await scanSession({ ...s, fresh: true });
+      } catch {
+        // A file it can't read now is read next time; what is stored still goes.
+      }
+      if (changed([key])) out.push({ key, rows: usage.rowsForSessions([key]), behind: [] });
+      await setImmediate();
+    }
+    for (const threadId of threads) {
+      try {
+        await scanThread(threadId);
+      } catch {
+        // T3 Code not answering now: what is stored still goes.
+      }
+      const key: SessionKey = { harness: "t3", sessionId: threadId };
+      const behind = usage.threadSessions(threadId);
+      const keys = [key, ...behind.filter((b) => b.harness !== "t3" || b.sessionId !== threadId)];
+      if (changed(keys)) out.push({ key, rows: usage.rowsForSessions(keys), behind });
+      await setImmediate();
+    }
+    return out;
   };
 
   const overrides = () => ModelPriceOverrides.safeParse(repos.settings.get("modelPriceOverrides") ?? {}).data ?? {};
@@ -650,48 +699,12 @@ export function createUsageService(
     };
   };
 
-  const copyOf: UsageService["copyOf"] = (taskId) => {
-    const ofTask = usage.rowsForTask(taskId);
-    const own = new Set(ofTask.map((r) => `${r.harness}:${r.sessionId}:${r.sourceFile}:${r.day}:${r.model}`));
-    const ofSessions = usage
-      .rowsForSessions(usage.linkedBy(taskId).sessions)
-      .filter((r) => !own.has(`${r.harness}:${r.sessionId}:${r.sourceFile}:${r.day}:${r.model}`));
-    const copy = (row: UsageRow, mine: boolean): CopiedUsage[] =>
-      // A T3 thread's own turns are the board's to read; a runner has none.
-      row.harness === "t3" || row.source === "t3_turn"
-        ? []
-        : [
-            {
-              harness: row.harness,
-              sessionId: row.sessionId,
-              sourceFile: row.sourceFile,
-              day: row.day,
-              model: row.model,
-              source: row.source,
-              ofTask: mine,
-              purpose: row.purpose,
-              tokens: row.tokens,
-              reportedCostUsd: row.reportedCostUsd,
-            },
-          ];
-    return [...ofTask.flatMap((r) => copy(r, true)), ...ofSessions.flatMap((r) => copy(r, false))];
-  };
-
-  const keepFromMachine: UsageService["keepFromMachine"] = (machineId, taskId, rows) => {
-    usage.replaceFromMachine(
-      machineId,
-      taskId,
-      rows.map((r) => ({ ...r, taskId: r.ofTask ? taskId : null })),
-    );
-  };
-
   return {
-    copyOf,
-    keepFromMachine,
     scanSession,
     scanThread,
     recordRun,
     sweep,
+    report,
     taskUsage,
     rowCost,
     attributed,

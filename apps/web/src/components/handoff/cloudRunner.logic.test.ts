@@ -1,0 +1,93 @@
+import { customHandoffsFor, type CustomHandoff, type Machine } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import type { RunOnTask } from "~/components/task/runOn.logic";
+import { cloudThreadHint, customHandoffStarts } from "./cloudRunner.logic";
+
+const task = (over: Partial<RunOnTask> = {}): RunOnTask => ({
+  kind: "task",
+  manual: false,
+  archivedAt: null,
+  status: "planned",
+  runOn: null,
+  hold: null,
+  ...over,
+});
+const machine = {
+  id: "m1",
+  name: "engine",
+  prefix: "E",
+  connection: "connected",
+  lastSeenAt: null,
+} satisfies Partial<Machine>;
+const project = { workspaceRoot: null, repository: "github.com/acme/app", runOn: null };
+const hint = (
+  over: Partial<RunOnTask> = {},
+  {
+    machines = [machine],
+    on = project,
+  }: {
+    machines?: (typeof machine)[];
+    on?: typeof project | { workspaceRoot: null; repository: null; runOn: null };
+  } = {},
+) => {
+  const t = task(over);
+  return cloudThreadHint(t, on, machines);
+};
+
+describe("cloudThreadHint", () => {
+  it("asks for a machine when none is connected, whatever the task is", () => {
+    for (const over of [{}, { status: "backlog" }, { status: "in_progress" }, { kind: "epic" }] as const) {
+      expect(hint(over, { machines: [] })).toBe("Connect a machine first");
+    }
+  });
+
+  it("never says one is missing when one is connected", () => {
+    for (const over of [{}, { status: "backlog" }, { status: "in_progress" }, { kind: "epic" }] as const) {
+      expect(hint(over)).not.toContain("Connect a machine");
+    }
+  });
+
+  it("says why no machine can take a task on Any machine now", () => {
+    const reason = "every machine is at its limit";
+    const none = { machineId: null, reason, skipped: [] };
+    expect(cloudThreadHint(task(), project, [machine], none)).toContain(reason);
+    const picked = { machineId: "m1", name: "engine", reason, runnersUp: [] };
+    expect(cloudThreadHint(task(), project, [machine], picked)).not.toContain(reason);
+  });
+
+  // U14: "runner" is the server's word, not the user's.
+  it("never says runner", () => {
+    for (const over of [{}, { status: "in_progress" }, { kind: "epic" }] as const) {
+      expect(hint(over)).not.toMatch(/runner/i);
+      expect(hint(over, { machines: [] })).not.toMatch(/runner/i);
+    }
+  });
+});
+
+describe("customHandoffStarts", () => {
+  const handoff = (target: CustomHandoff["target"]): CustomHandoff => ({
+    id: target,
+    name: target,
+    prompt: "{{task}}",
+    target,
+    skipDialog: true,
+    model: "inherit",
+    workspace: "new_worktree",
+    projectIds: null,
+  });
+  const offered = (over: Partial<Parameters<typeof customHandoffStarts>[0]>) =>
+    customHandoffsFor(
+      { projectId: "p1" },
+      [handoff("t3-code"), handoff("codex")],
+      customHandoffStarts({ heldT3: null, clis: [], ...over }),
+    ).map((h) => h.id);
+
+  it("offers the T3 Code ones once the task's machine can start a thread", () => {
+    expect(offered({ heldT3: { enabled: true } })).toEqual(["t3-code"]);
+  });
+
+  it("offers none without a machine, or while its T3 Code can't start one", () => {
+    expect(offered({})).toEqual([]);
+    expect(offered({ heldT3: { enabled: false } })).toEqual([]);
+  });
+});

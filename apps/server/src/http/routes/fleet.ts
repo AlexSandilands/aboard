@@ -1,6 +1,5 @@
 import {
   CloneMachineProjectInput,
-  ConnectMachineInput,
   MachineCheckoutInput,
   MachineFixId,
   type MachineFixesResponse,
@@ -10,51 +9,104 @@ import {
   type MachineProjectT3,
   ConnectMachineT3Input,
   type ConnectMachineT3Response,
-  HOSTED_RUNNER_PAIRING_PATH,
-  HOSTED_RUNNER_PATH,
-  UpdateHostedRunnerInput,
-  type HostedRunnerPairingCode,
-  type HostedRunnerStatus,
-  RepairMachineInput,
+  ReplaceMachineInput,
   RequestMachineUpdateInput,
   UpdateMachineInput,
-  type ConnectMachineResult,
+  MachineBoardInput,
+  SetMachineTrustInput,
+  MachineProvidersQuery,
+  RescanMachineProvidersInput,
+  SetMachineCliPathInput,
+  PARTS_ON_CONNECT,
   type FleetResponse,
+  type FsBrowseResult,
+  type MachineProviders,
+  type MachineProvidersResponse,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
+import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
-import type { HostedRunner } from "../../hostedRunner.ts";
-import { handle, idParam, noContent, parseBody } from "../respond.ts";
+import { ownerAtBrowser } from "../caller.ts";
+import { forbidden } from "../guard.ts";
+import { handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
 /**
  * The machines a board is connected to (docs/features/fleet.md#connecting-a-machine), for Settings. A
- * board's routes only: a runner connects to no machines. Nothing here returns a pairing code or a token.
+ * board's routes only: a runner connects to no machines. Machines join with a code (joinCodes); nothing here returns a
+ * credential.
  */
-export function registerFleetRoutes(app: Hono, { integrations, hostedRunner }: AppContext): void {
-  if (hostedRunner) registerHostedRunnerRoutes(app, hostedRunner);
+export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
+  const { integrations, services } = ctx;
   const { fleet } = integrations;
+  // How far the owner trusts the machine's agents (ADR 0046). Only the owner's browser writes under /api/fleet
+  // (publicGuard's OWNERS_WRITES), and an agent can't make itself trusted from there.
+  app.put(
+    "/api/fleet/:id/trust",
+    handle(async (c) => {
+      const id = idParam(c);
+      const { trust } = await parseBody(c, SetMachineTrustInput);
+      const { before } = services.machineTrust.set(id, trust);
+      // Whatever the level was: a sweep a board failed last time is done again now, as setting the same level again
+      // is how the owner retries (M40). Each board is swept on its own, and an archived one when it is restored.
+      if (ctx.server) ctx.server.boards.trustLowered();
+      else services.approvals.recheckTrust();
+      if (before !== trust) {
+        console.info(`[fleet] ${services.fleet.get(id).name} is trusted ${trust} (was ${before})`);
+        ctx.bus.publish({ type: "fleet.changed" });
+      }
+      return c.json(fleet.list().machines.find((m) => m.id === id) ?? null);
+    }),
+  );
   app.get(
     "/api/fleet",
     handle((c) => c.json(fleet.list() satisfies FleetResponse)),
   );
-  // `via: "code"` answers with the machine; `via: "ssh"` with an install, which then shows in the list until dismissed.
-  app.post(
-    "/api/fleet",
-    handle(async (c) =>
-      c.json((await fleet.connect(await parseBody(c, ConnectMachineInput))) satisfies ConnectMachineResult, 201),
-    ),
+  // Each machine's agent CLIs, the models they list and their plan limits, as it last said or read again now
+  // (docs/features/plan-limits.md). Reading is open; Rescan and a machine's CLI path are the owner's (OWNERS_WRITES).
+  const { machineProviders } = integrations;
+  app.get(
+    "/api/fleet/providers",
+    handle(async (c) => {
+      // No refresh here: reading again past the caches starts each machine's CLIs, which only the owner's Rescan does.
+      const { parts, machine } = parseQuery(c, MachineProvidersQuery);
+      const read = await machineProviders.read({ parts, machineId: machine });
+      return c.json(read satisfies MachineProvidersResponse);
+    }),
   );
-  app.delete(
-    "/api/fleet/installs/:id",
-    handle((c) => {
-      fleet.dismissInstall(idParam(c));
-      return noContent(c);
+  app.post(
+    "/api/fleet/providers/rescan",
+    handle(async (c) => {
+      const { machineId, parts } = await parseBody(c, RescanMachineProvidersInput);
+      const read = await machineProviders.read({ parts: parts ?? PARTS_ON_CONNECT, refresh: true, machineId });
+      return c.json(read satisfies MachineProvidersResponse);
+    }),
+  );
+  app.put(
+    "/api/fleet/:id/cli-path",
+    handle(async (c) => {
+      const { provider, path } = await parseBody(c, SetMachineCliPathInput);
+      return c.json((await machineProviders.setCliPath(idParam(c), provider, path)) satisfies MachineProviders);
     }),
   );
   app.patch(
     "/api/fleet/:id",
-    handle(async (c) => c.json(fleet.update(idParam(c), await parseBody(c, UpdateMachineInput)))),
+    handle(async (c) => {
+      const id = idParam(c);
+      const input = await parseBody(c, UpdateMachineInput);
+      const machine = fleet.update(id, input);
+      // The machine keeps its own copy of Share session history, which goes with the settings: sent now rather than at
+      // the next round. One that can't be reached gets it when it is.
+      if (input.shareSessions !== undefined) void integrations.remoteWork.syncSettings(id).catch(() => {});
+      return c.json(machine);
+    }),
+  );
+  // Which boards of the server the machine works for (ADR 0038).
+  app.put(
+    "/api/fleet/:id/boards/:boardId",
+    handle(async (c) =>
+      c.json(fleet.setForBoard(idParam(c), c.req.param("boardId") ?? "", await parseBody(c, MachineBoardInput))),
+    ),
   );
   app.delete(
     "/api/fleet/:id",
@@ -105,6 +157,16 @@ export function registerFleetRoutes(app: Hono, { integrations, hostedRunner }: A
     handle((c) => {
       machineProjects.dismissClone(idParam(c), projectParam(c));
       return noContent(c);
+    }),
+  );
+  // The machine's folders, for the folder pickers: the owner's, at a browser, as what they hold is the user's.
+  app.get(
+    "/api/fleet/:id/fs/browse",
+    handle(async (c) => {
+      if (!ownerAtBrowser(c))
+        return forbidden(c, "Only the owner can browse a machine's folders, signed in with a browser");
+      const { path } = parseQuery(c, z.object({ path: z.string().max(4096).optional() }));
+      return c.json((await machineProjects.browse(idParam(c), path)) satisfies FsBrowseResult);
     }),
   );
   // The project's checkout as a project in the machine's own T3 Code: whether it is, and adding it.
@@ -159,10 +221,6 @@ export function registerFleetRoutes(app: Hono, { integrations, hostedRunner }: A
       return noContent(c);
     }),
   );
-  app.post(
-    "/api/fleet/:id/pair",
-    handle(async (c) => c.json(await fleet.repair(idParam(c), (await parseBody(c, RepairMachineInput)).code))),
-  );
   // Connects the machine's own T3 Code; the pairing link or token is passed on to it, never kept or returned here.
   app.post(
     "/api/fleet/:id/t3/connect",
@@ -171,40 +229,18 @@ export function registerFleetRoutes(app: Hono, { integrations, hostedRunner }: A
       return c.json((await fleet.connectT3(idParam(c), value)) satisfies ConnectMachineT3Response);
     }),
   );
+  // Another install takes this machine's place. The owner's, as every change to the Fleet is.
+  app.post(
+    "/api/fleet/:id/replace",
+    handle(async (c) => {
+      const { machineId, instanceId } = await parseBody(c, ReplaceMachineInput);
+      return c.json(fleet.replace(idParam(c), { id: machineId, instanceId }, "user"));
+    }),
+  );
   app.post(
     "/api/fleet/:id/update",
     handle(async (c) =>
       c.json(await fleet.requestUpdate(idParam(c), (await parseBody(c, RequestMachineUpdateInput)).now)),
     ),
-  );
-}
-
-/**
- * This board's own runner, for another board (docs/features/fleet.md#a-board-that-is-also-a-runner).
- * Making a pairing code here is what `<id>-server pair` is on a runner: a local request, which ADR 0003 already
- * trusts as the user, and the code goes only to this machine's Settings.
- */
-function registerHostedRunnerRoutes(app: Hono, hosted: HostedRunner): void {
-  app.get(
-    HOSTED_RUNNER_PATH,
-    handle((c) => c.json(hosted.status() satisfies HostedRunnerStatus)),
-  );
-  app.patch(
-    HOSTED_RUNNER_PATH,
-    handle(async (c) =>
-      c.json((await hosted.configure(await parseBody(c, UpdateHostedRunnerInput))) satisfies HostedRunnerStatus),
-    ),
-  );
-  app.post(
-    HOSTED_RUNNER_PAIRING_PATH,
-    handle((c) => {
-      c.header("cache-control", "no-store");
-      return c.json(hosted.pairingCode() satisfies HostedRunnerPairingCode);
-    }),
-  );
-  // Unpairs the board it works for; the tasks it holds stay in its data dir until that board, paired again, takes them.
-  app.delete(
-    HOSTED_RUNNER_PAIRING_PATH,
-    handle((c) => c.json(hosted.unpair() satisfies HostedRunnerStatus)),
   );
 }

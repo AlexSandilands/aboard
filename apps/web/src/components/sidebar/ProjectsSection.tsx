@@ -26,6 +26,7 @@ import { Button } from "~/components/ui/button";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, useSidebar } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
+import { useReadOnly } from "~/state/connection";
 import { usePalette } from "~/state/ui";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import { useApplyProjectOrder, useDroppedOrder } from "~/components/project/useApplyProjectOrder";
@@ -44,6 +45,7 @@ const collisionDetection: CollisionDetection = (args) => {
 export function ProjectsSection({ board }: { board: BoardSnapshot }) {
   const [expanded, setExpanded] = useState(true);
   const applyProjectOrder = useApplyProjectOrder();
+  const readOnly = useReadOnly();
   // In-progress-only looks across every project, so the project scope waits and every project is listed.
   const inProgressOnly = useBoardFilters().inProgress;
   const projectFilter = useProjectFilter();
@@ -92,6 +94,7 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
           <Button
             variant="outline"
             size="xs"
+            disabled={readOnly}
             onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
           >
             <FolderPlusIcon />
@@ -142,6 +145,7 @@ const SortableProjectRow = memo(function SortableProjectRow({
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver } = useSortable({
     id: project.id,
+    disabled: useReadOnly(),
   });
   const openSettingsPage = useOpenSettings();
   const openSettings = () => openSettingsPage("project", { project: project.id });
@@ -159,6 +163,8 @@ const SortableProjectRow = memo(function SortableProjectRow({
     >
       <SidebarMenuButton
         {...attributes}
+        // Only its dragging is off while the board is read-only: a click still shows the project.
+        aria-disabled={undefined}
         {...listeners}
         onClick={() => onSelect(project.id)}
         onContextMenu={(event) => {

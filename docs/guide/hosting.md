@@ -1,0 +1,596 @@
+# Hosting a board in the cloud
+
+**Cortex**, the server that holds your boards, normally runs on your computer ([installing](install.md)), and is gone
+while that computer is off. This guide puts it on a server you host instead: on [Railway](#railway), or on
+[any machine with Docker](#any-machine-with-docker), such as a mini PC at home. It is optional, and one person's: only
+you can sign in.
+
+You open it in any browser, agents can write tasks and plans to it from anywhere over MCP, and your machines
+[connect to it](#connecting-a-machine) and run T3 Code threads and [Sail](#sail-on-your-machines) for it. It reads and merges GitHub pull requests through a [GitHub App](#github) of its own. [What works and what doesn't](../features/cortex.md#what-needs-a-runner).
+
+The image is `ghcr.io/alexsandilands/aboard-cortex`, for x86 and ARM. Every release of the app has one with its version
+(`:1.4.2`), and `:latest` is the newest. A release candidate has only its own version (`:1.5.0-rc.1`), so you never get one
+without asking for it.
+
+You need three things:
+
+1. **An address with https**, which Railway gives you and [Tailscale](#over-tailscale) or [Caddy](#public-https-with-caddy)
+   can give a machine of yours.
+2. **A way to sign in**: [passkeys](#passkeys) the server keeps itself, your [tailnet login](#tailscale), an
+   [OpenID Connect](#openid-connect) provider you already use, or a [WorkOS](#workos) account.
+3. **A backup**: a bucket in any S3-compatible storage, a [private GitHub repository](#backing-up-to-github), or both.
+   Without one, a lost disk is a lost board.
+
+## Sign-in
+
+Choose how you sign in with `ABOARD_SIGN_IN`. Whichever you choose, only you get in.
+
+| `ABOARD_SIGN_IN` | You sign in with                                                                    | Needs                                                      |
+| ---------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `passkey`        | A passkey the server keeps, on your phone, laptop or security key                   | Nothing else: no account anywhere                          |
+| `tailscale`      | Your tailnet login, on a device in your tailnet                                     | The server on a machine of yours, behind `tailscale serve` |
+| `oidc`           | An OpenID Connect provider you already use: Google, Authentik, Pocket ID, Keycloak… | An app registered with it                                  |
+| `workos` (unset) | [WorkOS](https://workos.com): a passkey, or a code by email                         | A WorkOS account                                           |
+
+Every way needs these too, and the server names whatever is missing when it doesn't start:
+
+| Variable               | Value                                                                                                                  |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `ABOARD_PUBLIC_URL`    | `https://<address>`, the address you open it at. The server answers at that one only. Not needed on Railway            |
+| `ABOARD_COOKIE_SECRET` | At least 32 random characters: `openssl rand -base64 32`. `.railway/railway.ts` makes one for you        |
+| `ABOARD_PROXY`         | What serves the https: `tailscale`, or `caddy`, which also fits [other proxies](#another-proxy). Not needed on Railway |
+
+**Settings → Server → Devices** says which way the server uses. To change it, change the variables and start the
+server again.
+
+### Passkeys
+
+Set `ABOARD_SIGN_IN=passkey`. Nothing else: the server keeps your passkeys itself.
+
+The first one is added with a link only the server's machine can make. Once the server is up, run on that machine:
+
+- with Docker: `docker compose exec cortex node /app/entrypoint.mjs sign-in setup`
+- on Railway: `railway ssh`, then `node /app/entrypoint.mjs sign-in setup`
+- installed with the app: `aboard-server sign-in setup`
+
+It prints a link. Open it on the device that is to keep the passkey, within 30 minutes; it works once. Your device asks
+you to unlock it, and you are signed in. Add more passkeys (your phone, a second laptop, a security key) in
+**Settings → Server → Devices**, under **Passkeys**, so that losing one device doesn't lock you out.
+
+If you lose every passkey, run the same command again: whoever can run commands on the server's machine is its owner.
+
+A passkey belongs to the address it was made at. If the server moves to another address, add your passkeys again there.
+
+### Tailscale
+
+For a server on a machine of yours that you open from your other devices over your tailnet. `tailscale serve` tells the
+server who is asking, and only your login is let in. Not on Windows: there, use [passkeys](#passkeys) behind
+`tailscale serve`.
+
+```sh
+ABOARD_SIGN_IN=tailscale
+ABOARD_OWNER_EMAIL=you@github     # your tailnet login, as the Tailscale admin console shows it
+ABOARD_PROXY=tailscale
+ABOARD_BIND=loopback
+ABOARD_PUBLIC_URL=https://<machine>.<tailnet>.ts.net
+```
+
+`tailscale serve` reaches the server on a socket in the server's data folder, `serve/tailscale.sock`, which only the
+server's user (and Tailscale, which runs as root) can open: any program on the machine could claim to be you over a
+port. A program that runs as the server's user can still open it, and sign in as you: it could read the server's
+data anyway. So don't run agents or other people's programs as that user; where they do, sign in with a passkey. Point
+serve at it instead of a port:
+
+- installed with the app: `tailscale serve --bg "unix:$HOME/.aboard-cortex/serve/tailscale.sock"`
+- with Docker: give the socket's folder a place on the host. In `compose.yaml`, add `./serve:/data/serve` to `volumes`
+  and drop `ports`, then from that folder run `sudo tailscale serve --bg "unix:$PWD/serve/tailscale.sock"`. The folder is
+  the container's user's (uid 1000), so on a host where that is a person's account, they and their programs can open
+  it too, and sign in as you.
+
+Funnel and tagged devices carry no login, so they can't sign in. To shut a device out, remove it from your tailnet.
+
+### OpenID Connect
+
+Register an app with your provider (a "web application" or "confidential client"):
+
+- **Redirect URI:** `https://<address>/auth/callback`
+- **Scopes:** `openid` and `email`
+
+Then:
+
+| Variable                    | Value                                                                                                                                               |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ABOARD_SIGN_IN`            | `oidc`                                                                                                                                              |
+| `ABOARD_OIDC_ISSUER`        | The provider's issuer URL: `https://accounts.google.com`, or your Authentik application's, such as `https://auth.example.com/application/o/aboard/` |
+| `ABOARD_OIDC_CLIENT_ID`     | The app's client ID                                                                                                                                 |
+| `ABOARD_OIDC_CLIENT_SECRET` | The app's client secret                                                                                                                             |
+| `ABOARD_OWNER_EMAIL`        | Your email address there. It has to be verified with the provider; nobody else is let in                                                            |
+
+The server reads the provider's settings from `<issuer>/.well-known/openid-configuration`, so the issuer has to be
+exactly what the provider calls itself. It asks you to sign in again each time, where the provider allows it.
+
+### WorkOS
+
+In the [WorkOS dashboard](https://dashboard.workos.com), with your server's address in place of `<address>`:
+
+1. **Authentication:** switch on **Passkey** and **Magic Auth** (a code by email, for when the passkey is gone), and switch
+   the other methods off.
+2. Switch sign-up off, and add yourself under **Users**.
+3. **Applications** → your application → **Redirects:** add `https://<address>/auth/callback` as a redirect URI, and
+   `https://<address>/auth/sign-in` as the initiate login URI.
+4. Copy the **API key** (`sk_…`) and the **client ID** (`client_…`).
+
+| Variable                  | Value                                               |
+| ------------------------- | --------------------------------------------------- |
+| `ABOARD_WORKOS_API_KEY`   | The API key                                         |
+| `ABOARD_WORKOS_CLIENT_ID` | The client ID                                       |
+| `ABOARD_OWNER_EMAIL`      | Your email address in WorkOS. Nobody else is let in |
+
+A server set up before `ABOARD_PUBLIC_URL` existed has `ABOARD_WORKOS_REDIRECT_URL` (`https://<address>/auth/callback`)
+instead, which still works.
+
+## Railway
+
+<!-- Add the "Deploy on Railway" button back here and in README.md once the template is published (docs/features/cortex.md, "On Railway"). -->
+
+Set the server up with Railway's CLI or by hand. Once it runs, sign in at its address. To sign in with
+[passkeys](#passkeys) or [OpenID Connect](#openid-connect) instead of WorkOS, set `ABOARD_SIGN_IN` and that way's
+variables under **Variables** (the WorkOS ones can then stay empty), and redeploy.
+
+- **With Railway's CLI.** The repo has the same setup as a file, [`.railway/railway.ts`](../../.railway/railway.ts).
+  1. In a checkout, after `pnpm install`: `railway login`, `railway init`, `railway config plan` to see what it makes, then
+     `railway config apply`. The first deployment fails, since it has no address and no keys yet.
+  2. Under the service's **Settings → Networking**, click **Generate Domain** with port 4319, and add the address to WorkOS
+     ([WorkOS](#workos), step 3).
+  3. Under **Variables**, add `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` and `ABOARD_OWNER_EMAIL` (or
+     [another way's](#sign-in) variables), then click **Deploy**. A deployment keeps the address it started with, so after changing the domain, **Redeploy**.
+  4. In the service's **Backups** tab, check that the **Daily** schedule is on, or switch it on. That is what you
+     [go back to an earlier day](#going-back-to-an-earlier-time) with.
+- **By hand.** Make a service from the Docker image, attach a volume at `/data`, set `PORT` to `4319`, set the health check
+  path to `/api/health`, generate a domain with port 4319, then set the [sign-in variables](#sign-in), the cookie secret too, and deploy. For backups,
+  switch on the **Daily** schedule in the service's **Backups** tab, add a bucket to the project, and set the
+  [bucket variables](#backups), each as a reference to the bucket's own (`${{<bucket>.ACCESS_KEY_ID}}`). Set
+  `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to `30`, so that the last changes reach the bucket when the server stops.
+
+With a domain of your own, set `ABOARD_PUBLIC_URL` to `https://<your domain>` yourself (or, with WorkOS set up before it,
+`ABOARD_WORKOS_REDIRECT_URL` to `https://<your domain>/auth/callback`). The server answers at one address only.
+
+## Any machine with Docker
+
+Put this in a folder as `compose.yaml`:
+
+```yaml
+services:
+  cortex:
+    image: ghcr.io/alexsandilands/aboard-cortex:latest
+    restart: unless-stopped
+    env_file: cortex.env
+    ports: ["127.0.0.1:4319:4319"]
+    volumes: ["data:/data"]
+    stop_grace_period: 30s
+volumes:
+  data:
+```
+
+and the settings beside it as `cortex.env`, which holds secrets, so keep it to yourself (`chmod 600 cortex.env`):
+
+```sh
+ABOARD_SIGN_IN=passkey
+ABOARD_PUBLIC_URL=https://<address>
+ABOARD_COOKIE_SECRET=<openssl rand -base64 32>
+ABOARD_PROXY=tailscale
+```
+
+That signs you in with [passkeys](#passkeys); for [another way](#sign-in), add its variables instead.
+
+Then `docker compose up -d`. `docker compose ps` says `healthy` once it answers, and `docker compose logs cortex` says why
+when it doesn't.
+
+The server speaks plain http to a proxy on the same machine or private network, and the proxy serves the https. How you
+reach the server is up to you. Here are two ways to do it, and what [any other proxy](#another-proxy) has to send.
+
+### Over Tailscale
+
+Only your own devices can reach the server, and nothing is open to the internet. On the machine, with
+[HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) switched on for your tailnet:
+
+```sh
+tailscale serve --bg 4319
+```
+
+It prints the address, `https://<machine>.<tailnet>.ts.net`. Use that one as `ABOARD_PUBLIC_URL`, with
+`ABOARD_PROXY=tailscale`. To sign in with your tailnet login, see [Tailscale](#tailscale), which points serve at a
+socket instead of the port; passkeys, an OpenID Connect
+provider and WorkOS work here too, and none of them needs to reach the server.
+
+### Public https with Caddy
+
+For a machine that the internet can reach on ports 80 and 443, with a domain that points at it. Add Caddy to
+`compose.yaml`; it gets the certificate by itself:
+
+```yaml
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from board.example.com --to cortex:4319
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+volumes:
+  caddy:
+```
+
+Set `ABOARD_PROXY=caddy` and `ABOARD_PUBLIC_URL=https://board.example.com`. `cortex` no longer
+needs its `ports`, as Caddy reaches it inside Docker. A Caddy you already run works the same:
+`reverse_proxy 127.0.0.1:4319` in the site's block.
+
+### Another proxy
+
+Any proxy that serves https will do. Set `ABOARD_PROXY=caddy`, and have the proxy send the same headers as Caddy: the `Host`
+the browser asked for, the client's address alone in `X-Forwarded-For` (in place of what the client sent, not added to it),
+`https` in `X-Forwarded-Proto`, and no `X-Real-IP` or `Forwarded`. In nginx's `server` block:
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:4319;
+  proxy_http_version 1.1;
+  proxy_set_header Host $http_host;
+  proxy_set_header X-Forwarded-For $remote_addr;
+  proxy_set_header X-Forwarded-Proto https;
+  proxy_set_header X-Real-IP "";
+  proxy_set_header Forwarded "";
+  proxy_buffering off;
+  client_max_body_size 0;
+}
+```
+
+A request with the wrong headers gets a 403, and `docker compose logs cortex` says which header it was.
+
+## Using the board
+
+Open the address and sign in. It works as Cortex on your computer does:
+
+- Agents run on your machines, never on the server. [Connect one](#connecting-a-machine), give the project its repository
+  under **Settings → Projects**, and [choose a machine](#choosing-where-a-task-runs) for the task. A T3 Code thread then
+  starts there. Until that is done, the hand-off menu says what is missing.
+- A Claude Code or Codex session for a task starts on the task's machine, in tmux, rather than in a terminal window: see
+  [Terminal sessions](#terminal-sessions). Planning sessions can't be started from it; copy the prompt instead.
+- When the connection drops, the board stays on screen and can be read but not changed. It reconnects by itself.
+- **Sign out** is at the bottom of the sidebar. Cortex on your computer has none, as it signs nobody in.
+
+A server can hold [several boards](boards.md), all opened with the same sign-in.
+
+To bring the boards you had on your computer before Cortex, see
+[Bringing your old boards into Cortex](install.md#bringing-your-old-boards-into-cortex). To copy a board between two
+servers, use [board files](boards.md#copy-a-board-to-another-server).
+
+### Terminal sessions
+
+The server has no terminal, so a session you start from a task's hand-off menu runs on the machine that holds the task,
+or the one it is set to run on. Only you can start one, and starting it approves the task.
+
+- The dialog's folders, branches and agents come from that machine. An agent it can't start there is greyed out with the
+  reason, such as tmux or the CLI not being installed. Windows machines have no tmux, so sessions can't start there.
+- The session runs in tmux on the machine. Click **Copy command** in the message that says it started, then run it on
+  that machine, or over SSH, to open the session.
+- Opening the session again from the task leaves one that is still running alone, and resumes one that ended.
+
+### In the desktop app
+
+Once the server is up, point the desktop app at it. The app shows one Cortex, and this computer runs its tasks
+([installing](install.md)).
+
+1. Choose **In the cloud** on the app's first run, or **Where the server runs…** in the tray menu if you chose before.
+   Type the server's address and click **Connect**, then **Sign in**.
+2. Your browser opens at the server, where you sign in as usual and click **Let the app sign in**. The app is signed in
+   once the browser says you can close it. If you cancel, or take more than ten minutes, the app says so.
+3. The app opens the server's default board, and this computer joins the server as one of its machines by itself. Pick
+   another board from the tray menu.
+
+- The app is a device of its own under **Settings → Server → Devices**, named after your computer. Signing out in the
+  app, or revoking it there, signs it out.
+- When the server can't be reached, the app says so, with **Try again** and **Choose where the server runs**.
+
+### Its time zone
+
+The first time you open the board, it takes your browser's time zone and says so once. Your automations' schedules,
+Orchestrate's checks, recurring tasks, muted pop-ups, the board's own daily limits and the days in Stats go by it. Change it under **Settings → Board → Time zone**.
+
+- It stays the same when you travel. Times then show with the zone's name, such as "Mondays at 09:00 (Europe/London)",
+  and the setting offers the zone your browser is in, with **Use it**.
+- After a change, schedules carry on from that moment: nothing runs twice, and a time the clock jumped over is skipped.
+- Each machine's own quiet hours and daily caps go by that machine's clock.
+
+## Connecting an agent
+
+On a computer that runs the server's tasks, agents need no credential: they use that computer's runner, which passes
+their calls on ([connecting agents](connect-agents.md)). An agent anywhere else gets a credential of its own, which you
+can take back.
+
+1. In **Settings → Server → Devices**, click **Add agent** and give it a name, such as "Claude Code on my laptop".
+2. Pick the agent app and copy what the window shows: a command to run, or lines for Codex's config file. It is shown this once.
+3. Start the agent right away. The window says **Connected** once it has reached the server. A credential nobody uses within
+   10 minutes stops working; after its first use it lasts until you revoke it.
+
+T3 Code runs the same agent apps, so set up the one it runs.
+
+An assistant you talk to, such as Claude or ChatGPT, connects by signing in instead: see
+[Connecting an assistant app](connect-an-app.md).
+
+## Your devices
+
+**Settings → Server → Devices** lists every browser and agent that can use the server, and when each was last there.
+Machines are in the [Fleet](fleet.md): **Remove from every board** there takes a machine's access away.
+
+- **Revoke** takes one's access away at once.
+- **Sign out others** is for a lost phone or a borrowed computer. Your agents and machines stay connected.
+- Look through the list after [going back to an earlier backup](#going-back-to-an-earlier-time): what you revoked since then is let in again.
+
+With [passkey sign-in](#passkeys), the page also lists your **Passkeys**. **Add a passkey** adds one on the device you are
+using, or on a phone or security key it offers; rename one so you know which is which, and **Revoke** one you no longer
+have. The last one can't be revoked, so that you can always sign in.
+
+## Connecting a machine
+
+A computer of yours can connect to the server and hold tasks for it. The server never has to reach your computer.
+
+The computer that runs the desktop app joins by itself once the app signs in to the server
+([In the desktop app](#in-the-desktop-app)). On any other:
+
+1. Open the server's address, sign in, and click **Add machine** in **Settings → Server → Fleet**.
+2. On the machine, run the two commands it shows. The first installs the runner, the second connects it with a code that
+   works once, for ten minutes. [More about it](fleet.md#a-machine-that-connects-by-itself), and what to do with
+   [a machine you wiped](fleet.md#a-machine-you-wiped-or-reinstalled).
+3. In **Settings → Agents → Providers**, switch on the agents your machines should use, such as Claude Code. Until one is
+   on, Sail starts nothing.
+4. In **Settings → Server → Fleet**, set up your projects on the machine and sign its agents in
+   ([how](fleet.md#projects)).
+
+With several boards on the server, a machine you connect once works for all of them
+([Several boards](boards.md#machines)).
+
+## Choosing where a task runs
+
+Every task on the server needs one of your machines. Pick it under **Run on** in the task, for all of an epic's tasks
+under **Run on** in the epic, or for a whole project under **Settings → Projects → General → Runs on**. The
+task's own choice wins, then its epic's, then its project's. An agent can set it too, when you tell it which machine.
+
+Choose **Any machine** when you don't mind which one runs it. As the task starts, the server picks a machine that is
+ready and has room. It prefers one that is always on to a laptop that is often asleep, then the one with the most free
+slots, then the least busy one. It skips a machine whose processor or memory is nearly full. Until then the chip says
+**Any machine**, and the hand-off window shows which machine it would go to now. Once it goes, the chip says
+**Going to devbox** and why, and the task's Logbook keeps each pick. Once it has started, the task stays where it is.
+
+- **Choose a machine** on a task means it has none and its project has no default. It stays in Planned until you pick one.
+- **Waiting for laptop** means the machine can't take the task now, and the task says why. It may be offline, need an
+  update, lack the project or have no agent that works there, or no provider may be switched on. The task starts there
+  once that is sorted. It never goes to another machine by itself.
+- **Waiting for a machine** means the task is on Any machine and none can take it now. Hover the chip to see why for each
+  machine. It goes as soon as one can.
+- You can change the machine as often as you like until the task starts. After that,
+  [reassign it](fleet.md#reassigning-a-task). The task is always on the server, so you can edit it while its machine is
+  off.
+
+Turn on **Start planned tasks** in Sail's settings and flag a task for Sail, and it starts on its machine by itself, once
+you have [approved it](#approving-tasks).
+**Tasks at once**, on the machine's card in **Settings → Server → Fleet**, is how many Sail runs there
+together: ten on a big desktop, say, and two on a small server. Tasks past that stay on the server until there is room.
+
+## GitHub
+
+The server reads pull requests and merges them through a GitHub App of its own, which you make in one step. It never uses
+your password or a token of yours.
+
+1. Open **Settings → Integrations → GitHub** and click **Connect GitHub**. GitHub asks you to confirm a new private app on
+   your account, with the permissions the board uses: pull requests, code, checks, Actions and issues.
+2. GitHub then asks where to install it. Choose the repositories your projects are in, or all of them.
+3. You're back in Settings, which lists each project's repository. **Not installed** means the app can't reach it: click
+   **Install** beside it. **Read only** means it can read but not merge there.
+
+Every board on the server uses the one app, and each reaches only its own projects' repositories. **Disconnect** forgets it
+for all of them; the app stays on GitHub until you delete it there.
+
+- **Merging from your phone.** **Merge** on a pull request merges it through the app, even while one of your machines runs
+  the task. If something is still at work on it (an agent, a Sail run),
+  the board says what first, and the button reads **Merge anyway**.
+- **Who it shows as.** What the server merges or posts shows as the app (`<name>[bot]`). What your machines do shows as
+  their own GitHub login, as before. A branch rule that only lets certain people merge needs the app added to it.
+- **A stuck pull request**, one that conflicts or fails its checks, is flagged. The server can merge but can't fix code,
+  so the flag offers **Hand to laptop**: one of your machines then works on it. It never does that by itself.
+
+## Sail on your machines
+
+The server runs no agent, command or script itself. [Sail](sail.md) works on your machines:
+
+- **What belongs to a task** runs on the task's machine.
+- **Orchestrate, your custom automations and the review of other people's pull requests** run on the project's machine, the
+  one under **Runs on** in its settings. Each automation's page has a **Runs on** section with the machine for each project. You can pick
+  another there for Orchestrate in a project, and for a custom automation that runs on a schedule.
+- **Any machine** works here too, for the project or on the automation's page: each run goes to whichever machine has room
+  then, and the page shows which one that would be now. Each run in the history names the machine it ran on.
+- **Choose a machine** means the project has none, and nothing runs until you pick one. A project without a repository,
+  such as General, can't have one.
+- **Waiting for laptop** means the machine is off or can't take the work. It is done once when the machine is back, however many
+  times it was missed, and no other machine does it meanwhile. On Any machine, it waits only until any machine can take it.
+- **Schedules go by the board's time zone**, whichever machine runs them. A machine's quiet hours go by its own clock.
+- **Other people's pull requests** are read and answered by the server's GitHub App, so it has to be installed on the
+  repository. The review itself runs on the machine. The ones that need you show under **Needs you** on the server.
+- **Run it now** on a script and Orchestrate's **Run now** work from the server too, and run on the machine.
+
+A command or script you switch on here runs on your machine as you, with no second question there.
+
+### Automations an agent writes
+
+Ask an agent for an automation and it saves one on the server, switched off. It runs nothing until you say yes:
+
+1. Open **Settings → Sail**. It is under **Needs you**, with who wrote it.
+2. Click **Review** and read all of it: when it runs, its whole script or prompt, and on which machine.
+3. Click **Switch on**. If it was changed while you were reading, you are asked to read it again.
+
+Through an assistant connected as your own connector you can also say yes out loud, after it has told you what the automation
+does. Its page then says so, with the date. An agent's change to an automation you already have waits in the same way, and
+the automation goes on as it was until you accept it.
+
+## Approving tasks
+
+A task you add yourself, signed in, is ready to start, and so is one an agent on the computer the server runs on adds
+when you sign in as `local`. One that an agent on another machine, an import or an automation added waits for your
+approval, however it is flagged, so nothing that came in by itself runs on your machines before you have read it, unless
+you [trust the machine](#trusting-a-machine).
+
+- The task's **Sail** section says **Needs approval** and where the task came from. To see all of them, turn on **Needs
+  approval** in the board's filter menu.
+- To approve one, do what you would to have it done: turn **Sail** on for it, move it to **Planned**, or start it with
+  **New T3 Code thread** in its hand-off menu, which approves and starts it in one go. There is no separate Approve button.
+- What you approve is the task as you see it. If an agent changes it while you have it open, a start is refused, so you
+  can read the change first; Sail turns on or the card moves all the same, and the task keeps waiting, which its Sail
+  section says. Turn Sail off and on again to approve what it says now.
+- Sail turned on by an agent approves nothing, and neither does a move an agent made.
+- Only you start a thread on a task. An agent with a credential can't, even on a task you approved.
+- Only you change the board's settings, Sail, the machines and a project's settings. An agent can read them.
+- If an agent changes the title, description, plan, project or machine before the task starts, it needs your approval again.
+  Your own changes keep it, and once work has started nothing takes it back.
+
+Tasks that were on the server before it had approvals count as approved.
+
+### Trusting a machine
+
+Each machine's row in **Settings → Server → Fleet** has a **Trust** setting for the tasks its agents add:
+
+- **Ask**, the default: they wait for your approval, as above.
+- **Trusted**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned** and it is
+  flagged for Sail, or start it yourself; no agent can move it there, the machine's own or another's, and nothing starts
+  on it before then even if an agent moves it on to In progress or Review.
+- **Full trust**: they are approved and land where they would. Sail starts one once it is flagged, which an agent does only
+  when you told it to. You are asked before you give a machine full trust.
+
+The computer the server runs on, when you sign in as `local`, is always trusted: its agents act for you. Trust belongs to
+the machine's credential, not its name: revoking the credential in **Settings → Server → Devices**, or joining the machine again,
+puts it back to Ask, as does removing it from the Fleet. Lowering a machine's trust, or revoking its credential, sends the tasks its trust approved back to
+waiting for you if they haven't started.
+
+## Backups
+
+There are two, and you can have both. A **bucket** has the whole server, to within seconds, and an empty server starts again
+from it. A **GitHub repository** has a board as files with a history, every hour, to bring back one task or all of them.
+**Settings → Board → Data** shows how both are doing, and warns when you have neither.
+
+### The bucket
+
+With a bucket set, the server copies every change to it within seconds, using [Litestream](https://litestream.io), which is
+in the image, and the images pasted into tasks beside it. `.railway/railway.ts` does this already. Elsewhere add the bucket to `cortex.env`:
+
+| Variable                                                         | Value                                                                                                                                       |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ABOARD_BUCKET`                                                  | The bucket's name                                                                                                                           |
+| `ABOARD_BUCKET_ACCESS_KEY_ID`, `ABOARD_BUCKET_SECRET_ACCESS_KEY` | A key that may read, write and delete in it                                                                                                 |
+| `ABOARD_BUCKET_ENDPOINT`                                         | The storage's address, such as `https://<account>.r2.cloudflarestorage.com`. Leave it out on AWS                                            |
+| `ABOARD_BUCKET_REGION`                                           | Its region, where it has one                                                                                                                |
+| `ABOARD_BUCKET_PATH`                                             | The folder in the bucket: `cortex` unless set. The images, the other boards and their list go in folders beside it, such as `cortex-images` |
+| `ABOARD_BUCKET_PATH_STYLE`                                       | `true` or `false`: whether the bucket's name goes in the address's path. Set it only if the storage's own guide says so                     |
+
+With none set the server runs without a bucket and says so in its log each time it starts.
+
+The bucket holds every board, the credentials of your devices (as hashes) included, so keep it private. Your variables
+aren't in it: keep the cookie secret somewhere safe too.
+
+### Backing up to GitHub
+
+1. Open **Settings → Board → Data** and click **Connect…** beside GitHub.
+2. Click **New repository on GitHub** and make a **private** one, then paste its address. A repository another board or server
+   backs up to works too: each has its own folder in it.
+3. Copy the key the dialog shows, click **Add a deploy key on GitHub**, paste it and tick **Allow write access**.
+4. Click **Check the key**, then **Next** and **Back up now**.
+
+The server then backs up every hour if something changed. The key opens that repository only, and deleting it on GitHub cuts
+the server off. **Restore…** in the same place brings back tasks or the whole board from any backup. Devices aren't in this
+backup, so add them again on a new server.
+
+**Replace key…** makes a new key. You need it if you change the cookie secret, which the key is encrypted with.
+
+### Bringing the board back
+
+Start the server with the same variables and an **empty volume**. It finds no board there, takes all of them from the bucket
+and goes on copying to it. Archived boards come back archived. Pasted images follow in
+the background.
+
+You can move to another machine like this too. Stop the old server first, since two that write to one folder of a bucket
+spoil the backup.
+
+If the bucket can't be read, or the copy of one board in it, the server doesn't start, and its log says which board it is.
+It would otherwise begin an empty board in its place.
+
+**From GitHub, without a bucket:**
+
+1. Start a new server and [connect the same repository](#backing-up-to-github), with the new key it shows. Give it a folder
+   name that isn't there yet, such as `cortex-new`: the old board still has `cortex`.
+2. Click **Restore…**, pick the old folder under **Machine**, then **Whole board**, and answer **Yes: take over cortex/**.
+   The new server then backs up to the old folder.
+3. Add your devices again. `cortex-new` stays in the repository, and you can delete it there.
+
+### Going back to an earlier time
+
+The bucket keeps the last seven days, to within about half a minute. With Docker Compose, in the
+folder with `compose.yaml` and with the time in UTC:
+
+```sh
+docker compose stop cortex
+docker compose run --rm cortex litestream restore -timestamp 2026-12-14T09:30:00Z -o /data/earlier.sqlite /data/data.sqlite
+docker compose run --rm --entrypoint sh cortex -c 'cd /data && rm -rf data.sqlite-wal data.sqlite-shm .data.sqlite-litestream && mv data.sqlite replaced.sqlite && mv earlier.sqlite data.sqlite'
+docker compose up -d
+```
+
+The board it replaces stays on the volume as `replaced.sqlite`. Delete it once you are sure.
+
+That is the first board. Every other has a folder of its own, which **Settings → Server → Boards** shows: put it in place of `/data` in
+both commands, as in `-o /data/boards/k3f9x2ab/earlier.sqlite /data/boards/k3f9x2ab/data.sqlite` and
+`cd /data/boards/k3f9x2ab`.
+
+**A board you deleted** can be brought back the same way for seven days. Use `server.sqlite` in place of `data.sqlite`
+everywhere in both commands, with a time before you deleted it. That file is the list of boards, so the server then takes the missing one from
+the bucket as it starts.
+
+On Railway, go back to a day instead: pick a backup in the service's **Backups** tab, click **Restore**, then **Deploy** the
+change. There are only backups to pick from if the **Daily** schedule was on.
+
+With a backup on Railway, or an earlier `server.sqlite`, the devices are those of that time too: one you revoked since then is
+let in again. Look through the list under **Settings → Server → Devices** and revoke it once more.
+
+## Moving your server
+
+To put your server somewhere else, with every board, device and machine, open **Settings › Server › Move server**
+on it and choose **Move…**. It goes to either:
+
+- **A machine that has joined it**, running the background service. Nothing to install: its runner starts the server
+  there. Pick how you sign in there. On your tailnet, **Tailscale** is picked for you at the machine's tailnet name; run
+  `tailscale serve --bg 4319` on that machine first ([Over Tailscale](#over-tailscale)). Otherwise **Passkey** is,
+  behind a proxy with https at the address you give.
+- **A server you installed** as above, at its address, signed in there as its owner. It has to be empty: no tasks,
+  projects or machines yet. You say yes to the move on it.
+
+Every board here is read-only while it moves, so wait for agents to finish first: the move says what is still running.
+Once the new server runs, the move lists your machines (they follow it by themselves) and, moving to passkeys, a link
+that adds your passkey there: passkeys belong to an address. Sign in there and look around, then **Finish the move**, or
+**Roll back** to carry on here. Apps you connected by signing in have to connect again at the new address. Once you
+roll back, the new server keeps its copy read-only for a week, and only what you signed in with there still opens it:
+your devices, apps and passkeys from here no longer do.
+
+If the new server doesn't come up, the move waits for it. Five minutes on, **Cancel move** takes the server back here. If
+the new one starts later after all, stop it there: this one is your server again.
+
+For a week the old server keeps its copy, read-only, and the new one offers **Move back**. Changes you made on the new
+one come back with you.
+
+A server with a bucket stops once to take the move's copy, and its host starts it again: keep `restart: unless-stopped`
+in Docker Compose. Railway does this by itself.
+
+## Upgrading
+
+The server brings the board up to date when a new version starts. It can't go back to an older version after that, so
+have a backup.
+
+- **Docker Compose:** `docker compose pull && docker compose up -d`.
+- **Railway:** **Redeploy** the service, or change the image's tag under **Settings → Source**. There you can also have
+  Railway do it by itself when a new image comes out.
+
+To stay on one version, write it in place of `latest`, such as `:1.4.2`. To try a release candidate, write its version.

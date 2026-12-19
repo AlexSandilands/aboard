@@ -18,9 +18,10 @@ afterEach(() => {
 function setup() {
   const claudeDir = mkdtempSync(join(tmpdir(), "transcripts-"));
   roots.push(claudeDir);
+  // Which session to read is the board's to say, from the task's links; the file is read from `claudeDir`.
   const h = createTestHarness();
   const reader = createSessionTranscriptReader({ services: () => h.services, claudeDir });
-  const project = h.services.projects.create({ title: "Alpha", workspaceRoot: CWD });
+  const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const task = h.services.tasks.create({
     projectId: project.id,
     title: "Work",

@@ -1,6 +1,6 @@
 # 0003 Localhost only, with an Origin check
 
-Status: Accepted, amended by [0015](0015-machine-api-auth.md) for a runner's machine API
+Status: Accepted, amended by [0015](0015-machine-api-auth.md) for a runner's machine API, by [0026](0026-cortex-sign-in-and-devices.md) for a cloud server, and by [0027](0027-runners-connect-outward.md) for a board opened to the user's own network. [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md) makes Cortex the only server, with `local` sign-in carrying this ADR's loopback trust into its guard. Since #401 there is no board role: for the server this guard is replaced by Cortex's ([0026](0026-cortex-sign-in-and-devices.md)), which under `local` sign-in makes this ADR's Host, Origin and forwarding-header checks, Vite's port included, for callers on this computer. It still holds for a runner, whose guard keeps its API to this computer for the agents that reach it
 
 ## Context
 

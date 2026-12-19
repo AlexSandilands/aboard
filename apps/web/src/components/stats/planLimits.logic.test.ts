@@ -1,4 +1,4 @@
-import type { LimitWindow, ProviderLimits } from "@repo/contracts";
+import type { LimitWindow, MachineProviders, ProviderLimits } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   canExpand,
@@ -6,7 +6,9 @@ import {
   formatReset,
   formatUsedPercent,
   limitTone,
+  machineLimits,
   oldestCheck,
+  refreshWaits,
   tightestWindow,
   windowDetail,
   windowGroups,
@@ -70,8 +72,14 @@ describe("formatReset", () => {
   });
 
   it("names the day and time within a week, and the date after that", () => {
-    expect(formatReset(inMs(3 * 24 * H), now, "en-US")).toMatch(/^resets Fri \d{1,2}:00\s?[AP]M$/);
-    expect(formatReset(inMs(23 * 24 * H), now, "en-US")).toBe("resets Dec 31");
+    // On the hour in this machine's own zone, whatever it is (the browser's zone is what a reset is said in).
+    const friday = new Date(now.getTime() + 3 * 24 * H);
+    friday.setHours(9, 0, 0, 0);
+    const day = friday.toLocaleDateString("en-US", { weekday: "short" });
+    expect(formatReset(friday.toISOString(), now, "en-US")).toMatch(new RegExp(`^resets ${day} 9:00\\s?AM$`));
+    // At noon in this machine's zone, so it is Dec 31 here whatever the zone (at UTC+14, 10:00 UTC is the next day).
+    const far = new Date(2026, 11, 31, 12);
+    expect(formatReset(far.toISOString(), now, "en-US")).toBe("resets Dec 31");
   });
 
   it("says a window with no reset time hasn't started, and one past its time resets now", () => {
@@ -134,5 +142,128 @@ describe("checkedAgo and oldestCheck", () => {
     expect(checkedAgo(old, now)).toBe("Checked 3 min ago");
     expect(checkedAgo(new Date(now.getTime() - 20_000).toISOString(), now)).toBe("Checked just now");
     expect(checkedAgo(new Date(now.getTime() - 2 * H).toISOString(), now)).toBe("Checked 2 h ago");
+  });
+});
+
+describe("machineLimits", () => {
+  const machine = (
+    id: string,
+    state: MachineProviders["state"],
+    report: MachineProviders["report"],
+    extra: Partial<MachineProviders> = {},
+  ): MachineProviders => ({
+    machine: { id, instanceId: `i-${id}`, name: id },
+    state,
+    error: null,
+    lastSeenAt: null,
+    cliPaths: {},
+    report,
+    ...extra,
+  });
+  const limits = (rows: ProviderLimits[], readAt: string, refreshAfter: string | null = null) => ({
+    limits: { ok: true as const, value: { providers: rows, refreshAfter }, readAt },
+  });
+
+  it("shows each machine's own limits: an online one as checked, an offline one as of when it last reported", () => {
+    const yesterday = inMs(-26 * H);
+    const online = machineLimits(
+      machine("laptop", "live", limits([provider({ windows: [w("5-hour", 40)] })], inMs(-3 * MIN))),
+      ["claude-code"],
+      now,
+    );
+    const offline = machineLimits(
+      machine("desk", "offline", limits([provider({ checkedAt: yesterday, windows: [w("5-hour", 95)] })], yesterday), {
+        lastSeenAt: inMs(-25 * H),
+      }),
+      ["claude-code"],
+      now,
+    );
+    expect(online).toMatchObject({ tone: "success", label: "Online", failed: false, message: null });
+    expect(online.rows?.[0]?.windows[0]?.usedPercent).toBe(40);
+    expect(online.line).toBe("Checked just now");
+    expect(offline).toMatchObject({
+      tone: "muted",
+      label: "Offline",
+      line: "Since 25 h ago. Limits as of 26 h ago.",
+      message: null,
+    });
+    // Its last limits still show, not nothing.
+    expect(offline.rows?.[0]?.windows[0]?.usedPercent).toBe(95);
+  });
+
+  it("shows why a machine's limits couldn't be read, not zeros", () => {
+    const block = machineLimits(
+      machine("desk", "live", { limits: { ok: false, error: "Couldn't start claude", readAt: inMs(-MIN) } }),
+      ["claude-code"],
+      now,
+    );
+    expect(block).toMatchObject({ rows: null, failed: true, message: "Couldn't start claude" });
+  });
+
+  it("says when an offline machine never reported its limits, and why one didn't answer", () => {
+    expect(machineLimits(machine("desk", "offline", {}), ["claude-code"], now)).toMatchObject({
+      rows: null,
+      failed: false,
+      message: "It hasn't reported its limits yet.",
+    });
+    expect(
+      machineLimits(machine("desk", "unanswered", {}, { error: "desk didn't answer in 20 s." }), ["codex"], now),
+    ).toMatchObject({ rows: null, failed: true, message: "desk didn't answer in 20 s.", label: "Didn't answer" });
+  });
+
+  it("keeps a machine that didn't answer showing what it last said, with why", () => {
+    const block = machineLimits(
+      machine("desk", "unanswered", limits([provider({ checkedAt: inMs(-2 * H) })], inMs(-2 * H)), {
+        error: "desk didn't answer.",
+      }),
+      ["claude-code"],
+      now,
+    );
+    expect(block.rows).toHaveLength(1);
+    expect(block.line).toBe("desk didn't answer. Limits as of 2 h ago.");
+  });
+
+  it("lists only the providers switched on, in their order", () => {
+    const rows = [
+      provider({ provider: "codex" }),
+      provider({ provider: "claude-code" }),
+      provider({ provider: "antigravity" }),
+    ];
+    const block = machineLimits(machine("m", "live", limits(rows, now.toISOString())), ["claude-code", "codex"], now);
+    expect(block.rows?.map((r) => r.provider)).toEqual(["claude-code", "codex"]);
+  });
+
+  it("holds Refresh only while every machine it can ask waits out its minute", () => {
+    const soon = inMs(30_000);
+    expect(
+      refreshWaits(
+        [
+          { connected: true, refreshAfter: soon },
+          { connected: false, refreshAfter: null },
+        ],
+        now,
+      ),
+    ).toBe(true);
+    // A second online machine, or one that didn't answer, has no minute to wait out.
+    expect(
+      refreshWaits(
+        [
+          { connected: true, refreshAfter: soon },
+          { connected: true, refreshAfter: null },
+        ],
+        now,
+      ),
+    ).toBe(false);
+    expect(refreshWaits([{ connected: false, refreshAfter: null }], now)).toBe(false);
+  });
+
+  it("counts a machine that didn't answer as one Refresh can ask, not an offline one or one to update", () => {
+    const of = (state: MachineProviders["state"]) => machineLimits(machine("desk", state, {}), ["claude-code"], now);
+    expect([of("live"), of("unanswered"), of("offline"), of("needsUpdate")].map((b) => b.connected)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });

@@ -1,9 +1,12 @@
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { EventBus } from "./bus.ts";
 
-/** GET /events — streams every BoardEvent as an SSE `message` with a JSON body. */
-export function registerSse(app: Hono, bus: EventBus): void {
+/**
+ * GET /events — streams every BoardEvent as an SSE `message` with a JSON body. The stream ends once `allowed` says no,
+ * which is asked before anything is sent, and when the board stops running.
+ */
+export function registerSse(app: Hono, bus: EventBus, allowed: (c: Context) => boolean = () => true): void {
   app.get("/events", (c) =>
     streamSSE(c, async (stream) => {
       const queue: string[] = [];
@@ -12,12 +15,13 @@ export function registerSse(app: Hono, bus: EventBus): void {
         queue.push(JSON.stringify(event));
         wake?.();
       });
+      const forget = bus.onEnd(() => wake?.());
       stream.onAbort(() => {
         unsubscribe();
         wake?.();
       });
       await stream.writeSSE({ event: "ready", data: "{}" });
-      while (!stream.aborted) {
+      while (!stream.aborted && !bus.ended) {
         if (queue.length === 0) {
           // Heartbeat keeps proxies and the browser from timing out idle streams.
           let heartbeat: ReturnType<typeof setTimeout> | undefined;
@@ -27,13 +31,16 @@ export function registerSse(app: Hono, bus: EventBus): void {
           ]);
           clearTimeout(heartbeat);
           wake = null;
+          if (bus.ended || !allowed(c)) break;
           if (queue.length === 0 && !stream.aborted) await stream.writeSSE({ event: "ping", data: "{}" });
           continue;
         }
+        if (!allowed(c)) break;
         const data = queue.shift()!;
         await stream.writeSSE({ data });
       }
       unsubscribe();
+      forget();
     }),
   );
 }

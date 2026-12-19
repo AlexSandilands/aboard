@@ -1,6 +1,22 @@
-import type { MachineProjectChecks, MachineProjectView, ProjectChecklist } from "@repo/contracts";
+import {
+  verifyFilePath,
+  type MachineProjectChecks,
+  type LastVerifyRun,
+  type MachineProjectView,
+  type ProjectChecklist,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { checklistInput, checksBadge, EMPTY_FORM, formOf, projectNeeds, readForm } from "./projectChecklist.logic";
+import {
+  checklistInput,
+  checksBadge,
+  EMPTY_FORM,
+  formOf,
+  lastVerifyView,
+  projectNeeds,
+  proposedLine,
+  readForm,
+  verifyStepView,
+} from "./projectChecklist.logic";
 
 const pnpm = {
   label: "pnpm 11",
@@ -50,6 +66,10 @@ describe("saving", () => {
       checks: [{ ...pnpm, id: "a", accepted: false }],
       generatedAt: "t",
       fingerprint: "f",
+      proposedOn: null,
+      suggestedVerify: null,
+      verifyFile: null,
+      lastVerify: null,
     };
     expect(checklistInput(list, (checks) => checks.map((c) => ({ ...c, accepted: true })))).toEqual({
       enabled: true,
@@ -60,6 +80,111 @@ describe("saving", () => {
       checks: [{ ...pnpm, accepted: true }],
     });
     expect(checklistInput(list, undefined, false).enabled).toBe(false);
+  });
+});
+
+describe("where the checklist came from", () => {
+  const list: ProjectChecklist = {
+    enabled: true,
+    checks: [],
+    generatedAt: "2026-12-17T10:00:00.000Z",
+    fingerprint: "f",
+    proposedOn: { machineId: "m1", name: "engine" },
+    suggestedVerify: null,
+    verifyFile: null,
+    lastVerify: null,
+  };
+  const ago = () => "3 hours ago";
+
+  it("says which machine's checkout the agent read, and when", () => {
+    expect(proposedLine(list, ago)).toBe("Proposed by an agent from engine's checkout 3 hours ago.");
+    expect(proposedLine({ ...list, proposedOn: null }, ago)).toBe("Proposed by an agent 3 hours ago.");
+    expect(proposedLine({ ...list, generatedAt: null }, ago)).toBeNull();
+    expect(proposedLine(null, ago)).toBeNull();
+  });
+
+  it("shows the repository's verify file, why it isn't one, or the file to commit", () => {
+    expect(verifyStepView(list)).toBeNull();
+    const path = verifyFilePath();
+    expect(
+      verifyStepView({
+        ...list,
+        verifyFile: { path, step: { command: ["make", "test"], timeoutMinutes: 20 }, error: null },
+      }),
+    ).toEqual({
+      kind: "committed",
+      path,
+      command: "make test",
+      timeoutMinutes: 20,
+      found: "in engine's checkout",
+    });
+    expect(verifyStepView({ ...list, verifyFile: { path, step: null, error: "bad" } })).toEqual({
+      kind: "invalid",
+      path,
+      error: "bad",
+      found: "in engine's checkout",
+    });
+    const suggested = verifyStepView({
+      ...list,
+      suggestedVerify: { command: ["pnpm", "check"], timeoutMinutes: 30, why: "CI runs it" },
+    });
+    expect(suggested).toMatchObject({ kind: "suggested", path, command: "pnpm check", why: "CI runs it" });
+    expect(suggested?.kind === "suggested" && JSON.parse(suggested.file)).toEqual({
+      command: ["pnpm", "check"],
+      timeoutMinutes: 30,
+    });
+  });
+
+  // Review PRs' last base-merge check read the file at a PR's merged head, which is newer than the proposal.
+  const lastVerify = (run: LastVerifyRun["run"], at = "2026-12-17T12:00:00.000Z"): ProjectChecklist => ({
+    ...list,
+    generatedAt: "2026-12-16T12:00:00.000Z",
+    verifyFile: { path: verifyFilePath(), step: { command: ["make", "test"], timeoutMinutes: 20 }, error: null },
+    lastVerify: { at, machine: { machineId: "m-2", name: "desk" }, branch: "feat/thing", pr: 7, run },
+  });
+  const ran = (over: Partial<Extract<LastVerifyRun["run"], { declared: true }>> = {}): LastVerifyRun["run"] => ({
+    declared: true,
+    command: ["pnpm", "check"],
+    ok: true,
+    exitCode: 0,
+    timedOut: false,
+    durationMs: 6 * 60_000,
+    tail: "",
+    ...over,
+  });
+
+  it("shows the verify step as the newest base-merge check found it, and where", () => {
+    expect(verifyStepView(lastVerify(ran()))).toEqual({
+      kind: "committed",
+      path: verifyFilePath(),
+      command: "pnpm check",
+      timeoutMinutes: null,
+      found: "at PR #7's merged head on desk (feat/thing)",
+    });
+    expect(verifyStepView(lastVerify({ declared: false }))).toMatchObject({ kind: "none" });
+    // A proposal since is newer: it says what the repository has.
+    expect(verifyStepView(lastVerify(ran(), "2026-12-15T12:00:00.000Z"))).toMatchObject({
+      command: "make test",
+      found: "in engine's checkout",
+    });
+  });
+
+  it("says how the verify step last went on a merged branch, with its output when it failed", () => {
+    expect(lastVerifyView(lastVerify(ran()), ago)).toEqual({
+      ok: true,
+      line: "Last run on a merged branch: passed in 6m, on desk for PR #7 (feat/thing), 3 hours ago.",
+      tail: null,
+    });
+    expect(lastVerifyView(lastVerify(ran({ ok: false, exitCode: 1, tail: "2 failed\n" })), ago)).toMatchObject({
+      ok: false,
+      line: expect.stringContaining("failed (exit 1) after 6m"),
+      tail: "2 failed",
+    });
+    expect(lastVerifyView(lastVerify(ran({ ok: false, exitCode: null, timedOut: true })), ago)?.line).toContain(
+      "timed out after 6m",
+    );
+    expect(lastVerifyView(lastVerify({ declared: false }), ago)).toBeNull();
+    expect(lastVerifyView(list, ago)).toBeNull();
   });
 });
 

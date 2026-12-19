@@ -1,7 +1,10 @@
 import {
+  CHOOSE_A_MACHINE,
   SAIL_ORCHESTRATE,
   inQuietHours,
-  nextMinutesSlot,
+  localTimeZone,
+  minuteOfDayIn,
+  minutesSlotsIn,
   orchestrateNeedsLooking,
   type SailEngineSettings,
   type SailScopeEntry,
@@ -34,7 +37,7 @@ export function formatPillCountdown(ms: number): string {
 
 /**
  * What Orchestrate's section says about the next check, given the server's state and the clock. The slot is counted
- * here from `everyMinutes`, so the countdown rolls on to the next slot without waiting for the server.
+ * here from `everyMinutes` on the clock of the server it runs on, so the countdown rolls on to the next slot without waiting for the server.
  */
 export type OrchestrateLine =
   | { kind: "running"; text: string }
@@ -43,8 +46,10 @@ export type OrchestrateLine =
   | { kind: "countdown"; text: string; nextAt: Date };
 
 export function orchestrateLine(
-  state: Pick<OrchestrateState, "enabled" | "everyMinutes" | "hold" | "running" | "requestedAt">,
-  engine: Pick<SailEngineSettings, "quietHours"> | undefined,
+  state: Pick<
+    OrchestrateState,
+    "enabled" | "everyMinutes" | "hold" | "running" | "requestedAt" | "timeZone" | "machineName" | "wait" | "quietUntil"
+  >,
   now: Date,
 ): OrchestrateLine {
   if (state.running) return { kind: "running", text: "Running…" };
@@ -56,10 +61,12 @@ export function orchestrateLine(
       return { kind: "held", text: "Off in this project" };
     case "paused":
       return { kind: "held", text: "Paused: no checks until Sail resumes" };
+    case "machine":
+      return { kind: "held", text: machineHold(state) };
     case "quiet_hours":
       return {
         kind: "held",
-        text: engine ? `Quiet hours: no checks until ${engine.quietHours.end}` : "Quiet hours: no checks for now",
+        text: `Quiet hours${state.machineName ? ` on ${state.machineName}` : ""}: no checks ${state.quietUntil ? `until ${state.quietUntil}` : "for now"}`,
       };
     case "daily_cap":
       return { kind: "held", text: "Today's cap is reached: no checks until tomorrow" };
@@ -68,10 +75,21 @@ export function orchestrateLine(
     case "unchanged":
       return { kind: "held", text: "Waiting: nothing has changed since the last check" };
     case null: {
-      const nextAt = nextMinutesSlot(state.everyMinutes, now);
+      const nextAt = minutesSlotsIn(state.timeZone ?? localTimeZone(), state.everyMinutes, now).next;
       return { kind: "countdown", text: `Next check in ${formatCountdown(nextAt.getTime() - now.getTime())}`, nextAt };
     }
   }
+}
+
+/** Which machine Orchestrate waits for, and why, or that none is chosen. */
+function machineHold({ machineName, wait }: Pick<OrchestrateState, "machineName" | "wait">): string {
+  if (wait?.reason === "no-repository") return wait.detail;
+  // On Any machine: none has room now, and the next look picks again.
+  if (wait?.reason === "none-free") return `No machine can take it now: ${wait.detail}`;
+  if (!machineName) return `${CHOOSE_A_MACHINE}: no checks until you do`;
+  // Letting go names the machine it waits for, which isn't this one.
+  if (wait?.reason === "letting-go") return wait.detail;
+  return wait ? `Waiting for ${machineName}: ${wait.detail}` : `Waiting for ${machineName}`;
 }
 
 /** "Last ran 17m ago · Done", "Started just now", or "No runs yet". */
@@ -93,22 +111,29 @@ export const projectHasOrchestrateWork = (
 
 /**
  * When the lane pill counts down to Orchestrate's next check in the project, or null for no timer: Orchestrate off
- * there, Pause Sail, a run going (the pill sweeps instead), quiet hours at the slot, or nothing to look at. Worked out
+ * there, Pause Sail, a run going (the pill sweeps instead), no machine that can take it, quiet hours at
+ * the slot, or nothing to look at. Worked out
  * from what the board already has, so every lane needn't ask the server; the daily caps are left to the popover.
  */
 export function pillTimerAt(input: {
   entries: ReadonlyArray<SailScopeEntry> | undefined;
   paused: boolean | undefined;
   running: boolean;
+  /** The limits it runs under: its machine's. */
   engine: Pick<SailEngineSettings, "quietHours"> | undefined;
+  /** The clock it goes by: the board's own unless given. */
+  timeZone?: string | null | undefined;
+  /** Nothing can take a look now: no machine, or one that is waited for. */
+  waiting?: boolean | undefined;
   /** The project has a task Orchestrate would look at (projectHasOrchestrateWork). */
   hasWork: boolean;
   now: Date;
 }): Date | null {
   const entry = input.entries?.find((e) => e.automation === SAIL_ORCHESTRATE);
-  if (!entry?.enabled || input.paused || input.running || !input.hasWork) return null;
+  if (!entry?.enabled || input.paused || input.running || input.waiting || !input.hasWork) return null;
   const every = entry.effectiveConfig.everyMinutes;
-  const next = nextMinutesSlot(typeof every === "number" && every > 0 ? every : 30, input.now);
-  if (input.engine && inQuietHours(input.engine.quietHours, next.getHours() * 60 + next.getMinutes())) return null;
+  const zone = input.timeZone ?? localTimeZone();
+  const { next } = minutesSlotsIn(zone, typeof every === "number" && every > 0 ? every : 30, input.now);
+  if (input.engine && inQuietHours(input.engine.quietHours, minuteOfDayIn(zone, next))) return null;
   return next;
 }

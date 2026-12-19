@@ -44,12 +44,45 @@ export function applyBoardEvent(board: BoardSnapshot, event: BoardEvent): BoardS
     case "notifications.changed":
     case "suggestions.changed":
     case "providers.changed":
+    // The board's time zone is a setting; useBoardEvents patches it there.
+    case "time_zone.changed":
+    // The board's skills are Settings' own lists; useBoardEvents refetches them.
+    case "skills.changed":
     // Connected machines are Settings' own list; useBoardEvents refetches it.
     case "fleet.changed":
-    case "runner.changed":
+    case "machineProviders.changed":
+    // The server's list of boards, read apart from any board; useBoardEvents refetches it.
+    case "boards.changed":
     // A restore replaced the whole board; useBoardEvents refetches everything, the snapshot included.
     case "board.reset":
       return board;
+  }
+}
+
+/** Whether the event can change the board snapshot at all: the others are other caches' (see applyBoardEvent). */
+export function eventChangesBoard(event: BoardEvent): boolean {
+  switch (event.type) {
+    case "project.upserted":
+    case "project.deleted":
+    case "task.upserted":
+    case "task.deleted":
+    case "integrations.changed":
+    case "labels.colors_changed":
+    case "sail.changed":
+      return true;
+    case "task.detail_changed":
+    case "notification.created":
+    case "notifications.changed":
+    case "suggestions.changed":
+    case "providers.changed":
+    case "time_zone.changed":
+    case "skills.changed":
+    case "fleet.changed":
+    case "machineProviders.changed":
+    case "boards.changed":
+    // useBoardEvents reads everything again for it.
+    case "board.reset":
+      return false;
   }
 }
 

@@ -110,6 +110,7 @@ describe("applyBoardEvent project archiving", () => {
       title: "P",
       workspaceRoot: null,
       workspaceKey: null,
+      repository: null,
       icon: null,
       t3ProjectId: null,
       reviewSkill: null,

@@ -21,10 +21,7 @@ import {
   runModelRecord,
   runNeeds,
   userMcpServers,
-  selfLinkLine,
-  AGENT_HARNESSES,
-  type StartSessionInput,
-  type StartSessionResult,
+  normalizeWorkspaceKey,
   type RunShape,
   type T3ModelBinding,
   type AgentHarness,
@@ -32,9 +29,11 @@ import {
   type OperationSettings,
   type ResolvedModel,
   type TaskSummary,
+  type T3ThreadRef,
 } from "@repo/contracts";
 import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { notInstalled } from "../integrations/userMcp.ts";
+import { isPlainFolder } from "../services/projects.ts";
 import { messageOf } from "../integrations/util.ts";
 import {
   type AgentArgsInput,
@@ -54,6 +53,7 @@ import {
   type T3Integration,
   type ThreadLink,
   type ThreadWorkspace,
+  type TaskThreadInput,
 } from "../integrations/t3.ts";
 import type { Logger } from "../integrations/util.ts";
 import type { Services } from "../services/types.ts";
@@ -71,6 +71,7 @@ import { checkRunPushes, pushCheckNote, pushCheckUnknown, startPushCheck, type P
 import { createRepoGate, gateFetches, type RepoGate } from "./repoGate.ts";
 import { effectiveRunner, readRunnerOptions, type RunnerOptions } from "./runnerOptions.ts";
 import {
+  MachineWaitError,
   RunAbandonedError,
   WorktreeHeadError,
   type Runner,
@@ -81,7 +82,7 @@ import {
 import { createWorktree, defaultBranchOf, removeWorktree, type Worktree } from "./worktrees.ts";
 
 // Carries out Sail's agent actions (docs/features/sail.md#runners): a new T3 Code thread, a nudge into
-// the task's live thread, `claude -p` in a worktree of its own, or the CLI's interactive session in a terminal.
+// the task's live thread, or `claude -p` (or another CLI's headless mode) in a worktree of its own.
 
 /** The T3 command id of a run's launch or nudge: T3 de-duplicates by it, so a retry never starts a second thread. */
 export const runCommandId = (runId: string) => `sail-${runId}`;
@@ -189,6 +190,10 @@ export function headlessWorkspaceNote(worktree: Worktree, readOnly: boolean, prB
   // The board links this session itself, under the run's name (an agent linking it again would rename it).
   const where = `You are running unattended as ${BRAND.name} Sail, in a git worktree made for this run (${worktree.path}) on branch \`${worktree.branch}\`. Sail tracks this session on the task itself, so don't link it yourself.`;
   if (readOnly) return `${where} Don't edit files, commit or push.`;
+  // A repository with no remote has no pull request: the work stays on this branch, in the user's own repository.
+  if (worktree.noOrigin) {
+    return `${where} The repository has no remote, so there is nothing to push and no pull request: commit your work on \`${worktree.branch}\`, and say in a note on the task that the branch holds it, for the user to merge. ${SAFETY(worktree.defaultBranch)}`;
+  }
   const push =
     worktree.pushTo === worktree.branch
       ? `Commit there and push with \`git push -u origin ${worktree.branch}\`.`
@@ -197,27 +202,12 @@ export function headlessWorkspaceNote(worktree: Worktree, readOnly: boolean, prB
 }
 
 /**
- * The same for a terminal session, which the hand-off launch puts in a worktree of its own. A CLI that picks its own
- * session id links itself, under the run's name.
+ * The same for a run in a project's folder that isn't a git repository (a Cortex project known by its machine and
+ * folder): there is no worktree to make, so the agent works in the folder itself.
  */
-export function terminalWorkspaceNote(
-  harness: AgentHarness,
-  label: string,
-  branch: string | null,
-  defaultBranch: string | null,
-  prBase?: string | null,
-): string {
-  const link = AGENT_HARNESSES[harness].presetSessionId
-    ? `${BRAND.name} linked this session to the task, so don't link it yourself.`
-    : selfLinkLine(harness, label);
-  const push = branch
-    ? `Your worktree starts from the pull request's branch \`${branch}\`; push your commits to it with \`git push origin HEAD:${branch}\`. `
-    : prBase
-      ? `Your worktree starts from \`${prBase}\`.${prBaseNote(prBase)} `
-      : "";
-  // The automation's prompt was written for a session nobody watches. A terminal is one the user can see and answer
-  // in, and unless the automation's access is full it stops for the CLI's own approvals, so say both may happen.
-  return `You were started by ${BRAND.name} Sail in a terminal the user can see, so they may answer a question or an approval here, though they may be away. If you need a decision, ask, and if no answer comes, do what the instructions above say for when nobody is watching. ${link} ${push}${SAFETY(defaultBranch)}`;
+export function folderWorkspaceNote(folder: string, readOnly: boolean): string {
+  const where = `You are running unattended as ${BRAND.name} Sail, in the project's folder (${folder}), which isn't a git repository: there is no branch or pull request, and what you change there is the user's copy. Sail tracks this session on the task itself, so don't link it yourself.`;
+  return readOnly ? `${where} Don't edit files.` : `${where} Change only what the task asks for.`;
 }
 
 /** The same for a T3 thread, which gets its worktree from T3. */
@@ -231,11 +221,19 @@ export function t3WorkspaceNote(branch: string | null, defaultBranch: string | n
 }
 
 export function createSailRunner(deps: {
+  /**
+   * The folders with no git repository a run is working in now (normalizeWorkspaceKey). A runner that works for several
+   * boards has a Sail runner per board, which share one (runner/stores.ts): one folder is still one folder. Its own when
+   * not given.
+   */
+  plainFolders?: Set<string>;
   services: () => Services;
   t3: Pick<
     T3Integration,
     "status" | "test" | "launchTaskThread" | "sendToThread" | "threadWorkspace" | "retryPreparation"
-  >;
+  > &
+    // A runner's: what starts a thread for a task a Cortex sent with the run.
+    Partial<Pick<T3Integration, "launchCarriedThread">>;
   /** Where headless runs' worktrees go, under the board's data dir. */
   worktreesDir: string;
   /** How long a run waits for an unreachable T3 Code before failing, and how often it looks again. */
@@ -260,11 +258,6 @@ export function createSailRunner(deps: {
   userMcpServers?: (provider: AgentHarness, cwd: string) => Promise<string[] | null>;
   /** A headless session was just linked to its task, so the board can read its state at once. */
   sessionLinked?: (sessionId: string) => void;
-  /**
-   * Opens a CLI's interactive session on a task in a terminal, as the hand-off menu does (integrations/sessionLaunch.ts);
-   * absent where there is no terminal (a machine), and a terminal run then runs headless.
-   */
-  startSession?: (taskId: string, input: StartSessionInput, actor: string) => Promise<StartSessionResult>;
   /** Test convenience when `executor` isn't passed: this server's MCP endpoint and API token (`ownMcp`). */
   boardMcp?: () => { url: string; token: string | null };
   /**
@@ -293,6 +286,9 @@ export function createSailRunner(deps: {
       log,
     });
   const probeHooks = deps.probeHooks ?? probeHooksWithGit;
+  /** Tasks a Cortex sent with their run (`carriedTask`): this machine has no card of theirs to note on. */
+  const carried = new WeakSet<TaskSummary>();
+  const inPlainFolders = deps.plainFolders ?? new Set<string>();
 
   /**
    * Something in the worktree wrote over the push guard (a hook installer the agent ran writes into the folder guard),
@@ -312,8 +308,11 @@ export function createSailRunner(deps: {
    */
   const flagRun = (task: TaskSummary | null, update: (patch: RunPatch) => void, note: string, detail?: string) => {
     log.warn(`[sail] ${task ? taskLabel(task) : "a run with no task"}: ${note}`);
-    if (!task) {
-      update({ needsAttention: true, detail: [detail, note].filter(Boolean).join("\n") });
+    if (!task || carried.has(task)) {
+      update({
+        needsAttention: true,
+        detail: [detail, note].filter(Boolean).join("\n"),
+      });
       return;
     }
     update({ needsAttention: true });
@@ -369,7 +368,7 @@ export function createSailRunner(deps: {
    * was last seen (null when T3 couldn't say) when the wait ran out. After a retry, `before` is the failure that was
    * retried: T3's shell may still show it for a moment, so a failure counts only once the thread has changed since.
    */
-  const prepared = async (link: ThreadLink, before?: ThreadWorkspace): Promise<ThreadWorkspace | null> => {
+  const prepared = async (link: Pick<ThreadLink, "ref">, before?: ThreadWorkspace): Promise<ThreadWorkspace | null> => {
     const deadline = Date.now() + prepareMs;
     let moved = false;
     let last: ThreadWorkspace | null = null;
@@ -394,7 +393,7 @@ export function createSailRunner(deps: {
    * Waits for T3 to prepare the thread's workspace. One that failed (a fetch that lost the race with a fetch the gate
    * doesn't see, say) is prepared again once, in the same thread; a second failure fails the run.
    */
-  const settle = async (link: ThreadLink, runId: string): Promise<void> => {
+  const settle = async (link: Pick<ThreadLink, "ref">, runId: string): Promise<void> => {
     const first = await prepared(link);
     if (first?.runStatus !== "failed") return;
     const why = (workspace: ThreadWorkspace) => workspace.lastError ?? "its thread failed";
@@ -511,44 +510,67 @@ export function createSailRunner(deps: {
     const choice = taskOperationChoice(task, request.operation);
     const model = t3Model(request, task, options, choice && "t3" in choice ? choice.t3 : null);
     if (model.before) update({ detail: model.before });
-    const launchThread = () =>
-      deps.t3.launchTaskThread(
-        task.id,
-        {
-          prompt: `${request.prompt}\n\n${t3WorkspaceNote(branch, defaultBranch, prBase)}`,
-          commandId: runCommandId(request.run.id),
-          ...(request.label ? { title: sailSessionName(request.label, task) } : {}),
-          work: true,
-          ...model.launch,
-          // A pull request's branch is on origin, and origin's copy is the one to build on. On a machine
-          // (`fromOrigin`) every base is origin's, since only what was pushed is there.
-          ...(branch
-            ? { baseRef: branch, startFromOrigin: true }
-            : prBase
-              ? { baseRef: prBase, startFromOrigin: true }
-              : request.workspace?.baseRef
-                ? {
-                    baseRef: request.workspace.baseRef,
-                    ...(request.workspace.fromOrigin ? { startFromOrigin: true } : {}),
-                  }
-                : request.workspace?.fromOrigin
-                  ? { startFromOrigin: true }
-                  : {}),
-          ...(options.t3Access !== "default" ? { maxRuntimeMode: options.t3Access } : {}),
-        },
-        SAIL_ACTOR,
-      );
+    const launchInput = (): TaskThreadInput => ({
+      prompt: `${request.prompt}\n\n${t3WorkspaceNote(branch, defaultBranch, prBase)}`,
+      commandId: runCommandId(request.run.id),
+      ...(request.label ? { title: sailSessionName(request.label, task) } : {}),
+      work: true,
+      ...model.launch,
+      // A pull request's branch is on origin, and origin's copy is the one to build on. On a machine
+      // (`fromOrigin`) every base is origin's, since only what was pushed is there.
+      ...(branch
+        ? { baseRef: branch, startFromOrigin: true }
+        : prBase
+          ? { baseRef: prBase, startFromOrigin: true }
+          : request.workspace?.baseRef
+            ? {
+                baseRef: request.workspace.baseRef,
+                ...(request.workspace.fromOrigin ? { startFromOrigin: true } : {}),
+              }
+            : request.workspace?.fromOrigin
+              ? { startFromOrigin: true }
+              : {}),
+      ...(options.t3Access !== "default" ? { maxRuntimeMode: options.t3Access } : {}),
+    });
+    // A Cortex's task is linked there, not on a copy here: the thread goes back with the run (ADR 0042).
+    const launchThread = async (): Promise<{
+      url: string;
+      ref: T3ThreadRef | null;
+      suggestionUnavailable: string | null;
+    }> => {
+      if (request.carriedTask) {
+        if (!deps.t3.launchCarriedThread)
+          throw new Error("This server can't start a thread for a task it has no copy of");
+        const launched = await deps.t3.launchCarriedThread(request.carriedTask, launchInput());
+        request.onThread?.(launched.thread);
+        return {
+          url: launched.url,
+          ref: launched.thread,
+          suggestionUnavailable: launched.suggestionUnavailable,
+        };
+      }
+      const launched = await deps.t3.launchTaskThread(task.id, launchInput(), SAIL_ACTOR);
+      return {
+        url: launched.link.url,
+        ref: launched.link.kind === "t3_thread" ? launched.link.ref : null,
+        suggestionUnavailable: launched.suggestionUnavailable,
+      };
+    };
     // T3 answers the launch at once and makes the worktree afterwards, starting with a `git fetch` in the project's
     // checkout. Launches in one pass would fetch side by side and all but one fail, so each holds the repository's gate
     // until T3 is past preparing its workspace.
     const launchAndSettle = async () => {
       const launch = await launchThread();
       // The launch knows best: the model's provider may not be ready, or T3 may no longer offer it.
-      update({ runner: "t3", threadUrl: launch.link.url, model: model.record(!launch.suggestionUnavailable) });
+      update({
+        runner: "t3",
+        threadUrl: launch.url,
+        model: model.record(!launch.suggestionUnavailable),
+      });
       if (launch.suggestionUnavailable && model.unavailable) {
         update({ detail: model.unavailable(launch.suggestionUnavailable) });
       }
-      if (launch.link.kind === "t3_thread") await settle(launch.link, request.run.id);
+      if (launch.ref) await settle({ ref: launch.ref }, request.run.id);
       return launch;
     };
     const repo = project.workspaceRoot;
@@ -557,81 +579,7 @@ export function createSailRunner(deps: {
       hold,
       request.stillWanted,
     );
-    return { runner: "t3", threadUrl: launch.link.url, result: null };
-  };
-
-  /** A ref to start a worktree from: origin's copy when there is one and `fromOrigin`, else the local ref. */
-  const startRef = async (repo: string, ref: string, fromOrigin: boolean) =>
-    fromOrigin && (await runGit(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${ref}`], repo)).code === 0
-      ? `origin/${ref}`
-      : ref;
-
-  /**
-   * Opens the CLI's interactive session in a terminal, in a worktree of its own, on the provider and model the run's
-   * operation resolves to, as the hand-off menu's New session does. Like a T3 run it ends once the session has opened;
-   * runAgentWorking reads the session's status after. A terminal that wouldn't open fails the run with the command to
-   * run by hand.
-   */
-  const startTerminal = async (
-    request: RunnerRequest,
-    task: TaskSummary,
-    options: RunnerOptions,
-    update: (patch: RunPatch) => void,
-    startSession: NonNullable<typeof deps.startSession>,
-  ): Promise<RunnerResult> => {
-    const branch = request.workspace?.branch ?? null;
-    const prBase = branch ? null : (request.workspace?.prBase ?? null);
-    const project = deps.services().projects.get(task.projectId);
-    const repo = project.workspaceRoot;
-    if (!repo) throw new Error(`${project.title} has no workspace folder to open a terminal session in`);
-    const defaultBranch = await checkBranch(repo, branch ?? prBase);
-    const resolved = resolveOperationModel(
-      request.operation,
-      runContext(request, options, task),
-      deps.services().settings.get(),
-    );
-    if (!resolved.ok) throw new Error(resolved.reason);
-    const note = [resolved.note, describeResolution(resolved)].filter(Boolean).join("\n");
-    if (note) update({ detail: note });
-    // A pull request's branch, an epic's branch and a machine's base are origin's copies; the default branch is
-    // origin's when there is one, as a headless run's worktree starts.
-    const base = prBase ?? request.workspace?.baseRef ?? defaultBranch;
-    if (!branch && !base) throw new Error(`Can't tell ${repo}'s default branch, so there is no base to start from`);
-    const workspace: StartSessionInput["workspace"] = branch
-      ? { mode: "pr_branch", branch }
-      : {
-          mode: "new_worktree",
-          baseRef: await startRef(
-            repo,
-            base!,
-            Boolean(prBase) || Boolean(request.workspace?.fromOrigin) || !request.workspace?.baseRef,
-          ),
-        };
-    const label = request.label ? sailSessionName(request.label, task) : `Sail on ${taskLabel(task)}`;
-    const started = await startSession(
-      task.id,
-      {
-        harness: resolved.provider,
-        mode: branch ? "fix" : "work",
-        prompt: `${request.prompt}\n\n${terminalWorkspaceNote(resolved.provider, label, branch, defaultBranch, prBase)}`,
-        model: resolved.model,
-        effort: resolved.effort,
-        workspace,
-        // A terminal session asks before it acts unless the automation's access is full: the user is there to answer.
-        permissions: options.t3Access === "full-access" ? "bypass" : "default",
-        label,
-      },
-      SAIL_ACTOR,
-    );
-    const link = started.linkId ? taskOf(task.id).links.find((l) => l.id === started.linkId) : null;
-    const sessionId = link?.kind === "agent_session" ? link.ref.sessionId : null;
-    update({ runner: "terminal", model: runModelRecord(resolved), ...(sessionId ? { sessionId } : {}) });
-    if (!started.launched) {
-      throw new Error(
-        `${started.error ?? "The terminal didn't open"}. Run it by hand in ${started.cwd}: ${started.command}`,
-      );
-    }
-    return { runner: "terminal", ...(sessionId ? { sessionId } : {}), result: null };
+    return { runner: "t3", threadUrl: launch.url, result: null };
   };
 
   /** Throws when the worktree isn't at `expected`, saying whether the branch merely moved ahead of it. */
@@ -816,6 +764,27 @@ export function createSailRunner(deps: {
     const s = deps.services();
     const project = s.projects.get(task.projectId);
     if (!project.workspaceRoot) throw new Error(`${project.title} has no workspace folder to make a worktree from`);
+    // A folder with no git repository (a Cortex project known by its machine and folder) has no worktree to make: the
+    // run works in the folder itself, and records no worktree, so cleanup never removes the user's folder.
+    if (isPlainFolder(project.workspaceRoot)) {
+      const folder = project.workspaceRoot;
+      // One run at a time there: two agents editing the same files, with no git to tell their changes apart, would
+      // undo each other's. The next one waits for a later pass (MachineWaitError), as for a machine that is busy.
+      const key = normalizeWorkspaceKey(folder);
+      if (inPlainFolders.has(key)) {
+        throw new MachineWaitError(`another of Sail's runs is working in ${folder}, which isn't a git repository`);
+      }
+      inPlainFolders.add(key);
+      try {
+        return await runHeadlessIn(request, task, options, update, {
+          cwd: folder,
+          prompt: `${request.prompt}\n\n${folderWorkspaceNote(folder, request.access === "read-only" || request.access === "none")}`,
+          defaultBranch: null,
+        });
+      } finally {
+        inPlainFolders.delete(key);
+      }
+    }
     const worktree = await createWorktree(runGit, {
       repo: project.workspaceRoot,
       root: deps.worktreesDir,
@@ -840,14 +809,12 @@ export function createSailRunner(deps: {
         throw error;
       }
     }
-    const settings = s.settings.get();
     const readOnly = request.access === "read-only" || request.access === "none";
-    const machine = deps.machine?.() ?? null;
-    const { outcome, sessionId } = await runOnDriver(
+    return runHeadlessIn(
       request,
       task,
       options,
-      settings,
+      update,
       {
         cwd: worktree.path,
         prompt: `${request.prompt}\n\n${headlessWorkspaceNote(worktree, readOnly, request.workspace?.branch ? null : request.workspace?.prBase)}`,
@@ -855,15 +822,45 @@ export function createSailRunner(deps: {
         pushGuard: worktree.pushGuard,
         pushTo: worktree.pushTo,
       },
-      { runner: "headless", worktreePath: worktree.path },
+      worktree.path,
+    );
+  };
+
+  /** A task's headless run in `where.cwd`: a worktree made for it (`worktreePath`), or a plain folder (none). */
+  const runHeadlessIn = async (
+    request: RunnerRequest,
+    task: TaskSummary,
+    options: RunnerOptions,
+    update: (patch: RunPatch) => void,
+    where: Parameters<typeof runOnDriver>[4],
+    worktreePath?: string,
+  ): Promise<RunnerResult> => {
+    const s = deps.services();
+    const machine = deps.machine?.() ?? null;
+    const { outcome, sessionId } = await runOnDriver(
+      request,
+      task,
+      options,
+      s.settings.get(),
+      where,
+      { runner: "headless", ...(worktreePath ? { worktreePath } : {}) },
       update,
       (harness, id) => {
+        if (request.carriedTask) {
+          request.onSession?.({
+            harness,
+            sessionId: id,
+            cwd: where.cwd,
+            ...(machine ? { machine } : {}),
+          });
+          return;
+        }
         try {
-          // So the card offers "Open in terminal" to resume the session in its worktree.
+          // So the card offers "Open in terminal" to resume the session where it ran.
           s.links.add(
             task.id,
             {
-              agentSession: { harness, sessionId: id, cwd: worktree.path, ...(machine ? { machine } : {}) },
+              agentSession: { harness, sessionId: id, cwd: where.cwd, ...(machine ? { machine } : {}) },
               label: sailSessionName(request.label, task),
             },
             SAIL_ACTOR,
@@ -877,8 +874,9 @@ export function createSailRunner(deps: {
     return {
       runner: "headless",
       ...(sessionId ? { sessionId } : {}),
-      worktreePath: worktree.path,
+      ...(worktreePath ? { worktreePath } : {}),
       ...(outcome.costUsd !== null ? { costUsd: outcome.costUsd } : {}),
+      ...(outcome.usage.length > 0 ? { usage: outcome.usage } : {}),
       result: outcome.result,
       ...(request.outputSchema ? { output: outcome.output } : {}),
     };
@@ -891,7 +889,7 @@ export function createSailRunner(deps: {
   };
 
   /**
-   * A run with no task (a digest, a scheduled agent): headless, in an empty folder of its own that is removed
+   * A run with no task (Improve automations, a scheduled agent): headless, in an empty folder of its own that is removed
    * afterwards. An editing run can clone or `git -C` any repository, so it gets the task-less push guard, in a folder
    * of the runner's outside that one (installTaskLessGuard), on every provider; Claude Code also gets its push deny
    * rules, as every run does.
@@ -900,7 +898,6 @@ export function createSailRunner(deps: {
     const options = readRunnerOptions(request.options, deps.services().sail.engine().agentDefaults);
     if (request.kind === "nudge") throw new Error("A run with no task has no thread to nudge");
     if (options.runner === "t3") throw new Error("A run with no task can't run in T3 Code");
-    // A terminal session belongs to a task; one with no task runs headless.
     const settings = deps.services().settings.get();
     const defaultBranch = request.repo ? await defaultBranchOf(runGit, request.repo).catch(() => null) : null;
     // A scheduled agent passes `repo` (null when its project has no folder), so it always gets the note.
@@ -961,6 +958,7 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
         runner: "headless",
         ...(sessionId ? { sessionId } : {}),
         ...(outcome.costUsd !== null ? { costUsd: outcome.costUsd } : {}),
+        ...(outcome.usage.length > 0 ? { usage: outcome.usage } : {}),
         result: outcome.result,
         ...(request.outputSchema ? { output: outcome.output } : {}),
       };
@@ -978,8 +976,10 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
 
   return {
     async start(request, update = () => {}) {
-      if (!request.run.taskId) return startDetached(request, update);
-      const task = taskOf(request.run.taskId);
+      // A Cortex's task comes with its run; this machine keeps no copy of it (ADR 0042).
+      if (request.carriedTask) carried.add(request.carriedTask);
+      else if (!request.run.taskId) return startDetached(request, update);
+      const task = request.carriedTask ?? taskOf(request.run.taskId!);
       if (request.kind === "nudge") return nudge(request, task, update);
       const configured = readRunnerOptions(request.options, deps.services().sail.engine().agentDefaults);
       if (needsHeadless(request)) {
@@ -994,10 +994,19 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
         // A machine's runnerWork has already counted the pick, and may have sent the run headless on purpose.
         runner: request.runnerDecided ? configured.runner : effectiveRunner(configured.runner, task, request.operation),
       };
-      if (options.runner === "headless") return startHeadless(request, task, options, update);
-      if (options.runner === "terminal") {
-        // No terminal here (a machine's runner, which the board sends its runs headless anyway).
-        if (deps.startSession) return startTerminal(request, task, options, update, deps.startSession);
+      // A runner decided elsewhere may still say "terminal" (an older machine): Sail opens no terminal, so it runs headless.
+      if (options.runner === "headless" || options.runner === "terminal") {
+        return startHeadless(request, task, options, update);
+      }
+      // T3 Code makes a worktree for every thread, which a folder with no git repository can't give it: Auto runs
+      // headless there instead.
+      const folder = deps.services().projects.get(task.projectId).workspaceRoot;
+      if (folder && isPlainFolder(folder)) {
+        if (options.runner === "t3") {
+          throw new Error(
+            `${folder} isn't a git repository, so T3 Code can't make a worktree there for this automation`,
+          );
+        }
         return startHeadless(request, task, options, update);
       }
       // One wait for the whole start: the readiness check and the launch share it.

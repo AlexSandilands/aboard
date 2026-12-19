@@ -201,7 +201,7 @@ export function DetailHeader({
           {subtitle ? <p className="text-xs text-muted-foreground">{subtitle}</p> : null}
         </div>
       </div>
-      {actions ? <div className="flex items-center gap-1">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-1">{actions}</div> : null}
     </div>
   );
 }

@@ -1,7 +1,10 @@
 import {
   compareTaskNumbers,
+  isGated,
   deriveAttention,
   isBlocked,
+  needsMachine,
+  resolveRunOn,
   deriveReviewSummary,
   deriveCurrentStep,
   deriveEpicRollup,
@@ -9,10 +12,8 @@ import {
   epicBranchMerge,
   type PlanPhase,
   type PlanStep,
-  taskLabel,
-  type HeldIntent,
+  type TaskGate,
   type TaskHold,
-  type WaitingOnHeld,
   type TaskRef,
   type TaskImport,
   type TaskRelation,
@@ -22,13 +23,11 @@ import {
 import type { Repos } from "../db/repos/index.ts";
 import { toLink } from "../db/repos/links.ts";
 import type { ImportRecord } from "../db/repos/imports.ts";
+import type { MachinePickRecord } from "../db/repos/machinePicks.ts";
 import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
-import { heldIntentOf } from "./heldIntents.ts";
+import { isUncovered, versionOf } from "./approvals.ts";
 import { loadSettings } from "./settings.ts";
-
-/** Held edits whose first argument is the step they change. */
-const STEP_EDITS: ReadonlySet<string> = new Set(["plans.updateStep", "plans.moveStep"]);
 
 export interface AssembledTask {
   record: TaskRecord;
@@ -63,7 +62,13 @@ export function toTaskReviews(rounds: readonly ReviewRecord[], findings: readonl
 
 export function toTaskImport(record: ImportRecord | undefined): TaskImport | null {
   return record
-    ? { status: record.status, error: record.error, sourceUrl: record.sourceUrl, updatedAt: record.updatedAt }
+    ? {
+        status: record.status,
+        error: record.error,
+        sourceUrl: record.sourceUrl,
+        updatedAt: record.updatedAt,
+        ...(record.status === "pending" ? { machine: record.machineName, waiting: record.waiting } : {}),
+      }
     : null;
 }
 
@@ -130,46 +135,69 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   const cleanPrReviewByTask = repos.sailRuns.cleanPrReviewTimes(ids);
   const { reviewMaxRounds } = loadSettings(repos);
   const holds = repos.holds.forTasks(ids);
-  const waiting = holds.size > 0 ? repos.holds.waitingFor([...holds.keys()]) : new Map<string, number>();
   const machines = new Map(holds.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
-  // An epic's archive, delete or move waiting for held tasks of it, grouped by what was asked together.
-  const waitingOn = new Map<string, WaitingOnHeld[]>();
-  const onTargets = repos.holds.intentsOn(ids).filter((row) => row.taskId !== row.targetId);
-  const groups = new Map<string, typeof onTargets>();
-  for (const row of onTargets) groups.set(row.groupId, [...(groups.get(row.groupId) ?? []), row]);
-  for (const rows of groups.values()) {
-    const first = rows[0]!;
-    const heldHere = repos.holds.forTasks(rows.map((r) => r.taskId));
-    const entry: WaitingOnHeld = {
-      action: first.action,
-      ...(first.args.projectId ? { projectId: first.args.projectId } : {}),
-      tasks: repos.tasks.getMany(rows.map((r) => r.taskId)).map((t) => taskLabel(t)),
-      machines: [...new Set([...heldHere.values()].map((h) => repos.fleet.get(h.machineId)?.name ?? "a machine"))],
-    };
-    waitingOn.set(first.targetId, [...(waitingOn.get(first.targetId) ?? []), entry]);
-  }
-  const intents = new Map<string, HeldIntent[]>();
-  for (const row of holds.size > 0 ? repos.holds.intentsFor([...holds.keys()]) : []) {
-    intents.set(row.taskId, [...(intents.get(row.taskId) ?? []), heldIntentOf(row)]);
-  }
-
+  // A cloud board's Any machine picks and the epics' own Run on, read once for every task (ADR 0039).
+  const picks = repos.inCloud ? repos.machinePicks.forTasks(ids) : new Map<string, MachinePickRecord>();
+  const parentIds = repos.inCloud ? [...new Set(records.flatMap((r) => (r.parentId ? [r.parentId] : [])))] : [];
+  const epicRunOns = new Map(repos.tasks.getMany(parentIds).map((e) => [e.id, e.runOn]));
   const holdOf = (taskId: string): TaskHold | null => {
     const hold = holds.get(taskId);
     if (!hold) return null;
-    const count = waiting.get(taskId) ?? 0;
-    // What the waiting edits touched, so the panel can mark them; the steps an edit names come first in its arguments.
-    const open = count > 0 ? repos.holds.editsForTask(taskId).filter((edit) => edit.settledHead === null) : [];
-    const steps = open.flatMap((edit) =>
-      STEP_EDITS.has(edit.op) && typeof edit.args[0] === "string" ? [edit.args[0]] : [],
-    );
     return {
       machineId: hold.machineId,
       machineName: machines.get(hold.machineId)?.name ?? "a machine",
       since: hold.heldAt,
-      waiting: count,
-      waitingSteps: [...new Set(steps)],
-      waitingEvents: open.flatMap((edit) => edit.eventIds),
-      intents: intents.get(taskId) ?? [],
+      disconnectedAt: machines.get(hold.machineId)?.disconnectedAt ?? null,
+    };
+  };
+
+  // A cloud server's task that Sail may start, with no machine to start it on (fleet.md#choosing-a-machine-on-cortex).
+  const flagged = repos.inCloud ? records.filter((r) => r.sail === true && r.approval && needsMachine(r, null)) : [];
+  const known = new Set(flagged.length > 0 ? repos.fleet.all().map((m) => m.id) : []);
+  // With one machine the choice is plain, and the card says to make it: Needs attention is for a real choice (or none).
+  const choiceToMake = known.size !== 1;
+  const projects = new Map([...new Set(flagged.map((r) => r.projectId))].map((id) => [id, repos.projects.get(id)]));
+  const noMachineSince = new Map(
+    flagged.flatMap((r) => {
+      const project = projects.get(r.projectId);
+      // Without a repository Sail doesn't start it anywhere, so a machine wouldn't help.
+      if (!choiceToMake || !project?.repository || holds.has(r.id)) return [];
+      const epicRunOn = r.parentId ? (epicRunOns.get(r.parentId) ?? null) : null;
+      const { machineId, any } = resolveRunOn(r.runOn, project.runOn, (id) => known.has(id), epicRunOn);
+      return machineId === null && !any ? [[r.id, r.statusChangedAt] as const] : [];
+    }),
+  );
+
+  const named = new Map(picks.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
+  /** A cloud board's: the epic's choice the task follows, and the machine picked for it on Any machine (ADR 0039). */
+  const cloudPlace = (record: TaskRecord): Pick<TaskSummary, "epicRunOn" | "machinePick"> => {
+    const epicRunOn = record.parentId ? epicRunOns.get(record.parentId) : undefined;
+    const pick = record.kind === "epic" ? null : (picks.get(record.id) ?? null);
+    const nameOf = (id: string) => named.get(id)?.name ?? "a machine that was removed";
+    return {
+      ...(epicRunOn !== undefined ? { epicRunOn } : {}),
+      ...(pick
+        ? {
+            machinePick: {
+              machineId: pick.machineId,
+              machineName: pick.machineId ? nameOf(pick.machineId) : pick.machineName,
+              reason: pick.reason,
+              at: pick.pickedAt,
+            },
+          }
+        : {}),
+    };
+  };
+
+  const gated = repos.gated();
+  const gateOf = (record: TaskRecord, phases: readonly PlanPhase[]): TaskGate | undefined => {
+    if (!gated || record.kind === "epic") return undefined;
+    const { approval } = record;
+    return {
+      origin: record.origin,
+      approval: approval ? { how: approval.how, by: approval.by, at: approval.at, trust: approval.trust } : null,
+      needed: isUncovered(record) && isGated(record),
+      version: versionOf(repos, record, phases),
     };
   };
 
@@ -180,6 +208,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       position: phase.position,
       steps: (stepsByPhase.get(phase.id) ?? []).map(({ taskId: _taskId, ...step }): PlanStep => step),
     }));
+    const gate = gateOf(record, phases);
     const links = linksByTask.get(record.id) ?? [];
     const note = notes.get(record.id);
     const rounds = roundsByTask.get(record.id) ?? [];
@@ -187,6 +216,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
     const review = deriveReviewSummary(rounds, findings, reviewMaxRounds, cleanPrReviewByTask.get(record.id) ?? null);
     const issueImport = toTaskImport(importsByTask.get(record.id));
     const blockedBy = relatedTasks(relations.filter((r) => r.blockedId === record.id).map((r) => r.blockerId));
+    const hold = holdOf(record.id);
     const attention = deriveAttention({
       phases,
       links,
@@ -196,15 +226,19 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       issueImport,
       sail: sailByTask.get(record.id) ?? null,
       request: record.attentionRequest,
+      disconnected: hold?.disconnectedAt
+        ? { machineId: hold.machineId, machineName: hold.machineName, since: hold.disconnectedAt }
+        : null,
+      noMachineSince: noMachineSince.get(record.id) ?? null,
       dismissals: dismissalsByTask.get(record.id) ?? [],
     });
     const summary: TaskSummary = {
       id: record.id,
       number: record.number,
       numberPrefix: record.numberPrefix,
-      hold: holdOf(record.id),
-      ...(waitingOn.has(record.id) ? { waitingOnHeld: waitingOn.get(record.id) } : {}),
+      hold,
       runOn: record.runOn,
+      ...(repos.inCloud ? cloudPlace(record) : {}),
       ranOn: record.ranOn
         ? { machineId: record.ranOn.machineId, machineName: record.ranOn.name, prefix: record.ranOn.prefix }
         : null,
@@ -247,11 +281,14 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       dueDate: record.dueDate,
       delivery: record.kind === "epic" ? record.delivery : null,
       integrationBranch: integrationBranchOf(record, record.parentId ? referenced.get(record.parentId) : undefined),
+      workingBranch: record.workingBranch,
       integrationMerge: epicBranchMerge(record, links),
       review,
       suggestedModel: record.suggestedModel,
       import: issueImport,
       movedTo: record.movedTo,
+      movedFrom: record.movedFrom,
+      ...(gate ? { gate } : {}),
     };
     result.set(record.id, { record, summary, phases, reviews: toTaskReviews(rounds, findings) });
   }

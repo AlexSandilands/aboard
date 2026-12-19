@@ -1,16 +1,16 @@
 import type { CreateProjectInput, Project } from "@repo/contracts";
 import { useMutation } from "@tanstack/react-query";
-import { useFsBrowse } from "~/state/queries";
+import { useMachineFsBrowse } from "~/state/queries";
 import { api } from "~/lib/api";
 import { filterBrowseEntries, isPathQuery, resolveSubmitPath, splitBrowseQuery } from "./palette.logic";
 
 /**
- * T3-style path typing: the directory part of `query` is listed, the leaf filters it,
- * and `resolved` is the absolute folder Enter would pick.
+ * T3-style path typing on a machine: the directory part of `query` is listed by the machine (`fs.browse`), the leaf
+ * filters it, and `resolved` is the absolute folder Enter would pick there.
  */
-export function useFolderBrowse(query: string, enabled: boolean) {
+export function useFolderBrowse(query: string, machineId: string | null, enabled: boolean) {
   const { directory, leaf } = splitBrowseQuery(query);
-  const browse = useFsBrowse(directory, enabled && directory.length > 0 && isPathQuery(query));
+  const browse = useMachineFsBrowse(machineId, directory, enabled && directory.length > 0 && isPathQuery(query));
   const listing = browse.data;
   return {
     leaf,

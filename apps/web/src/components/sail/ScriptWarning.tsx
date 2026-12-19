@@ -2,32 +2,20 @@ import { TriangleAlertIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
-import { useFleet } from "~/state/fleet";
 
-/** "engine", "engine or forge": the machines this board is connected to, for a sentence. */
-function machineNames(names: readonly string[]): string {
-  return names.length <= 2 ? names.join(" or ") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
-}
-
-/**
- * Where else the code runs, on a board with connected machines: a task one of them holds runs it there, as the user
- * the runner runs as. Nothing on a board with none.
- */
+/** Where the code runs: the server runs nothing itself, so always on a machine, as the user its runner runs as. */
 function OnMachinesNote({ className }: { className?: string }) {
-  const names = (useFleet().data?.machines ?? []).map((m) => m.name);
-  if (names.length === 0) return null;
   return (
     <p className={className}>
-      <span className="font-medium text-foreground">On {machineNames(names)}:</span> for a task that machine holds, it
-      runs there instead, in the machine&apos;s own clone, as the user its runner runs as and with that user&apos;s
-      logins.
+      <span className="font-medium text-foreground">On your machines:</span> it runs on the machine the work is on, in
+      that machine&apos;s own clone, as the user its runner runs as and with that user&apos;s logins.
     </p>
   );
 }
 
 /**
  * The orange notice for an automation that runs a script (an action or an agent's check), as the allowed-tools one is
- * for tools: shown on import, on an agent's draft and for a check script, wherever code is read before it runs. The
+ * for tools: shown on import, on what an agent proposes and for a check script, wherever code is read before it runs. The
  * builder's own command and script get the smaller RunsAsYouBadge below.
  */
 export function ScriptWarning({ children }: { children?: ReactNode }) {
@@ -55,7 +43,7 @@ export function ScriptWarning({ children }: { children?: ReactNode }) {
 /**
  * The builder's small "Runs as you" pill beside the Details heading, for a command or a script being written here. Its
  * card opens on hover, on click or tap, and on keyboard focus; Esc closes it. Code someone else wrote gets the full
- * ScriptWarning instead (import, an agent's draft).
+ * ScriptWarning instead (import, what an agent proposes).
  */
 export function RunsAsYouBadge({ kind }: { kind: "command" | "script" }) {
   const [open, setOpen] = useState(false);

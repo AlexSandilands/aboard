@@ -1,31 +1,21 @@
 import {
-  BackupTaskNumber,
   BackupSource,
-  BoardDump,
-  CheckBackupRemoteInput,
-  CreateBackupRepoInput,
+  CLOUD_BACKUPS_PATH,
+  ConnectCloudBackupInput,
+  DeployKeyInput,
   ImportTasksInput,
   RestoreBoardInput,
   RestoreTasksInput,
 } from "@repo/contracts";
 import type { Hono } from "hono";
-import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { actorOf, handle, parseBody, parseQuery } from "../respond.ts";
 
-const RestoreTaskBody = z.object({
-  dump: BoardDump,
-  number: BackupTaskNumber,
-  force: z.boolean().optional(),
-  /** The backup folder the dump was read from (the CLI runs on this machine), for the task's pasted images. */
-  attachmentsFrom: z.string().nullable().optional(),
-});
-
 /**
- * Git backup status, the repo's machine folders, "Back up now", the guided setup, putting one task back from a backup
- * (the CLI's restore-task), and restoring from the backup repo's commits (Settings → Board → Data → Restore).
+ * Git backup status, the repo's machine folders, "Back up now", and restoring from the backup repo's commits (Settings →
+ * Board → Data → Restore). Putting one task back from a backup file is the CLI's (restore-task), with the server stopped.
  */
-export function registerBackupRoutes(app: Hono, { services, integrations }: AppContext): void {
+export function registerBackupRoutes(app: Hono, { integrations }: AppContext): void {
   app.get(
     "/api/backup/status",
     handle((c) => c.json(integrations.backupStatus())),
@@ -65,30 +55,29 @@ export function registerBackupRoutes(app: Hono, { services, integrations }: AppC
     handle(async (c) => c.json(await integrations.importBackupTasks(await parseBody(c, ImportTasksInput), actorOf(c)))),
   );
   app.get(
-    "/api/backup/setup-info",
-    handle(async (c) => c.json(await integrations.backupSetupInfo())),
+    CLOUD_BACKUPS_PATH,
+    handle((c) => c.json(integrations.cloudBackups())),
   );
   app.post(
-    "/api/backup/github-repo",
+    `${CLOUD_BACKUPS_PATH}/key`,
+    handle(async (c) => c.json(integrations.backupDeployKey((await parseBody(c, DeployKeyInput)).repository))),
+  );
+  app.post(
+    `${CLOUD_BACKUPS_PATH}/check`,
+    handle(async (c) => c.json(await integrations.checkBackupDeployKey())),
+  );
+  app.post(
+    `${CLOUD_BACKUPS_PATH}/connect`,
     handle(async (c) => {
-      const { name } = await parseBody(c, CreateBackupRepoInput);
-      return c.json(await integrations.createBackupRepo(name));
+      const { machineName } = await parseBody(c, ConnectCloudBackupInput);
+      return c.json(await integrations.connectCloudBackup(machineName));
     }),
   );
-  app.post(
-    "/api/backup/check-remote",
+  app.delete(
+    CLOUD_BACKUPS_PATH,
     handle(async (c) => {
-      const { remote } = await parseBody(c, CheckBackupRemoteInput);
-      return c.json(await integrations.checkBackupRemote(remote));
-    }),
-  );
-  app.post(
-    "/api/backup/restore-task",
-    handle(async (c) => {
-      const { dump, number, force, attachmentsFrom } = await parseBody(c, RestoreTaskBody);
-      return c.json(
-        services.backup.restoreTask(dump, number, { force: force ?? false, actor: actorOf(c), attachmentsFrom }),
-      );
+      await integrations.disconnectCloudBackup();
+      return c.json({ ok: true });
     }),
   );
 }

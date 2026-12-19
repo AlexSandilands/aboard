@@ -1,0 +1,107 @@
+import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
+import type { AppContext } from "../app.ts";
+import type { PriceListState } from "../integrations/modelPrices.ts";
+import type { BoardBringing } from "../oldBoards/service.ts";
+import type { ProjectMoves } from "../projectMoves/index.ts";
+import type { ServerMoves } from "../serverMoves/index.ts";
+import type { ServerData } from "../services/core.ts";
+import type { AppSignInCodes } from "../services/appSignIn.ts";
+import type { FailureLimit } from "../services/failureLimit.ts";
+import type { SharedMachines } from "./machines.ts";
+import type { OthersOnMachine } from "../sail/limits.ts";
+
+// What a board knows of the server it is on (ADR 0033). A board needs none of it to do its own work; what has to look
+// across boards goes through `AppContext.server`, which a runner and a test of one board have none of.
+
+/** A board that can be read: it runs, or it is archived. */
+export interface ReadableBoard {
+  id: string;
+  name: string;
+  archived: boolean;
+  ctx: AppContext;
+  /** Its whole app, behind its own guard. A request's path is a board's with or without the board in front. */
+  fetch(request: Request, env?: unknown): Promise<Response>;
+}
+
+/** A board as a tool names it: cheap to read, whatever state it is in. */
+export interface BoardSummary extends Pick<ListedBoard, "id" | "name" | "state" | "error" | "moved"> {}
+
+/** The server's boards, for the routes and tools that act on more than their own. */
+export interface Boards {
+  /** Every board as the Boards page lists it. */
+  list(): ListedBoard[];
+  /** Every board, without what has to be read from its database. Oldest first. */
+  all(): BoardSummary[];
+  /** The boards that can be read now, the default one first and the archived ones last. */
+  readable(): ReadableBoard[];
+  /**
+   * The board an address without a board opens: one that runs, else one that opens read-only. Only when none opens is
+   * it one that failed to, and then it isn't in `readable`.
+   */
+  defaultId(): string;
+  /** Whether the server has more boards that run than one, so that a board has to be named. */
+  several(): boolean;
+  create(input: CreateBoardInput, from: string): Promise<ListedBoard>;
+  update(id: string, input: UpdateBoardInput): ListedBoard;
+  /** Makes it read-only and stops what it runs. CONFLICT for the last one, and while agents are at work for it. */
+  archive(id: string): Promise<ListedBoard>;
+  /** An archived board runs again; one that couldn't be opened is tried again. */
+  restore(id: string): Promise<ListedBoard>;
+  /** For good. `typed` has to be its name, and it has to be archived, or not to open at all. */
+  delete(id: string, typed: string): Promise<void>;
+  /** The machine each `runner` credential belongs to, online as its one connection is. */
+  machines: () => Map<string, DeviceMachine & { board: string }>;
+  /**
+   * A credential was revoked: whatever is connected with it is cut off, and the approvals a machine's trust gave are
+   * cancelled, on every board.
+   */
+  credentialRevoked: (deviceId: string) => void;
+  /**
+   * A machine's trust changed: on every board, each on its own, the approvals a trust gave beyond what its credential has
+   * now are cancelled (approvals.recheckTrust). An archived board is swept when it is restored. Throws the first board's
+   * failure once every other board has been swept, so the owner can try again.
+   */
+  trustLowered: () => void;
+}
+
+/** One board's own view of its server. */
+export interface BoardScope extends ServerData {
+  boardId: string;
+  /** Where everything the board serves is, under the server's address: `/b/<id>`. */
+  basePath: string;
+  /** What is in front of its pages: nothing for the first board while it runs, so its links stay as they were. */
+  pagePath: () => string;
+  name(): string;
+  /** How a prompt names it, for an agent that reaches every board; null while there is no other. */
+  ref: () => BoardRef | null;
+  boards: Boards;
+  /** The machine name it goes by until it is given one: the first board's with its own name. Null for the first. */
+  defaultMachineName: () => string | null;
+  /** Where the other boards here are backed up to, for one that has no backup yet. */
+  otherBackupRemote: () => string | null;
+  readOnly: () => string | null;
+  /** Why the latest changes to the list of boards aren't in a cloud server's bucket. */
+  listCopyProblem: () => string | null;
+  zoneSet: (zone: string, moved: boolean) => void;
+  agentsElsewhere: () => number;
+  /** What the other boards here have taken of a machine they share. */
+  otherBoardsOn: (machineId: string, at: Date) => OthersOnMachine;
+  wrongCodes: FailureLimit;
+  failedSignIns: FailureLimit;
+  appSignIns: AppSignInCodes;
+  priceList: PriceListState;
+  /** The server's machines, which work for every board here (ADR 0038). */
+  machines: SharedMachines;
+  /** Moves of a project from one board here to another (ADR 0040). */
+  projectMoves: () => ProjectMoves;
+  /** A Cortex's moves of the whole server to or from another host (ADR 0043); null on any other server. */
+  serverMoves: () => ServerMoves | null;
+  /** A Cortex's: the old board server's folder and board files. */
+  bringing: () => BoardBringing | null;
+  /** Something was done on it: kept to the minute, for the Boards page. */
+  used(): void;
+  /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
+  ownRunner: () => string | null;
+  /** A Cortex's: the id of the credential this computer's runner connects with, when it has one. */
+  ownRunnerDevice: () => string | null;
+}

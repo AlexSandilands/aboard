@@ -1,4 +1,9 @@
 import type {
+  BaseMergeCheckResult,
+  PR_BASE_MERGE_CHECK_OPERATION,
+  AgentSessionRef,
+  CarriedSkills,
+  T3ThreadRef,
   AgentHarness,
   SailEngineSettings,
   SailRunDeferral,
@@ -9,11 +14,12 @@ import type {
   OperationId,
   Project,
   RequestShapeId,
+  TaskSummary,
 } from "@repo/contracts";
 import type { z } from "zod";
-import type { RunGit } from "../integrations/backup.ts";
 import type { GitHostActions } from "../integrations/gitHosts.ts";
 import type { AgentAccess } from "../integrations/headlessAgent.ts";
+import type { RunModelUsage } from "../integrations/runUsage.ts";
 import type { RunToolScope } from "../mcp/runTokens.ts";
 import type { Services } from "../services/types.ts";
 
@@ -82,27 +88,22 @@ export interface CheckContext<C> {
   gitHosts?: GitHostActions;
   /** The repository a project's folder pushes to (its `origin`), or null when it has none the board can read. */
   repoOf?: (project: Project) => Promise<{ host: string; repo: string } | null>;
-  /** Set on a runner whose board is away, for the automation that stands in for it there (Placement.standby). */
-  standby?: Standby;
+  /** Whether other people's PRs in the project are this server's to review (Placement.reviewsOthersIn). */
+  reviewsOthersIn?: (projectId: string) => boolean;
   /**
    * Whether starting this task only hands it to a machine whose own Sail starts it (Placement.handsOver): such a
    * start runs no agent here. Unset on a runner.
    */
   handsOver?: (taskId: string) => boolean;
+  /** Whether a machine is handed only as many tasks as it has room to start (Placement.handsOverByRoom). */
+  handsOverByRoom?: boolean;
+  /** The machine the board would pick now for a task on Any machine (Placement.picksFor). Unset off a cloud server. */
+  picksFor?: (taskId: string, roomOf: (machineId: string) => number) => string | null;
   /**
    * Whether this server acts on the task's candidates (Placement.owns): false for a task a machine that runs Sail
    * holds. The engine drops the others anyway; a check that shares out room leaves them out first.
    */
   ownsTask?: (taskId: string) => boolean;
-}
-
-/**
- * A runner standing in for its board while the board is away (docs/features/fleet.md#orchestrate-while-the-board-is-away):
- * how long it has been away, and a signal aborted when it polls again, which ends what the stand-in started.
- */
-export interface Standby {
-  awayMs: number;
-  signal: AbortSignal;
 }
 
 /** What a runner recorded about an agent action. `needsAttention` flags the run however its action ends. */
@@ -128,8 +129,8 @@ export interface ActionContext<C> {
   runner: { start(request: RunnerRequest): Promise<RunnerResult> };
   /** What it may do on the git host a PR is on (gitHostActions). */
   gitHosts: GitHostActions;
-  /** The machine's git, for reading a project's repository (its fetches wait their turn per repository). */
-  runGit: RunGit;
+  /** Has a machine with the project's checkout check how a PR's head moved, and the merged head (Review PRs). */
+  baseMergeCheck: BaseMergeCheck;
   engine: SailEngineSettings;
   /** Where the user opens the board, e.g. `http://127.0.0.1:5317`, for prompts that point an agent at a task. */
   boardUrl: string;
@@ -140,8 +141,11 @@ export interface ActionContext<C> {
   actor: string;
   /** Records runner details on the run while the action is still going. */
   update(patch: RunPatch): void;
-  /** As CheckContext's, when the candidate came from a standby check: the run ends once the board is back. */
-  standby?: Standby;
+  /**
+   * Whether the run is still wanted: its automation still on where it was recorded, not paused or put in Preview. Work
+   * the action sends elsewhere asks it before each try (fleet.md#the-dispatch-fence).
+   */
+  stillWanted?: () => boolean;
 }
 
 export interface ActionResult extends RunPatch {
@@ -219,6 +223,8 @@ export interface Automation<C extends AutomationConfig = AutomationConfig> {
    * switch it on, the UI says why, and its check finds nothing meanwhile.
    */
   blocked?: string | null;
+  /** `blocked` because this server is in the cloud and it starts an agent or a command: asking for it is NEEDS_RUNNER. */
+  needsRunner?: boolean;
   /**
    * Why it won't run in some of the projects it is on in (a custom automation naming a variable they have no value for),
    * given those projects, or null. Shown on its row and under Needs you; its check skips them meanwhile.
@@ -255,7 +261,8 @@ export const defineAutomation = <C extends AutomationConfig>(automation: Automat
 
 /**
  * Agent work an automation asks for. Normally on a task: the run's task is the one the agent works on. A run with no
- * task (a digest) is headless only, in an empty folder of its own, with no worktree, no session link and no nudge.
+ * task (Improve automations, a scheduled custom agent) is headless only, in an empty folder of its own, with no
+ * worktree, no session link and no nudge.
  */
 export interface RunnerRequest {
   run: SailRun;
@@ -263,8 +270,8 @@ export interface RunnerRequest {
   prompt: string;
   /**
    * What the run is, short, for the session's name: "Review PRs · PR #73 round 1". The runner names the session with it
-   * (`sailSessionName`: "#7 Task title · Sail: Review PRs · PR #73 round 1", or "Sail · Digest" with
-   * no task), so leave the task's number out. That name is the session link's label, the `claude --name` and the
+   * (`sailSessionName`: "#7 Task title · Sail: Review PRs · PR #73 round 1", or "Sail · Improve automations"
+   * with no task), so leave the task's number out. That name is the session link's label, the `claude --name` and the
    * T3 thread's title.
    */
   label?: string;
@@ -350,23 +357,42 @@ export interface RunnerRequest {
    */
   stillWanted?: () => boolean;
   /**
-   * Headless only: ends the agent (and what it started) when aborted, failing the run with the signal's reason. A
-   * runner's standby Orchestrate passes the one aborted when the board is back.
+   * Headless only: ends the agent (and what it started) when aborted, failing the run with the signal's reason: the
+   * task was stopped (integrations/stopTask.ts).
    */
   signal?: AbortSignal;
+  /**
+   * The run's task, for a run a Cortex sent to a machine, which keeps no copy of its tasks (ADR 0042): read from this,
+   * its project mapped to the machine's own. Nothing about it is written here: what the run would record on the task
+   * (its session's or thread's link, a note) goes to `onSession`, `onThread` and the run's detail instead.
+   */
+  carriedTask?: TaskSummary;
+  /**
+   * On a machine: the task's fence count Cortex sent the run under (fleet.md#the-dispatch-fence). A stop or give-up at a
+   * higher count ends it; one at this count or lower is older than its placement and leaves it alone.
+   */
+  fence?: number;
+  /**
+   * The skill the agent is told to use (a custom automation's). Sent to a machine, the run carries the board's copy of
+   * it as that machine should have it (`carriedSkills`), which the machine installs before the agent starts.
+   */
+  skill?: string;
+  /** Set where Cortex sends the run to a machine: the skills it installs there first (docs/features/mcp.md#the-boards-skills). */
+  carriedSkills?: CarriedSkills;
+  /** With `carriedTask`: told of the agent's session, which Cortex links on the task. */
+  onSession?: (ref: AgentSessionRef) => void;
+  /** With `carriedTask`: told of the T3 Code thread started for the task, which Cortex links on it. */
+  onThread?: (ref: T3ThreadRef) => void;
 }
 
 /**
- * The run's task went to the machine it is set to run on, which runs Sail itself and starts it there: nothing
- * starts here (fleet.md#handing-over-at-start).
+ * The machine the run's task is set to run on went away as the task was handed to it, on a cloud server, where the task
+ * waits for that machine (fleet.md#waiting-for-a-machine). The message says why, with no full stop.
  */
-export class HandedOverError extends Error {
-  constructor(
-    readonly machineId: string,
-    readonly machineName: string,
-  ) {
-    super(`Handed the task to ${machineName}`);
-    this.name = "HandedOverError";
+export class MachineWaitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MachineWaitError";
   }
 }
 
@@ -396,6 +422,11 @@ export interface RunnerResult extends RunPatch {
   result: string | null;
   /** The structured output, when an output schema was asked for. */
   output?: unknown;
+  /**
+   * A headless run's tokens, as its own output reported them: a run on a machine sends them back with its job, and the
+   * board stores them as the run's usage (token-usage.md#on-a-connected-machine). Never part of the run's record.
+   */
+  usage?: readonly RunModelUsage[];
 }
 
 /**
@@ -408,6 +439,26 @@ export interface Runner {
 }
 
 /** The runner until one is configured: every agent action fails with a clear reason. */
+/** What a machine's `pr.baseMergeCheck` found, and which machine it was. */
+export interface BaseMergeCheckOutcome {
+  machine: { id: string; name: string };
+  result: BaseMergeCheckResult;
+}
+
+/**
+ * Runs `pr.baseMergeCheck` for a task's PR on the machine that holds the task, else one with the project's checkout.
+ * Throws when no machine can take it now, or it fails there.
+ */
+export type BaseMergeCheck = (request: {
+  taskId: string;
+  projectId: string;
+  args: z.input<typeof PR_BASE_MERGE_CHECK_OPERATION.args>;
+}) => Promise<BaseMergeCheckOutcome>;
+
+/** Where no machine can be asked (a test, a server with no Fleet): every move is reviewed. */
+export const NO_BASE_MERGE_CHECK: BaseMergeCheck = () =>
+  Promise.reject(new Error("no machine is connected to check it on"));
+
 export const NO_RUNNER: Runner = {
   start: () => Promise.reject(new Error("No agent runner is available yet")),
 };

@@ -38,9 +38,12 @@ const ROOT_FILES = {
   sail_settings: "sail.json",
   sail_recurring: "recurring.json",
   sail_custom: "custom-automations.json",
+  skills: "skills.json",
   suggestions: "suggestions.json",
   task_transfers: "transfers.json",
   applied_transfers: "applied-transfers.json",
+  project_moves: "project-moves.json",
+  moved_tasks: "moved-tasks.json",
   session_usage: "usage.json",
   session_usage_cursor: "usage-cursors.json",
   session_usage_thread: "usage-threads.json",
@@ -106,9 +109,12 @@ export function dumpFiles(dump: BoardDump): Map<string, string> {
   add(ROOT_FILES.sail_settings, rowsJson(dump.sail_settings));
   add(ROOT_FILES.sail_recurring, rowsJson(dump.sail_recurring));
   add(ROOT_FILES.sail_custom, rowsJson(dump.sail_custom));
+  add(ROOT_FILES.skills, rowsJson(dump.skills));
   add(ROOT_FILES.suggestions, rowsJson(dump.suggestions));
   add(ROOT_FILES.task_transfers, rowsJson(dump.task_transfers));
   add(ROOT_FILES.applied_transfers, rowsJson(dump.applied_transfers));
+  add(ROOT_FILES.project_moves, rowsJson(dump.project_moves));
+  add(ROOT_FILES.moved_tasks, rowsJson(dump.moved_tasks));
   add(ROOT_FILES.session_usage, rowsJson(dump.session_usage));
   add(ROOT_FILES.session_usage_cursor, rowsJson(dump.session_usage_cursor));
   add(ROOT_FILES.session_usage_thread, rowsJson(dump.session_usage_thread));
@@ -251,15 +257,16 @@ export function readDumpDir(dir: string): BoardDump {
     ...(sailFile ? { sail_settings: root(sailFile) } : {}),
     ...(existsSync(join(dir, ROOT_FILES.sail_recurring)) ? { sail_recurring: root(ROOT_FILES.sail_recurring) } : {}),
     ...(existsSync(join(dir, ROOT_FILES.sail_custom)) ? { sail_custom: root(ROOT_FILES.sail_custom) } : {}),
+    ...(existsSync(join(dir, ROOT_FILES.skills)) ? { skills: root(ROOT_FILES.skills) } : {}),
     ...(existsSync(join(dir, ROOT_FILES.suggestions)) ? { suggestions: root(ROOT_FILES.suggestions) } : {}),
     // Absent before moving tasks between machines.
     ...(existsSync(join(dir, ROOT_FILES.task_transfers)) ? { task_transfers: root(ROOT_FILES.task_transfers) } : {}),
     ...(existsSync(join(dir, ROOT_FILES.applied_transfers))
       ? { applied_transfers: root(ROOT_FILES.applied_transfers) }
       : {}),
-    // Absent before token tracking.
+    // Absent before token tracking, and before project moves.
     ...Object.fromEntries(
-      (["session_usage", "session_usage_cursor", "session_usage_thread"] as const)
+      (["session_usage", "session_usage_cursor", "session_usage_thread", "project_moves", "moved_tasks"] as const)
         .filter((table) => existsSync(join(dir, ROOT_FILES[table])))
         .map((table) => [table, root(ROOT_FILES[table])]),
     ),
@@ -303,7 +310,7 @@ export function readDump(path: string): BoardDump {
   return statSync(path).isDirectory() ? readDumpDir(path) : parseDump(readJson(path));
 }
 
-function parseDump(value: unknown): BoardDump {
+export function parseDump(value: unknown): BoardDump {
   const result = BoardDump.safeParse(renamedDump(value));
   if (!result.success) {
     throw new AppError("VALIDATION", `Not a valid backup: ${result.error.issues[0]?.message ?? "unknown error"}`, {

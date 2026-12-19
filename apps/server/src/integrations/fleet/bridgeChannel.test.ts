@@ -1,36 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { BoardBackError, createBridgeChannel } from "./bridgeChannel.ts";
+import { createBridgeChannel } from "./bridgeChannel.ts";
+import { CortexUnreachableError, type CortexLink } from "./cortexLink.ts";
 
-const MINUTE = 60_000;
-
-describe("the bridge's board-away signal", () => {
-  it("counts the board away from its last poll, or from the runner's start when it hasn't polled since", () => {
-    let now = new Date("2026-01-05T10:00:00.000Z");
-    const bridge = createBridgeChannel({ now: () => now });
-    expect(bridge.lastPollAt()).toBeNull();
-    // Just restarted: a board that polls every few seconds isn't away for the hours since its last poll before it.
-    expect(bridge.awayMs()).toBe(0);
-    now = new Date(now.getTime() + 10 * MINUTE);
-    expect(bridge.awayMs()).toBe(10 * MINUTE);
-
-    bridge.touch();
-    expect(bridge.lastPollAt()).toEqual(now);
-    expect(bridge.awayMs()).toBe(0);
-    now = new Date(now.getTime() + 95 * MINUTE);
-    expect(bridge.awayMs()).toBe(95 * MINUTE);
-    expect(bridge.reachable()).toBe(false);
+describe("what a runner asks", () => {
+  it("is refused at once while the runner isn't connected to a Cortex", async () => {
+    const bridge = createBridgeChannel({ cortex: () => null });
+    await expect(bridge.request("callRunTool", { runId: "r" })).rejects.toBeInstanceOf(CortexUnreachableError);
   });
 
-  it("aborts the signal it gave on the board's next poll, and gives a fresh one after", () => {
-    const bridge = createBridgeChannel();
-    const signal = bridge.untilBoardPolls();
-    expect(bridge.untilBoardPolls()).toBe(signal);
-    expect(signal.aborted).toBe(false);
-    bridge.touch();
-    expect(signal.aborted).toBe(true);
-    expect(signal.reason).toBeInstanceOf(BoardBackError);
-    const next = bridge.untilBoardPolls();
-    expect(next).not.toBe(signal);
-    expect(next.aborted).toBe(false);
+  it("goes to the Cortex over its connection", async () => {
+    const asked: unknown[] = [];
+    const link = {
+      ask: (method: string, params: unknown, timeoutMs?: number) => {
+        asked.push([method, params, timeoutMs]);
+        return Promise.resolve("here");
+      },
+    } as unknown as CortexLink;
+    const bridge = createBridgeChannel({ cortex: () => link });
+    await expect(bridge.request("findRunPr", { runId: "r" }, 5)).resolves.toBe("here");
+    expect(asked).toEqual([["findRunPr", { runId: "r" }, 5]]);
+  });
+});
+
+describe("the change log's wait", () => {
+  it("ends when the log grows", async () => {
+    const bridge = createBridgeChannel({ cortex: () => null });
+    const waiting = bridge.wait(60_000);
+    bridge.wake();
+    await expect(waiting).resolves.toBeUndefined();
   });
 });

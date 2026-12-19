@@ -29,6 +29,27 @@ describe("describeEvent", () => {
     });
   });
 
+  it("describes a move with the project to another board, and the links it dropped", () => {
+    expect(describeEvent(event("project_moved", { from: "Main", to: "Personal", fromNumber: 12 }), ctx)).toEqual({
+      icon: "project",
+      text: "moved this with its project from the board Main to Personal",
+      quote: "It was #12 on Main, a number taken here.",
+    });
+    expect(describeEvent(event("project_moved", { from: "Main", to: "Personal", into: "shop" }), ctx).text).toBe(
+      "moved this with its project from the board Main to Personal, into project shop",
+    );
+    expect(
+      describeEvent(
+        event("link_dropped", { kind: "blocked-by", task: 4, title: "Migration", board: "Main", sailOff: true }),
+        ctx,
+      ),
+    ).toEqual({
+      icon: "link",
+      text: "dropped the link to #4 Migration on the board Main: this was blocked by it",
+      quote: "Its Sail flag was turned off, since a blocker that isn't done is gone.",
+    });
+  });
+
   it("describes label changes", () => {
     const text = (payload: Record<string, unknown>) => describeEvent(event("labels_changed", payload), ctx).text;
     expect(text({ added: ["ui", "bug"], removed: ["server"] })).toBe("added 2 labels ui, bug; removed server");
@@ -56,6 +77,21 @@ describe("describeEvent", () => {
       quote: "Migration",
     });
     expect(line({ tier: null, reason: null })).toMatchObject({ text: "cleared the suggested model", quote: null });
+  });
+
+  it("describes the approval gate", () => {
+    const text = (type: string, payload?: Record<string, unknown>) => describeEvent(event(type, payload), ctx).text;
+    expect(text("approved", { how: "start" })).toBe("approved this by starting it");
+    expect(text("approved", { how: "spoken" })).toBe("approved this with your spoken yes");
+    expect(text("approval_cancelled")).toBe("changed this, so approve it again");
+    expect(text("approved", { how: "sail" })).toBe("approved this by turning Sail on");
+    expect(text("approved", { how: "planned" })).toBe("approved this by moving it to Planned");
+    expect(text("approval_cancelled", { reason: "revoked" })).toBe(
+      "revoked the credential of the machine whose trust approved this, so approve it again",
+    );
+    expect(text("approval_cancelled", { reason: "trust" })).toBe(
+      "trusts the machine that approved this less now, so approve it again",
+    );
   });
 
   it("describes the local review loop", () => {
@@ -207,6 +243,70 @@ describe("a task a machine holds", () => {
       "took this back from engine without waiting for it",
     );
     expect(text("released", { machine: "engine", lost: true })).toBe("took this back: engine no longer has it");
+  });
+
+  it("says which machine was picked for a task on Any machine, and why", () => {
+    expect(text("machine_picked", { machine: "engine", reason: "the most free slots (3)", again: false })).toBe(
+      "picked engine: the most free slots (3)",
+    );
+    expect(
+      text("machine_picked", { machine: "devbox", reason: "the only machine that can take it", again: true }),
+    ).toBe("picked devbox instead: the only machine that can take it");
+    expect(text("machine_go_ahead", { machine: "engine" })).toBe("told engine it may start this");
+    expect(text("machine_pick_lost", { machine: "engine" })).toBe(
+      "lost contact with engine before it started this, and took it back to pick another",
+    );
+  });
+
+  it("says what became of a machine that went away, in full", () => {
+    expect(text("machine_disconnected", { machine: "engine", sailOff: true })).toBe(
+      "lost contact with engine and turned Sail off for this",
+    );
+    expect(text("machine_disconnected", { machine: "engine", sailOff: false })).toBe("lost contact with engine");
+    expect(text("machine_reconnected", { machine: "engine" })).toBe("reached engine again");
+    expect(text("machine_replaced", { machine: "engine", started: false, branch: null, sailOff: false })).toBe(
+      "replaced engine with a new install: this is set to run there",
+    );
+    expect(text("machine_replaced", { machine: "engine", started: false, branch: null, sailOff: true })).toBe(
+      "replaced engine with a new install and turned Sail off for this: this is set to run there",
+    );
+    expect(text("machine_replaced", { machine: "engine", started: true, branch: "fix/1", sailOff: true })).toBe(
+      "replaced engine with a new install and turned Sail off for this: this goes on there from what was last pushed to fix/1",
+    );
+    expect(text("reassigned", { from: "engine", to: "laptop" })).toBe("reassigned this from engine to laptop");
+    const late = {
+      machine: "engine",
+      changes: [{ what: "moved it from in_progress to review" }, { what: "wrote a note", text: "One\n\nTwo" }],
+    };
+    expect(describeEvent(event("late_update_refused", late), ctx)).toMatchObject({
+      text: "didn't apply what engine did after it lost this",
+      quote: "- moved it from in_progress to review\n- wrote a note:\n\n  One\n\n  Two",
+    });
+    const gaveUp = {
+      machine: "engine",
+      stopped: ["Review locally"],
+      left: [],
+      pushed: [{ branch: "feat", count: 3, commits: [{ sha: "abcdef1234", subject: "wip" }] }],
+      kept: [{ path: "/w/a", branch: "feat", why: "uncommitted", detail: "it was in the middle of a merge" }],
+    };
+    expect(describeEvent(event("machine_gave_up", gaveUp), ctx).quote).toBe(
+      [
+        "- Stopped Review locally",
+        "- Pushed 3 commits to `feat`",
+        "  - `abcdef1` wip",
+        "  - and 2 more",
+        "- Not pushed, still in `/w/a`: it was in the middle of a merge",
+      ].join("\n"),
+    );
+    expect(text("machine_gave_up", { ...gaveUp, stays: true })).toBe(
+      "stopped the work on engine for a reassign that failed, so this stays there",
+    );
+    expect(text("branch_forked", { machine: "engine", branch: "feat-laptop", from: "feat", base: "abcdef1234" })).toBe(
+      "forked feat-laptop from feat at abcdef1",
+    );
+    expect(text("branch_forked", { machine: "engine", branch: null, from: null, base: null })).toBe(
+      "found nothing pushed by engine to go on from, so this starts on a new branch",
+    );
   });
 
   it("says a finished task came back by itself, naming the worktrees the machine kept", () => {

@@ -1,54 +1,46 @@
 import {
-  SAIL_ACTIVE_STATUSES,
   ChangeLogFormatError,
-  isRetried,
   isRunningSession,
   isWaitingSession,
-  unretiredKey,
   readChangeLogEntry,
   taskLabel,
-  taskNumberValue,
+  type AttentionRequest,
   type ChangeLogEntry,
   type ChangesResponse,
-  type CopiedEvent,
+  type GaveUp,
   type AgentSessionSnapshot,
+  type T3ThreadSnapshot,
+  type RepoPrReviewed,
   type SailRun,
-  type CopiedUsage,
-  type HandOverRequest,
   type NotifyInput,
   type RunMachine,
-  type HeldEditResult,
   type TaskDetail,
-  type ReferencesUpdate,
-  type TaskState,
+  type Requester,
 } from "@repo/contracts";
-import type { HeldEditRecord, HoldRecord } from "../db/repos/holds.ts";
+import type { HoldRecord, LossRecord } from "../db/repos/holds.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import type { RanOnRecord, TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, notFound } from "../errors.ts";
-import { positionAmong, type Core, type Effects } from "./core.ts";
-import { syncEpicStatus } from "./tasks.ts";
-import {
-  blankTask,
-  copiedEvent,
-  identityOf,
-  readTaskState,
-  referenceOf,
-  referencedIds,
-  writeTaskState,
-} from "./taskState.ts";
+import type { Core, Effects } from "./core.ts";
+import type { ApprovalsService } from "./approvals.ts";
+import { asRequester } from "./requester.ts";
 import type { ResolveMatch } from "./notifications.ts";
-import type { ProjectsService } from "./types.ts";
 
-// A board's side of held tasks (docs/features/fleet.md#held-tasks): which machine holds which task, how
-// far each machine's change log has been applied, and the edits made here that a machine hasn't taken yet.
+// Cortex's side of tasks on its machines (docs/features/fleet.md#held-tasks): which machine each task runs on, and
+// how far each machine's change log has been applied. A machine keeps no copy of a task: a hold says only where it
+// runs, and the work comes with the task (ADR 0042).
 
-/** How much of a task's Logbook goes with it, so an agent on the machine reads the same handover notes. */
-const HANDOVER_EVENTS = 50;
-/** How many of a task's finished Sail runs go with it: Review PRs and Fix PRs count rounds and attempts by them. */
-const HANDOVER_RUNS = 500;
-/** Who refuses an edit in the Logbook: the board, on the machine's word. */
+/** Who writes what a machine reported in the Logbook: Cortex, on the machine's word. */
 const BOARD_ACTOR = "board";
+/** The kinds of entry a machine wrote of the copies it kept before; one still in its log is passed over. */
+const RETIRED_KINDS: ReadonlySet<string> = new Set(["state", "created", "released"]);
+
+/** What a machine tells Cortex is its own doing, or an agent's there: never the owner's. */
+export const machineRequester = (machine: Pick<MachineRecord, "id" | "name">): Requester => ({
+  kind: "runner",
+  id: machine.id,
+  name: machine.name,
+});
 
 /** Where a task ran, as the task keeps it (fleet.md#where-a-task-ran). */
 const ranOnOf = (machine: MachineRecord): RanOnRecord => ({
@@ -57,21 +49,27 @@ const ranOnOf = (machine: MachineRecord): RanOnRecord => ({
   prefix: machine.prefix,
 });
 
-/** Where the board is in a machine's log, and what the machine numbers tasks with. */
+/** The flag on a started task whose machine was replaced. A question an agent had asked stays readable under it. */
+const lostWork = (machine: string, standing: AttentionRequest | null, requestedAt: string): AttentionRequest => ({
+  actor: BOARD_ACTOR,
+  requestedAt,
+  message:
+    `${machine} was replaced by a new install, so work on this that was never pushed is gone. It goes on there from ` +
+    "what was last pushed, if anything was, once its project is set up there. Sail is off for it and nothing starts by " +
+    "itself: look at what is there, then start it again." +
+    (standing ? `\n\n${standing.actor} had asked: ${standing.message}` : ""),
+});
+
+/** Where Cortex is in a machine's log. */
 export interface MachinePosition {
   epoch: string | null;
   appliedLogId: number;
-  prefix: string;
-  /** The highest number seen under the prefix. */
-  counter: number;
 }
 
 export interface ApplyResult {
   /** Entries applied by this call. */
   applied: number;
   appliedLogId: number;
-  /** Tasks the machine says it holds that this board didn't hand it: it is told to drop them. */
-  stray: string[];
   /** Set when an entry couldn't be read; everything before it was applied and the position stays there. */
   error: string | null;
   /** The machine has entries this answer didn't carry: read again. */
@@ -80,71 +78,107 @@ export interface ApplyResult {
 
 export interface HoldsService {
   get(taskId: string): HoldRecord | null;
+  /** Changes each time the task's hold is placed or ended: a start sent under one checks it (remoteWork.ts). */
+  generation(taskId: string): number;
+  /**
+   * The task's fence count (fleet.md#the-dispatch-fence): every hold placed or ended and every stop moves it on, and it
+   * outlives restarts and restores. What is sent to a machine for the task carries it.
+   */
+  fence(taskId: string): number;
+  /** The fence count at the task's last stop: what was sent before it goes nowhere, held or not. */
+  stoppedFence(taskId: string): number;
+  /** The task is being stopped: moves its count on and marks it as the stop's, which the stop carries. */
+  stopped(taskId: string): number;
+  /** On a machine: Cortex took the task from it or stopped it at `fence`. Kept in its database, only ever raised. */
+  revoke(taskId: string, fence: number): void;
+  /** On a machine: whether what was sent for the task at `fence` was overtaken by a loss or a stop since. */
+  revoked(taskId: string, fence: number): boolean;
+  /** On a machine: every task's count it refuses below, which Cortex catches up with (`catchUp`). */
+  floors(): Array<{ taskId: string; below: number }>;
+  /**
+   * On Cortex: raises the task's counts to at least what a machine refuses below, so a board whose counts went back (a
+   * new file) never sends a count the machine already refuses. Answers the count it raised them to, or null when they
+   * were that high already. Only the task being sent there is raised: a machine moves no other task's count. With
+   * `from`, the count a start set out with, it answers null too when the task's count had already moved on from it (a
+   * stop or a placement meanwhile): the raise still happens, but that start may not take it as its own.
+   */
+  catchUp(taskId: string, below: number, from?: number | null): number | null;
   forMachine(machineId: string): HoldRecord[];
   /**
-   * What to send a machine to hand it the task. Throws VALIDATION for a task that can't be handed over (an epic, a
-   * manual or archived task) and CONFLICT for one already held. `remote` is the project's repository, read by the
-   * caller.
+   * Hands a task to a machine (ADR 0042): records that the task runs there from now on, with nothing sent. With `from`,
+   * it moves there from that machine at once; the caller has that one stop and push. Throws VALIDATION for a task that
+   * can't be handed over (an epic, a manual or archived task) and CONFLICT for one held by another machine than `from`.
    */
-  prepare(
+  place(taskId: string, machineId: string, actor: string, opts?: { forRun?: string; from?: string }): TaskDetail;
+  /**
+   * Takes a task back from its machine: nothing comes back from it, as it kept no copy. `why` goes in the Logbook.
+   * Nothing for a task no machine holds.
+   */
+  unplace(
     taskId: string,
-    machineId: string,
-    remote: { remote: string; remoteUrl: string } | null,
-    opts?: { forRun?: string },
-  ): HandOverRequest;
+    actor: string,
+    why?: Record<string, unknown>,
+    /**
+     * The hold's `generation` when the caller decided: a hold placed or ended since (a reply that came late) is left as
+     * it is, and false is answered.
+     */
+    expected?: number,
+  ): boolean;
   /**
-   * Records that the machine took the task, at `head` of its log: what it logged about the task before that is from
-   * an earlier hold. Throws CONFLICT when the task is no longer as `sent` (the state `prepare` read): the machine's
-   * copy is then stale, and the caller takes it back.
+   * The tasks the machine no longer has and hasn't been told to stop and push yet (`lost` until its report comes): a
+   * take-back or a move while it was away, or that it didn't answer (ADR 0042).
    */
-  confirm(taskId: string, machineId: string, sent: TaskState, head: number, actor: string): TaskDetail;
-  /** Takes a task back without its machine. What the machine changed and the board hasn't applied is lost. */
-  forceRelease(taskId: string, actor: string): void;
+  toGiveUp(machineId: string): string[];
+  /**
+   * What the machine is still to be told of the task (`toGiveUp`): its loss, or the task gone with a whole-board
+   * restore (gone_holds, told by its id as there is no task left to carry), with the loss's fence count and the links
+   * to stop there beside the task's own. Null when nothing.
+   */
+  loss(taskId: string, machineId: string): LossRecord | null;
+  /**
+   * The machine's install is being replaced: what it held stays there, as the new install has its id. A started task has
+   * Sail turned off and is flagged for what the old install never pushed.
+   */
+  comeBackReplaced(machineId: string, actor: string): void;
+  /**
+   * The machines a task was moved or taken from that still have to be told to stop and push it (`toGiveUp`): the task
+   * went on at once, so only a new pick on Any machine keeps off them.
+   */
+  stillToTell(taskId: string): string[];
+  /**
+   * Writes down what the machine did when it was told it lost the task, or as it stopped for a move: the report is all
+   * a loss waits for. Nothing to say, nothing written.
+   */
+  gaveUp(taskId: string, machineId: string, report: GaveUp, seq?: number | null): void;
   position(machineId: string): MachinePosition;
-  /**
-   * Applies a machine's log entries in order, each once, in one write. `projectByRemote` maps a repository to this
-   * board's project for it, for tasks made on the machine in a project the board didn't name.
-   */
-  apply(
-    machineId: string,
-    response: Pick<ChangesResponse, "epoch" | "head" | "entries" | "held">,
-    projectByRemote?: ReadonlyMap<string, string>,
-  ): ApplyResult;
-  /** The machine's edits that haven't reached it, in the order they were made. */
-  pendingEdits(machineId: string): HeldEditRecord[];
-  /** The tasks the machine's held ones point at that it doesn't hold, as they stand here, and each held one's epic. */
-  referencesFor(machineId: string): ReferencesUpdate;
-  /** Records the machine's answer to an edit: taken, or refused as the task stands there. */
-  settleEdit(editId: string, result: HeldEditResult): void;
-  /** The next of the board's own task numbers, for a task a machine is making. */
-  allocateNumber(): number;
-  /** Throws CONFLICT when one of the tasks is held, since `what` can't be done to it while a machine orders it. */
-  assertNotHeld(taskIds: readonly string[], what: string): void;
+  /** Applies a machine's log entries in order, each once, in one write. */
+  apply(machineId: string, response: Pick<ChangesResponse, "epoch" | "head" | "entries">): ApplyResult;
 }
 
 export function createHoldsService(
   core: Core,
   deps: {
-    projects: ProjectsService;
+    /** Who is merging the task's pull request now (mergeClaims), or null: a task mid-merge isn't handed over. */
+    merging?: (taskId: string) => string | null;
+    approvals: Pick<ApprovalsService, "assertApproved">;
     detail: (id: string) => TaskDetail;
-    /** Keeps what a machine read of a held task's token usage, inside the write that applies its entry. */
-    keepUsage: (machineId: string, taskId: string, rows: readonly CopiedUsage[]) => void;
     /** Keeps a run the machine's own Sail made, inside the write that applies its entry. */
     keepRun?: (run: SailRun, machine: RunMachine) => void;
-    /** Raises a notification the machine raised, by this board's switches. */
+    /** Keeps what the machine's Sail did on another person's PR, inside the write that applies its entry. */
+    keepRepoPr?: (reviewed: RepoPrReviewed, machineId: string) => void;
+    /** Raises a notification the machine raised, by Cortex's switches. */
     notify?: (input: NotifyInput) => void;
     /** Marks read what the machine marked read. */
     resolve?: (match: ResolveMatch) => void;
-    /** Ends a machine's runs the board has going, when nothing on the machine will end them any more. */
-    endMachineRuns?: (machineId: string, error: string) => void;
-    /** An automation's title, for saying which run stops a hand-over. */
-    automationTitle?: (key: string) => string;
-    /** Takes back the session requests the board passed to the machine for the task, once its hold ends. */
-    takeBackRequests?: (taskId: string, machineId: string, opts: { forced: boolean }) => void;
+    /** Ends a machine's runs Cortex has going, when nothing on the machine will end them any more. */
+    endMachineRuns?: (machineId: string, error: string, taskId?: string) => void;
   },
 ): HoldsService {
   const { repos } = core;
   const holds = repos.holds;
+  // A count past the last one a board counts to exactly, from a build before the limits, would stop Stop and placement
+  // counting on: brought back as the board opens. Any count below that, the board's own included, is kept.
+  holds.capFences();
 
   const machineOf = (id: string): MachineRecord => {
     const machine = repos.fleet.get(id);
@@ -156,32 +190,35 @@ export function createHoldsService(
     if (!task) throw notFound("Task", id);
     return task;
   };
-
-  /** Gives a retried run its key back (the machine refused the retry), unless another run has taken it since. */
-  const unretire = (runId: string): void => {
-    const run = repos.sailRuns.get(runId);
-    if (!run || !isRetried(run.dedupeKey)) return;
-    const dedupeKey = unretiredKey(run.dedupeKey);
-    if (repos.sailRuns.exists(run.automation, dedupeKey, run.dryRun)) return;
-    // A failed run on a task was flagged until the retry lifted it; nothing redoes it now, so the flag stands again.
-    const needsAttention = run.needsAttention || (run.status === "failed" && run.taskId !== null && !run.dismissedAt);
-    repos.sailRuns.update({ ...run, dedupeKey, needsAttention, updatedAt: core.now().toISOString() });
+  /** Refuses a hand-over while the task's PR is being merged here: the machine would find it merged under it. */
+  const notMerging = (task: TaskRecord): void => {
+    const by = deps.merging?.(task.id);
+    if (by)
+      throw new AppError("CONFLICT", `${taskLabel(task)} is being merged by ${by}; hand it over once that's done`);
   };
 
   /**
-   * The machine's sessions on the task are read there and reach the board only with its changes to the task, which end
-   * with the hold. One that still says it runs would say so for good, so it becomes unknown: the board can't tell.
+   * The machine's sessions on the task are read there and reach Cortex only while it holds the task. One that still
+   * says it runs would say so for good, so it becomes unknown: Cortex can't tell.
    */
   const forgetMachineSessions = (taskId: string, instanceId: string): void => {
     for (const row of repos.links.forTasks([taskId])) {
-      if (row.kind !== "agent_session" || !row.ref_json || !row.snapshot_json) continue;
+      if ((row.kind !== "agent_session" && row.kind !== "t3_thread") || !row.ref_json || !row.snapshot_json) continue;
       try {
         const ref = JSON.parse(row.ref_json) as { machine?: { id?: unknown }; harness?: unknown; sessionId?: unknown };
+        if (row.kind === "t3_thread") {
+          // A thread in the machine's T3 Code, read there too.
+          if (ref.machine?.id !== instanceId) continue;
+          const thread = JSON.parse(row.snapshot_json) as T3ThreadSnapshot;
+          repos.links.setSnapshot(row.id, JSON.stringify({ ...thread, status: "idle" }), core.now().toISOString());
+          deps.resolve?.({ keyPrefix: `waiting:${row.id}:` });
+          continue;
+        }
         const snapshot = JSON.parse(row.snapshot_json) as AgentSessionSnapshot;
         if (ref.machine?.id !== instanceId || !isRunningSession(snapshot.status)) continue;
         const { lastActivityAt: _waitedSince, ...rest } = snapshot;
         repos.links.setSnapshot(row.id, JSON.stringify({ ...rest, status: "unknown" }), core.now().toISOString());
-        // Nor can the board tell it still waits: what it said of the wait is over (links.ts notifyOnChange).
+        // Nor can Cortex tell it still waits: what it said of the wait is over (links.ts notifyOnChange).
         if (isWaitingSession(snapshot.status)) {
           deps.resolve?.({ keyPrefix: `session:${String(ref.harness)}:${String(ref.sessionId)}:` });
           deps.resolve?.({ keyPrefix: `waiting:${row.id}:` });
@@ -192,7 +229,22 @@ export function createHoldsService(
     }
   };
 
-  /** Ends a hold inside a write, saying why in the task's Logbook. Its waiting edits become the task's own state. */
+  /** The task left the machine picked for it (ADR 0039): the next start picks again. */
+  const pickEnded = (taskId: string, machineId: string): void => {
+    const pick = repos.machinePicks.get(taskId);
+    if (!pick || pick.machineId !== machineId) return;
+    repos.machinePicks.put({ ...pick, machineId: null });
+  };
+
+  /** Ends a hold inside a write. False when there was none. */
+  const endHold = (taskId: string, machine: MachineRecord): boolean => {
+    if (!holds.delete(taskId)) return false;
+    forgetMachineSessions(taskId, machine.instanceId);
+    pickEnded(taskId, machine.id);
+    return true;
+  };
+
+  /** Ends a hold inside a write, saying why in the task's Logbook. */
   const dropHold = (
     taskId: string,
     machine: MachineRecord,
@@ -200,244 +252,195 @@ export function createHoldsService(
     why: Record<string, unknown>,
     fx: Effects,
   ): void => {
-    for (const edit of holds.editsForTask(taskId)) holds.deleteEdit(edit.id);
-    if (!holds.delete(taskId)) return;
-    forgetMachineSessions(taskId, machine.instanceId);
+    if (!endHold(taskId, machine)) return;
     fx.log(taskId, actor, "released", { machine: machine.name, ...why });
-    deps.takeBackRequests?.(taskId, machine.id, { forced: why.forced === true || why.lost === true });
   };
 
-  /** Removes an edit whose outcome the board now has, with the Logbook entries it wrote when it showed the edit early. */
-  const finishEdit = (edit: HeldEditRecord): void => {
-    holds.deleteEvents(edit.eventIds);
-    holds.deleteEdit(edit.id);
+  /**
+   * The machine no longer has the task and hasn't been told: it is told to stop and push (`toGiveUp`), what it says of
+   * the task meanwhile is news only, and what was going there on it is over as far as Cortex goes.
+   */
+  const loseHold = (task: TaskRecord, machine: MachineRecord, why: string): void => {
+    holds.setLost({ taskId: task.id, machineId: machine.id, lostAt: core.now().toISOString() });
+    deps.endMachineRuns?.(machine.id, why, task.id);
   };
 
-  /** Writes a machine's state of a task over the board's, with the Logbook entries the machine logged. */
-  const applyState = (
-    task: TaskRecord,
-    payload: { state: TaskState; events: CopiedEvent[]; usage?: CopiedUsage[] | undefined },
-    entryId: number,
-    machine: MachineRecord,
-    fx: Effects,
-  ): void => {
-    const statusChanged = payload.state.task.status !== task.status;
-    const lane = repos.tasks.lane(task.projectId, payload.state.task.status).filter((t) => t.id !== task.id);
-    // The lane is the board's: a task that changed column goes to the end of its new one.
-    const base = statusChanged ? { ...task, position: positionAmong(lane, {}) } : task;
-    const saved = writeTaskState(repos, base, payload.state, { actor: machine.name });
-    for (const edit of holds.editsForTask(task.id)) {
-      if (edit.settledHead !== null && edit.settledHead <= entryId) finishEdit(edit);
-    }
-    if (payload.usage) deps.keepUsage(machine.id, task.id, payload.usage);
-    for (const event of payload.events) fx.replay(task.id, event);
-    fx.task(task.id);
-    if (statusChanged && task.parentId) syncEpicStatus(repos, task.parentId, machine.name, fx);
-    for (const id of new Set([task.resolvedByTaskId, saved.resolvedByTaskId])) {
-      if (id && task.resolvedByTaskId !== saved.resolvedByTaskId) fx.detail(id);
-    }
-  };
-
-  /** A task made on the machine: the board's row for it, held by that machine from the start. */
-  const applyCreated = (
-    entry: Extract<ChangeLogEntry, { kind: "created" }>,
-    machine: MachineRecord,
-    projectByRemote: ReadonlyMap<string, string>,
-    fx: Effects,
-  ): void => {
-    const { identity, project: copied, state } = entry.payload;
-    const byRemote = copied.remote ? projectByRemote.get(copied.remote) : undefined;
-    // The board's own id for the project, else the same repository, else General: never a lane made unasked.
-    const project =
-      repos.projects.get(copied.id) ?? (byRemote ? repos.projects.get(byRemote) : null) ?? deps.projects.general();
-    const at = core.now().toISOString();
-    let { number } = identity;
-    const prefix = identity.numberPrefix;
-    const taken = repos.tasks.byNumberAny(number, prefix);
-    // Never expected: the board gave out the plain numbers and each prefix has one counter. A clash keeps the task.
-    if (taken) number = prefix ? repos.tasks.nextMachineNumber(prefix) : repos.tasks.nextNumber();
-    if (prefix) {
-      repos.tasks.raiseMachineCounter(prefix, number);
-      if (!machine.prefixFixed) repos.fleet.update({ ...machine, prefixFixed: true });
-    }
-    const epic = entry.payload.epicId ? repos.tasks.get(entry.payload.epicId) : null;
-    const parentId = epic?.kind === "epic" && epic.projectId === project.id && !epic.archivedAt ? epic.id : null;
-    const task: TaskRecord = {
-      ...blankTask(identity.id, number, prefix, project.id, at),
-      kind: identity.kind,
-      parentId,
-      createdBy: identity.createdBy,
-      createdAt: identity.createdAt,
-      title: state.task.title,
-      status: state.task.status,
-      position: positionAmong(repos.tasks.lane(project.id, state.task.status), {}),
-      ranOn: ranOnOf(machine),
-    };
-    repos.tasks.insert(task);
-    holds.insert({ taskId: task.id, machineId: machine.id, heldAt: at, afterLogId: 0 });
-    applyState(task, entry.payload, entry.id, machine, fx);
-    if (taken)
-      fx.log(task.id, BOARD_ACTOR, "renumbered", { from: `${prefix}${identity.number}`, machine: machine.name });
-    if (parentId) {
-      fx.log(parentId, machine.name, "child_added", { task: taskNumberValue(task), title: task.title });
-      syncEpicStatus(repos, parentId, machine.name, fx);
-    }
-  };
-
-  const applyEntry = (
-    entry: ChangeLogEntry,
-    machine: MachineRecord,
-    projectByRemote: ReadonlyMap<string, string>,
-    fx: Effects,
-  ): void => {
+  const applyEntry = (entry: ChangeLogEntry, machine: MachineRecord): void => {
     // A machine's runs and notifications are history and news, not the task's state: whoever holds the task now,
-    // and whether or not it is still held, they are the board's to keep.
-    if (entry.kind === "run")
-      return deps.keepRun?.(entry.payload.run, {
-        id: machine.id,
-        name: machine.name,
-      });
-    if (entry.kind === "notice") {
-      const { payload } = entry;
-      if ("resolve" in payload) {
-        if ("taskId" in payload.resolve && !repos.tasks.get(payload.resolve.taskId)) return;
-        return deps.resolve?.(payload.resolve);
-      }
-      const { notice } = payload;
-      const taskId = notice.taskId && repos.tasks.get(notice.taskId) ? notice.taskId : null;
-      return deps.notify?.({ ...notice, taskId });
+    // and whether or not it is still held, they are Cortex's to keep.
+    const lost = entry.taskId ? holds.lost(entry.taskId, machine.id) : null;
+    if (entry.kind === "run") {
+      const { run } = entry.payload;
+      // The flag would ask for something about a task that is elsewhere now.
+      return deps.keepRun?.(lost ? { ...run, needsAttention: false } : run, { id: machine.id, name: machine.name });
     }
-    const task = repos.tasks.getAny(entry.taskId);
-    const hold = holds.get(entry.taskId);
-    // Entries from before this hold began (the task was taken back by force, then handed over again) are skipped
-    // like those of a task the machine doesn't hold: what they say was given up.
-    const held = hold?.machineId === machine.id && entry.id > hold.afterLogId;
-    if (entry.kind === "created" && !task) return applyCreated(entry, machine, projectByRemote, fx);
-    // A task this board doesn't have the machine holding (taken back by force, say): its changes aren't the board's.
-    if (!task || !held) return;
-    applyState(task, entry.payload, entry.id, machine, fx);
-    if (entry.kind !== "released") return;
-    // A finished task the board took back by itself says so, with the worktrees the machine kept for work not pushed.
-    const handBack = entry.payload.handBack;
-    dropHold(task.id, machine, machine.name, handBack ? { handedBack: handBack.reason, kept: handBack.kept } : {}, fx);
+    if (entry.kind === "repo_pr") return deps.keepRepoPr?.(entry.payload, machine.id);
+    if (lost) return;
+    const { payload } = entry;
+    if ("resolve" in payload) {
+      if ("taskId" in payload.resolve && !repos.tasks.get(payload.resolve.taskId)) return;
+      return deps.resolve?.(payload.resolve);
+    }
+    const { notice } = payload;
+    const taskId = notice.taskId && repos.tasks.get(notice.taskId) ? notice.taskId : null;
+    return deps.notify?.({ ...notice, taskId });
+  };
+
+  /** Throws why the task can't go to the machine now, `from` being the one it is taken over from. */
+  const refuseHandOver = (task: TaskRecord, opts: { from?: string }): void => {
+    const label = taskLabel(task);
+    if (task.kind === "epic") {
+      throw new AppError("VALIDATION", `${label} is an epic; hand over its tasks, which are what an agent works on`);
+    }
+    if (task.manual) throw new AppError("VALIDATION", `${label} is a manual task, which no machine works on`);
+    if (task.archivedAt !== null) throw new AppError("VALIDATION", `${label} is archived; unarchive it first`);
+    notMerging(task);
+    const hold = holds.get(task.id);
+    if (hold && hold.machineId !== opts.from) {
+      const holder = repos.fleet.get(hold.machineId)?.name ?? "a machine";
+      throw new AppError("CONFLICT", `${label} is already held by ${holder}; take it back first`);
+    }
+    // A reassigned task goes on as it was, with its machine told what Cortex knows: approved or not.
+    if (!opts.from) deps.approvals.assertApproved(task.id);
   };
 
   return {
     get: (taskId) => holds.get(taskId),
+    generation: (taskId) => holds.generation(taskId),
+    fence: (taskId) => holds.fence(taskId),
+    stoppedFence: (taskId) => holds.stoppedFence(taskId),
+    stopped: (taskId) => core.write(() => holds.bumpFence(taskId, true)),
+    revoke: (taskId, fence) => core.write(() => holds.revoke(taskId, fence)),
+    revoked: (taskId, fence) => fence < holds.revokedBelow(taskId),
+    floors: () => holds.revokedAll(),
+    catchUp: (taskId, below, from) =>
+      core.write(() => {
+        const seq = holds.fence(taskId);
+        if (seq >= below) return null;
+        // Read in the same transaction as the raise: a stop made while the machine was asked is seen here, not erased.
+        const overtaken = from != null && (seq !== from || holds.stoppedFence(taskId) > from);
+        holds.raiseFence(taskId, below);
+        return overtaken ? null : holds.fence(taskId);
+      }),
     forMachine: (machineId) => holds.forMachine(machineId),
 
-    prepare(taskId, machineId, remote, opts = {}) {
-      const task = taskOf(taskId);
-      const machine = machineOf(machineId);
-      const label = taskLabel(task);
-      if (task.kind === "epic") {
-        throw new AppError("VALIDATION", `${label} is an epic; hand over its tasks, which are what an agent works on`);
-      }
-      if (task.manual) throw new AppError("VALIDATION", `${label} is a manual task, which no machine works on`);
-      if (task.archivedAt !== null) throw new AppError("VALIDATION", `${label} is archived; unarchive it first`);
-      // The project waits for its held tasks to come back; handing it another would keep it waiting.
-      const waiting = deps.projects.get(task.projectId).waiting;
-      if (waiting) {
-        const done = waiting.action === "delete" ? "deleted" : "archived";
-        throw new AppError(
-          "CONFLICT",
-          `${label} isn't handed over: its project is ${done} once ${waiting.tasks.join(", ")} ` +
-            `${waiting.tasks.length === 1 ? "is" : "are"} back from ${waiting.machines.join(", ") || "their machine"}. ` +
-            "The user can cancel that in the project's settings, then hand it over",
-        );
-      }
-      const hold = holds.get(taskId);
-      if (hold) {
-        const holder = repos.fleet.get(hold.machineId)?.name ?? "a machine";
-        throw new AppError("CONFLICT", `${label} is already held by ${holder}; take it back first`);
-      }
-      // A run going here would go on with the task held there, and its key no longer stops the machine's Sail
-      // doing the same work: one engine per task. Start planned's own hand-over is the run that sends it.
-      const going = repos.sailRuns
-        .forTask(taskId, HANDOVER_RUNS)
-        .find(
-          (run) => !run.dryRun && !run.machine && run.id !== opts.forRun && SAIL_ACTIVE_STATUSES.includes(run.status),
-        );
-      if (going) {
-        const title = deps.automationTitle?.(going.automation) ?? "A Sail run";
-        const what = going.status === "queued" ? "is queued" : "is running";
-        throw new AppError("CONFLICT", `${title} ${what} for ${label}; hand it over once that finishes`);
-      }
-      const project = deps.projects.get(task.projectId);
-      const state = readTaskState(repos, task);
-      return {
-        identity: identityOf(task),
-        project: {
-          id: project.id,
-          title: project.title,
-          remote: remote?.remote ?? null,
-          remoteUrl: remote?.remoteUrl ?? null,
-        },
-        epicId: task.parentId,
-        state,
-        events: repos.logbook.recent(taskId, HANDOVER_EVENTS).map(copiedEvent),
-        references: repos.tasks.getMany(referencedIds(task, state)).map(referenceOf),
-        runs: repos.sailRuns
-          .forTask(taskId, HANDOVER_RUNS)
-          .filter((run) => !run.dryRun && run.finishedAt !== null)
-          .map(({ machine: _machine, ...run }) => run),
-        // This board sets each project's folder on its machines (ADR 0019), and names the machine in what it says.
-        checkouts: true,
-        machineName: machine.name,
-      };
-    },
-
-    confirm(taskId, machineId, sent, head, actor) {
+    place(taskId, machineId, actor, opts = {}) {
       core.write((fx) => {
         const task = taskOf(taskId);
         const machine = machineOf(machineId);
-        if (holds.get(taskId)) throw new AppError("CONFLICT", `${taskLabel(task)} is already held`);
-        // The whole state, not only when the task was last touched: a link or a label added meanwhile doesn't
-        // stamp the task, and the machine's first entry would take it away again.
-        if (JSON.stringify(readTaskState(repos, task)) !== JSON.stringify(sent)) {
-          throw new AppError("CONFLICT", `${taskLabel(task)} changed while it was being handed over; try again`);
+        refuseHandOver(task, opts);
+        // Back on a machine still to be told it lost the task, or that it was gone: it goes on with it there instead.
+        holds.deleteLost(taskId, machineId);
+        holds.deleteGone(taskId, machineId);
+        const from = opts.from ? machineOf(opts.from) : null;
+        if (from) {
+          // Told to stop and push now when it is connected, else once it is (sync.ts, giveUpThere).
+          loseHold(task, from, `${taskLabel(task)} was moved from ${from.name} to ${machine.name}`);
+          endHold(taskId, from);
         }
-        holds.insert({ taskId, machineId, heldAt: core.now().toISOString(), afterLogId: head });
-        // Kept once the task is back, so the card still says where it ran.
-        repos.tasks.update({ ...task, ranOn: ranOnOf(machine) });
-        fx.log(taskId, actor, "handed_over", { machine: machine.name });
+        holds.insert({ taskId, machineId, heldAt: core.now().toISOString() });
+        // Kept once the task is back, so the card still says where it ran. A task that was moved also runs there from
+        // now on, whatever was chosen before.
+        repos.tasks.update({ ...task, ranOn: ranOnOf(machine), ...(from ? { runOn: machine.id } : {}) });
+        if (from) fx.log(taskId, actor, "reassigned", { from: from.name, to: machine.name });
+        else fx.log(taskId, actor, "handed_over", { machine: machine.name });
       });
       return deps.detail(taskId);
     },
 
-    forceRelease(taskId, actor) {
-      core.write((fx) => {
-        const task = taskOf(taskId);
+    unplace(taskId, actor, why = {}, expected) {
+      return core.write((fx) => {
         const hold = holds.get(taskId);
-        if (!hold) throw new AppError("VALIDATION", `${taskLabel(task)} isn't held by a machine`);
-        dropHold(taskId, machineOf(hold.machineId), actor, { forced: true }, fx);
+        if (!hold) return false;
+        if (expected !== undefined && holds.generation(taskId) !== expected) return false;
+        const machine = machineOf(hold.machineId);
+        // A finished task's hand-back has cleaned up there already; a take-back still has the machine stop and push.
+        if (!why.handedBack)
+          loseHold(taskOf(taskId), machine, `${taskLabel(taskOf(taskId))} was taken back from ${machine.name}`);
+        dropHold(taskId, machine, actor, why, fx);
+        return true;
+      });
+    },
+
+    toGiveUp: (machineId) => [...holds.lostBy(machineId), ...holds.goneBy(machineId)],
+    loss: (taskId, machineId) => holds.loss(taskId, machineId),
+
+    comeBackReplaced(machineId, actor) {
+      core.write((fx) => {
+        const machine = machineOf(machineId);
+        const replacedAt = core.now().toISOString();
+        // The task still runs there: the new install has its id, and nothing kept there to lose but the worktree, whose
+        // unpushed work the flag below names.
+        for (const { taskId } of holds.forMachine(machineId)) {
+          const task = repos.tasks.getAny(taskId);
+          const started = task?.archivedAt === null && (task.status === "in_progress" || task.status === "review");
+          if (started) deps.endMachineRuns?.(machineId, `${machine.name} was replaced by a new install`, taskId);
+          if (!task) continue;
+          // Losing contact turned it off; on again since, it would start on an install that has nothing set up yet.
+          const sailOff = task.status !== "done" && task.sail === true;
+          const runsOn = task.runOn ?? repos.projects.get(task.projectId)?.runOn;
+          repos.tasks.update({
+            ...task,
+            ...(runsOn === machineId || task.status === "done" ? {} : { runOn: machineId }),
+            ...(started ? { attentionRequest: lostWork(machine.name, task.attentionRequest, replacedAt) } : {}),
+            ...(sailOff ? { sail: false } : {}),
+          });
+          fx.log(taskId, actor, "machine_replaced", { machine: machine.name, started, sailOff });
+          fx.task(taskId);
+        }
+        // The old install can't be told to give up what it lost: it is gone.
+        for (const taskId of holds.lostBy(machineId)) {
+          holds.deleteLost(taskId, machineId);
+          fx.task(taskId);
+        }
+        for (const taskId of holds.goneBy(machineId)) holds.deleteGone(taskId, machineId);
+      });
+    },
+
+    stillToTell: (taskId) => holds.lostOf(taskId),
+
+    gaveUp(taskId, machineId, report, seq) {
+      core.write((fx) => {
+        const loss = holds.loss(taskId, machineId);
+        // Only the loss it answers: one since (taken back again after it came back) still waits for its own report.
+        const answers = loss !== null && (seq === undefined || seq === null || loss.seq === seq);
+        if (loss?.gone) {
+          // No task to write the report on.
+          if (answers) holds.deleteGone(taskId, machineId);
+          return;
+        }
+        const stays = !loss && holds.get(taskId)?.machineId === machineId;
+        // The task left at once, and this is the one report of its move (ADR 0042): there is nothing to wait for after.
+        if (answers) holds.deleteLost(taskId, machineId);
+        const { stopped, left, pushed, kept } = report;
+        if (stopped.length + left.length + pushed.length + kept.length === 0) return;
+        fx.log(taskId, BOARD_ACTOR, "machine_gave_up", {
+          machine: machineOf(machineId).name,
+          stopped,
+          left,
+          pushed,
+          kept,
+          ...(stays ? { stays } : {}),
+        });
       });
     },
 
     position(machineId) {
-      const machine = machineOf(machineId);
+      machineOf(machineId);
       const sync = holds.sync(machineId);
-      return {
-        epoch: sync.epoch,
-        appliedLogId: sync.appliedLogId,
-        prefix: machine.prefix,
-        counter: repos.tasks.machineCounter(machine.prefix),
-      };
+      return { epoch: sync.epoch, appliedLogId: sync.appliedLogId };
     },
 
-    apply(machineId, response, projectByRemote = new Map()) {
-      return core.write((fx) => {
+    apply(machineId, response) {
+      const from = machineRequester(machineOf(machineId));
+      const work = (): ApplyResult => {
         const machine = machineOf(machineId);
         const sync = holds.sync(machineId);
         let cursor = sync.appliedLogId;
         if (sync.epoch !== null && sync.epoch !== response.epoch) {
-          // Another log: the machine's database was replaced, and its ids start again. The copies it had are gone.
+          // Another log: the machine's database was replaced, and its ids start again. The runs it had going are gone
+          // with it: nothing will end them but this.
           cursor = 0;
-          holds.resetLogPositions(machineId);
-          for (const hold of holds.forMachine(machineId)) {
-            if (!response.held.includes(hold.taskId)) dropHold(hold.taskId, machine, BOARD_ACTOR, { lost: true }, fx);
-          }
-          // The runs it had going are gone with its database: nothing will end them but this.
           deps.endMachineRuns?.(machineId, `${machine.name}'s database was replaced before this run finished`);
         }
         let applied = 0;
@@ -445,6 +448,10 @@ export function createHoldsService(
         for (const stored of response.entries) {
           // Applied before: a connection that dropped after the answer left sends the same entries again.
           if (stored.id <= cursor) continue;
+          if (RETIRED_KINDS.has(stored.kind)) {
+            cursor = stored.id;
+            continue;
+          }
           let entry: ChangeLogEntry;
           try {
             entry = readChangeLogEntry(stored);
@@ -453,77 +460,15 @@ export function createHoldsService(
             error = cause.message;
             break;
           }
-          applyEntry(entry, machine, projectByRemote, fx);
+          applyEntry(entry, machine);
           cursor = stored.id;
           applied += 1;
         }
         holds.setSync({ machineId, epoch: response.epoch, appliedLogId: cursor });
-        // Only once the whole log is read: a task made on the machine has no hold here until its `created` entry is
-        // applied, and that entry may be past what this answer carried or past one that couldn't be read.
-        const caughtUp = error === null && cursor >= response.head;
-        const stray = caughtUp ? response.held.filter((id) => holds.get(id)?.machineId !== machineId) : [];
-        return { applied, appliedLogId: cursor, stray, error, more: error === null && cursor < response.head };
-      });
-    },
-
-    pendingEdits: (machineId) => holds.editsForMachine(machineId).filter((e) => e.settledHead === null),
-
-    referencesFor(machineId) {
-      const held = holds.forMachine(machineId).map((h) => h.taskId);
-      const heldSet = new Set(held);
-      const ids = new Set<string>();
-      const tasks = repos.tasks.getMany(held).toSorted((a, b) => a.id.localeCompare(b.id));
-      for (const task of tasks) {
-        for (const id of referencedIds(task, readTaskState(repos, task))) if (!heldSet.has(id)) ids.add(id);
-      }
-      const references = repos.tasks
-        .getMany([...ids])
-        .map(referenceOf)
-        .toSorted((a, b) => a.id.localeCompare(b.id));
-      // An epic in the trash is none, as the board shows it.
-      const known = new Set(references.map((r) => r.id));
-      return {
-        references,
-        epics: Object.fromEntries(
-          tasks.map((t) => [t.id, t.parentId !== null && known.has(t.parentId) ? t.parentId : null]),
-        ),
+        // What the machine lost stays until it has been told and has answered (gaveUp), never by a read of its log.
+        return { applied, appliedLogId: cursor, error, more: error === null && cursor < response.head };
       };
-    },
-
-    settleEdit(editId, result) {
-      core.write((fx) => {
-        const edit = holds.edit(editId);
-        if (!edit) return;
-        if (!result.applied) {
-          // What the board showed early is taken back; the machine's next entry puts the task as it is there.
-          finishEdit(edit);
-          // A retry is the run's key, which no entry carries back: the run is put as it was.
-          if (edit.op === "sail.retry") unretire(String(edit.args[0]));
-          // A session the machine wouldn't start: the board's copy of the request goes, so it doesn't hold the
-          // one-per-hour rule here for a session that never came.
-          if (edit.op === "taskSessions.request" && edit.ids[0]) repos.taskSessionRequests.delete(edit.ids[0]);
-          fx.log(edit.taskId, BOARD_ACTOR, "edit_refused", { edit: edit.op, reason: result.error ?? "" });
-          return;
-        }
-        // The entry with the outcome may have been applied already, on the poll that was waiting meanwhile.
-        if (result.head <= holds.sync(edit.machineId).appliedLogId) finishEdit(edit);
-        else holds.settleEdit(editId, result.head);
-        fx.task(edit.taskId);
-      });
-    },
-
-    allocateNumber: () => core.write(() => repos.tasks.nextNumber()),
-
-    assertNotHeld(taskIds, what) {
-      const held = holds.forTasks(taskIds);
-      const first = [...held.values()][0];
-      if (!first) return;
-      const task = repos.tasks.getAny(first.taskId);
-      const machine = repos.fleet.get(first.machineId)?.name ?? "a machine";
-      throw new AppError(
-        "CONFLICT",
-        `${task ? taskLabel(task) : "A task"} is held by ${machine}, so it can't be ${what}; take it back first`,
-      );
+      return asRequester(from, () => core.write(work));
     },
   };
 }

@@ -97,13 +97,18 @@ async function nodeArchive(platform: ServerPlatform, cacheDir: string): Promise<
  */
 export async function buildServerTarballs(options: {
   distDir: string;
+  /** The built web app, which the local server of a machine's background service shows. */
+  webDir: string;
   outDir: string;
   cacheDir: string;
   version: string;
   platforms: readonly ServerPlatform[];
 }): Promise<string[]> {
-  const { distDir, outDir, cacheDir, version, platforms } = options;
+  const { distDir, webDir, outDir, cacheDir, version, platforms } = options;
   if (!existsSync(join(distDir, "server.mjs"))) throw new Error(`no bundle in ${distDir}; run the bundle first`);
+  if (!existsSync(join(webDir, "index.html"))) {
+    throw new Error(`no web app in ${webDir}; run \`pnpm --filter @repo/web build\` first`);
+  }
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
   const work = mkdtempSync(join(tmpdir(), `${LAUNCHER_NAME}-tarball-`));
@@ -122,6 +127,8 @@ export async function buildServerTarballs(options: {
       mkdirSync(join(root, "lib"));
       cpSync(join(distDir, "server.mjs"), join(root, "lib", "server.mjs"));
       cpSync(join(distDir, "migrations"), join(root, "lib", "migrations"), { recursive: true });
+      // Beside server.mjs, where config.ts looks for it.
+      cpSync(webDir, join(root, "lib", "web"), { recursive: true });
       cpSync(join(unpacked, nodeDir, "bin", "node"), join(root, "lib", "node"));
       cpSync(join(unpacked, nodeDir, "LICENSE"), join(root, "lib", "NODE-LICENSE"));
       chmodSync(join(root, "lib", "node"), 0o755);

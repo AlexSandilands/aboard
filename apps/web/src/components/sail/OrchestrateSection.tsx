@@ -5,7 +5,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useNow } from "~/hooks/useNow";
 import { cn } from "~/lib/utils";
 import { useRunOrchestrateNow } from "~/state/mutations";
-import { useSailOverview, useOrchestrateState } from "~/state/queries";
+import { useOrchestrateState } from "~/state/queries";
 import { lastRunText, orchestrateLine } from "./orchestrate.logic";
 import { RunHistoryLink } from "./RunHistoryLink";
 import { ScopeCard } from "./ScopeRow";
@@ -25,11 +25,10 @@ export function OrchestrateSection({
   title: string;
   projectId: string;
 }) {
-  const overview = useSailOverview();
   const state = useOrchestrateState(projectId);
   const run = useRunOrchestrateNow(projectId);
   const now = useNow(1_000);
-  const line = state.data ? orchestrateLine(state.data, overview.data?.engine, now) : null;
+  const line = state.data ? orchestrateLine(state.data, now) : null;
   const going = line?.kind === "running" || line?.kind === "requested" || run.isPending;
   return (
     <ScopeCard>
@@ -42,7 +41,9 @@ export function OrchestrateSection({
                 <p
                   aria-live="polite"
                   className={cn(
-                    "min-w-0 flex-1 truncate text-2xs",
+                    "min-w-0 flex-1 text-2xs",
+                    // Why nothing runs has to be readable to the end; the buttons leave it half the width.
+                    line.kind === "held" ? "text-pretty wrap-break-word" : "truncate",
                     line.kind === "countdown" ? "text-foreground tabular-nums" : "text-muted-foreground",
                     line.kind === "running" && "text-info-foreground",
                   )}
@@ -63,7 +64,7 @@ export function OrchestrateSection({
           <Button
             size="compact"
             variant="outline"
-            disabled={going}
+            disabled={going || state.data.hold === "machine"}
             aria-label={`Run ${automation.title} in ${title} now`}
             onClick={() => run.mutate()}
           >

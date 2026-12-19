@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { AgentJob } from "./headlessAgent.ts";
+import type { AgentJob, RunAgent } from "./headlessAgent.ts";
+import { asHeadlessExecutor } from "./headlessExecutor.ts";
 import { globMatches } from "./runPolicy.ts";
 import {
-  createIssueImporter,
   importArgs,
   importEnv,
   importSettings,
@@ -10,9 +10,15 @@ import {
   importOutcome,
   IMPORT_OUTPUT_SCHEMA,
   parseConnectedMcpServers,
+  runImportAgent,
   writeToolDenyRules,
+  type ImportRun,
   type IssueSource,
 } from "./headlessImport.ts";
+
+/** An import run on this machine, its CLI faked by `runAgent`. */
+const importer = (runAgent: RunAgent) => (run: ImportRun) =>
+  runImportAgent({ agent: asHeadlessExecutor(runAgent), cliFor: () => null }, run);
 
 const github: IssueSource = {
   kind: "issue",
@@ -43,10 +49,16 @@ const ticket: IssueSource = {
 
 describe("import arguments", () => {
   it("runs a GitHub issue with no tools and no MCP servers", () => {
-    const args = importArgs({ model: "haiku", budgetUsd: 0.5, source: github, settingsPath: "/tmp/ignored.json" });
+    const args = importArgs({ model: "haiku", budgetUsd: 0.5, kind: "summary", settingsPath: "/tmp/ignored.json" });
     expect(args[args.indexOf("--model") + 1]).toBe("haiku");
     expect(args).not.toContain("--effort");
-    const effortful = importArgs({ model: "haiku", effort: "low", budgetUsd: 0.5, source: github, settingsPath: null });
+    const effortful = importArgs({
+      model: "haiku",
+      effort: "low",
+      budgetUsd: 0.5,
+      kind: "summary",
+      settingsPath: null,
+    });
     expect(effortful[effortful.indexOf("--effort") + 1]).toBe("low");
     expect(args[args.indexOf("--tools") + 1]).toBe("");
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
@@ -62,18 +74,18 @@ describe("import arguments", () => {
   });
 
   it("runs a GitHub milestone locked down like an issue", () => {
-    const args = importArgs({ model: "haiku", budgetUsd: 0.5, source: milestone, settingsPath: "/tmp/ignored.json" });
+    const args = importArgs({ model: "haiku", budgetUsd: 0.5, kind: "summary", settingsPath: "/tmp/ignored.json" });
     expect(args[args.indexOf("--tools") + 1]).toBe("");
     expect(args).toContain("--strict-mcp-config");
     expect(args).not.toContain("--settings");
-    expect(importEnv("milestone")).toBeUndefined();
+    expect(importEnv("summary")).toBeUndefined();
   });
 
   it("lets a ticket run use the user's MCP servers, with its permissions in a settings file", () => {
     const args = importArgs({
       model: "haiku",
       budgetUsd: 0.5,
-      source: ticket,
+      kind: "ticket",
       settingsPath: "/tmp/import/settings.json",
     });
     expect(args).not.toContain("--strict-mcp-config");
@@ -95,10 +107,10 @@ describe("import arguments", () => {
 });
 
 describe("import environment", () => {
-  it("sets the import environment per source", () => {
-    // A ticket run connects the user's MCP servers before its first turn; a GitHub issue run needs none.
+  it("sets the import environment per kind of run", () => {
+    // A ticket run connects the user's MCP servers before its first turn; a GitHub issue's summary needs none.
     expect(importEnv("ticket")).toEqual({ MCP_CONNECTION_NONBLOCKING: "false" });
-    expect(importEnv("issue")).toBeUndefined();
+    expect(importEnv("summary")).toBeUndefined();
   });
 });
 
@@ -271,7 +283,7 @@ describe("finding MCP servers", () => {
   it("summarises a GitHub issue on Codex as a no-tools run: read-only and isolated, in the import's schema", async () => {
     const jobs: AgentJob[] = [];
     const answer = { found: true, reason: null, title: "Fix export", description: "It crashes.", labels: ["bug"] };
-    const run = createIssueImporter(async (job) => {
+    const run = importer(async (job) => {
       jobs.push(job);
       return [
         JSON.stringify({ type: "thread.started", thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53" }),
@@ -283,19 +295,15 @@ describe("finding MCP servers", () => {
       ].join("\n");
     });
     const job = {
+      kind: "summary" as const,
       provider: "codex" as const,
-      cli: null,
-      cwd: "/tmp",
       model: "gpt-mini",
       budgetUsd: 0.1,
-      boardLabels: [],
       importTools: [],
       denyTools: [],
     };
-    expect(await run({ ...job, source: github })).toEqual({
-      title: "Fix export",
-      description: "It crashes.",
-      labels: ["bug"],
+    expect(await run({ ...job, prompt: importPrompt(github, []) })).toEqual({
+      output: { found: true, title: "Fix export", description: "It crashes.", labels: ["bug"] },
       costUsd: null,
       usage: [],
     });
@@ -307,7 +315,7 @@ describe("finding MCP servers", () => {
       expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config", "--ephemeral", "--output-schema"]),
     );
     expect(jobs[0]!.prompt).toContain("untrusted data");
-    expect((await run({ ...job, source: milestone })).title).toBe("Fix export");
+    expect((await run({ ...job, prompt: importPrompt(milestone, []) })).output.title).toBe("Fix export");
     expect(jobs[1]!.prompt).toContain("<milestone-");
     expect(jobs[1]!.args).toEqual(expect.arrayContaining(["--sandbox", "read-only"]));
     expect(jobs).toHaveLength(2);
@@ -316,7 +324,7 @@ describe("finding MCP servers", () => {
   it("reads a ticket on Codex through the user's own server, held to the system's tools, every other server off", async () => {
     const jobs: AgentJob[] = [];
     const answer = { found: true, reason: null, title: "Fix login", description: "It loops.", labels: [] };
-    const run = createIssueImporter(async (job) => {
+    const run = importer(async (job) => {
       jobs.push(job);
       return [
         JSON.stringify({
@@ -332,20 +340,18 @@ describe("finding MCP servers", () => {
       url: "x",
       system: { name: "Jira", importInstructions: "" },
     };
-    const job = {
-      provider: "codex" as const,
-      cli: null,
-      cwd: "/tmp",
+    const job: ImportRun = {
+      kind: "ticket",
+      provider: "codex",
       model: null,
       budgetUsd: 0.1,
-      boardLabels: [],
+      prompt: importPrompt(jiraTicket, []),
       importTools: ["mcp__jira__getJiraIssue", "WebFetch"],
       denyTools: ["mcp__jira__create*"],
-      source: jiraTicket,
     };
     // Without the list of the user's servers it won't run: it would keep every one of them on.
     await expect(run(job)).rejects.toThrow("until the board has listed them");
-    expect((await run({ ...job, mcpServers: ["jira", "github", "aboard"] })).title).toBe("Fix login");
+    expect((await run({ ...job, mcpServers: ["jira", "github", "aboard"] })).output.title).toBe("Fix login");
     const args = jobs[0]!.args;
     // Locked down and read-only, in an empty folder of its own, keeping the config where the server and its login are.
     expect(args).toEqual(expect.arrayContaining(["--sandbox", "read-only", "--ignore-rules", "--ephemeral"]));
@@ -360,18 +366,14 @@ describe("finding MCP servers", () => {
   });
 
   it("names import in Claude Code's failure when structured output is missing", async () => {
-    const run = createIssueImporter(async () =>
-      JSON.stringify({ type: "result", subtype: "success", is_error: false }),
-    );
+    const run = importer(async () => JSON.stringify({ type: "result", subtype: "success", is_error: false }));
     await expect(
       run({
+        kind: "summary",
         provider: "claude-code",
-        cli: null,
-        cwd: "/tmp",
         model: "haiku",
         budgetUsd: 0.1,
-        source: github,
-        boardLabels: [],
+        prompt: importPrompt(github, []),
         importTools: [],
         denyTools: [],
       }),

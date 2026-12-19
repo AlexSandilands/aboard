@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
+  ANY_MACHINE,
+  awaitsFirstYes,
   actionScripts,
-  AUTOMATION_DRAFT_TTL_DAYS,
   AUTOMATION_DRAFTS_MAX,
-  ApplyAutomationDraftInput,
   bundleToDefinition,
   checkAutomationDraft,
   DraftAutomationInput,
@@ -18,15 +18,15 @@ import {
   normalizeLabels,
   TaskStatus,
   UpdateCustomAutomationInput,
-  type AutomationDraft,
+  type AutomationApproval,
+  type AutomationBundle,
+  type AutomationProposal,
   type AutomationVariable,
-  type BundleSkill,
   variableHasValue,
   variablesNamedBy,
   type CustomAutomation,
   type CustomDefinition,
   type ImportedAutomation,
-  type InstalledSkill,
   type TaskSummary,
   type TestScriptInput,
   type TestScriptResult,
@@ -37,12 +37,13 @@ import type { RepoUrls } from "../integrations/gitRemote.ts";
 import type { RunScript } from "../integrations/scriptRunner.ts";
 import type { Core } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
+import type { SkillsService } from "./skills.ts";
 import { createTestScript } from "./testScript.ts";
 
 /**
  * The automations the user defines (docs/features/sail.md#custom-automations). Each is a catalogue entry
  * `custom:<id>`; its switches are ordinary Sail settings. Edited over REST only; over MCP an agent can only
- * draft one, which the user imports.
+ * propose one, which waits for the user's yes.
  */
 export interface CustomAutomationsService {
   /** Oldest first. */
@@ -55,32 +56,23 @@ export interface CustomAutomationsService {
   create(input: CreateCustomAutomationInput): CustomAutomation;
   /**
    * Saves an automation from a shared file, in Preview like any new one: its inputs and slots filled in as given,
-   * only in `projectIds` when there are any, under a free name ("Name (2)" when taken). The skill in the file is written with
-   * `installSkill` only when the importer asked for it, and the automation names the name it got. Throws VALIDATION
+   * only in `projectIds` when there are any, under a free name ("Name (2)" when taken). The skill in the file is kept in
+   * the board's skills only when the importer asked for it, and the automation names the name it got. Throws VALIDATION
    * for a file that isn't one, is from a newer version or doesn't make a definition that can run.
    */
-  importBundle(input: ImportAutomationInput, installSkill?: (skill: BundleSkill) => InstalledSkill): ImportedAutomation;
+  importBundle(input: ImportAutomationInput): ImportedAutomation;
   /**
-   * Keeps an automation an agent drafted for the user to review and import (docs/features/sail.md#drafts). Saves
-   * no automation: only the user's import does. Throws VALIDATION listing every problem, so the agent can fix them all.
+   * On a cloud board: what an agent's file makes (docs/features/cortex.md#automations-agents-write). A new automation is
+   * saved with no switch set, so it is off, and waits for the owner's yes; a change is kept beside the automation it is
+   * to, over any waiting before it. Throws VALIDATION listing every problem, so the agent can fix them all.
    */
-  draft(input: DraftAutomationInput, createdBy: string): AutomationDraft;
-  /** The drafts waiting, newest first; expired ones are left out. */
-  drafts(): AutomationDraft[];
-  /** Throws NOT_FOUND once it has expired or was imported or dismissed. */
-  getDraft(id: string): AutomationDraft;
-  dismissDraft(id: string): void;
-  /**
-   * Applies a draft that replaces a custom automation: the automation takes the draft's definition in place, keeping
-   * its id, switches and run history. Inputs and slots keep their current values unless given. Deletes
-   * the draft. Throws VALIDATION for a draft that makes a new automation or changes a script not confirmed, NOT_FOUND
-   * when the draft or its automation is gone.
-   */
-  applyDraft(
-    id: string,
-    input: ApplyAutomationDraftInput,
-    installSkill?: (skill: BundleSkill) => InstalledSkill,
-  ): ImportedAutomation;
+  propose(
+    input: DraftAutomationInput,
+    filled: { inputs: Record<string, string>; slots: Record<string, string[]> },
+    asked: Omit<AutomationProposal, "definition" | "note" | "skill" | "at" | "projectIds"> & { projectIds?: string[] },
+  ): CustomAutomation;
+  /** Takes what waits away, or records the yes that took it; nothing else of the automation changes. */
+  setProposal(id: string, patch: { proposal: null; approval?: AutomationApproval }): CustomAutomation;
   /** A changed trigger or filters arm it again, so events before the change don't fire. */
   update(id: string, input: UpdateCustomAutomationInput): CustomAutomation;
   /** Its switches go with it; its runs stay as history. */
@@ -134,9 +126,13 @@ export function createCustomAutomationsService(
     taskSummary: (id: string) => TaskSummary;
     repoUrl: RepoUrls;
     boardVariables: () => readonly AutomationVariable[];
+    /** On a cloud server: the machine a script's test runs on (testScript.ts). */
+    testOn?: Parameters<typeof createTestScript>[0]["machineFor"];
     notifications?: NotificationsService;
     /** The built-in automations, so a draft that tries to replace one is told it can't. */
     builtIn?: () => readonly { key: string; title: string }[];
+    /** The board's skills, where a skill a file brings is kept. */
+    skills: Pick<SkillsService, "keepFromAutomation" | "forgetAutomation">;
   },
 ): CustomAutomationsService {
   const { repos } = core;
@@ -146,6 +142,7 @@ export function createCustomAutomationsService(
     task: deps.taskSummary,
     repoUrl: deps.repoUrl,
     boardVariables: deps.boardVariables,
+    ...(deps.testOn ? { machineFor: deps.testOn } : {}),
   });
 
   const get = (id: string): CustomAutomation => {
@@ -172,6 +169,19 @@ export function createCustomAutomationsService(
     return next;
   };
 
+  const assertPins = (def: Pick<CustomDefinition, "name" | "trigger">, machineId: string | null): void => {
+    if (machineId === null) return;
+    if (def.trigger.kind !== "schedule") {
+      throw new AppError(
+        "VALIDATION",
+        `${def.name} runs on tasks, so it runs wherever each task is; only a scheduled automation is pinned`,
+      );
+    }
+    // Each run picks its own (ADR 0044).
+    if (machineId === ANY_MACHINE) return;
+    if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `Machine ${machineId} not found`);
+  };
+
   const checkProjects = (projectIds: readonly string[]): void => {
     for (const projectId of projectIds) {
       if (!repos.projects.get(projectId)) throw notFound("Project", projectId);
@@ -182,13 +192,13 @@ export function createCustomAutomationsService(
    * Saves a checked definition as a new automation, armed from now, in Preview for the board (or for `projectIds`
    * only): it records what it would do until the user turns it on (docs/features/sail.md#preview).
    */
-  const insert = (input: CustomDefinition & { projectIds?: readonly string[] }): CustomAutomation =>
+  const insert = (input: CustomDefinition & { projectIds?: readonly string[] }, id = randomUUID()): CustomAutomation =>
     core.write((fx) => {
       const { projectIds = [], ...def } = input;
       checkProjects(projectIds);
       const now = nowIso();
       const custom: CustomAutomation = {
-        id: randomUUID(),
+        id,
         ...checked(def),
         armedAt: now,
         armedProjects: {},
@@ -199,7 +209,9 @@ export function createCustomAutomationsService(
       // Everywhere is the board in Preview; Only in… is those projects in Preview with the board off, as the Where it
       // runs widget writes it.
       const scopes =
-        projectIds.length > 0 ? projectIds.map((id) => ["project", id] as const) : [["board", null] as const];
+        projectIds.length > 0
+          ? projectIds.map((projectId) => ["project", projectId] as const)
+          : [["board", null] as const];
       for (const [scopeKind, scopeId] of new Map(scopes.map((s) => [s[1], s])).values()) {
         repos.sailSettings.upsert({
           scopeKind,
@@ -208,6 +220,7 @@ export function createCustomAutomationsService(
           mode: "preview",
           config: {},
           lastOnMode: "preview",
+          lastOnAt: null,
           updatedAt: now,
         });
       }
@@ -222,17 +235,6 @@ export function createCustomAutomationsService(
       const candidate = `${name.slice(0, CUSTOM_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
       if (!repos.sailCustom.byName(candidate)) return candidate;
     }
-  };
-
-  const unexpired = (draft: AutomationDraft | null): draft is AutomationDraft =>
-    draft !== null && Date.parse(draft.expiresAt) > core.now().getTime();
-
-  const getDraft = (id: string): AutomationDraft => {
-    const draft = repos.sailDrafts.get(id);
-    if (!unexpired(draft)) {
-      throw new AppError("NOT_FOUND", "This draft is gone: it was imported or dismissed, or it expired");
-    }
-    return draft;
   };
 
   /** The custom automation a draft's `replaces` names: by id, `custom:<id>` key or name. Refuses a built-in one. */
@@ -253,6 +255,56 @@ export function createCustomAutomationsService(
     );
   };
 
+  /**
+   * What an automation becomes when a file's version of it is applied: inputs and slots keep their current values unless
+   * `filled` has one.
+   */
+  const changeOf = (
+    current: CustomAutomation,
+    bundle: AutomationBundle,
+    { inputs, slots }: { inputs: Record<string, string>; slots: Record<string, string[]> },
+    skill?: string | null,
+  ): CustomDefinition => {
+    const currentInputs = new Map(current.action.inputs.map((i) => [i.name, i.value]));
+    const currentSlots = new Map(
+      current.action.kind === "agent" ? current.action.slots.map((s) => [s.name, s.tools]) : [],
+    );
+    const fill = {
+      inputs: Object.fromEntries(
+        bundle.inputs.flatMap((i) => {
+          const value = inputs[i.name] ?? currentInputs.get(i.name);
+          return value === undefined ? [] : [[i.name, value]];
+        }),
+      ),
+      slots: Object.fromEntries(bundle.slots.map((s) => [s.name, slots[s.name] ?? currentSlots.get(s.name) ?? []])),
+    };
+    // Where it runs is the user's, not the draft's: its switches stay as they are, and so does Tasks in epics.
+    const { name, trigger, filters, action } = CreateCustomAutomationInput.parse(
+      bundleToDefinition(bundle, { ...fill, ...(skill === undefined ? {} : { skill }) }),
+    );
+    // A schedule has no task, so it can't skip any.
+    const epicTasks = trigger.kind === "schedule" || current.filters.epicTasks;
+    // So is the provider for its own MCP servers: a draft never carries one (bundleToDefinition drops it).
+    const kept =
+      action.kind === "agent" && current.action.kind === "agent" && current.action.mcpProvider
+        ? { ...action, mcpProvider: current.action.mcpProvider }
+        : action;
+    return { name, trigger, filters: { ...filters, epicTasks }, action: kept };
+  };
+
+  /** The file an agent sent, or a VALIDATION naming every problem with it. */
+  const draftedBundle = (automation: Record<string, unknown>): AutomationBundle => {
+    const checkedDraft = checkAutomationDraft(automation);
+    if (checkedDraft.ok) return checkedDraft.bundle;
+    const { errors } = checkedDraft;
+    throw new AppError(
+      "VALIDATION",
+      errors.length === 1
+        ? `The automation can't be drafted: ${errors[0]}`
+        : `The automation can't be drafted, ${errors.length} problems:\n${errors.map((e) => `- ${e}`).join("\n")}`,
+    );
+  };
+
   const service: CustomAutomationsService = {
     list: () => repos.sailCustom.all(),
 
@@ -262,7 +314,7 @@ export function createCustomAutomationsService(
 
     create: (input) => insert(CreateCustomAutomationInput.parse(input)),
 
-    importBundle(input, installSkill) {
+    importBundle(input) {
       const {
         bundle: file,
         inputs,
@@ -270,7 +322,6 @@ export function createCustomAutomationsService(
         projectIds,
         installSkill: wantSkill,
         confirmScript,
-        draftId,
       } = ImportAutomationInput.parse(input);
       const parsed = parseAutomationBundle(file);
       if (!parsed.ok) throw new AppError("VALIDATION", parsed.error);
@@ -288,148 +339,92 @@ export function createCustomAutomationsService(
           ...bundleToDefinition(bundle, { ...fill, ...(skill === undefined ? {} : { skill }) }),
           name: freeName(bundle.name),
         });
-      // Check everything before writing a skill, so a file that can't run leaves nothing behind.
+      // Check everything before keeping a skill, so a file that can't run leaves nothing behind.
       checked(named(bundle.skill?.name));
       checkProjects(projectIds);
-      const installed = bundle.skill && wantSkill && installSkill ? installSkill(bundle.skill) : null;
-      const automation = insert(named(installed?.name));
-      if (draftId) {
-        core.write((fx) => {
-          if (repos.sailDrafts.delete(draftId)) fx.sail();
-        });
-      }
-      return { automation, skill: installed };
+      return core.write(() => {
+        const id = randomUUID();
+        const kept = bundle.skill && wantSkill ? deps.skills.keepFromAutomation(bundle.skill, id) : null;
+        const automation = insert(named(kept?.name), id);
+        return { automation, skill: kept };
+      });
     },
 
-    draft(input, createdBy) {
+    propose(input, filled, asked) {
       const { automation, note, replaces } = DraftAutomationInput.parse(input);
       const target = replaces ? replaced(replaces) : null;
-      const checkedDraft = checkAutomationDraft(automation);
-      if (!checkedDraft.ok) {
-        const { errors } = checkedDraft;
+      const bundle = draftedBundle(automation);
+      checkProjects(asked.projectIds ?? []);
+      const taken = repos.sailCustom.byName(bundle.name);
+      if (taken && !target) {
         throw new AppError(
-          "VALIDATION",
-          errors.length === 1
-            ? `The automation can't be drafted: ${errors[0]}`
-            : `The automation can't be drafted, ${errors.length} problems:\n${errors.map((e) => `- ${e}`).join("\n")}`,
+          "CONFLICT",
+          `There is already a custom automation called "${taken.name}". Pass replaces: "${taken.name}" to change it, or use another name`,
         );
       }
+      const now = core.now().toISOString();
+      // The skill waits with it, and is kept in the board's skills only on the owner's yes (automationRequests.approve).
+      const waiting = { ...asked, note, skill: bundle.skill ?? null, at: now };
       return core.write((fx) => {
-        const now = core.now();
-        const draft: AutomationDraft = {
-          id: randomUUID(),
-          bundle: checkedDraft.bundle,
-          note,
-          replaces: target?.id ?? null,
-          createdBy,
-          createdAt: now.toISOString(),
-          expiresAt: new Date(now.getTime() + AUTOMATION_DRAFT_TTL_DAYS * 86_400_000).toISOString(),
+        fx.sail();
+        const fresh = target !== null && awaitsFirstYes(target);
+        if (target && !fresh) {
+          const definition = checked(changeOf(target, bundle, filled), target.id);
+          if (asked.machineId !== undefined) assertPins(definition, asked.machineId);
+          const next = { ...target, proposal: { ...waiting, projectIds: [], definition } };
+          repos.sailCustom.update(next);
+          return next;
+        }
+        const made = repos.sailCustom.all().filter(awaitsFirstYes);
+        if (!target && made.length >= AUTOMATION_DRAFTS_MAX) {
+          throw new AppError(
+            "CONFLICT",
+            `${made.length} automations already wait for the user's yes. Ask them about those first`,
+          );
+        }
+        const def = target
+          ? checked(changeOf(target, bundle, filled), target.id)
+          : checked(CreateCustomAutomationInput.parse(bundleToDefinition(bundle, filled)));
+        const { name, trigger, filters, action } = def;
+        if (asked.machineId !== undefined) assertPins(def, asked.machineId);
+        // A correction keeps where it was asked for, or a script meant for one project would wait to run in all of them.
+        const {
+          machineId = target?.machineId ?? null,
+          projectIds = target?.proposal?.projectIds ?? [],
+          ...rest
+        } = waiting;
+        const next: CustomAutomation = {
+          id: target?.id ?? randomUUID(),
+          name,
+          trigger,
+          filters,
+          action,
+          armedAt: now,
+          armedProjects: {},
+          machineId: trigger.kind === "schedule" ? machineId : null,
+          proposal: { ...rest, projectIds, definition: null },
+          createdAt: target?.createdAt ?? now,
+          updatedAt: now,
         };
-        repos.sailDrafts.insert(draft);
-        // Pruned here rather than on a timer: nothing is added without passing through, and reads skip expired rows.
-        repos.sailDrafts.prune(draft.createdAt, AUTOMATION_DRAFTS_MAX);
-        deps.notifications?.notify({
-          kind: "automation_draft",
-          title: target ? `Change proposed to ${target.name}` : `Automation drafted: ${draft.bundle.name}`,
-          body: target
-            ? `${createdBy} proposed a change for you to review. Nothing changes until you apply it.`
-            : `${createdBy} drafted it for you to review. Nothing runs until you import it.`,
-          dedupeKey: `automation_draft:${draft.id}`,
-        });
-        fx.sail();
-        return draft;
+        if (target) repos.sailCustom.update(next);
+        else repos.sailCustom.insert(next);
+        return next;
       });
     },
 
-    drafts: () => repos.sailDrafts.all().filter(unexpired),
-
-    getDraft,
-
-    dismissDraft(id) {
-      core.write((fx) => {
-        getDraft(id);
-        repos.sailDrafts.delete(id);
+    setProposal(id, patch) {
+      return core.write((fx) => {
+        const next = { ...get(id), ...patch };
+        repos.sailCustom.update(next);
         fx.sail();
+        return next;
       });
-    },
-
-    applyDraft(id, input, installSkill) {
-      const { inputs, slots, installSkill: wantSkill, confirmScript } = ApplyAutomationDraftInput.parse(input);
-      const draft = getDraft(id);
-      if (!draft.replaces) {
-        throw new AppError("VALIDATION", "This draft is a new automation, not a change: import it instead");
-      }
-      const current = repos.sailCustom.get(draft.replaces);
-      if (!current) {
-        throw new AppError(
-          "NOT_FOUND",
-          "The automation this draft changes was deleted. Dismiss the draft, or ask for a new one",
-        );
-      }
-      const { bundle } = draft;
-      // Here, not in the route, so nothing can skip it: a changed script is someone else's code, run as the user.
-      const scripts = actionScripts(bundle.action);
-      const scriptsChanged = JSON.stringify(scripts) !== JSON.stringify(actionScripts(current.action));
-      if (scripts.length > 0 && scriptsChanged && !confirmScript) {
-        throw new AppError(
-          "VALIDATION",
-          "This change runs a new script on your machine as you. Read it and confirm (confirmScript) to apply it",
-        );
-      }
-      const currentInputs = new Map(current.action.inputs.map((i) => [i.name, i.value]));
-      const currentSlots = new Map(
-        current.action.kind === "agent" ? current.action.slots.map((s) => [s.name, s.tools]) : [],
-      );
-      const fill = {
-        inputs: Object.fromEntries(
-          bundle.inputs.flatMap((i) => {
-            const value = inputs[i.name] ?? currentInputs.get(i.name);
-            return value === undefined ? [] : [[i.name, value]];
-          }),
-        ),
-        slots: Object.fromEntries(bundle.slots.map((s) => [s.name, slots[s.name] ?? currentSlots.get(s.name) ?? []])),
-      };
-      // Where it runs is the user's, not the draft's: its switches stay as they are, and so does Tasks in epics.
-      const define = (skill?: string | null) => {
-        const { name, trigger, filters, action } = CreateCustomAutomationInput.parse(
-          bundleToDefinition(bundle, { ...fill, ...(skill === undefined ? {} : { skill }) }),
-        );
-        // A schedule has no task, so it can't skip any.
-        const epicTasks = trigger.kind === "schedule" || current.filters.epicTasks;
-        // So is the provider for its own MCP servers: a draft never carries one (bundleToDefinition drops it).
-        const kept =
-          action.kind === "agent" && current.action.kind === "agent" && current.action.mcpProvider
-            ? { ...action, mcpProvider: current.action.mcpProvider }
-            : action;
-        return { name, trigger, filters: { ...filters, epicTasks }, action: kept };
-      };
-      // A skill the draft carries is written only with consent, and never over one of the user's (installSkill keeps a
-      // taken name apart). Without it the automation keeps naming its own skill when the draft names the same one, and
-      // names none for a skill it would have needed the draft's copy of, as an import does.
-      const keepSkill = current.action.kind === "agent" && bundle.skill?.name === current.action.skill;
-      // Check everything before writing a skill, so a change that can't be saved leaves nothing behind.
-      checked(define(bundle.skill?.name), current.id);
-      const installed = bundle.skill && wantSkill && installSkill ? installSkill(bundle.skill) : null;
-      const def = define(installed ? installed.name : keepSkill ? bundle.skill!.name : undefined);
-      const automation = service.update(current.id, def);
-      core.write((fx) => {
-        if (repos.sailDrafts.delete(draft.id)) fx.sail();
-      });
-      return { automation, skill: installed };
     },
 
     setMachine(id, machineId) {
       return core.write((fx) => {
         const current = get(id);
-        if (machineId !== null) {
-          if (current.trigger.kind !== "schedule") {
-            throw new AppError(
-              "VALIDATION",
-              `${current.name} runs on tasks, so it runs wherever each task is; only a scheduled automation is pinned`,
-            );
-          }
-          if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `Machine ${machineId} not found`);
-        }
+        assertPins(current, machineId);
         const next = {
           ...current,
           machineId,
@@ -486,6 +481,9 @@ export function createCustomAutomationsService(
         get(id);
         // The table's trigger deletes its settings rows.
         repos.sailCustom.delete(id);
+        // A skill it brought stays, as the user's: other automations or sessions may use it.
+        deps.skills.forgetAutomation(id);
+        deps.notifications?.resolve({ keyPrefix: `automation_request:${id}:` });
         fx.sail();
       });
     },

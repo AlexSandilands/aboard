@@ -1,5 +1,9 @@
 import {
   ProjectCheckFields,
+  verifyCommandLine,
+  verifyDuration,
+  verifyFilePath,
+  verifyFileText,
   type CheckExpect,
   type MachineProjectChecks,
   type MachineProjectView,
@@ -167,3 +171,99 @@ export function projectNeeds(projects: readonly MachineProjectView[]): Readiness
 }
 
 export const rowWords = (row: ProjectCheckRow): string => ROW_WORDS[row.state];
+
+/** Who proposed the checklist and when, in a line; null when no agent has. `ago` reads a time ("3 hours ago"). */
+export function proposedLine(checklist: ProjectChecklist | null, ago: (iso: string) => string): string | null {
+  if (!checklist?.generatedAt) return null;
+  const on = checklist.proposedOn ? ` from ${checklist.proposedOn.name}'s checkout` : "";
+  return `Proposed by an agent${on} ${ago(checklist.generatedAt)}.`;
+}
+
+/**
+ * The repository's verify step as the section shows it, from what was read last: Review PRs' last base-merge check (at a
+ * PR's merged head) or the last proposal (a machine's checkout). `found` says where that was; null when it isn't known.
+ */
+export type VerifyStepView =
+  | { kind: "committed"; path: string; command: string; timeoutMinutes: number | null; found: string | null }
+  | { kind: "invalid"; path: string; error: string; found: string | null }
+  | { kind: "none"; path: string; found: string }
+  | { kind: "suggested"; path: string; command: string; timeoutMinutes: number; why: string; file: string };
+
+/** The newest base-merge check, when it is newer than the last proposal. */
+const newerLastVerify = (checklist: ProjectChecklist | null) => {
+  const last = checklist?.lastVerify ?? null;
+  if (!last) return null;
+  return !checklist?.generatedAt || Date.parse(last.at) >= Date.parse(checklist.generatedAt) ? last : null;
+};
+
+export function verifyStepView(checklist: ProjectChecklist | null): VerifyStepView | null {
+  const last = newerLastVerify(checklist);
+  if (last) {
+    const found = `at PR #${last.pr}'s merged head on ${last.machine.name} (${last.branch})`;
+    const { run } = last;
+    if (run.declared) {
+      return run.command
+        ? {
+            kind: "committed",
+            path: verifyFilePath(),
+            command: verifyCommandLine(run.command),
+            timeoutMinutes: null,
+            found,
+          }
+        : { kind: "invalid", path: verifyFilePath(), error: run.tail || "It isn't a verify step.", found };
+    }
+    if (!checklist?.suggestedVerify) return { kind: "none", path: verifyFilePath(), found };
+  }
+  const found = checklist?.verifyFile;
+  const where = checklist?.proposedOn ? `in ${checklist.proposedOn.name}'s checkout` : null;
+  if (found && !last) {
+    return found.step
+      ? {
+          kind: "committed",
+          path: found.path,
+          command: verifyCommandLine(found.step.command),
+          timeoutMinutes: found.step.timeoutMinutes,
+          found: where,
+        }
+      : { kind: "invalid", path: found.path, error: found.error ?? "It isn't a verify step.", found: where };
+  }
+  const suggested = checklist?.suggestedVerify;
+  if (!suggested) return null;
+  return {
+    kind: "suggested",
+    path: verifyFilePath(),
+    command: verifyCommandLine(suggested.command),
+    timeoutMinutes: suggested.timeoutMinutes,
+    why: suggested.why,
+    file: verifyFileText(suggested),
+  };
+}
+
+/** The verify step's last run on a merged branch, in a line, with the end of its output when it failed. */
+export interface VerifyRunView {
+  ok: boolean;
+  line: string;
+  tail: string | null;
+}
+
+/** Null when Review PRs never ran one: no base merge was checked, or the repository declared none there. */
+export function lastVerifyView(checklist: ProjectChecklist | null, ago: (iso: string) => string): VerifyRunView | null {
+  const last = checklist?.lastVerify;
+  if (!last?.run.declared) return null;
+  const run = last.run;
+  const took = verifyDuration(run.durationMs);
+  const how = run.ok
+    ? `passed in ${took}`
+    : run.command === null
+      ? "failed: the file isn't a verify step"
+      : run.timedOut
+        ? `timed out after ${took}`
+        : run.exitCode === null
+          ? "couldn't be run"
+          : `failed (exit ${run.exitCode}) after ${took}`;
+  return {
+    ok: run.ok,
+    line: `Last run on a merged branch: ${how}, on ${last.machine.name} for PR #${last.pr} (${last.branch}), ${ago(last.at)}.`,
+    tail: run.ok || run.command === null ? null : run.tail.trim() || null,
+  };
+}

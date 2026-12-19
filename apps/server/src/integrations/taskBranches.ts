@@ -1,5 +1,5 @@
 import { linkBranches, type TaskBranch, type TaskSummary } from "@repo/contracts";
-import { canonicalPath, isInside } from "../sail/worktrees.ts";
+import { canonicalPath, defaultBranchOf, isInside } from "../sail/worktrees.ts";
 import type { RunGit } from "./backup.ts";
 
 // The task's own branches for the hand-off dialogs' pickers: its links' branches (contracts' linkBranches), the
@@ -50,7 +50,7 @@ function worktreeAt(worktrees: readonly GitWorktree[], cwd: string): GitWorktree
 }
 
 export async function taskBranches(input: {
-  task: Pick<TaskSummary, "links" | "integrationBranch">;
+  task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">;
   /** The project's folder; null when it has none on this machine (only the links' branches are known then). */
   root: string | null;
   defaultBranch: string | null;
@@ -60,7 +60,12 @@ export async function taskBranches(input: {
 }): Promise<TaskBranch[]> {
   const { task, root } = input;
   // Nothing to look up for a task with no links that name or imply a branch.
-  if (!task.links.some((l) => l.kind === "pr" || l.kind === "t3_thread" || l.kind === "agent_session")) return [];
+  if (
+    !task.workingBranch?.name &&
+    !task.links.some((l) => l.kind === "pr" || l.kind === "t3_thread" || l.kind === "agent_session")
+  ) {
+    return [];
+  }
   const worktrees = input.worktrees ?? (root ? await worktreesOf(input.runGit, root) : []);
   // The project's own folder: usually the main checkout, but a project can live in a linked worktree too.
   const main = (root ? worktreeAt(worktrees, root) : null) ?? worktrees[0] ?? null;
@@ -73,21 +78,40 @@ export async function taskBranches(input: {
       return at.branch;
     },
     exclude: [input.defaultBranch, task.integrationBranch],
+    working: task.workingBranch,
   });
   const byBranch = new Map(worktrees.filter((w) => w !== main && w.branch).map((w) => [w.branch!, w.path]));
   return branches.map((b) => ({ ...b, worktreePath: byBranch.get(b.name) ?? null }));
 }
 
-/** The worktree of the project with `branch` checked out at `path`, or null when there is no such live worktree. */
-export async function findWorktree(
+/**
+ * Local branches, then origin's (without origin/HEAD), and the default branch. Empty when the folder isn't a
+ * repository. The three git calls run side by side: one after another they made the dialog wait most of a second.
+ */
+export async function readBranches(
   runGit: RunGit,
   root: string,
-  path: string,
-  branch: string,
-): Promise<GitWorktree | null> {
-  const want = canonicalPath(path);
-  const worktrees = await worktreesOf(runGit, root);
-  // The project's own folder isn't a task's worktree: Current checkout runs there.
-  const own = worktreeAt(worktrees, root);
-  return worktrees.find((w) => w !== own && w.branch === branch && canonicalPath(w.path) === want) ?? null;
+): Promise<{ isRepo: boolean; branches: string[]; defaultBranch: string | null }> {
+  const [top, refs, defaultBranch] = await Promise.all([
+    runGit(["rev-parse", "--show-toplevel"], root).catch(() => null),
+    runGit(["for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin"], root).catch(() => null),
+    defaultBranchOf(runGit, root).catch(() => null),
+  ]);
+  if (top?.code !== 0) return { isRepo: false, branches: [], defaultBranch: null };
+  const names = refs?.code === 0 ? refs.stdout.split("\n").map((l) => l.trim()) : [];
+  return {
+    isRepo: true,
+    branches: names.filter((n) => n && n !== "origin" && n !== "origin/HEAD"),
+    defaultBranch,
+  };
+}
+
+/** The ref a new worktree starts from by default: origin's copy of the default branch first, as Sail's do. */
+export function defaultBaseRefOf(branches: readonly string[], defaultBranch: string | null): string | null {
+  return (
+    (defaultBranch &&
+      (branches.find((b) => b === `origin/${defaultBranch}`) ?? branches.find((b) => b === defaultBranch))) ??
+    branches[0] ??
+    null
+  );
 }

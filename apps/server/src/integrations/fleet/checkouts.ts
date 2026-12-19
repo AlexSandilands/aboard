@@ -1,11 +1,10 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { CopiedProject } from "@repo/contracts";
+import { remoteRepo, type CopiedProject } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { GitResult } from "../backup.ts";
 import { childEnvironment } from "../childEnv.ts";
-import { remoteRepo } from "../gitRemote.ts";
 
 // A runner's checkouts of the board's projects (docs/features/fleet.md#projects-on-a-machine). A project
 // is the repository its `origin` names, never a path: the board's folder means nothing here. The runner clones each

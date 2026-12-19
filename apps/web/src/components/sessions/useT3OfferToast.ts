@@ -55,7 +55,7 @@ export function useT3OfferToast() {
           openT3Launch(taskId);
         } else if (action) {
           useMachineFocus.getState().focus(action.machineId);
-          openSettings("integrations.fleet.list");
+          openSettings("server.fleet.list");
         }
       };
       const toastId: string = toastManager.add({

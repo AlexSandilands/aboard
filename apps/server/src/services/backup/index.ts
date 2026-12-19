@@ -1,20 +1,36 @@
 import {
+  movedAwayText,
   taskNumberValue,
   readTaskNumberValue,
   TASK_BUNDLE_TABLES,
   type BackupDiffTask,
   type BackupRow,
   type BoardDump,
+  type MovedAway,
+  type MovedAwayNow,
   type TaskBundle,
   type TaskNumberValue,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import type { Core } from "../core.ts";
+import { toLink } from "../../db/repos/links.ts";
+import { mergeStopLinks } from "../../db/repos/holds.ts";
+import { pointerOf, pointersById } from "../../projectMoves/pointers.ts";
+import type { ApprovalsService } from "../approvals.ts";
+import type { Core, Effects } from "../core.ts";
+import { isOwner } from "../requester.ts";
 import { syncEpicStatus } from "../tasks.ts";
 import { dumpBoard } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
 import type { NotificationsService } from "../notifications.ts";
-import { insertRows, restoreBoardLive, upgradeDump, type LiveRestoreResult } from "./restore.ts";
+import {
+  assertCloudDump,
+  assertOwnRows,
+  broughtBy,
+  insertRows,
+  restoreBoardLive,
+  upgradeDump,
+  type LiveRestoreResult,
+} from "./restore.ts";
 import { createTransferService, type TransferService } from "./transfers.ts";
 
 export interface RestoreTaskResult {
@@ -31,8 +47,14 @@ export interface BackupDiffResult {
 /** A row's JSON with its keys sorted, so the same row compares equal whatever order its columns came in. */
 const sortedRow = (row: BackupRow) =>
   JSON.stringify(Object.fromEntries(Object.entries(row).sort(([a], [b]) => (a < b ? -1 : 1))));
+/** Who made and approved a task is about this board's gate: a backup from before it differs in nothing else. */
+const withoutGate = ({ origin_json: _origin, approval_json: _approval, ...row }: BackupRow): BackupRow => row;
+
 const bundleKey = (bundle: TaskBundle) =>
-  [sortedRow(bundle.task), ...TASK_BUNDLE_TABLES.map((table) => bundle[table].map(sortedRow).join("\n"))].join("\n\n");
+  [
+    sortedRow(withoutGate(bundle.task)),
+    ...TASK_BUNDLE_TABLES.map((table) => bundle[table].map(sortedRow).join("\n")),
+  ].join("\n\n");
 
 export interface BackupService extends TransferService {
   /** The whole board as a dump (see files.ts for writing it out). */
@@ -63,9 +85,60 @@ export interface BackupService extends TransferService {
 export function createBackupService(
   core: Core,
   attachmentsDir: string,
-  deps: { instanceId: string; notifications: () => NotificationsService },
+  deps: {
+    instanceId: string;
+    notifications: () => NotificationsService;
+    /** In the cloud, where a project is named by its repository and has no folder. */
+    byRepository?: boolean;
+    approvals: Pick<ApprovalsService, "restored" | "recheckTrust">;
+    /**
+     * Where a task that moved away with its project is now, followed across the server's boards; unset, this board's
+     * own pointer is taken to be right.
+     */
+    whereIs?: (ref: string) => MovedAwayNow | null;
+  },
 ): BackupService {
   const { db, repos } = core;
+  /**
+   * The pointer to where a task moved, while the task is still there. A stale one (the board it went to was restored
+   * from before the move, or the task was purged there) stops nothing: the task is on no board, so it can come back.
+   */
+  const livePointer = (taskId: string): MovedAway | null => {
+    const pointer = pointerOf(db, taskId);
+    if (!pointer || !deps.whereIs) return pointer;
+    const found = deps.whereIs(taskId);
+    // Named by the board that has it: one it went on to from a board restored since, which kept no pointer, too.
+    if (found?.now) return { ...pointer, board: { id: found.now.boardId, name: found.now.boardName } };
+    // A board on the list that can't be read may have it: only a look at every board says it is on none.
+    return found?.unreadable ? pointer : null;
+  };
+  /**
+   * The project of a task restored without it: one that moved away with its project, whose board was since restored from
+   * before the move, so the project is on no board, nor the task. It comes back from the backup, as it was there.
+   */
+  /** Of a project the backup has and the board doesn't, the project here that has its repository, which keeps it out. */
+  const repositoryHere = (row: BackupRow): { title: string } | undefined =>
+    typeof row.repository === "string"
+      ? (db.prepare("SELECT title FROM projects WHERE repository = ?").get(row.repository) as
+          | { title: string }
+          | undefined)
+      : undefined;
+  const restoreProjectOf = (backup: BoardDump, number: TaskNumberValue, projectId: string, fx: Effects): void => {
+    const row = backup.projects.find((p) => String(p.id) === projectId);
+    if (!row) throw new AppError("NOT_FOUND", `Task #${number}'s project (${projectId}) is not on the board`);
+    const same = repositoryHere(row);
+    if (same) {
+      throw new AppError(
+        "CONFLICT",
+        `Task #${number}'s project isn't on the board, and the project "${same.title}" has its repository: move the task there instead`,
+      );
+    }
+    // A board found by repository keeps no folder of this computer's, nor the key made of one.
+    insertRows(db, "projects", [
+      { ...row, ...(deps.byRepository ? { workspace_root: null, workspace_key: null } : {}) },
+    ]);
+    fx.project(projectId);
+  };
   return {
     ...createTransferService(core, { attachmentsDir, ...deps }),
     dump: () => dumpBoard(db),
@@ -73,7 +146,16 @@ export function createBackupService(
       const backup = upgradeDump(dump);
       const board = dumpBoard(db);
       const onBoard = new Map(board.tasks.map((b) => [String(b.task.id), bundleKey(b)]));
+      const movedAway = new Map(
+        [...pointersById(db).keys()].flatMap((id) => {
+          const pointer = livePointer(id);
+          return pointer ? [[id, pointer] as const] : [];
+        }),
+      );
       const boardProjects = new Set(board.projects.map((p) => String(p.id)));
+      // One that isn't here comes back with its task, unless a project here has its repository (`restoreProjectOf`).
+      for (const p of backup.projects)
+        if (!boardProjects.has(String(p.id)) && !repositoryHere(p)) boardProjects.add(String(p.id));
       const projectNames = new Map(
         [...backup.projects, ...board.projects].map((p) => [String(p.id), String(p.title)] as const),
       );
@@ -95,6 +177,7 @@ export function createBackupService(
             projectName: projectNames.get(projectId) ?? null,
             projectOnBoard: boardProjects.has(projectId),
             change: current === undefined ? "missing" : "changed",
+            movedAway: current === undefined ? (movedAway.get(id) ?? null) : null,
           },
         ];
       });
@@ -109,7 +192,9 @@ export function createBackupService(
       };
     },
     restoreBoard(dump, { attachmentsFrom }) {
+      if (deps.byRepository) assertCloudDump(dump);
       const result = restoreBoardLive(db, dump, core.now());
+      deps.approvals.restored();
       copyAttachmentFiles(
         dump.tasks.flatMap((b) => b.task_attachments),
         attachmentsFrom,
@@ -129,16 +214,35 @@ export function createBackupService(
           )
         : undefined;
       if (!bundle || !wanted) throw new AppError("NOT_FOUND", `Task #${number} is not in this backup`);
+      assertOwnRows(bundle);
       const taskId = String(bundle.task.id);
+      // A second copy here would put one task on two boards; its project's backup is the other board's to restore.
+      const moved = repos.tasks.getAny(taskId) ? null : livePointer(taskId);
+      if (moved)
+        throw new AppError("CONFLICT", `${movedAwayText(moved)} It lives there now, so it isn't restored here.`);
       const events = current.logbook_entries.filter((e) => e.task_id === taskId).map(({ id: _id, ...event }) => event);
 
       return core.write((fx) => {
+        // Before it is deleted: where the task came from is what this board recorded, in the trash too.
+        const replaced = repos.tasks.getAny(taskId);
         // Tasks closed against the one being replaced; deleting it nulls their pointer, so it's put back after.
         let closedAgainst: string[] = [];
         // Likewise an epic's tasks, whose parent_id deleting it nulls.
         let children: string[] = [];
         // What blocks it and what it blocks: kept as they are now when replacing, else taken from the backup.
         let relations = current.task_relations.filter((r) => r.blocker_id === taskId || r.blocked_id === taskId);
+        // The machines that held it or were still to give it up: deleting it ends that, and they must still be told to
+        // stop and push, as for a task taken back (docs/features/fleet.md#the-old-machine-gives-up).
+        const holder = repos.holds.get(taskId)?.machineId;
+        const toTell = [
+          ...new Set([...(holder ? [holder] : []), ...repos.holds.lostOf(taskId), ...repos.holds.goneOf(taskId)]),
+        ];
+        // Its links as they are now, which they are told to stop: the backup's copy may lack a session going there.
+        // With what an earlier restore saved for each machine still to be told: deleting the task drops that record.
+        const linksNow = toTell.length > 0 ? repos.links.forTasks([taskId]).map(toLink) : [];
+        const linksBefore = new Map(
+          toTell.map((m) => [m, mergeStopLinks(linksNow, repos.holds.loss(taskId, m)?.links ?? [])]),
+        );
         if (repos.tasks.get(taskId)) {
           if (!force) throw new AppError("CONFLICT", `Task #${number} is still on the board. Use force to replace it.`);
           closedAgainst = repos.tasks.resolvedBy([taskId]).map((t) => t.id);
@@ -157,11 +261,26 @@ export function createBackupService(
           repos.tasks.delete(taskId);
         }
         const projectId = String(bundle.task.project_id);
-        if (!repos.projects.get(projectId)) {
-          throw new AppError("NOT_FOUND", `Task #${number}'s project (${projectId}) is not on the board`);
-        }
+        if (!repos.projects.get(projectId)) restoreProjectOf(current, number, projectId, fx);
+        // A stale pointer to where it went (livePointer): it lives here again.
+        db.prepare("DELETE FROM moved_tasks WHERE task_id = ?").run(taskId);
+        // Ended here, not by the cascade, so a start still on its way to the holder sees it (holds.generation). A restore
+        // refused after this rolls the generation back with the write (`onRollback`), so the start goes on.
+        if (holder) repos.holds.delete(taskId);
         // Restoring a task brings it back to the board, even one that was in the backup's trash.
-        const task: BackupRow = { ...bundle.task, deleted_at: null };
+        const task: BackupRow = {
+          ...bundle.task,
+          deleted_at: null,
+          // A backup's word on who made and approved a task counts when the owner is the one restoring it.
+          ...(deps.byRepository && !isOwner()
+            ? {
+                origin_json: replaced
+                  ? replaced.origin && JSON.stringify(replaced.origin)
+                  : JSON.stringify(broughtBy(bundle)),
+                approval_json: null,
+              }
+            : {}),
+        };
         // Another task took its number since: it gets the next one, of the board's counter or of its machine's.
         if (repos.tasks.byNumberAny(wanted.number, wanted.prefix)) {
           task.number = wanted.prefix ? repos.tasks.nextMachineNumber(wanted.prefix) : repos.tasks.nextNumber();
@@ -198,11 +317,22 @@ export function createBackupService(
           }
           fx.task(id);
         }
+        const lostAt = core.now().toISOString();
+        for (const machineId of toTell) {
+          // One loss to tell it of now: the task is back, so it is no longer gone there.
+          repos.holds.deleteGone(taskId, machineId);
+          if (repos.fleet.get(machineId)) {
+            repos.holds.setLost({ taskId, machineId, lostAt }, linksBefore.get(machineId) ?? []);
+          }
+        }
         fx.log(taskId, actor, "restored", { backupNumber: number });
         // A restored epic, or the epic a task came back into, takes its status from its tasks as they are now.
         syncEpicStatus(repos, taskId, actor, fx);
         if (task.parent_id) syncEpicStatus(repos, String(task.parent_id), actor, fx);
         copyAttachmentFiles(bundle.task_attachments, attachmentsFrom, attachmentsDir);
+        // A backup's approval by a machine's trust holds only as far as that trust does now, and has since: the check a
+        // change of trust runs, in this write, so the task is never published approved (R1).
+        deps.approvals.recheckTrust();
         return { taskId, number: taskNumberValue({ number: Number(task.number), numberPrefix: wanted.prefix }) };
       });
     },

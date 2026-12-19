@@ -1,0 +1,263 @@
+import {
+  CHOOSE_A_MACHINE,
+  MACHINE_REMOVED,
+  NO_REPOSITORY,
+  SAIL_ORCHESTRATE,
+  SAIL_REVIEW_PRS,
+  customAutomationId,
+  customAutomationKey,
+  nextScheduleSlot,
+  pickMachine,
+  READING_STALE_AFTER_MS,
+  type CustomTrigger,
+  type MachinePick,
+  type PickCandidate,
+  type RunMachine,
+  type SailPlace,
+  type SailWork,
+  type WorkWait,
+} from "@repo/contracts";
+import { machineRoomOf } from "../../sail/automations/startPlanned.ts";
+import { machineAgentHold, type AgentHold } from "../../sail/limits.ts";
+import { taskRunsOn } from "../../services/runOn.ts";
+import type { Services } from "../../services/types.ts";
+import type { FleetIntegration } from "./index.ts";
+
+// Where a cloud server sends each run of work without a task, and why it doesn't run now (ADRs 0032, 0044): the machine
+// named for it, waited for while it can't take it; on Any machine, the one picked for this run; nothing while nobody
+// chose one. Asked before anything is recorded, so what waits is no run and fails nothing.
+
+/** What a command or a script can do without. */
+const FOR_AGENTS: ReadonlySet<WorkWait["reason"]> = new Set(["signed-out", "t3", "no-provider"]);
+
+type Reach = Pick<FleetIntegration, "waitFor" | "can">;
+export type WorkFleet = Reach & Pick<FleetIntegration, "reading">;
+
+/** The machine a run goes to now, or why none can take it. */
+export type WorkMachine = { machine: RunMachine; wait: null } | { machine: null; wait: WorkWait };
+
+/** Why `machineId` can't take work in the project now, or null when it can. */
+export function machineWorkWait(
+  services: Services,
+  fleet: Reach,
+  machineId: string,
+  projectId: string,
+  needsAgent: boolean,
+): WorkWait | null {
+  const wait = fleet.waitFor(machineId, services.projects.get(projectId));
+  if (wait && (needsAgent || !FOR_AGENTS.has(wait.reason))) return wait;
+  // Until it has answered, what it can do isn't known: its connection is said to be the reason above.
+  if (fleet.can(machineId, "projectWork") === false) {
+    return { reason: "update", detail: "it needs an update first" };
+  }
+  return null;
+}
+
+/** Why a machine's limits hold an agent there now, as a reason it is passed over. */
+export const HELD: Record<AgentHold, (name: string) => string> = {
+  "quiet hours": (name) => `it's quiet hours on ${name}`,
+  concurrency: (name) => `${name} has no free slot`,
+  "daily run cap": (name) => `${name} reached its daily run cap`,
+  "daily spend cap": (name) => `${name} reached its daily spend cap`,
+};
+
+/**
+ * Each machine as a candidate for one run of work in the project on Any machine, as pickCandidates sees one for a task:
+ * what it can't do now (`machineWorkWait`), and its free slots by its room across every board and what it said itself.
+ * A command or script takes no agent slot, so only its readiness and load tell machines apart. Cortex holds a run to
+ * the machine's limits itself (the engine's `machineAgentHold`), so a machine its quiet hours or daily caps hold now is
+ * passed over for one that can start it.
+ */
+export function workPickCandidates(
+  services: Services,
+  fleet: WorkFleet,
+  projectId: string,
+  needsAgent: boolean,
+  now: Date,
+): PickCandidate[] {
+  return services.fleet.list().map(({ id, name }) => {
+    const load = fleet.reading(id);
+    const said = load && load.ageMs <= READING_STALE_AFTER_MS ? load.reading.freeSlots : undefined;
+    const { room } = machineRoomOf(services, id, now);
+    const hold = needsAgent ? machineAgentHold(services, id, now) : null;
+    return {
+      id,
+      name,
+      wait: machineWorkWait(services, fleet, id, projectId, needsAgent) ?? (hold ? { detail: HELD[hold](name) } : null),
+      freeSlots: needsAgent ? Math.max(0, Math.min(room, said ?? Number.POSITIVE_INFINITY)) : 1,
+      load,
+      alwaysOn: services.fleet.alwaysOn(id, now),
+    };
+  });
+}
+
+/** The machine one run of work in the project goes to on Any machine, with why; or why none can take it. */
+export function pickForWork(
+  services: Services,
+  fleet: WorkFleet,
+  projectId: string,
+  needsAgent: boolean,
+  now: Date,
+): MachinePick {
+  return pickMachine(workPickCandidates(services, fleet, projectId, needsAgent, now));
+}
+
+const named = (services: Services, machineId: string): RunMachine => ({
+  id: machineId,
+  name: services.fleet.get(machineId).name,
+});
+
+/** This machine if it can take work in the project now, else why not. */
+export function namedWorkMachine(
+  services: Services,
+  fleet: WorkFleet,
+  machineId: string,
+  projectId: string,
+  needsAgent: boolean,
+): WorkMachine {
+  if (!services.fleet.list().some((m) => m.id === machineId)) {
+    return { machine: null, wait: { reason: "no-machine", detail: MACHINE_REMOVED } };
+  }
+  const wait = machineWorkWait(services, fleet, machineId, projectId, needsAgent);
+  return wait ? { machine: null, wait } : { machine: named(services, machineId), wait: null };
+}
+
+/** A named machine if it can take the work now; else Any machine's pick; else why neither. */
+function machineFor(
+  services: Services,
+  fleet: WorkFleet,
+  choice: { machineId: string | null; any: boolean },
+  projectId: string,
+  needsAgent: boolean,
+  now: Date,
+): WorkMachine {
+  if (choice.machineId) {
+    const wait = machineWorkWait(services, fleet, choice.machineId, projectId, needsAgent);
+    return wait ? { machine: null, wait } : { machine: named(services, choice.machineId), wait: null };
+  }
+  if (choice.any) {
+    const pick = pickForWork(services, fleet, projectId, needsAgent, now);
+    return pick.machineId
+      ? { machine: named(services, pick.machineId), wait: null }
+      : { machine: null, wait: { reason: "none-free", detail: pick.reason } };
+  }
+  return { machine: null, wait: { reason: "no-machine", detail: CHOOSE_A_MACHINE } };
+}
+
+/**
+ * Why no machine can work in the project at all: it has no repository to clone and no folder on a machine
+ * (cortex.md#projects-by-machine-and-folder), or its folder's machine was removed. Null when one may.
+ */
+function folderWait(services: Services, projectId: string): WorkWait | null {
+  const { repository, onMachine } = services.projects.get(projectId);
+  if (onMachine) {
+    const known = services.fleet.list().some((m) => m.id === onMachine.machineId);
+    return known ? null : { reason: "no-machine", detail: MACHINE_REMOVED };
+  }
+  return repository === null ? { reason: "no-repository", detail: NO_REPOSITORY } : null;
+}
+
+/** Where one run of an automation's work in a project goes now (ADR 0044). */
+export function workMachine(
+  services: Services,
+  fleet: WorkFleet,
+  { automation, projectId }: SailWork,
+  needsAgent: boolean,
+  now = new Date(),
+): WorkMachine {
+  const early = folderWait(services, projectId);
+  if (early) return { machine: null, wait: early };
+  // A machine that ran it by itself before ADR 0044 acts on it until it has let go, so nothing else does meanwhile.
+  const owner = services.workPlaces.ownerOf(automation, projectId);
+  const before = owner ? services.fleet.list().find((m) => m.id === owner) : undefined;
+  if (before) {
+    return { machine: null, wait: { reason: "letting-go", detail: `Waiting for ${before.name} to let go of it` } };
+  }
+  const place = services.workPlaces.placeOf(automation, projectId);
+  return machineFor(services, fleet, place, projectId, needsAgent, now);
+}
+
+/**
+ * Where a run of an automation set off by a task goes when no machine holds the task: the task's own choice, else the
+ * machine it ran on, else its epic's or project's; on Any machine, a pick for the run.
+ */
+export function taskWorkMachine(
+  services: Services,
+  fleet: WorkFleet,
+  taskId: string,
+  needsAgent: boolean,
+  now = new Date(),
+): WorkMachine {
+  const task = services.tasks.summary(taskId);
+  const early = folderWait(services, task.projectId);
+  if (early) return { machine: null, wait: early };
+  // A folder on a machine is worked on there only, whatever the task ran on before it was pointed there.
+  const { onMachine } = services.projects.get(task.projectId);
+  if (onMachine)
+    return machineFor(services, fleet, { machineId: onMachine.machineId, any: false }, task.projectId, needsAgent, now);
+  const where = taskRunsOn(services, taskId);
+  const ranOn = task.ranOn?.machineId;
+  const known = (id: string | null | undefined): id is string => !!id && services.fleet.list().some((m) => m.id === id);
+  const choice =
+    where.source === "task" || !known(ranOn)
+      ? { machineId: where.machineId, any: where.any }
+      : { machineId: ranOn, any: false };
+  return machineFor(services, fleet, choice, task.projectId, needsAgent, now);
+}
+
+/** Where an automation's work in a project runs, and why it doesn't now. */
+export function sailPlace(
+  services: Services,
+  fleet: WorkFleet,
+  { automation, projectId }: SailWork,
+  now = new Date(),
+): SailPlace {
+  const { machineId: namedId, any, source, picked } = services.workPlaces.placeOf(automation, projectId);
+  const entry = services.sail.automations().find((a) => a.key === automation);
+  const needsAgent = entry?.needsAgent ?? true;
+  const { machine, wait } = workMachine(services, fleet, { automation, projectId }, needsAgent, now);
+  const machineId = machine?.id ?? namedId;
+  const resolved = entry ? services.sail.resolve(entry, projectId) : null;
+  const on =
+    entry !== undefined &&
+    ((resolved?.enabled ?? false) || services.sail.projectsWithEpicOn(entry).has(projectId)) &&
+    // Review PRs' work without a task is other people's pull requests.
+    (automation !== SAIL_REVIEW_PRS || resolved?.config?.otherPrs === true);
+  const timeZone = services.settings.get().timeZone ?? null;
+  return {
+    automation,
+    projectId,
+    on,
+    machineId,
+    machineName: machineId ? services.fleet.get(machineId).name : null,
+    any,
+    source,
+    picked,
+    wait,
+    timeZone,
+    nextAt: on ? nextAt(services, automation, now) : null,
+  };
+}
+
+/** When a scheduled automation is next due, by the board's clock. Orchestrate says it itself (`orchestrateState`). */
+function nextAt(services: Services, automation: string, now: Date): string | null {
+  const id = customAutomationId(automation);
+  const trigger: CustomTrigger | null = id ? services.customAutomations.get(id).trigger : null;
+  if (trigger?.kind !== "schedule") return null;
+  // The process runs in the board's time zone (services/timeZone.ts), so its local time is the board's.
+  return nextScheduleSlot(trigger.schedule, now)?.toISOString() ?? null;
+}
+
+/** Every place work without a task runs on a cloud server: each automation that has some, in each project. */
+export function sailPlaces(services: Services, fleet: WorkFleet, now = new Date()): SailPlace[] {
+  const automations = [
+    SAIL_ORCHESTRATE,
+    SAIL_REVIEW_PRS,
+    ...services.customAutomations.list().map((custom) => customAutomationKey(custom.id)),
+  ];
+  return services.projects
+    .list()
+    .flatMap(({ id: projectId }) =>
+      automations.map((automation) => sailPlace(services, fleet, { automation, projectId }, now)),
+    );
+}

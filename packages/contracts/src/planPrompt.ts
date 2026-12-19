@@ -1,14 +1,10 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
-import { AgentHarness, startedSessionLine } from "./agentSessions.ts";
-import { LaunchAttachmentIds } from "./attachments.ts";
 import { BRAND } from "./brand.ts";
+import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
 import type { PlanSkillRef } from "./reviews.ts";
 import type { Project, TaskSummary } from "./schemas.ts";
 import { SELF_LINK_RULES, sessionLinkLine, t3ThreadLinkLine } from "./selfLink.ts";
-import { CliEffort } from "./modelTiers.ts";
-import { CliModel, SessionPermissions } from "./sessionLaunch.ts";
-import { StartT3ThreadInput } from "./t3Launch.ts";
 
 /**
  * Body of the board's built-in planning skill. `skills/aboard-plan/SKILL.md` ships the same text with
@@ -107,13 +103,8 @@ export interface PlanTasksPromptInput {
   skill: PlanSkillRef;
   /** Board origin, e.g. `http://127.0.0.1:5317`. */
   boardUrl: string;
-  /**
-   * The board started the session: it is linked to every task already, unless `harness` picks its own session id
-   * (Codex), which is told to link itself.
-   */
-  linked?: boolean;
-  /** The CLI the board started the session in, with `linked`. */
-  harness?: AgentHarness;
+  /** What the agent calls the board's MCP server, RUN_MCP_NAME by default (docs/features/mcp.md#connector-names). */
+  mcpName?: string;
 }
 
 /** "#3, #4 and #7". */
@@ -132,16 +123,15 @@ const planSkillLines = (skill: PlanSkillRef): string[] =>
     : [`How to plan: read the skill "${skill.name}" at ${skill.path} and follow it.`];
 
 /**
- * The bulk planning hand-off: an agent walks the user through writing a plan for each of several tasks. Sent as a
- * T3 thread's first message, copied, or given to a terminal session as its first prompt.
+ * The bulk planning hand-off: an agent walks the user through writing a plan for each of several tasks. Copied from a
+ * lane's Plan tasks, or returned by get_handoff_prompt; the agent links itself to every task.
  */
 export function planTasksPrompt({
   project,
   tasks,
   skill,
   boardUrl,
-  linked = false,
-  harness,
+  mcpName = RUN_MCP_NAME,
 }: PlanTasksPromptInput): string {
   const origin = boardUrl.replace(/\/+$/, "");
   const label = planningSessionLabel(tasks);
@@ -151,28 +141,13 @@ export function planTasksPrompt({
     "",
     ...tasks.map((task) => `- ${taskLabel(task)} "${task.title}": get_task("${task.id}")`),
     "",
-    `Read each with get_task on the ${BRAND.id} MCP server, then shape a plan for each with me and save it. Don't implement anything.`,
+    `Read each with get_task ${onBoardServer(mcpName)}, then shape a plan for each with me and save it. Don't implement anything.`,
     "",
-    linked
-      ? startedSessionLine(harness ?? null, label, "every task")
-      : `${t3ThreadLinkLine("to every task", true)} ${sessionLinkLine({ label, everyTask: true })} ${SELF_LINK_RULES}`,
+    `${t3ThreadLinkLine("to every task", true)} ${sessionLinkLine({ label, everyTask: true })} ${SELF_LINK_RULES}`,
     "",
     ...planSkillLines(skill),
   ].join("\n");
 }
-
-/**
- * The first message of a board-started planning session when the full prompt can't go on the command line: it
- * fetches the full prompt over MCP instead. Built from task numbers alone, which every shell can take.
- */
-export const planTasksShortPrompt = (
-  tasks: ReadonlyArray<Pick<TaskSummary, "number" | "numberPrefix">>,
-  /** The CLI the session runs in: one that picks its own session id is told to link itself. */
-  harness: AgentHarness | null = null,
-): string =>
-  `Let's plan ${taskNumberList(tasks)} from the ${BRAND.id} task board: call get_handoff_prompt(tasks: ` +
-  `[${tasks.map((task) => `"${taskLabel(task)}"`).join(", ")}], mode: "plan") on the ${BRAND.id} MCP server first and ` +
-  `follow it. ${startedSessionLine(harness, planningSessionLabel(tasks), "every task")}`;
 
 /**
  * Why a task can't go into a bulk planning session, or null when it can: open tasks still in Backlog or without a
@@ -195,26 +170,3 @@ export const MAX_PLAN_TASKS = 50;
 
 /** The tasks a bulk planning session is about: references (`#N` or ids) in one project, in the order given. */
 export const PlanTaskIds = z.array(z.string().trim().min(1)).min(1).max(MAX_PLAN_TASKS);
-
-/** `POST /api/projects/:id/plan-thread`: a T3 thread that plans several tasks, linked to each. */
-export const StartPlanningThreadInput = StartT3ThreadInput.extend({ taskIds: PlanTaskIds });
-export type StartPlanningThreadInput = z.infer<typeof StartPlanningThreadInput>;
-
-/**
- * `POST /api/projects/:id/plan-session`: a CLI session that plans several tasks. It runs in
- * the project's checkout, as planning writes no code.
- */
-export const StartPlanningSessionInput = z.object({
-  harness: AgentHarness,
-  prompt: z.string().trim().min(1).max(100_000),
-  /** Images pasted into the dialog; they stay unclaimed (swept after a day), and their paths go in the prompt. */
-  attachmentIds: LaunchAttachmentIds.optional(),
-  /** Null runs the CLI's own default. */
-  model: CliModel.nullable(),
-  /** `--effort` / `--reasoning-effort`; null or absent runs the CLI's own default. */
-  effort: CliEffort.nullable().optional(),
-  /** Absent runs the CLI on its user's own settings. */
-  permissions: SessionPermissions.optional(),
-  taskIds: PlanTaskIds,
-});
-export type StartPlanningSessionInput = z.infer<typeof StartPlanningSessionInput>;

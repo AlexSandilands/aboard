@@ -113,8 +113,7 @@ export function createAttentionService(
       const hidden: string[] = [];
       for (const reason of standing) {
         if (reason.key === ATTENTION_REQUEST_KEY) {
-          // Through the service, not the helper: on a task a machine holds this is an edit the machine has to take,
-          // or its next log entry would put the request back (services/heldEdits.ts).
+          // Through the service, not the helper.
           service.clear(taskId, actor);
           continue;
         }

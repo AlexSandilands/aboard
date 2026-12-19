@@ -32,7 +32,6 @@ const engine = (over: Partial<Machine> = {}): MenuMachine => ({
     { ...item("tmux", "missing"), fix: { command: "sudo apt install tmux", where: "machine" } },
     { ...item("cli:codex", "missing"), fix: { command: "npm install -g @openai/codex", where: "machine" } },
   ],
-  ssh: null,
   fixes: { sudo: "asks" },
   ...over,
 });
@@ -127,5 +126,33 @@ describe("how a fix reads on its row", () => {
     const login = rowOf(m, "login:codex");
     expect(fixFor(login, [progress({ state: "running" })])).toBeNull();
     expect(fixFor(rowOf(m, "cli:codex"), [progress({ state: "running" })])?.fix).toBe("install-codex");
+  });
+});
+
+describe("the T3 link repair's menu", () => {
+  const broken = (state: MachineReadinessItem["state"]) =>
+    engine({
+      t3: { state: "connected", detail: null },
+      readiness: [{ ...item("t3:antigravity-links", state), group: "t3" }],
+    });
+  const linksRow = (m: MenuMachine) =>
+    machineReadiness(m, ["t3-code"])
+      .groups.flatMap((g) => g.rows)
+      .find((r) => r.id === "t3:antigravity-links")!;
+
+  it("is one Repair button, with no agent and nothing to copy", () => {
+    const m = broken("failing");
+    const view = fixMenu(m, linksRow(m), []);
+    expect(view?.primary).toMatchObject({ choice: "command", label: "Repair", disabled: false });
+    expect(view?.items).toHaveLength(1);
+  });
+
+  it("keeps its result on the row once the links pass, worded as a repair", () => {
+    const m = broken("ok");
+    const done = progress({ fix: "repair-t3-antigravity-links", state: "done", verified: true });
+    expect(fixMenu(m, linksRow(m), [done])).toBeNull();
+    expect(fixFor(linksRow(m), [done])).toBe(done);
+    expect(fixStatus(done)).toEqual({ tone: "done", text: "Repaired" });
+    expect(fixStatus(progress({ fix: "repair-t3-antigravity-links" })).text).toBe("Repairing…");
   });
 });

@@ -2,7 +2,6 @@
 // the picked one's detail on the right (the Providers page's split card). Built-ins switched off stay in the list,
 // dimmed; custom automations are listed once, under Yours.
 import {
-  SAIL_DIGEST,
   SAIL_FIX_PRS,
   SAIL_MERGE_EPIC_PRS,
   SAIL_IMPROVE,
@@ -11,6 +10,7 @@ import {
   SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
   automationSentence,
+  awaitsFirstYes,
   createAutomationPrompt,
   customAutomationId,
   isOnMode,
@@ -27,6 +27,8 @@ import {
   type SailScopeEntry,
   type CustomAutomation,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
+import { pastedMcpName } from "~/lib/serverRole";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArchiveIcon,
@@ -35,7 +37,6 @@ import {
   EyeIcon,
   GitMergeIcon,
   type LucideIcon,
-  NewspaperIcon,
   PlayIcon,
   PlusIcon,
   RepeatIcon,
@@ -60,6 +61,7 @@ import {
   SplitListItem,
 } from "~/components/settings/agents/SplitCard";
 import { FROM_SETTINGS_LIST } from "~/components/settings/settingsNavigation";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { AskAgentMenu } from "~/components/handoff/HandoffActions";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { Alert, AlertDescription } from "~/components/ui/alert";
@@ -76,16 +78,16 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Switch } from "~/components/ui/switch";
-import { toastManager } from "~/components/ui/toast";
-import { downloadText } from "~/lib/download";
 import { cn } from "~/lib/utils";
 import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { operationTarget } from "~/components/models/operations.logic";
-import { useDeleteCustomAutomation, useExportCustomAutomation } from "~/state/customAutomations";
-import { useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
+import { useDeleteCustomAutomation } from "~/state/customAutomations";
+import { useReadOnly } from "~/state/connection";
+import { useBoardClock, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
 import { useSettings } from "~/state/queries";
-import { useSetSailScope } from "~/state/mutations";
+import { useSetImprove, useSetSailScope } from "~/state/mutations";
 import { AutomationField, type AutomationItem, type ConfigUpdate } from "./AutomationRows";
+import { ExportAutomationButton } from "./ExportAutomationButton";
 import {
   advancedChangedCount,
   advancedFieldNames,
@@ -117,7 +119,6 @@ import {
 import { AddAutomationDialog } from "./AddAutomationDialog";
 import { AskToChange } from "./AskAgentButtons";
 import type { QuickSetupState } from "./QuickSetup";
-import { bundleFilename } from "./customAutomationImport.logic";
 import { BlockedWarning, NeedsVariablesWarning } from "./InputsAndSlots";
 import { HintNotice, PausedRows, WeekSection } from "./HealthSections";
 import { hintsFor, pausedText, pausesFor } from "./health.logic";
@@ -127,7 +128,8 @@ import { RecurringRulesByProject } from "~/components/recurring/RecurringSection
 import { RunHistoryLink } from "./RunHistoryLink";
 import { useWhere } from "./useWhere";
 import { ownSettingsLabel } from "./where.logic";
-import { RunsOnSection } from "./RunsOnSection";
+import { PlacesSection } from "./PlacesSection";
+import { RequestNotice } from "./RequestNotice";
 import { WhereItRuns } from "./WhereItRuns";
 
 const BUILTIN_ICONS: Record<string, LucideIcon> = {
@@ -139,7 +141,6 @@ const BUILTIN_ICONS: Record<string, LucideIcon> = {
   [SAIL_MERGE_EPIC_PRS]: GitMergeIcon,
   [SAIL_RECURRING]: RepeatIcon,
   auto_archive: ArchiveIcon,
-  [SAIL_DIGEST]: NewspaperIcon,
 };
 
 function AutomationIcon({ automation, className }: { automation: SailAutomation; className?: string }) {
@@ -334,16 +335,17 @@ export function AutomationsSplit({
             ))}
             <div className="flex items-center gap-1 pe-2 sm:pe-3">
               <div className="min-w-0 flex-1">
-                <SplitListAction
-                  icon={<PlusIcon className="size-4 shrink-0" />}
-                  label="Add automation"
-                  onClick={() => setAdding(true)}
-                />
+                <EditingControls>
+                  <SplitListAction
+                    icon={<PlusIcon className="size-4 shrink-0" />}
+                    label="Add automation"
+                    onClick={() => setAdding(true)}
+                  />
+                </EditingControls>
               </div>
               <AskAgentMenu
                 label="Ask an agent to write an automation"
-                threadLabel="Write an automation"
-                prompt={() => createAutomationPrompt({ boardUrl: window.location.origin })}
+                prompt={() => createAutomationPrompt({ boardUrl: boardUrl(), mcpName: pastedMcpName() })}
               />
             </div>
           </SplitList>
@@ -406,26 +408,28 @@ function ListRow({
         // Recurring tasks has no switch: each of its rules has its own, in the detail.
         trailing={
           automation.alwaysOn ? null : (
-            <Switch
-              size="sm"
-              aria-label={
-                state === "mixed"
-                  ? `${automation.title}: off for the board, ${onInProjectsText(reach)}`
-                  : `${automation.title} on for the board`
-              }
-              checked={on}
-              mixed={state === "mixed"}
-              // On somewhere, so the track takes a tint of On rather than the plain Off of a mixed selection.
-              className="data-[mixed]:bg-primary/45"
-              // Either way it waits for the scopes: switching on drops Only in…'s rows, switching off asks about them.
-              disabled={pending || !board.ready || (!on && state !== "mixed" && Boolean(automation.blocked))}
-              title={!on && state !== "mixed" && automation.blocked ? automation.blocked : undefined}
-              // Back on in the mode it was last on in, or Preview for one that has never run. A mixed switch is on
-              // somewhere, so a click switches it off.
-              onCheckedChange={(next) =>
-                next && state !== "mixed" ? board.set(restoreMode(entry, lastRun !== undefined)) : board.switchOff()
-              }
-            />
+            <EditingControls>
+              <Switch
+                size="sm"
+                aria-label={
+                  state === "mixed"
+                    ? `${automation.title}: off for the board, ${onInProjectsText(reach)}`
+                    : `${automation.title} on for the board`
+                }
+                checked={on}
+                mixed={state === "mixed"}
+                // On somewhere, so the track takes a tint of On rather than the plain Off of a mixed selection.
+                className="data-[mixed]:bg-primary/45"
+                // Either way it waits for the scopes: switching on drops Only in…'s rows, switching off asks about them.
+                disabled={pending || !board.ready || (!on && state !== "mixed" && Boolean(automation.blocked))}
+                title={!on && state !== "mixed" && automation.blocked ? automation.blocked : undefined}
+                // Back on in the mode it was last on in, or Preview for one that has never run. A mixed switch is on
+                // somewhere, so a click switches it off.
+                onCheckedChange={(next) =>
+                  next && state !== "mixed" ? board.set(restoreMode(entry, lastRun !== undefined)) : board.switchOff()
+                }
+              />
+            </EditingControls>
           )
         }
       />
@@ -471,6 +475,8 @@ function AutomationDetail({
 }) {
   const { automation, entry, reach, custom, lastRun, previewRuns, onConfig } = item;
   const board = useBoardMode(item);
+  const clock = useBoardClock();
+  const readOnly = useReadOnly();
   const navigate = useNavigate();
   // A field drawn in another's row (`inRowOf`), or set in the Where it runs table, gets no row of its own.
   const { essential, advanced } = splitFieldsByTier(automation.fields.filter((f) => !f.inRowOf && !f.inWhereTable));
@@ -485,6 +491,8 @@ function AutomationDetail({
   const off = !switchless && isOffEverywhere(reach);
   const mixed = !switchless && switchState(reach) === "mixed";
   const checkScript = hasCheckScript(custom);
+  // Its notice says why it is off.
+  const waiting = custom ? awaitsFirstYes(custom) : false;
   const editCustom = (id: string) =>
     void navigate({ to: "/settings/sail/custom/$customId", params: { customId: id }, state: FROM_SETTINGS_LIST });
   const field = (f: (typeof automation.fields)[number]) => (
@@ -524,28 +532,37 @@ function AutomationDetail({
         actions={
           <>
             {switchless ? null : (
-              <Button
-                size="xs"
-                variant="ghost-muted"
-                disabled={pending || !board.ready || (!on && !mixed && Boolean(automation.blocked))}
-                // A mixed automation runs somewhere, so this switches it off, as its list switch does.
-                onClick={() => (on || mixed ? board.switchOff() : board.set(restoreMode(entry, lastRun !== undefined)))}
-              >
-                {on || mixed ? "Switch off" : "Switch on"}
-              </Button>
+              <EditingControls>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={pending || !board.ready || (!on && !mixed && Boolean(automation.blocked))}
+                  // A mixed automation runs somewhere, so this switches it off, as its list switch does.
+                  onClick={() =>
+                    on || mixed ? board.switchOff() : board.set(restoreMode(entry, lastRun !== undefined))
+                  }
+                >
+                  {on || mixed ? "Switch off" : "Switch on"}
+                </Button>
+              </EditingControls>
             )}
             <AskToChange
               automation={automation}
               custom={custom}
-              sentence={automationSentence(automation, entry.effectiveConfig, { custom })}
+              sentence={automationSentence(automation, entry.effectiveConfig, { custom, zone: clock.named })}
             />
             {custom ? <CustomActions custom={custom} /> : null}
           </>
         }
       />
-      {automation.blocked || automation.needs ? (
+      {custom?.proposal || custom?.approval ? (
+        <div className="px-3 sm:px-4">
+          <RequestNotice custom={custom} />
+        </div>
+      ) : null}
+      {(automation.blocked && !waiting) || automation.needs ? (
         <div className="space-y-2 px-3 sm:px-4">
-          {automation.blocked ? <BlockedWarning reason={automation.blocked} /> : null}
+          {automation.blocked && !waiting ? <BlockedWarning reason={automation.blocked} /> : null}
           {automation.needs ? (
             <NeedsVariablesWarning needs={automation.needs} custom={customAutomationId(automation.key) !== null} />
           ) : null}
@@ -569,7 +586,7 @@ function AutomationDetail({
       <DetailSection title="What it does">
         <div className="flex flex-col gap-3 px-3 py-3 @min-[32rem]/split:flex-row @min-[32rem]/split:items-start sm:px-4">
           <p className="min-w-0 flex-1 text-sm leading-relaxed text-foreground">
-            {automationSentence(automation, entry.effectiveConfig, { custom })}
+            {automationSentence(automation, entry.effectiveConfig, { custom, zone: clock.named })}
           </p>
           {/* While it's on, This week links to its runs. */}
           {off ? (
@@ -594,7 +611,7 @@ function AutomationDetail({
                   <button
                     type="button"
                     className="cursor-pointer text-foreground underline underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-64"
-                    disabled={pending || !board.ready}
+                    disabled={pending || !board.ready || readOnly}
                     onClick={board.offEverywhere}
                   >
                     Turn off everywhere
@@ -607,23 +624,27 @@ function AutomationDetail({
             infoLabel="More about Mode"
             info="The board's own setting: a project or epic that sets its own beats it. Off: nothing runs. Preview: each time it would act, a run marked Preview is recorded instead; no agent starts and nothing on the board or on GitHub changes. A custom automation's check script is the exception: it runs for real. New, imported and drafted automations save in Preview."
             control={
-              <ModeSwitch
-                label={`${automation.title} for the board`}
-                modes={BOARD_MODES}
-                value={boardSwitchValue(entry.mode)}
-                disabled={pending || (!on && !board.ready)}
-                blocked={automation.blocked}
-                onChange={board.set}
-              />
+              <EditingControls>
+                <ModeSwitch
+                  label={`${automation.title} for the board`}
+                  modes={BOARD_MODES}
+                  value={boardSwitchValue(entry.mode)}
+                  disabled={pending || (!on && !board.ready)}
+                  blocked={automation.blocked}
+                  onChange={board.set}
+                />
+              </EditingControls>
             }
           />
         )}
       </DetailSection>
-      {switchless ? <RecurringRulesByProject /> : null}
-      {switchless ? null : (
-        <WhereItRuns automation={automation} everywhereMode={restoreMode(entry, lastRun !== undefined)} />
-      )}
-      {custom?.trigger.kind === "schedule" ? <RunsOnSection custom={custom} /> : null}
+      <EditingControls className="space-y-5">
+        {switchless ? <RecurringRulesByProject /> : null}
+        {switchless ? null : (
+          <WhereItRuns automation={automation} everywhereMode={restoreMode(entry, lastRun !== undefined)} />
+        )}
+        <PlacesSection automation={automation} custom={custom ?? undefined} />
+      </EditingControls>
       {automation.key === SAIL_ORCHESTRATE ? (
         <p className="px-3 text-xs text-muted-foreground sm:px-4">
           Each lane&apos;s pill also shows Orchestrate&apos;s next check and has Run now.
@@ -635,11 +656,14 @@ function AutomationDetail({
         </DetailSection>
       ) : null}
       {off ? null : <WeekSection automation={automation.key} />}
-      {automation.key === SAIL_MERGE_EPIC_PRS ? (
-        <MergeTargets automation={automation} entry={entry} rejected={rejected} onConfig={onConfig} />
-      ) : essential.length > 0 ? (
-        <DetailSection title="Settings">{essential.map(field)}</DetailSection>
-      ) : null}
+      <EditingControls className="space-y-5">
+        {automation.key === SAIL_MERGE_EPIC_PRS ? (
+          <MergeTargets automation={automation} entry={entry} rejected={rejected} onConfig={onConfig} />
+        ) : essential.length > 0 ? (
+          <DetailSection title="Settings">{essential.map(field)}</DetailSection>
+        ) : null}
+        {automation.improve === null ? null : <ImproveSection automation={automation} improve={automation.improve} />}
+      </EditingControls>
       {switchless ? null : <ProjectsOwnSettings automation={automation} />}
       {custom ? (
         <DetailSection title="Trigger and action">
@@ -700,6 +724,31 @@ function AutomationDetail({
       ) : null}
       {board.dialog}
     </DetailBody>
+  );
+}
+
+/**
+ * Improve automations' opt-in (docs/features/suggestions.md#the-improve-automation): each machine that ran this
+ * automation reviews its own runs of it and suggests changes, which wait for the user in Settings › Suggestions.
+ */
+function ImproveSection({ automation, improve }: { automation: SailAutomation; improve: boolean }) {
+  const setImprove = useSetImprove();
+  return (
+    <DetailSection title="Improvements">
+      <SettingsRow
+        id={`sail.automations.${automation.key}.improve`}
+        title="Let machines suggest improvements"
+        description="Each week Improve automations, where it is on, has every machine that ran this automation review its own runs of it and suggest changes to its prompt and skills. Nothing changes until you accept one in Settings › Suggestions."
+        control={
+          <Switch
+            aria-label={`Let machines suggest improvements to ${automation.title}`}
+            checked={improve}
+            disabled={setImprove.isPending}
+            onCheckedChange={(checked) => setImprove.mutate({ automation: automation.key, improve: checked })}
+          />
+        }
+      />
+    </DetailSection>
   );
 }
 
@@ -861,9 +910,11 @@ function PreviewNotice({
         <AlertDescription>
           <p>{previewHint(count)}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            <Button size="xs" variant="warning-outline" disabled={disabled} onClick={onTurnOn}>
-              Turn on
-            </Button>
+            <EditingControls>
+              <Button size="xs" variant="warning-outline" disabled={disabled} onClick={onTurnOn}>
+                Turn on
+              </Button>
+            </EditingControls>
             {count > 0 ? <RunHistoryLink automation={automation} label="See them" size="xs" /> : null}
           </div>
         </AlertDescription>
@@ -906,9 +957,11 @@ function AdvancedSection({
             {changed > 0 ? <span className="shrink-0 text-info-foreground">· {changed} changed</span> : null}
           </span>
         </CollapsibleTrigger>
-        <CollapsiblePanel className="border-t border-border/50 [&>div>*+*]:border-t [&>div>*+*]:border-border/50">
-          <div>{children}</div>
-        </CollapsiblePanel>
+        <EditingControls>
+          <CollapsiblePanel className="border-t border-border/50 [&>div>*+*]:border-t [&>div>*+*]:border-border/50">
+            <div>{children}</div>
+          </CollapsiblePanel>
+        </EditingControls>
       </Collapsible>
     </section>
   );
@@ -917,29 +970,15 @@ function AdvancedSection({
 /** A custom automation's own actions in the header: Export and Delete (Edit has a row of its own). */
 function CustomActions({ custom }: { custom: CustomAutomation }) {
   const remove = useDeleteCustomAutomation();
-  const exporting = useExportCustomAutomation();
   const [deleting, setDeleting] = useState(false);
-  const onExport = () =>
-    exporting.mutate(custom.id, {
-      onSuccess: (bundle) => {
-        downloadText(bundleFilename(custom.name), `${JSON.stringify(bundle, null, 2)}\n`);
-        if (bundle.skill) {
-          toastManager.add({
-            type: "info",
-            title: `The skill ${bundle.skill.name} is in the file`,
-            description: "Only its SKILL.md travels, not other files beside it. Check it for anything private.",
-          });
-        }
-      },
-    });
   return (
     <>
-      <Button size="xs" variant="ghost-muted" disabled={exporting.isPending} onClick={onExport}>
-        Export
-      </Button>
-      <Button size="xs" variant="ghost-destructive" onClick={() => setDeleting(true)}>
-        Delete
-      </Button>
+      <ExportAutomationButton custom={custom} />
+      <EditingControls>
+        <Button size="xs" variant="ghost-destructive" onClick={() => setDeleting(true)}>
+          Delete
+        </Button>
+      </EditingControls>
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
@@ -995,15 +1034,17 @@ function OwnSettingsRow({
       title={project.title}
       description={`Sets its own ${label}, which apply there over the board's.`}
       control={
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label={`Clear ${automation.title}'s own settings for ${project.title}`}
-          disabled={reset.isPending}
-          onClick={() => reset.mutate({ automation: automation.key, config: () => ({}) })}
-        >
-          Clear own settings
-        </Button>
+        <EditingControls>
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label={`Clear ${automation.title}'s own settings for ${project.title}`}
+            disabled={reset.isPending}
+            onClick={() => reset.mutate({ automation: automation.key, config: () => ({}) })}
+          >
+            Clear own settings
+          </Button>
+        </EditingControls>
       }
     />
   );

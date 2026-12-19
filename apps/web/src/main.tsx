@@ -6,6 +6,7 @@ import { ToastProvider } from "./components/ui/toast.tsx";
 import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import { initTheme } from "./hooks/useTheme.ts";
 import { captureTokenFromHash } from "./lib/api.ts";
+import { onBoard } from "./lib/boardAddress.ts";
 import { syncDocumentWindowControlsOverlayClass } from "./lib/windowControlsOverlay.ts";
 import { restoredProjectScope } from "./components/board/projectScope.logic.ts";
 import { restoreBoardScope } from "./components/board/projectScopeRestore.ts";
@@ -39,11 +40,16 @@ function restoreProjectScope() {
   if (!project) return;
   const params = new URLSearchParams(window.location.search);
   params.set("project", project);
-  router.history.replace(`${pathname}?${params}${window.location.hash}`);
+  router.history.replace(`${onBoard(pathname)}?${params}${window.location.hash}`);
 }
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: Infinity, refetchOnWindowFocus: false, retry: 1 } },
+  defaultOptions: {
+    queries: { staleTime: Infinity, refetchOnWindowFocus: false, retry: 1 },
+    // Sent or refused at once. By default an edit made without a network waits and is sent when it returns, by which time
+    // it may overwrite someone else's.
+    mutations: { networkMode: "always" },
+  },
 });
 
 createRoot(document.getElementById("root")!).render(

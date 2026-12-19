@@ -1,12 +1,12 @@
 // View-stack command palette, modelled on T3 Code's CommandPalette (MIT) — see NOTICE.
-import { taskLabel, TASK_STATUSES, type Project, type T3ProjectCandidate, type TaskSummary } from "@repo/contracts";
+import { taskLabel, TASK_STATUSES, type MovedAwayNow, type Project, type TaskSummary } from "@repo/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  ArrowRightLeftIcon,
   BookmarkIcon,
   CheckIcon,
   CornerLeftUpIcon,
-  FolderGit2Icon,
   FolderIcon,
   FilterXIcon,
   FolderPlusIcon,
@@ -17,7 +17,6 @@ import {
   LayoutTemplateIcon,
   LightbulbIcon,
   ListTodoIcon,
-  NewspaperIcon,
   SearchIcon,
   SettingsIcon,
   SunMoonIcon,
@@ -29,7 +28,7 @@ import { MarkdownInput, type MarkdownKey, useMarkdownInput } from "~/components/
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { followTemplate, prefillFrom, templatesFor, templateRequest } from "~/components/templates/templates.logic";
 import { Button } from "~/components/ui/button";
-import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "~/components/ui/command";
+import { CommandDialog, CommandDialogPopup } from "~/components/ui/command";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
@@ -37,9 +36,8 @@ import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useTheme } from "~/hooks/useTheme";
 import { ApiError } from "~/lib/api";
-import { useGenerateDigest } from "~/state/digests";
-import { useCreateTask, useImportT3Projects } from "~/state/mutations";
-import { useArchivedTasks, useBoard, useSettings, useT3ProjectCandidates, useTemplates } from "~/state/queries";
+import { useCreateTask } from "~/state/mutations";
+import { useArchivedTasks, useBoard, useMovedTasks, useSettings, useTemplates } from "~/state/queries";
 import { type PaletteIntent, useDialogs, usePalette, usePanel } from "~/state/ui";
 import { settingsPaletteEntries } from "~/components/settings/settingsNav.logic";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
@@ -60,7 +58,6 @@ import { PaletteContent } from "./PaletteContent";
 import {
   enabledItemValues,
   ITEM_ICON_CLASS,
-  PaletteEmptyState,
   type PaletteGroup,
   type PaletteItem,
   PaletteResults,
@@ -68,12 +65,15 @@ import {
 import {
   filterItems,
   issueImportRow,
+  pathlessProject,
   normalizeDescription,
   queryForEntry,
   queryForParent,
   startsBrowseFromRoot,
+  movedTaskRow,
   taskSearchTerms,
 } from "./palette.logic";
+import { MachinePicker } from "~/components/machines/MachinePicker";
 import { useAddProject, useFolderBrowse } from "./useFolderBrowse";
 import { useNewGeneralTask } from "./useNewGeneralTask";
 
@@ -82,9 +82,7 @@ type TaskFlow = "backlog" | "planned" | "epic";
 
 type PaletteView =
   | { kind: "root" }
-  | { kind: "sources" }
   | { kind: "browse"; initialQuery: string }
-  | { kind: "import-t3" }
   | { kind: "no-folder" }
   | { kind: "pick-project"; flow: TaskFlow }
   /** `epicId` puts the new task in that epic. */
@@ -97,10 +95,9 @@ function initialStack(intent: PaletteIntent): PaletteView[] {
   switch (intent.kind) {
     case "root":
       return [root];
+    // The server has no folders to pick from: a project is added by its repository address, or a name.
     case "add-project":
-      return [root, { kind: "sources" }];
-    case "import-t3":
-      return [root, { kind: "import-t3" }];
+      return [root, { kind: "no-folder" }];
     case "go-to-task":
       return [root, { kind: "go-to-task" }];
     case "new-task":
@@ -171,25 +168,6 @@ export function CommandPalette() {
   );
 }
 
-function SetupBadge({ label, hint, onClick }: { label: string; hint: string; onClick: () => void }) {
-  return (
-    <span className="ml-auto">
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button variant="warning-outline" size="micro" onClick={onClick}>
-              {label}
-            </Button>
-          }
-        />
-        <TooltipPopup align="end" side="left">
-          {hint}
-        </TooltipPopup>
-      </Tooltip>
-    </span>
-  );
-}
-
 function InputAction(props: { label: string; shortcut: string; disabled: boolean; onClick: () => void }) {
   return (
     <Tooltip>
@@ -249,8 +227,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const newTaskShortcut = useShortcutLabel("idea.new");
   const settingsShortcut = useShortcutLabel("settings.open");
   const ticketSystems = useSettings().data?.ticketSystems;
-  const setDigestOpen = useDialogs((s) => s.setDigestOpen);
-  const { mutate: generateDigest } = useGenerateDigest();
   const { resolvedTheme, setTheme } = useTheme();
   const savedViews = useSavedViews();
   const filterParams = useBoardFilterParams();
@@ -277,7 +253,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [board.data?.tasks],
   );
-  const t3Detected = board.data?.integrations.t3.detected ?? false;
 
   const [stack, setStack] = useState<PaletteView[]>(() => initialStack(intent));
   const view = stack.at(-1) ?? { kind: "root" };
@@ -287,7 +262,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const descriptionInput = useMarkdownInput({ taskId: null, value: description, onChange: setDescription });
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
-  const [selectedImports, setSelectedImports] = useState<ReadonlySet<string>>(() => new Set());
   // The template a new task starts from, and the title and description it last filled in (see followTemplate).
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [applied, setApplied] = useState({ title: "", description: "" });
@@ -298,11 +272,12 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const newGeneralTask = useNewGeneralTask();
   const createTask = useCreateTask();
   const templates = useTemplates().data;
-  const importProjects = useImportT3Projects();
-  const candidates = useT3ProjectCandidates(view.kind === "import-t3" && t3Detected);
-  const browse = useFolderBrowse(query, view.kind === "browse");
+  // A typed path is a folder on one of the board's machines, which lists it: Cortex has no folders of its own.
+  const [browseMachine, setBrowseMachine] = useState<string | null>(null);
+  const browse = useFolderBrowse(query, browseMachine, view.kind === "browse");
   // The board snapshot leaves archived tasks out; Go to task lists them in their own group.
   const archivedTasks = useArchivedTasks(view.kind === "go-to-task").data;
+  const movedTasks = useMovedTasks(view.kind === "go-to-task" || view.kind === "root").data;
 
   // ── Navigation ─────────────────────────────────────────────────────────
 
@@ -366,9 +341,10 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   // ── Actions ────────────────────────────────────────────────────────────
 
   function submitFolder(): void {
-    if (!browse.resolved.ok || addProject.isPending) return;
+    if (!browse.resolved.ok || !browseMachine || addProject.isPending) return;
     addProject.mutate(
-      { workspaceRoot: browse.resolved.path },
+      // A project of the folder on that machine (docs/features/cortex.md#projects-by-machine-and-folder).
+      { onMachine: { machineId: browseMachine, folder: browse.resolved.path } },
       {
         onSuccess: (project) => {
           // Re-adding an archived project's folder restores that project (with its tasks).
@@ -394,19 +370,16 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   }
 
   function submitPathlessProject(): void {
-    const title = query.trim();
-    if (!title || addProject.isPending) return;
-    addProject.mutate(
-      { title },
-      {
-        onSuccess: (project) => {
-          toastManager.add({ type: "success", title: "Project added", description: project.title });
-          closePalette();
-        },
-        onError: (error) =>
-          toastManager.add({ type: "error", title: "Couldn't add project", description: error.message }),
+    const input = pathlessProject(query);
+    if (!input || addProject.isPending) return;
+    addProject.mutate(input, {
+      onSuccess: (project) => {
+        toastManager.add({ type: "success", title: "Project added", description: project.title });
+        closePalette();
       },
-    );
+      onError: (error) =>
+        toastManager.add({ type: "error", title: "Couldn't add project", description: error.message }),
+    });
   }
 
   function submitTitle(keepOpen: boolean): void {
@@ -462,39 +435,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
     );
   }
 
-  function submitImport(): void {
-    const ids = [...selectedImports];
-    if (ids.length === 0 || importProjects.isPending) return;
-    importProjects.mutate(ids, {
-      onSuccess: (imported) => {
-        toastManager.add({
-          type: "success",
-          title: imported.length === 1 ? "Imported 1 project" : `Imported ${imported.length} projects`,
-          description: imported.map((p) => p.title).join(", ") || undefined,
-        });
-        closePalette();
-      },
-    });
-  }
-
-  function toggleImport(id: string): void {
-    setSelectedImports((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
   // ── Items ──────────────────────────────────────────────────────────────
-
-  const t3Badge = (
-    <SetupBadge
-      label="Not detected"
-      hint="Start T3 Code to import its projects. Open Settings for details."
-      onClick={() => openSettings("agents.providers.t3-code")}
-    />
-  );
 
   function taskItem(task: TaskSummary): PaletteItem {
     const project = projectById.get(task.projectId);
@@ -508,6 +449,24 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
       run: () => {
         closePalette();
         openTask(task.id);
+      },
+    };
+  }
+
+  function movedTaskItem(moved: MovedAwayNow): PaletteItem {
+    const row = movedTaskRow(moved);
+    return {
+      value: `moved:${moved.pointer.taskId}`,
+      title: row.title,
+      searchTerms: row.searchTerms,
+      leading: <span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">{row.label}</span>,
+      description: row.description,
+      icon: <ArrowRightLeftIcon className={ITEM_ICON_CLASS} />,
+      disabled: row.path === null,
+      run: () => {
+        closePalette();
+        // Another board's page: a page load, as switching boards is.
+        if (row.path) window.location.assign(row.path);
       },
     };
   }
@@ -569,20 +528,10 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           {
             value: "action:add-project",
             title: "Add project…",
-            searchTerms: ["new", "folder", "workspace", "create"],
+            searchTerms: ["new", "repository", "create"],
             icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
             submenu: true,
-            run: () => pushView({ kind: "sources" }),
-          },
-          {
-            value: "action:import-t3",
-            title: "Import projects from T3 Code…",
-            searchTerms: ["t3", "import", "projects"],
-            icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
-            submenu: true,
-            disabled: !t3Detected,
-            ...(t3Detected ? {} : { trailing: t3Badge }),
-            run: () => pushView({ kind: "import-t3" }),
+            run: () => pushView({ kind: "no-folder" }),
           },
           {
             value: "action:go-to-task",
@@ -599,17 +548,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
             icon: <LayersIcon className={ITEM_ICON_CLASS} />,
             submenu: true,
             run: () => pushView({ kind: "go-to-project" }),
-          },
-          {
-            value: "action:digest-now",
-            title: "Sail: digest now",
-            searchTerms: ["digest", "summary", "changes", "report", "generate", "what changed"],
-            icon: <NewspaperIcon className={ITEM_ICON_CLASS} />,
-            run: () => {
-              closePalette();
-              setDigestOpen(true);
-              generateDigest();
-            },
           },
           ...(activeFilterCount(readFilters(filterParams)) > 0
             ? [
@@ -690,6 +628,8 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         if (viewItems.length > 0) groups.push({ value: "views", label: "Views", items: filterItems(viewItems, query) });
         if (query.trim()) {
           groups.push({ value: "tasks", label: "Tasks", items: filterItems(tasks.map(taskItem), query).slice(0, 8) });
+          const moved = filterItems((movedTasks ?? []).map(movedTaskItem), query).slice(0, 4);
+          if (moved.length > 0) groups.push({ value: "moved-tasks", label: "Moved to another board", items: moved });
           groups.push({
             value: "projects",
             label: "Projects",
@@ -697,39 +637,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           });
         }
         return groups;
-      }
-      case "sources": {
-        const items: PaletteItem[] = [
-          {
-            value: "source:local",
-            title: "Local folder",
-            description: "Browse a folder on disk",
-            searchTerms: ["local", "folder", "directory", "browse"],
-            icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
-            run: () => pushView({ kind: "browse", initialQuery: "~/" }),
-          },
-          {
-            value: "source:t3",
-            title: "From T3 Code",
-            description: "Import projects T3 Code already knows",
-            searchTerms: ["t3", "import"],
-            icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
-            submenu: true,
-            disabled: !t3Detected,
-            ...(t3Detected ? {} : { trailing: t3Badge }),
-            run: () => pushView({ kind: "import-t3" }),
-          },
-          {
-            value: "source:none",
-            title: "Without a folder",
-            description: "Title only",
-            searchTerms: ["pathless", "title", "empty"],
-            icon: <FolderIcon className={ITEM_ICON_CLASS} />,
-            submenu: true,
-            run: () => pushView({ kind: "no-folder" }),
-          },
-        ];
-        return [{ value: "sources", label: "Add project", items: filterItems(items, query) }];
       }
       case "browse": {
         const listing = browse.listing;
@@ -755,35 +662,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           });
         }
         return [{ value: "directories", label: "Directories", items }];
-      }
-      case "import-t3": {
-        const list: ReadonlyArray<T3ProjectCandidate> = candidates.data ?? [];
-        const items = filterItems(
-          list.map((candidate): PaletteItem => {
-            const onBoard = candidate.existingProjectId !== null;
-            const selected = selectedImports.has(candidate.t3ProjectId);
-            return {
-              value: `t3:${candidate.t3ProjectId}`,
-              title: candidate.title,
-              description: candidate.workspaceRoot,
-              searchTerms: [candidate.workspaceRoot],
-              icon: projectIcon(candidate),
-              disabled: onBoard,
-              trailing: onBoard ? (
-                <span className="ms-auto shrink-0 text-muted-foreground text-xs">On board</span>
-              ) : (
-                <span className="ms-auto inline-flex size-4 shrink-0 items-center justify-center">
-                  {selected ? <CheckIcon className="size-4 text-primary" /> : null}
-                </span>
-              ),
-              run: () => toggleImport(candidate.t3ProjectId),
-            };
-          }),
-          query,
-        );
-        // Importing is a footer action (and Mod+Enter) rather than a row, so toggling a
-        // selection never shifts the highlighted row.
-        return [{ value: "candidates", label: "T3 Code projects", items }];
       }
       case "pick-project": {
         // With one project ticked it is the default; with several, they all come first.
@@ -823,6 +701,9 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         const groups = [{ value: "tasks", label: "Tasks", items: limit(filterItems(tasks.map(taskItem), query)) }];
         const archived = limit(filterItems((archivedTasks ?? []).map(taskItem), query));
         if (archived.length > 0) groups.push({ value: "archived-tasks", label: "Archived tasks", items: archived });
+        // Only when asked for: they are this board's no more.
+        const moved = query.trim() ? filterItems((movedTasks ?? []).map(movedTaskItem), query) : [];
+        if (moved.length > 0) groups.push({ value: "moved-tasks", label: "Moved to another board", items: moved });
         return groups;
       }
       case "go-to-project": {
@@ -887,12 +768,6 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           submitFolder();
         }
         return;
-      case "import-t3":
-        if (isPrimaryModifier(event)) {
-          claimKey(event);
-          submitImport();
-        }
-        return;
       default:
         return;
     }
@@ -916,67 +791,48 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   let emptyStateMessage: ReactNode = "No matching commands.";
 
   switch (view.kind) {
-    case "sources":
-      placeholder = "Search sources...";
-      break;
     case "browse": {
-      placeholder = "Enter path (e.g. ~/projects/my-app)";
+      placeholder = "Enter a folder on the machine (e.g. ~/notes)";
       footerActionLabel = hasHighlightedFolder ? "Select" : undefined;
       const shortcut = hasHighlightedFolder ? `${MOD_LABEL} Enter` : "Enter";
       inputAccessory = (
         <InputAction
           label={addProject.isPending ? "Adding" : "Add"}
           shortcut={shortcut}
-          disabled={!browse.resolved.ok || addProject.isPending}
+          disabled={!browse.resolved.ok || !browseMachine || addProject.isPending}
           onClick={submitFolder}
         />
       );
       inputClassName = hasHighlightedFolder
         ? "*:data-[slot=autocomplete-input]:pe-30!"
         : "*:data-[slot=autocomplete-input]:pe-24!";
-      if (browse.error) {
-        preamble = (
-          <div role="alert" className="px-4 py-3 text-sm text-muted-foreground">
-            {browse.error.message}
+      preamble = (
+        <>
+          <div className="flex items-center gap-2 px-4 pt-3 pb-1 text-xs text-muted-foreground">
+            <span className="shrink-0">Folder on</span>
+            <MachinePicker value={browseMachine} onChange={setBrowseMachine} label="Machine whose folders to list" />
           </div>
-        );
-      } else if (browse.isPending && !browse.listing) {
-        preamble = (
-          <div role="status" className="px-4 py-3 text-sm text-muted-foreground">
-            Loading folders...
-          </div>
-        );
-      }
+          {browse.error ? (
+            <div role="alert" className="px-4 py-3 text-sm text-muted-foreground">
+              {browse.error.message}
+            </div>
+          ) : browse.isPending && !browse.listing && browseMachine ? (
+            <div role="status" className="px-4 py-3 text-sm text-muted-foreground">
+              Loading folders...
+            </div>
+          ) : null}
+        </>
+      );
       emptyStateMessage =
         browse.error || browse.isPending
           ? undefined
           : browse.resolved.ok
-            ? "Press Enter to add this folder."
+            ? "Press Enter to add this folder as a project."
             : browse.resolved.reason;
       break;
     }
-    case "import-t3":
-      placeholder = "Search T3 Code projects...";
-      footerActionLabel = "Toggle";
-      footerTrailing =
-        selectedImports.size > 0 ? (
-          <CommandFooterAction disabled={importProjects.isPending} onClick={submitImport}>
-            {importProjects.isPending ? "Importing…" : `Import ${selectedImports.size}`}
-            <Kbd>{MOD_LABEL} Enter</Kbd>
-          </CommandFooterAction>
-        ) : null;
-      emptyStateMessage = !t3Detected
-        ? "T3 Code not detected. Start T3 Code to import its projects."
-        : candidates.isPending
-          ? "Loading T3 Code projects..."
-          : candidates.error
-            ? candidates.error.message
-            : (candidates.data?.length ?? 0) === 0
-              ? "T3 Code has no projects."
-              : "No matching projects.";
-      break;
     case "no-folder":
-      placeholder = "Project title";
+      placeholder = "Repository address, or a name";
       footerActionLabel = "Add";
       inputAccessory = (
         <InputAction
@@ -991,7 +847,11 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         <ContextRow
           icon={<FolderIcon className={ITEM_ICON_CLASS} />}
           title={query.trim() || "New project"}
-          description="A project without a workspace folder"
+          description={
+            pathlessProject(query)?.repository
+              ? "Agents and machines find the project by this address"
+              : "Type github.com/owner/repo, so that agents and machines can find it"
+          }
         />
       );
       emptyStateMessage = undefined;
@@ -1125,11 +985,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
       value={query}
     >
       {preamble}
-      {view.kind === "import-t3" && !t3Detected ? (
-        <PaletteEmptyState>{emptyStateMessage}</PaletteEmptyState>
-      ) : (
-        <PaletteResults groups={groups} emptyStateMessage={emptyStateMessage} />
-      )}
+      <PaletteResults groups={groups} emptyStateMessage={emptyStateMessage} />
     </PaletteContent>
   );
 }

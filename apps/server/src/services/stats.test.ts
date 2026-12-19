@@ -1,11 +1,6 @@
-import { EMPTY_TOKEN_USAGE, UNSTICK_STALE_PREFIX, type TokenUsage } from "@repo/contracts";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { EMPTY_TOKEN_USAGE, UNSTICK_STALE_PREFIX, type ActivityCommit, type TokenUsage } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
-import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
-import { git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { dayBoundaries, weekBoundaries } from "./stats.ts";
 
@@ -22,8 +17,8 @@ function setup() {
   vi.setSystemTime(at(14, 12));
   const h = createTestHarness();
   const s = h.services;
-  const alpha = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const beta = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+  const alpha = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+  const beta = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
   const clock = (when: Date) => vi.setSystemTime(when);
   const task = (projectId: string, title: string) => s.tasks.create({ projectId, title, plan });
   const finish = (id: string) => s.tasks.move(id, { status: "done" }, "agent");
@@ -31,7 +26,13 @@ function setup() {
     s.stats.weekly(weeks, projectId ? [projectId] : undefined);
   const values = async (name: string, weeks: 1 | 4 | 12 | 52 = 4, projectId?: string) =>
     (await stats(weeks, projectId)).series[name]!;
-  return { ...h, s, alpha, beta, clock, task, finish, stats, values };
+  // On Cortex a task is reviewed on the machine that holds it (ADR 0042).
+  let machine: { id: string } | null = null;
+  const held = (taskId: string) => {
+    machine ??= s.fleet.add({ instanceId: "engine-1", name: "engine", routes: [{ kind: "socket", deviceId: "d" }] });
+    createRepos(h.db).holds.insert({ taskId, machineId: machine.id, heldAt: new Date().toISOString() });
+  };
+  return { ...h, s, alpha, beta, clock, task, finish, stats, values, held };
 }
 
 describe("weekBoundaries", () => {
@@ -221,9 +222,10 @@ describe("stats.weekly", () => {
   });
 
   it("counts review rounds, rounds per finished task and findings by severity", async () => {
-    const { s, alpha, clock, task, finish, values } = setup();
+    const { s, alpha, clock, task, finish, values, held } = setup();
     clock(at(12, 9));
     const t = task(alpha.id, "Reviewed");
+    held(t.id);
     const untouched = task(alpha.id, "Untouched");
     s.tasks.move(t.id, { status: "review" }, "agent");
     s.reviews.openRound(t.id, { trigger: "manual", actor: "agent" });
@@ -667,7 +669,7 @@ describe("stats.weekly", () => {
 
   it("limits everything to the projects asked for, in that order, and rejects an unknown one", async () => {
     const { s, alpha, beta, clock, task, finish, stats, values } = setup();
-    const gamma = s.projects.create({ title: "Gamma", workspaceRoot: "/work/gamma" });
+    const gamma = s.projects.create({ title: "Gamma", repository: "github.com/acme/gamma" });
     clock(at(12, 9));
     const a = task(alpha.id, "In alpha");
     const b = task(beta.id, "In beta");
@@ -693,185 +695,75 @@ describe("stats.weekly", () => {
 });
 
 describe("stats.weekly commits", () => {
-  const dirs: string[] = [];
-  afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  const hex = (n: number, c = "a") => `${c}${String(n).padStart(39, "0")}`;
+  /** A commit as a machine reports it, made at `when` (local time). */
+  const made = (n: number, when: Date, over: Partial<ActivityCommit> = {}): ActivityCommit => ({
+    hash: hex(n),
+    patchId: hex(n, "b"),
+    authoredAt: when.toISOString(),
+    branch: "main",
+    taskId: null,
+    subject: `c${n}`,
+    replaces: null,
+    ...over,
   });
-  const tempDir = () => {
-    const dir = mkdtempSync(join(tmpdir(), "stats-commits-"));
-    dirs.push(dir);
-    return dir;
-  };
-  const run = (cwd: string, env: Record<string, string>, ...args: string[]) => {
-    Object.assign(process.env, env);
-    try {
-      return git(
-        cwd,
-        "-c",
-        "user.name=Test",
-        "-c",
-        "user.email=test@example.com",
-        "-c",
-        "commit.gpgsign=false",
-        ...args,
-      );
-    } finally {
-      for (const key of Object.keys(env)) delete process.env[key];
-    }
-  };
-  /** A repository on `main` with a commit at each time given (local times), the first of which is the root. */
-  const repoWith = (...times: Date[]) => {
-    const dir = tempDir();
-    git(dir, "init", "--quiet", "-b", "main");
-    times.forEach((when, i) => commit(dir, `c${i}.txt`, when));
-    return dir;
-  };
-  const commit = (dir: string, file: string, when: Date) => {
-    writeFileSync(join(dir, file), file);
-    git(dir, "add", file);
-    const stamp = { GIT_COMMITTER_DATE: when.toISOString(), GIT_AUTHOR_DATE: when.toISOString() };
-    run(dir, stamp, "commit", "--quiet", "-m", file);
-  };
+  const report = (commits: ActivityCommit[]) => ({ commits, usage: [], readTo: new Date().toISOString() });
+  /** What a read asks of a project with no links: only commits come back. */
+  const asked = { since: null, branches: {}, sessions: [], threads: [] };
 
-  function setupCommits(options: { runGit?: RunGit } = {}) {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(at(14, 12));
-    const h = createTestHarness(options.runGit ? { integrations: { runGit: options.runGit } } : {});
-    return { ...h, s: h.services };
+  function setupCommits() {
+    const h = setup();
+    const machine = (name: string) =>
+      h.s.fleet.add({ instanceId: `${name}-1`, name, routes: [{ kind: "socket", deviceId: name }] });
+    return { ...h, machine };
   }
 
-  it("counts commits on the default branch in the week they landed, leaving merges and older history out", async () => {
-    const dir = repoWith(at(1, 9, 7), at(1, 9, 8)); // 2026-08-01 is before the two periods; 09-01 is in the previous one
-    commit(dir, "late.txt", at(13, 10)); // current week
-    git(dir, "checkout", "--quiet", "-b", "topic");
-    commit(dir, "topic.txt", at(8, 10)); // the week before
-    git(dir, "checkout", "--quiet", "main");
-    run(
-      dir,
-      { GIT_COMMITTER_DATE: at(8, 11).toISOString() },
-      "merge",
-      "--quiet",
-      "--no-ff",
-      "topic",
-      "-m",
-      "merge topic",
+  it("counts what the machines said was made, by the week it was written", async () => {
+    const { s, alpha, machine, values } = setupCommits();
+    const engine = machine("engine");
+    s.activity.store(
+      engine.id,
+      alpha.id,
+      report([made(1, at(1, 9, 7)), made(2, at(8, 10)), made(3, at(13, 10)), made(4, at(13, 11))]),
+      asked,
     );
-    git(dir, "checkout", "--quiet", "-b", "unmerged");
-    commit(dir, "unmerged.txt", at(12, 10)); // on a branch that never landed
-    git(dir, "checkout", "--quiet", "main");
-    const { s } = setupCommits();
-    s.projects.create({ title: "Alpha", workspaceRoot: dir });
-
-    const res = await s.stats.weekly(4);
-    expect(res.series.commits).toEqual({ unit: "count", values: [0, 0, 1, 1], total: 2, previousTotal: 1 });
-    expect(res.notes).toEqual([]);
+    expect(await values("commits")).toEqual({ unit: "count", values: [0, 0, 1, 2], total: 3, previousTotal: 0 });
+    expect(s.activity.lastStored(engine.id, alpha.id)).not.toBeNull();
   });
 
-  it("sums the projects, or reads just the one asked for, and skips a project without a folder", async () => {
-    const one = repoWith(at(13, 10));
-    const two = repoWith(at(13, 11), at(8, 11));
-    const { s } = setupCommits();
-    const alpha = s.projects.create({ title: "Alpha", workspaceRoot: one });
-    s.projects.create({ title: "Beta", workspaceRoot: two });
-    s.projects.create({ title: "Gamma" });
-    const gamma = s.projects.list().find((p) => p.title === "Gamma")!;
-
-    const all = await s.stats.weekly(4);
-    expect(all.series.commits!.total).toBe(3);
-    expect(all.notes).toEqual([]);
-    expect((await s.stats.weekly(4, [alpha.id])).series.commits!.total).toBe(1);
-    const none = await s.stats.weekly(4, [gamma.id]);
-    expect(none.series.commits!.total).toBe(0);
-    expect(none.notes).toEqual(["Gamma has no folder, so its commits aren't counted"]);
+  it("counts the same patch once, though two machines made it or it was picked or rebased later", async () => {
+    const { s, alpha, beta, machine, values } = setupCommits();
+    const [engine, laptop] = [machine("engine"), machine("laptop")];
+    s.activity.store(engine.id, alpha.id, report([made(1, at(8, 10))]), asked);
+    // The same commit read again, the same patch picked on another machine, and rebased into this week.
+    s.activity.store(engine.id, alpha.id, report([made(1, at(8, 10))]), asked);
+    s.activity.store(laptop.id, alpha.id, report([made(2, at(9, 10), { patchId: hex(1, "b") })]), asked);
+    s.activity.store(laptop.id, alpha.id, report([made(3, at(13, 10), { patchId: hex(1, "b") })]), asked);
+    expect(await values("commits")).toMatchObject({ values: [0, 0, 1, 0], total: 1 });
+    // Each project counts its own.
+    s.activity.store(laptop.id, beta.id, report([made(4, at(13, 10), { patchId: hex(1, "b") })]), asked);
+    expect(await values("commits")).toMatchObject({ values: [0, 0, 1, 1], total: 2 });
   });
 
-  it("counts a repository's commits once when several projects point at it", async () => {
-    const dir = repoWith(at(13, 10), at(8, 10));
-    mkdirSync(join(dir, "sub"));
-    const { s } = setupCommits();
-    s.projects.create({ title: "Whole", workspaceRoot: dir });
-    s.projects.create({ title: "Sub", workspaceRoot: join(dir, "sub") });
-
-    expect((await s.stats.weekly(4)).series.commits!.total).toBe(2);
+  it("drops the commit an amend replaced, and reads only the projects asked for", async () => {
+    const { s, alpha, beta, machine, values } = setupCommits();
+    const engine = machine("engine");
+    s.activity.store(engine.id, alpha.id, report([made(1, at(13, 9))]), asked);
+    s.activity.store(engine.id, alpha.id, report([made(2, at(13, 9), { replaces: hex(1) })]), asked);
+    s.activity.store(engine.id, beta.id, report([made(3, at(13, 9)), made(4, at(13, 10))]), asked);
+    expect((await values("commits")).total).toBe(3);
+    expect((await values("commits", 4, alpha.id)).total).toBe(1);
+    expect((await values("commits", 4, beta.id)).total).toBe(2);
   });
 
-  it("gives an empty series and a note for a folder that is missing or isn't a repository", async () => {
-    const good = repoWith(at(13, 10));
-    const plain = tempDir();
-    const { s } = setupCommits();
-    s.projects.create({ title: "Good", workspaceRoot: good });
-    s.projects.create({ title: "Plain", workspaceRoot: plain });
-    s.projects.create({ title: "Gone", workspaceRoot: join(plain, "missing") });
-
-    const res = await s.stats.weekly(4);
+  it("counts a project with no repository, and says nothing of folders", async () => {
+    const { s, machine, stats } = setupCommits();
+    const engine = machine("engine");
+    const plain = s.projects.create({ title: "Notes" });
+    s.activity.store(engine.id, plain.id, report([made(1, at(13, 9))]), asked);
+    const res = await stats(4, plain.id);
     expect(res.series.commits!.total).toBe(1);
-    expect(res.notes).toHaveLength(2);
-    expect(res.notes.join("\n")).toMatch(/Plain weren't counted: .* isn't a git repository/);
-    expect(res.notes.join("\n")).toMatch(/Gone weren't counted: the folder .* doesn't exist/);
-  });
-
-  it("gives a note when the repository has no default branch to read", async () => {
-    const dir = tempDir();
-    git(dir, "init", "--quiet", "-b", "trunk");
-    commit(dir, "a.txt", at(13, 10));
-    const { s } = setupCommits();
-    s.projects.create({ title: "Trunk", workspaceRoot: dir });
-
-    const res = await s.stats.weekly(4);
-    expect(res.series.commits!.total).toBe(0);
-    expect(res.notes[0]).toMatch(/Trunk weren't counted: can't tell .* default branch/);
-  });
-
-  it("reads origin's copy of the default branch when the checkout has one, else the local branch", async () => {
-    const ahead = repoWith(at(8, 10), at(13, 10)); // the local main has a commit origin's doesn't
-    git(ahead, "update-ref", "refs/remotes/origin/main", "HEAD~1");
-    git(ahead, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-    const dangling = repoWith(at(8, 10), at(13, 10)); // origin's HEAD names a branch that isn't there
-    git(dangling, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-    const { s } = setupCommits();
-    const first = s.projects.create({ title: "Ahead", workspaceRoot: ahead });
-    const second = s.projects.create({ title: "Dangling", workspaceRoot: dangling });
-
-    expect((await s.stats.weekly(4, [first.id])).series.commits).toMatchObject({ values: [0, 0, 1, 0], total: 1 });
-    const res = await s.stats.weekly(4, [second.id]);
-    expect(res.series.commits!.total).toBe(2);
     expect(res.notes).toEqual([]);
-  });
-
-  it("asks again after thirty seconds when a read failed", async () => {
-    const dir = tempDir();
-    const { s } = setupCommits();
-    const project = s.projects.create({ title: "Late", workspaceRoot: dir });
-    expect((await s.stats.weekly(4, [project.id])).notes).toHaveLength(1);
-
-    git(dir, "init", "--quiet", "-b", "main");
-    commit(dir, "a.txt", at(13, 10));
-    expect((await s.stats.weekly(4, [project.id])).notes).toHaveLength(1);
-    vi.setSystemTime(new Date(at(14, 12).getTime() + 31_000));
-    const res = await s.stats.weekly(4, [project.id]);
-    expect(res.notes).toEqual([]);
-    expect(res.series.commits!.total).toBe(1);
-  });
-
-  it("reads git once per project and period for ten minutes", async () => {
-    const dir = repoWith(at(13, 10));
-    const logs: string[][] = [];
-    const { s } = setupCommits({
-      runGit: (args, cwd) => {
-        if (args[0] === "log") logs.push(args);
-        return defaultRunGit(args, cwd);
-      },
-    });
-    s.projects.create({ title: "Alpha", workspaceRoot: dir });
-
-    await s.stats.weekly(4);
-    await s.stats.weekly(4);
-    expect(logs).toHaveLength(1);
-    await s.stats.weekly(12);
-    expect(logs).toHaveLength(2);
-    vi.setSystemTime(new Date(at(14, 12).getTime() + 11 * 60_000));
-    expect((await s.stats.weekly(4)).series.commits!.total).toBe(1);
-    expect(logs).toHaveLength(3);
   });
 });
 
@@ -1035,6 +927,7 @@ describe("model comparison", () => {
     move(a.id, "in_progress", at(12, 10));
     move(a.id, "review", at(12, 11));
     session(a.id, ids.reviewer);
+    h.held(a.id);
     s.reviews.openRound(a.id, { trigger: "manual", actor: "agent" });
     s.reviews.submit(
       a.id,
@@ -1329,6 +1222,10 @@ describe("machines", () => {
     platform: null,
     logins: null,
     lastSeenAt: null,
+    disconnectedAt: null,
+    note: null,
+    timeZone: null,
+    replacedAt: null,
     createdAt: at(1).toISOString(),
   });
 

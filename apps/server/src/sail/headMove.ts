@@ -1,22 +1,12 @@
+import type { HeadMoveResult } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup.ts";
 
-// How a PR's head moved since Review PRs last gave a verdict (docs/features/sail.md#review-prs). A move that only
-// merges the PR's base branch in leaves the PR's own change as it was reviewed, so it costs no review round: git's own
-// merge carries the verdict forward, and a merge whose conflicts someone resolved by hand gets a review of just that.
+// How a PR's head moved since Review PRs last gave a verdict (docs/guide/sail.md#review-prs). Read on a machine with
+// the project's checkout (`pr.baseMergeCheck`, integrations/fleet/baseMergeOperation.ts): a move that only merges the
+// PR's base branch in, each merge exactly what git makes on its own, may keep the verdict once the merged head passes
+// the project's gates; anything else is reviewed afresh.
 
-/** The most of the remerge-diff a resolution review is given; the reviewer reads the rest in the checkout. */
-export const MAX_REMERGE_DIFF = 40_000;
-
-export type HeadMove =
-  /** Only merges of the base branch, each exactly what git merges on its own. */
-  | { kind: "base_merge_clean"; merges: string[] }
-  /**
-   * Only merges of the base branch, at least one of them not what git merges on its own (conflicts resolved by hand,
-   * or edits made in the merge). `diff` is `git show --remerge-diff` of those, capped; null when this git can't say.
-   */
-  | { kind: "base_merge_resolved"; merges: string[]; resolved: string[]; diff: string | null; truncated: boolean }
-  /** Anything else: commits of the PR's own, a rewrite, a force-push, a merge of some other branch. */
-  | { kind: "changed"; reason: string };
+export type HeadMove = HeadMoveResult;
 
 export interface HeadMoveInput {
   fromOid: string;
@@ -105,24 +95,7 @@ export async function classifyHeadMove(runGit: RunGit, repo: string, input: Head
     // Exit 1 is a conflict; anything else is a git that can't merge-tree --write-tree. Both need a look.
     if (autoTree === null || own.code !== 0 || autoTree !== own.stdout.trim()) resolved.push(commit.sha);
   }
-  if (resolved.length === 0) return { kind: "base_merge_clean", merges };
-
-  let diff = "";
-  let readable = true;
-  for (const sha of resolved) {
-    const shown = await git(["show", "--remerge-diff", "--no-color", "--format=commit %H%n%s", sha]);
-    if (shown.code !== 0) {
-      readable = false;
-      break;
-    }
-    diff += `${shown.stdout.trimEnd()}\n\n`;
-  }
-  const truncated = readable && diff.length > MAX_REMERGE_DIFF;
-  return {
-    kind: "base_merge_resolved",
-    merges,
-    resolved,
-    diff: readable ? (truncated ? diff.slice(0, MAX_REMERGE_DIFF) : diff.trimEnd()) : null,
-    truncated,
-  };
+  return resolved.length === 0
+    ? { kind: "base_merge_clean", merges }
+    : { kind: "base_merge_resolved", merges, resolved };
 }

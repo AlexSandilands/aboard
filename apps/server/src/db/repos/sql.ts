@@ -1,5 +1,5 @@
 import type { SQLInputValue, StatementSync } from "node:sqlite";
-import type { Db } from "../database.ts";
+import { onRollback, type Db } from "../database.ts";
 
 export type Row = Record<string, SQLInputValue>;
 
@@ -20,6 +20,8 @@ export function createSql(db: Db) {
     // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- caller declares the row shape (a cast at the SQLite boundary)
     get: <T>(sql: string, ...params: SQLInputValue[]) => prepare(sql).get(...params) as unknown as T | undefined,
     run: (sql: string, ...params: SQLInputValue[]) => prepare(sql).run(...params),
+    /** Undoes `undo` if the write this runs in rolls back (`onRollback`). */
+    onRollback: (undo: () => void) => onRollback(db, undo),
     insert(table: string, row: Row): void {
       const cols = Object.keys(row);
       prepare(`INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(

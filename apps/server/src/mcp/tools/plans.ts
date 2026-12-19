@@ -1,14 +1,18 @@
 import { z } from "zod";
-import { taskLabel, attachmentToken, MAX_LAUNCH_IMAGES, StepStatus } from "@repo/contracts";
+import { taskLabel, attachmentToken, MAX_LAUNCH_IMAGES, StepStatus, type TaskAttachment } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import { batchedCompletionHint, harnessOfClient } from "../format.ts";
+import type { Services } from "../../services/types.ts";
+import { batchedCompletionHint } from "../format.ts";
 import {
+  NO_IMAGE_PATHS_ON_CORTEX,
   actorField,
+  directOnCortex,
   planFromArgs,
   planInputFields,
   run,
   taskField,
   taskResult,
+  type PassedOnCall,
   type ToolRegistrar,
 } from "../shared.ts";
 
@@ -20,7 +24,28 @@ const stepField = z
 const SHOWN_DELETED = 15;
 
 /** Plan tools: set_plan, update_plan, add_steps, update_step. */
-export const registerPlanTools: ToolRegistrar = (server, { services, actor, client }) => {
+/**
+ * The images an agent named by path, stored for the task. From a runner of a Cortex (ADR 0042) the paths are on the
+ * machine, which read the files and sent them with the call; a path it didn't send is refused.
+ */
+function storeImages(
+  services: Services,
+  taskId: string,
+  paths: readonly string[],
+  passedOn: PassedOnCall | undefined,
+): TaskAttachment[] {
+  if (!passedOn) return services.attachments.uploadFromPaths(taskId, paths);
+  const files = paths.map((path) => {
+    const file = passedOn.files.find((f) => f.path === path);
+    if (!file) throw new AppError("VALIDATION", `Can't read ${path} on ${passedOn.name}: it didn't come with the call`);
+    return { filename: file.filename, mime: file.mime, bytes: file.bytes };
+  });
+  return services.attachments.uploadFiles(taskId, files);
+}
+
+export const registerPlanTools: ToolRegistrar = (server, tc) => {
+  const { services, ctx, actor, passedOn } = tc;
+  const direct = directOnCortex(tc);
   server.registerTool(
     "set_plan",
     {
@@ -64,9 +89,10 @@ export const registerPlanTools: ToolRegistrar = (server, { services, actor, clie
               ? `
 Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`
               : "";
-          return taskResult(services, task.id, `Plan set for ${taskLabel(task)}.${dropped}`, {
+          return taskResult(ctx, task.id, `Plan set for ${taskLabel(task)}.${dropped}`, {
             planningHints: true,
-            selfLink: { harness: harnessOfClient(client()), label: `Planning ${taskLabel(task)}` },
+            passedOn,
+            selfLink: `Planning ${taskLabel(task)}`,
           });
         },
         {
@@ -156,7 +182,8 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
         // Only mid-work: at Review or Done the open-steps hint asks for exactly this catch-up.
         const batched =
           after.status === "in_progress" ? batchedCompletionHint(before, after.phases, `"${taskLabel(after)}"`) : null;
-        return taskResult(services, id, `Updated ${counts} in the plan.${batched ? `\n\n${batched}` : ""}`, {
+        return taskResult(ctx, id, `Updated ${counts} in the plan.${batched ? `\n\n${batched}` : ""}`, {
+          passedOn,
           captureHint: true,
         });
       }),
@@ -214,7 +241,7 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
           })),
           who,
         );
-        return taskResult(services, id, `Added ${args.steps.length} step(s).`);
+        return taskResult(ctx, id, `Added ${args.steps.length} step(s).`, { passedOn });
       }),
   );
 
@@ -228,9 +255,12 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
         "the end of a phase. If steps can only be verified together, still mark each in_progress as you start it and " +
         "done once it is written, with testing as its own step. `notes` replaces the step's notes; `appendNotes` " +
         "adds a paragraph (findings, commands run, file paths). To change several steps at once use update_plan, " +
-        "never set_plan. `images` attaches screenshots: absolute paths of PNG, JPEG, WebP or GIF files on this " +
-        "machine (each up to 5 MB, so save captures as JPEG or WebP at a sensible width). The board stores them " +
-        "with the task and shows them under the step; a bad path attaches nothing.",
+        "never set_plan. " +
+        (direct
+          ? NO_IMAGE_PATHS_ON_CORTEX
+          : "`images` attaches screenshots: absolute paths of PNG, JPEG, WebP or GIF files on this " +
+            "machine (each up to 5 MB, so save captures as JPEG or WebP at a sensible width). The board stores them " +
+            "with the task and shows them under the step; a bad path attaches nothing."),
       inputSchema: {
         task: taskField,
         step: stepField,
@@ -243,7 +273,9 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
           .max(MAX_LAUNCH_IMAGES)
           .optional()
           .describe(
-            "Absolute paths of image files (screenshots) to attach to the task and show under this step. Up to 10, each up to 5 MB.",
+            direct
+              ? NO_IMAGE_PATHS_ON_CORTEX
+              : "Absolute paths of image files (screenshots) to attach to the task and show under this step. Up to 10, each up to 5 MB.",
           ),
         actor: actorField,
       },
@@ -253,7 +285,7 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
         const id = services.tasks.resolveId(args.task);
         const stepId = services.plans.resolveStepId(id, args.step);
         // Stored before the step changes, and all-or-nothing: a bad path fails here and leaves the step as it was.
-        const images = args.images?.length ? services.attachments.uploadFromPaths(id, args.images) : [];
+        const images = args.images?.length ? storeImages(services, id, args.images, passedOn) : [];
         const appendNotes = [args.appendNotes, ...images.map((a) => attachmentToken(a.id, a.filename))]
           .filter(Boolean)
           .join("\n\n");
@@ -274,11 +306,9 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
           throw error;
         }
         const attached = images.length ? ` Attached ${images.length} image(s) to the task.` : "";
-        return taskResult(
-          services,
-          id,
-          `Step ${args.step} updated${args.status ? ` to ${args.status}` : ""}.${attached}`,
-        );
+        return taskResult(ctx, id, `Step ${args.step} updated${args.status ? ` to ${args.status}` : ""}.${attached}`, {
+          passedOn,
+        });
       }),
   );
 };

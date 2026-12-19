@@ -1,7 +1,8 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
+import { ApprovingVersion } from "./approvals.ts";
 import { AGENT_HARNESSES, startedSessionLine, type AgentHarness } from "./agentSessions.ts";
-import { BRAND } from "./brand.ts";
+import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
 import { taskBoardUrl } from "./handoff.ts";
 import {
   describeChoice,
@@ -39,7 +40,7 @@ const TASK_PLACEHOLDER = /\{\{\s*task\s*\}\}/;
 export const NO_TASK_BRANCH = "(no branch yet)";
 
 type HandoffTask = Pick<TaskSummary, "id" | "number" | "title"> &
-  Partial<Pick<TaskSummary, "links" | "integrationBranch">>;
+  Partial<Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">>;
 
 /** The CLI a target starts; null for a T3 Code thread. */
 export const handoffTargetHarness = (target: HandoffTarget): AgentHarness | null =>
@@ -68,11 +69,11 @@ export const customHandoffThreadTitle = (
  * `{{task}}`: which task this is and how to read it. Unlike the work prompt it prescribes no workflow; the hand-off's
  * own text says what to do.
  */
-export function customHandoffReference(task: HandoffTask, boardUrl: string): string {
+export function customHandoffReference(task: HandoffTask, boardUrl: string, mcpName: string = RUN_MCP_NAME): string {
   return [
     `${taskLabel(task)} "${task.title}"`,
     `Board: ${taskBoardUrl(boardUrl, task.id)}`,
-    `Call get_task("${task.id}") on the ${BRAND.id} MCP server to read it.`,
+    `Call get_task("${task.id}") ${onBoardServer(mcpName)} to read it.`,
   ].join("\n");
 }
 
@@ -81,7 +82,7 @@ export function customHandoffReference(task: HandoffTask, boardUrl: string): str
  * integration branch. Null when its links name none. A session's branch needs git, so it isn't counted here.
  */
 export const customHandoffBranch = (task: HandoffTask): string | null =>
-  linkBranches(task.links ?? [], { exclude: [task.integrationBranch] })[0]?.name ?? null;
+  linkBranches(task.links ?? [], { exclude: [task.integrationBranch], working: task.workingBranch })[0]?.name ?? null;
 
 /**
  * A custom hand-off's first message for a task: the placeholders filled in, the task's reference line on top when the
@@ -92,8 +93,10 @@ export function renderCustomHandoffPrompt(
   handoff: Pick<CustomHandoff, "name" | "prompt" | "target">,
   task: HandoffTask,
   boardUrl: string,
+  /** What the agent calls the board's MCP server (HandoffPromptInput's `mcpName`). */
+  mcpName: string = RUN_MCP_NAME,
 ): string {
-  const reference = customHandoffReference(task, boardUrl);
+  const reference = customHandoffReference(task, boardUrl, mcpName);
   const values: Record<string, string> = {
     task: reference,
     "task.number": taskLabel(task),
@@ -192,6 +195,7 @@ export const StartCustomHandoffInput = z.object({
   boardUrl: z.url().optional(),
   /** T3 de-duplicates launches by it, so a retry after a lost response returns the same thread. */
   commandId: z.uuid().optional(),
+  approving: ApprovingVersion.optional(),
 });
 export type StartCustomHandoffInput = z.infer<typeof StartCustomHandoffInput>;
 
@@ -199,8 +203,6 @@ export type StartCustomHandoffInput = z.infer<typeof StartCustomHandoffInput>;
 export const StartCustomHandoffResult = z.object({
   name: z.string(),
   target: HandoffTarget,
-  /** The first message as sent, which the web app copies when a CLI could only take a short one. */
-  prompt: z.string(),
   /** The new thread's link, for a T3 Code target. */
   link: TaskLink.nullable(),
   /** What starting the CLI did, for a CLI target. */

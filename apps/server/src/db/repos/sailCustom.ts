@@ -1,4 +1,11 @@
-import { CustomAction, CustomFilters, CustomTrigger, type CustomAutomation } from "@repo/contracts";
+import {
+  AutomationApproval,
+  AutomationProposal,
+  CustomAction,
+  CustomFilters,
+  CustomTrigger,
+  type CustomAutomation,
+} from "@repo/contracts";
 import type { Sql } from "./sql.ts";
 
 interface CustomRow {
@@ -10,6 +17,8 @@ interface CustomRow {
   armed_at: string;
   armed_projects_json: string;
   machine_id: string | null;
+  proposal_json: string | null;
+  approval_json: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -24,6 +33,9 @@ const toCustom = (r: CustomRow): CustomAutomation => ({
   armedAt: r.armed_at,
   armedProjects: JSON.parse(r.armed_projects_json || "{}") as Record<string, string>,
   machineId: r.machine_id,
+  // Only where there is one: an automation the owner wrote has neither.
+  ...(r.proposal_json ? { proposal: AutomationProposal.parse(JSON.parse(r.proposal_json)) } : {}),
+  ...(r.approval_json ? { approval: AutomationApproval.parse(JSON.parse(r.approval_json)) } : {}),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -37,6 +49,8 @@ const toRow = (c: CustomAutomation) => ({
   armed_at: c.armedAt,
   armed_projects_json: JSON.stringify(c.armedProjects),
   machine_id: c.machineId ?? null,
+  proposal_json: c.proposal ? JSON.stringify(c.proposal) : null,
+  approval_json: c.approval ? JSON.stringify(c.approval) : null,
   created_at: c.createdAt,
   updated_at: c.updatedAt,
 });

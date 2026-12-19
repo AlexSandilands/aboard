@@ -1,0 +1,181 @@
+# Moving a project to another board
+
+Board task: #E4.
+
+A server holds several boards ([Boards](boards.md)). Moving a project takes it, with all of its tasks and everything they
+have, to another board of the same server, or to a new board made for it. It is for splitting one board into several,
+such as a personal board and a work board. The board it leaves keeps only a pointer for each task, so old numbers and
+links still lead to the task. The rules are in [ADR 0040](../decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md).
+
+A project doesn't move to another server: only the whole server moves ([Moving the server](server-moves.md)).
+
+## How it works
+
+### From the settings
+
+Settings › Projects › the project › Danger zone › **Move to another board** opens the dialog. The row is there only for
+someone who may manage boards (`BoardList.canManage`), and never for General. The command palette finds it through the
+settings index.
+
+1. **Board.** The server's other open boards, or **New board…** with a name and a colour. A new board starts with this
+   board's settings, as **New board** does, and Sail is off there.
+2. **Preview.** The dialog asks `POST /api/project-moves/preview` again on every choice and shows:
+   - what moves: tasks, epics, archived tasks, tasks in the trash, images, templates and recurring tasks;
+   - what stands in the way, as warnings naming the tasks or machines;
+   - the tasks that get a new number, with both numbers;
+   - links to tasks of other projects that are dropped, and the Sail flags that go off with them;
+   - tasks machines hold, which are taken back first;
+   - what the other board is given (label colours, templates, custom automations in Preview), what is switched off there,
+     and the models it doesn't have.
+3. **A project there that may be this one** (the same id or the same repository) is asked as a switch:
+   **Put its tasks into "…"**. When the tasks can only go into it (the same id, or the same repository on
+   Cortex, where a folder project's [noticed remote](cortex.md#projects-by-machine-and-folder) counts as its
+   repository), the switch is on and can't be turned off, and the preview is asked again with it.
+4. **Move project** runs `POST /api/project-moves`. The dialog then says how many tasks moved and how many were
+   renumbered, and how each machine's folder for the project went, with **Open <board>** and **Stay here**.
+
+The dialog is held by the settings page, not by the project's section, so it still shows the result once the project
+has left the board.
+
+### What moves, and what stays
+
+The table in the ADR lists it. In short: the project and everything of its tasks move with their ids. The board's own
+settings, machines, devices and General stay. Label colours, templates and custom automations the project uses are copied
+when the other board lacks them. Recurring tasks and the project's own Sail switches arrive off, and the automations
+arrive in Preview. A task's fence counts ([Fleet](fleet.md#the-dispatch-fence)) go along, so the other board counts on from
+them. A board the task was on before keeps the higher of each count, and the board it left keeps its own as a floor, so
+a project moved there and back never counts lower. Losses machines are still to be told of never move: they are settled
+on the old board first ([Machines](#machines)).
+
+`apps/server/src/projectMoves/tables.ts` sorts every table into what moves and what stays, and a test fails for one that
+is in neither list.
+
+### Numbers
+
+A number that is free on the other board is kept, so on a new board every task keeps its own. A number is taken there by
+a task, by the pointer of a task that moved away from it, or by having been handed out there before: every number up to
+the board's counter (`counters.task_number`, and a machine's own counter for `#E7`) counts as taken, since a purged
+task's number may still be named in a commit or a note there. A task whose number is taken gets the board's next one and
+keeps the old one in `tasks.moved_from_json` (`TaskSummary.movedFrom`):
+
+- its card shows a **was #12 on Main** badge, and the task panel shows the same beside its number;
+- `get_task` says "Was #12 on the board "Main" until it moved here with its project on …";
+- the command palette finds it by the old number.
+
+A task moving back to a board it left gets its number there again. Text that mentions numbers isn't rewritten.
+
+### What the old board keeps
+
+A pointer per task in `moved_tasks`: the task's id, number and title, and the board and number it went to. An old number is looked up in every reading of it, as a machine's prefix may hold digits (`#E27` is `E` 27 or `E2` 7). Each board also
+records its side of each move in `project_moves` (`in` or `out`). Both are in the board's backup
+([Backup](backup.md#moving-a-project-to-another-board)).
+
+The pointers lead to the task wherever it is now, following them when it moved on again (`whereIs`). Where the walk
+breaks (a board on the way was restored from before the task came or went on, or is gone), every other board is looked
+in for the task, and a board that can't be read counts as one that may have it (`unreadable`):
+
+| Where                                            | What happens                                                                                                  |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `/?task=12`, `/?task=<id>`, `/b/<board>/?task=…` | Redirect to the task's page on its board now                                                                  |
+| The task panel, opened by an old number or id    | **Moved to another board** with **Open it on <board>**                                                        |
+| `GET /api/tasks/<ref>`                           | `NOT_FOUND`, "#12 moved with its project to the board "Personal", where it is #57.", with `details.movedAway` |
+| The command palette on the old board             | A **Moved to another board** group from `GET /api/moved-tasks`                                                |
+| An agent's tool call with an old number          | See [Agents](#agents)                                                                                         |
+
+### Agents
+
+There is no tool to move a project: only the owner does it. An agent finds what moved:
+
+- Every tool that names a task (`resolveId`) answers an old number or id with where the task is now.
+- Across boards, `chooseBoard` (`apps/server/src/mcp/boardRouting.ts`) handles an old number:
+  - when the number was kept, the call reaches the task on its new board;
+  - when it now names a task on each board, or two boards each left a different task with it, the call is refused with
+    every task and its id, and asks for the id;
+  - unless the call's project or folder (or its session's folder) is another project on the board where the number is a
+    task of its own: then it means that task, as it did before the move. A call that names the project that moved is
+    still asked, since its agent may have the old numbers in mind;
+  - when the task is found nowhere, the answer says where it went.
+- The server instructions (`boardsInstructions`) and the shipped skill say that tasks keep their uuids but may get new
+  numbers.
+
+### Live updates
+
+After the move, each board's own event bus publishes `board.reset`, so every open tab on either board reloads it. A tab on
+the old board with a moved task open refetches it and shows the moved notice.
+
+### Safety
+
+A move is two SQLite transactions, one on each board, kept safe by a journal in `server.sqlite`. The ADR describes the
+steps and how a start after a crash finishes or undoes a move. While a project moves it is read-only
+(`services.projects.lockForMove`): nothing changes it or its tasks, and none of its tasks is trashed, purged or put in
+another project. A second move of it is refused. A move a start can't settle (the other board can't be opened, or
+finishing it fails) leaves the project read-only on the old board until a later start does. A stopped move whose old
+board has more of the project's tasks than the new board received is kept open, and the project locked, rather than
+removing tasks that never moved. Either way the lock's message says the way out: start the server with both boards
+open, or keep the old board's copy by deleting the project on the new board (or the new board itself) and starting
+again. When the tasks went into a project the new board already had, that project keeps its own tasks: deleting for good
+only the tasks that came is what keeps the old copy. A move one of whose boards was deleted is settled at the next start, and the project stays on the board that has
+it. A move that is refused or undone as it runs
+deletes the new board it made, while nothing is on it, so trying again with the same name works. A task purged on
+the new board before a stopped move is finished gets no pointer on the old one: there is nothing left to lead to.
+
+### Machines
+
+Before anything is copied, every machine still to be told it lost one of the project's tasks is told from the old board
+and its answer waited for (`fleetSync.settleLosses`): that board's store on the machine is the one with the task's work,
+sessions and revoked fences, and a give-up the new board sent would reach its own store, which has none of them. In
+order:
+
+- **Before the move takes its turn**, what is owed already is told, so a machine slow to answer holds up no other move
+  on the server. Each wait is bounded (20 seconds); a give-up still going then goes on in the background.
+- **The preview and the move refuse** while such a machine can't be reached, naming the task (one in the trash too) and
+  the machine. Removing a machine that is gone for good under Settings → Fleet forgets what it was still to be told.
+- **In its turn**, the move asks again for what is still owed, and refuses before it takes anything from a machine that
+  holds a task now. Only then does it take the held tasks back, and it waits for those machines too; if one doesn't
+  answer in time, the move is refused saying the tasks were taken back and it can be tried again once they have.
+- A loss that appears after that refuses the move when the rows are read. So no loss moves.
+
+Each machine keeps a store per board ([Fleet](fleet.md#a-machine-for-several-boards)). After the move, the server
+sets the project's folder up again for the new board on each reachable machine that had it ready (`carryFolders`). A
+machine that can't be reached, or refuses, is listed in the result with a note to choose the folder again on its card.
+
+Then it forgets the project in the old board's store on each machine that reported it (`machineProjects.forget`,
+`DELETE /fleet/projects/:id`), whether or not the folder could be set up again: the project is gone from the old board,
+and a store that still had a project at the folder would make a call there that names only that folder (an agent's
+`add_to_backlog` with `workspacePath`) be refused as shared by two boards. A machine that can't forget it (an older
+version, which answers 404, or one still running Sail for it) adds a note to its line in the result; the move itself
+never fails over it, and the board asks again on a later report of that machine. Deleting a project forgets it on the
+machines the same way ([Fleet](fleet.md#projects-on-a-machine)).
+
+## Decisions
+
+- **Settings only, not a lane menu.** Lanes have icon buttons and no menu, and one more button on every lane for a rare
+  action is noise. The palette finds the settings row.
+- **The question is a switch, not a refusal.** The server refuses a move that would clash with a project there, and the
+  dialog asks that as a question instead. When there is only one answer, it gives it for the owner.
+- **The result stays on screen.** The page doesn't go to the other board by itself, because the result says what to do
+  on machines.
+
+## Alternatives considered
+
+| Option                                       | Why not chosen                                               |
+| -------------------------------------------- | ------------------------------------------------------------ |
+| Through the git backup, as **Move tasks…**   | Renumbers everything and leaves archived copies; see the ADR |
+| Going to the other board as soon as it moves | Hides the folder notes the owner may have to act on          |
+| A button on each lane                        | Noise on every lane for something done rarely                |
+
+## Code map
+
+| File                                                                             | What it does                                                                     |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `packages/contracts/src/projectMoves.ts`                                         | Inputs, preview, result, refusals, `MovedAway(Now)`, the texts about moved tasks |
+| `apps/server/src/projectMoves/index.ts`                                          | `preview`, `move`, `recover`, `whereIs`, `movedAway`, refusals, `carryFolders`   |
+| `apps/server/src/projectMoves/plan.ts`                                           | What a move would do: numbers, lost links, Sail flags, a project already there   |
+| `apps/server/src/projectMoves/collect.ts`, `tables.ts`                           | The project's rows, and which tables move                                        |
+| `apps/server/src/projectMoves/write.ts`                                          | `loadInto` the other board, `removeFrom` the old one                             |
+| `apps/server/src/projectMoves/pointers.ts`                                       | A board's pointers, for the backup and lookups                                   |
+| `apps/server/src/http/routes/projectMoves.ts`                                    | The owner's preview and move; `GET /api/moved-tasks`                             |
+| `apps/server/src/boards/front.ts`                                                | Redirects from old task addresses                                                |
+| `apps/server/src/mcp/boardRouting.ts`                                            | Old numbers in agents' calls                                                     |
+| `apps/web/src/components/settings/MoveProjectDialog.tsx`, `moveProject.logic.ts` | The dialog                                                                       |
+| `apps/web/src/components/task/TaskPanel.tsx`                                     | The moved notice                                                                 |

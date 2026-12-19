@@ -10,6 +10,16 @@ import type { SkillSyncHarness } from "./skillSync.ts";
 export const ProviderId = z.enum(["t3-code", "claude-code", "codex", "copilot-cli", "antigravity"]);
 export type ProviderId = z.infer<typeof ProviderId>;
 
+export interface McpSetup {
+  /** A command to run, or lines to add to `file`. */
+  kind: "command" | "lines";
+  text: string;
+  /** The config file the lines go in. */
+  file?: string;
+  /** What to run first when the app has a server of this name already, for one that won't replace it. */
+  removeFirst?: string;
+}
+
 export interface ProviderInfo {
   label: string;
   /** What it is, for the Add provider dialog. */
@@ -22,6 +32,11 @@ export interface ProviderInfo {
   handoff: HandoffTarget | null;
   /** The command that registers the board's MCP server, or null when it is set up another way. */
   mcpCommand: ((name: string, url: string) => string) | null;
+  /**
+   * How it is given a board in the cloud's MCP server, with the credential the board made for it. Null for T3 Code, whose
+   * agents are the other apps here, and for one that isn't offered (ADR 0022). Each was tried against a real server.
+   */
+  mcpWithCredential: ((name: string, url: string, token: string) => McpSetup) | null;
   /** Whether the board can tell its MCP registration from its config. */
   detectsMcp: boolean;
   /** Whether the board can install its skill (skillSync's harness name), or null. */
@@ -45,6 +60,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     harness: null,
     handoff: "t3-code",
     mcpCommand: null,
+    mcpWithCredential: null,
     detectsMcp: false,
     skill: null,
     scansModels: false,
@@ -57,6 +73,12 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     harness: "claude-code",
     handoff: "claude-code",
     mcpCommand: (name, url) => `claude mcp add --scope user --transport http ${name} ${url}`,
+    mcpWithCredential: (name, url, token) => ({
+      kind: "command",
+      // The name and address come first: `--header` takes every argument after it.
+      text: `claude mcp add --scope user --transport http ${name} ${url} --header "Authorization: Bearer ${token}"`,
+      removeFirst: `claude mcp remove --scope user ${name}`,
+    }),
     detectsMcp: true,
     skill: "claude",
     scansModels: true,
@@ -69,6 +91,13 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     harness: "codex",
     handoff: "codex",
     mcpCommand: (name, url) => `codex mcp add ${name} --url ${url}`,
+    // `codex mcp add` takes only the name of an environment variable to read a token from, which then has to be set
+    // wherever Codex is started from.
+    mcpWithCredential: (name, url, token) => ({
+      kind: "lines",
+      file: "~/.codex/config.toml",
+      text: `[mcp_servers.${name}]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer ${token}" }`,
+    }),
     detectsMcp: true,
     skill: "codex",
     scansModels: true,
@@ -81,6 +110,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     harness: "copilot-cli",
     handoff: "copilot-cli",
     mcpCommand: (name, url) => `copilot mcp add --transport http ${name} ${url}`,
+    mcpWithCredential: null,
     detectsMcp: true,
     skill: "copilot",
     scansModels: true,
@@ -94,6 +124,11 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     harness: "antigravity",
     handoff: "antigravity",
     mcpCommand: (name, url) => `agy mcp add --type http ${name} ${url}`,
+    mcpWithCredential: (name, url, token) => ({
+      kind: "command",
+      // agy refuses a flag after the name.
+      text: `agy mcp add --type http --header "Authorization: Bearer ${token}" ${name} ${url}`,
+    }),
     detectsMcp: true,
     skill: "antigravity",
     scansModels: true,
@@ -209,7 +244,7 @@ export const T3AntigravityBrokenLink = z.object({
 });
 export type T3AntigravityBrokenLink = z.infer<typeof T3AntigravityBrokenLink>;
 
-/** `POST /api/providers/antigravity/t3-links/repair`: the one link to repair, from the fixed list. */
+/** One link to repair, from the fixed list: never a free path. */
 export const RepairT3AntigravityLinkInput = T3AntigravityBrokenLink.pick({ profile: true, path: true });
 export type RepairT3AntigravityLinkInput = z.infer<typeof RepairT3AntigravityLinkInput>;
 
@@ -231,8 +266,6 @@ export const ProviderStatus = z.object({
     .nullable(),
   /** Only scanned for an added provider; null otherwise. */
   models: ProviderModelsStatus.nullable(),
-  /** Antigravity only, in a full check: broken links in T3 Code's Antigravity profiles here. Absent otherwise. */
-  t3Links: z.array(T3AntigravityBrokenLink).optional(),
 });
 export type ProviderStatus = z.infer<typeof ProviderStatus>;
 

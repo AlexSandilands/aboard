@@ -1,19 +1,25 @@
 /**
- * `pnpm sandbox`: runs this checkout's board on its own ports so a change can be tried in the browser
- * without touching the board the user runs from main.
+ * `pnpm sandbox`: runs this checkout's server, as this computer's Cortex, on its own ports so a change can be tried in
+ * the browser without touching the Cortex the user runs from main.
  *
- *   pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|sail|crowded|branches|machine|none]   isolated: own server, temp data dir, seeded (default)
- *   pnpm sandbox --desktop                            also opens the Electron shell on the sandbox (isolated only)
- *   pnpm sandbox --runner                             also runs a second server in the runner role, as a remote machine would
- *   pnpm sandbox --pollers                            leaves the background work on: Sail's engine, the review watchdog, session status
- *   pnpm sandbox --prod                               serves a production build instead of Vite's dev server (no hot reload)
- *   pnpm sandbox --live                               Vite only, on the real server's data (writes are rejected)
- *   pnpm sandbox status                               prints the running sandbox's ready line
- *   pnpm sandbox stop                                 stops it and deletes its data dir
+ *   pnpm sandbox [--seed <scenario>|none]   this computer's Cortex: `local` sign-in, its runner inside it, a temp data
+ *                                           dir, seeded (basic unless named), Vite with hot reload in front (default)
+ *   pnpm sandbox --stand-in                 the Cortex signs in with the stand-in instead, as in the cloud, with no
+ *                                           runner; it serves a build of the web app itself
+ *   pnpm sandbox --runner                   also runs a second runner, joined to the Cortex with a code, as a remote
+ *                                           machine would
+ *   pnpm sandbox --desktop                  also opens the Electron shell on the sandbox
+ *   pnpm sandbox --boards                   three more boards: one to switch to, an archived one and one that can't be opened
+ *   pnpm sandbox --pollers                  leaves the background work on: Sail's engine, the review watchdog, session status
+ *   pnpm sandbox --prod                     serves a production build instead of Vite's dev server (no hot reload)
+ *   pnpm sandbox --live                     Vite only, on the user's real Cortex (writes are refused)
+ *   pnpm sandbox status                     prints the running sandbox's ready line
+ *   pnpm sandbox stop                       stops it and deletes its data dir
  *
  * Prints one `SANDBOX_READY {json}` line once the board answers; agents wait for it before opening the URL.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect, createServer } from "node:net";
@@ -22,10 +28,15 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   BRAND,
+  CONNECTION_PATH,
+  DEFAULT_CORTEX_PORT,
   DEFAULT_RUNNER_PORT,
   DEFAULT_SERVER_PORT,
   DEFAULT_WEB_PORT,
   Health,
+  JOIN_CODES_PATH,
+  NewJoinCode,
+  OutwardStatus,
   brandEnv,
   desktopSandboxEnv,
   type ServerRole,
@@ -51,20 +62,26 @@ interface SandboxState {
   url: string;
   /** When the processes above had all started; a pid that started later was reused by something else. */
   startedAt: number;
+  /** The Cortex's: the sandbox's own, or with `--live` the user's. */
   serverPort: number;
-  webPort: number;
+  /** Vite's; null with `--stand-in`, where the Cortex serves the web app itself. */
+  webPort: number | null;
   home: string;
+  /**
+   * How the sandbox's Cortex signs in: `local` (whoever is on this computer is the owner, with no credential) or
+   * `stand-in` (`--stand-in`, a page to sign in at). None with `--live`.
+   */
+  signIn?: "local" | "stand-in";
+  /** This computer's runner, inside the Cortex with `local` sign-in: its port and data dir. */
+  localRunner?: { port: number; home: string };
   /** Serving a production build of the web app (`--prod`) rather than Vite's dev server. */
   prod?: boolean;
+  /** Started with `--boards`, so with several of them. */
+  boards?: boolean;
   /** The Electron shell `--desktop` opened on this sandbox; stopping the sandbox closes it. */
   desktop?: { pid: number; startedAt: number };
-  /** The second server `--runner` started in the runner role, with a data dir of its own. */
+  /** The second runner `--runner` started and joined to the Cortex, with a data dir of its own. */
   runner?: { url: string; port: number; home: string };
-  /**
-   * Where the board's own runner listens once Settings lets other machines run tasks here (hostedRunner.ts): a free
-   * port, never the user's 4318.
-   */
-  hostedRunnerPort?: number;
 }
 
 function fail(message: string): never {
@@ -72,11 +89,15 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-/** The board the user runs every day. Nothing here may write to it. */
+/**
+ * The data dirs of the Cortex and runner the user runs every day, and an older install's board's. Nothing here may
+ * write to them.
+ */
 function assertNotRealHome(dir: string): void {
-  const real = process.env[brandEnv("HOME")] ?? join(homedir(), `.${BRAND.id}`);
+  const own = (suffix: string) => join(homedir(), `.${BRAND.id}${suffix}`);
+  const set = ["HOME", "CORTEX_HOME", "RUNNER_HOME"].flatMap((name) => process.env[brandEnv(name)] || []);
   const norm = (p: string) => resolve(p).toLowerCase();
-  if (norm(dir) === norm(real) || norm(dir) === norm(join(homedir(), `.${BRAND.id}`))) {
+  if ([...set, own(""), own("-cortex"), own("-runner")].some((real) => norm(dir) === norm(real))) {
     fail(`refusing to use the real data dir ${dir}`);
   }
 }
@@ -209,8 +230,12 @@ async function cleanUp(state: SandboxState): Promise<void> {
   const pids = ownedPids(state);
   for (const pid of pids) killTree(pid);
   await waitForExit(pids);
-  const ports = state.mode === "live" ? [state.webPort] : [state.serverPort, state.webPort];
-  if (state.runner) ports.push(state.runner.port);
+  const ports = [
+    ...(state.mode === "live" ? [] : [state.serverPort]),
+    ...(state.webPort === null ? [] : [state.webPort]),
+    ...(state.localRunner ? [state.localRunner.port] : []),
+    ...(state.runner ? [state.runner.port] : []),
+  ];
   const busy = await waitForPortsClosed(ports);
   if (busy.length > 0) {
     // Something else holds them now; this sandbox didn't start it, so leave it alone.
@@ -253,7 +278,7 @@ async function waitForPortsClosed(ports: number[], timeoutMs = 10_000): Promise<
   }
 }
 
-/** A free localhost port that isn't one of the defaults the user's own board uses. */
+/** A free localhost port that isn't a default of this computer's own servers, an older install's board's included. */
 function freePort(taken: number[]): Promise<number> {
   return new Promise((resolvePort, reject) => {
     const server = createServer();
@@ -263,19 +288,24 @@ function freePort(taken: number[]): Promise<number> {
       const address = server.address();
       const port = typeof address === "object" && address ? address.port : 0;
       server.close(() => {
-        if ([DEFAULT_SERVER_PORT, DEFAULT_WEB_PORT, DEFAULT_RUNNER_PORT, ...taken].includes(port))
-          resolvePort(freePort(taken));
+        const defaults = [DEFAULT_SERVER_PORT, DEFAULT_WEB_PORT, DEFAULT_RUNNER_PORT, DEFAULT_CORTEX_PORT];
+        if ([...defaults, ...taken].includes(port)) resolvePort(freePort(taken));
         else resolvePort(port);
       });
     });
   });
 }
 
-async function waitFor(url: string, check: (res: Response) => Promise<boolean>, what: string): Promise<void> {
+async function waitFor(
+  url: string,
+  check: (res: Response) => Promise<boolean>,
+  what: string,
+  headers: Record<string, string> = {},
+): Promise<void> {
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(2000) });
       if (await check(res)) return;
     } catch {
       // Not listening yet.
@@ -289,7 +319,11 @@ const isOurs = (role: ServerRole) => async (res: Response) => {
   const health = Health.safeParse(res.ok ? await res.json() : null);
   return health.success && health.data.id === BRAND.id && health.data.role === role;
 };
-const isOurHealth = isOurs("board");
+const isOurHealth = isOurs("cortex");
+
+/** A runner's connection to the sandbox's Cortex is up. */
+const isConnected = async (res: Response) =>
+  OutwardStatus.safeParse(res.ok ? await res.json() : null).data?.state === "connected";
 
 function run(name: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): ChildProcess {
   const child = spawn(process.execPath, args, {
@@ -316,8 +350,11 @@ function run(name: string, args: string[], cwd: string, env: NodeJS.ProcessEnv):
  */
 async function openDesktop(state: SandboxState): Promise<void> {
   if (state.mode !== "isolated") {
-    throw new Error("--desktop needs the isolated sandbox: the shell must never attach to the real board");
+    throw new Error("--desktop needs the isolated sandbox: the shell must never attach to the real Cortex");
   }
+  // The shell attaches to this computer's Cortex and takes the runner inside it for its own.
+  const { webPort, localRunner } = state;
+  if (webPort === null || !localRunner) throw new Error("--desktop needs the sandbox's Cortex with `local` sign-in");
   if (ownedDesktopPid(state) !== null) {
     console.log("[sandbox] the desktop shell is already open");
     return;
@@ -326,7 +363,12 @@ async function openDesktop(state: SandboxState): Promise<void> {
   const log = openSync(logPath, "w");
   const child = spawn(process.execPath, [join(desktopDir, "scripts", "launch.ts")], {
     cwd: desktopDir,
-    env: desktopSandboxEnv(process.env, state),
+    env: desktopSandboxEnv(process.env, {
+      home: state.home,
+      serverPort: state.serverPort,
+      webPort,
+      runner: localRunner,
+    }),
     stdio: ["ignore", log, log],
     detached: !isWindows,
     windowsHide: true,
@@ -349,39 +391,58 @@ async function openDesktop(state: SandboxState): Promise<void> {
   console.log(`[sandbox] desktop shell open (log ${logPath}); \`pnpm sandbox stop\` closes it`);
 }
 
-function parseArgs(argv: string[], isScenarioName: (name: string) => boolean) {
+const FLAGS = ["--live", "--desktop", "--prod", "--runner", "--stand-in", "--boards", "--pollers", "--seed"];
+const USAGE = `stop, status, or flags: ${FLAGS.join(", ")} <name>`;
+
+function parseArgs(argv: string[], scenarios: readonly string[]) {
   const live = argv.includes("--live");
   const desktop = argv.includes("--desktop");
   const prod = argv.includes("--prod");
   const runner = argv.includes("--runner");
+  const standIn = argv.includes("--stand-in");
+  const boards = argv.includes("--boards");
   const pollers = argv.includes("--pollers");
   const seedIndex = argv.indexOf("--seed");
   const seed = seedIndex >= 0 ? argv[seedIndex + 1] : "basic";
-  const unknown = argv.find(
-    (arg, i) =>
-      !["--live", "--desktop", "--prod", "--runner", "--pollers", "--seed"].includes(arg) &&
-      !(seedIndex >= 0 && i === seedIndex + 1),
-  );
-  if (unknown !== undefined) {
+  if (argv.includes("--cortex")) {
     fail(
-      `unknown argument "${unknown}" (stop, status, or flags: --seed <name>, --live, --desktop, --prod, --runner, --pollers)`,
+      "--cortex is gone: the sandbox's server is this computer's Cortex now, with `local` sign-in and its runner " +
+        "inside it. Leave it out, or add --stand-in to sign in as in the cloud.",
     );
   }
-  if (live && desktop) fail("--desktop has no effect with --live: the shell must never attach to the real board");
-  if (live && runner) fail("--runner needs the isolated sandbox: a runner beside the real board would share nothing");
-  if (!seed || (seed !== "none" && !isScenarioName(seed)))
+  const unknown = argv.find((arg, i) => !FLAGS.includes(arg) && !(seedIndex >= 0 && i === seedIndex + 1));
+  if (unknown !== undefined) fail(`unknown argument "${unknown}" (${USAGE})`);
+  if (live && desktop) fail("--desktop has no effect with --live: the shell must never attach to the real Cortex");
+  if (live && runner) fail("--runner needs the isolated sandbox: it never joins the real Cortex");
+  if (live && standIn) fail("--stand-in has no effect with --live, which shows the real Cortex as it signs in");
+  if (standIn && runner) {
     fail(
-      `unknown seed "${seed}" (basic, review, threads, showcase, social, stats, dense, sail, crowded, branches, machine, none)`,
+      "--runner joins the Cortex with a code only its owner makes, which --stand-in has to sign in for; leave one out",
     );
-  if (live && seedIndex >= 0) fail("--seed has no effect with --live, which shows the real board");
+  }
+  if (standIn && desktop)
+    fail("--desktop attaches to this computer's Cortex, which signs in with `local`; leave out --stand-in");
+  if (!seed || (seed !== "none" && !scenarios.includes(seed))) {
+    fail(`unknown seed "${seed}" (${[...scenarios, "none"].join(", ")})`);
+  }
+  if (live && seedIndex >= 0) fail("--seed has no effect with --live, which shows the real Cortex");
+  if (live && boards) fail("--boards has no effect with --live, which shows the real boards");
   if (live && pollers) fail("--pollers has no effect with --live: the real server runs its own");
-  return { live, seed, desktop, prod, runner, pollers };
+  return { live, seed, desktop, prod, runner, standIn, boards, pollers };
+}
+
+/** Runs a command of this checkout's server to its end, with its output prefixed like the children's. */
+function runToEnd(name: string, args: string[], env: NodeJS.ProcessEnv): Promise<number> {
+  return new Promise((resolveCode) => {
+    const child = run(name, args, serverDir, env);
+    child.once("exit", (code) => resolveCode(code ?? 1));
+  });
 }
 
 async function start(argv: string[]): Promise<void> {
   // Loaded here so `status` and `stop` don't open SQLite (and print its experimental warning).
-  const { isScenarioName, seedDatabase } = await import("../src/dev/seeds.ts");
-  const { live, seed, desktop, prod, runner, pollers } = parseArgs(argv, isScenarioName);
+  const { SCENARIOS, isScenarioName, seedDatabase } = await import("../src/dev/seeds.ts");
+  const { live, seed, desktop, prod, runner, standIn, boards, pollers } = parseArgs(argv, Object.keys(SCENARIOS));
   const existing = readState();
   if (existing && ownedPids(existing).includes(existing.pid)) {
     // Same checkout: hand back the running one instead of a port clash. A dev sandbox hot-reloads its edits; a
@@ -393,10 +454,19 @@ async function start(argv: string[]): Promise<void> {
       );
     }
     if (runner && !existing.runner)
-      fail("the running sandbox has no runner; run `pnpm sandbox stop` first, then --runner");
+      fail("the running sandbox has no second runner; run `pnpm sandbox stop` first, then --runner");
+    if (standIn !== (existing.signIn === "stand-in")) {
+      fail(
+        `the running sandbox signs in ${existing.signIn === "stand-in" ? "with the stand-in" : "as this computer"}; ` +
+          "run `pnpm sandbox stop` first for the other",
+      );
+    }
+    if (boards && !existing.boards)
+      fail("the running sandbox has one board; run `pnpm sandbox stop` first, then --boards");
     console.log(
       `[sandbox] already running (${existing.mode}${existing.prod ? ", production build" : ""}` +
-        `${existing.seed ? `, seed ${existing.seed}` : ""}${existing.runner ? ", with a runner" : ""}); run \`pnpm sandbox stop\` first for a fresh one`,
+        `${existing.seed ? `, seed ${existing.seed}` : ""}${existing.signIn === "stand-in" ? ", stand-in sign-in" : ""}` +
+        `${existing.runner ? ", with a second runner" : ""}); run \`pnpm sandbox stop\` first for a fresh one`,
     );
     console.log(`${READY_PREFIX} ${JSON.stringify(existing)}`);
     if (desktop) await openDesktop(existing).catch((error: Error) => fail(error.message));
@@ -407,23 +477,51 @@ async function start(argv: string[]): Promise<void> {
   else if (existsSync(home)) removeHome();
   mkdirSync(home, { recursive: true });
 
-  const realServerPort = Number(process.env[brandEnv("PORT")] ?? DEFAULT_SERVER_PORT);
-  const serverPort = live ? realServerPort : await freePort([]);
-  const webPort = await freePort([serverPort]);
-  const runnerPort = runner ? await freePort([serverPort, webPort]) : null;
-  const hostedRunnerPort = live ? null : await freePort([serverPort, webPort, ...(runnerPort ? [runnerPort] : [])]);
+  const realCortexPort = Number(process.env[brandEnv("CORTEX_PORT")] || DEFAULT_CORTEX_PORT);
+  const taken: number[] = [];
+  const nextPort = async () => {
+    const port = await freePort(taken);
+    taken.push(port);
+    return port;
+  };
+  const serverPort = live ? realCortexPort : await nextPort();
+  // With the stand-in the Cortex serves the web app itself: its guard answers its own address only, as in the cloud.
+  const webPort = standIn ? null : await nextPort();
+  const localRunnerPort = live || standIn ? null : await nextPort();
+  const runnerPort = runner ? await nextPort() : null;
   const serverUrl = `http://127.0.0.1:${serverPort}`;
-  const url = `http://127.0.0.1:${webPort}/`;
+  const url = `http://127.0.0.1:${webPort ?? serverPort}/`;
+  const localRunnerHome = join(home, "local-runner");
+  const runnerHome = join(home, "runner");
 
   const env: NodeJS.ProcessEnv = { ...process.env };
-  // Never inherit the user's own board settings: a token would lock the sandbox out, a home would share data.
-  delete env[brandEnv("TOKEN")];
-  delete env[brandEnv("HOME")];
-  delete env[brandEnv("USER_HOME")];
+  // Never inherit the user's own server settings: a token or a sign-in would lock the sandbox out, a home would share
+  // data, a port would reach the real Cortex or runner.
+  for (const name of [
+    "TOKEN",
+    "HOME",
+    "USER_HOME",
+    "BOARD_HOME",
+    "ROLE",
+    "CORTEX_HOME",
+    "CORTEX_PORT",
+    "CORTEX_BIND",
+    "RUNNER_HOME",
+    "RUNNER_PORT",
+    "LOCAL_RUNNER",
+    "BIND",
+    "PROXY",
+    "PUBLIC_URL",
+    "SIGN_IN",
+    "COOKIE_SECRET",
+    "SANDBOX_LIVE",
+  ]) {
+    delete env[brandEnv(name)];
+  }
   env[brandEnv("PORT")] = String(serverPort);
-  env[brandEnv("WEB_PORT")] = String(webPort);
-  if (hostedRunnerPort !== null) env[brandEnv("RUNNER_PORT")] = String(hostedRunnerPort);
-  else delete env[brandEnv("RUNNER_PORT")];
+  if (webPort !== null) env[brandEnv("WEB_PORT")] = String(webPort);
+  // Vite in front of the real Cortex sends it its own Host, so the page reads; its Origin still keeps it from writing.
+  if (live) env[brandEnv("SANDBOX_LIVE")] = "1";
 
   const children: ChildProcess[] = [];
   let stopping = false;
@@ -452,10 +550,11 @@ async function start(argv: string[]): Promise<void> {
   const viteConfig = join(webDir, "vite.config.ts");
   // React's development build is several times slower to render, so `--prod` judges performance on a production
   // build. It goes in the sandbox's home, leaving apps/web/dist alone; `vite preview` reuses the dev server's proxy.
-  // Built before anything starts, so a failed build leaves nothing running.
+  // With the stand-in the Cortex serves the same build itself, as it does when hosted. Built before anything starts, so
+  // a failed build leaves nothing running.
   const outDir = join(home, "web-dist");
-  if (prod) {
-    console.log("[sandbox] building the web app for --prod");
+  if (prod || standIn) {
+    console.log(`[sandbox] building the web app for ${standIn ? "--stand-in" : "--prod"}`);
     const build = spawnSync(process.execPath, [viteBin, "build", "--config", viteConfig, "--outDir", outDir], {
       cwd: webDir,
       env,
@@ -467,19 +566,29 @@ async function start(argv: string[]): Promise<void> {
     }
   }
 
+  // `tsx watch` rather than `node --watch`, which also restarts when a file is only read (NTFS last-access).
+  const tsxBin = join(
+    dirname(createRequire(join(serverDir, "package.json")).resolve("tsx/package.json")),
+    "dist",
+    "cli.mjs",
+  );
+  // Absolute paths put this checkout in each child's command line, which `ownedPids` checks.
+  const serverMain = join(serverDir, "src", "main.ts");
+  let runnerEnv: NodeJS.ProcessEnv | null = null;
+
   if (live) {
     try {
-      await waitFor(`${serverUrl}/api/health`, isOurHealth, "the real server");
+      await waitFor(`${serverUrl}/api/health`, isOurHealth, "the real Cortex");
     } catch {
       removeHome();
-      fail(`--live needs the real server on ${serverUrl}; start it (or the desktop app) first`);
+      fail(`--live needs the real Cortex on ${serverUrl}; start it (or the desktop app) first`);
     }
     console.warn(
       [
         "[sandbox] ================================================================",
-        `[sandbox] LIVE MODE: this shows the REAL board from ${serverUrl}.`,
-        `[sandbox] The real server only accepts writes from port ${DEFAULT_WEB_PORT}, so changes made here`,
-        "[sandbox] are rejected (403). Use the isolated mode to try anything that writes.",
+        `[sandbox] LIVE MODE: this shows the REAL Cortex from ${serverUrl}.`,
+        "[sandbox] It takes writes only from its own pages, so changes made here are",
+        "[sandbox] refused (403). Use the isolated mode to try anything that writes.",
         "[sandbox] ================================================================",
       ].join("\n"),
     );
@@ -487,59 +596,72 @@ async function start(argv: string[]): Promise<void> {
     assertNotRealHome(home);
     const dataDir = join(home, "data");
     mkdirSync(dataDir, { recursive: true });
+    // A project that shows a folder has this checkout on this computer's runner, where its tasks run too.
+    const here = standIn ? {} : { thisComputer: { homeDir: localRunnerHome, folder: resolve(repoRoot) } };
     if (seed !== "none" && isScenarioName(seed)) {
       seedDatabase(join(dataDir, "data.sqlite"), seed, {
-        workspaceRoot: resolve(repoRoot),
-        ...(runner ? { runnerDataDir: join(home, "runner", "data") } : {}),
+        ...here,
+        ...(runner ? { runnerDataDir: join(runnerHome, "data") } : {}),
       });
     }
-    env[brandEnv("HOME")] = dataDir;
+    if (boards) {
+      const { seedBoards } = await import("../src/dev/seedBoards.ts");
+      seedBoards(dataDir, here);
+    }
     // `--pollers` leaves the background work on (Sail's engine, the review watchdog, session status), for trying
     // what only they do; it all stays in the sandbox's own data dirs.
     if (!pollers) env[brandEnv("POLLERS")] = "0";
     else delete env[brandEnv("POLLERS")];
-    // With the pollers off, /api/demo stands in for them so the README demo can show PR checks and Sail runs.
-    env[brandEnv("DEMO")] = "1";
     // A folder that doesn't exist: no T3 Code install is detected, so nothing reaches the user's T3 threads.
     env.T3CODE_HOME = join(home, "no-t3");
-    // A home of its own: installing or syncing skills writes `<home>/.claude/skills`, never the user's.
-    env[brandEnv("USER_HOME")] = join(home, "user");
-    // Vite serves the UI; a stale build in apps/web/dist would only confuse.
-    env[brandEnv("WEB_DIST")] = join(home, "no-web-dist");
-    // `tsx watch` rather than `node --watch`, which also restarts when a file is only read (NTFS last-access).
-    const tsxBin = join(
-      dirname(createRequire(join(serverDir, "package.json")).resolve("tsx/package.json")),
-      "dist",
-      "cli.mjs",
-    );
-    children.push(
-      // Absolute paths put this checkout in each child's command line, which `ownedPids` checks.
-      run("server", [tsxBin, "watch", "--clear-screen=false", join(serverDir, "src", "main.ts")], serverDir, env),
-    );
+    const cortexEnv: NodeJS.ProcessEnv = {
+      ...env,
+      [brandEnv("HOME")]: dataDir,
+      // /api/demo stands in for what machines and the providers' CLIs report, so each state can be shown.
+      [brandEnv("DEMO")]: "1",
+      // The old board server's data dir it would bring boards in from: none, never the user's own.
+      [brandEnv("BOARD_HOME")]: join(home, "no-old-board"),
+      ...(standIn
+        ? {
+            // A page with a button for the owner, in place of WorkOS. Its cookies outlive a reload of the server.
+            [brandEnv("SIGN_IN")]: "stand-in",
+            [brandEnv("COOKIE_SECRET")]: randomBytes(32).toString("base64url"),
+            [brandEnv("LOCAL_RUNNER")]: "off",
+            [brandEnv("WEB_DIST")]: outDir,
+          }
+        : {
+            // A Cortex for this computer (ADR 0041): whoever is here is the owner, and this computer's runner runs
+            // inside it, in the sandbox's folders: its data, its port and a home of its own for skills.
+            [brandEnv("SIGN_IN")]: "local",
+            [brandEnv("LOCAL_RUNNER")]: "on",
+            [brandEnv("RUNNER_HOME")]: localRunnerHome,
+            [brandEnv("RUNNER_PORT")]: String(localRunnerPort),
+            [brandEnv("USER_HOME")]: join(home, "user"),
+            // Vite serves the UI; a stale build in apps/web/dist would only confuse.
+            [brandEnv("WEB_DIST")]: join(home, "no-web-dist"),
+          }),
+    };
+    children.push(run("server", [tsxBin, "watch", "--clear-screen=false", serverMain], serverDir, cortexEnv));
     if (runnerPort !== null) {
-      // The machine a task would run on: the same server in the runner role, sharing nothing with the board above.
-      const runnerHome = join(home, "runner");
-      const runnerEnv: NodeJS.ProcessEnv = {
+      // A machine of the Cortex's, as a remote one would be: the runner role, sharing nothing with the Cortex above.
+      runnerEnv = {
         ...env,
         [brandEnv("PORT")]: String(runnerPort),
         [brandEnv("HOME")]: join(runnerHome, "data"),
         [brandEnv("USER_HOME")]: join(runnerHome, "user"),
-        [brandEnv("ROLE")]: "runner",
+        // Its /api/demo too, for the plan limits it answers.
+        [brandEnv("DEMO")]: "1",
       };
-      delete runnerEnv[brandEnv("DEMO")];
-      delete runnerEnv[brandEnv("WEB_DIST")];
+      delete runnerEnv[brandEnv("WEB_PORT")];
       children.push(
-        run(
-          "runner",
-          [tsxBin, "watch", "--clear-screen=false", join(serverDir, "src", "main.ts"), "--runner"],
-          serverDir,
-          runnerEnv,
-        ),
+        run("runner", [tsxBin, "watch", "--clear-screen=false", serverMain, "--runner"], serverDir, runnerEnv),
       );
     }
   }
 
-  if (prod) {
+  if (webPort === null) {
+    // The Cortex serves the build itself.
+  } else if (prod) {
     const args = ["preview", "--config", viteConfig, "--outDir", outDir, "--port", String(webPort), "--strictPort"];
     children.push(run("web", [viteBin, ...args], webDir, env));
   } else {
@@ -561,10 +683,12 @@ async function start(argv: string[]): Promise<void> {
     startedAt: Date.now(),
     seed: live ? null : seed,
     ...(prod ? { prod } : {}),
+    ...(boards ? { boards } : {}),
+    ...(live ? {} : { signIn: standIn ? ("stand-in" as const) : ("local" as const) }),
+    ...(localRunnerPort !== null ? { localRunner: { port: localRunnerPort, home: localRunnerHome } } : {}),
     ...(runnerPort !== null
-      ? { runner: { url: `http://127.0.0.1:${runnerPort}`, port: runnerPort, home: join(home, "runner") } }
+      ? { runner: { url: `http://127.0.0.1:${runnerPort}`, port: runnerPort, home: runnerHome } }
       : {}),
-    ...(hostedRunnerPort !== null ? { hostedRunnerPort } : {}),
     url,
     serverPort,
     webPort,
@@ -573,28 +697,75 @@ async function start(argv: string[]): Promise<void> {
   writeFileSync(stateFile, JSON.stringify(state, null, 2));
 
   try {
-    if (!live) await waitFor(`${serverUrl}/api/health`, isOurHealth, "the sandbox server");
-    if (state.runner) await waitFor(`${state.runner.url}/api/health`, isOurs("runner"), "the sandbox runner");
-    await waitFor(url, async (res) => res.ok, "Vite");
-    // Through Vite's proxy too, so the ready line means the board can actually load its data.
-    await waitFor(`http://127.0.0.1:${webPort}/api/health`, isOurHealth, "Vite's proxy");
+    if (!live) await waitFor(`${serverUrl}/api/health`, isOurHealth, "the sandbox's Cortex");
+    if (state.localRunner) {
+      // Started once the Cortex listens, and joined to it by itself.
+      const runnerUrl = `http://127.0.0.1:${state.localRunner.port}`;
+      await waitFor(`${runnerUrl}/api/health`, isOurs("runner"), "this computer's runner");
+      await waitFor(`${runnerUrl}${CONNECTION_PATH}`, isConnected, "this computer's runner's connection");
+    }
+    if (state.runner && runnerEnv) {
+      // Joined as a remote machine is: a code made on the Cortex by its owner (a page of it, which is what Origin says),
+      // then `connect <url> <code>` on the machine, which the running runner follows.
+      const res = await fetch(`${serverUrl}${JOIN_CODES_PATH}`, { method: "POST", headers: { Origin: serverUrl } });
+      if (!res.ok) throw new Error(`the Cortex made no join code (${res.status}: ${await res.text()})`);
+      const { code } = NewJoinCode.parse(await res.json());
+      await waitFor(`${state.runner.url}/api/health`, isOurs("runner"), "the sandbox's second runner");
+      const exit = await runToEnd("connect", [tsxBin, serverMain, "connect", serverUrl, code], runnerEnv);
+      if (exit !== 0) throw new Error(`the second runner didn't connect (code ${exit})`);
+      await waitFor(`${state.runner.url}${CONNECTION_PATH}`, isConnected, "the second runner's connection");
+    }
+    if (webPort !== null) {
+      await waitFor(url, async (res) => res.ok, "Vite");
+      // Through Vite's proxy too, so the ready line means the board can actually load its data.
+      await waitFor(`http://127.0.0.1:${webPort}/api/health`, isOurHealth, "Vite's proxy");
+    } else {
+      // Asked for as a browser does, which is sent to sign in first.
+      await waitFor(url, async (res) => res.ok, "the Cortex's web app", { accept: "text/html" });
+    }
   } catch (error) {
     console.error(`[sandbox] ${(error as Error).message}`);
     shutdown(1);
     return;
   }
-  // The Stats page's Plan limits, which would otherwise read the developer's own CLI logins.
-  if (!live && (seed === "showcase" || seed === "stats")) {
+  // The Stats page's Plan limits, which would otherwise read the developer's own CLI logins. The stand-in's Cortex
+  // takes nothing without signing in, so it has none.
+  if (state.signIn === "local" && (seed === "showcase" || seed === "stats")) {
     const { demoProviderLimits } = await import("../src/dev/providerLimitsDemo.ts");
-    await fetch(`${serverUrl}/api/demo/provider-limits`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", Origin: url.replace(/\/$/, "") },
-      body: JSON.stringify({ providers: demoProviderLimits(Date.now()) }),
-    }).catch((error: Error) => console.error(`[sandbox] couldn't seed plan limits: ${error.message}`));
+    const body = JSON.stringify({ providers: demoProviderLimits(Date.now()) });
+    // Cortex has no CLIs: the page shows what each runner reads, so each of them answers the demo's too.
+    const servers = [
+      { at: serverUrl, origin: url.replace(/\/$/, "") },
+      ...(state.localRunner ? [`http://127.0.0.1:${state.localRunner.port}`] : []).map((at) => ({ at, origin: at })),
+      ...(state.runner ? [{ at: state.runner.url, origin: state.runner.url }] : []),
+    ];
+    for (const { at, origin } of servers) {
+      try {
+        const res = await fetch(`${at}/api/demo/provider-limits`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Origin: origin },
+          body,
+        });
+        if (!res.ok) throw new Error(`${at} answered ${res.status}`);
+      } catch (error) {
+        console.error(`[sandbox] couldn't seed plan limits: ${(error as Error).message}`);
+      }
+    }
   }
   console.log(`${READY_PREFIX} ${JSON.stringify(state)}`);
-  console.log(`[sandbox] open ${url}  ·  stop with \`pnpm sandbox stop\` (or Ctrl+C)`);
-  if (state.runner) console.log(`[sandbox] runner at ${state.runner.url} (data in ${state.runner.home})`);
+  const how =
+    state.signIn === "stand-in"
+      ? "; sign in as the owner there"
+      : state.signIn === "local"
+        ? ": this computer is the owner, with no credential"
+        : "";
+  console.log(`[sandbox] open ${url}${how}  ·  stop with \`pnpm sandbox stop\` (or Ctrl+C)`);
+  if (state.localRunner) {
+    console.log(
+      `[sandbox] this computer's runner at port ${state.localRunner.port} (data in ${state.localRunner.home})`,
+    );
+  }
+  if (state.runner) console.log(`[sandbox] second runner at ${state.runner.url} (data in ${state.runner.home})`);
   // The board itself is fine without the shell, so a failed launch is reported but doesn't stop it.
   if (desktop) await openDesktop(state).catch((error: Error) => console.error(`[sandbox] ${error.message}`));
 }
@@ -608,7 +779,4 @@ else if (command === "status") {
   else console.log("[sandbox] no sandbox running");
 } else if (command === undefined || command.startsWith("--"))
   await start(command === undefined ? [] : [command, ...rest]);
-else
-  fail(
-    `unknown command "${command}" (stop, status, or flags: --seed <name>, --live, --desktop, --prod, --runner, --pollers)`,
-  );
+else fail(`unknown command "${command}" (${USAGE})`);

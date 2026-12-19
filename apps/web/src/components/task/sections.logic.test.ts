@@ -279,6 +279,7 @@ describe("sectionApplies", () => {
   it("keeps Local review on a closed or manual task only for its past rounds", () => {
     const reviews = [{ findings: [] } as unknown as TaskReview];
     expect(applies("review", {})).toBe(true);
+    expect(applies("review", { reviews })).toBe(true);
     expect(applies("review", { resolution: "completed" })).toBe(false);
     expect(applies("review", { resolution: "completed", reviews })).toBe(true);
     expect(applies("review", { manual: true })).toBe(false);
@@ -458,6 +459,15 @@ describe("summarizeSection", () => {
     expect(
       summarizeSection("relations", task({ blockedBy: [relation(4, "review")], blocks: [relation(8, "backlog")] })),
     ).toBe("blocked by #4 · blocks #8");
+  });
+
+  it("sail says first that the task needs approval", () => {
+    const origin = { kind: "client", id: "d1", name: "laptop", cameFrom: null } as const;
+    const gate = { origin, approval: null, needed: true, version: "v1" };
+    expect(summarizeSection("sail", task({ sail: true, gate }))).toBe("Needs approval · May start");
+    expect(summarizeSection("sail", task({ sail: true, gate: { ...gate, needed: false, version: null } }))).toBe(
+      "May start",
+    );
   });
 
   it("sail says what it may do with the task", () => {

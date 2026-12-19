@@ -1,6 +1,9 @@
 # 0020 A task's code has one place; a session on a Backlog task goes where the user picks, by handing the task over
 
-Status: Accepted
+Status: Accepted. Amended by [0042](0042-runners-pass-every-call-through-to-cortex.md) and #401: a task's code is on the machine it runs on, as Cortex has no checkout;
+handing a task over records where it runs and sends no copy, so no runner refuses or queues changes to it; a CLI session on
+a machine starts detached in tmux there, not over SSH; and the machine with the code is asked with
+`POST /fleet/tasks/:id/code`
 
 Narrows the "Start planned is the one way a task starts on a machine" rule of the first remote-machines epic (#178),
 written only in [remote machines](../features/fleet.md#choosing-the-machine), and keeps its "once started,

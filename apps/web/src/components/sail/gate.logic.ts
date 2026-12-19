@@ -1,0 +1,50 @@
+import { approvalText, awaitsGo, originText, type TaskGate, type TaskStatus, type TaskSummary } from "@repo/contracts";
+
+/**
+ * Where a task stands at the approval gate (docs/features/cortex.md#approval), for its Sail
+ * section. `at` is when it was approved.
+ */
+export type GateNotice = { needed: true; text: string } | { needed: false; text: string; at: string };
+
+/**
+ * How the owner approves it. There is no Approve button: turning Sail on, moving it to Planned and starting it approve
+ * the task as it is then. One already flagged or in Planned was flagged or moved by someone else, or changed since.
+ */
+function howToApprove(task: { sail?: boolean | null; status?: TaskStatus }): string {
+  const wait = "Nothing starts on it until you approve it";
+  if (task.sail === true) {
+    return `${wait}. Sail is on for it, but that didn't approve it: someone else turned it on, or it changed since you did. Turn Sail off and on again, or start a thread from the hand-off menu.`;
+  }
+  if (task.status === "planned") {
+    return `${wait}. It is in Planned, but that didn't approve it: someone else moved it there, or it changed since you did. Turn Sail on for it, or start a thread from the hand-off menu.`;
+  }
+  return `${wait}: turn Sail on for it, move it to Planned, or start a thread from the hand-off menu.`;
+}
+
+/** Who added the task. The owner's own task is approved as it is made, so one that waits was changed since. */
+function addedBy({ origin, approval }: TaskGate): string {
+  // Rewritten while it was In Progress, before any machine had it: it keeps its approval, which is for another text.
+  if (approval) return "Someone else changed it since you approved it.";
+  if (!origin) return "Not approved yet.";
+  if (origin.kind === "owner" && origin.cameFrom === null) {
+    return "You added this, and someone else changed it since you approved it.";
+  }
+  return `Added by ${originText(origin)}.`;
+}
+
+/** What the Sail section says about the gate: nothing on a board without one, or for a task it doesn't hold. */
+export function gateNotice(
+  task: Pick<TaskSummary, "kind" | "manual" | "gate"> & Partial<Pick<TaskSummary, "sail" | "status">>,
+): GateNotice | null {
+  const gate = task.gate;
+  if (!gate || task.kind === "epic" || task.manual) return null;
+  if (gate.needed) return { needed: true, text: `${addedBy(gate)} ${howToApprove(task)}` };
+  if (!gate.approval) return null;
+  // A task approved as the owner made it says where it came from in the approval itself.
+  const added = gate.origin && gate.approval.how !== "own" ? `Added by ${originText(gate.origin)}. ` : "";
+  // A Trusted machine's task is approved, but the owner's move into Planned is its go.
+  const go = awaitsGo(gate.approval)
+    ? ". Nothing starts on it until you move it to Planned or start a thread from the hand-off menu."
+    : "";
+  return { needed: false, text: `${added}Approved ${approvalText(gate.approval)}${go}`, at: gate.approval.at };
+}

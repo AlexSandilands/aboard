@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
-import { defineMachineOperation } from "./machineJobs.ts";
+import { defineMachineOperation } from "./machineOperations.ts";
 import type { MachineFix, MachineOs, PackageManager } from "./fleet.ts";
 
 // Fixing what a machine is missing (docs/features/fleet.md#fixing-from-the-board): the one table of fix
@@ -84,9 +84,9 @@ export function installFix(tool: InstallTool, os: MachineOs | null): MachineFix 
 // ── Fixes the board can ask for ──────────────────────────────────────────
 
 /**
- * A fix the board can name: installing a tool, or `gh auth setup-git` (git pushing with gh's login). Logins that open
- * a browser or ask for a password (`claude`, `codex login`, `gh auth login`) and the board's own `ssh-copy-id` have
- * none: only the user can do them.
+ * A fix the board can name: installing a tool, `gh auth setup-git` (git pushing with gh's login), or repairing T3
+ * Code's Antigravity skill links. Logins that open a browser or ask for a password (`claude`, `codex login`,
+ * `gh auth login`) have none: only the user can do them.
  */
 export const MachineFixId = z.enum([
   "install-tmux",
@@ -97,8 +97,23 @@ export const MachineFixId = z.enum([
   "install-copilot-cli",
   "install-antigravity",
   "gh-setup-git",
+  "repair-t3-antigravity-links",
 ]);
 export type MachineFixId = z.infer<typeof MachineFixId>;
+
+/**
+ * Deleting the stray files where T3 Code links Antigravity's skill folders
+ * (docs/features/agent-sessions.md#antigravity-in-t3-code). The runner does it in its own code, so it is the one fix
+ * that is no shell command: it runs as `T3_LINKS_REPAIR_OPERATION`, on any OS.
+ */
+export const T3_LINKS_FIX = "repair-t3-antigravity-links" satisfies MachineFixId;
+
+/** A fix that runs a command: every fix but the runner's own repair. */
+export type CommandFixId = Exclude<MachineFixId, typeof T3_LINKS_FIX>;
+
+/** What the T3 link repair does, as the card says it. */
+export const T3_LINKS_REPAIR_DOES =
+  "Deletes the stray files where T3 Code links Antigravity's skills, so T3 Code links them on its next launch";
 
 export const SETUP_GIT_COMMAND = "gh auth setup-git";
 
@@ -115,10 +130,14 @@ const toolOf = (fix: MachineFixId): InstallTool | null =>
  */
 export type FixRefusal = "sudo" | "no-package-manager" | "windows";
 
-/** What a fix comes to on a machine: a command the board may have it run, or one only the user may. */
+/**
+ * What a fix comes to on a machine: a command the board may have it run, one only the user may, or the runner's own
+ * repair (no command at all).
+ */
 export type FixPlan =
   | { kind: "run"; command: string; argv: string[] }
-  | { kind: "yours"; command: string | null; reason: FixRefusal };
+  | { kind: "yours"; command: string | null; reason: FixRefusal }
+  | { kind: "repair"; command: null; does: string };
 
 /** Commands that become root. A fix that starts with one is the user's; the agent of a fix may run none of them. */
 export const PRIVILEGE_COMMANDS = ["sudo", "su", "doas", "pkexec", "run0"] as const;
@@ -129,6 +148,7 @@ const NEEDS_SUDO: ReadonlySet<string> = new Set(PRIVILEGE_COMMANDS);
  * own OS, before it runs anything. Only `run` is ever run.
  */
 export function fixPlan(fix: MachineFixId, os: MachineOs | null): FixPlan {
+  if (fix === T3_LINKS_FIX) return { kind: "repair", command: null, does: T3_LINKS_REPAIR_DOES };
   const tool = toolOf(fix);
   const install = tool ? installCommand(tool, os) : { argv: SETUP_GIT_COMMAND.split(" "), command: SETUP_GIT_COMMAND };
   const command = install?.command ?? null;
@@ -140,13 +160,14 @@ export function fixPlan(fix: MachineFixId, os: MachineOs | null): FixPlan {
 
 /** How a fix reads: "Install tmux", "Set up git to push with gh's login". */
 export function fixTitle(fix: MachineFixId): string {
+  if (fix === T3_LINKS_FIX) return "Repair T3 Code's Antigravity skill links";
   const tool = toolOf(fix);
   if (!tool) return "Set up git to push with gh's login";
   return `Install ${isHarness(tool) ? AGENT_HARNESSES[tool].label : tool}`;
 }
 
 /** The command that shows a fix worked, run in a login shell on the machine as the card's own check runs. */
-export function fixVerifyCommand(fix: MachineFixId): string {
+export function fixVerifyCommand(fix: CommandFixId): string {
   const tool = toolOf(fix);
   if (!tool) return "git config --global --get-all credential.https://github.com.helper";
   return `command -v ${isHarness(tool) ? AGENT_HARNESSES[tool].cli : tool}`;
@@ -185,14 +206,29 @@ export const FIX_WITH_AGENT_OPERATION = defineMachineOperation({
   timeoutMs: 20 * 60_000,
 });
 
-/** What both operations answer. */
+/**
+ * Deletes the stray files at T3 Code's Antigravity skill links on the machine (`T3_LINKS_FIX`), each checked again
+ * first, then checks what is left. It takes nothing: the runner finds them itself, at the fixed link paths only.
+ */
+export const T3_LINKS_REPAIR_OPERATION = defineMachineOperation({
+  id: "t3.antigravity-links.repair",
+  scopes: ["machine"],
+  args: z.object({}),
+  // A few lstats and unlinks.
+  timeoutMs: 30_000,
+});
+
+/** What the fix operations answer. */
 export const MachineFixResult = z.object({
   /** The fix's command exited 0, or the agent ended without an error and its check passes. */
   ok: z.boolean(),
   exitCode: z.number().int().nullable(),
   /** The end of what it printed, with secrets taken out; for an agent, its last message. */
   output: z.string(),
-  /** Whether the fix's check passes now, as `fixVerifyCommand` says; null when it couldn't be run. */
+  /**
+   * Whether the fix's check passes now, as `fixVerifyCommand` says (for the T3 link repair, whether no broken link is
+   * left); null when it couldn't be run.
+   */
   verified: z.boolean().nullable(),
 });
 export type MachineFixResult = z.infer<typeof MachineFixResult>;

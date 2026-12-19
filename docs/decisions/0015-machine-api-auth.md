@@ -1,6 +1,11 @@
 # 0015 A runner's machine API takes paired tokens, and may listen beyond loopback
 
-Status: Accepted, amended by [0017](0017-board-hosts-a-runner.md) for a board that hosts a runner
+Status: Superseded by [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md) (below). Before that, amended by [0017](0017-board-hosts-a-runner.md) for a board that hosts a runner. Its rule that only the board
+calls is superseded by [0027](0027-runners-connect-outward.md): a runner may open the connection itself. Its one board per runner is one server per runner since
+[0038](0038-a-machine-works-for-every-board-of-one-server.md).
+Retired by [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md): machines connect outward ([0027](0027-runners-connect-outward.md)) and join with a code ([0031](0031-a-machine-joins-with-a-short-code.md));
+pairing (`pair`, `/machine/pair`), machine tokens and the board's client that dialled a runner were removed in #401, and the machine API answers only over the connection the runner opened. What still holds:
+a runner is known by its `instanceId`, its descriptor at `/machine/descriptor` answers anyone, and compatibility is `MACHINE_PROTOCOL_VERSION`
 
 Amends [0003](0003-localhost-guard.md), which stays the rule for everything else.
 

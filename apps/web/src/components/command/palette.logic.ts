@@ -1,6 +1,14 @@
 // Pure helpers for the command palette. Path handling adapted from T3 Code's
 // client-runtime browse helpers (MIT) — see NOTICE.
-import { taskLabel, parseImportSource, type FsBrowseResult, type TicketSystem } from "@repo/contracts";
+import {
+  taskLabel,
+  parseImportSource,
+  repositoryAddressOf,
+  type FsBrowseResult,
+  type MovedAwayNow,
+  type MovedFrom,
+  type TicketSystem,
+} from "@repo/contracts";
 
 // ── Item filtering ───────────────────────────────────────────────────────
 
@@ -42,12 +50,43 @@ export function filterItems<T extends SearchableItem>(items: ReadonlyArray<T>, r
     .map((entry) => entry.item);
 }
 
-/** Search terms for a task row: `#12`, `12`, the title, its project and its labels. */
+/**
+ * Search terms for a task row: `#12`, `12`, the title, its project and its labels; for one that came from another board
+ * with a new number, its number there too.
+ */
 export function taskSearchTerms(
-  task: { number: number; title: string; labels?: ReadonlyArray<string> },
+  task: {
+    number: number;
+    numberPrefix?: string;
+    title: string;
+    labels?: ReadonlyArray<string>;
+    movedFrom?: MovedFrom | null;
+  },
   projectTitle: string | undefined,
 ): string[] {
-  return [taskLabel(task), String(task.number), task.title, projectTitle ?? "", ...(task.labels ?? [])];
+  const was = task.movedFrom ? [taskLabel(task.movedFrom), String(task.movedFrom.number)] : [];
+  return [taskLabel(task), String(task.number), task.title, projectTitle ?? "", ...(task.labels ?? []), ...was];
+}
+
+/** A task that moved away from this board, as a palette row: found by its old number or title, leading to its page. */
+export function movedTaskRow({ pointer, now }: MovedAwayNow): {
+  title: string;
+  label: string;
+  searchTerms: string[];
+  description: string;
+  path: string | null;
+} {
+  const label = taskLabel(pointer);
+  const there = now
+    ? `Moved to ${now.boardName} as ${taskLabel(now)}`
+    : `Moved to ${pointer.board.name} as ${taskLabel({ number: pointer.toNumber, numberPrefix: pointer.toNumberPrefix })}`;
+  return {
+    title: pointer.title,
+    label,
+    searchTerms: [label, String(pointer.number), pointer.title],
+    description: now ? there : `${there}, which can't be opened`,
+    path: now?.path ?? null,
+  };
 }
 
 // ── Path browsing ────────────────────────────────────────────────────────
@@ -194,4 +233,15 @@ export function issueImportRow(
         ? "Imports it as an epic of its open issues in the background"
         : "Fills in the title, description and labels from the issue in the background",
   };
+}
+
+/**
+ * What typing in the Add project form adds: the project at that repository address, since the board knows projects by
+ * their repository, or else a project of that name. Null while nothing is typed.
+ */
+export function pathlessProject(query: string): { title?: string; repository?: string } | null {
+  const text = query.trim();
+  if (!text) return null;
+  const repository = repositoryAddressOf(text);
+  return repository ? { repository } : { title: text };
 }

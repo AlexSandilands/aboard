@@ -1,64 +1,67 @@
 import {
   BRAND,
+  MACHINE_NOTE_MAX,
+  MachineTrust,
   SERVER_LAUNCHER_NAME,
-  machineRouteLabel,
+  shareSessionsCommand,
   type Machine,
-  type MachineInstall,
   type FleetResponse,
 } from "@repo/contracts";
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  CheckIcon,
-  ChevronRightIcon,
-  CircleDashedIcon,
-  CircleIcon,
-  PlusIcon,
-  ServerIcon,
-  XIcon,
-} from "lucide-react";
+import { ChevronRightIcon, PlusIcon, ServerIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Spinner } from "~/components/ui/spinner";
+import { Switch } from "~/components/ui/switch";
+import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import {
   useCheckMachine,
   useCheckMachineReadiness,
   useConnectMachineT3,
-  useDismissMachineInstall,
+  machineAnchor,
   useMachineFocus,
   useFleet,
-  useRemoveMachine,
-  useRepairMachine,
   useRequestMachineUpdate,
+  useSetMachineTrust,
   useUpdateMachine,
 } from "~/state/fleet";
+import { useJoinCode } from "~/state/joinCodes";
 import { BlurInput } from "../BlurInput";
 import { SettingsGroup, SettingsNote, SettingsSectionHeader, StatusDot } from "../settingsLayout";
+import { AlwaysOnOffer } from "../serverMove/MoveServerSection";
+import { AddCredentialDialog } from "../devices/AddCredentialDialog";
 import { AddMachineDialog } from "./AddMachineDialog";
+import { MachineBoardsPart } from "./MachineBoardsPart";
 import { MachineProjectsPart } from "./MachineProjectsPart";
 import { Callout, Hint, Part, ToneBadge } from "./parts";
-import { ConnectSummary, ReadinessPart } from "./ReadinessPart";
-import { asSentence, directRouteFrom, machineSummary, moveRoute, t3Line, untilLabel, versionLine } from "./fleet.logic";
+import { RemoveMachineCallout } from "./RemoveMachine";
+import { ThisComputerRow } from "./ThisComputerRow";
+import { ReplaceMachineCallout, mayReplace } from "./ReplaceMachine";
+import { ReadinessPart } from "./ReadinessPart";
+import {
+  TRUST_LEVELS,
+  asSentence,
+  confirmsTrust,
+  machineSummary,
+  t3Line,
+  trustBadge,
+  trustLine,
+  versionLine,
+} from "./fleet.logic";
 
 /** What stands between the board and the machine, with the one thing to do about it. */
 function ConnectionCallout({ machine }: { machine: Machine }) {
   const check = useCheckMachine();
-  const repair = useRepairMachine();
-  const [code, setCode] = useState("");
   if (machine.connection === "unreachable") {
     return (
       <Callout tone="error">
         <p>
-          <strong className="font-semibold">No route to {machine.name} works right now.</strong>{" "}
-          {machine.error ? `${asSentence(machine.error)} ` : ""}The board keeps trying; the machine carries on with its
-          tasks meanwhile.
+          <strong className="font-semibold">{machine.name} isn&apos;t connected right now.</strong>{" "}
+          {machine.error ? `${asSentence(machine.error)} ` : ""}It connects again by itself once it is on and online.
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="xs" variant="outline" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
+          <Button size="sm" variant="outline" disabled={check.isPending} onClick={() => check.mutate(machine.id)}>
             {check.isPending ? "Trying…" : "Try now"}
           </Button>
           {machine.lastSeenAt ? <Hint>Last seen {formatRelativeTimeLabel(machine.lastSeenAt)}</Hint> : null}
@@ -66,31 +69,14 @@ function ConnectionCallout({ machine }: { machine: Machine }) {
       </Callout>
     );
   }
-  if (machine.connection === "unpaired") {
-    const pair = () =>
-      code.trim() && repair.mutate({ id: machine.id, code: code.trim() }, { onSuccess: () => setCode("") });
+  if (machine.connection === "revoked") {
     return (
       <Callout tone="warning">
         <p>
-          <strong className="font-semibold">{machine.name} no longer accepts this board.</strong> On the machine, run{" "}
-          <code className="font-mono text-xs">{SERVER_LAUNCHER_NAME} pair</code> and enter the code it prints.
+          <strong className="font-semibold">{machine.name}'s credential was revoked.</strong> To add it again, choose
+          Add machine and run the <code className="font-mono text-xs">{SERVER_LAUNCHER_NAME} connect</code> command it
+          shows on {machine.name}.
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            size="sm"
-            className="w-44"
-            aria-label="Pairing code"
-            placeholder="XXXX-XXXX-XXXX"
-            spellCheck={false}
-            autoComplete="off"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && pair()}
-          />
-          <Button size="xs" disabled={!code.trim() || repair.isPending} onClick={pair}>
-            Pair
-          </Button>
-        </div>
       </Callout>
     );
   }
@@ -123,7 +109,7 @@ function VersionPart({ machine }: { machine: Machine }) {
       {line.action ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            size="xs"
+            size="sm"
             variant="outline"
             disabled={update.isPending}
             onClick={() => update.mutate({ id: machine.id, now: line.action?.now ?? false })}
@@ -219,7 +205,7 @@ function T3Part({ machine }: { machine: Machine }) {
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
           />
-          <Button size="xs" disabled={!value.trim() || connect.isPending} onClick={submit}>
+          <Button size="sm" variant="outline" disabled={!value.trim() || connect.isPending} onClick={submit}>
             {connect.isPending ? "Connecting…" : machine.t3?.state === "connected" ? "Connect again" : "Connect"}
           </Button>
         </div>
@@ -237,123 +223,13 @@ function T3Part({ machine }: { machine: Machine }) {
   );
 }
 
-/** `asOf`: when the list was read, which a failed route's next try is counted from. */
-function RoutesPart({ machine, asOf }: { machine: Machine; asOf: number }) {
-  const save = useUpdateMachine();
-  const [adding, setAdding] = useState(false);
-  const [address, setAddress] = useState("");
-  const route = directRouteFrom(address);
-  const setRoutes = (routes: Machine["routes"]) => save.mutate({ id: machine.id, routes });
-  const add = () => {
-    if (!route) return;
-    setRoutes([...machine.routes, route]);
-    setAdding(false);
-    setAddress("");
-  };
-  return (
-    <Part
-      title="Routes"
-      action={
-        adding ? null : (
-          <Button size="xs" variant="ghost" onClick={() => setAdding(true)}>
-            <PlusIcon /> Add route
-          </Button>
-        )
-      }
-    >
-      <ol className="flex flex-col">
-        {machine.routes.map((r, i) => {
-          const state = machine.routeStates[i];
-          const label = machineRouteLabel(r);
-          return (
-            <li key={label} className="flex min-w-0 items-center gap-2 py-1">
-              <span className="w-4 shrink-0 text-end text-xs text-muted-foreground tabular-nums">{i + 1}</span>
-              <div className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="min-w-0 font-mono text-xs break-all">{label}</span>
-                  {state?.status === "active" ? <ToneBadge tone="success">In use</ToneBadge> : null}
-                  {state?.status === "standby" ? <Badge variant="outline">Standby</Badge> : null}
-                  {state?.status === "connecting" ? <ToneBadge tone="info">Trying</ToneBadge> : null}
-                  {state?.status === "failed" ? <ToneBadge tone="error">Failed</ToneBadge> : null}
-                </span>
-                {state?.status === "failed" ? (
-                  <p className="text-xs break-words text-muted-foreground">
-                    {state.error ? `${asSentence(state.error)} ` : ""}Next try in {untilLabel(state.retryAt, asOf)}.
-                  </p>
-                ) : null}
-              </div>
-              <div className="flex shrink-0 items-center">
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={`Move ${label} up`}
-                  disabled={i === 0 || save.isPending}
-                  onClick={() => setRoutes(moveRoute(machine.routes, i, -1))}
-                >
-                  <ArrowUpIcon />
-                </Button>
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={`Move ${label} down`}
-                  disabled={i === machine.routes.length - 1 || save.isPending}
-                  onClick={() => setRoutes(moveRoute(machine.routes, i, 1))}
-                >
-                  <ArrowDownIcon />
-                </Button>
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={`Remove ${label}`}
-                  disabled={machine.routes.length === 1 || save.isPending}
-                  onClick={() => setRoutes(machine.routes.filter((_, at) => at !== i))}
-                >
-                  <XIcon />
-                </Button>
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-      {adding ? (
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              size="sm"
-              autoFocus
-              className="min-w-0 flex-1 sm:max-w-80"
-              aria-label="Route address"
-              placeholder="http://100.101.102.103:4318"
-              spellCheck={false}
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && add()}
-            />
-            <Button size="xs" disabled={!route} onClick={add}>
-              Add
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => setAdding(false)}>
-              Cancel
-            </Button>
-          </div>
-          <Hint>The machine's Tailscale address or name with its port, or an https URL.</Hint>
-        </div>
-      ) : null}
-      <Hint>
-        Tried in this order. The board falls to the next when one stops working and moves back when it returns.
-      </Hint>
-    </Part>
-  );
-}
-
 function IdentityPart({ machine }: { machine: Machine }) {
   const save = useUpdateMachine();
-  const remove = useRemoveMachine();
   const [confirming, setConfirming] = useState(false);
   const nameId = useId();
   const prefixId = useId();
   return (
-    <Part title="Name and prefix">
+    <Part title="Identity">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1">
           <label htmlFor={nameId} className="text-xs font-medium text-foreground/80">
@@ -375,41 +251,18 @@ function IdentityPart({ machine }: { machine: Machine }) {
             size="sm"
             maxLength={3}
             disabled={machine.prefixFixed}
+            title={machine.prefixFixed ? "Tasks are numbered with it, so it can't change" : undefined}
             value={machine.prefix}
             onSave={(prefix) => prefix.trim() && save.mutate({ id: machine.id, prefix: prefix.trim() })}
           />
-          <Hint>
-            {machine.prefixFixed
-              ? `Tasks are numbered with it (#${machine.prefix}7), so it can't change any more.`
-              : `Numbers tasks made on the machine while the board is away: #${machine.prefix}7.`}
-          </Hint>
         </div>
       </div>
       {confirming ? (
-        <Callout tone="error">
-          <p>
-            <strong className="font-semibold">Remove {machine.name}?</strong> The board unpairs from it and forgets it.
-            The runner stays installed there; to remove that too, run{" "}
-            <code className="font-mono text-xs">{SERVER_LAUNCHER_NAME} service uninstall</code> on the machine.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="xs"
-              variant="destructive"
-              disabled={remove.isPending}
-              onClick={() => remove.mutate(machine.id)}
-            >
-              Remove {machine.name}
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
-          </div>
-        </Callout>
+        <RemoveMachineCallout machine={machine} onCancel={() => setConfirming(false)} />
       ) : (
         <div>
-          <Button size="xs" variant="destructive-outline" onClick={() => setConfirming(true)}>
-            Remove machine…
+          <Button size="sm" variant="destructive-outline" onClick={() => setConfirming(true)}>
+            Remove from every board…
           </Button>
         </div>
       )}
@@ -417,67 +270,218 @@ function IdentityPart({ machine }: { machine: Machine }) {
   );
 }
 
+/**
+ * On a machine that may be a new install of one the board has lost: taking that one's place, for who didn't do it in the
+ * Add machine window. Two computers in contact that share a name are left alone.
+ */
+function ReplacePart({ machine, machines }: { machine: Machine; machines: readonly Machine[] }) {
+  const [confirming, setConfirming] = useState(false);
+  if (!mayReplace(machine)) return null;
+  const old = machine.replaces;
+  if (old.refusal && machines.find((m) => m.id === old.id)?.connection === "connected") return null;
+  return (
+    <Part title={`The old ${old.name}`}>
+      {confirming ? (
+        <ReplaceMachineCallout machine={machine} onCancel={() => setConfirming(false)} />
+      ) : (
+        <>
+          <p className="text-xs text-muted-foreground">
+            If this is the same computer as {old.name}, wiped or reinstalled, it can take that one&apos;s name, settings
+            and tasks{old.refusal ? `, but not yet. ${old.refusal}` : "."}
+          </p>
+          {old.refusal ? null : (
+            <div>
+              <Button size="sm" variant="outline" onClick={() => setConfirming(true)}>
+                Replace the old {old.name}…
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </Part>
+  );
+}
+
+/** What the user wants to remember of the machine when choosing where a task runs. */
+function NotePart({ machine }: { machine: Machine }) {
+  const save = useUpdateMachine();
+  return (
+    <Part title="Note">
+      <BlurInput
+        size="sm"
+        aria-label={`Note on ${machine.name}`}
+        maxLength={MACHINE_NOTE_MAX}
+        placeholder="Shown when you pick where a task runs, e.g. strong GPU"
+        value={machine.note ?? ""}
+        onSave={(note) => save.mutate({ id: machine.id, note: note.trim() || null })}
+      />
+    </Part>
+  );
+}
+
+/**
+ * Share session history: whether the transcripts of the agent sessions that ran on the machine may be read from
+ * elsewhere. Two switches, and either off refuses a read: this one, the board's, for every board; and the machine's own,
+ * which only its owner sets, on the machine (`share-sessions`). The board shows the machine's as it last reported it.
+ */
+function SessionHistoryPart({ machine }: { machine: Machine }) {
+  const save = useUpdateMachine();
+  const id = useId();
+  return (
+    <Part title="History">
+      <div className="flex items-center gap-2.5">
+        <Switch
+          id={id}
+          size="sm"
+          checked={machine.shareSessions}
+          disabled={save.isPending}
+          onCheckedChange={(shareSessions) => save.mutate({ id: machine.id, shareSessions })}
+        />
+        <label htmlFor={id} className="text-sm">
+          Share session history with every board
+        </label>
+      </div>
+      {machine.machineSharesSessions === false ? (
+        <Hint>
+          Off on the machine itself. Turn it on there:{" "}
+          <code className="font-mono text-xs break-all">{shareSessionsCommand(true)}</code>
+        </Hint>
+      ) : null}
+    </Part>
+  );
+}
+
+/**
+ * What the board does with the tasks the machine's agents create. The level belongs to the machine's credential, so
+ * joining again or revoking it starts over at Ask (docs/features/cortex.md#machine-trust).
+ */
+function TrustPart({ machine }: { machine: Machine }) {
+  const save = useSetMachineTrust();
+  const [raising, setRaising] = useState(false);
+  const info = (
+    <ul className="flex flex-col gap-1.5">
+      {TRUST_LEVELS.map((level) => (
+        <li key={level.value}>
+          <strong className="font-semibold">{level.label}:</strong> {level.line}
+        </li>
+      ))}
+    </ul>
+  );
+  if (machine.trust === "self") {
+    return (
+      <Part title="Trust">
+        <Hint>{trustLine("self")}</Hint>
+      </Part>
+    );
+  }
+  const set = (trust: MachineTrust) => save.mutate({ id: machine.id, trust }, { onSettled: () => setRaising(false) });
+  return (
+    <Part title="Trust" info={info} infoLabel="What each trust level does">
+      <ToggleGroup
+        aria-label={`How far ${machine.name} is trusted`}
+        disabled={save.isPending}
+        value={[machine.trust]}
+        onValueChange={(next) => {
+          const trust = MachineTrust.safeParse(next[0]);
+          if (!trust.success || trust.data === machine.trust) return;
+          if (confirmsTrust(machine.trust, trust.data)) setRaising(true);
+          else set(trust.data);
+        }}
+      >
+        {TRUST_LEVELS.map((level) => (
+          <Toggle key={level.value} value={level.value}>
+            {level.label}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+      {raising ? (
+        <Callout tone="warning">
+          <p>
+            <strong className="font-semibold">Give {machine.name} full trust?</strong> Its agents&apos; tasks are
+            approved as they make them, and Sail starts a flagged one with no step of yours. Agents flag a task only
+            when someone tells them to.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={save.isPending} onClick={() => set("full")}>
+              Give full trust
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setRaising(false)}>
+              Cancel
+            </Button>
+          </div>
+        </Callout>
+      ) : (
+        <Hint>{trustLine(machine.trust)}</Hint>
+      )}
+    </Part>
+  );
+}
+
+type MachineTab = "providers" | "boards" | "trust" | "machine";
+
+const MACHINE_TABS: ReadonlyArray<{ value: MachineTab; label: string }> = [
+  { value: "providers", label: "Providers" },
+  { value: "boards", label: "Limits" },
+  { value: "trust", label: "Trust" },
+  { value: "machine", label: "Machine" },
+];
+
 function MachineRow({
   machine,
+  machines,
   providersInUse,
   open,
-  asOf,
   onToggle,
   onShown,
 }: {
   machine: Machine;
+  /** The whole Fleet, with the one it may be a new install of. */
+  machines: readonly Machine[];
   providersInUse: FleetResponse["providersInUse"];
   open: boolean;
-  asOf: number;
   onToggle: () => void;
   /** It was brought into view for the user: it stays open once the focus is gone. */
   onShown: () => void;
 }) {
   const summary = machineSummary(machine, providersInUse);
+  const [tab, setTab] = useState<MachineTab>("providers");
   const t3Ref = useRef<HTMLDivElement>(null);
-  const readyRef = useRef<HTMLDivElement>(null);
   const checkReadiness = useCheckMachineReadiness();
   const connected = machine.connection === "connected";
-  // Opened: check the ssh login and the status again, so the card isn't up to five minutes behind.
+  // Opened: check its status again, so the card isn't up to five minutes behind.
   useEffect(() => {
     if (open && connected) checkReadiness.mutate(machine.id);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per opening, not on every mutation state change
   }, [open, connected, machine.id]);
   const focused = useMachineFocus((state) => state.id === machine.id);
-  // Sent here to connect this machine's T3 Code: bring that part into view, once.
+  // Sent here to connect this machine's T3 Code: bring that part into view, once. Settings scrolls to a whole card.
   useEffect(() => {
     if (!focused || !open) return;
-    t3Ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (useMachineFocus.getState().part === "t3") {
+      // T3 Code is on the Providers tab: a row left on another one shows it first, then this runs again.
+      if (tab !== "providers") {
+        // oxlint-disable-next-line react/set-state-in-effect -- answers a request from another page, once
+        setTab("providers");
+        return;
+      }
+      t3Ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
     onShown();
     useMachineFocus.getState().focus(null);
-  }, [focused, open, onShown]);
+  }, [focused, open, onShown, tab]);
+  const trust = trustBadge(machine.trust);
+  const facts = [summary.text, ...(machine.version ? [machine.version] : []), ...(trust ? [trust.label] : [])];
   return (
-    <div data-machine={machine.id}>
+    <div id={machineAnchor(machine.id)} data-machine={machine.id} className="scroll-mt-4">
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
         className="flex w-full min-w-0 items-center gap-2.5 px-3 py-2.5 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4"
       >
-        {/* Everything but the chevron wraps, so on a narrow screen the chevron stays on the first line. */}
-        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <StatusDot tone={summary.tone} label={summary.text} />
-          <span className="text-sm font-semibold">{machine.name}</span>
-          <span
-            title="Prefix"
-            className="rounded border border-input px-1 font-mono text-[11px] leading-4 text-foreground/70"
-          >
-            #{machine.prefix}
-          </span>
-          <span className="min-w-0 text-xs text-muted-foreground">{summary.text}</span>
-          <span className="ms-auto flex flex-wrap items-center justify-end gap-1.5 max-sm:ms-4 max-sm:w-full max-sm:justify-start">
-            {summary.badges.map((badge) => (
-              <ToneBadge key={badge.label} tone={badge.tone}>
-                {badge.label}
-              </ToneBadge>
-            ))}
-            {machine.version ? <Badge variant="outline">{machine.version}</Badge> : null}
-          </span>
+        <StatusDot tone={summary.tone} label={summary.text} />
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold" title={machine.name}>
+          {machine.name}
         </span>
         <ChevronRightIcon
           aria-hidden
@@ -485,110 +489,77 @@ function MachineRow({
         />
       </button>
       {open ? (
-        <div className="border-t border-border/50 bg-background/40 text-sm">
-          {machine.connection === "connected" || machine.connection === "connecting" ? null : (
-            <div className="px-3 pt-3 sm:px-4">
-              <ConnectionCallout machine={machine} />
-            </div>
-          )}
-          <ConnectSummary
-            machine={machine}
-            providersInUse={providersInUse}
-            onShowAll={() => readyRef.current?.scrollIntoView({ block: "center", behavior: "smooth" })}
-          />
-          <VersionPart machine={machine} />
-          <MachineProjectsPart machine={machine} />
-          <ReadinessPart machine={machine} providersInUse={providersInUse} anchorRef={readyRef} />
-          <div ref={t3Ref} className="scroll-mt-4">
-            <T3Part machine={machine} />
+        <div className="flex flex-col gap-3 border-t border-border/50 bg-background/40 px-3 py-3 text-sm sm:px-4">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <span>{facts.join(" · ")}</span>
+            {summary.badges.map((badge) => (
+              <ToneBadge key={badge.label} tone={badge.tone}>
+                {badge.label}
+              </ToneBadge>
+            ))}
+          </p>
+          {connected || machine.connection === "connecting" ? null : <ConnectionCallout machine={machine} />}
+          <ToggleGroup
+            aria-label={`About ${machine.name}`}
+            className="max-w-full overflow-x-auto"
+            value={[tab]}
+            onValueChange={(next) => {
+              const picked = MACHINE_TABS.find((t) => t.value === next[0]);
+              if (picked) setTab(picked.value);
+            }}
+          >
+            {MACHINE_TABS.map((t) => (
+              <Toggle key={t.value} value={t.value}>
+                {t.label}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+          <div className="-mx-3 flex flex-col sm:-mx-4">
+            {tab === "providers" ? (
+              <>
+                <div className="px-3 sm:px-4">
+                  <ReadinessPart machine={machine} providersInUse={providersInUse} />
+                </div>
+                <MachineProjectsPart machine={machine} />
+                <div ref={t3Ref} className="scroll-mt-4">
+                  <T3Part machine={machine} />
+                </div>
+              </>
+            ) : tab === "boards" ? (
+              <MachineBoardsPart machine={machine} />
+            ) : tab === "trust" ? (
+              <>
+                <TrustPart machine={machine} />
+                <SessionHistoryPart machine={machine} />
+              </>
+            ) : (
+              <>
+                <ReplacePart machine={machine} machines={machines} />
+                <NotePart machine={machine} />
+                <VersionPart machine={machine} />
+                <IdentityPart machine={machine} />
+              </>
+            )}
           </div>
-          <RoutesPart machine={machine} asOf={asOf} />
-          <IdentityPart machine={machine} />
         </div>
       ) : null}
     </div>
   );
 }
 
-const STEP_ICONS = {
-  done: <CheckIcon className="size-3.5 text-success" />,
-  running: <Spinner className="size-3.5" />,
-  failed: <XIcon className="size-3.5 text-destructive-foreground" />,
-  pending: <CircleIcon className="size-3.5 text-muted-foreground/40" />,
-} as const;
-
-/** An install over SSH, where the machine will appear: its steps, and what failed. */
-function InstallRow({ install, onRetry }: { install: MachineInstall; onRetry: () => void }) {
-  const dismiss = useDismissMachineInstall();
-  const failed = install.status === "failed";
-  return (
-    <div className="flex flex-col gap-2.5 px-3 py-3 text-sm sm:px-4">
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        {failed ? (
-          <StatusDot tone="danger" label="Install failed" />
-        ) : (
-          <CircleDashedIcon className="size-3.5 text-info-foreground" />
-        )}
-        <span className="font-semibold">{install.target}</span>
-        <span className="text-xs text-muted-foreground">{failed ? "Install failed" : "Installing the runner…"}</span>
-      </div>
-      <ol className="flex flex-col gap-1">
-        {install.steps.map((step) => (
-          <li
-            key={step.key}
-            className={cn(
-              "flex items-center gap-2 text-xs",
-              step.status === "pending" && "text-muted-foreground/70",
-              step.status === "done" && "text-muted-foreground",
-              step.status === "running" && "font-medium text-foreground",
-              step.status === "failed" && "font-medium text-destructive-foreground",
-            )}
-          >
-            {STEP_ICONS[step.status]}
-            {step.label}
-          </li>
-        ))}
-      </ol>
-      {failed ? (
-        <Callout tone="error">
-          <p className="break-words">{install.error}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="xs" variant="outline" onClick={onRetry}>
-              Try again
-            </Button>
-            <Button size="xs" variant="ghost" disabled={dismiss.isPending} onClick={() => dismiss.mutate(install.id)}>
-              Dismiss
-            </Button>
-          </div>
-        </Callout>
-      ) : null}
-      {install.log.trim() ? (
-        <pre className="max-h-40 overflow-auto rounded-lg border border-border/60 bg-muted/40 px-2.5 py-2 font-mono text-[11px] leading-5 text-foreground/80">
-          {install.log.trim()}
-        </pre>
-      ) : null}
-    </div>
-  );
-}
-
-function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number; onAdd: (target?: string) => void }) {
+function MachineList({ data, onAdd }: { data: FleetResponse; onAdd: () => void }) {
   // What the user opened or closed; a machine they haven't touched opens by itself when it needs something.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   // A machine the user was sent to opens, whatever they did with it before.
   const focused = useMachineFocus((state) => state.id);
-  // A finished install is the machine below it.
-  const installs = data.installs.filter((install) => install.status !== "done");
-  if (data.machines.length === 0 && installs.length === 0) {
+  if (data.machines.length === 0) {
     return (
       <SettingsGroup>
         <div className="flex flex-col items-center gap-2 px-4 py-9 text-center">
           <ServerIcon className="size-5 text-muted-foreground" aria-hidden />
           <p className="text-sm font-semibold">No machines yet</p>
-          <p className="max-w-md text-xs text-muted-foreground">
-            Add a server or a second computer to run tasks on. The task stays on this board; its agents run there, and
-            keep going when this machine is off.
-          </p>
-          <Button size="sm" className="mt-1" onClick={() => onAdd()}>
+          <p className="max-w-md text-xs text-muted-foreground">Agents run on the computers you add here.</p>
+          <Button id="server.fleet.add" size="sm" className="mt-1" onClick={() => onAdd()}>
             <PlusIcon /> Add machine
           </Button>
         </div>
@@ -597,9 +568,6 @@ function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number;
   }
   return (
     <SettingsGroup>
-      {installs.map((install) => (
-        <InstallRow key={install.id} install={install} onRetry={() => onAdd(install.target)} />
-      ))}
       {data.machines.map((machine) => {
         const open =
           focused === machine.id || (toggled[machine.id] ?? machineSummary(machine, data.providersInUse).attention);
@@ -607,9 +575,9 @@ function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number;
           <MachineRow
             key={machine.id}
             machine={machine}
+            machines={data.machines}
             providersInUse={data.providersInUse}
             open={open}
-            asOf={asOf}
             onToggle={() => setToggled((prev) => ({ ...prev, [machine.id]: !open }))}
             onShown={() => setToggled((prev) => ({ ...prev, [machine.id]: true }))}
           />
@@ -620,38 +588,60 @@ function MachineList({ data, asOf, onAdd }: { data: FleetResponse; asOf: number;
 }
 
 /**
- * Settings › Integrations › Fleet: the other computers this board runs tasks on
- * (docs/features/fleet.md#the-fleet-page). One row per machine that opens to its version, logins,
- * routes and name; a machine that needs something opens by itself.
+ * Settings › Server › Fleet: the computers the server runs tasks on, and the one place they are listed and added
+ * (docs/features/fleet.md#the-fleet-page). One row per machine that opens to what it can do, its boards, trust and
+ * name; a machine that needs something opens by itself.
  */
 export function FleetSection() {
   const machines = useFleet();
-  // `null`: closed. A string prefills the SSH destination, for trying a failed install again.
-  const [adding, setAdding] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  // A credential for a script, made instead of a code.
+  const [byHand, setByHand] = useState(false);
+  const join = useJoinCode();
   const data = machines.data;
-  const empty = data ? data.machines.length === 0 && data.installs.every((i) => i.status === "done") : true;
+  const open = () => {
+    setAdding(true);
+    // The code is there at once.
+    join.make();
+  };
+  const close = () => {
+    setAdding(false);
+    join.close();
+  };
+  const empty = data ? data.machines.length === 0 : true;
   return (
-    <section id="integrations.fleet.list" className="scroll-mt-4 space-y-2.5">
+    <section id="server.fleet.list" className="scroll-mt-4 space-y-2.5">
       <SettingsSectionHeader
         title="Fleet"
         headerAction={
           data && !empty ? (
-            <Button size="xs" variant="outline" onClick={() => setAdding("")}>
+            <Button id="server.fleet.add" size="xs" variant="outline" onClick={() => open()}>
               <PlusIcon /> Add machine
             </Button>
           ) : null
         }
       />
+      {data ? <ThisComputerRow data={data} /> : null}
+      <AlwaysOnOffer />
       {data ? (
-        <MachineList data={data} asOf={machines.dataUpdatedAt} onAdd={(target) => setAdding(target ?? "")} />
+        <MachineList data={data} onAdd={open} />
       ) : (
         <SettingsGroup>
           <SettingsNote>{machines.error ? machines.error.message : "Loading machines..."}</SettingsNote>
         </SettingsGroup>
       )}
-      {data && adding !== null ? (
-        <AddMachineDialog key={adding} data={data} target={adding} onClose={() => setAdding(null)} />
+      {data && adding ? (
+        <AddMachineDialog
+          data={data}
+          join={join}
+          onByHand={() => {
+            close();
+            setByHand(true);
+          }}
+          onClose={close}
+        />
       ) : null}
+      {byHand ? <AddCredentialDialog kind="runner" onClose={() => setByHand(false)} /> : null}
     </section>
   );
 }

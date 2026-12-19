@@ -89,8 +89,8 @@ export function createGithubCi(api: Pick<GithubApi, "rest">): GitHostCi {
     async listChecks(ref, headSha) {
       const base = `/repos/${repoPath(ref.repo)}/commits/${encodeURIComponent(headSha)}`;
       const [runs, statuses] = await Promise.all([
-        api.rest(ref.host, `${base}/check-runs?filter=latest&per_page=${PER_PAGE}`),
-        api.rest(ref.host, `${base}/status?per_page=${PER_PAGE}`),
+        api.rest(ref, `${base}/check-runs?filter=latest&per_page=${PER_PAGE}`),
+        api.rest(ref, `${base}/status?per_page=${PER_PAGE}`),
       ]);
       const checkRuns = parse(z.object({ check_runs: z.array(CheckRunJson) }).loose(), runs, "the checks");
       const combined = parse(z.object({ statuses: z.array(StatusJson) }).loose(), statuses, "the statuses");
@@ -118,8 +118,8 @@ export function createGithubCi(api: Pick<GithubApi, "rest">): GitHostCi {
     async getCiRun(host, repo, runId) {
       const base = `/repos/${repoPath(repo)}/actions/runs/${runId}`;
       const [rawRun, rawJobs] = await Promise.all([
-        api.rest(host, base),
-        api.rest(host, `${base}/jobs?filter=latest&per_page=${PER_PAGE}`),
+        api.rest({ host, repo }, base),
+        api.rest({ host, repo }, `${base}/jobs?filter=latest&per_page=${PER_PAGE}`),
       ]);
       const run = parse(RunJson, rawRun, "the CI run");
       const jobs = parse(z.object({ jobs: z.array(JobJson) }).loose(), rawJobs, "the CI run's jobs").jobs;
@@ -144,12 +144,12 @@ export function createGithubCi(api: Pick<GithubApi, "rest">): GitHostCi {
     },
 
     async getJobLog(host, repo, jobId) {
-      const log = await api.rest(host, `/repos/${repoPath(repo)}/actions/jobs/${jobId}/logs`, { text: true });
+      const log = await api.rest({ host, repo }, `/repos/${repoPath(repo)}/actions/jobs/${jobId}/logs`, { text: true });
       return stripLogTimestamps(String(log));
     },
 
     async rerunFailedJobs(host, repo, runId) {
-      await api.rest(host, `/repos/${repoPath(repo)}/actions/runs/${runId}/rerun-failed-jobs`, {
+      await api.rest({ host, repo }, `/repos/${repoPath(repo)}/actions/runs/${runId}/rerun-failed-jobs`, {
         method: "POST",
         text: true,
       });

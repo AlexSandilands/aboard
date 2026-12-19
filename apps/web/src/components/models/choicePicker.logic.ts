@@ -1,6 +1,6 @@
 // The shared picker for a ModelChoice (an operation's model, a reviewer override, an automation's Model) and for one
 // CLI's model (a tier's cell, the launch dialogs): its tabs and rows, what a pick saves, the effort column, and the
-// line saying what a choice resolves to. The resolver is #74's (packages/contracts/src/operations.ts).
+// line saying what a choice resolves to. The resolver is the operations one (packages/contracts/src/operations.ts).
 import {
   AGENT_HARNESSES,
   AgentHarness,
@@ -110,6 +110,15 @@ export function choiceRowKey(value: ModelChoice | null, hasUnset = false, hasInh
   if ("tier" in value) return `tier:${value.tier}`;
   if ("profile" in value) return `profile:${value.profile}`;
   return modelRowKey(value.provider, value.model);
+}
+
+/**
+ * A model's line in the picker: the machines that list it when not all of them do, then its description. The machines
+ * come first because the row cuts its line short, and the description is the part that can go.
+ */
+export function modelDetail(model: Pick<AgentModel, "description" | "machines">): string | null {
+  const on = model.machines?.length ? `Only on ${listWords(model.machines)}` : null;
+  return [on, model.description].filter(Boolean).join(" · ") || null;
 }
 
 const scannedModels = (scanned: AgentModels | undefined, harness: AgentHarness): readonly AgentModel[] =>
@@ -324,7 +333,7 @@ function providerRows(input: ChoicePickerInput, harness: AgentHarness): PickerRo
       key: modelRowKey(harness, model.value),
       name: model.label ?? model.value,
       value: model.value,
-      detail: model.description,
+      detail: modelDetail(model),
       disabledReason: null,
       // A model that takes no effort has nothing to set next.
       closes: modelEffortLevels(harness, model).length === 0,

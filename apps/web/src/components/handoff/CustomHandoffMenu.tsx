@@ -1,8 +1,8 @@
 import {
   customHandoffsFor,
   handoffTargetHarness,
-  type AgentHarness,
   type CustomHandoff,
+  type HandoffAvailability,
   type TaskSummary,
 } from "@repo/contracts";
 import { ChevronDownIcon, SettingsIcon, StarIcon, ZapIcon } from "lucide-react";
@@ -40,13 +40,11 @@ export function HandoffTargetIcon({ target, className }: { target: CustomHandoff
  */
 export function CustomHandoffItems({
   task,
-  canStartT3,
-  clis,
+  starts,
   popupProps,
 }: {
   task: TaskSummary;
-  canStartT3: boolean;
-  clis: readonly AgentHarness[];
+  starts: HandoffAvailability;
   /** Spread on the flyout, which is portalled like the menu: on a card it must not open the panel or start a drag. */
   popupProps?: Pick<ComponentProps<"div">, "onClick" | "onPointerDown" | "onKeyDown">;
 }) {
@@ -55,8 +53,8 @@ export function CustomHandoffItems({
   const inline = useMediaQuery(INLINE_SUBMENU);
   const [open, setOpen] = useState(false);
   const openSettings = useOpenSettings();
-  const handoffs = customHandoffsFor(task, settings?.customHandoffs, { t3: canStartT3, clis });
-  if (task.kind === "epic" || task.manual || task.archivedAt || (!canStartT3 && clis.length === 0)) return null;
+  const handoffs = customHandoffsFor(task, settings?.customHandoffs, starts);
+  if (task.kind === "epic" || task.manual || task.archivedAt || (!starts.t3 && starts.clis.length === 0)) return null;
 
   const items = (
     <>

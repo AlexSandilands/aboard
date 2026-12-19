@@ -3,6 +3,9 @@
   "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {},
+    "apps/cortex": {
+      "entry": ["src/entrypoint.ts"]
+    },
     "apps/web": {
       "entry": ["src/dev/**/*.tsx"],
       "ignore": ["src/components/ui/**"]
@@ -12,5 +15,5 @@
     },
     "packages/contracts": {}
   },
-  "ignoreBinaries": ["ffmpeg", "gifski", "vercmp"]
+  "ignoreBinaries": ["vercmp"]
 }

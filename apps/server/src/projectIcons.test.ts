@@ -1,11 +1,10 @@
-import { BRAND, type ApiErrorBody, type IconCandidate, type Project } from "@repo/contracts";
+import { BRAND, type IconCandidate } from "@repo/contracts";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { findIconCandidates, resolveIconFile } from "./projectIcons.ts";
-import { createTestHarness } from "./test/harness.ts";
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -75,48 +74,7 @@ describe("findIconCandidates", () => {
   });
 });
 
-describe("icon candidate routes", () => {
-  const setup = async () => {
-    const h = createTestHarness();
-    const root = tempDir();
-    put(root, "assets/logo.svg");
-    put(root, "photo.png");
-    const created = await h.request("/api/projects", { method: "POST", json: { workspaceRoot: root } });
-    const project = (await created.json()) as Project;
-    return { h, root, project };
-  };
-
-  it("lists the candidates and serves a listed file with its type", async () => {
-    const { h, project } = await setup();
-    const list = await h.request(`/api/projects/${project.id}/icon-candidates`);
-    expect(paths((await list.json()) as IconCandidate[])).toEqual(["assets/logo.svg", "photo.png"]);
-    const file = await h.request(
-      `/api/projects/${project.id}/icon-candidates/file?path=${encodeURIComponent("assets/logo.svg")}`,
-    );
-    expect(file.status).toBe(200);
-    expect(file.headers.get("content-type")).toBe("image/svg+xml");
-    expect(file.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(await file.text()).toBe("x".repeat(10));
-  });
-
-  it("refuses paths outside the candidate list, including ../ and absolute ones", async () => {
-    const { h, project, root } = await setup();
-    put(root, "notes.txt");
-    const outside = tempDir();
-    put(outside, "secret.png");
-    for (const path of [
-      "notes.txt",
-      "../secret.png",
-      `../${basename(outside)}/secret.png`,
-      join(outside, "secret.png"),
-      "missing.png",
-    ]) {
-      const res = await h.request(`/api/projects/${project.id}/icon-candidates/file?path=${encodeURIComponent(path)}`);
-      expect({ path, status: res.status }).toEqual({ path, status: 404 });
-      expect(((await res.json()) as ApiErrorBody).error.code).toBe("NOT_FOUND");
-    }
-  });
-
+describe("resolveIconFile", () => {
   it("refuses a file whose real path leads out of the folder", async () => {
     const root = tempDir();
     const outside = tempDir();
@@ -128,22 +86,19 @@ describe("icon candidate routes", () => {
     expect(await resolveIconFile(root, "ok.png")).toMatchObject({ contentType: "image/png" });
   });
 
-  it("returns an empty list for the General project and a missing folder", async () => {
-    const { h, project, root } = await setup();
-    const general = (await (await h.request("/api/projects/general", { method: "POST" })).json()) as Project;
-    const none = await h.request(`/api/projects/${general.id}/icon-candidates`);
-    expect(none.status).toBe(200);
-    expect(await none.json()).toEqual([]);
-    rmSync(root, { recursive: true, force: true });
-    const gone = await h.request(`/api/projects/${project.id}/icon-candidates`);
-    expect(gone.status).toBe(200);
-    expect(await gone.json()).toEqual([]);
-    const file = await h.request(`/api/projects/${general.id}/icon-candidates/file?path=a.png`);
-    expect(file.status).toBe(404);
-  });
-
-  it("404s an unknown project", async () => {
-    const { h } = await setup();
-    expect((await h.request("/api/projects/nope/icon-candidates")).status).toBe(404);
+  it("serves only a path the scan lists, never ../ or an absolute one", async () => {
+    const root = tempDir();
+    put(root, "photo.png");
+    put(root, "notes.txt");
+    const outside = tempDir();
+    put(outside, "secret.png");
+    for (const path of [
+      "notes.txt",
+      "../secret.png",
+      `../${basename(outside)}/secret.png`,
+      join(outside, "secret.png"),
+    ]) {
+      expect({ path, file: await resolveIconFile(root, path) }).toEqual({ path, file: null });
+    }
   });
 });

@@ -14,7 +14,10 @@ describe("GET /api/stats", () => {
 
   it("takes 1 (by day), 4, 12 or 52 weeks and a project", async () => {
     const h = createTestHarness();
-    const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const project = h.services.projects.create({
+      title: "Alpha",
+      repository: "github.com/acme/alpha",
+    });
     for (const weeks of [1, 4, 12, 52]) {
       const body = StatsResponse.parse(await (await h.request(`/api/stats?weeks=${weeks}`)).json());
       expect(body.buckets).toHaveLength(weeks === 1 ? 7 : weeks);
@@ -22,7 +25,10 @@ describe("GET /api/stats", () => {
     }
     const scoped = StatsResponse.parse(await (await h.request(`/api/stats?projectId=${project.id}`)).json());
     expect(scoped.projects).toEqual([{ id: project.id, title: "Alpha" }]);
-    const other = h.services.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+    const other = h.services.projects.create({
+      title: "Beta",
+      repository: "github.com/acme/beta",
+    });
     const subset = StatsResponse.parse(
       await (await h.request(`/api/stats?projectIds=${other.id},${project.id}&projectId=${project.id}`)).json(),
     );

@@ -1,7 +1,6 @@
 import type { UsageService } from "../services/usage.ts";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   AGENT_HARNESSES,
@@ -15,7 +14,6 @@ import {
   type AgentSessionSnapshot,
   type AgentSessionStatus,
   type SailRun,
-  type MachineRoute,
   type ResumeCommand,
   type ResumeMode,
   type ResumeResult,
@@ -31,16 +29,8 @@ import type { SailService } from "../services/sail.ts";
 import type { LinksService, SettingsService } from "../services/types.ts";
 import { readAntigravityState } from "./antigravityState.ts";
 import { createTitleReader, tidy } from "./claudeSessionTitle.ts";
-import { spawnSsh, type SpawnSsh } from "./fleet/ssh.ts";
-import {
-  noSshRoute,
-  remotePreflight,
-  remoteSessionArgv,
-  remoteSessionScript,
-  runnerPortOf,
-  sshRouteOf,
-  tmuxSessionName,
-} from "./remoteTerminal.ts";
+import { canonicalPath, isInside } from "../sail/worktrees.ts";
+import { endProcess } from "./processTree.ts";
 import { messageOf } from "./util.ts";
 import { track } from "./loopMonitor.ts";
 import {
@@ -114,6 +104,10 @@ export interface ProcessProbe {
   lockHolders(command: string): LockHolders | null;
   /** Whether a process whose name starts with `command` is this pid's parent, or its parent's, and so on. */
   descendsFrom(pid: number, command: string): boolean;
+  /** The folder the process runs in; null where the board can't tell (only Linux's /proc is read). */
+  cwd(pid: number): string | null;
+  /** Ends the process and what it started: asked first, or by force. */
+  end(pid: number, force: boolean): void;
 }
 
 /** Locked inodes, each with the pids that hold a lock on it. */
@@ -181,6 +175,11 @@ export const START_TIME_TTL_MS = 5 * 60_000;
 export interface SessionStatusReader {
   /** Snapshots for each ref, keyed by `${harness}:${sessionId}`. */
   read(refs: readonly AgentSessionRef[]): Promise<Map<string, AgentSessionSnapshot>>;
+  /**
+   * The processes that have the session open now and are its own: an app's that runs it among others (T3 Code, the
+   * Agent SDK) is told by `inApp`, and has no pids here.
+   */
+  processes(ref: AgentSessionRef): Promise<{ pids: number[]; inApp: boolean }>;
 }
 
 export const sessionKey = (ref: Pick<AgentSessionRef, "harness" | "sessionId">) => `${ref.harness}:${ref.sessionId}`;
@@ -251,25 +250,33 @@ export function createSessionStatusReader(deps: {
     }
   };
 
+  /** The `inuse.<pid>.lock` files of a Copilot session; none when it has no folder yet. */
+  const copilotPids = (sessionId: string): number[] => {
+    try {
+      return readdirSync(join(deps.dirs.copilotDir, "session-state", sessionId)).flatMap((name) => {
+        const match = /^inuse\.(\d+)\.lock$/.exec(name);
+        return match ? [Number(match[1])] : [];
+      });
+    } catch {
+      return [];
+    }
+  };
+
   /** `<copilotDir>/session-state/<id>/inuse.<pid>.lock` exists while a Copilot CLI process has the session open. */
   const copilot = (ref: AgentSessionRef): AgentSessionSnapshot => {
     const root = join(deps.dirs.copilotDir, "session-state");
-    let names: string[];
     try {
       readdirSync(root);
     } catch {
       return SNAPSHOT_UNKNOWN;
     }
     try {
-      names = readdirSync(join(root, ref.sessionId));
+      readdirSync(join(root, ref.sessionId));
     } catch {
       // Copilot hasn't written this session (yet), so nothing has it open.
       return SNAPSHOT_NOT_RUNNING;
     }
-    const pids = names.flatMap((name) => {
-      const match = /^inuse\.(\d+)\.lock$/.exec(name);
-      return match ? [Number(match[1])] : [];
-    });
+    const pids = copilotPids(ref.sessionId);
     return pids.some((pid) => deps.probe.isAlive(pid)) ? { status: "running", inApp: false } : SNAPSHOT_NOT_RUNNING;
   };
 
@@ -323,7 +330,49 @@ export function createSessionStatusReader(deps: {
       pids.some((pid) => deps.probe.descendsFrom(pid, T3_PROCESS)),
     );
 
+  const lockPids = (dir: string, file: string, command: string): number[] => {
+    try {
+      return [...(deps.probe.lockHolders(command)?.get(statSync(join(dir, file)).ino) ?? [])];
+    } catch {
+      return [];
+    }
+  };
+
   return {
+    async processes(ref) {
+      if (ref.harness === "claude-code") {
+        const found = await sameProcess(
+          (scanClaudeSessions(deps.dirs.claudeDir)?.sessions ?? []).filter(
+            (s) => s.sessionId.toLowerCase() === ref.sessionId && deps.probe.isAlive(s.pid),
+          ),
+        );
+        const own = found.filter((s) => !inApp(s.entrypoint));
+        return { pids: own.map((s) => s.pid), inApp: own.length < found.length };
+      }
+      const held =
+        ref.harness === "copilot-cli"
+          ? copilotPids(ref.sessionId).filter((pid) => deps.probe.isAlive(pid))
+          : ref.harness === "codex"
+            ? lockPids(
+                join(deps.dirs.codexHome, "thread-writer-locks"),
+                `${ref.sessionId}.lock`,
+                AGENT_HARNESSES.codex.cli,
+              )
+            : lockPids(
+                join(deps.dirs.antigravityDir, "presence"),
+                `${ref.sessionId}.lock`,
+                AGENT_HARNESSES.antigravity.cli,
+              );
+      // A Codex process may be an app's server, which has other sessions open too: only one that runs in the session's
+      // own folder is the session's.
+      const own = held.filter((pid) => {
+        if (deps.probe.descendsFrom(pid, T3_PROCESS)) return false;
+        const cwd = deps.probe.cwd(pid);
+        if (cwd === null) return ref.harness === "copilot-cli";
+        return isInside(canonicalPath(cwd), canonicalPath(ref.cwd));
+      });
+      return { pids: own, inApp: own.length < held.length };
+    },
     async read(refs) {
       const out = new Map<string, AgentSessionSnapshot>();
       await claude(
@@ -483,11 +532,22 @@ export const systemProcessProbe: ProcessProbe = {
   startTimes: (pids) => (process.platform === "win32" && pids.length ? windowsStartTimes(pids) : Promise.resolve(null)),
   lockHolders: procLockHolders,
   descendsFrom: procDescendsFrom,
+  cwd: (pid) => {
+    try {
+      return readlinkSync(`/proc/${pid}/cwd`);
+    } catch {
+      return null;
+    }
+  },
+  end: endProcess,
 };
 
 // ── The integration: polling and resuming ────────────────────────────────
 
 export const SESSION_INTERVAL_MS = 20_000;
+/** How long a session that was asked to end gets before it is killed, and how often that is looked at. */
+const END_GRACE_MS = 5_000;
+const END_LOOK_MS = 100;
 /** A poll that takes this long is given up on, so one hung read (PowerShell, a stalled disk) can't end polling. */
 export const SESSION_POLL_TIMEOUT_MS = 30_000;
 
@@ -529,10 +589,20 @@ type SessionLink = Extract<TaskLink, { kind: "agent_session" }>;
 export interface AgentSessionsIntegration {
   /** Reads every linked session's status and stores what changed. */
   pollLive(): Promise<void>;
+  /**
+   * Reads the status of sessions this machine started that no link here names: a Cortex's tasks, whose links live on
+   * Cortex alone (ADR 0042). Keyed by `sessionKey`; a session it can't read is left out.
+   */
+  statusOf(refs: readonly AgentSessionRef[]): Promise<Map<string, AgentSessionSnapshot>>;
   /** Refreshes one link. False when it isn't an agent session. */
   refresh(link: TaskLink): Promise<boolean>;
   /** Refreshes the link of this session, if the board has one: its Sail run was linked or ended. */
   refreshSession(sessionId: string): Promise<void>;
+  /**
+   * Ends a CLI session on this machine (fleet.md#stopping-a-running-task): `stopped`, `not_running`, or `in_app` for
+   * one an app runs, whose process isn't the session's to end. `still_running` when it outlived being killed.
+   */
+  end(link: SessionLink): Promise<"stopped" | "not_running" | "in_app" | "still_running">;
   /** What to paste to resume by hand, for the shell "Open in terminal" would use. */
   resumeCommand(linkId: string, mode: ResumeMode): ResumeCommand;
   /**
@@ -557,19 +627,12 @@ export function createAgentSessionsIntegration(deps: {
    */
   machineId?: string;
   /**
-   * Why a session can't be opened again because its task has moved to another machine since (#234); null when it can.
+   * Why a session can't be opened again because its task has moved to another machine since; null when it can.
    * A board's: a runner holds only the tasks it was given.
    */
   movedAway?: (link: SessionLink) => string | null;
   /** Poll with no browser connected: a runner has none, and its board shows what it reads. */
   always?: boolean;
-  /**
-   * A connected machine by its instance id: its name and routes, for opening a session that lives there over ssh. Null
-   * for a machine this board isn't connected to. A runner has none.
-   */
-  machine?: (instanceId: string) => { id: string; name: string; routes: MachineRoute[] } | null;
-  /** Runs `ssh` to ask a machine whether a session can open there. */
-  spawnSsh?: SpawnSsh;
   probe?: ProcessProbe;
   host?: () => TerminalHost;
   spawn?: SpawnTerminal;
@@ -592,26 +655,28 @@ export function createAgentSessionsIntegration(deps: {
       .filter((l): l is SessionLink => l.kind === "agent_session" && here(l));
 
   /**
-   * Reads and stores each link's status. A headless session Sail ran takes it from the run: working while the run
-   * goes, finished or failed once it ended, unless the process is alive again (someone resumed it) and says so itself.
+   * Reads each session's status. A headless session Sail ran takes it from the run: working while the run goes,
+   * finished or failed once it ended, unless the process is alive again (someone resumed it) and says so itself.
    */
-  const store = async (links: readonly SessionLink[]): Promise<Map<string, AgentSessionSnapshot>> => {
+  const read = async (
+    refs: readonly AgentSessionRef[],
+  ): Promise<Map<string, { snapshot: AgentSessionSnapshot; going: boolean }>> => {
     const s = deps.services();
     const runs = new Map(
-      links.flatMap((l) => {
-        const run = s.sail.runForSession(l.ref.sessionId);
+      refs.flatMap((ref) => {
+        const run = s.sail.runForSession(ref.sessionId);
         // A terminal run ends once its session opens, which then goes on in its terminal: its files say how it is.
-        return run && run.runner !== "terminal" ? [[l.id, run] as const] : [];
+        return run && run.runner !== "terminal" ? [[sessionKey(ref), run] as const] : [];
       }),
     );
-    const read = await reader.read(
-      links.filter((l) => !runIsGoing(runs.get(l.id) ?? { status: "succeeded" })).map((l) => l.ref),
+    const files = await reader.read(
+      refs.filter((ref) => !runIsGoing(runs.get(sessionKey(ref)) ?? { status: "succeeded" })),
     );
-    const snapshots = new Map<string, AgentSessionSnapshot>();
-    for (const link of links) {
-      const key = sessionKey(link.ref);
-      const run = runs.get(link.id);
-      const live = read.get(key);
+    const out = new Map<string, { snapshot: AgentSessionSnapshot; going: boolean }>();
+    for (const ref of refs) {
+      const key = sessionKey(ref);
+      const run = runs.get(key);
+      const live = files.get(key);
       // A run's snapshot says nothing of the session's title, which a label-less link falls back on: keep the one read.
       const fromRun = run && (runIsGoing(run) || !isRunningSession(live?.status));
       const snapshot = !run
@@ -619,12 +684,26 @@ export function createAgentSessionsIntegration(deps: {
         : fromRun
           ? { ...runSnapshot(run), ...(live?.title ? { title: live.title } : {}) }
           : live;
-      if (!snapshot) continue;
+      if (snapshot) out.set(key, { snapshot, going: !!run && runIsGoing(run) });
+    }
+    return out;
+  };
+
+  /** Reads and stores each link's status. */
+  const store = async (links: readonly SessionLink[]): Promise<Map<string, AgentSessionSnapshot>> => {
+    const s = deps.services();
+    const statuses = await read(links.map((l) => l.ref));
+    const snapshots = new Map<string, AgentSessionSnapshot>();
+    for (const link of links) {
+      const key = sessionKey(link.ref);
+      const got = statuses.get(key);
+      if (!got) continue;
+      const { snapshot, going } = got;
       snapshots.set(key, snapshot);
       s.links.setSnapshot(link.id, snapshot);
       // A live session's tokens are read as it works; the sweep (services/usage.ts) catches the rest.
       // Not awaited: the status poll doesn't wait on a long transcript, and reads of one session queue behind each other.
-      if (isRunningSession(snapshot.status) || (run && runIsGoing(run))) {
+      if (isRunningSession(snapshot.status) || going) {
         void s.usage
           ?.scanSession({ harness: link.ref.harness, sessionId: link.ref.sessionId, cwd: link.ref.cwd })
           // An unreadable transcript doesn't stop the status poll.
@@ -700,77 +779,19 @@ export function createAgentSessionsIntegration(deps: {
     }
   };
 
-  /**
-   * How a session on a connected machine opens from here: ssh to the machine, then tmux there. Resuming attaches to
-   * the session's tmux session when it is open, and makes it otherwise; a fork is a new session, in a tmux session of
-   * its own. Throws with what to do when the board can't reach the machine with ssh.
-   */
-  const onMachine = (ref: AgentSessionRef, mode: ResumeMode) => {
-    const name = ref.machine?.name ?? "another machine";
-    const machine = ref.machine ? deps.machine?.(ref.machine.id) : null;
-    if (!machine) {
-      throw new AppError(
-        "CONFLICT",
-        `This session ran on ${name}, which this board isn't connected to, so it can't be opened from here. Open it there.`,
-      );
-    }
-    const route = sshRouteOf(machine.routes);
-    if (!route) throw noSshRoute(machine);
-    // The name the machine recorded when the board opened it there (a Codex session's isn't its id's). A fork is a new
-    // session in a tmux session of its own: where the CLI can fork into an id it is given, the board picks it and names
-    // the tmux session from it, which is the name opening the fork's own link falls back to, so nothing is recorded.
-    const forkId = mode === "fork" && AGENT_HARNESSES[ref.harness].forkIntoArgs ? randomUUID() : undefined;
-    const tmuxName =
-      mode === "fork" ? tmuxSessionName(forkId ?? randomUUID()) : (ref.tmux ?? tmuxSessionName(ref.sessionId));
-    // The machine's own CLI, on its PATH: the path set here is this machine's.
-    const argv = resumeArgv(ref, mode, forkId);
-    const script = remoteSessionScript({
-      cwd: ref.cwd,
-      argv,
-      tmuxName,
-      mcpUrl: `http://127.0.0.1:${runnerPortOf(machine.routes)}/mcp`,
-    });
-    return { machine, route, tmuxName, argv, command: remoteSessionArgv(route, script) };
-  };
-
-  const resumeOnMachine = async (
-    link: SessionLink,
-    ref: AgentSessionRef,
-    mode: ResumeMode,
-    force: boolean,
-  ): Promise<ResumeResult> => {
-    const there = onMachine(ref, mode);
-    const { resolved, error, host: h } = terminal();
-    const command = copyCommand(resolved?.shell ?? defaultShell(h.platform), there.command, deps.userHome);
-    const { open } = await remotePreflight(deps.spawnSsh ?? spawnSsh, there.machine, there.route, {
-      cwd: ref.cwd,
-      harness: ref.harness,
-      exe: there.argv[0]!,
-      tmuxName: there.tmuxName,
-    });
-    // Open in its tmux session: attaching shows it, and is no second writer. Running outside tmux (a headless run, or
-    // a session started on the machine itself) is asked about as a running session here is.
-    if (mode === "resume" && !force && !open && isRunningSession(link.snapshot?.status)) {
-      throw new AppError("CONFLICT", "The session is still running", link.snapshot);
-    }
-    if (!resolved) return { launched: false, command, error };
-    let spec: LaunchSpec;
-    try {
-      spec = resolved.launch(there.command, deps.userHome);
-    } catch (launchError) {
-      return { launched: false, command, error: messageOf(launchError) };
-    }
-    try {
-      await spawnFn(spec);
-      return { launched: true, command, error: null };
-    } catch (spawnError) {
-      log.warn(`[sessions] couldn't start ${displayLaunch(spec, h.platform)}: ${messageOf(spawnError)}`);
-      return { launched: false, command, error: `Couldn't start ${resolved.label}: ${messageOf(spawnError)}` };
-    }
-  };
+  /** A session that lives on another machine is opened there, where its folder and history are. */
+  const elsewhere = (ref: AgentSessionRef): AppError =>
+    new AppError(
+      "CONFLICT",
+      `This session ran on ${ref.machine?.name ?? "another machine"}, so it can't be opened from here. Open it there.`,
+    );
 
   return {
     pollLive,
+
+    async statusOf(refs) {
+      return new Map([...(await read(refs))].map(([key, { snapshot }]) => [key, snapshot]));
+    },
 
     async refresh(link) {
       if (link.kind !== "agent_session") return false;
@@ -783,12 +804,30 @@ export function createAgentSessionsIntegration(deps: {
       if (links.length) await store(links);
     },
 
+    async end(link) {
+      const open = async () => {
+        const found = await reader.processes(link.ref);
+        // Never this server, whatever a stale session file says.
+        return { ...found, pids: found.pids.filter((pid) => pid !== process.pid) };
+      };
+      const probe = deps.probe ?? systemProcessProbe;
+      const first = await open();
+      if (first.pids.length === 0) return first.inApp ? "in_app" : "not_running";
+      for (const force of [false, true]) {
+        for (const pid of first.pids) probe.end(pid, force);
+        for (let waited = 0; waited < END_GRACE_MS; waited += END_LOOK_MS) {
+          if (!first.pids.some((pid) => probe.isAlive(pid))) return "stopped";
+          await new Promise((resolve) => setTimeout(resolve, END_LOOK_MS));
+        }
+      }
+      return first.pids.some((pid) => probe.isAlive(pid)) ? "still_running" : "stopped";
+    },
+
     resumeCommand(linkId, mode) {
       const { link, ref } = sessionOf(linkId, mode);
       const { resolved, host: h } = terminal();
       if (!here(link)) {
-        const shell = resolved?.shell ?? defaultShell(h.platform);
-        return { command: copyCommand(shell, onMachine(ref, mode).command, deps.userHome), cwd: deps.userHome };
+        throw elsewhere(ref);
       }
       return { command: copyFor(resolved, h, ref, mode), cwd: ref.cwd };
     },
@@ -798,7 +837,7 @@ export function createAgentSessionsIntegration(deps: {
       const { link, ref } = sessionOf(linkId, mode);
       const moved = deps.movedAway?.(link);
       if (moved) throw new AppError("CONFLICT", moved);
-      if (!here(link)) return resumeOnMachine(link, ref, mode, force);
+      if (!here(link)) throw elsewhere(ref);
       if (!isDirectory(ref.cwd)) throw new AppError("VALIDATION", `The session's folder no longer exists: ${ref.cwd}`);
       // An app can run agy with a folder of its own (T3 Code can), where this machine's agy doesn't look: it would only
       // say the conversation isn't there.

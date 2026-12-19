@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WorktreeHeadError } from "../../sail/types.ts";
+import { MachineWaitError, WorktreeHeadError } from "../../sail/types.ts";
 import { createMachineJobs, jobError, reviveJobError, type JobHandler } from "./jobs.ts";
 
 const request = (id: string, kind = "run") => ({ id, kind, taskId: "task-1", params: {} });
@@ -37,6 +37,26 @@ describe("a runner's jobs", () => {
     expect(started).toBe(1);
     job.finish({ result: "Done" });
     expect(await jobs.read("a", 0, 1_000)).toMatchObject({ state: "done", result: { result: "Done" } });
+  });
+
+  it("stops a task's commands and scripts, not its runs or another task's", async () => {
+    const jobs = createMachineJobs();
+    const signals: Record<string, AbortSignal> = {};
+    const handler: JobHandler = (r, _update, signal) => {
+      signals[r.id] = signal;
+      return new Promise(() => {});
+    };
+    jobs.start(request("shell", "shell"), handler);
+    jobs.start(request("run"), handler);
+    jobs.start({ ...request("other", "shell"), taskId: "task-2" }, handler);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(jobs.stopFor("task-1", "the task moved away")).toEqual(["shell"]);
+    expect(Object.entries(signals).map(([id, signal]) => [id, signal.aborted])).toEqual([
+      ["shell", true],
+      ["run", false],
+      ["other", false],
+    ]);
   });
 
   it("hands each update over once, and holds a read open until there is something new", async () => {
@@ -107,6 +127,9 @@ describe("a runner's jobs", () => {
     const moved = reviveJobError(jobError(new WorktreeHeadError("The branch moved on", "abc1234", true)));
     expect(moved).toBeInstanceOf(WorktreeHeadError);
     expect(moved).toMatchObject({ message: "The branch moved on", head: "abc1234", moved: true });
+    const busy = reviveJobError(jobError(new MachineWaitError("another of Sail's runs is working in /notes")));
+    expect(busy).toBeInstanceOf(MachineWaitError);
+    expect(busy.message).toBe("another of Sail's runs is working in /notes");
     expect(reviveJobError(jobError("plain"))).toMatchObject({ message: "plain" });
     expect(reviveJobError(undefined).message).toBe("The machine's job failed");
   });

@@ -1,6 +1,11 @@
+import { z } from "zod";
 import {
+  MovedFrom,
   MovedTo,
+  TaskApproval,
+  TaskOrigin,
   TaskPrReviewers,
+  WorkingBranch,
   overrideValue,
   parseModelChoice,
   parseTaskNumberRef,
@@ -22,6 +27,11 @@ import { jsonList, type Sql } from "./sql.ts";
 
 const parseMovedTo = (json: string | null): MovedTo | null => {
   const parsed = MovedTo.safeParse(parseJson(json));
+  return parsed.success ? parsed.data : null;
+};
+
+const parseMovedFrom = (json: string | null): MovedFrom | null => {
+  const parsed = MovedFrom.safeParse(parseJson(json));
   return parsed.success ? parsed.data : null;
 };
 
@@ -78,13 +88,40 @@ export interface TaskRecord {
   integrationMergedAt: string | null;
   /** Where the task was moved to on another machine, while this copy stays archived; null otherwise. */
   movedTo: MovedTo | null;
+  /** Its number on the board it came from with its project, when it had to take another here (ADR 0040). */
+  movedFrom: MovedFrom | null;
   /** When it went to the trash; null for a live task. Trashed tasks are hidden from every query but the trash's. */
   deletedAt: string | null;
   /** Where it runs: a connected machine's id or `here`; null follows its project (contracts runOn.ts). */
   runOn: string | null;
   /** The last machine that held it, kept once it is back (fleet.md#where-a-task-ran); null if none did. */
   ranOn: RanOnRecord | null;
+  /** The branch its work goes on since it was reassigned to another machine; null for one that never was. */
+  workingBranch: WorkingBranch | null;
+  /** Which credential made it; null for a task from before origins were recorded. */
+  origin: TaskOrigin | null;
+  /**
+   * The owner's yes that it may be started; null for none. Written with `setApproval` only. Tasks from before the gate
+   * have the migration's mark.
+   */
+  approval: StoredApproval | null;
 }
+
+/** An approval with what was approved, to tell a later change from it (services/approvals.ts). */
+export const StoredApproval = TaskApproval.extend({
+  /** The fingerprint of the approved text; null when it isn't known yet, for a task from before the gate. */
+  content: z.string().nullable(),
+  /** The project and machine it was approved for; null as for `content`, and on a machine, which decides neither. */
+  place: z.string().nullable(),
+  /** The task changed after it started, so what it says now isn't what was approved. */
+  drifted: z.boolean().default(false),
+  /**
+   * An agent started on what was approved, on a machine: what the task came to say after that is the work's own. False
+   * again once the task is back in Backlog or Planned.
+   */
+  begun: z.boolean().default(false),
+});
+export type StoredApproval = z.infer<typeof StoredApproval>;
 
 /** A machine a task ran on. `machineId` is null once the machine is unknown here (a restore on another board). */
 export interface RanOnRecord {
@@ -131,11 +168,15 @@ interface TaskRow {
   integration_branch: string | null;
   integration_merged_at: string | null;
   moved_to_json: string | null;
+  moved_from_json?: string | null;
   deleted_at: string | null;
   run_on: string | null;
   ran_on_machine_id: string | null;
   ran_on_machine_name: string | null;
   ran_on_machine_prefix: string | null;
+  working_branch_json: string | null;
+  origin_json: string | null;
+  approval_json: string | null;
 }
 
 /** A stored reviewers override, or null when it is none of the shapes (a hand-edited database). */
@@ -182,12 +223,17 @@ const toRecord = (r: TaskRow): TaskRecord => ({
   integrationBranch: r.integration_branch,
   integrationMergedAt: r.integration_merged_at,
   movedTo: parseMovedTo(r.moved_to_json),
+  movedFrom: parseMovedFrom(r.moved_from_json ?? null),
   deletedAt: r.deleted_at,
   runOn: r.run_on,
   ranOn:
     r.ran_on_machine_name !== null
       ? { machineId: r.ran_on_machine_id, name: r.ran_on_machine_name, prefix: r.ran_on_machine_prefix ?? "" }
       : null,
+  workingBranch: WorkingBranch.safeParse(parseJson(r.working_branch_json)).data ?? null,
+  origin: TaskOrigin.safeParse(parseJson(r.origin_json)).data ?? null,
+  // One that can't be read is none: the task waits for the owner rather than start on it.
+  approval: StoredApproval.safeParse(parseJson(r.approval_json)).data ?? null,
 });
 
 const toRow = (t: TaskRecord): TaskRow => ({
@@ -228,11 +274,15 @@ const toRow = (t: TaskRecord): TaskRow => ({
   integration_branch: t.integrationBranch,
   integration_merged_at: t.integrationMergedAt,
   moved_to_json: t.movedTo ? JSON.stringify(t.movedTo) : null,
+  moved_from_json: t.movedFrom ? JSON.stringify(t.movedFrom) : null,
   deleted_at: t.deletedAt,
   run_on: t.runOn,
   ran_on_machine_id: t.ranOn?.machineId ?? null,
   ran_on_machine_name: t.ranOn?.name ?? null,
   ran_on_machine_prefix: t.ranOn?.prefix ?? null,
+  working_branch_json: t.workingBranch ? JSON.stringify(t.workingBranch) : null,
+  origin_json: t.origin ? JSON.stringify(t.origin) : null,
+  approval_json: t.approval ? JSON.stringify(t.approval) : null,
 });
 
 export interface TaskFilter {
@@ -273,11 +323,23 @@ export function createTasksRepo(sql: Sql) {
     /**
      * The task a reference names by number (`#42`, `42`, `#E7`, `e7`), in the trash or not, or null when `ref` is no
      * number or names no task. `E27` may be `E` 27 or `E2` 7: the first that is a task wins, shortest prefix first.
+     * A machine's number (`#E7`) a migration into Cortex gave a board number to still finds that task.
      */
     byNumberRefAny(ref: string): TaskRecord | null {
-      for (const { prefix, number } of parseTaskNumberRef(ref)) {
+      const refs = parseTaskNumberRef(ref);
+      for (const { prefix, number } of refs) {
         const task = this.byNumberAny(number, prefix);
         if (task) return task;
+      }
+      for (const { prefix, number } of refs) {
+        if (!prefix) continue;
+        const row = sql.get<TaskRow>(
+          `SELECT * FROM tasks WHERE moved_from_json IS NOT NULL AND json_extract(moved_from_json, '$.sameBoard') = 1
+             AND json_extract(moved_from_json, '$.numberPrefix') = ? AND json_extract(moved_from_json, '$.number') = ?`,
+          prefix,
+          number,
+        );
+        if (row) return toRecord(row);
       }
       return null;
     },
@@ -405,8 +467,24 @@ export function createTasksRepo(sql: Sql) {
     insert(t: TaskRecord): void {
       sql.insert("tasks", { ...toRow(t) });
     },
+    /** Everything but the origin, which never changes, and the approval, which only `setApproval` writes. */
     update(t: TaskRecord): void {
-      sql.update("tasks", { ...toRow(t) });
+      const { origin_json: _origin, approval_json: _approval, ...row } = toRow(t);
+      sql.update("tasks", row);
+    },
+    setApproval(id: string, approval: StoredApproval | null): void {
+      sql.run("UPDATE tasks SET approval_json = ? WHERE id = ?", approval ? JSON.stringify(approval) : null, id);
+    },
+    clearApprovals(): void {
+      sql.run("UPDATE tasks SET approval_json = NULL");
+    },
+    /** Tasks approved without a record of what was approved, the trash included (services/approvals.ts' `seal`). */
+    unsealed(): TaskRecord[] {
+      return sql
+        .all<TaskRow>(
+          "SELECT * FROM tasks WHERE approval_json IS NOT NULL AND json_extract(approval_json, '$.content') IS NULL",
+        )
+        .map(toRecord);
     },
     /** Hard delete; events, plan and links cascade, and tasks closed against it lose the pointer (SET NULL). */
     delete(id: string): void {

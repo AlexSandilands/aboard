@@ -2,7 +2,7 @@ import type { UsageService } from "./usage.ts";
 import type { RepoPrReviewsService } from "./repoPrReviews.ts";
 import type { TaskSessionsService } from "./taskSessions.ts";
 import type {
-  HostedRunnerSetting,
+  FillTimeZoneResult,
   T3Access,
   AgentSessionSnapshot,
   AppSettings,
@@ -20,6 +20,8 @@ import type {
   PlanStep,
   PlanStepInput,
   Project,
+  ChecklistSource,
+  LastVerifyRun,
   ProjectCheckFields,
   SetProjectChecklistInput,
   PrChanges,
@@ -27,6 +29,7 @@ import type {
   ResolveFindingInput,
   ReviewFinding,
   ReviewRoundStatus,
+  ReviewBriefSkill,
   ReviewSkillRef,
   ReviewTrigger,
   StepPatch,
@@ -51,24 +54,38 @@ import type {
 } from "@repo/contracts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { ReviewRecord } from "../db/repos/reviews.ts";
+import type { ApprovalsService } from "./approvals.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { SailService } from "./sail.ts";
+import type { ImageCopiesService } from "./imageCopies.ts";
+import type { SecretsService } from "./secrets.ts";
 import type { BackupService } from "./backup/index.ts";
 import type { CustomAutomationsService } from "./customAutomations.ts";
+import type { AutomationRequestsService } from "./automationRequests.ts";
 import type { RecurringService } from "./recurring.ts";
 import type { LogbookService } from "./logbook.ts";
-import type { DigestsService } from "./digests.ts";
 import type { StatsService } from "./stats.ts";
+import type { ActivityService } from "./activity.ts";
+import type { ProjectFoldersService } from "./projectFolders.ts";
 import type { Effects } from "./core.ts";
 import type { AttentionService } from "./attention.ts";
-import type { FleetAuthService } from "./fleetAuth.ts";
+import type { ConnectorAccess } from "./connectorAccess.ts";
+import type { DevicesService } from "./devices.ts";
+import type { PasskeysService } from "./passkeys.ts";
+import type { JoinCodesService } from "./joinCodes.ts";
+import type { WorkPlacesService } from "./workPlaces.ts";
+import type { MachineTrustService } from "./machineTrust.ts";
 import type { FleetService } from "./fleet.ts";
+import type { MergeClaims } from "./mergeClaims.ts";
 import type { HoldsService } from "./holds.ts";
-import type { HeldIntentsService } from "./heldIntents.ts";
+import type { DisconnectsService } from "./disconnects.ts";
+import type { MachinePicksService } from "./machinePicks.ts";
+import type { ReplacementsService } from "./replacements.ts";
 import type { WorkingCopiesService } from "./workingCopies.ts";
 import type { RunnerSailService } from "./runnerSail.ts";
 import type { NotificationsService } from "./notifications.ts";
 import type { SkillSyncService } from "./skillSync.ts";
+import type { SkillsService } from "./skills.ts";
 import type { SocialService } from "./social.ts";
 import type { SuggestionsService } from "./suggestions.ts";
 
@@ -92,49 +109,100 @@ export interface Services {
   labels: LabelsService;
   imports: ImportsService;
   attachments: AttachmentsService;
+  /** Which images are in a cloud server's bucket. */
+  imageCopies: ImageCopiesService;
+  secrets: SecretsService;
+  /** The same, on the server's own database: what every board on it shares (ADR 0034). */
+  serverSecrets: SecretsService;
   backup: BackupService;
   templates: TemplatesService;
   sail: SailService;
   recurring: RecurringService;
   customAutomations: CustomAutomationsService;
-  digests: DigestsService;
+  automationRequests: AutomationRequestsService;
   logbook: LogbookService;
   stats: StatsService;
+  /** What machines said was made in their checkouts and what their agents used (activity reports). */
+  activity: ActivityService;
+  /** Where each project is on each machine, as the machines last reported (project_folders). */
+  projectFolders: ProjectFoldersService;
   notifications: NotificationsService;
   social: SocialService;
   suggestions: SuggestionsService;
+  /** The skills Cortex holds and installs on its machines. */
+  skills: SkillsService;
+  /** On a machine: installing the board's skills in its agent apps. */
   skillSync: SkillSyncService;
   attention: AttentionService;
   repoPrReviews: RepoPrReviewsService;
   /** Orchestrate's requests for a new agent session on a task, which Task sessions runs. */
   taskSessions: TaskSessionsService;
-  fleetAuth: FleetAuthService;
+  /** A cloud server's: the credentials of the owner's browsers, apps and machines. */
+  devices: DevicesService;
+  passkeys: PasskeysService;
+  /** A cloud server's: what apps connected by signing in hold (ADR 0035). */
+  connectorAccess: ConnectorAccess;
+  /** The short codes a machine joins this board with. */
+  joinCodes: JoinCodesService;
   /** The machines this board is connected to, as stored. */
   fleet: FleetService;
-  /** A board's side of the tasks its machines hold: who holds what, replay and the edit queue. */
+  /** How far the owner trusts each machine's agents (ADR 0046). */
+  machineTrust: MachineTrustService;
+  workPlaces: WorkPlacesService;
+  /** Cortex's side of the tasks its machines hold: which machine each runs on, and how far its log is applied. */
   holds: HoldsService;
-  /** Archive, delete and move asked of a held task, waiting for its machine to give it back. */
-  heldIntents: HeldIntentsService;
-  /** A runner's side: the working copies it holds and their change log. */
+  /** Who is merging each task's pull request now, held in memory (ADR 0034). */
+  mergeClaims: MergeClaims;
+  /** What follows when a machine isn't heard from any more, and when it is again. */
+  disconnects: DisconnectsService;
+  /** A cloud board's picks of a machine for tasks on Any machine (ADR 0039). */
+  machinePicks: MachinePicksService;
+  /** A new install in a wiped machine's place. */
+  replacements: ReplacementsService;
+  /** A runner's side: which of its projects are which of Cortex's, and the log Cortex reads. */
   workingCopies: WorkingCopiesService;
   /** A runner's Sail, as its board sends it (fleet.md#sail-on-the-machine). */
   runnerSail: RunnerSailService;
+  /** The approval gate of a cloud board and its machines (cortex.md#approval). */
+  approvals: ApprovalsService;
 }
 
 export interface ProjectRef {
   projectId?: string;
   /** Absolute workspace path; matched by normalized workspace key. */
   workspacePath?: string;
+  /** A git remote or `host/owner/repo`. The project's key on Cortex; on a runner, for when no path matches. */
+  repository?: string;
+  /**
+   * In the cloud, the machine `workspacePath` is on: set only for a call that machine's runner passed on (ADR 0042),
+   * which names a project with no repository by the machine and the folder (cortex.md#projects-by-machine-and-folder).
+   */
+  machineId?: string;
+  /**
+   * The git remote that machine's runner read from the folder's `origin`, never one the agent named: Cortex keeps it on
+   * the folder's project, to offer keying it by the repository.
+   */
+  origin?: string;
 }
 
 export interface ProjectsService {
   list(opts?: { includeArchived?: boolean }): Project[];
   get(id: string): Project;
   /**
-   * Finds a project by id or workspace path. With autoCreate, an unknown path creates a project (title = folder
-   * name) and a match on an archived project unarchives it.
+   * While it moves to another board (ADR 0040), every change to the project or its tasks is refused with `why`; null
+   * lets them through again. The move writes past it.
+   */
+  lockForMove(id: string, why: string | null): void;
+  lockedForMove(id: string): string | null;
+  /**
+   * Finds a project by id, workspace path or repository. With autoCreate, an unknown path creates a project (title =
+   * folder name) and a match on an archived project unarchives it. On Cortex the id, the repository, or a path with the
+   * machine it is on name one: a path alone throws NEEDS_RUNNER. On a runner a path wins, and a repository several
+   * projects have is refused (VALIDATION, naming them) rather than guessed at.
    */
   resolve(ref: ProjectRef, opts?: { autoCreate?: boolean }): Project;
+  /** Whether `ref` names a project here, archived ones included. Never throws: what can't name one here is unknown. */
+  knows(ref: ProjectRef): boolean;
   /**
    * resolve with autoCreate, also saying whether the project was just made, so MCP results can flag it. A path
    * inside a linked git worktree matches (or creates, at its root) the main checkout's project, unless a project
@@ -142,15 +210,16 @@ export interface ProjectsService {
    */
   resolveOrCreate(ref: ProjectRef): { project: Project; created: boolean };
   /**
-   * Throws CONFLICT if an active project with the same workspace key exists; an archived one is unarchived and
-   * returned instead. Appends to the end of the lane order.
+   * Throws CONFLICT if an active project with the same workspace key exists (in the cloud, the same repository); an
+   * archived one is unarchived and returned instead. Appends to the end of the lane order.
    */
   create(input: CreateProjectInput): Project;
   /**
-   * `actor` is who asked, for the Logbook of held tasks an archive waits for (services/heldIntents.ts); the user when
-   * not given.
+   * Keeps the address read from the project's folder. Does nothing when the project has one by now, or another folder
+   * than the one it was read from.
    */
-  update(id: string, input: UpdateProjectInput, actor?: string): Project;
+  fillRepository(id: string, workspaceRoot: string, address: string): void;
+  update(id: string, input: UpdateProjectInput): Project;
   /**
    * A task's machine choice in the project as it is stored: null for this machine, or the machine's id. Throws
    * VALIDATION for a machine the board doesn't have, and CONFLICT for one known not to have the project's folder.
@@ -166,12 +235,17 @@ export interface ProjectsService {
    * `update`, so nothing an agent can call writes it: only the board's own REST route does.
    */
   setChecklist(id: string, input: SetProjectChecklistInput): Project;
-  /** Adds what the agent proposed as drafts (proposeChecks), from the stack it read (`fingerprint`). */
+  /**
+   * Adds what the agent proposed as drafts (proposeChecks), with where it came from: the stack it read, the machine
+   * whose checkout that was, and the verify step it found or suggested.
+   */
   proposeChecks(
     id: string,
     proposed: readonly ProjectCheckFields[],
-    fingerprint: string | null,
+    source: ChecklistSource,
   ): { project: Project; capped: number };
+  /** Keeps the verify step's last run on a merged branch with the checklist (Review PRs' base-merge check). */
+  recordLastVerify(id: string, lastVerify: LastVerifyRun): void;
   /**
    * The General project, a lane with no folder for work that belongs to no code project. Unarchives it, and
    * creates it again when it was deleted (or never made).
@@ -183,11 +257,8 @@ export interface ProjectsService {
   ensureGeneral(): void;
   /** Sets lane order to the given id order. */
   reorder(ids: string[]): void;
-  /**
-   * Hard delete, cascading to tasks. On a board, one with tasks a machine holds waits for them instead (see `update`
-   * for `actor`).
-   */
-  delete(id: string, actor?: string): void;
+  /** Hard delete, cascading to tasks. */
+  delete(id: string): void;
 }
 
 export interface TaskQuery {
@@ -350,7 +421,7 @@ export type LinkSnapshot = PrSnapshot | T3ThreadSnapshot | IssueSnapshot | Agent
 
 /** What only the board itself can record on a link, never an agent over MCP or REST. */
 export interface AddLinkOptions {
-  /** A session the board started in a named Windows Terminal window (see taskWindowName). */
+  /** A session the board started in a named Windows Terminal window, `<brand>-<task number>` (see isTaskWindowName). */
   window?: string;
   /** A T3 thread the user opened to ask about finished work: the board never messages it (see implementingThread). */
   role?: "followup";
@@ -409,7 +480,14 @@ export interface LinksService {
 
 export interface SettingsService {
   get(): AppSettings;
+  /** A time zone in it switches this process's clock and starts the schedules from now. A cloud server's only. */
   update(input: UpdateSettingsInput): AppSettings;
+  /** Sets the time zone only while there is none, so that two browsers can't overwrite each other. */
+  fillTimeZone(zone: string): FillTimeZoneResult;
+  /** When the time zone last moved the clock (an instant), or null: a schedule's slots before it aren't owed. */
+  timeZoneChangedAt(): string | null;
+  /** The server's time zone was set to `zone`, on this board or another: says so, and starts the schedules again if it `moved` the clock. */
+  timeZoneIs(zone: string, moved: boolean): void;
   /** The stored T3 token (server-side only). */
   t3Token(): string | null;
   /**
@@ -418,9 +496,6 @@ export interface SettingsService {
    */
   t3Access(): T3Access;
   setT3Access(access: T3Access): void;
-  /** "Let other machines run tasks here" (hostedRunner.ts); not part of AppSettings, and never backed up. */
-  hostedRunner(): HostedRunnerSetting;
-  setHostedRunner(value: HostedRunnerSetting): void;
   /** Whether an upgraded install still has providers to add from detection (providers.ts seedFromDetection). */
   providersSeedPending(): boolean;
   clearProvidersSeed(): void;
@@ -440,6 +515,11 @@ export interface ReviewsService {
   effectiveAutoReview(taskId: string): boolean;
   /** The project's override, else the global setting. */
   skillFor(taskId: string): ReviewSkillRef;
+  /**
+   * That skill as the review prompts give it, found by its name: the board's text (the copy the machine holding the
+   * task has), else one only a machine has, by name.
+   */
+  briefSkillFor(taskId: string): ReviewBriefSkill;
   /** The board reviewer's model and provider for the task (its override, the project's, the board's), or a refusal. */
   boardReviewerModel(taskId: string): OperationResolution;
   /** What the review brief says about the reviewer subagent's model, or null while nothing above the task's sets one. */
@@ -513,6 +593,13 @@ export interface ImportsService {
   pending(): ImportRecord[];
   /** Counts a run against the import. Null when it is no longer pending (finished, or its task is gone). */
   claim(taskId: string): ImportRecord | null;
+  /** Records the machine a pending import was sent to, which the task shows. */
+  sentTo(taskId: string, machine: { machineId: string; name: string }): void;
+  /**
+   * Records why a pending import waits, while no machine can run it; it starts again when one can. Nothing changes when
+   * it already waits for that reason. The machine it was sent to before stays recorded (`machineId`).
+   */
+  wait(taskId: string, reason: string): void;
   /**
    * Applies the result and marks the import done. The title is replaced only while it is still the placeholder and
    * the description only while empty, so edits made during the fetch stand; labels are added to the task's. An

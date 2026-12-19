@@ -1,17 +1,7 @@
-import {
-  BOARD_HISTORY,
-  CustomAutomation,
-  isRetried,
-  MachineSailConfig,
-  RETRIED_PREFIX,
-  type SailRun,
-  type SailSetting,
-  type CopiedProject,
-  type MachineSailAck,
-} from "@repo/contracts";
-import { SAIL_ENGINE_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
+import { CustomAutomation, MachineSailConfig, type SailSetting, type MachineSailAck } from "@repo/contracts";
+import { SAIL_ENGINE_KEY, SAIL_MACHINE_TOTALS_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
+import { GATED_STATE } from "../db/repos/index.ts";
 import type { Core } from "./core.ts";
-import { swapId } from "./workingCopies.ts";
 
 // A runner's side of Sail on the machine (docs/features/fleet.md#sail-on-the-machine): the board
 // sends what its Sail is, and the runner takes it as its own, so the same engine runs here over the tasks it
@@ -27,29 +17,40 @@ export interface RunnerSailService {
   /**
    * Takes the board's Sail as this runner's own: switches and config under this runner's ids for the board's
    * projects, the engine settings, the custom automations, Pause Sail and where automations paused themselves.
-   * Answers with the revision taken, and the projects a pinned automation needs that this runner hasn't cloned.
+   * Answers with the revision taken.
    */
-  apply(config: MachineSailConfig): MachineSailAck & { missing: CopiedProject[] };
+  apply(config: MachineSailConfig): MachineSailAck;
   /** Applies the config last sent again: a project adopted since gets its switches. Nothing when none was sent. */
   reapply(): void;
+  /**
+   * Whether an automation's work without a task in one of this runner's projects is this machine's, by the list
+   * Cortex gave it (ADR 0032). None before the first list.
+   */
+  ownsWork(automation: string, projectId: string): boolean;
   /** The revision last taken; null when the board never sent one. */
   revision(): string | null;
 }
 
-export function createRunnerSailService(
-  core: Core,
-  deps: {
-    /** Logs one of this runner's own runs for the board, as the sail service does when it writes one. */
-    logRun?: (run: SailRun) => void;
-  } = {},
-): RunnerSailService {
+export function createRunnerSailService(core: Core): RunnerSailService {
   const { repos } = core;
 
   /** This runner's project for one of the board's ids; null when it has none. */
   const projectFor = (boardId: string): string | null =>
     repos.workingCopies.projectFor(boardId, null)?.projectId ?? null;
 
-  const write = (config: MachineSailConfig): CopiedProject[] => {
+  /** The work this machine was given, as `automation\nproject` by this runner's ids; null when the board gives none. */
+  let given: ReadonlySet<string> | null | undefined;
+  const workOf = (config: MachineSailConfig | null): ReadonlySet<string> | null =>
+    config?.work
+      ? new Set(
+          config.work.flatMap((work) => {
+            const projectId = projectFor(work.projectId);
+            return projectId ? [`${work.automation}\n${projectId}`] : [];
+          }),
+        )
+      : null;
+
+  const write = (config: MachineSailConfig): void => {
     core.write((fx) => {
       // Switches: the board's, by this runner's project ids. A project this runner doesn't have has no tasks here.
       const wanted: SailSetting[] = config.settings.flatMap((setting) => {
@@ -66,6 +67,8 @@ export function createRunnerSailService(
       for (const setting of wanted) repos.sailSettings.upsert(setting);
 
       repos.settings.set(SAIL_ENGINE_KEY, config.engine);
+      if (config.machineTotals) repos.settings.set(SAIL_MACHINE_TOTALS_KEY, config.machineTotals);
+      else repos.settings.delete(SAIL_MACHINE_TOTALS_KEY);
       repos.settings.set(SAIL_PAUSED_KEY, config.paused);
 
       // Custom automations under the board's ids. One a newer board shaped differently is left out until updated.
@@ -131,33 +134,11 @@ export function createRunnerSailService(
         }
       }
 
-      // What a pinned automation did on the board: history this engine counts, with its keys in this runner's ids.
-      for (const run of config.history) {
-        const projectId = run.projectId ? projectFor(run.projectId) : null;
-        if (!projectId || !run.projectId || repos.sailRuns.get(run.id)) continue;
-        const dedupeKey = swapId(run.dedupeKey, run.projectId, projectId);
-        if (repos.sailRuns.exists(run.automation, dedupeKey, run.dryRun)) continue;
-        repos.sailRuns.insert({ ...run, taskId: null, projectId, dedupeKey, machine: BOARD_HISTORY });
-      }
-      // Task-less runs the board retried (its own, or history it sent): retired here too, so the engine acts again.
-      for (const id of config.retried) {
-        const run = repos.sailRuns.get(id);
-        if (!run || isRetried(run.dedupeKey)) continue;
-        const retired: SailRun = {
-          ...run,
-          dedupeKey: `${RETRIED_PREFIX}${run.id}:${run.dedupeKey}`,
-          needsAttention: false,
-          updatedAt: core.now().toISOString(),
-        };
-        repos.sailRuns.update(retired);
-        // History the board sent is the board's already; only this runner's own goes back.
-        if (!run.machine) deps.logRun?.(retired);
-      }
-
       repos.workingCopies.setState(STATE_KEY, JSON.stringify(config));
+      repos.workingCopies.setState(GATED_STATE, config.approvals ? "1" : "0");
       fx.sail();
     });
-    return config.projects.filter((p) => !projectFor(p.id));
+    given = workOf(config);
   };
 
   const stored = (): MachineSailConfig | null => {
@@ -172,12 +153,16 @@ export function createRunnerSailService(
 
   return {
     apply(config) {
-      const missing = write(config);
-      return { revision: config.revision, missing };
+      write(config);
+      return { revision: config.revision };
     },
     reapply() {
       const config = stored();
       if (config) write(config);
+    },
+    ownsWork(automation, projectId) {
+      if (given === undefined) given = workOf(stored());
+      return given?.has(`${automation}\n${projectId}`) ?? false;
     },
     revision: () => stored()?.revision ?? null,
   };

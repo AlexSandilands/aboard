@@ -10,12 +10,15 @@ import {
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
+import { pastedMcpName } from "~/lib/serverRole";
 import {
   ChevronDownIcon,
   ClipboardCopyIcon,
   LightbulbIcon,
   ListTodoIcon,
   SparklesIcon,
+  SquareTerminalIcon,
   TerminalIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -23,12 +26,12 @@ import type { SyntheticEvent } from "react";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { HarnessIcon, T3Icon, useHandoffClis, useTaskHandoffClis } from "~/components/sessions/SessionParts";
-import { copyToClipboard } from "~/components/task/InlineInput";
+import { T3Icon, useTaskHandoffClis } from "~/components/sessions/SessionParts";
+import { copyPrompt } from "~/components/task/InlineInput";
 import { useRunOn } from "~/components/task/RunOn";
 import { sessionMachine } from "~/components/task/runOn.logic";
 import { CustomHandoffItems } from "./CustomHandoffMenu";
-import { canStartProjectT3Thread } from "./handoff.logic";
+import { cloudThreadHint, customHandoffStarts } from "./cloudRunner.logic";
 import { t3InMenus } from "./machineT3.logic";
 import { useHeldT3Entry } from "./useHeldT3Entry";
 import {
@@ -40,8 +43,8 @@ import {
 import { offeredLaunchDialogs } from "./launchPrefetch.logic";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
-import { useBoard, useFollowupEpicBranch, useSettings } from "~/state/queries";
-import { useBoardPick, useDialogs, type PlanTarget } from "~/state/ui";
+import { useBoard, useFollowupEpicBranch, useMachinePickPreview, useSettings } from "~/state/queries";
+import { useBoardPick, useDialogs } from "~/state/ui";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
 
 type Variant = "card" | "panel";
@@ -72,12 +75,13 @@ export function copyHandoffPrompt(
 ) {
   const prompt = taskHandoffPrompt({
     task,
-    boardUrl: window.location.origin,
+    boardUrl: boardUrl(),
     mode,
     epicBranch,
+    mcpName: pastedMcpName(),
     ...(modelSettings ? { modelTiers: modelSettings.modelTiers, modelProfiles: modelSettings.modelProfiles } : {}),
   });
-  copyToClipboard(
+  copyPrompt(
     prompt,
     mode === "plan"
       ? "planning prompt"
@@ -91,14 +95,14 @@ export function copyHandoffPrompt(
 
 /** Copies the project's "Suggest epics" prompt (see suggestEpicsPrompt). */
 export function copySuggestEpicsPrompt(project: Pick<Project, "id" | "title">) {
-  copyToClipboard(suggestEpicsPrompt({ project, boardUrl: window.location.origin }), "prompt");
+  copyPrompt(suggestEpicsPrompt({ project, boardUrl: boardUrl(), mcpName: pastedMcpName() }), "prompt");
 }
 
 /**
  * The lane header's "Suggest epics": hands the project's open tasks to an agent that proposes epics to group them,
- * in a new T3 Code thread (when `canStartT3`, see canStartProjectT3Thread) or as a prompt to paste.
+ * as a prompt to paste.
  */
-export function SuggestEpicsMenu({ project, canStartT3 }: { project: Project; canStartT3: boolean }) {
+export function SuggestEpicsMenu({ project }: { project: Project }) {
   return (
     <Menu>
       <Tooltip>
@@ -114,13 +118,6 @@ export function SuggestEpicsMenu({ project, canStartT3 }: { project: Project; ca
         <TooltipPopup>Suggest epics</TooltipPopup>
       </Tooltip>
       <MenuPopup align="start">
-        {canStartT3 ? <PrefetchT3LaunchOptions projectId={project.id} /> : null}
-        {canStartT3 ? (
-          <MenuItem onClick={() => useDialogs.getState().openProjectT3Launch(project.id)}>
-            <T3Icon className="size-4.5 sm:size-4" />
-            Suggest epics in a new T3 Code thread…
-          </MenuItem>
-        ) : null}
         <MenuItem onClick={() => copySuggestEpicsPrompt(project)}>
           <ClipboardCopyIcon />
           Copy prompt to suggest epics
@@ -132,10 +129,10 @@ export function SuggestEpicsMenu({ project, canStartT3 }: { project: Project; ca
 
 /**
  * The lane header's "Plan tasks…": one session that walks the user through a plan for each of several of the
- * project's tasks, in a new T3 Code thread, a CLI session or a prompt to paste. Each opens the picker of the tasks
+ * project's tasks, from a prompt to paste. It opens the picker of the tasks
  * (PlanTasksDialog), with the cards Ctrl/⌘-clicked in this lane ticked; their count shows on the button.
  */
-export function PlanTasksMenu({ project, canStartT3 }: { project: Project; canStartT3: boolean }) {
+export function PlanTasksMenu({ project }: { project: Project }) {
   const pickedIds = useBoardPick((s) => s.picked);
   const tasks = useBoard().data?.tasks;
   const picked = pickedIds.length ? pickedAmong(pickedIds, plannableTasks(tasks ?? [], project.id)).length : 0;
@@ -161,36 +158,19 @@ export function PlanTasksMenu({ project, canStartT3 }: { project: Project; canSt
         <TooltipPopup>Plan tasks… (Ctrl/⌘-click cards to pick them)</TooltipPopup>
       </Tooltip>
       <MenuPopup align="start">
-        <PlanTasksMenuItems project={project} canStartT3={canStartT3} />
+        <PlanTasksMenuItems project={project} />
       </MenuPopup>
     </Menu>
   );
 }
 
-/** The ways to start the planning session; shared by the lane button and the card menu's bulk Plan with an agent. */
-export function PlanTasksMenuItems({ project, canStartT3 }: { project: Project; canStartT3: boolean }) {
-  const sessionClis = useHandoffClis();
-  const open = (target: PlanTarget) => useDialogs.getState().openPlanPicker(project.id, target);
+/** How to start the planning session; shared by the lane button and the card menu's bulk Plan with an agent. */
+export function PlanTasksMenuItems({ project }: { project: Project }) {
   return (
-    <>
-      {canStartT3 ? (
-        <MenuItem onClick={() => open({ kind: "t3" })}>
-          <T3Icon className="size-4.5 sm:size-4" />
-          Plan in a new T3 Code thread…
-        </MenuItem>
-      ) : null}
-      {sessionClis.map((harness) => (
-        <MenuItem key={harness} onClick={() => open({ kind: "session", harness })}>
-          <HarnessIcon harness={harness} />
-          Plan in a new {AGENT_HARNESSES[harness].label} session…
-        </MenuItem>
-      ))}
-      {canStartT3 || sessionClis.length ? <MenuSeparator /> : null}
-      <MenuItem onClick={() => open({ kind: "copy" })}>
-        <ClipboardCopyIcon />
-        Copy planning prompt…
-      </MenuItem>
-    </>
+    <MenuItem onClick={() => useDialogs.getState().openPlanPicker(project.id)}>
+      <ClipboardCopyIcon />
+      Copy planning prompt…
+    </MenuItem>
   );
 }
 
@@ -217,9 +197,24 @@ function HeldT3Item({ task, on }: { task: TaskSummary; on: { machineId: string; 
   );
 }
 
+/** An entry that can't be picked now, with why under it. */
+/** A thread or session that can't start yet: greyed, with why said once under them (HandoffHint). */
+function UnavailableItem({ icon, label }: { icon: ReactNode; label: string }) {
+  return (
+    <MenuItem disabled>
+      {icon}
+      {label}
+    </MenuItem>
+  );
+}
+
+function HandoffHint({ hint }: { hint: string }) {
+  return <p className="max-w-72 px-2 pb-1.5 text-xs text-muted-foreground">{hint}.</p>;
+}
+
 /** Copies a short pointer to the task (see taskReferenceLine), for a new session on any task status. */
 export function copyTaskReference(task: Pick<TaskSummary, "id" | "number" | "title">) {
-  copyToClipboard(taskReferenceLine({ task, boardUrl: window.location.origin }), `${BRAND.id} link`);
+  copyPrompt(taskReferenceLine({ task, boardUrl: boardUrl(), mcpName: pastedMcpName() }), `${BRAND.id} link`);
 }
 
 /**
@@ -240,7 +235,11 @@ export function HandoffMenu({
   const modelSettings = useSettings().data;
   // A thread or session on a task a machine holds, or that a Backlog task is handed to at launch, starts on that machine:
   // its T3 Code and its CLIs (ADR 0020).
-  const sessionOn = sessionMachine(useRunOn(task).placement);
+  const runOn = useRunOn(task);
+  // On Any machine a session goes to the machine the board would pick now; the launch picks again (ADR 0039).
+  const anyPick = useMachinePickPreview(task.id, runOn.placement.state === "any").data;
+  const sessionOn = sessionMachine(runOn.placement, anyPick);
+  // A session starts only on that machine, which starts it by itself in tmux there.
   const { clis: taskClis, machine } = useTaskHandoffClis({ hold: sessionOn });
   // What custom hand-offs and the prefetch go by: the CLIs a session can start in.
   const sessionClis = taskClis.filter((cli) => !cli.unavailable).map((cli) => cli.harness);
@@ -293,6 +292,14 @@ export function HandoffMenu({
               New T3 Code thread…
             </MenuItem>
           </>
+        ) : t3Menus ? (
+          <UnavailableItem icon={<T3Icon className="size-4.5 sm:size-4" />} label="New T3 Code thread…" />
+        ) : null}
+        {!sessionOn ? (
+          <>
+            <UnavailableItem icon={<SquareTerminalIcon />} label="New CLI session…" />
+            <HandoffHint hint={cloudThreadHint(task, runOn.project, runOn.machines, anyPick)} />
+          </>
         ) : null}
         <SessionLaunchItems
           clis={taskClis}
@@ -300,8 +307,12 @@ export function HandoffMenu({
           label={(harness) => `New ${AGENT_HARNESSES[harness].label} session…`}
           onPick={(harness) => useDialogs.getState().openSessionLaunch(task.id, harness)}
         />
-        <CustomHandoffItems task={task} canStartT3={canStartT3} clis={sessionClis} popupProps={cardHandlers} />
-        {canStartT3 || heldT3On || taskClis.length ? <MenuSeparator /> : null}
+        <CustomHandoffItems
+          task={task}
+          starts={customHandoffStarts({ heldT3, clis: sessionClis })}
+          popupProps={cardHandlers}
+        />
+        <MenuSeparator />
         {suggested === "orchestrate" ? (
           // An epic has one prompt: the one that starts its tasks.
           <MenuItem onClick={() => copyHandoffPrompt(task, "orchestrate", modelSettings)}>
@@ -339,15 +350,11 @@ export function HandoffMenu({
 
 /**
  * "Ask an agent" on Settings → Sail: hands a prompt the board built (see automationPrompts.ts) to the user's own
- * agent, as a new T3 Code thread in a project (one item per project that can start one) or a prompt to paste. There is
- * no chat box: the agent already has the board's MCP tools, and what it makes lands as a draft to review.
+ * agent, as a prompt to paste. There is no chat box: the agent already has the board's MCP tools, and what it makes lands as a draft to review.
  */
 export function AskAgentMenu({
   label,
   prompt,
-  threadLabel,
-  projectId,
-  writesCode = false,
   variant = "ghost-muted",
   size = "xs",
   triggerLabel,
@@ -358,12 +365,6 @@ export function AskAgentMenu({
   label: string;
   /** Built when the menu is used, so a long definition isn't rendered for every row. */
   prompt: () => string;
-  /** Names the new thread's dialog ("Ask an agent to change Review PRs"). */
-  threadLabel: string;
-  /** Offer only this project's thread (a failed run's), when it is known and can start one. */
-  projectId?: string | null;
-  /** The prompt may change the repo (fixing a run), so its thread starts where T3 would by default. */
-  writesCode?: boolean;
   variant?: "ghost-muted" | "outline" | "default";
   size?: "xs" | "sm" | "icon-xs";
   /** The trigger's text; without it the trigger is the icon alone, named by `label`. */
@@ -372,13 +373,6 @@ export function AskAgentMenu({
   caret?: boolean;
   children?: ReactNode;
 }) {
-  const board = useBoard().data;
-  const settings = useSettings().data;
-  const t3 = board?.integrations.t3;
-  const startable = (board?.projects ?? []).filter(
-    (p) => p.archivedAt === null && t3 && canStartProjectT3Thread(p, t3, settings),
-  );
-  const projects = startable.some((p) => p.id === projectId) ? startable.filter((p) => p.id === projectId) : startable;
   return (
     <Menu>
       <MenuTrigger
@@ -396,17 +390,7 @@ export function AskAgentMenu({
         {caret && triggerLabel ? <ChevronDownIcon className="opacity-70" /> : null}
       </MenuTrigger>
       <MenuPopup align="end">
-        {projects.map((project) => (
-          <MenuItem
-            key={project.id}
-            onClick={() => useDialogs.getState().openPromptT3Launch(project.id, threadLabel, prompt(), writesCode)}
-          >
-            <T3Icon className="size-4.5 sm:size-4" />
-            {projects.length > 1 ? `New T3 Code thread in ${project.title}…` : "New T3 Code thread…"}
-          </MenuItem>
-        ))}
-        {projects.length > 0 ? <MenuSeparator /> : null}
-        <MenuItem onClick={() => copyToClipboard(prompt(), "prompt")}>
+        <MenuItem onClick={() => copyPrompt(prompt(), "prompt")}>
           <ClipboardCopyIcon />
           Copy prompt
         </MenuItem>

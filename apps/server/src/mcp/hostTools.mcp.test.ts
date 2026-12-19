@@ -61,7 +61,6 @@ function fakeHost(
       reviewThreads: true,
       subIssues: true,
       milestones: true,
-      createRepo: true,
       ci: opts.ci ?? true,
     },
     async getPr() {
@@ -120,7 +119,7 @@ const fetchVia = (h: Harness) => (input: string | URL | Request, init?: RequestI
   const url = new URL(input instanceof Request ? input.url : String(input));
   const headers = new Headers(init?.headers);
   headers.set("host", "127.0.0.1:4317");
-  return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+  return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
 };
 
 const text = (result: Awaited<ReturnType<Client["callTool"]>>) =>
@@ -129,10 +128,20 @@ const text = (result: Awaited<ReturnType<Client["callTool"]>>) =>
 const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 
 let harness: Harness | null = null;
-afterEach(() => harness?.db.close());
+/** Closes the last setup's server, once: a test that made none, or closed its own, leaves nothing to close. */
+const closeHarness = () => {
+  harness?.db.close();
+  harness = null;
+};
+afterEach(closeHarness);
 
+/**
+ * The host slice of a run, as the machine that runs it serves it: a runner reads pull requests with its own sign-in to
+ * the git host. Here the runner finds the PR among its own projects' tasks; a run Cortex sent asks Cortex instead, which
+ * finds it the same way (resolvePr; integrations/fleet/orchestrateOnMachine.test.ts covers that path).
+ */
 async function setup(fake: ReturnType<typeof fakeHost>) {
-  const h = createTestHarness({ integrations: { gitHost: fake.host } });
+  const h = createTestHarness({ role: "runner", integrations: { gitHost: fake.host } });
   harness = h;
   const s = h.services;
   const alpha = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
@@ -217,13 +226,13 @@ describe("a run's host slice", () => {
       expect(result.isError).toBe(true);
       expect(text(result)).toContain("didn't run on PR #7's head commit or branch");
     }
-    harness?.db.close();
+    closeHarness();
     // An earlier push to the PR's branch is the PR's too; a job of another run isn't.
     const earlier = await setup(fakeHost({ run: ciRun({ headSha: "e".repeat(40) }) }));
     expect(text(await earlier.call("ci_run", { pr: PR_URL, runId: 11 }))).toContain("an older commit than the head");
     const stray = await earlier.call("ci_log", { pr: PR_URL, runId: 11, jobId: 99 });
     expect(text(stray)).toContain("Job 99 isn't one of CI run 11's jobs");
-    harness?.db.close();
+    closeHarness();
     // From a fork, a branch name says nothing: only a run on the PR's head commit is its.
     const fork = await setup(
       fakeHost({ run: ciRun({ headSha: "e".repeat(40) }), snap: snapshot({ isCrossRepository: true }) }),
@@ -281,8 +290,7 @@ describe("a run's host slice", () => {
       expect(result.isError).toBe(true);
       expect(text(result)).toContain(why);
       expect(fake.reruns).toEqual([]);
-      harness?.db.close();
-      harness = null;
+      closeHarness();
     }
   });
 });

@@ -1,8 +1,8 @@
 import { z } from "zod";
+import { ApprovingVersion } from "./approvals.ts";
 import { RunOn } from "./runOn.ts";
 import { AgentHarness, AGENT_HARNESSES } from "./agentSessions.ts";
 import { LaunchAttachmentIds } from "./attachments.ts";
-import { BRAND } from "./brand.ts";
 import { assertNever } from "./exhaustive.ts";
 import { cliEffortFor, CliEffort } from "./modelTiers.ts";
 import { TaskBranch } from "./taskBranches.ts";
@@ -124,8 +124,6 @@ export const SessionLaunchOptions = z.object({
       label: z.string().nullable(),
     })
     .nullable(),
-  /** Whether sessions open in a Windows Terminal window named after the task (and can be brought back). */
-  namedWindow: z.boolean(),
   /**
    * The connected machine holding the task, where its session runs: opened over ssh in tmux there, in a new worktree
    * or that machine's checkout. Absent for a task the board holds, and from older servers.
@@ -133,6 +131,62 @@ export const SessionLaunchOptions = z.object({
   machine: z.object({ name: z.string() }).nullish(),
 });
 export type SessionLaunchOptions = z.infer<typeof SessionLaunchOptions>;
+
+/**
+ * Where a new session starts: a new worktree from a branch, a task's existing worktree, or the project's checkout. The
+ * launch dialog's choice, and the one an agent's start_task_thread makes without it.
+ */
+export type SessionWhere =
+  | { mode: "new_worktree"; baseRef: string | null }
+  | { mode: "existing_worktree"; worktreePath: string; branch: string }
+  | { mode: "current" };
+
+/**
+ * A new worktree when the folder is a repository, else the checkout itself. The worktree starts from the task's
+ * integration branch when its epic has one (origin's copy first, as the T3 dialog does), else the default branch.
+ */
+export function initialWhere(
+  options: Pick<SessionLaunchOptions, "isRepo" | "defaultBaseRef"> & Partial<Pick<SessionLaunchOptions, "branches">>,
+  integrationBranch: string | null = null,
+): SessionWhere {
+  if (!options.isRepo) return { mode: "current" };
+  const branches = options.branches ?? [];
+  const epicRef = integrationBranch
+    ? (branches.find((b) => b === `origin/${integrationBranch}`) ?? branches.find((b) => b === integrationBranch))
+    : undefined;
+  return { mode: "new_worktree", baseRef: epicRef ?? options.defaultBaseRef };
+}
+
+/** The workspace to send, or null while a worktree has no branch to start from. */
+export function toSessionWorkspace(where: SessionWhere): SessionWorkspace | null {
+  if (where.mode === "current") return { mode: "current" };
+  if (where.mode === "existing_worktree") return where;
+  return where.baseRef ? { mode: "new_worktree", baseRef: where.baseRef } : null;
+}
+
+/**
+ * The model a launch starts on: the suggested tier's model for this CLI when working; planning keeps the CLI's
+ * default, as the tier is about implementing (the same rule as the T3 dialog). "" is the CLI's default.
+ */
+export function initialModel(
+  options: Pick<SessionLaunchOptions, "models">,
+  harness: AgentHarness,
+  plan: boolean,
+): string {
+  return plan ? "" : (options.models[harness] ?? "");
+}
+
+/**
+ * The effort a launch starts with: the one set for the task's model, as the model is. Planning keeps the CLI's default
+ * model, so it keeps the default effort too.
+ */
+export function initialEffort(
+  options: { efforts?: Partial<Record<AgentHarness, CliEffort | null>> | undefined },
+  harness: AgentHarness,
+  plan: boolean,
+): CliEffort | null {
+  return plan ? null : (options.efforts?.[harness] ?? null);
+}
 
 export const StartSessionInput = z.object({
   harness: AgentHarness,
@@ -155,40 +209,39 @@ export const StartSessionInput = z.object({
   label: z.string().trim().min(1).max(120).optional(),
   /**
    * A session that writes code on a started task, run on another machine than the one with its code: the task moves
-   * there first (#234). A machine's id, or `here`; absent or where the code is, it runs where it is.
+   * there first. A machine's id, or `here`; absent or where the code is, it runs where it is.
    */
   moveTo: RunOn.optional(),
+  /**
+   * On a cloud board, the task's `gate.version` the owner was shown: starting the session approves it, unless the
+   * task has changed since (docs/features/cortex.md#approval).
+   */
+  approving: ApprovingVersion.optional(),
 });
 export type StartSessionInput = z.infer<typeof StartSessionInput>;
 
 /**
- * What starting a session did. When the terminal won't start, `launched` is false and `command` is what to run by
- * hand. `shortPrompt` is set when the prompt couldn't go on the command line as written (too long, or characters the
- * shell can't be given safely): the CLI got a short pointer to the task instead, and the web app copies the full
- * prompt to the clipboard.
+ * What starting a session on the task's machine did: the machine made the folder, linked the session and started the
+ * CLI in a detached tmux session. `command` is what to run on that machine to attach to it.
  */
 export const StartSessionResult = z.object({
-  launched: z.boolean(),
   command: z.string(),
-  error: z.string().nullable(),
   /** The folder the session runs in: the new worktree, or the checkout. */
   cwd: z.string(),
   /** The new worktree's branch, when one was made. */
   branch: z.string().nullable(),
-  shortPrompt: z.string().nullable(),
-  /** Why the short prompt was used. */
-  shortReason: z.string().nullable(),
   /**
    * The session link the board made: always for a CLI that takes a session id; null for one that picks its own (Codex),
    * whose session links itself once it runs.
    */
   linkId: z.string().nullable(),
+  /** The machine the session runs on, and its tmux session there. */
+  detached: z.object({ machine: z.string(), tmux: z.string() }),
 });
 export type StartSessionResult = z.infer<typeof StartSessionResult>;
 
-/** The Windows Terminal window a task's board-started sessions open in, e.g. `aboard-115`. */
-export const taskWindowName = (taskNumber: number | string): string =>
-  `${BRAND.id.replace(/[^\w-]+/g, "-")}-${taskNumber}`;
+/** What to run on a machine to see a session it runs in tmux: no `=` before the name, which zsh would expand. */
+export const tmuxAttachCommand = (tmux: string): string => `tmux attach -t ${tmux}`;
 
 /**
  * A window name the board made, so nothing else reaches wt's `-w`: not a number (a window id) or one of wt's own

@@ -1,14 +1,14 @@
 import {
   SAIL_ACTIVE_STATUSES,
   RUN_HERE,
-  TaskCodeState,
+  type TaskCodeState,
   agentAtWorkOn,
   codeMachineOf,
   handsOverAtLaunch,
-  fleetTaskPath,
   machineT3Unavailable,
   movesForCode,
   taskLabel,
+  type MachinePick,
   type MoveCheck,
   type T3LaunchOptions,
   type TaskDetail,
@@ -18,7 +18,6 @@ import { defaultBranchOf } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import type { RunGit } from "../backup.ts";
 import { codeStateRefusal, taskCodeState } from "../codeState.ts";
-import { noSshRoute, sshRouteOf } from "../remoteTerminal.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { logInfo, messageOf, type Logger } from "../util.ts";
@@ -27,14 +26,14 @@ import type { RemoteWork } from "./remoteWork.ts";
 import type { FleetSync } from "./sync.ts";
 
 // Hand-over at launch (ADR 0020, docs/features/fleet.md#choosing-the-machine): a session started from the
-// hand-off window, or a custom hand-off, on a Backlog task set to run on a machine hands the task there first, then
-// starts through the routes a held task's sessions take. A Planned task is started by Sail's Start planned
-// (startOn.ts). A started one stays where it started, unless a session that writes code is started on it on another
-// machine (#234): then the task moves there first, once the machine with its code has pushed everything and nothing
-// works on it there (`moveCheck`). Picking a machine in the task's panel hands it over without a launch (`choose`,
-// ADR 0023).
+// hand-off window, or a custom hand-off, on a task set to run on a machine hands the task there first, then starts
+// through the routes a held task's sessions take; Sail's Start planned does the same through startOn.ts. A started
+// one stays where it started, unless a session that writes code is started on it on another machine: then the task
+// moves there first, once the machine with its code has pushed everything and nothing works on it there
+// (`moveCheck`), since machines share only what is pushed. Picking a machine in the task's panel only saves where it
+// runs (`choose`, ADR 0029).
 
-/** What starts: a thread in the machine's T3 Code, or a CLI session over SSH in tmux there. */
+/** What starts: a thread in the machine's T3 Code, or a CLI session in a detached tmux session there. */
 export type LaunchKind = "t3" | "session";
 
 /** A machine, or null for this board. */
@@ -48,9 +47,29 @@ export interface LaunchHandOver {
   target(taskId: string, moveTo?: string | null): { id: string; name: string } | null;
   /** Where a session that writes code moves the task from and to; null when it isn't moved (`moveTo` is where it is). */
   move(taskId: string, moveTo: string | null | undefined): { from: Where; to: Where } | null;
+  /**
+   * The machine a task on Any machine would go to if it started now, with why, or why none can take it; null for a task
+   * with a machine of its own, or one that isn't waiting to start.
+   */
+  pickNow(taskId: string): MachinePick | null;
+  /**
+   * Why a session started on the task now has no machine to go to when it is on Any machine and none can take it
+   * (`No machine can take #7 now: …`); null otherwise.
+   */
+  unpicked(taskId: string): string | null;
   /** Throws an AppError saying why when the target machine can't take the task for this kind of session. */
   check(taskId: string, kind: LaunchKind, moveTo?: string | null): void;
-  /** Whether the task can move to `to` for a session that writes code, and why not (#234). */
+  /**
+   * The machine a thread or session started on the task now would run on: `holder`, the machine holding it, else the
+   * one it would be handed to. Throws an AppError saying why when that machine can't take it now (unreachable, its T3
+   * Code not connected, its folder not set up), and null when the task would start on no machine.
+   */
+  startsOn(
+    taskId: string,
+    kind: LaunchKind,
+    holder: { id: string; name: string } | null,
+  ): { id: string; name: string } | null;
+  /** Whether the task can move to `to` for a session that writes code, and why not. */
   moveCheck(taskId: string, to: string, kind: LaunchKind): Promise<MoveCheck>;
   /** The T3 launch dialog's options from the target machine's own T3 Code, before the task is handed over. */
   t3Options(
@@ -73,9 +92,8 @@ export interface LaunchHandOver {
     moveTo?: string | null,
   ): Promise<T>;
   /**
-   * The task panel's pick (ADR 0023): saves the task's Run on, then hands the task to the machine it resolves to, if
-   * any. A hand-over that fails keeps the choice, and the error says the board still holds the task; choosing the same
-   * machine again tries it again.
+   * The task panel's pick (ADR 0029): saves the task's Run on and hands nothing over; the task goes to its machine
+   * when work on it starts.
    */
   choose(taskId: string, runOn: string | null, actor: string): Promise<TaskDetail>;
 }
@@ -83,10 +101,12 @@ export interface LaunchHandOver {
 export function createLaunchHandOver(deps: {
   services: () => Services;
   fleet: () => Pick<FleetIntegration, "list" | "can" | "checkouts" | "request">;
-  sync: () => Pick<FleetSync, "handOver" | "handingOver" | "handOverDependents" | "release" | "pullBack">;
+  sync: () => Pick<FleetSync, "handOver" | "handingOver" | "release">;
   remote: () => Pick<RemoteWork, "t3Before">;
   /** Reads the board's checkout when the task's code is here. */
   runGit: RunGit;
+  /** A cloud server's pick for a task on Any machine (picking.ts, fleet.md#any-machine). */
+  pick?: (taskId: string) => MachinePick;
   log?: Logger;
 }): LaunchHandOver {
   const log = deps.log ?? console;
@@ -118,6 +138,29 @@ export function createLaunchHandOver(deps: {
     return { from: named(fromId), to: named(toId) };
   };
 
+  /**
+   * The pick for a task on Any machine that a session started now would hand over, with the latest word of each
+   * machine; null for a task with a machine of its own, or none to hand over.
+   */
+  const pickNow = (taskId: string): MachinePick | null => {
+    if (!deps.pick) return null;
+    const s = deps.services();
+    if (!handsOverAtLaunch(s.tasks.summary(taskId))) return null;
+    const where = taskRunsOn(s, taskId);
+    return where.any && !where.machineId ? deps.pick(taskId) : null;
+  };
+
+  const unpickedOf = (taskId: string, picked: MachinePick | null): string | null =>
+    picked && !picked.machineId
+      ? `No machine can take ${taskLabel(deps.services().tasks.summary(taskId))} now: ${picked.reason}`
+      : null;
+
+  /** Throws when the task is on Any machine and no machine can take it now, saying why. */
+  const assertPicked = (taskId: string, picked: MachinePick | null): void => {
+    const why = unpickedOf(taskId, picked);
+    if (why) throw new AppError("CONFLICT", why);
+  };
+
   const target = (taskId: string, moveTo?: string | null): { id: string; name: string } | null => {
     const moving = move(taskId, moveTo);
     if (moving) return moving.to;
@@ -125,11 +168,15 @@ export function createLaunchHandOver(deps: {
     const task = s.tasks.summary(taskId);
     if (!handsOverAtLaunch(task)) return null;
     const where = taskRunsOn(s, taskId);
-    if (!where.machineId) return null;
+    if (!where.machineId) {
+      const picked = pickNow(taskId);
+      return picked?.machineId ? { id: picked.machineId, name: picked.name } : null;
+    }
     return { id: where.machineId, name: where.machineName ?? s.fleet.get(where.machineId).name };
   };
 
   const check = (taskId: string, kind: LaunchKind, moveTo?: string | null): void => {
+    if (!move(taskId, moveTo)) assertPicked(taskId, pickNow(taskId));
     const machine = target(taskId, moveTo);
     if (!machine) return;
     const s = deps.services();
@@ -148,9 +195,10 @@ export function createLaunchHandOver(deps: {
     const fleet = deps.fleet();
     const project = deps.services().projects.get(task.projectId);
     // Only what the machine reported: one not heard from yet is left to refuse the hand-over itself.
-    const checkout = project.workspaceRoot
-      ? fleet.checkouts(machine.id)?.find((c) => c.projectId === project.id)
-      : undefined;
+    const checkout =
+      project.workspaceRoot || project.repository
+        ? fleet.checkouts(machine.id)?.find((c) => c.projectId === project.id)
+        : undefined;
     const projects = `Settings › Fleet › ${machine.name} › Projects`;
     if (checkout?.state === "not-set-up") {
       throw new AppError(
@@ -166,20 +214,29 @@ export function createLaunchHandOver(deps: {
     }
   };
 
-  /** Throws when `machine` can't take the task for this kind of session. */
-  const checkMachine = (task: TaskSummary, machine: { id: string; name: string }, kind: LaunchKind): void => {
-    const s = deps.services();
+  /**
+   * Throws when `machine` can't take the task for this kind of session. `held`: it holds the task already, so nothing is
+   * handed over and its folder is the one the task works in.
+   */
+  const checkMachine = (
+    task: TaskSummary,
+    machine: { id: string; name: string },
+    kind: LaunchKind,
+    held = false,
+  ): void => {
     const fleet = deps.fleet();
     const live = liveMachine(machine.id);
     if (live?.connection !== "connected") {
       throw new AppError(
         "CONFLICT",
-        `${machine.name} can't be reached, so ${taskLabel(task)} can't be handed to it for this session. Choose This machine, or try again once it's connected.`,
+        held
+          ? `${machine.name}, which holds ${taskLabel(task)}, can't be reached; try again once it's connected.`
+          : `${machine.name} can't be reached, so ${taskLabel(task)} can't be handed to it for this session. Choose another machine, or try again once it's connected.`,
       );
     }
-    checkFolder(task, machine);
+    if (!held) checkFolder(task, machine);
     if (kind === "t3") {
-      if (fleet.can(machine.id, "launchHandOver") === false) {
+      if (!held && fleet.can(machine.id, "launchHandOver") === false) {
         throw new AppError(
           "CONFLICT",
           `${machine.name} runs a version that can't start a T3 Code thread for a task it doesn't hold yet; update it first`,
@@ -187,23 +244,18 @@ export function createLaunchHandOver(deps: {
       }
       const t3 = machineT3Unavailable(machine.name, live.t3);
       if (t3) throw new AppError("CONFLICT", t3);
-    } else {
-      if (fleet.can(machine.id, "sessions") === false) {
-        throw new AppError("CONFLICT", `${machine.name} runs a version that can't start sessions; update it first`);
-      }
-      // A CLI session there opens over SSH: without a route, handing the task over would only be undone.
-      if (!sshRouteOf(s.fleet.get(machine.id).routes)) throw noSshRoute(machine);
+    } else if (fleet.can(machine.id, "detachedSessions") === false) {
+      // The machine starts the session by itself (detachedSessions.ts).
+      throw new AppError(
+        "CONFLICT",
+        `${machine.name} runs a version that can't start a session by itself; update it first`,
+      );
     }
   };
 
-  /** What the machine with the task's code has that origin doesn't: asked of a runner, read with git here. */
-  const codeState = async (task: TaskSummary, from: Where): Promise<TaskCodeState> => {
+  /** What the task's code has that origin doesn't, read with git here. */
+  const codeState = async (task: TaskSummary): Promise<TaskCodeState> => {
     const s = deps.services();
-    if (from) {
-      const res = await deps.fleet().request(from.id, `${fleetTaskPath(task.id)}/code`, { method: "GET" });
-      if (!res.ok) throw new AppError("CONFLICT", `${from.name} couldn't say what of ${taskLabel(task)} is pushed`);
-      return TaskCodeState.parse(await res.json());
-    }
     const root = s.projects.get(task.projectId).workspaceRoot;
     const defaultBranch = root ? await defaultBranchOf(deps.runGit, root).catch(() => null) : null;
     const worktrees = s.sail.runsForTask(task.id, 200).flatMap((run) => (run.worktreePath ? [run.worktreePath] : []));
@@ -226,19 +278,6 @@ export function createLaunchHandOver(deps: {
       refusal,
     });
     const on = moving.from ? `on ${moving.from.name}` : "on this machine";
-
-    // Its project waits for its held tasks to come back (services/heldIntents.ts): pulling the task back would archive
-    // or delete the project under the session, and handing it over is refused anyway.
-    const waiting = s.projects.get(task.projectId).waiting;
-    if (waiting) {
-      const done = waiting.action === "delete" ? "deleted" : "archived";
-      const are = waiting.tasks.length === 1 ? "is" : "are";
-      return result({
-        reason: "project",
-        headline: `${label}'s project is ${done} once ${waiting.tasks.join(", ")} ${are} back.`,
-        detail: "Cancel that in the project's settings to move the task.",
-      });
-    }
 
     if (moving.to) {
       try {
@@ -277,21 +316,21 @@ export function createLaunchHandOver(deps: {
           detail: `Take ${label} back without it, or wait until it's back.`,
         });
       }
-      if (deps.fleet().can(moving.from.id, "codeState") === false) {
-        return result({
-          reason: "outdated",
-          headline: `${moving.from.name} runs a version that can't say whether its work is pushed.`,
-          detail: `Update it first, or pull ${label} back from the task's panel.`,
-        });
-      }
+      // A machine keeps no copy of the task to read its code from (ADR 0042): a reassign stops it there and has it push
+      // first, so the move goes that way.
+      return result({
+        reason: "destination",
+        headline: `${label} runs on ${moving.from.name}.`,
+        detail: `Reassign it from the task's panel first: ${moving.from.name} stops its agent and pushes its work, and the next machine goes on from there.`,
+      });
     }
     let state: TaskCodeState;
     try {
-      state = await codeState(task, moving.from);
+      state = await codeState(task);
     } catch (error) {
       return result({ reason: "outdated", headline: `${label} can't move yet.`, detail: messageOf(error) });
     }
-    const left = codeStateRefusal(state, moving.from?.name ?? "this machine");
+    const left = codeStateRefusal(state, "this machine");
     return result(left, state.branch);
   };
 
@@ -315,13 +354,23 @@ export function createLaunchHandOver(deps: {
   return {
     target,
     move,
+    pickNow,
+    unpicked: (taskId) => unpickedOf(taskId, pickNow(taskId)),
     check,
+    startsOn(taskId, kind, holder) {
+      if (holder) {
+        checkMachine(deps.services().tasks.summary(taskId), holder, kind, true);
+        return holder;
+      }
+      check(taskId, kind);
+      return target(taskId);
+    },
     moveCheck,
 
     async t3Options(taskId, choice, moveTo) {
+      check(taskId, "t3", moveTo);
       const machine = target(taskId, moveTo);
       if (!machine) throw new AppError("VALIDATION", "This task's sessions run here");
-      check(taskId, "t3", moveTo);
       const task = deps.services().tasks.summary(taskId);
       return (await deps.remote().t3Before(machine, {
         op: "projectOptions",
@@ -337,19 +386,37 @@ export function createLaunchHandOver(deps: {
       assertFree(taskId);
       const moving = move(taskId, moveTo);
       if (moving) return moveThenLaunch(taskId, moveTo!, moving, kind, actor, launch, validate);
-      const machine = target(taskId);
+      // On Any machine, the machine is picked now, with the latest word of each (ADR 0039).
+      const picked = pickNow(taskId);
+      assertPicked(taskId, picked);
+      const machine = picked?.machineId ? { id: picked.machineId, name: picked.name } : target(taskId);
       if (!machine) return launch();
       // Marked first: a check that waits must not let a second launch past the guard above.
       launching.set(taskId, "launch");
       try {
         await validate?.();
-        check(taskId, kind);
-        // Alone: if the launch fails the task comes back, and what it blocks shouldn't be left there without it.
-        await deps.sync().handOver(taskId, machine.id, actor, { alone: true });
+        checkMachine(deps.services().tasks.summary(taskId), machine, kind);
+        // Recorded only once this launch is the one handing the task over, so one that lost the race to Sail leaves
+        // Sail's pick as it is.
+        let recorded = false;
+        const reason = picked?.machineId ? picked.reason : null;
+        const owned = () => {
+          if (reason === null) return;
+          deps.services().machinePicks.picked(taskId, machine, reason, { actor });
+          recorded = true;
+        };
+        await deps
+          .sync()
+          .handOver(taskId, machine.id, actor, { owned })
+          .catch((error: unknown) => {
+            if (recorded) deps.services().machinePicks.failed(taskId, machine.id);
+            throw error;
+          });
         const launched = await launch().catch(async (error: unknown) => {
-          throw await tookBack(taskId, machine, actor, error);
+          const back = await tookBack(taskId, machine, actor, error);
+          if (recorded) deps.services().machinePicks.failed(taskId, machine.id);
+          throw back;
         });
-        await deps.sync().handOverDependents(taskId, machine.id, actor);
         return launched;
       } finally {
         launching.delete(taskId);
@@ -359,36 +426,15 @@ export function createLaunchHandOver(deps: {
     async choose(taskId, runOn, actor) {
       // Before the choice is saved: a change to the task meanwhile would fail the hand-over going on.
       assertFree(taskId);
-      const s = deps.services();
-      const saved = s.tasks.setRunOn(taskId, runOn, actor);
-      const where = taskRunsOn(s, taskId);
-      if (!where.machineId) return saved;
-      const machine = { id: where.machineId, name: where.machineName ?? s.fleet.get(where.machineId).name };
-      launching.set(taskId, "pick");
-      try {
-        if (liveMachine(machine.id)?.connection !== "connected") {
-          throw new AppError("CONFLICT", `${machine.name} can't be reached`);
-        }
-        checkFolder(saved, machine);
-        return await deps.sync().handOver(taskId, machine.id, actor);
-      } catch (error) {
-        // Where the task is comes first: a toast clips a long reason.
-        const said =
-          `This board still holds ${taskLabel(saved)}: ${messageOf(error).replace(/[.\s]+$/, "")}. ` +
-          `Choose ${machine.name} again to hand it over.`;
-        throw error instanceof AppError
-          ? new AppError(error.code, said, error.details)
-          : new AppError("CONFLICT", said);
-      } finally {
-        launching.delete(taskId);
-      }
+      // Cortex keeps the task until it starts, so the pick can change until then and no edit waits for the
+      // machine (fleet.md#choosing-a-machine-on-cortex).
+      return deps.services().tasks.setRunOn(taskId, runOn, actor);
     },
   };
 
   /**
-   * A session that writes code on another machine than the one with the task's code (#234): checked again here (the
-   * window's check may be minutes old), then the task is pulled back from its machine, handed to the new one, and the
-   * session starts there. Not its dependents: a move is for this session, not what the task blocks.
+   * A session that writes code on another machine than the one with the task's code: checked again here (the
+   * window's check may be minutes old), then the task is handed to the new one, and the session starts there. Not its dependents: a move is for this session, not what the task blocks.
    */
   async function moveThenLaunch<T>(
     taskId: string,
@@ -408,13 +454,11 @@ export function createLaunchHandOver(deps: {
       // What the launch would refuse wherever it runs (here too), before the task is moved for it.
       await validate?.();
       const label = () => taskLabel(deps.services().tasks.summary(taskId));
-      if (moving.from) await deps.sync().pullBack(taskId, {}, actor);
-      if (!moving.to) {
-        logInfo(log, "fleet", `moved ${label()} from ${moving.from?.name ?? "this machine"} to this machine`);
-        return await launch();
-      }
-      await deps.sync().handOver(taskId, moving.to.id, actor, { alone: true });
-      logInfo(log, "fleet", `moved ${label()} from ${moving.from?.name ?? "this machine"} to ${moving.to.name}`);
+      // Only from Cortex to a machine: a move away from a machine is refused above, for a reassign to make, and Cortex
+      // has no folder for a task to move to.
+      if (!moving.to) throw new AppError("CONFLICT", `${label()} can't move to Cortex: it has no folder to run it in.`);
+      await deps.sync().handOver(taskId, moving.to.id, actor);
+      logInfo(log, "fleet", `moved ${label()} from this machine to ${moving.to.name}`);
       const to = moving.to;
       return await launch().catch(async (error: unknown) => {
         throw await tookBack(taskId, to, actor, error);
@@ -445,7 +489,10 @@ export function createLaunchHandOver(deps: {
 export const noLaunchHandOver: LaunchHandOver = {
   target: () => null,
   move: () => null,
+  pickNow: () => null,
+  unpicked: () => null,
   check: () => {},
+  startsOn: () => null,
   moveCheck: () => Promise.reject(new AppError("VALIDATION", "This task's sessions run here")),
   t3Options: () => Promise.reject(new AppError("VALIDATION", "This task's sessions run here")),
   around: (_taskId, _kind, _actor, launch) => launch(),

@@ -444,10 +444,15 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
 }
 
 /** A monospace command line with a copy button, for setup snippets. */
-export function CommandSnippet({ command }: { command: string }) {
+export function CommandSnippet({ command, wrap = false }: { command: string; wrap?: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-1 rounded-lg border border-border/60 bg-muted/40 py-1 ps-2.5 pe-1">
-      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs text-foreground/90">
+      <code
+        className={cn(
+          "min-w-0 flex-1 font-mono text-xs text-foreground/90",
+          wrap ? "break-words whitespace-pre-wrap" : "overflow-x-auto whitespace-nowrap",
+        )}
+      >
         {command}
       </code>
       <CopyButton text={command} label="Copy command" />

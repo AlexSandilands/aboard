@@ -1,6 +1,7 @@
 import type { TaskSummary } from "@repo/contracts";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
 import { HandoffMenu } from "~/components/handoff/HandoffActions";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { cn } from "~/lib/utils";
 import { useBoardContext } from "./BoardContext";
 import { CardLinks, hasCardLinks } from "./CardLinks";
@@ -27,7 +28,11 @@ export function EpicActions({ epic, className }: { epic: TaskSummary; className?
   return (
     <div className={cn("flex shrink-0 items-center gap-0.5", className)}>
       {hasLinks ? <CardLinks task={{ ...epic, links }} /> : null}
-      {handoff ? <HandoffMenu task={epic} variant="card" canStartT3={startT3} /> : null}
+      {handoff ? (
+        <EditingControls>
+          <HandoffMenu task={epic} variant="card" canStartT3={startT3} />
+        </EditingControls>
+      ) : null}
     </div>
   );
 }

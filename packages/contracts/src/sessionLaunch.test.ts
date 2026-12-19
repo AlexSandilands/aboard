@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type AgentHarness, LAUNCHABLE_HARNESSES } from "./agentSessions.ts";
 import { BRAND } from "./brand.ts";
 import { EMPTY_MODEL_TIERS, ModelTiers } from "./modelTiers.ts";
-import { bypassFlags, CliModel, isTaskWindowName, newSessionArgv, taskWindowName } from "./sessionLaunch.ts";
+import { bypassFlags, CliModel, isTaskWindowName, newSessionArgv } from "./sessionLaunch.ts";
 import { profileCliEffort, profileCliModel, tierProfile } from "./modelProfiles.ts";
 
 const tierCliModel = (tiers: ModelTiers, tier: "light" | "deep", harness: AgentHarness) =>
@@ -244,12 +244,11 @@ describe("models and windows", () => {
     expect(tierCliEffort(stale, "deep", "claude-code")).toBeNull();
   });
 
-  it("names a task's window after the product and the task, in characters wt takes as a name", () => {
-    expect(taskWindowName(115)).toBe(`${BRAND.id}-115`);
-    expect(isTaskWindowName(taskWindowName(115))).toBe(true);
+  it("takes a task's window name, after the product and the task, in characters wt takes as a name", () => {
+    expect(isTaskWindowName(`${BRAND.id}-115`)).toBe(true);
     // A task a connected machine numbered.
-    expect(isTaskWindowName(taskWindowName("E7"))).toBe(true);
-    expect(isTaskWindowName(taskWindowName("EN2345"))).toBe(true);
+    expect(isTaskWindowName(`${BRAND.id}-E7`)).toBe(true);
+    expect(isTaskWindowName(`${BRAND.id}-EN2345`)).toBe(true);
     expect(isTaskWindowName("0")).toBe(false);
     expect(isTaskWindowName("new")).toBe(false);
     expect(isTaskWindowName("a b")).toBe(false);

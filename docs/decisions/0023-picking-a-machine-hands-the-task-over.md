@@ -1,9 +1,13 @@
 # 0023 Picking a machine in the task's panel hands the task over at once
 
-Status: Accepted
+Status: Superseded by [0042](0042-runners-pass-every-call-through-to-cortex.md) (#405) for a Cortex, and retired with the board role by [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md) (#401): on a
+Cortex, the only server, a pick in the panel only says where the task runs ([0029](0029-a-cloud-boards-pick-only-says-where.md)), and
+starting work records the machine it runs on and hands no copy over
 
 Narrows [0020](0020-code-location-and-session-location.md), which rejected "hand the task over when the machine is
 picked". That still holds for the hand-off window; it no longer holds for the task panel.
+
+Amended by [0029](0029-a-cloud-boards-pick-only-says-where.md) for a cloud server, where a pick only says where the task runs.
 
 ## Context
 

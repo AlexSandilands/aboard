@@ -57,15 +57,6 @@ describe("each offered provider runs every request the board makes", () => {
     });
   }
 
-  it("lists no pair twice, and names a task for each", () => {
-    const keys = NOT_YET.map((entry) => `${entry.harness}:${entry.shape}`);
-    expect(new Set(keys).size).toBe(keys.length);
-    for (const entry of NOT_YET) {
-      expect(entry.task).toMatch(/^#\d+$/);
-      expect(HEADLESS_HARNESSES).toContain(entry.harness);
-    }
-  });
-
   it("is empty: every offered provider runs every request", () => {
     expect(NOT_YET).toEqual([]);
   });
@@ -139,18 +130,18 @@ describe("the request shapes", () => {
   });
 
   it("tell a request that doesn't match the shape it names", () => {
-    expect(requestShapeMismatch("digest", "digest", { access: "none" })).toBeNull();
+    expect(requestShapeMismatch("ask", "ask", { access: "none", outputSchema: true })).toBeNull();
     // A request's own tools stand for its shape's USER_TOOL.
     expect(
       requestShapeMismatch("customTaskTools", "customTask", { access: "edit", tools: ["mcp__jira__get_issue"] }),
     ).toBeNull();
     // A built-in tool's rule asks nothing more of an edit run.
     expect(requestShapeMismatch("customTask", "customTask", { access: "edit", tools: ["WebFetch"] })).toBeNull();
-    expect(requestShapeMismatch("digest", "digest", { access: "read-only" })).toBe(
-      "it needs nothing, and digest says noTools",
+    expect(requestShapeMismatch("ask", "ask", { access: "read-only", outputSchema: true })).toBe(
+      "it needs outputSchema, and ask says noTools, outputSchema",
     );
-    expect(requestShapeMismatch("digest", "ask", { access: "none" })).toBe(
-      "it is a ask request, and digest is digest's",
+    expect(requestShapeMismatch("ask", "issueImport", { access: "none", outputSchema: true })).toBe(
+      "it is a issueImport request, and ask is ask's",
     );
   });
 });

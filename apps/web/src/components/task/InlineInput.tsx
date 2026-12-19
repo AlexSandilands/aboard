@@ -1,7 +1,9 @@
+import { forThisBoard } from "~/lib/boardAddress";
 import { useRef, useState } from "react";
 
 import { Input, type InputProps } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
+import { isReadOnly } from "~/state/connection";
 
 /**
  * Single-line inline editor. Enter or blur commits a changed, non-empty value; Esc cancels.
@@ -28,7 +30,8 @@ export function InlineInput({
   const [draft, setDraft] = useState(value);
   const settled = useRef(false);
   const commit = () => {
-    if (settled.current) return;
+    // Offline it can't be saved: the box stays open with what was typed.
+    if (settled.current || isReadOnly()) return;
     settled.current = true;
     const next = draft.trim();
     if (next && next !== value) onCommit(next);
@@ -67,3 +70,6 @@ export function copyToClipboard(text: string, what: string) {
     () => toastManager.add({ type: "error", title: `Couldn't copy ${what}` }),
   );
 }
+
+/** Copies a prompt for an agent, which says what board it is about when the server has several. */
+export const copyPrompt = (prompt: string, what: string) => copyToClipboard(forThisBoard(prompt), what);

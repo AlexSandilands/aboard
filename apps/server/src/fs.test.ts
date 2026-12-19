@@ -1,10 +1,9 @@
-import { BRAND, type ApiErrorBody, type FsBrowseResult } from "@repo/contracts";
+import { BRAND } from "@repo/contracts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { browseDirectory } from "./fs.ts";
-import { createTestHarness } from "./test/harness.ts";
 
 const root = mkdtempSync(join(tmpdir(), `${BRAND.id}-fs-`));
 for (const name of ["beta", "Alpha", ".hidden", "gamma"]) mkdirSync(join(root, name));
@@ -35,14 +34,14 @@ describe("fs browse", () => {
     expect(browseDirectory("/", "win32").entries.length).toBeGreaterThan(0);
   });
 
-  it("maps missing folders and files to API errors", async () => {
-    const h = createTestHarness();
-    const missing = await h.request(`/api/fs/browse?path=${encodeURIComponent(join(root, "nope"))}`);
-    expect(missing.status).toBe(404);
-    const file = await h.request(`/api/fs/browse?path=${encodeURIComponent(join(root, "file.txt"))}`);
-    expect(file.status).toBe(400);
-    expect(((await file.json()) as ApiErrorBody).error.code).toBe("VALIDATION");
-    const ok = await h.request(`/api/fs/browse?path=${encodeURIComponent(root)}`);
-    expect(((await ok.json()) as FsBrowseResult).entries).toHaveLength(3);
+  it("starts an empty path, ~ and a relative path from the home folder it is given", () => {
+    expect(browseDirectory("", "linux", root).path).toBe(root);
+    expect(browseDirectory("~/beta", "linux", root).path).toBe(join(root, "beta"));
+    expect(browseDirectory("gamma", "linux", root).path).toBe(join(root, "gamma"));
+  });
+
+  it("refuses a missing folder and a file with what the picker shows", () => {
+    expect(() => browseDirectory(join(root, "nope"))).toThrow(expect.objectContaining({ code: "NOT_FOUND" }));
+    expect(() => browseDirectory(join(root, "file.txt"))).toThrow(expect.objectContaining({ code: "VALIDATION" }));
   });
 });

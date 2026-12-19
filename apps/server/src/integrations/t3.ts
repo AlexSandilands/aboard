@@ -27,6 +27,10 @@ import {
   type T3ThreadSnapshot,
   type TaskLink,
   isFollowUpThread,
+  t3DesktopThreadUrl,
+  type CarriedThread,
+  type BoardRef,
+  withBoardNote,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { EventBus } from "../bus.ts";
@@ -465,6 +469,13 @@ export interface TaskThreadLaunch extends AutoLaunchSettings {
   suggestionUnavailable: string | null;
 }
 
+/** A carried task's thread launched without the dialog (`launchCarriedThread`): the thread, for Cortex to link. */
+export interface CarriedThreadLaunch extends AutoLaunchSettings, CarriedThread {
+  url: string;
+  /** Why the task's suggested model wasn't used, if it wasn't. */
+  suggestionUnavailable: string | null;
+}
+
 /** Where a thread works: its worktree (null for the project's own checkout, or one not made yet) and branch. */
 export interface ThreadWorkspace {
   worktreePath: string | null;
@@ -501,6 +512,11 @@ export interface T3Integration {
   discover(): Promise<T3IntegrationStatus>;
   /** One live-status poll: shell request + snapshot updates for matching thread links. */
   pollLive(): Promise<void>;
+  /**
+   * The status of threads in this machine's T3 Code that no link here names: a Cortex's tasks, whose links live on
+   * Cortex alone (ADR 0042). A thread T3 Code doesn't have is left out; null when T3 Code can't be asked.
+   */
+  threadStatus(threadIds: readonly string[]): Promise<Map<string, T3ThreadSnapshot> | null>;
   listProjects(): Promise<T3ProjectCandidate[]>;
   importProjects(ids: string[]): Promise<Project[]>;
   /** T3 Code's projects as its live shell has them now. Throws a sentence when T3 can't be asked. */
@@ -529,24 +545,35 @@ export interface T3Integration {
   modelCatalog(): Promise<T3ModelCatalog>;
   /** Starts a T3 thread for a task with the prompt as its first message, then links it to the task. */
   startThread(taskId: string, input: StartT3ThreadInput, actor: string): Promise<TaskLink>;
-  /** Starts a T3 thread about a whole project. There is no task to link it to, so it returns the thread. */
-  startProjectThread(projectId: string, input: StartT3ThreadInput, title: string): Promise<T3ThreadRef>;
   /** Starts a task's thread without the dialog, on the settings autoLaunchSettings picks, then links it. */
   launchTaskThread(taskId: string, input: TaskThreadInput, actor: string): Promise<TaskThreadLaunch>;
   /**
-   * Posts a message into a linked thread, as if the user had typed it: T3 starts a turn, or queues it behind
-   * the running one. `commandId` de-duplicates retries. Needs the orchestration:operate scope.
+   * On a runner of a Cortex, which keeps no copy of the task (ADR 0042): `startThread` for the task Cortex sent, its
+   * `projectId` this machine's own. Links nothing: answers the thread, which Cortex links.
    */
-  sendToThread(link: ThreadLink, text: string, commandId: string): Promise<void>;
+  startCarriedThread(task: TaskSummary, input: StartT3ThreadInput): Promise<CarriedThread>;
+  /** The same for `launchTaskThread`. */
+  launchCarriedThread(task: TaskSummary, input: TaskThreadInput): Promise<CarriedThreadLaunch>;
+  /**
+   * Posts a message into a linked thread, as if the user had typed it: T3 starts a turn, or queues it behind
+   * the running one. `commandId` de-duplicates retries. Needs the orchestration:operate scope. The board's own messages
+   * say which board they are from when there are several; one somebody wrote (`asTyped`) goes as it is.
+   */
+  sendToThread(link: ThreadLink, text: string, commandId: string, options?: { asTyped?: boolean }): Promise<void>;
+  /**
+   * Stops the turn going in a linked thread, as its Stop button does, and holds whatever is queued behind it. False
+   * when none is going. Needs the orchestration:operate scope.
+   */
+  interruptThread(link: ThreadLink, reason: string): Promise<boolean>;
   /** The thread's workspace from the live shell; null when T3 can't say. */
-  threadWorkspace(link: ThreadLink): Promise<ThreadWorkspace | null>;
+  threadWorkspace(link: Pick<ThreadLink, "ref">): Promise<ThreadWorkspace | null>;
   /** A thread's token usage from its projection; null when T3 isn't reachable or the board has no token. */
   threadUsage(threadId: string): Promise<T3ThreadUsage | null>;
   /**
    * Asks T3 to prepare the workspace of a run whose preparation failed (a worktree fetch that collided, say) again, in
    * the same thread. `commandId` de-duplicates retries. T3 refuses a run that failed for any other reason.
    */
-  retryPreparation(link: ThreadLink, runId: string, commandId: string): Promise<void>;
+  retryPreparation(link: Pick<ThreadLink, "ref">, runId: string, commandId: string): Promise<void>;
   /**
    * Turns a bare thread id (as T3's "Copy thread ID" gives) or a browser URL of this T3 into a thread ref in the
    * detected environment, checking the thread exists. Null when the value is neither. Throws when T3 is connected
@@ -567,6 +594,8 @@ export function createT3Integration(deps: {
   t3Home: string;
   bus: EventBus;
   services: () => T3Services;
+  /** The board, where a thread here reaches several (withBoardNote). */
+  boardRef?: () => BoardRef | null;
   fetch?: FetchFn;
   openSocket?: OpenSocket;
   log?: Logger;
@@ -588,6 +617,7 @@ export function createT3Integration(deps: {
 }): T3Integration {
   const fetchFn: FetchFn = deps.fetch ?? ((input, init) => fetch(input, init));
   const log = deps.log ?? console;
+  const boardRef = () => deps.boardRef?.() ?? null;
   let discovery: Discovery = NOT_DETECTED;
   let live: { liveStatus: T3IntegrationStatus["liveStatus"]; error: string | null } = {
     liveStatus: "off",
@@ -972,6 +1002,8 @@ export function createT3Integration(deps: {
       for (const image of images) attachments.push(await uploadImage(rpc, ctx.origin, image));
       // T3 needs the thread's id up front to file uploaded images under it.
       const threadId = input.threadId ?? (attachments.length > 0 ? randomUUID() : undefined);
+      // A launch in this computer's own T3 Code, kept on Cortex on purpose for a T3 client it may ship later (ownT3 in
+      // integrations/index.ts); a machine's T3 Code is reached through the machine instead.
       const raw = await rpc.request("orchestration.launchThread", {
         commandId: input.commandId ?? randomUUID(),
         ...(threadId ? { threadId } : {}),
@@ -983,7 +1015,7 @@ export function createT3Integration(deps: {
         // have no visible way out. "Plan with me" is carried by the prompt instead.
         interactionMode: "default",
         workspaceStrategy: toWorkspaceStrategy(input.workspace),
-        initialMessage: { text: input.prompt, attachments },
+        initialMessage: { text: withBoardNote(input.prompt, boardRef()), attachments },
       });
       // The command was sent, so T3 may have accepted it; tag the failure so a retry keeps the commandId.
       const parsed = WireLaunchResult.safeParse(raw);
@@ -1035,22 +1067,29 @@ export function createT3Integration(deps: {
     return link;
   };
 
-  const startProjectThread = async (
-    projectId: string,
+  /** A carried task's thread (`startCarriedThread`): started as `startThread` starts one, and linked nowhere here. */
+  const startCarried = async (
+    task: TaskSummary,
     input: StartT3ThreadInput,
-    title: string,
-  ): Promise<T3ThreadRef> => {
-    const ctx = await launchContext({ projectId });
-    // Not claimed: there is no one task to give them to. T3 keeps its own copy; the board's is swept after a day.
-    return { environmentId: ctx.environmentId, threadId: await launch(ctx, input, title, null) };
+    title?: string,
+    followUpAsked = false,
+  ): Promise<CarriedThread> => {
+    const ctx = await launchContext({ projectId: task.projectId, task });
+    const threadId = await launch(ctx, input, title ?? `${taskLabel(task)} ${task.title}`, task.id);
+    void pollLive();
+    return {
+      thread: {
+        environmentId: ctx.environmentId,
+        threadId,
+        ...(deps.machine ? { machine: deps.machine() } : {}),
+      },
+      followUp: isFollowUpThread(task.status, followUpAsked),
+    };
   };
 
-  const launchTaskThread = async (
-    taskId: string,
-    { prompt, commandId, title, followUp = false, ...choice }: TaskThreadInput,
-    actor: string,
-  ): Promise<TaskThreadLaunch> => {
-    const { options, refsListed, refsUnreachable } = await loadLaunchOptions({ taskId }, choice.modelChoice);
+  /** What a launch without the dialog starts with, from the options for `target`, or why it can't. */
+  const autoLaunchFor = async (target: LaunchTarget, choice: Omit<TaskThreadInput, "prompt" | "commandId">) => {
+    const { options, refsListed, refsUnreachable } = await loadLaunchOptions(target, choice.modelChoice);
     // Unattended, a failed listing must not fall back to the shared checkout the way the dialog's choice does. A
     // launch that names its workspace needs no listing.
     if (!refsListed && !choice.workspace) {
@@ -1060,17 +1099,40 @@ export function createT3Integration(deps: {
     }
     const auto = autoLaunchSettings(options, choice);
     if (!auto.ok) throw new AppError("VALIDATION", auto.reason);
-    const link = await startThread(taskId, { prompt, commandId, ...auto.launch }, actor, title, followUp);
     const unavailable =
       auto.unavailable ??
       (choice.work && !choice.defaultModel && !choice.modelSelection
         ? (options.suggestion?.unavailable ?? null)
         : null);
-    return { link, ...auto.launch, suggestionUnavailable: unavailable };
+    return { launch: auto.launch, unavailable };
+  };
+
+  const launchCarriedThread = async (
+    task: TaskSummary,
+    { prompt, commandId, title, followUp = false, ...choice }: TaskThreadInput,
+  ): Promise<CarriedThreadLaunch> => {
+    const auto = await autoLaunchFor({ projectId: task.projectId, task }, choice);
+    const started = await startCarried(task, { prompt, commandId, ...auto.launch }, title, followUp);
+    return {
+      ...started,
+      url: t3DesktopThreadUrl(started.thread),
+      ...auto.launch,
+      suggestionUnavailable: auto.unavailable,
+    };
+  };
+
+  const launchTaskThread = async (
+    taskId: string,
+    { prompt, commandId, title, followUp = false, ...choice }: TaskThreadInput,
+    actor: string,
+  ): Promise<TaskThreadLaunch> => {
+    const auto = await autoLaunchFor({ taskId }, choice);
+    const link = await startThread(taskId, { prompt, commandId, ...auto.launch }, actor, title, followUp);
+    return { link, ...auto.launch, suggestionUnavailable: auto.unavailable };
   };
 
   /** The live origin and token for acting on a thread of this environment, or a clear reason why not. */
-  const threadAccess = async (link: ThreadLink) => {
+  const threadAccess = async (link: Pick<ThreadLink, "ref">) => {
     await ensureDetected();
     const { origin, environmentId } = discovery;
     if (!discovery.detected || !origin) throw t3Unavailable("T3 Code is not running");
@@ -1082,7 +1144,9 @@ export function createT3Integration(deps: {
     return { origin, bearer };
   };
 
-  const sendToThread = async (link: ThreadLink, text: string, commandId: string): Promise<void> => {
+  // On Cortex this reaches its own computer's T3 Code only for a thread link that names no machine (one brought from an
+  // old board, nudged by Sail): kept on purpose for a T3 client Cortex may ship later (ownT3 in integrations/index.ts).
+  const sendToThread: T3Integration["sendToThread"] = async (link, text, commandId, { asTyped = false } = {}) => {
     const { origin, bearer } = await threadAccess(link);
     await withRpc(origin, bearer, (rpc) =>
       rpc.request("orchestration.dispatchCommand", {
@@ -1093,7 +1157,7 @@ export function createT3Integration(deps: {
         commandId,
         threadId: link.ref.threadId,
         messageId: randomUUID(),
-        text,
+        text: asTyped ? text : withBoardNote(text, boardRef()),
         attachments: [],
         // T3 resolves "auto" against the thread's state: start now when idle, else queue or steer.
         deliveryIntent: "auto",
@@ -1103,7 +1167,7 @@ export function createT3Integration(deps: {
     void pollLive();
   };
 
-  const threadWorkspace = async (link: ThreadLink): Promise<ThreadWorkspace | null> => {
+  const threadWorkspace = async (link: Pick<ThreadLink, "ref">): Promise<ThreadWorkspace | null> => {
     if (link.ref.environmentId !== discovery.environmentId) return null;
     const shell = await loadShell();
     const thread = [...(shell?.threads ?? []), ...(shell?.archivedThreads ?? [])].find(
@@ -1121,7 +1185,7 @@ export function createT3Integration(deps: {
       : null;
   };
 
-  const retryPreparation = async (link: ThreadLink, runId: string, commandId: string): Promise<void> => {
+  const retryPreparation = async (link: Pick<ThreadLink, "ref">, runId: string, commandId: string): Promise<void> => {
     const { origin, bearer } = await threadAccess(link);
     await withRpc(origin, bearer, (rpc) =>
       rpc.request("orchestration.dispatchCommand", {
@@ -1132,6 +1196,25 @@ export function createT3Integration(deps: {
       }),
     );
     void pollLive();
+  };
+
+  const interruptThread = async (link: ThreadLink, reason: string): Promise<boolean> => {
+    const { origin, bearer } = await threadAccess(link);
+    const thread = await threadWorkspace(link);
+    if (!thread?.latestRunId || !ACTIVE_RUN_STATUSES.has(thread.runStatus)) return false;
+    await withRpc(origin, bearer, (rpc) =>
+      rpc.request("orchestration.dispatchCommand", {
+        type: "run.interrupt",
+        commandId: randomUUID(),
+        threadId: link.ref.threadId,
+        runId: thread.latestRunId,
+        reason,
+        // Or the next queued message would start the agent again.
+        holdQueue: true,
+      }),
+    );
+    void pollLive();
+    return true;
   };
 
   const resolveThread = async (value: string): Promise<ResolvedThread | null> => {
@@ -1224,6 +1307,18 @@ export function createT3Integration(deps: {
     },
     discover,
     pollLive,
+
+    async threadStatus(threadIds) {
+      await ensureDiscovered().catch(() => null);
+      const shell = await loadShell();
+      if (!shell) return null;
+      const wanted = new Set(threadIds);
+      return new Map(
+        [...shell.threads, ...(shell.archivedThreads ?? [])]
+          .filter((thread) => wanted.has(thread.id))
+          .map((thread) => [thread.id, mapThreadSnapshot(thread)] as const),
+      );
+    },
     threadUsage,
     listProjects,
     liveProjects,
@@ -1235,10 +1330,12 @@ export function createT3Integration(deps: {
     modelCatalog,
     // The public one is the card's launch dialog; launchTaskThread (MCP, Sail) starts threads internally.
     startThread: (taskId, input, actor) => startThread(taskId, input, actor, input.title, input.followUp === true),
-    startProjectThread,
     launchTaskThread,
+    startCarriedThread: (task, input) => startCarried(task, input, input.title, input.followUp === true),
+    launchCarriedThread,
     sendToThread,
     threadWorkspace,
+    interruptThread,
     retryPreparation,
     resolveThread,
     async importProjects(ids) {

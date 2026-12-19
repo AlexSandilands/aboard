@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { CODE_MIGRATIONS } from "./codeMigrations.ts";
@@ -9,11 +9,22 @@ const MIGRATIONS_DIR = fileURLToPath(new URL("./migrations/", import.meta.url));
 
 /**
  * Opens (or creates) the database at `path` (":memory:" for tests) and applies pending migrations, or only those
- * up to and including `migrateTo` (a restore loads a backup at the schema it was taken at).
+ * up to and including `migrateTo` (a restore loads a backup at the schema it was taken at). One that can't be read is
+ * closed again: left open, Windows wouldn't let its file be replaced or removed.
  */
 export function openDatabase(path: string, options: { migrateTo?: string } = {}): Db {
   const db = new DatabaseSync(path);
-  if (path === ":memory:" && options.migrateTo === undefined && canSnapshot(db)) {
+  try {
+    prepare(db, path, options.migrateTo);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function prepare(db: Db, path: string, migrateTo?: string): void {
+  if (path === ":memory:" && migrateTo === undefined && canSnapshot(db)) {
     // Tests open thousands of these, and running every migration costs ~40 ms each (several times that on
     // Windows CI), so the first one is migrated and later ones start from a copy of it.
     if (migratedSnapshot) db.deserialize(migratedSnapshot);
@@ -22,11 +33,10 @@ export function openDatabase(path: string, options: { migrateTo?: string } = {})
       migrate(db);
       migratedSnapshot = db.serialize();
     }
-    return db;
+    return;
   }
   configure(db);
-  migrate(db, options.migrateTo);
-  return db;
+  migrate(db, migrateTo);
 }
 
 /** A fully migrated empty in-memory database, copied into each later `openDatabase(":memory:")`. */
@@ -51,7 +61,7 @@ export function skipCommitSync(): void {
   commitSync = "NORMAL";
 }
 
-function configure(db: Db): void {
+export function configure(db: Db): void {
   db.exec(
     `PRAGMA journal_mode = WAL; PRAGMA synchronous = ${commitSync}; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`,
   );
@@ -83,6 +93,23 @@ export function schemaVersion(db: Db): string {
   const row = db.prepare("SELECT max(name) AS name FROM migrations").get() as { name: string | null };
   if (!row.name) throw new Error("The database has no migrations applied");
   return row.name;
+}
+
+/**
+ * The migrations applied to the database at `path` that this build doesn't have: a newer one used it last. Reads it and
+ * changes nothing; none for a database that doesn't exist yet.
+ */
+export function unknownMigrations(path: string): string[] {
+  if (!existsSync(path)) return [];
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'migrations'").get()) return [];
+    const known = new Set(migrationNames());
+    const applied = db.prepare("SELECT name FROM migrations").all() as Array<{ name: string }>;
+    return applied.map((row) => row.name).filter((name) => !known.has(name));
+  } finally {
+    db.close();
+  }
 }
 
 /** Applies pending migrations, or those up to and including `upTo`. */
@@ -124,10 +151,34 @@ export function migrate(db: Db, upTo?: string): void {
 const FOREIGN_KEYS_OFF = "-- migrate: foreign_keys off";
 
 /**
- * How deep each database is in nested transactions. Per database: a board hosting a runner has two in one process
- * (hostedRunner.ts), and a write to one must never think it is inside the other's transaction.
+ * How deep each database is in nested transactions. Per database: Cortex and its runner have several in one process
+ * (localRunner.ts), and a write to one must never think it is inside another's transaction.
  */
 const depths = new WeakMap<Db, number>();
+/**
+ * What to undo outside the database if the write open on it rolls back, in the order registered. Only a write
+ * (`transaction`) has a list: a read commits nothing that could be undone.
+ */
+const undos = new WeakMap<Db, Array<() => void>>();
+
+/**
+ * Undoes `undo` if the write open on `db` rolls back: for state kept beside the database (in memory) that a write
+ * changes. Outside a write there is nothing to roll back, so it is never run. `undo` must be synchronous: it runs before
+ * the write's error is thrown on, and nothing waits for it.
+ */
+export function onRollback(db: Db, undo: () => void): void {
+  undos.get(db)?.push(undo);
+}
+
+/** What was thrown, as text, even when it can't be made a string itself (a row has no prototype, so no toString). */
+function describeThrown(thrown: unknown): string {
+  // Each way of reading it may run the thrower's code (a getter, a toString), which may throw again.
+  try {
+    return String(thrown instanceof Error ? (thrown.message as unknown) : thrown);
+  } catch {
+    return "a value that can't be described";
+  }
+}
 
 /** Runs `fn` in a transaction. Nested calls join the outer transaction. */
 export function transaction<T>(db: Db, fn: () => T): T {
@@ -135,15 +186,46 @@ export function transaction<T>(db: Db, fn: () => T): T {
   if (depth > 0) return fn();
   db.exec("BEGIN IMMEDIATE");
   depths.set(db, 1);
+  undos.set(db, []);
   try {
     const result = fn();
     db.exec("COMMIT");
     return result;
   } catch (error) {
-    db.exec("ROLLBACK");
+    const undoing = undos.get(db) ?? [];
+    undos.delete(db);
+    // SQLite may have rolled back by itself already (a full disk): rolling back again would throw over the cause.
+    if (db.isTransaction) db.exec("ROLLBACK");
+    // The write is over: an undo that writes starts a write of its own rather than joining one that is gone.
+    depths.delete(db);
+    // Latest first, so each puts back what was there before it; one that fails leaves the others to run.
+    for (const undo of undoing.reverse()) {
+      try {
+        undo();
+      } catch (failed) {
+        console.warn(`[db] couldn't undo what a rolled-back write changed: ${describeThrown(failed)}`);
+      }
+    }
     throw error;
   } finally {
     depths.delete(db);
+    undos.delete(db);
+  }
+}
+
+/**
+ * Runs `fn` reading one snapshot of the database, without taking the write lock: an archived board's database takes no
+ * writes, `BEGIN IMMEDIATE` included.
+ */
+export function readTransaction<T>(db: Db, fn: () => T): T {
+  if ((depths.get(db) ?? 0) > 0) return fn();
+  db.exec("BEGIN");
+  depths.set(db, 1);
+  try {
+    return fn();
+  } finally {
+    depths.delete(db);
+    db.exec("COMMIT");
   }
 }
 

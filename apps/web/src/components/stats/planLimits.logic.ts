@@ -1,4 +1,4 @@
-import type { LimitWindow, ProviderLimits } from "@repo/contracts";
+import type { AgentHarness, LimitWindow, MachineProviders, ProviderLimits } from "@repo/contracts";
 
 // The Plan limits section's wording and order (docs/features/plan-limits.md#the-section). The server sends windows in
 // their order (by model group, then 5-hour, weekly, monthly); these keep it.
@@ -92,10 +92,108 @@ export function oldestCheck(providers: ReadonlyArray<Pick<ProviderLimits, "check
   return oldest;
 }
 
+/** "just now", "3 min ago", "2 h ago", "3 days ago". */
+function ago(at: string, now: Date): string {
+  const ms = now.getTime() - new Date(at).getTime();
+  if (ms < MINUTE) return "just now";
+  if (ms < HOUR) return `${Math.floor(ms / MINUTE)} min ago`;
+  if (ms < 2 * DAY) return `${Math.floor(ms / HOUR)} h ago`;
+  return `${Math.floor(ms / DAY)} days ago`;
+}
+
 /** "Checked just now", "Checked 3 min ago", "Checked 2 h ago". */
 export function checkedAgo(checkedAt: string, now: Date): string {
-  const ms = now.getTime() - new Date(checkedAt).getTime();
-  if (ms < MINUTE) return "Checked just now";
-  if (ms < HOUR) return `Checked ${Math.floor(ms / MINUTE)} min ago`;
-  return `Checked ${Math.floor(ms / HOUR)} h ago`;
+  return `Checked ${ago(checkedAt, now)}`;
+}
+
+/** One machine's block in the section (docs/features/plan-limits.md#the-section). */
+export interface MachineLimits {
+  id: string;
+  name: string;
+  /** How the machine stands: the dot beside its name. */
+  tone: "success" | "muted" | "warning";
+  label: string;
+  /** Refresh can ask it: it is connected and can read its limits, whether or not it answered last time. */
+  connected: boolean;
+  /** Under the name: when its limits were read, or since when they are as they were. Null while they are read. */
+  line: string | null;
+  /** Its providers' limits, in the board's order, or null when it has none to show (`message` says why). */
+  rows: ProviderLimits[] | null;
+  /** Why there are no rows: the read failed, the machine never reported them, or it can't. */
+  message: string | null;
+  /** The read failed, so `message` is an error, not a state. */
+  failed: boolean;
+  /** When the machine reads its CLIs again on Refresh, if it is waiting out its minute. */
+  refreshAfter: string | null;
+}
+
+/**
+ * What a machine's block shows of its limits: the last ones it reported, whether it is online or not, and when, so an
+ * offline machine shows how its quota stood when it was last heard from. A read that failed says so rather than showing
+ * zeros. Only the providers switched on here are listed, in that order.
+ */
+export function machineLimits(
+  entry: MachineProviders,
+  providers: ReadonlyArray<AgentHarness>,
+  now: Date,
+): MachineLimits {
+  const { id, name } = entry.machine;
+  const part = entry.report.limits;
+  const read = part?.ok ? part : null;
+  const rows = read ? providers.flatMap((p) => read.value.providers.filter((row) => row.provider === p)) : null;
+  const checked = read && rows ? (oldestCheck(rows) ?? read.readAt) : null;
+  const asOf = checked ? `Limits as of ${ago(checked, now)}.` : null;
+  const base = {
+    id,
+    name,
+    rows,
+    failed: part?.ok === false,
+    message: part && !part.ok ? part.error : null,
+    refreshAfter: read && entry.state === "live" ? read.value.refreshAfter : null,
+    connected: entry.state === "live" || entry.state === "unanswered",
+  };
+  switch (entry.state) {
+    case "live":
+      return {
+        ...base,
+        tone: "success",
+        label: "Online",
+        line: part ? checkedAgo(checked ?? part.readAt, now) : null,
+      };
+    case "offline":
+      return {
+        ...base,
+        tone: "muted",
+        label: "Offline",
+        // The label says Offline already: the line says only since when, and how old the limits are.
+        line:
+          [entry.lastSeenAt ? `Since ${ago(entry.lastSeenAt, now)}.` : null, asOf].filter(Boolean).join(" ") || null,
+        message: base.message ?? (part ? null : "It hasn't reported its limits yet."),
+      };
+    case "unanswered":
+    case "needsUpdate": {
+      const why = entry.error ?? `${name} didn't answer.`;
+      return {
+        ...base,
+        tone: "warning",
+        label: entry.state === "unanswered" ? "Didn't answer" : "Needs an update",
+        // With limits stored, they show under why they are as of then; without, why is all there is.
+        line: part ? [why, asOf].filter(Boolean).join(" ") : null,
+        message: base.message ?? (part ? null : why),
+        failed: base.failed || !part,
+      };
+    }
+  }
+}
+
+/**
+ * Whether Refresh has to wait: every machine it could ask read its CLIs less than a minute ago. One that didn't answer
+ * has nothing to wait out, so it can always be asked again.
+ */
+export function refreshWaits(
+  blocks: ReadonlyArray<Pick<MachineLimits, "connected" | "refreshAfter">>,
+  now: Date,
+): boolean {
+  const asked = blocks.filter((b) => b.connected);
+  return asked.length > 0 && asked.every((b) => b.refreshAfter !== null && Date.parse(b.refreshAfter) > now.getTime());
 }

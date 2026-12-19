@@ -1,12 +1,14 @@
 import {
   BACKUP_FORMAT_VERSION,
   BRAND,
+  MIGRATION_TABLES,
   TASK_BUNDLE_TABLES,
   type BackupRow,
   type BoardDump,
+  type MigrationExtras,
   type TaskBundle,
 } from "@repo/contracts";
-import { schemaVersion, transaction, type Db } from "../../db/database.ts";
+import { readTransaction, schemaVersion, type Db } from "../../db/database.ts";
 import { EXPORTED_SETTINGS } from "../settings.ts";
 
 /**
@@ -45,7 +47,7 @@ const rowsOf = (db: Db, table: string, sql: string): BackupRow[] => {
 
 /** Reads the whole board in one transaction, so the dump is a consistent snapshot. */
 export function dumpBoard(db: Db): BoardDump {
-  return transaction(db, () => {
+  return readTransaction(db, () => {
     const settings = rowsOf(db, "settings", "SELECT * FROM settings ORDER BY key").filter((r) =>
       EXPORTED_SETTINGS.has(String(r.key)),
     );
@@ -57,9 +59,12 @@ export function dumpBoard(db: Db): BoardDump {
     const sail = rowsOf(db, "sail_settings", "SELECT * FROM sail_settings ORDER BY scope_kind, scope_id, automation");
     const recurring = rowsOf(db, "sail_recurring", "SELECT * FROM sail_recurring ORDER BY project_id, created_at, id");
     const custom = rowsOf(db, "sail_custom", "SELECT * FROM sail_custom ORDER BY created_at, id");
+    const skills = rowsOf(db, "skills", "SELECT * FROM skills ORDER BY name");
     const suggestions = rowsOf(db, "suggestions", "SELECT * FROM suggestions ORDER BY created_at, id");
     const transfers = rowsOf(db, "task_transfers", "SELECT * FROM task_transfers ORDER BY at, transfer_id");
     const applied = rowsOf(db, "applied_transfers", "SELECT * FROM applied_transfers ORDER BY applied_at, transfer_id");
+    const projectMoves = rowsOf(db, "project_moves", "SELECT * FROM project_moves ORDER BY at, id");
+    const movedTasks = rowsOf(db, "moved_tasks", "SELECT * FROM moved_tasks ORDER BY number_prefix, number");
     const tasks = rowsOf(db, "tasks", "SELECT * FROM tasks ORDER BY number");
     const events = rowsOf(db, "logbook_entries", "SELECT * FROM logbook_entries ORDER BY id");
     const usage = rowsOf(
@@ -104,9 +109,12 @@ export function dumpBoard(db: Db): BoardDump {
       sail_settings: sail.length,
       sail_recurring: recurring.length,
       sail_custom: custom.length,
+      skills: skills.length,
       suggestions: suggestions.length,
       task_transfers: transfers.length,
       applied_transfers: applied.length,
+      project_moves: projectMoves.length,
+      moved_tasks: movedTasks.length,
       tasks: tasks.length,
       logbook_entries: events.length,
       session_usage: usage.length,
@@ -136,14 +144,38 @@ export function dumpBoard(db: Db): BoardDump {
       sail_settings: sail,
       sail_recurring: recurring,
       sail_custom: custom,
+      skills,
       suggestions,
       task_transfers: transfers,
       applied_transfers: applied,
+      project_moves: projectMoves,
+      moved_tasks: movedTasks,
       tasks: [...bundles.values()],
       logbook_entries: events,
       session_usage: usage,
       session_usage_cursor: cursors,
       session_usage_thread: threads,
     };
+  });
+}
+
+/**
+ * What a migration carries beside the dump: the rows of `MIGRATION_TABLES` this schema has, and the settings
+ * named by `settings`, read in one transaction.
+ */
+export function dumpMigrationExtras(db: Db, settings: readonly string[]): MigrationExtras {
+  return readTransaction(db, () => {
+    const existing = new Set(
+      (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(
+        (t) => t.name,
+      ),
+    );
+    const tables: MigrationExtras["tables"] = {};
+    for (const table of MIGRATION_TABLES) {
+      if (existing.has(table)) tables[table] = rowsOf(db, table, `SELECT * FROM ${table} ORDER BY rowid`);
+    }
+    const wanted = new Set(settings);
+    const rows = rowsOf(db, "settings", "SELECT * FROM settings ORDER BY key").filter((r) => wanted.has(String(r.key)));
+    return { tables, settings: rows };
   });
 }

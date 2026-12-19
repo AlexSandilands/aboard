@@ -1,22 +1,34 @@
 ---
 name: aboard-automations
-description: Write a custom Sail automation for the user of the Aboard task board and hand it over as a draft they import, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, variables, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and draft_automation.
+description: Write a custom Sail automation for the user of the Aboard task board and hand it over switched off for their yes, or propose a change to one of theirs. Use when the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges, run the release notes script", "when a task sits in review for two days, ..."), or to change or fix one they have. Covers which trigger and action to pick, placeholders, variables, inputs and tool slots, how a script reads its values and reports back, check scripts, per-language limits, testing and draft_automation.
 ---
 
 # Writing custom automations for Aboard
 
 A custom automation is a Sail automation the user defines: a **trigger** (when), optional filters, and an **action**
-(what): an agent, a shell command or a script. You can't save or switch one on. You write it as a draft with
-`draft_automation(automation, note)`, which keeps it for 14 days and returns a link to its import page. The user reads
-it there (every script, command and prompt), confirms any script, fills in inputs and tool slots, and imports it. It
-comes in **in Preview**: it records what it would do and does none of it, except that a **check script still runs for
-real** (to find what it would act on). The user turns it on themselves. Nothing else you write runs on its own.
+(what): an agent, a shell command or a script. You can't switch one on. You write it with
+`draft_automation(automation, note)`, which saves a new automation switched **off** and returns a link to its page on the
+board. Nothing of it runs, a check script included, until the user reads it there (every script, command and prompt) and
+says yes, on that page or to their connector. Nothing else you write runs on its own.
 
 To **change** one of the user's custom automations (a better prompt, a fixed check script, another trigger), pass
-`replaces` with its id (or `custom:<id>`, or its exact name) and the whole new version. The user sees a before/after
-diff and applies it: the automation changes in place and keeps its id, its switches (Off, Preview or On), where it runs
-and its run history. Never draft a copy under a new name to change one: that makes a second automation with a history of
-its own. Built-in automations can't be replaced; say which of their settings to change instead.
+`replaces` with its id (or `custom:<id>`, or its exact name) and the whole new version. The change waits beside the
+automation, which goes on as it was, until the user reads the before/after diff and applies it: the automation then
+changes in place and keeps its id, its switches (Off, Preview or On), where it runs and its run history. Never draft a
+copy under a new name to change one: that makes a second automation with a history of its own. Built-in automations
+can't be replaced; say which of their settings to change instead.
+
+Three things to know when you write one:
+
+- Pass what the user would otherwise have nowhere to give: `projects`, `inputs`, and the tools for each slot in
+  `slots`, all as the user said. It can't be switched on with an empty slot or a variable that has no value.
+- It runs on one of the user's machines: the project's, or for a schedule the one named in `machine`, or `"any"` for
+  whichever has room at each run. Pass that only when the user says so. A schedule goes by the board's time zone.
+- It can bring a skill of its own (`skill`, named by its agent action's `skill`): the user reads it with the
+  automation on its page on the board, and their yes there (not to their connector) keeps it in the board's skills,
+  which go to each of their machines.
+
+Read what is there with `get_automation`. To correct one that still waits, call `draft_automation` again with `replaces`.
 
 ## Before you draft
 
@@ -57,13 +69,13 @@ its own. Built-in automations can't be replaced; say which of their settings to 
 Statuses are `backlog`, `planned`, `in_progress`, `review`, `done`. Things to know:
 
 - It only acts on what happens **after** the user switches it on, so don't design around history. The exception is
-  `stale`: it also fires for every task already past the limit, so suggest watching its Preview runs first in your
-  `note`.
+  `stale`: it also fires for every task already past the limit, so suggest in your `note` that the user switch it to
+  Preview first and watch its runs.
 - A **schedule has no task**: it runs once in each project it is switched on in, with no task or PR, and can't filter
   by label. Its agent runs headless in an empty temporary folder and is told the project's name and folder.
 - `filters: {labels: [...]}` narrows the task triggers to tasks with any of the labels, and `epicTasks: false` skips
-  tasks in epics (an epic the user switches on for itself still counts). Where it runs, which projects and which epics,
-  is the user's to pick when they import it, so don't try to name them. A change to an existing automation (`replaces`)
+  tasks in epics (an epic the user switches on for itself still counts). Which projects it runs in is `projects`, as
+  the user said; which epics is theirs to switch on, so don't try to name them. A change to an existing automation (`replaces`)
   keeps its own `epicTasks`, whatever the draft says.
 - Each thing is done once: the same move never gets a second run.
 
@@ -98,7 +110,7 @@ These keep an automation reusable, so it needn't be edited for each project or p
 - **Variables** (`{{vars.jira_key}}`) are values the **user** sets per project, or for the whole board, under Settings →
   Sail → Limits & safety → Variables: a Jira key, a team, a board id. You can't set or read them. Just name
   the one you need. **An automation that names a variable doesn't run in a project with no value for it**, so say in
-  your `note` which variables to set; the draft's result also lists the projects that have none. Only some reads
+  your `note` which variables to set; the result also lists the projects that have none. Only some reads
   count as optional (so they never block a project): `.get("team", "")` in Python and a destructure with a default in
   Node (`const { team = "" } = ctx.vars`). Any other read counts as needed, including `ctx.vars.team ?? ""` and every
   environment-variable read, so sh can't read a variable as optional. A variable is plain text: **never use one for a secret**; a script reads tokens from the user's own environment.
@@ -113,11 +125,11 @@ These keep an automation reusable, so it needn't be edited for each project or p
   there is none.
 - **Tool slots** (`slots: [{name, label, description}]`, agent only) declare a _kind_ of tool the agent needs from the
   user's own MCP servers ("Jira tools": search issues). People use different servers, so **never name the user's own server or
-  tool in the prompt or `allowedTools`**; write the purpose ("use the Jira tools to search for issues"), and the user fills
-  the slot on import. The prompt is told which tools fill each slot. An empty slot keeps the automation from being
+  tool in the prompt or `allowedTools`**; write the purpose ("use the Jira tools to search for issues"), and fill the slot in
+  `slots` with the tools the user named. The prompt is told which tools fill each slot. An empty slot keeps the automation from being
   switched on, and it can't be combined with untrusted check items.
 - An agent whose slots or `allowedTools` name an MCP server runs on the provider the user chose for their own MCP
-  servers (Settings → Agents → Providers, or the automation's own choice), whichever CLI that is. The board never
+  servers (or the automation's own choice), whichever CLI that is. The board never
   installs a server: the user sets it up in that one CLI. Never set `mcpProvider` in a draft or tell the user to add
   the server to every CLI; which provider runs them is theirs to pick.
 - `allowedTools` (`["mcp__server__tool"]`) is for tools you know exist for everyone. Prefer a slot.
@@ -353,10 +365,10 @@ and (for a check) look at the lines it prints: every one must be a JSON object w
 Don't run a script that approves, merges, deletes or posts for real just to test it: stub that call, or run it against
 a throwaway target.
 
-In your `note`, tell the user to read the script on the review page, then use **Test run** on the builder's last step,
-**Review & try** (Edit first opens it from the review page; the review page itself shows scripts read-only), and to
-watch its **Preview** runs before turning it on: it imports in Preview, which records what each run would have done,
-under **What it would run**, and does nothing (Preview still runs a check script for real).
+In your `note`, tell the user to read the script on the automation's page, then use **Test run** on the builder's last
+step, **Review & try** (**Edit** opens it from that page, which shows scripts read-only). Where a mistake would cost
+something, suggest they switch it to **Preview** first and watch its runs: Preview records what each run would have done,
+under **What it would run**, and does nothing (it still runs a check script for real).
 
 ## Hand it over
 
@@ -366,14 +378,15 @@ under **What it would run**, and does nothing (Preview still runs a check script
    from the automation's current definition (the user's "Ask an agent" prompt includes it) and change only what was
    asked: anything you leave out shows as removed in the diff. Inputs and tool slots keep the user's values when their
    `name` stays the same, and the automation keeps its projects.
-2. If it is refused, the result lists **every** problem with where it is: fix them all and call again. Each call makes
-   a **new** draft, so don't call it to "tweak" one the user may already have opened; say what you changed.
+2. If it is refused, the result lists **every** problem with where it is: fix them all and call again. To correct one
+   that still waits, call again with `replaces`: the newer version takes the place of the one before, so say what you
+   changed, as the user may already have opened it.
 3. **Write the `note` for the user**, up to 2,000 characters: what it does and when, what it will touch (a command or
-   script runs on their machine with their access), the variables to set and tool slots to fill, anything to check
-   before importing (a Jira key, who is trusted), and what you tested.
-4. **Give the user the link from the result and say they must open it, read it, import it and turn it on** (for a
-   change: read the diff and apply it). Never say the automation is set up, running or changed: it isn't until they do
-   (until then a new one only previews).
+   script runs on their machine with their access), the variables to set, anything to check before they say yes (a
+   Jira key, who is trusted), and what you tested.
+4. **Give the user the link from the result and say they must open it, read it and switch it on** (for a change:
+   read the diff and apply it), there or by telling their connector yes. Never say the automation is set up, running or
+   changed: it isn't until they do (until then a new one is off).
 
 ## Worked examples
 

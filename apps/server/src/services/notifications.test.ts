@@ -27,7 +27,7 @@ function setup(now: () => Date = () => new Date("2026-10-01T12:00:00")) {
   const s = h.services;
   // Sail updates are off by default; most of these tests use them as a plain kind.
   s.settings.update({ notifications: { kinds: { sail_notice: true } } });
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const task = s.tasks.create({
     projectId: project.id,
     title: "Ship it",
@@ -44,7 +44,16 @@ function setup(now: () => Date = () => new Date("2026-10-01T12:00:00")) {
       (e): e is Extract<BoardEvent, { type: "notification.created" }> => e.type === "notification.created",
     );
   const inbox = () => s.notifications.list().items;
-  return { ...h, s, project, task, prLink, threadLink, created, inbox };
+  // On Cortex a task is reviewed on the machine that holds it (ADR 0042).
+  const held = () => {
+    const machine = s.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d" }],
+    });
+    createRepos(h.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+  };
+  return { ...h, s, project, task, prLink, threadLink, created, inbox, held };
 }
 
 describe("notify", () => {
@@ -77,12 +86,12 @@ describe("notify", () => {
   it("sends no popup during quiet hours, but still records it", () => {
     const { s, created, inbox } = setup(() => new Date("2026-10-01T23:30:00"));
     s.sail.updateEngine({ quietHours: { enabled: true, start: "22:00", end: "07:00" } });
-    s.notifications.notify({ kind: "sail_notice", title: "Digest", body: "", dedupeKey: "d1" });
+    s.notifications.notify({ kind: "sail_notice", title: "Notice", body: "", dedupeKey: "d1" });
     expect(inbox()).toHaveLength(1);
     expect(created()[0]).toMatchObject({ popup: false });
 
     s.settings.update({ notifications: { muteInQuietHours: false } });
-    s.notifications.notify({ kind: "sail_notice", title: "Digest 2", body: "", dedupeKey: "d2" });
+    s.notifications.notify({ kind: "sail_notice", title: "Notice 2", body: "", dedupeKey: "d2" });
     expect(created()[1]).toMatchObject({ popup: true });
   });
 
@@ -120,7 +129,7 @@ describe("notify", () => {
       })!;
     note("a", task.id);
     note("b", task.id);
-    note("digest");
+    note("board-wide");
     events.length = 0;
 
     expect(s.notifications.markTaskRead(task.id)).toBe(2);
@@ -334,7 +343,8 @@ describe("producers", () => {
   });
 
   it("tells the user about a review only when its loop ends without a clean result", () => {
-    const { s, task, inbox } = setup();
+    const { s, task, inbox, held } = setup();
+    held();
     // A round that asks the agent to fix things, with rounds left, is the agent's business.
     s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
     s.reviews.submit(task.id, { findings: [{ severity: "major", title: "a" }] }, "reviewer");
@@ -353,7 +363,8 @@ describe("producers", () => {
   });
 
   it("tells the user when a round fails or finds no reviewer", () => {
-    const { s, task, inbox } = setup();
+    const { s, task, inbox, held } = setup();
+    held();
     const failed = s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
     s.reviews.setRoundStatus(failed.id, "failed", { actor: "board", error: "boom" });
     expect(inbox().map((n) => n.title)).toEqual(["Review failed on round 1"]);
@@ -365,7 +376,8 @@ describe("producers", () => {
   });
 
   it("keeps a stalled round's notice from hiding a later Stuck one, and reads the stale one", () => {
-    const { s, task, inbox } = setup();
+    const { s, task, inbox, held } = setup();
+    held();
     for (let i = 0; i < 2; i++) {
       s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
       s.reviews.submit(task.id, { findings: [{ severity: "major", title: `f${i}` }] }, "reviewer");
@@ -494,7 +506,7 @@ describe("clearing what is resolved", () => {
   });
 
   it("notifies again when the same state returns after it was resolved", () => {
-    const { s, prLink, task, inbox } = setup();
+    const { s, prLink, task, inbox, held } = setup();
     s.links.setSnapshot(prLink.id, pr());
     // A CI re-run on the same head: failing, pending, failing again.
     s.links.setSnapshot(prLink.id, pr({ checks: "failing", headOid: "bbb" }));
@@ -509,6 +521,7 @@ describe("clearing what is resolved", () => {
     expect(inbox().filter((n) => n.readAt === null)).toHaveLength(1);
 
     // A failed round that is reopened and fails again.
+    held();
     const round = s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
     s.reviews.setRoundStatus(round.id, "failed", { actor: "board", error: "boom" });
     s.reviews.setRoundStatus(round.id, "pending", { actor: "board" });

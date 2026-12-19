@@ -1,8 +1,9 @@
-import { SailField, DEFAULT_AGENT_DEFAULTS } from "@repo/contracts";
+import { SailAgentDefaults, SailField, DEFAULT_AGENT_DEFAULTS } from "@repo/contracts";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import {
   agentDefaultsFor,
+  effectiveRunner,
   readRunnerOptions,
   RUNNER_DEFAULTS,
   RUNNER_FIELDS,
@@ -22,6 +23,16 @@ describe("runner options", () => {
     expect(
       readRunnerOptions({ runner: "headless", budgetUsd: -1, timeoutMinutes: 15, t3Access: "root", other: 1 }),
     ).toEqual({ ...RUNNER_DEFAULTS, runner: "headless", timeoutMinutes: 15 });
+  });
+
+  it('read a stored "terminal" as headless: old settings and migrated boards may hold it, and Sail opens no terminal', () => {
+    expect(readRunnerOptions({ runner: "terminal" }).runner).toBe("headless");
+    const board = { runner: "terminal" as const, budgetUsd: 2, timeoutMinutes: 15, t3Access: "auto" as const };
+    expect(SailAgentDefaults.parse(board).runner).toBe("terminal");
+    expect(readRunnerOptions({}, board).runner).toBe("headless");
+    const pick = { operationModels: { taskRun: { model: { tier: "deep" as const }, runs: "terminal" as const } } };
+    expect(effectiveRunner("t3", pick, "taskRun")).toBe("headless");
+    expect(effectiveRunner("terminal", null, "taskRun")).toBe("headless");
   });
 
   it("fall back to the board's agent defaults, then the built-in ones", () => {

@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { AgentHarness, AgentSessionRef, LaunchToken } from "./agentSessions.ts";
+import { CarriedTask } from "./carriedTask.ts";
 import { ModelChoice } from "./modelProfiles.ts";
 import { ProviderId } from "./providers.ts";
 import { SuggestedModel } from "./modelTiers.ts";
+import { CliEffort } from "./modelTiers.ts";
+import { AgentCliStatus, CliModel, SessionPermissions } from "./sessionLaunch.ts";
 import { StartT3ThreadInput, T3LaunchWorkspace, T3RuntimeMode } from "./t3Launch.ts";
 
 // Work a board has a connected machine do for a task it holds (docs/features/fleet.md#work-on-the-machine):
@@ -42,58 +45,6 @@ export const MachineJobRequest = z.object({
   params: z.unknown(),
 });
 export type MachineJobRequest = z.infer<typeof MachineJobRequest>;
-
-/**
- * Where a task-less job runs on the machine: its user's home folder, or its checkout of one of the board's projects
- * (named by the board's id for it). A machine with no checkout of that project refuses the job.
- */
-export const MachineOperationTarget = z.discriminatedUnion("scope", [
-  z.object({ scope: z.literal("machine") }),
-  z.object({ scope: z.literal("project"), projectId: z.string().min(1) }),
-]);
-export type MachineOperationTarget = z.infer<typeof MachineOperationTarget>;
-
-/** The `kind` of a task-less job: one of the operations the machine knows, by its id. */
-export const MACHINE_OPERATION_KIND = "operation";
-/** The longest a task-less job may run, whatever its operation asks. */
-export const MAX_OPERATION_TIMEOUT_MS = 60 * 60_000;
-
-/**
- * `POST /fleet/jobs` for work that belongs to no task (docs/features/fleet.md#jobs-without-a-task): a
- * project's clone, a prerequisite's fix, a project's checks. The board names an operation the machine has
- * registered and its arguments, never a command line; the machine checks both before anything runs. Sent only to a
- * machine with `tasklessJobs`.
- */
-export const MachineOperationRequest = z.object({
-  id: z.string().min(1),
-  kind: z.literal(MACHINE_OPERATION_KIND),
-  target: MachineOperationTarget,
-  operation: z
-    .string()
-    .regex(/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/)
-    .max(100),
-  args: z.record(z.string(), z.unknown()).default({}),
-  /** When the machine stops it, killing everything it started. */
-  timeoutMs: z.number().int().positive().max(MAX_OPERATION_TIMEOUT_MS),
-});
-export type MachineOperationRequest = z.infer<typeof MachineOperationRequest>;
-
-/**
- * What both sides know of an operation: its id, where it may run, the arguments it takes and how long it may run.
- * The board checks the arguments before it sends them and the machine again before it runs them; the machine pairs
- * each one with what it does (`integrations/fleet/operations.ts`).
- */
-export interface MachineOperationSpec<Args extends z.ZodType = z.ZodType> {
-  id: string;
-  scopes: ReadonlyArray<MachineOperationTarget["scope"]>;
-  args: Args;
-  /** How long it may run unless the board asks for less; at most MAX_OPERATION_TIMEOUT_MS. */
-  timeoutMs: number;
-}
-
-export const defineMachineOperation = <Args extends z.ZodType>(
-  spec: MachineOperationSpec<Args>,
-): MachineOperationSpec<Args> => spec;
 
 /** Why a job failed. `name` and the fields after it carry the errors a board's automations branch on. */
 export const MachineJobError = z.object({
@@ -147,6 +98,34 @@ export const MachineSettingsInput = z.object({
     .array(z.unknown())
     .optional()
     .transform((list) => list?.flatMap((id) => ProviderId.safeParse(id).data ?? [])),
+  /**
+   * Where each provider's CLI is on this machine, as set from the board (`providerReports`): a path, or null where the
+   * board cleared it (its name on PATH). A provider not listed, or all of them when this is absent, keeps the path the
+   * machine has.
+   */
+  cliPaths: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .transform((paths) =>
+      paths === undefined
+        ? undefined
+        : Object.fromEntries(
+            Object.entries(paths).flatMap(([id, path]): [string, string | null][] =>
+              !ProviderId.safeParse(id).success
+                ? []
+                : path === null || (typeof path === "string" && !path.trim())
+                  ? [[id, null]]
+                  : typeof path === "string"
+                    ? [[id, path.trim()]]
+                    : [],
+            ),
+          ),
+    ),
+  /**
+   * Whether the machine shares its session history (`Machine.shareSessions`): off, it refuses to serve a transcript
+   * (`FLEET_TRANSCRIPT_PATH`) whoever asks. Absent keeps what the machine has.
+   */
+  shareSessions: z.boolean().optional(),
 });
 export type MachineSettingsInput = z.infer<typeof MachineSettingsInput>;
 
@@ -160,14 +139,24 @@ export const MachineTranscriptRequest = z.object({
 export type MachineTranscriptRequest = z.infer<typeof MachineTranscriptRequest>;
 
 /**
- * `POST /fleet/t3`: the board acting in the machine's own T3 Code for a task the machine holds
- * (docs/features/fleet.md#t3-code-on-the-machine). The machine finds its T3 as a board finds its own, and
- * links a thread it starts to its copy of the task, which reaches the board through the change log.
+ * From a Cortex, whose tasks a machine keeps no copy of (ADR 0042): the task the request is for. The machine reads it
+ * from this, and answers the thread or session it started for Cortex to link (`CarriedThread`, `session`).
+ */
+const carried = CarriedTask.optional();
+
+/**
+ * `POST /fleet/t3`: Cortex acting in the machine's own T3 Code for a task the machine holds
+ * (docs/features/fleet.md#t3-code-on-the-machine). The machine answers the thread it started, which Cortex links.
  */
 export const FLEET_T3_PATH = "/fleet/t3";
 export const MachineT3Request = z.discriminatedUnion("op", [
   /** The launch dialog's models, projects and branches, from the machine's T3. */
-  z.object({ op: z.literal("options"), taskId: z.string().min(1), choice: ModelChoice.optional() }),
+  z.object({
+    op: z.literal("options"),
+    taskId: z.string().min(1),
+    choice: ModelChoice.optional(),
+    carried,
+  }),
   /**
    * The same for a task the machine doesn't hold yet, by the board's id for its project (`launchHandOver`): the board
    * hands the task over only once a session is started from them (ADR 0020). `task` is what of it picks the model.
@@ -179,7 +168,13 @@ export const MachineT3Request = z.discriminatedUnion("op", [
     choice: ModelChoice.optional(),
   }),
   /** Starts a thread from the dialog and links it. Answers the link. */
-  z.object({ op: z.literal("start"), taskId: z.string().min(1), input: StartT3ThreadInput, actor: z.string() }),
+  z.object({
+    op: z.literal("start"),
+    taskId: z.string().min(1),
+    input: StartT3ThreadInput,
+    actor: z.string(),
+    carried,
+  }),
   /**
    * Starts a thread without the dialog (a custom hand-off), on the choice the board made. Answers what the board's
    * `launchTaskThread` does.
@@ -202,6 +197,7 @@ export const MachineT3Request = z.discriminatedUnion("op", [
       workspace: T3LaunchWorkspace.optional(),
     }),
     actor: z.string(),
+    carried,
   }),
   /** Posts a message into one of the task's threads. */
   z.object({
@@ -210,14 +206,15 @@ export const MachineT3Request = z.discriminatedUnion("op", [
     linkId: z.string().min(1),
     text: z.string().min(1),
     commandId: z.string().min(1),
+    carried,
   }),
 ]);
 export type MachineT3Request = z.infer<typeof MachineT3Request>;
 
 /**
- * `POST /fleet/sessions`: the board starting a CLI session in a terminal of its own that reaches the machine over
- * SSH. The machine makes the session's folder (a worktree, or its checkout of the project) and links the session to
- * its copy of the task; the board then opens `ssh` and tmux there (docs/features/agent-sessions.md#on-a-machine).
+ * `POST /fleet/sessions`: Cortex starting a CLI session on the machine. The machine makes the session's folder (a
+ * worktree, or its checkout of the project) and, with `start`, starts the CLI itself in a detached tmux session
+ * (`detachedSessions`, docs/features/agent-sessions.md#on-a-machine).
  */
 export const FLEET_SESSIONS_PATH = "/fleet/sessions";
 export const MachineSessionRequest = z.object({
@@ -239,6 +236,19 @@ export const MachineSessionRequest = z.object({
     z.object({ mode: z.literal("current") }),
   ]),
   actor: z.string(),
+  /**
+   * Has the machine start the CLI itself, in the tmux session `tmux` names, detached, for a board with no terminal to
+   * open it in (a cloud board). The machine builds the command from these, with its own CLI on its own PATH.
+   */
+  start: z
+    .object({
+      model: CliModel.nullable(),
+      effort: CliEffort.nullable(),
+      permissions: SessionPermissions,
+      prompt: z.string().min(1).max(110_000),
+    })
+    .optional(),
+  carried,
 });
 export type MachineSessionRequest = z.infer<typeof MachineSessionRequest>;
 
@@ -246,7 +256,49 @@ export const MachineSessionResult = z.object({
   /** The folder on the machine the session runs in. */
   cwd: z.string(),
   branch: z.string().nullable(),
-  /** The link the machine made; null when the CLI links itself. */
+  /** The link the machine made; null when the CLI links itself, or for a carried task. */
   linkId: z.string().nullable(),
+  /**
+   * For a carried task: the session the board picked the id of, which the machine can't link on a task it has no copy
+   * of, so Cortex links it. Null when the CLI links itself (through Cortex), absent otherwise.
+   */
+  session: AgentSessionRef.nullable().optional(),
 });
 export type MachineSessionResult = z.infer<typeof MachineSessionResult>;
+
+/**
+ * `POST /fleet/sessions/detached`, for a board with no terminal (a cloud board), from a machine with
+ * `detachedSessions`: what its launch dialog offers on the machine, and opening a session the machine started again.
+ */
+export const FLEET_DETACHED_SESSIONS_PATH = "/fleet/sessions/detached";
+export const MachineDetachedSessionRequest = z.discriminatedUnion("op", [
+  /**
+   * The project's folder on the machine and its branches, and whether each CLI can start there. By the board's
+   * project id, as a task the machine doesn't hold yet is handed over only once the session starts (ADR 0020).
+   */
+  z.object({ op: z.literal("options"), projectId: z.string().min(1) }),
+  /** Opens a session it holds the task of again: left as it is while it runs in tmux, resumed there once it ended. */
+  z.object({
+    op: z.literal("open"),
+    taskId: z.string().min(1),
+    linkId: z.string().min(1),
+    carried,
+  }),
+]);
+export type MachineDetachedSessionRequest = z.infer<typeof MachineDetachedSessionRequest>;
+
+export const MachineSessionOptions = z.object({
+  workspaceRoot: z.string(),
+  isRepo: z.boolean(),
+  branches: z.array(z.string()),
+  defaultBaseRef: z.string().nullable(),
+  clis: z.array(AgentCliStatus),
+});
+export type MachineSessionOptions = z.infer<typeof MachineSessionOptions>;
+
+export const MachineSessionOpened = z.object({
+  /** `running`: it was still going there; `resumed`: it had ended and runs again. */
+  state: z.enum(["running", "resumed"]),
+  tmux: z.string(),
+});
+export type MachineSessionOpened = z.infer<typeof MachineSessionOpened>;

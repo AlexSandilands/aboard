@@ -4,7 +4,7 @@ Board tasks: #64 (the API), #190 (the page), #191 (commits), #192 (flow and PR f
 
 Weekly trends over the board's history: how much work is created and finished, how long it takes, how often
 reviews loop, how many PRs merge, what Sail and agent sessions do, and where agents got stuck. The server computes them from data
-it already keeps, and from git for commits; nothing is recorded for the purpose. The API is `GET /api/stats`; there is no MCP tool. The page that charts it is `/stats` ([The page](#the-page)).
+it already keeps, and from what the machines report for commits ([Commits](#commits)); nothing else is recorded for the purpose. The API is `GET /api/stats`; there is no MCP tool. The page that charts it is `/stats` ([The page](#the-page)).
 
 ## How it works
 
@@ -18,7 +18,7 @@ opening or leaving the page carries the board's project scope both ways.
 The response (`StatsResponse` in `packages/contracts/src/stats.ts`) holds:
 
 - `buckets`: the calendar weeks of the period, oldest first, each `{ start, end }` as instants. A week starts
-  on **Monday at 00:00 in the server's local time**; the last bucket is the current week, so it is partial.
+  on **Monday at 00:00 in the board's [time zone](cortex.md#time-zone)** (in which the client also names the days); the last bucket is the current week, so it is partial.
 - `bucket`: what a bucket spans, `"week"` or `"day"` (when `weeks` is 1). The rest of this doc says "week" for
   either; the client words labels from this field.
 - `series`: a **map by name** to `{ unit, values, total, previousTotal }`. `values` has one entry per bucket.
@@ -29,8 +29,7 @@ The response (`StatsResponse` in `packages/contracts/src/stats.ts`) holds:
 - `models`: the tasks finished in the period compared by the model that built them ([Model comparison](#model-comparison)).
 - `from`, `to`, `previousFrom`, `projects` (`{ id, title }` for each project asked for, in the order asked; empty for the whole board), `weeks`.
 - `machines`: where the period's work ran, a row per machine ([Fleet](#fleet)); empty when no machine is set up.
-- `notes`: sentences about the numbers, e.g. a project whose commits weren't counted because its folder isn't a git
-  repository. Empty when there is nothing to say.
+- `notes`: sentences about the numbers. Empty when there is nothing to say.
 - `prices`: where the cost series' prices came from, `{ source, asOf, status }` (LiteLLM's fetched list or the
   built-in table; [token-usage.md](token-usage.md#cost)), for the Tokens & cost description.
 
@@ -59,7 +58,7 @@ appear only when that automation ran in the two periods.
 | `sail.runs.<automation>.<status>` | count | The same, per automation and final status | `sail_runs` |
 | `sail.retries` | count | Runs that followed a failed run of the same automation on the same task, both finished in the two periods; a retry of a failure from before the first week isn't counted | `sail_runs` |
 | `sail.cost_usd` | usd | `cost_usd` of those runs | `sail_runs` |
-| `commits` | count | Non-merge commits on each project's default branch, by committer time, summed over the projects in scope ([Commits](#commits)) | `git log` in each project's folder |
+| `commits` | count | Commits made in each project's checkouts on the machines, each patch once per project, by when it was first written, summed over the projects in scope ([Commits](#commits)) | `machine_commits` |
 | `time_in_status.<status>.average`, `.median` | ms | How long tasks stayed in `backlog`, `planned`, `in_progress` or `review` before moving on, attributed to the week the stay ended. A task still in a status has no finished stay yet. Epics are left out | `status_changed`, `closed` |
 | `open_tasks.<status>` | count, level | Tasks in each of those statuses at the end of each week (at now for the current week). Archived tasks stop counting when they were archived | `status_changed`, `closed`, `tasks` |
 | `pr_open_to_merged` | ms, median | From the PR link being added to the board to the board seeing the merge, per merged PR, in the week of the merge. A PR linked to two tasks counts once, from its first link | `task_links.created_at`, `pr_changes_json` |
@@ -99,22 +98,75 @@ of either.
 
 ### Commits
 
-The only series read from outside the database. For each project in scope with a folder (`workspaceRoot`; archived
-projects too, like every other series), `defaultBranchCommits` (`apps/server/src/integrations/commitLog.ts`) runs
-`git log <ref> --no-merges --since=<start of the previous period> --format=%cI` through the same `RunGit` Sail's
-worktrees use, so the arguments are never a shell string. `<ref>` is `origin/<default branch>` when the checkout has
-it, else the local branch; the default branch is found as Sail finds it (`defaultBranchOf`: origin's HEAD, else
-`main` or `master`). Only what reached the default branch counts, not work on other branches, and a merge commit isn't
-counted (the commits it brought are). Commit times are bucketed like every other series.
+Cortex has no folders: a project's checkouts are on the machines. So each machine says what was made in its checkout
+of each project, and the series reads only what Cortex stored of that (`machine_commits`, migration 093;
+[ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)).
 
-- Projects that point at one repository (a folder inside it, or a second clone) share its commits: the board-wide sum
-  counts each commit hash once.
-- A project without a folder is skipped. When it is one of those asked for, a note says so.
-- Git failing (no folder on disk, not a repository, no default branch, a timeout) gives that project no commits and a
-  note in `notes`, never an error, so the other series still load.
-- Times are cached per project, folder and period start for 10 minutes, in memory (a restart clears them); a failed
-  read is kept for 30 seconds only, as a timeout or a lock may pass. A new commit can take that long to show, and nothing is fetched for it: `origin/<branch>` is as fresh as the
-  last fetch.
+**What counts.** A commit counts when the reflog of a local branch on a machine has a `commit`, `commit (amend)`,
+`commit (initial)` or `cherry-pick` entry for it: it was made there. A pull, a fetch, a merge, a rebase or a reset
+never counts, nor what a GitHub squash merge brings in when the machine pulls it, and no remote is needed, so a
+project with no repository (a folder on a machine) has commits too. Each commit carries
+`{hash, patchId, authoredAt, branch, taskId, subject, replaces}`.
+
+**The squash guard.** The same work must not count twice:
+
+- **Across machines** Cortex keeps one row per hash in a project, whichever machine said it first.
+- **A rebase or a pick** has a new hash but the same `git patch-id --stable`, and the series counts each patch once per
+  project, at the earliest author time among its commits; a patch first written before the period isn't counted
+  again in it. A rebase isn't a commit entry anyway, so its new hashes are never reported.
+- **An amend** reports the commit it replaced (`replaces`: the reflog's entry before it, only when that entry was
+  itself made there on that branch), whose row goes, and only if the same machine stored it. After a pull, a new
+  branch or a rebase the entry before is a commit made elsewhere or never reported, so the amend replaces nothing; an
+  amend straight after a rebase counts beside the original.
+- **A local `git merge --squash`** is dropped on the machine: a commit on the default branch whose subject starts
+  "Squashed commit of the following", or whose patch id equals the combined diff (`git diff-tree -p first^ last`) of
+  the commits made on another local branch (the 300 most recently committed on). Both diffs are made with the same
+  pinned options (`--no-renames --diff-algorithm=myers -U3 --inter-hunk-context=0 --no-relative`, default prefixes),
+  since porcelain `git log -p` follows the user's `diff.*` config and plumbing doesn't: a branch that renamed a file,
+  or a `diff.context` of the user's own, would otherwise never match its squash. Pinned, a commit's patch id is also
+  the same on every machine, so a commit picked or rebased across machines counts once.
+
+**Reading it.** The task-less operation `activity.read` (`ACTIVITY_READ_OPERATION` in
+`packages/contracts/src/activity.ts`, scope `project`, behind the `activityReports` capability;
+`integrations/fleet/activityOperation.ts`) runs in the machine's checkout with:
+
+- `since`: where the last read of that machine and project stopped, by the machine's own clock (`readTo`), so two
+  clocks are never compared; null reads everything the reflogs hold (git keeps 90 days by default).
+- `branches`: the project's branches the board knows, each with its task: the branches of its tasks' links
+  (`linkBranches`), the branch a task carried on with, and each Sail run's `sail/<number>-<run>` branch. A commit on
+  one of them carries its `taskId`.
+- `sessions` and `threads`: the sessions and T3 Code threads linked to the project's tasks that ran on that machine,
+  whose usage comes back with it ([token usage](token-usage.md#on-a-connected-machine)), newest links first, at most
+  5,000 of each. A branch name longer than the operation takes (250 characters) is left out, so one odd name never
+  stops the project being read.
+
+**Storing it.** A machine may not be the owner's, so Cortex holds the answer to what it asked (`activity.store` with
+the arguments it sent): a commit's task is the one `branches` names for its branch, never the machine's; usage counts
+only for a session or thread it asked about, under the task it asked for, and only that session's rows (a thread's,
+its own and the sessions behind it that the board doesn't place on another machine: linked there or with no machine,
+or another machine's Sail run's, `sessionsElsewhere`). The report's arrays are bounded (`ACTIVITY_COMMITS_MAX`,
+`ACTIVITY_LINKS_MAX`, `ACTIVITY_ROWS_MAX`).
+
+**When.** Cortex reads (`integrations/fleet/activityReports.ts`) each connected machine that says `tasklessJobs` and
+`activityReports`, for each project it reported a ready checkout of or that is keyed by its folder:
+
+- hourly;
+- when the machine connects (once per time it comes up);
+- when Stats opens (`GET /api/stats`), for a machine and project whose last read is older than 15 minutes. The request
+  waits up to 10 seconds for those reads, then answers with what is stored; the rest shows next time.
+
+One read at a time per machine. What a read brought and where it stopped are stored in one transaction
+(`services.activity.store`; `activity_watermarks`), so a read that fails is sent again from the same place; a machine
+that failed is asked again after 10 minutes. The store is a compare-and-set: a read whose `since` is no longer where
+the pair stopped (a restore cleared it while the read was out, or another read stored first) stores nothing, so it
+can't write an old place back, and the next read asks from the right one. The machine keeps its answer within the
+contract's bounds (`ACTIVITY_COMMITS_MAX` commits, `ACTIVITY_ROWS_MAX` rows a session), dropping the oldest: a report
+past them would be refused whole, and again from the same place on every read.
+
+**Limits.** A branch deleted before it is read takes its reflog with it, so its commits are lost unless a read came
+first (Sail deletes a run's branch once its work is merged, usually long after the hourly read). A machine offline
+for longer than git keeps reflogs loses what expired. `machine_commits` isn't in backups or a project's move to another
+board: the other board reads its machines again from the start.
 
 ### Fleet
 
@@ -124,7 +176,7 @@ before). It is empty when the board has no machines, and then the page has no Fl
 for it. It shares the series' scope: `projectIds` limits every column.
 
 - **Tasks finished** are the `tasks_completed` tasks, each under the machine that held it when it finished: the
-  task's `handed_over` and `released` events are replayed, by event order, up to its finishing event. A task a machine created logs no hand-over; it starts out held by the machine whose prefix its number carries (`#E7`), or, for a machine removed since, the one it ran on. A task handed
+  task's `handed_over` and `released` events are replayed, by event order, up to its finishing event. A task a machine created logs no hand-over; it starts out held by the machine whose prefix its number carries (`#E7`), or, for a machine removed since, the one it ran on. Only older data has such tasks: machines no longer number tasks of their own ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)). A task handed
   back before it finished counts on this board. The events name the machine and not its id (backups leave machine ids
   out), so a held task is matched to a machine by name. One known limit follows: a machine renamed since gets
   its earlier tasks in a row under its old name (and two machines with one name share a row). Removing a machine
@@ -238,8 +290,7 @@ passes the bucket kind to the charts through `BucketKindContext`, and the tiles 
 and refetches when the window regains focus and when the period or projects change (a new query key). While a new key
 loads, the previous charts stay up, dimmed. A selection that names a project that no longer exists (404) offers "Show all projects".
 
-The sections, in page order, are Plan limits (only with a provider enabled; not a chart of the period, see
-[plan-limits.md](plan-limits.md#the-section)), Throughput (with the period's finished tasks by label and by suggested model tier),
+The sections, in page order, are Throughput (with the period's finished tasks by label and by suggested model tier),
 Tokens & cost, Models ([The Models section](#the-models-section)), Cycle time, Flow, PRs, commits and reviews, PR flow, Sessions (with sessions by harness), Sail,
 Fleet (only with machines set up) and Friction. Their ids, titles and chart cards are listed once in `STATS_SECTIONS` (`statsNav.logic.ts`); the charts are
 built in `StatsPage.tsx` from the series above, with labels and colours written there, and each section and card takes
@@ -264,10 +315,9 @@ sections and cards (`data-stats-nav`) and lights the one being read: a section w
 card. A pick is lit at once and the spy waits until the scroll comes to rest (`useScrollSpyJump`, shared with the
 task's [side nav](board-layout.md#the-side-nav)). The rail keeps the lit item in view.
 
-The rail lists exactly the sections and cards drawn (`visibleStatsSections`, `visibleStatsCards`): Plan limits only when
-a provider is enabled, Runs by automation only when some automation ran, and Fleet only when `machines` has rows (so
-not while the stats load). While the stats load, on an error, or when nothing happened, it lists only the sections,
-disabled, except Plan limits, which is on the page regardless.
+The rail lists exactly the sections and cards drawn (`visibleStatsSections`, `visibleStatsCards`): Runs by automation
+only when some automation ran, and Fleet only when `machines` has rows (so not while the stats load). While the stats
+load, on an error, or when nothing happened, it lists only the sections, disabled.
 
 A search box tops the rail, as in Settings (`StatsSearch`, without Settings' Ask row): typing lists the sections and
 drawn cards whose label matches, or whose section does (`searchStatsNav`), with the section beneath each; arrows move,
@@ -379,7 +429,10 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `packages/contracts/src/stats.ts` | `StatsQuery`, `StatsResponse`, `StatsSeries`, the allowed periods |
 | `apps/server/src/services/stats.ts` | Week and day boundaries, the series, the previous-period split; gathers each finished task's phases for the model comparison |
 | `apps/server/src/services/modelComparison.ts` | The phase rules (`runPhase`, `statusPhase`, `statusAt`), which model built or planned a task, the groups (`compareModels`; tested) |
-| `apps/server/src/integrations/commitLog.ts` | The `git log` reader for a project's default branch |
+| `packages/contracts/src/activity.ts` | `ACTIVITY_READ_OPERATION`, `ActivityReport`: what a machine is asked and answers |
+| `apps/server/src/integrations/fleet/activityOperation.ts` | The machine's side: the reflogs, patch ids, the squash guard, the usage it read |
+| `apps/server/src/integrations/fleet/activityReports.ts` | When Cortex reads each machine (hourly, on connect, on Stats open) |
+| `apps/server/src/services/activity.ts`, `db/repos/activity.ts` | What a read is sent, and storing what it brought (`machine_commits`, `activity_watermarks`) |
 | `apps/server/src/db/repos/links.ts` | `prsMergedBetween` (with the link and its creation), `agentSessionsStartedBetween`, `sessionsStartedBetween` |
 | `apps/server/src/services/logbook.ts` | `statusStays`, shared with the Logbook report; `stallKind`, `wasRestarted`: the stall and restart definitions the friction series share with `board_logbook` |
 | `apps/server/src/http/routes/system.ts` | `GET /api/stats` |
@@ -398,4 +451,4 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/web/src/state/queries.ts` (`useStats`) | The query |
 | `apps/server/src/dev/seeds.ts` (`stats`) | The sandbox seed with twelve weeks of history; `usageSeed.ts` (`ageLinks`) dates its sessions into phases for the model comparison |
 
-The Sail series read `sail_runs`, which the user can delete by hand ([run history](sail.md#run-history)), so deleted runs drop out of past weeks. Digests and `board_logbook` read runs the same way.
+The Sail series read `sail_runs`, which the user can delete by hand ([run history](sail.md#run-history)), so deleted runs drop out of past weeks. `board_logbook` reads runs the same way.

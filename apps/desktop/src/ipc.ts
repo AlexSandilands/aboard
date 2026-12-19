@@ -20,3 +20,14 @@ export const GET_WHATS_NEW_CHANNEL = "desktop:get-whats-new";
 export const LIST_RELEASES_CHANNEL = "desktop:list-releases";
 export const DISMISS_WHATS_NEW_CHANNEL = "desktop:dismiss-whats-new";
 export const SET_SHOW_RELEASE_NOTES_CHANNEL = "desktop:set-show-release-notes";
+/** Page to main (invoke): Cortex's boards (`DesktopBoards`), asked again. */
+export const GET_BOARDS_CHANNEL = "desktop:get-boards";
+/** Main to page: the boards or the board on screen changed. */
+export const BOARDS_CHANNEL = "desktop:boards";
+export const SHOW_BOARD_CHANNEL = "desktop:show-board";
+export const SIGN_IN_TO_CORTEX_CHANNEL = "desktop:sign-in-to-cortex";
+export const CANCEL_CORTEX_SIGN_IN_CHANNEL = "desktop:cancel-cortex-sign-in";
+/** Page to main (invoke), Cortex's pages only: this computer's runner (`DesktopThisComputer`). */
+export const GET_THIS_COMPUTER_CHANNEL = "desktop:get-this-computer";
+/** Page to main (invoke), Cortex's pages only: asks the user, then joins this computer's runner with a code. */
+export const USE_THIS_COMPUTER_CHANNEL = "desktop:use-this-computer";

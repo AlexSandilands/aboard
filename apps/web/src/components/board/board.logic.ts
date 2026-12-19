@@ -45,6 +45,7 @@ export const PRIORITY_PROJECT: Project = {
   title: "Priority",
   workspaceRoot: null,
   workspaceKey: null,
+  repository: null,
   icon: null,
   t3ProjectId: null,
   reviewSkill: null,
@@ -233,7 +234,7 @@ export function buildLanes(
     filters.inProgressOnly === true ||
     epicFilter !== null ||
     (filters.taskFilters !== undefined && hasTaskOwnFilters(filters.taskFilters));
-  // The filters that look at a card itself: In progress, and status, tier, Sail flag, blocked and priority.
+  // The filters that look at a card itself: In progress, and status, tier, Sail flag, approval, blocked and priority.
   const passesTaskFilters = (task: TaskSummary) =>
     (!filters.inProgressOnly || task.status === "in_progress") &&
     (!filters.taskFilters || matchesTaskOwnFilters(task, filters.taskFilters));
@@ -415,6 +416,8 @@ const ATTENTION_LABELS: Record<AttentionReason["kind"], string> = {
   import_failed: "Import failed",
   sail: "Sail",
   agent_request: "Asked for you",
+  machine_disconnected: "Disconnected",
+  choose_machine: "Choose a machine",
 };
 
 /**
@@ -423,6 +426,24 @@ const ATTENTION_LABELS: Record<AttentionReason["kind"], string> = {
  */
 export function attentionLabel(reason: Pick<AttentionReason, "kind" | "message">): string {
   return reason.kind === "session_failed" ? reason.message : ATTENTION_LABELS[reason.kind];
+}
+
+/**
+ * The line under a Needs attention row: the reason's message without the words its badge already says ("Blocked: Agree
+ * limits" under a Blocked badge reads "Agree limits"), or null when it would only repeat the badge.
+ */
+export function attentionDetail(reason: Pick<AttentionReason, "kind" | "message">): string | null {
+  // Choose a machine is the whole prompt, and its card says it too.
+  if (reason.kind === "choose_machine") return null;
+  const label = attentionLabel(reason);
+  const message = reason.message.trim();
+  if (message.toLowerCase() === label.toLowerCase()) return null;
+  const prefix = `${label}: `;
+  if (message.toLowerCase().startsWith(prefix.toLowerCase())) {
+    const rest = message.slice(prefix.length);
+    return rest.charAt(0).toUpperCase() + rest.slice(1);
+  }
+  return message;
 }
 
 /** One row of the sidebar's "Needs attention" list: a task, or a T3 thread several tasks share. */

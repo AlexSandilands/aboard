@@ -26,7 +26,7 @@ export function openRoundInstructions(services: Services, taskId: string): strin
     // The summary counts the current cycle's rounds, this open one included.
     cycleRound: task.review?.round ?? 1,
     maxRounds: task.review?.maxRounds ?? services.settings.get().reviewMaxRounds,
-    skill: services.reviews.skillFor(taskId),
+    skill: services.reviews.briefSkillFor(taskId),
     modelLine: services.reviews.modelLineFor(taskId),
   });
 }
@@ -55,7 +55,7 @@ const findingField = z.object({
 });
 
 /** Local review tools: start_review, submit_review, resolve_finding. */
-export const registerReviewTools: ToolRegistrar = (server, { services, actor }) => {
+export const registerReviewTools: ToolRegistrar = (server, { services, ctx, actor, passedOn }) => {
   server.registerTool(
     "start_review",
     {
@@ -170,12 +170,13 @@ export const registerReviewTools: ToolRegistrar = (server, { services, actor }) 
           const open = services.reviews.list(id).at(-1);
           const by = open?.openedBy === BOARD_ACTOR ? "The board opened" : "There is";
           next = `No blocking or major findings are open. ${by} review round ${open?.round}: call start_review("${taskLabel(task)}") for its reviewer brief and run it with a fresh reviewer. Hold the PR until the loop ends.`;
-        } else if (reviewWantsAnotherRound(review)) {
+        } else if (reviewWantsAnotherRound(review) && task.hold) {
+          // A round runs only for a task on a machine, whose reviewer reads the code there (ADR 0042).
           next = `No blocking or major findings are open. Call start_review("${taskLabel(task)}") for the next round with a fresh reviewer.`;
         } else if (reviewIsDone(review)) {
           next = `No blocking or major findings are open. ${REVIEW_DONE_NEXT}`;
         } else next = "No blocking or major findings are open.";
-        return taskResult(services, id, `${finding.label} marked ${finding.status}. ${next}`);
+        return taskResult(ctx, id, `${finding.label} marked ${finding.status}. ${next}`, { passedOn });
       }),
   );
 };

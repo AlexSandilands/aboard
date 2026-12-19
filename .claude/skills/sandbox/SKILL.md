@@ -1,50 +1,72 @@
 ---
 name: sandbox
-description: Run this checkout's board on its own ports with example data, so a change can be tried in the browser without touching the board the user runs from main. Use when asked to preview, try, test, demo or screenshot a UI change in this repo, or to "spin up a server with some data".
+description: Run this checkout's board (this computer's Cortex) on its own ports with example data, so a change can be tried in the browser without touching the board the user runs from main. Use when asked to preview, try, test, demo or screenshot a UI change in this repo, or to "spin up a server with some data".
 ---
 
 # Sandbox: preview this checkout's board
 
-The user runs their real board from main (server :4317, Vite :5317, data in their home folder). A
-sandbox runs _this_ checkout's server and Vite on free ports with a throwaway data dir, seeded from
-code. One command does all of it; don't rebuild it by hand.
+The user runs their real board from main: this computer's Cortex (server :4319, its runner :4318, Vite :5317,
+data in their home folder). A sandbox runs _this_ checkout's Cortex and Vite on free ports with a throwaway
+data dir, seeded from code. One command does all of it; don't rebuild it by hand.
 
 ## Pick a mode
 
-- **Isolated (default):** `pnpm sandbox [--seed basic|review|threads|showcase|social|stats|dense|huge|sail|crowded|branches|machine|handback|none]`. This checkout's server on
-  a temp data dir and its own home folder for skills, pollers off, T3 Code integration off, Vite with hot reload. Use it for anything:
-  web, server or contracts changes, and anything that writes.
-- **Desktop:** `pnpm sandbox --desktop [--seed ...]`. The isolated sandbox plus the Electron shell attached
-  to it, for changes under `apps/desktop` (or to see the board in the shell). The window's title ends in
-  "Sandbox" and it keeps its profile in the sandbox's data dir, so it can run beside the user's real app.
-  Starts the sandbox if needed; on a running one it only opens the shell. `pnpm sandbox stop` closes it.
-  Its log is `desktop.log` in the sandbox home. Not combinable with `--live`.
-- **Runner:** `pnpm sandbox --runner [--seed ...]`. The isolated sandbox plus a second server in the runner role
-  (the headless server a remote machine runs, no web app) on its own port and data dir, for work on running tasks
+- **This computer's Cortex (default):** `pnpm sandbox [--seed <scenario>|none]`. This checkout's server as this
+  computer's [Cortex](../../../docs/features/cortex.md), the way `pnpm dev` and the desktop app run it: `local` sign-in
+  (a caller on this computer is the owner, with no credential, so open the URL and `curl` its `/api` and `/mcp` as
+  they are) and this computer's runner inside it, which joins it as a machine
+  ([This computer's runner](../../../docs/features/cortex.md#this-computers-runner)). Its data, the runner's data and
+  a home folder for skills are in the sandbox dir; pollers off, T3 Code integration off, Vite with hot reload in
+  front. Use it for anything: web, server or contracts changes, and anything that writes.
+- **Cloud sign-in:** add `--stand-in`. The Cortex as in the cloud: everything needs a credential, and there is no
+  runner. You click **Sign in** and pick **Sign in as the owner** (a stand-in for WorkOS), adding an agent under
+  Settings → Integrations → Devices for `curl` and `/mcp`. Its guard answers its own address only, so Vite can't stand
+  in front: the Cortex serves a build of the web app made at the start (no hot reload: start again after a web change),
+  `url` is the Cortex's and `webPort` is null. Not combinable with `--runner`, `--desktop` or `--live`.
+- **Desktop:** `pnpm sandbox --desktop [--seed ...]`. The sandbox plus the Electron shell attached to its Cortex, with
+  the runner inside it as this computer's, for changes under `apps/desktop` (or to see the board in the shell). The
+  window's title ends in "Sandbox" and it keeps its profile in the sandbox's data dir, so it can run beside the user's
+  real app. Starts the sandbox if needed; on a running one it only opens the shell. `pnpm sandbox stop` closes it. Its
+  log is `desktop.log` in the sandbox home.
+- **A second machine:** add `--runner`. A second server in the runner role (the headless server a remote machine runs,
+  no web app) on its own port and data dir, joined to the sandbox's Cortex the way a remote machine joins: the sandbox
+  makes a join code as the owner and runs `connect <url> <code>` with the runner's data dir. For work on running tasks
   on another machine. The ready line has `runner: {url, port, home}`; `curl <runner.url>/api/health` answers with
-  `"role":"runner"`. Not combinable with `--live`, and not added to a running sandbox: stop it first.
-- **Background work on:** add `--pollers`. The isolated sandbox runs with its pollers off, so Sail's engine, the
-  review watchdog and session status never act. With this they do, on the board and on a `--runner`, in the
-  sandbox's own data dirs: for trying a Sail run or a board review end to end. Nothing is enabled until you
-  switch an automation on, and GitHub is read with your own `gh` login. Not combinable with `--live`.
+  `"role":"runner"`, and the Cortex lists it under Machines beside this computer. Not added to a running sandbox: stop
+  it first.
+- **Several boards:** add `--boards`. Three more boards beside the seeded one: Personal to switch to, Old work
+  (archived) and Side projects (its file is missing, so it can't be opened). Not added to a running sandbox
+  ([Boards](../../../docs/features/boards.md)).
+- **Background work on:** add `--pollers`. The sandbox runs with its pollers off, so Sail's engine, the review
+  watchdog and session status never act. With this they do, on the Cortex and its runners, in the sandbox's own data
+  dirs: for trying a Sail run or a board review end to end. Nothing is enabled until you switch an automation on, and
+  GitHub is read with your own `gh` login.
 - **Production build:** add `--prod` to any mode. Builds the web app and serves it with `vite preview` instead of
   the dev server, so no hot reload (restart to pick up edits). Use it to judge performance: React's development
   build renders several times slower, which shows up as dropped frames the real app doesn't have.
-- **Live:** `pnpm sandbox --live`. This checkout's Vite on the user's real server and real data. The
-  real server rejects writes from the sandbox port (403), so it's for _looking_ at a web-only change
-  against real data. Needs the real server running.
+- **Live:** `pnpm sandbox --live`. This checkout's Vite on the user's real Cortex (`DEFAULT_CORTEX_PORT`, 4319) and
+  real data. The real Cortex refuses writes from the sandbox's port (403), so it's for _looking_ at a web-only change
+  against real data. Needs the real Cortex running. Not combinable with any other flag but `--prod`.
 
-Seeds (`apps/server/src/dev/seeds.ts`):
+`--cortex` is gone: the sandbox's server is a Cortex now. The sandbox refuses it and says so.
+
+Seeds (`apps/server/src/dev/seeds.ts`). A Cortex has no folders of its own: projects go by a made-up repository
+(`github.com/acme/…`), or by a machine and a folder on it where the scenario shows a folder. Tasks that have a review
+round run on this computer's runner (a review runs on the machine its task runs on); with `--stand-in`, which has no
+runner, on a made-up machine "Workstation" that never connects.
 
 - `basic`: two projects, every column, backlog tasks with and without plans, a blocked step, a handover note,
-  more than five Done, closed (duplicate / won't do) and archived cards.
+  more than five Done, closed (duplicate / won't do) and archived cards. Web shop is this checkout on this computer's
+  runner (by machine and folder), for its skills and launching an agent; Billing API goes by repository.
 - `review`: a task per local-review state (pending, running, stalled, failed, findings at every
   severity, clean after two rounds, re-review pending).
 - `threads`: PR links in each state (open, draft, failing, conflicting, merged, closed, not polled)
-  and T3 thread links in each status, plus Jira and plain links.
+  and T3 thread links in each status, plus Jira and plain links, agent sessions in each status, and threads and
+  sessions on a made-up machine "Engine".
 - `showcase`: a busy, realistic board for screenshots and demos: four projects with icons, labels,
-  PRs, T3 threads, review findings, a blocked step and a handover on one screen, and an epic with a
-  dependency chain. The README demo is recorded from it (`pnpm demo:record`), using the sandbox-only `/api/demo`.
+  PRs, T3 threads, review findings, a blocked step and a handover on one screen, an epic with a
+  dependency chain, and a suggested change to a custom automation (one open, one rejected). The README's GIF and
+  screenshots are taken from it.
 - `social`: the showcase board with the agents' social network on: threads, SVG and HTML art, and a
   `sandbox-probe` post that prints what a hostile piece can and can't do (open it at `/social`).
 - `stats`: the showcase board with twelve weeks of finished tasks and Sail runs, for the stats page (`/stats`).
@@ -58,25 +80,51 @@ Seeds (`apps/server/src/dev/seeds.ts`):
   Pair it with `--prod`.
 - `huge`: six projects of a hundred cards each across every column, each with an epic: the most a snapshot
   transition has to capture, for checking that opening the panel stays smooth and flash-free. Pair it with `--prod`.
-- `machine`: for work on a connected machine, with `--runner --pollers`. One project whose repository the sandbox's
-  runner already has a clone of (a bare `origin` in the data dir, no network), three planned tasks, and two custom
-  automations in Preview: an agent on In progress and a script on Review. Pair the runner
-  ([Fleet](../../../docs/features/fleet.md#running-a-runner-while-developing)), hand a task over,
-  switch the automations on, and the runs happen on the runner. Agents need a `claude` on the runner's `PATH`, or a
+- `branches`: a task whose work is on several branches, for the hand-off dialogs' pinned "This task" group: a small
+  git repository in the data dir with two task worktrees, which the project has on this computer's runner, and links
+  that name branches.
+- `machine`: for work on a second machine, with `--runner --pollers`. One project by its repository, which the
+  sandbox's second runner already has a clone of (a bare `origin` in the data dir, no network), three planned tasks,
+  and two custom automations in Preview: an agent on In progress and a script on Review. Set the project up on the
+  second runner ([Fleet](../../../docs/features/fleet.md#running-a-runner-while-developing)), start a task there,
+  switch the automations on, and the runs happen on that runner. Agents need a `claude` on the runner's `PATH`, or a
   stand-in set as the provider's CLI path in the runner's settings.
 - `handback`: a made-up machine "Engine" holding an In progress and a Done task, and a task it handed back by
   itself, for the card's machine letter (held and "ran on") and the panel's "Ran on Engine". The machine never
   connects, so its held tasks show it as away.
+- `merging`: pull requests ready to merge in each way the server's Merge treats them: a plain one, one with an agent at
+  work (the merge dialog warns), and one stuck on a conflict and a failing check (the Cortex offers to hand it to a
+  machine).
+- `personal`: two small projects of things at home; `--boards` uses it for the Personal board.
 - `none`: an empty board.
 
 ## Steps
 
 1. Start it **in the background** (it keeps running), e.g. Bash with `run_in_background: true`:
    `pnpm sandbox --seed basic`.
-2. Wait for the line starting with `SANDBOX_READY`. It carries JSON with `url`, `serverPort`,
-   `webPort`, `mode`, `seed` and `home` (and `runner` with `--runner`). Don't navigate before it appears; it means the server, Vite
-   and Vite's proxy all answer. `pnpm sandbox status` prints it again. If a sandbox for this checkout
-   is already running, starting again just prints its ready line (stop it first for a fresh seed).
+2. Wait for the line starting with `SANDBOX_READY`. Don't navigate before it appears; it means the Cortex, the runners,
+   Vite and Vite's proxy all answer. `pnpm sandbox status` prints it again. If a sandbox for this checkout is already
+   running, starting again just prints its ready line (stop it first for a fresh seed). Its JSON:
+
+   ```jsonc
+   {
+     "url": "http://127.0.0.1:<webPort>/", // open this; the Cortex's own with --stand-in
+     "serverPort": 41913, // the Cortex: /api, /mcp, /events
+     "webPort": 46731, // Vite; null with --stand-in
+     "mode": "isolated", // "live" with --live
+     "seed": "basic", // null with --live
+     "home": "/tmp/<id>-sandbox-<checkout>", // the sandbox dir: data/, local-runner/, runner/, user/
+     "signIn": "local", // or "stand-in"; absent with --live
+     "localRunner": { "port": 44649, "home": "…/local-runner" }, // this computer's runner, with `local` sign-in
+     "runner": { "url": "http://127.0.0.1:45467", "port": 45467, "home": "…/runner" }, // with --runner
+     "prod": true, // with --prod
+     "boards": true, // with --boards
+     "pid": 1868424,
+     "childPids": [1868513, 1868514],
+     "startedAt": 1797424061124,
+   }
+   ```
+
 3. Open `url` (the T3 preview browser, or give it to the user). If the preview times out, retry once,
    then hand the user the URL instead of looping.
 4. Tell the user what to try: which cards or states show the change, and what to click.
@@ -92,7 +140,7 @@ Seeds (`apps/server/src/dev/seeds.ts`):
   home and token env vars; don't work around it.
 - Never run `pnpm desktop` from a worktree to try the shell; use `--desktop`. The shell refuses to start on
   the real data dir or ports; don't work around that.
-- `--live` shows the user's real board. Don't try to make it writable.
+- `--live` shows the user's real Cortex. Don't try to make it writable.
 - Need data the seeds don't have? Add or extend a scenario in `apps/server/src/dev/seeds.ts` (it calls
   the services, and `links.setSnapshot` for PR and T3 thread state) and its test, instead of curling
   the API or writing SQL. Payloads are easy to get wrong by hand (`title` not `name`, `phases` not

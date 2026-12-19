@@ -1,4 +1,4 @@
-import type { Machine, MachineCheckout, Project, ProjectCheck } from "@repo/contracts";
+import { withLastVerify, type Machine, type MachineCheckout, type Project, type ProjectCheck } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
@@ -21,7 +21,13 @@ const check = (id: string, accepted = true): ProjectCheck => ({
   accepted,
 });
 
+/** Set to have the board forget the machine, as removing it does. */
+const removed = { yes: false };
+/** Set to have the board's database closed, as a board stopping does. */
+const closed = { yes: false };
 function setup() {
+  removed.yes = false;
+  closed.yes = false;
   const clock = { now: 0 };
   const project = {
     id: "p",
@@ -32,15 +38,26 @@ function setup() {
   const machine = { id: "m", name: "engine", connection: "connected" } as Machine;
   const checkout: MachineCheckout = { projectId: "p", title: "App", path: "~/app", state: "ready" };
   const services = {
-    projects: { list: () => [project], get: () => project },
-    fleet: { get: () => machine },
+    projects: {
+      list: () => {
+        if (closed.yes) throw new Error("database is not open");
+        return [project];
+      },
+      get: () => project,
+    },
+    fleet: {
+      get: () => {
+        if (removed.yes) throw new Error("Machine not found");
+        return machine;
+      },
+    },
   } as unknown as Services;
   const fleet = {
     list: () => ({ machines: [machine] }),
     can: () => true,
     checkouts: () => [checkout],
-    updatesWithApp: () => false,
-  } as unknown as Pick<FleetIntegration, "list" | "can" | "checkouts" | "updatesWithApp">;
+    clonesProjects: () => false,
+  } as unknown as Pick<FleetIntegration, "list" | "can" | "checkouts" | "clonesProjects">;
   const sent: string[][] = [];
   const gate = { open: Promise.resolve(), release: () => {} };
   const hold = () => {
@@ -59,12 +76,13 @@ function setup() {
           stdout: "v24.1.0",
           output: "",
         })),
+        fingerprint: null,
       };
     },
   } as unknown as Pick<RemoteWork, "taskless">;
   const generator = {
-    state: () => ({ state: "idle", error: null, dropped: 0, capped: 0 }),
-    start: vi.fn<(projectId: string) => void>(),
+    state: () => ({ state: "idle", machine: null, error: null, dropped: 0, capped: 0 }),
+    start: vi.fn<(projectId: string, prefer?: string | null) => void>(),
     idle: () => Promise.resolve(),
   } satisfies ChecklistGenerator;
   const checks = createProjectChecks({
@@ -156,6 +174,65 @@ describe("the board running a project's checks", () => {
 
     project.checklist = null;
     checks.checkoutSet("m", "p");
-    expect(generator.start).toHaveBeenCalledWith("p");
+    // On the machine just set up, whose checkout the agent reads.
+    expect(generator.start).toHaveBeenCalledWith("p", "m");
+  });
+
+  it("still proposes one when a base merge's verify run is all the project's checklist holds", async () => {
+    const { project, generator, checks } = setup();
+    project.checklist = withLastVerify(null, {
+      at: "2026-01-05T12:00:00.000Z",
+      machine: { machineId: "m", name: "engine" },
+      branch: "feat/x",
+      pr: 7,
+      run: { declared: false },
+    });
+    checks.checkoutSet("m", "p");
+    await checks.idle();
+    expect(generator.start).toHaveBeenCalledWith("p", "m");
+  });
+});
+
+describe("a machine removed while its checks run", () => {
+  it("leaves the run waiting behind them to end quietly, rejecting nobody's promise", async () => {
+    const { checks, hold, gate } = setup();
+    hold();
+    const seen: string[] = [];
+    const on = (e: unknown) => seen.push(String(e));
+    const before = process.listeners("unhandledRejection");
+    process.removeAllListeners("unhandledRejection");
+    process.on("unhandledRejection", on);
+    try {
+      checks.runNow("p");
+      checks.runNow("p");
+      removed.yes = true;
+      gate.release();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally {
+      process.off("unhandledRejection", on);
+      for (const listener of before) process.on("unhandledRejection", listener);
+    }
+    expect(seen).toEqual([]);
+  });
+
+  it("leaves the run waiting behind them to end quietly when the board closes meanwhile", async () => {
+    const { checks, hold, gate } = setup();
+    hold();
+    const seen: string[] = [];
+    const on = (e: unknown) => seen.push(String(e));
+    const before = process.listeners("unhandledRejection");
+    process.removeAllListeners("unhandledRejection");
+    process.on("unhandledRejection", on);
+    try {
+      checks.runNow("p");
+      checks.runNow("p");
+      closed.yes = true;
+      gate.release();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally {
+      process.off("unhandledRejection", on);
+      for (const listener of before) process.on("unhandledRejection", listener);
+    }
+    expect(seen).toEqual([]);
   });
 });

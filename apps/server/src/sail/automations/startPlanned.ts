@@ -1,7 +1,10 @@
 import {
   taskLabel,
+  SAIL_ACTIVE_STATUSES,
   SAIL_START_PLANNED,
   ReviewSkillRef,
+  activeWorkingBranch,
+  isUnapproved,
   runAgentWorking,
   ranWhere,
   taskHandoffPrompt,
@@ -10,17 +13,19 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import { messageOf } from "../../integrations/util.ts";
+import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
-import { machineAgentHold, STARTS_AGENTS, type AgentHold } from "../limits.ts";
+import { machineWorkingAgents, roomOnMachine, STARTS_AGENTS } from "../limits.ts";
 import {
   defineAutomation,
-  HandedOverError,
+  MachineWaitError,
   RunAbandonedError,
   type ActionResult,
   type Candidate,
   type RunnerResult,
 } from "../types.ts";
+import { heldSkillText } from "./skillText.ts";
 
 export { SAIL_START_PLANNED };
 
@@ -91,11 +96,12 @@ export function notStartable(task: TaskSummary): string | null {
   // is startable like any other; once the agent has moved it, it is no longer in Planned.
   if (task.progress.total === 0) return "it has no plan";
   if (task.blocked) return "it's blocked by unfinished tasks";
+  if (isUnapproved(task)) return "it needs approval";
   return null;
 }
 
 /** Appended to the work prompt: nobody is there to answer, and where the agent's own skill comes from. */
-function unattendedNote(skill: ReviewSkillRef): string {
+function unattendedNote(skill: ReviewSkillRef, text: string | null): string {
   const lines = [
     "",
     "You were started by Sail and nobody is watching this session, so you can't ask the user anything, " +
@@ -104,7 +110,11 @@ function unattendedNote(skill: ReviewSkillRef): string {
       "blocked with a note saying what you need, and stop. Move the task to review when the work is done.",
   ];
   if (skill.source !== "builtin") {
-    lines.push(`For how to implement the work, read the skill "${skill.name}" at ${skill.path} and follow it.`);
+    lines.push(
+      text === null
+        ? `For how to implement the work, read the skill "${skill.name}" at ${skill.path} and follow it.`
+        : `For how to implement the work, follow the skill "${skill.name}":\n\n${text}`,
+    );
   }
   return lines.join("\n");
 }
@@ -135,6 +145,124 @@ export function workingAgents(services: Services, now: Date): number {
     // A run a machine's Sail made takes that machine's room, not this server's.
     return run && !run.machine ? runAgentWorking(task, run, at) : false;
   }).length;
+}
+
+/** One per entry into Planned, so moving a task out and back in is another try. */
+const startKey = (task: TaskSummary) => `start:${task.id}:${task.statusChangedAt}`;
+
+/** The agent automations, whose runs take room. */
+const agentKeys = (services: Services) =>
+  services.sail
+    .automations()
+    .filter((a) => a.needsAgent)
+    .map((a) => a.key);
+
+/** Every agent Sail has at work on this server for a board: its runs, and the threads they started that still work. */
+export const agentsAtWork = (services: Services, now: Date): number =>
+  services.sail.usage(agentKeys(services), new Date(0).toISOString()).active + workingAgents(services, now);
+
+/**
+ * Whether Start planned would start `task` once there is room: it can be started, its attempt isn't spent, and the
+ * automation is on for it, not in preview and not paused there.
+ */
+export function wouldStart(services: Services, task: TaskSummary): boolean {
+  const { sail } = services;
+  if (notStartable(task) !== null || sail.hasRun(SAIL_START_PLANNED, startKey(task), false)) return false;
+  const self = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
+  const resolved = self && sail.resolve(self, task.projectId, task.parent?.id ?? null);
+  return resolved?.enabled === true && !resolved.preview && !sail.isAutoPaused(SAIL_START_PLANNED, task.projectId);
+}
+
+/**
+ * What the board has taken of a machine, as far as it knows: its runs and agents at work there, the tasks it handed it
+ * that haven't started, and those on their way to it. `wanting` says whether it has more of its tasks to start there.
+ * `starting` are tasks this pass is deciding on: a held one among them isn't counted as waiting, or its own start would
+ * need a second slot.
+ */
+export function machineTaken(
+  services: Services,
+  machineId: string,
+  now: Date,
+  starting: ReadonlySet<string> = new Set(),
+): { taken: number; wanting: boolean; pending: number } {
+  const { sail, tasks, holds } = services;
+  const planned = tasks.summaries({ status: "planned" });
+  // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
+  const held = planned.filter((task) => holds.get(task.id)?.machineId === machineId && wouldStart(services, task));
+  const waiting = held.filter((task) => !starting.has(task.id));
+  // Cortex's own start of a task set to run on the machine is one too, until the hand-over that comes with it. Once the
+  // machine holds the task, the start counts as its active run (`sail.usage`, ADR 0042), in Planned or out of it.
+  const onTheWay = planned.filter(
+    (task) =>
+      !holds.get(task.id) &&
+      taskRunsOn(services, task.id).machineId === machineId &&
+      sail
+        .runsForTask(task.id, 20)
+        .some(
+          (r) =>
+            r.automation === SAIL_START_PLANNED && !r.machine && !r.dryRun && SAIL_ACTIVE_STATUSES.includes(r.status),
+        ),
+  );
+  const { active } = sail.usage(agentKeys(services), new Date(0).toISOString(), machineId);
+  const taken = active + machineWorkingAgents(services, machineId, now) + waiting.length + onTheWay.length;
+  // Only a task Start planned would start takes a turn: one that is blocked, say, would hold the other boards back.
+  const wanting =
+    held.length > 0 ||
+    planned.some(
+      (task) =>
+        !holds.get(task.id) && taskRunsOn(services, task.id).machineId === machineId && wouldStart(services, task),
+    );
+  return { taken, wanting, pending: waiting.length + onTheWay.length };
+}
+
+/**
+ * How many more tasks a machine can start now, as far as the board knows: its limit, less what the board has taken of
+ * it (machineTaken). On a machine that works for several boards, also the machine's limit for all of them, less what
+ * the others have taken, with boards taking turns (roomOnMachine). Quiet hours and the daily caps are left to the
+ * machine, which goes by its own clock: it then keeps at most this many waiting there.
+ */
+export function machineRoom(services: Services, machineId: string, now: Date): number {
+  return machineRoomOf(services, machineId, now).room;
+}
+
+/**
+ * machineRoom, with how many of the tasks it counts the machine holds or is being handed without having started them
+ * (`pending`): what the machine's own count of its free slots doesn't know of yet (picking.ts).
+ */
+export function machineRoomOf(
+  services: Services,
+  machineId: string,
+  now: Date,
+  starting?: ReadonlySet<string>,
+): { room: number; pending: number } {
+  const { taken, pending } = machineTaken(services, machineId, now, starting);
+  const own = services.sail.machineLimits(machineId).here.maxConcurrent - taken;
+  const room = Math.max(0, Math.min(own, roomOnMachine(services.sail.machineShareOn(machineId, now), taken)));
+  return { room, pending };
+}
+
+/**
+ * The first of `candidates` each machine has room for, in their order. A task on Any machine takes the room of the
+ * machine the board would pick for it with what is left (`picksFor`); the start picks again with the latest word.
+ */
+function withinRoom(
+  services: Services,
+  candidates: Candidate[],
+  now: Date,
+  picksFor?: (taskId: string, roomOf: (machineId: string) => number) => string | null,
+): Candidate[] {
+  const room = new Map<string, number>();
+  // Each candidate takes one slot below, so the room leaves out the held ones it already counts as waiting.
+  const starting = new Set(candidates.map((c) => c.taskId!));
+  const roomOf = (machineId: string) => room.get(machineId) ?? machineRoomOf(services, machineId, now, starting).room;
+  return candidates.filter((c) => {
+    const where = taskRunsOn(services, c.taskId!);
+    const machineId = where.machineId ?? (where.any && picksFor ? picksFor(c.taskId!, roomOf) : null);
+    if (!machineId) return false;
+    const left = roomOf(machineId);
+    room.set(machineId, left - 1);
+    return left > 0;
+  });
 }
 
 /** What the runner recorded, without the agent's answer. */
@@ -169,25 +297,6 @@ async function leftPlanned(
     if (remaining <= 0) return "late";
     await sleep(Math.min(START_POLL_MS, remaining));
   }
-}
-
-/** When a machine's Sail starts a task handed to it, by what holds it back now. */
-const WHEN_THERE: Record<AgentHold, string> = {
-  "quiet hours": "once its quiet hours end",
-  concurrency: "once one of its agents finishes",
-  "daily run cap": "tomorrow, since it reached its daily run cap",
-  "daily spend cap": "tomorrow, since it reached its daily spend cap",
-};
-
-/** The summary of a start that handed its task to a machine whose own Sail starts it. */
-export function handedOverSummary(services: Services, task: TaskSummary, handed: HandedOverError): string {
-  let hold: AgentHold | null = null;
-  try {
-    hold = machineAgentHold(services, handed.machineId, new Date());
-  } catch {
-    // The machine was removed meanwhile: there is nothing to say about when.
-  }
-  return `Handed ${taskLabel(task)} to ${handed.machineName}; its Sail starts it there${hold ? ` ${WHEN_THERE[hold]}` : ""}`;
 }
 
 const failed = (reason: string, patch: Partial<ActionResult> = {}): ActionResult => ({
@@ -225,20 +334,19 @@ export const startPlanned = defineAutomation({
   schema: ConfigSchema,
   fields: FIELDS,
   defaults: DEFAULTS,
-  check: ({ services, projects, engine, now, handsOver, ownsTask }) => {
+  check: ({ services, projects, engine, now, handsOver, handsOverByRoom, picksFor, ownsTask }) => {
     const self = services.sail.automations().find((a) => a.key === SAIL_START_PLANNED);
     // Priority tasks first, whatever their project; then project order, then board position.
     const candidates = projects
       .flatMap(({ project }, projectIndex) =>
-        // A lane with no folder (General) has nothing to check out, and no T3 project to start a thread in.
-        !project.workspaceRoot && !project.t3ProjectId
+        // A lane with no folder (General) has nothing to check out, and no T3 project to start a thread in. A cloud
+        // server's projects have no folder, only a repository, and start on a machine.
+        !project.workspaceRoot && !project.t3ProjectId && !(handsOverByRoom && project.repository)
           ? []
           : services.tasks
               .summaries({ projectId: project.id, status: "planned" })
               .filter((task) => notStartable(task) === null)
-              // Its project waits for its held tasks to come back, so a hand-over is refused: wait with it rather than
-              // spend the task's one attempt on a refusal.
-              .filter((task) => !(project.waiting && handsOver?.(task.id)))
+              .filter((task) => project.workspaceRoot || project.t3ProjectId || handsOver?.(task.id))
               .map((task) => ({ task, projectIndex })),
       )
       .sort(
@@ -255,11 +363,12 @@ export const startPlanned = defineAutomation({
         return [
           {
             candidate: {
-              dedupeKey: `start:${task.id}:${task.statusChangedAt}`,
+              dedupeKey: startKey(task),
               summary: `start ${taskLabel(task)} "${task.title}"`,
               taskId: task.id,
               // Only handed to a machine that starts it itself: no agent here, so the board's quiet hours and caps
-              // don't hold it back, and the machine's own apply there.
+              // don't hold it back, and the machine's own apply there (on Cortex, which starts it there itself, the
+              // engine applies them: placement.countsOn).
               ...(handsOver?.(task.id) ? { startsNoAgent: true } : {}),
             } satisfies Candidate,
             preview: engine.dryRun || (resolved?.preview ?? false),
@@ -278,20 +387,18 @@ export const startPlanned = defineAutomation({
       // A task a machine's own Sail starts takes none of this server's room, even before its run is back here.
       .filter((c) => ownsTask?.(c.taskId) !== false);
     // Hand-overs take none of the room below.
-    const handOvers = fresh.filter((c) => c.startsNoAgent);
+    const handedOver = fresh.filter((c) => c.startsNoAgent);
+    const handOvers = handsOverByRoom ? withinRoom(services, handedOver, now, picksFor) : handedOver;
     const starts = fresh.filter((c) => !c.startsNoAgent);
     if (starts.length === 0) return [...handOvers, ...previewed];
     // The engine's cap counts runs, which for T3 end once the thread starts: leave room for the threads still working.
-    const agents = services.sail
-      .automations()
-      .filter((a) => a.needsAgent)
-      .map((a) => a.key);
-    const running = services.sail.usage(agents, new Date(0).toISOString()).active;
-    return [
-      ...handOvers,
-      ...starts.slice(0, Math.max(0, engine.maxConcurrent - running - workingAgents(services, now))),
-      ...previewed,
-    ];
+    const running = services.sail.usage(agentKeys(services), new Date(0).toISOString()).active;
+    const atWork = running + workingAgents(services, now);
+    const room = Math.min(
+      engine.maxConcurrent - atWork - services.sail.agentsElsewhere(),
+      roomOnMachine(services.sail.machineShare(now), atWork),
+    );
+    return [...handOvers, ...starts.slice(0, Math.max(0, room)), ...previewed];
   },
   act: async (candidate, { services, runner, run, config, boardUrl }) => {
     const task = services.tasks.summary(candidate.taskId!);
@@ -300,8 +407,16 @@ export const startPlanned = defineAutomation({
 
     const prompt = [
       taskHandoffPrompt({ task, boardUrl, mode: "work", linkedThread: true }),
-      unattendedNote(config.skill),
+      unattendedNote(
+        config.skill,
+        heldSkillText(
+          services,
+          config.skill,
+          services.holds.get(task.id)?.machineId ?? taskRunsOn(services, task.id).machineId,
+        ),
+      ),
     ].join("\n");
+    const working = activeWorkingBranch(task);
     let started: RunnerResult;
     try {
       started = await runner.start({
@@ -320,20 +435,24 @@ export const startPlanned = defineAutomation({
         operation: "taskRun",
         shape: "taskRun",
         options: config,
-        // An integration epic's task starts from its branch whatever the setting says: its PR goes there.
-        ...(task.integrationBranch
-          ? { workspace: { prBase: task.integrationBranch } }
-          : config.baseRef.trim()
-            ? { workspace: { baseRef: config.baseRef.trim() } }
-            : {}),
+        // A task reassigned before it left Planned may have work already (fleet.md#handover-branches). An integration
+        // epic's task starts from its branch whatever the setting says: its PR goes there.
+        ...(working
+          ? { workspace: { branch: working } }
+          : task.integrationBranch
+            ? { workspace: { prBase: task.integrationBranch } }
+            : config.baseRef.trim()
+              ? { workspace: { baseRef: config.baseRef.trim() } }
+              : {}),
       });
     } catch (error) {
       if (error instanceof RunAbandonedError) {
         return { status: "skipped", summary: `Skipped ${taskLabel(task)}: ${error.message}` };
       }
-      // Nothing started here: the machine's own run of the start is the one that counts.
-      if (error instanceof HandedOverError) {
-        return { status: "skipped", summary: handedOverSummary(services, task, error) };
+      // The machine went away as it was handed over. The task goes on waiting for it, and the key is given up so the
+      // pass after it is back starts it.
+      if (error instanceof MachineWaitError) {
+        return { status: "skipped", release: true, summary: `${taskLabel(task)} waits: ${error.message}` };
       }
       // A headless run only ends when the agent does: one that hit its budget or timeout did start.
       const begun = services.tasks.summary(task.id).status !== "planned";

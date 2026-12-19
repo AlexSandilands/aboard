@@ -5,8 +5,13 @@ import { createTestHarness } from "../test/harness.ts";
 
 // gh never answers, so an import a route starts stays pending while the test looks at it.
 function setup() {
-  const h = createTestHarness({ integrations: { runGh: () => new Promise(() => {}) } });
-  const project = h.services.projects.create({ title: "P", workspaceRoot: "/nonexistent/work" });
+  const h = createTestHarness({
+    integrations: { runGh: () => new Promise(() => {}) },
+  });
+  const project = h.services.projects.create({
+    title: "P",
+    repository: "github.com/acme/app",
+  });
   h.services.settings.update({ ticketSystems: [TEST_JIRA] });
   return { ...h, project };
 }
@@ -16,7 +21,10 @@ describe("issue import REST routes", () => {
     const h = setup();
     const res = await h.request("/api/tasks", {
       method: "POST",
-      json: { projectId: h.project.id, sourceUrl: "https://github.com/acme/app/issues/45" },
+      json: {
+        projectId: h.project.id,
+        sourceUrl: "https://github.com/acme/app/issues/45",
+      },
     });
     expect(res.status).toBe(201);
     expect((await res.json()) as TaskDetail).toMatchObject({
@@ -28,7 +36,10 @@ describe("issue import REST routes", () => {
 
   it("rejects a source that isn't an issue, and one given with a plan", async () => {
     const h = setup();
-    const bad = await h.request("/api/tasks", { method: "POST", json: { projectId: h.project.id, sourceUrl: "nope" } });
+    const bad = await h.request("/api/tasks", {
+      method: "POST",
+      json: { projectId: h.project.id, sourceUrl: "nope" },
+    });
     expect(bad.status).toBe(400);
     const planned = await h.request("/api/tasks", {
       method: "POST",
@@ -39,25 +50,58 @@ describe("issue import REST routes", () => {
       },
     });
     expect(planned.status).toBe(400);
-    const untitled = await h.request("/api/tasks", { method: "POST", json: { projectId: h.project.id } });
+    const untitled = await h.request("/api/tasks", {
+      method: "POST",
+      json: { projectId: h.project.id },
+    });
     expect(untitled.status).toBe(400);
   });
 
   it("retries a failed or pending import, but not a finished one", async () => {
     const h = setup();
-    const task = h.services.tasks.create({ projectId: h.project.id, sourceUrl: "PROJ-1" });
-    const early = await h.request(`/api/tasks/${task.id}/import/retry`, { method: "POST" });
+    // A GitHub issue: Cortex reads one itself, while a ticket needs a runner.
+    const task = h.services.tasks.create({
+      projectId: h.project.id,
+      sourceUrl: "https://github.com/acme/app/issues/46",
+    });
+    const early = await h.request(`/api/tasks/${task.id}/import/retry`, {
+      method: "POST",
+    });
     expect(early.status).toBe(200);
 
     h.services.imports.fail(task.id, "No import tool available");
-    const retried = await h.request(`/api/tasks/${task.id}/import/retry`, { method: "POST" });
+    const retried = await h.request(`/api/tasks/${task.id}/import/retry`, {
+      method: "POST",
+    });
     expect(retried.status).toBe(200);
-    expect(((await retried.json()) as TaskSummary).import).toMatchObject({ status: "pending", error: null });
+    expect(((await retried.json()) as TaskSummary).import).toMatchObject({
+      status: "pending",
+      error: null,
+    });
 
-    h.services.imports.complete(task.id, { title: "Done", description: null, labels: [] });
-    expect((await h.request(`/api/tasks/${task.id}/import/retry`, { method: "POST" })).status).toBe(409);
+    h.services.imports.complete(task.id, {
+      title: "Done",
+      description: null,
+      labels: [],
+    });
+    expect(
+      (
+        await h.request(`/api/tasks/${task.id}/import/retry`, {
+          method: "POST",
+        })
+      ).status,
+    ).toBe(409);
 
-    const plain = h.services.tasks.create({ projectId: h.project.id, title: "Plain" });
-    expect((await h.request(`/api/tasks/${plain.id}/import/retry`, { method: "POST" })).status).toBe(404);
+    const plain = h.services.tasks.create({
+      projectId: h.project.id,
+      title: "Plain",
+    });
+    expect(
+      (
+        await h.request(`/api/tasks/${plain.id}/import/retry`, {
+          method: "POST",
+        })
+      ).status,
+    ).toBe(404);
   });
 });

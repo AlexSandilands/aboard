@@ -437,6 +437,33 @@ export interface MergeTarget {
   squashMessage?: CommitMessage;
 }
 
+/** A branch `ensureBranch` made, or found already there. */
+export interface HostBranch {
+  branch: string;
+  /** The repository's default branch, which a new branch starts from. */
+  defaultBranch: string;
+  /** False when the host already had the branch (switching back and forth, or a branch made by hand). */
+  created: boolean;
+}
+
+/**
+ * Why git wouldn't take `name` as a branch (`git check-ref-format --branch`, in short), or null when it would. Checked
+ * before a host is asked, so a bad name gets git's reason rather than the host's.
+ */
+export function branchNameProblem(name: string): string | null {
+  if (name === "" || name === "@") return "it is empty";
+  if (name.startsWith("-")) return "it starts with a dash";
+  // oxlint-disable-next-line no-control-regex -- git refuses control characters in a ref
+  if (/[\x00-\x20\x7f~^:?*[\\]/.test(name)) return "it has a space or one of ~ ^ : ? * [ \\";
+  if (name.includes("..") || name.includes("@{")) return "it has .. or @{";
+  if (name.startsWith("/") || name.endsWith("/") || name.includes("//")) return "it has an empty part between slashes";
+  if (name.endsWith(".")) return "it ends with a dot";
+  if (name.split("/").some((part) => part.startsWith(".") || part.endsWith(".lock"))) {
+    return "a part starts with a dot or ends with .lock";
+  }
+  return null;
+}
+
 /** The commands an agent fixing a PR runs to read it and reply on it, in the host's own CLI. */
 export interface PrAgentHints {
   /** Lists the PR's checks. */
@@ -473,8 +500,6 @@ export interface GitHostCapabilities {
   subIssues: boolean;
   /** Milestones, which an import turns into an epic of their open issues. */
   milestones: boolean;
-  /** Making a private repository for the backup. */
-  createRepo: boolean;
   /** CI the board can read and rerun (GitHostCi): GitHub Actions on GitHub. */
   ci: boolean;
 }
@@ -484,6 +509,12 @@ export interface GitHostCapabilities {
  * makes. A method for a host the CLI isn't signed in to throws an AppError saying how to sign in. Failures are
  * GitHostError (or AppError), with messages safe to show.
  */
+/** The repository a call is about (`owner/name`) and its host: what a cloud server's app token is asked for. */
+export interface RepoAt {
+  host: string;
+  repo: string;
+}
+
 export interface GitHost extends GitHostReads, GitHostCi {
   readonly kind: GitHostKind;
   readonly definition: GitHostDefinition;
@@ -501,6 +532,12 @@ export interface GitHost extends GitHostReads, GitHostCi {
   reaches(host: string): boolean;
   /** Throws an AppError saying how to sign in, unless the CLI is installed and signed in to `host`. */
   requireSignedIn(host: string): Promise<void>;
+  /**
+   * Whether this server may merge in the repository, where its own login decides that rather than a snapshot's
+   * `canMerge`: a cloud server's app (ADR 0034), whose grant holds whoever read the PR last, a machine for a task it
+   * holds included. Left out where the snapshot's reading stands.
+   */
+  mergeAllowed?(at: RepoAt): Promise<boolean>;
   /**
    * Whether an unfinished PR on the host keeps a Review task from Done. github.com always does, so not knowing yet
    * whether gh works can't let one merge finish a task whose other PR is open. Other hosts only while they're polled.
@@ -563,13 +600,25 @@ export interface GitHost extends GitHostReads, GitHostCi {
   /** Posts a conversation comment on the PR as the signed-in account. */
   postComment(ref: PrRef, body: string): Promise<PostedComment>;
   /** Replaces the text of a conversation comment the signed-in account posted. */
-  editComment(host: string, nodeId: string, body: string): Promise<PostedComment>;
+  editComment(at: RepoAt, nodeId: string, body: string): Promise<PostedComment>;
   /** Replies on a review thread as the signed-in account. */
-  replyOnThread(host: string, threadId: string, body: string): Promise<void>;
+  replyOnThread(at: RepoAt, threadId: string, body: string): Promise<void>;
   /** Resolves one review thread as the signed-in account. Throws AppError. */
-  resolveReviewThread(host: string, threadId: string): Promise<void>;
+  resolveReviewThread(at: RepoAt, threadId: string): Promise<void>;
   /** The open PR from `head` into the default branch, opened as a draft when there is none. Never merged. */
   ensurePr(input: EpicPrInput): Promise<{ number: number; url: string; created: boolean }>;
+  /**
+   * A PR from `head` in the place of `ref`: the same title, description, base and draft state, saying which one it
+   * carries on from. The open one from `head` into that base when there is one. `ref` itself is left as it is.
+   */
+  continuePr(ref: PrRef, head: string): Promise<{ number: number; url: string; created: boolean }>;
+  /**
+   * Makes `branch` on the host from the newest commit on the repository's default branch, where there is no checkout
+   * to push it from (an epic's integration branch on a cloud server). An existing branch is used as it is, never moved,
+   * also when someone makes it at the same moment; the default branch itself and names git refuses are refused. Throws
+   * AppError.
+   */
+  ensureBranch(at: RepoAt, branch: string): Promise<HostBranch>;
   /** Replaces a PR's description. Throws AppError. */
   setPrBody(ref: PrRef, body: string): Promise<void>;
   /** The URLs of an issue's sub-issues, in the host's order; none for an issue without any. */
@@ -577,11 +626,6 @@ export interface GitHost extends GitHostReads, GitHostCi {
   getMilestone(ref: MilestoneRef): Promise<HostMilestone>;
   /** The URLs of a milestone's open issues, oldest first; never its pull requests. */
   listMilestoneIssues(ref: MilestoneRef): Promise<string[]>;
-  /**
-   * Makes a private repository under the signed-in account on the kind's main host, for the backup. `webUrl` is its
-   * page, `pushUrl` what git pushes to, over the protocol the CLI tells git to use.
-   */
-  createRepo(name: string, opts: { description: string }): Promise<{ webUrl: string; pushUrl: string }>;
   /** The CLI commands an agent fixing the PR runs. Pure. */
   agentHints(pr: { host: string; repo: string; number: number }): PrAgentHints;
 

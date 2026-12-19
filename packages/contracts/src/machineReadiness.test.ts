@@ -11,10 +11,6 @@ import type { Machine, MachineReadinessItem } from "./fleet.ts";
 import type { ModelTiers } from "./modelTiers.ts";
 import type { ProviderSetting } from "./providers.ts";
 
-const NOW = Date.parse("2026-11-29T10:00:00Z");
-const fresh = new Date(NOW - 60_000).toISOString();
-const stale = new Date(NOW - 60 * 60_000).toISOString();
-
 const item = (id: string, state: MachineReadinessItem["state"]): MachineReadinessItem => ({
   id,
   group: "cli",
@@ -38,7 +34,6 @@ const engine = (over: Partial<Machine> = {}): ReadyMachine => ({
   t3: { state: "connected", detail: null },
   os: { id: "arch", name: "Arch Linux", packageManager: "pacman" },
   readiness: [item("tmux", "ok"), item("cli:claude-code", "ok"), item("cli:codex", "ok")],
-  ssh: { target: "riv@engine", state: "ok", detail: null, fix: null, checkedAt: fresh },
   ...over,
 });
 
@@ -103,7 +98,7 @@ describe("what a machine is ready for", () => {
       missing: [{ name: "tmux", fix: { command: "sudo pacman -S tmux" } }],
     });
     for (const harness of ["claude-code", "codex"] as const) {
-      expect(cliSessionAvailability(m, harness, NOW)).toEqual({
+      expect(cliSessionAvailability(m, harness)).toEqual({
         state: "unavailable",
         reason: "tmux isn't installed on engine",
       });
@@ -113,34 +108,20 @@ describe("what a machine is ready for", () => {
   it("turns off only the CLI that is missing", () => {
     const m = engine({ readiness: [item("tmux", "ok"), item("cli:claude-code", "ok"), item("cli:codex", "missing")] });
     expect(group(m, "cli")?.state).toBe("partial");
-    expect(cliSessionAvailability(m, "codex", NOW)).toEqual({
+    expect(cliSessionAvailability(m, "codex")).toEqual({
       state: "unavailable",
       reason: "codex isn't installed on engine",
     });
-    expect(cliSessionAvailability(m, "claude-code", NOW).state).toBe("available");
+    expect(cliSessionAvailability(m, "claude-code").state).toBe("available");
   });
 
-  it("turns off CLI sessions for a fresh failed ssh login or no SSH route, but not a stale one", () => {
-    const failing = (checkedAt: string, fix: string | null = "ssh-copy-id riv@engine") =>
-      engine({
-        ssh: {
-          target: "riv@engine",
-          state: "failing",
-          detail: "Permission denied",
-          fix: fix ? { command: fix, where: "here" } : null,
-          checkedAt,
-        },
-      });
-    expect(cliSessionAvailability(failing(fresh), "codex", NOW)).toEqual({
+  it("turns sessions off on Windows, where there is no tmux", () => {
+    expect(cliSessionAvailability(engine({ platform: "win32" }), "claude-code")).toEqual({
       state: "unavailable",
-      reason: "The board can't log in to engine over SSH without a password",
+      reason: "tmux, which a session runs in, isn't on engine (Windows)",
     });
-    expect(cliSessionAvailability(failing(stale), "codex", NOW).state).toBe("unknown");
-    // A machine that didn't answer on ssh: no password to blame.
-    expect(cliSessionsBlocked(failing(fresh, null), NOW)).toBe("The board can't open an SSH session on engine");
-    const none = engine({ ssh: { target: null, state: "none", detail: null, fix: null, checkedAt: fresh } });
-    expect(cliSessionsBlocked(none, NOW)).toBe("There's no SSH route to engine");
-    expect(group(none, "cli")?.missing.map((r) => r.words)).toEqual(["No SSH route"]);
+    const noTmux = engine({ readiness: [item("tmux", "missing")] });
+    expect(cliSessionsBlocked(noTmux)).toBe("tmux isn't installed on engine");
   });
 
   it("never turns anything off for a runner that can't tell, or a machine that isn't connected", () => {
@@ -149,17 +130,17 @@ describe("what a machine is ready for", () => {
     expect(group(older, "cli")?.rows.find((r) => r.id === "tmux")?.detail).toBe(
       "engine's runner (1.4.2) doesn't report this. Update it to check.",
     );
-    expect(cliSessionAvailability(older, "claude-code", NOW).state).toBe("unknown");
+    expect(cliSessionAvailability(older, "claude-code").state).toBe("unknown");
     const away = engine({ connection: "unreachable", readiness: [item("tmux", "missing")] });
-    expect(cliSessionAvailability(away, "claude-code", NOW).state).toBe("unknown");
-    expect(cliSessionsBlocked(away, NOW)).toBeNull();
+    expect(cliSessionAvailability(away, "claude-code").state).toBe("unknown");
+    expect(cliSessionsBlocked(away)).toBeNull();
   });
 
   it("lists only the providers in use, and says which are left out", () => {
     const view = machineReadiness(engine(), ["claude-code"], ["claude-code", "codex", "copilot-cli"]);
     expect(view.groups.map((g) => g.id)).toEqual(["headless", "cli"]);
     expect(view.groups[0]!.rows.map((r) => r.name)).toEqual(["claude", "gh", "git push"]);
-    expect(view.groups[1]!.rows.map((r) => r.name)).toEqual(["ssh riv@engine", "tmux", "claude"]);
+    expect(view.groups[1]!.rows.map((r) => r.name)).toEqual(["tmux", "claude"]);
     expect(view.notChecked).toEqual(["codex", "copilot-cli"]);
   });
 

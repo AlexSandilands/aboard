@@ -1,30 +1,40 @@
 import {
   BRAND,
-  BridgeReply,
+  StopTaskBody,
+  GiveUpBody,
+  CleanTaskRequest,
+  CodeStateRequest,
+  type CleanedTask,
+  CONNECTION_PATH,
   ChangesQuery,
-  HandOverRequest,
-  HeldEditRequest,
   FLEET_CHANGES_PATH,
   FLEET_DESCRIPTOR_PATH,
-  FLEET_EDITS_PATH,
-  FLEET_REPLIES_PATH,
-  FLEET_REFERENCES_PATH,
-  ReferencesUpdate,
-  ReleaseQuery,
   FLEET_TASKS_PATH,
-  FLEET_PAIR_PATH,
+  FLEET_FENCES_PATH,
+  type FenceFloors,
   MACHINE_PROTOCOL_VERSION,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
+  FLEET_STORES_PATH,
   FLEET_UPDATE_PATH,
   FLEET_ATTACHMENTS_PATH,
   MACHINE_ATTACHMENT_FILENAME_HEADER,
   FLEET_JOBS_PATH,
   FLEET_SETTINGS_PATH,
   FLEET_TRANSCRIPT_PATH,
+  FLEET_PROVIDERS_PATH,
+  MachineProvidersRequest,
+  limitProviders,
+  type MachineProviderReport,
+  type ProviderReportPart,
+  type UserMcpServersReport,
+  fleetLinkStatusPath,
+  LinkStatusRequest,
+  type LinkStatusReply,
   FLEET_T3_PATH,
   FLEET_T3_CONNECT_PATH,
   FLEET_SESSIONS_PATH,
+  FLEET_DETACHED_SESSIONS_PATH,
   MAX_ATTACHMENT_BYTES,
   FLEET_SAIL_PATH,
   FLEET_PROJECTS_PATH,
@@ -36,22 +46,24 @@ import {
   SetMachineCheckoutRequest,
   type MachineCheckout,
   type MachineProjectsResponse,
-  type Project,
   MachineJobQuery,
   MachineSettingsInput,
   MachineTranscriptRequest,
-  PairMachineInput,
+  keptOnMachine,
+  notSharingSessions,
+  type SessionsNotShared,
   UpdateMachineRequest,
   serverPlatformOf,
-  taskLabel,
+  localTimeZone,
   type ChangesResponse,
-  type CopiedProject,
+  type GaveUp,
+  type StoppedWork,
   type MachineSailAck,
   type MachineCapability,
   type MachineDescriptor,
   type MachineSession,
   type MachineStatusInput,
-  type PairMachineResult,
+  type OutwardStatus,
 } from "@repo/contracts";
 import { existsSync } from "node:fs";
 import type { Hono } from "hono";
@@ -59,9 +71,9 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { checkCheckout, shortenHome, suggestCheckouts } from "../../integrations/fleet/projectFolders.ts";
-import { machinePairingOf, peerAddress } from "../guard.ts";
+import { machinePairingOf } from "../guard.ts";
 import { AppError } from "../../errors.ts";
-import { elapsed, logInfo } from "../../integrations/util.ts";
+import { elapsed, logInfo, messageOf } from "../../integrations/util.ts";
 import { errorResponse, handle, idParam, noContent, parseBody, parseQuery } from "../respond.ts";
 
 /**
@@ -73,8 +85,8 @@ export const BOARD_POLL_GAP_MS = 2 * 60_000;
 /** How long a status answer waits for the login checks, which start programs and may reach for the network. */
 const STATUS_LOGINS_WAIT_MS = 4_000;
 
-const CAPABILITIES: MachineCapability[] = [
-  "pairing",
+/** What a runner says it can do. Exported for tests that play an older one. */
+export const CAPABILITIES: MachineCapability[] = [
   "status",
   "update",
   "tasks",
@@ -84,7 +96,6 @@ const CAPABILITIES: MachineCapability[] = [
   "sail",
   "t3Connect",
   "launchTokens",
-  "taskSessions",
   "tasklessJobs",
   "releaseIfIdle",
   "prerequisiteFixes",
@@ -92,16 +103,30 @@ const CAPABILITIES: MachineCapability[] = [
   "codeState",
   "t3Runs",
   "attachmentsBack",
+  "reassign",
+  "projectWork",
+  "detachedSessions",
+  "boards",
+  "providerReports",
+  "checklistProposals",
+  "skills",
+  "activityReports",
+  "baseMergeChecks",
+  "imports",
+  "fsBrowse",
+  "projectIcons",
 ];
 
 /**
  * The machine API (docs/features/fleet.md#the-machine-api). Every server says who it is; the rest is a
- * runner's. The guard has already checked the token of everything but the descriptor and the pairing exchange, so a
- * route added here under `/fleet/` is behind it without doing anything.
+ * runner's. The guard lets everything but the descriptor in only over the connection the runner opened (guard.ts), so
+ * a route added here under `/fleet/` is behind it without doing anything.
  */
-export function registerFleetApiRoutes(app: Hono, { services, integrations, config, instanceId }: AppContext): void {
-  const role = config.role ?? "board";
-  const hosted = Boolean(config.hostedBy);
+export function registerFleetApiRoutes(
+  app: Hono,
+  { services, integrations, config, instanceId, outward, runner }: AppContext,
+): void {
+  const { role } = config;
   const descriptor = (): MachineDescriptor => ({
     id: BRAND.id,
     instanceId,
@@ -109,10 +134,9 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
     version: BRAND.version,
     protocolVersion: MACHINE_PROTOCOL_VERSION,
     role,
-    // A board's own runner keeps cloning projects by itself (ADR 0019), so it never says `checkouts`.
-    capabilities: role === "runner" ? (hosted ? CAPABILITIES : [...CAPABILITIES, "checkouts", "t3Projects"]) : [],
-    paired: services.fleetAuth.paired(),
-    updatesWithApp: Boolean(config.hostedBy),
+    capabilities: role === "runner" ? [...CAPABILITIES, "checkouts", "t3Projects"] : [],
+    paired: Boolean(outward?.board()),
+    updatesWithApp: Boolean(config.insideCortex),
   });
 
   app.get(
@@ -120,21 +144,12 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
     handle((c) => c.json(descriptor())),
   );
   if (role !== "runner") return;
+  if (outward)
+    app.get(
+      CONNECTION_PATH,
+      handle((c) => c.json(outward.status() satisfies OutwardStatus)),
+    );
 
-  app.post(
-    FLEET_PAIR_PATH,
-    handle(async (c) => {
-      const input = await parseBody(c, PairMachineInput);
-      // A runner a board hosts works for other boards: the one it runs inside has the tasks already.
-      if (config.hostedBy && input.board.instanceId === config.hostedBy) {
-        throw new AppError("CONFLICT", "This is the board's own machine: its tasks already run here.");
-      }
-      const { token, tokenId } = services.fleetAuth.pair(input, peerAddress(c));
-      // The one response that carries a token; nothing may keep it.
-      c.header("cache-control", "no-store");
-      return c.json({ token, tokenId, instanceId } satisfies PairMachineResult);
-    }),
-  );
   app.get(
     FLEET_SESSION_PATH,
     handle((c) => {
@@ -142,16 +157,22 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
       return c.json({ tokenId, board, pairedAt, machine: descriptor() } satisfies MachineSession);
     }),
   );
-  // The board unpairing itself: its token stops working at once.
+  // The board letting go of the machine: it stops connecting to it.
   app.delete(
     FLEET_SESSION_PATH,
     handle((c) => {
-      services.fleetAuth.revoke(machinePairingOf(c).tokenId);
+      machinePairingOf(c);
+      outward?.forget();
       return noContent(c);
     }),
   );
 
   const { logins, readiness, updater, folders } = integrations.runnerHost;
+  /**
+   * The machine's own Share session history switch, read from its file at every ask so the owner's change applies at
+   * once. A store with no runner around it is a test's: it has no file, so it is on, as a machine without one is.
+   */
+  const machineSharesSessions = (): boolean => runner?.sessionSharing.read() ?? true;
   /** Each of the board's projects here with a repository, and the folder the user chose for it (ADR 0019). */
   const checkouts = (): MachineCheckout[] =>
     services.workingCopies.checkouts().map(({ boardId, title, checkout }) => ({
@@ -160,6 +181,15 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
       path: checkout ? shortenHome(checkout, folders.home) : null,
       state: checkout === null ? "not-set-up" : existsSync(checkout) ? "ready" : "missing",
     }));
+  // A board the server deleted: its store here goes too (ADR 0038).
+  app.delete(
+    `${FLEET_STORES_PATH}/:boardId`,
+    handle(async (c) => {
+      const why = (await runner?.dropStore(c.req.param("boardId") ?? "")) ?? null;
+      if (why) throw new AppError("CONFLICT", why);
+      return noContent(c);
+    }),
+  );
   // What the board shows of this machine, read every half minute while it is connected.
   app.get(
     FLEET_STATUS_PATH,
@@ -172,7 +202,7 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
       return c.json({
         version: BRAND.version,
         platform: serverPlatformOf(process.platform, process.arch) ?? `${process.platform}-${process.arch}`,
-        runsInFlight: integrations.runnerHost.workInFlight(),
+        runsInFlight: integrations.runnerHost.machineWorkInFlight(),
         logins: found,
         update: updater.state(),
         selfUpdate: updater.available(),
@@ -182,7 +212,9 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
         os: ready?.os ?? null,
         readiness: ready?.items ?? null,
         sudo: ready?.sudo ?? null,
-        ...(hosted ? {} : { checkouts: checkouts() }),
+        timeZone: localTimeZone(),
+        checkouts: checkouts(),
+        sharesSessions: machineSharesSessions(),
       } satisfies MachineStatusInput);
     }),
   );
@@ -193,113 +225,95 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
     handle(async (c) => c.json(updater.request(await parseBody(c, UpdateMachineRequest)))),
   );
 
-  // Held tasks (docs/features/fleet.md#held-tasks): the board hands a task over, reads what changed, sends
-  // its own edits and takes the task back.
-  const { bridge, checkouts: clones } = integrations.runnerHost;
+  // A task of the board's that runs here (docs/features/fleet.md#held-tasks): the board stops and takes back work on it,
+  // each call carrying the task, and reads this runner's log of what its own Sail did.
+  const { bridge } = integrations.runnerHost;
   const copies = services.workingCopies;
   copies.onAppended(() => bridge.wake());
-  /** Per paired board, when it last polled, so only its first poll after a gap is said. */
+  /** Per board it works for, when it last polled, so only its first poll after a gap is said. */
   const lastPolls = new Map<string, number>();
 
-  /**
-   * The runner's project for one the board hands a task of, as the user set it up here (ADR 0019). A project with no
-   * repository needs no folder. A hosted runner still clones on its own, the first time.
-   */
-  const projectForHandOver = async (request: HandOverRequest): Promise<{ project: Project; known: boolean }> => {
-    const known = copies.projectFor(request.project);
-    const machine = request.machineName || services.settings.get().machineName;
-    if (hosted)
-      return {
-        project: known ?? copies.adoptProject(request.project, await clones.ensure(request.project)),
-        known: !!known,
-      };
-    if (!request.checkouts) {
-      throw new AppError(
-        "CONFLICT",
-        `The board is older than ${machine}'s runner, which needs each project's folder chosen first; update the board`,
-      );
-    }
-    if (!request.project.remote) {
-      return { project: known ?? copies.adoptProject(request.project, null), known: !!known };
-    }
-    const checkout = copies.checkoutOf(request.project);
-    if (!known || checkout === null) {
-      throw new AppError(
-        "CONFLICT",
-        `${request.project.title} isn't set up on ${machine}: choose its folder there under Settings › Fleet › ${machine} › Projects`,
-      );
-    }
-    if (!existsSync(checkout)) {
-      throw new AppError(
-        "CONFLICT",
-        `${request.project.title}'s folder on ${machine}, ${shortenHome(checkout, folders.home)}, isn't there any more: set it up again under Settings › Fleet › ${machine} › Projects`,
-      );
-    }
-    return { project: known, known: true };
-  };
-
+  // What a task Cortex runs here has of its code (Orchestrate's machine_status). It comes with the request: there is no
+  // copy of it here (ADR 0042).
   app.post(
-    FLEET_TASKS_PATH,
-    handle(async (c) => {
-      const request = await parseBody(c, HandOverRequest);
-      const label = taskLabel(request.identity);
-      const startedAt = Date.now();
-      const { project, known } = await projectForHandOver(request);
-      if (!known) {
-        logInfo(
-          console,
-          "fleet",
-          `handed ${label}: ${request.project.title} is new here, at ${project.workspaceRoot ?? "no folder (it has no repository)"} (${elapsed(Date.now() - startedAt)})`,
-        );
-      }
-      const position = copies.accept(request, project);
-      logInfo(
-        console,
-        "fleet",
-        `holding ${label} of ${request.project.title} (${request.state.task.status}), in ${project.workspaceRoot ?? "no folder"}; log at ${position.head}`,
-      );
-      // A project new here gets the board's Sail switches for it now, and so does an epic: its own went with its row
-      // when the last task of it left.
-      if (!known || request.epicId) services.runnerSail.reapply();
-      return c.json(position);
-    }),
-  );
-  // The tasks held ones point at, as the board has them now (a blocker finished there), and each held one's epic.
-  app.put(
-    FLEET_REFERENCES_PATH,
-    handle(async (c) => {
-      // A task is in another epic: that epic's own Sail switches, as at a hand-over.
-      if (copies.refreshReferences(await parseBody(c, ReferencesUpdate))) services.runnerSail.reapply();
-      return noContent(c);
-    }),
-  );
-  // What a held task has that origin doesn't, read by the board before it moves the task to another machine (#234).
-  app.get(
     `${FLEET_TASKS_PATH}/:id/code`,
-    handle(async (c) => c.json(await integrations.runnerHost.release.codeState(idParam(c)))),
-  );
-  app.delete(
-    `${FLEET_TASKS_PATH}/:id`,
     handle(async (c) => {
-      const id = idParam(c);
-      let label = id;
-      try {
-        label = taskLabel(services.tasks.summary(id));
-      } catch {
-        // Not here (given back already): its id says which.
-      }
-      const position = await integrations.runnerHost.release.release(id, parseQuery(c, ReleaseQuery));
-      logInfo(console, "fleet", `gave ${label} back to the board; log at ${position.head}`);
-      return c.json(position);
+      const request = await parseBody(c, CodeStateRequest);
+      if (request.carried.task.id !== idParam(c)) throw new AppError("VALIDATION", "The task isn't the one named");
+      return c.json(await integrations.runnerHost.release.codeState(request));
     }),
   );
-  // The board's poll: what it hasn't applied yet, and what this runner asks of it. Held open while there is neither.
+  // What this machine's agent CLIs are, the models they list and their plan limits, for the board's Settings and Stats
+  // (docs/features/plan-limits.md). Each part is read on its own: one that fails says why, and the others still answer.
+  app.post(
+    FLEET_PROVIDERS_PATH,
+    handle(async (c) => {
+      const { parts, refresh } = await parseBody(c, MachineProvidersRequest);
+      const readers: Record<ProviderReportPart, () => Promise<unknown>> = {
+        providers: () => integrations.providers(refresh, "all"),
+        models: () => integrations.agentModels(refresh),
+        limits: () => integrations.providerLimits(refresh),
+        userMcp: async () => {
+          const harnesses = limitProviders(services.settings.get());
+          const lists = await Promise.all(harnesses.map((h) => integrations.userMcpServers(h, refresh)));
+          return Object.fromEntries(harnesses.map((h, i) => [h, lists[i] ?? null])) satisfies UserMcpServersReport;
+        },
+      };
+      const report: Record<string, unknown> = {};
+      await Promise.all(
+        [...new Set(parts)].map(async (part) => {
+          try {
+            const value = await readers[part]();
+            report[part] = { ok: true, value, readAt: new Date().toISOString() };
+          } catch (error) {
+            report[part] = { ok: false, error: messageOf(error), readAt: new Date().toISOString() };
+          }
+        }),
+      );
+      return c.json(report as MachineProviderReport);
+    }),
+  );
+  // Ends what works on a task here (fleet.md#stopping-a-running-task). The task stays. It comes with the stop: there is
+  // no copy of it here (ADR 0042).
+  app.post(
+    `${FLEET_TASKS_PATH}/:id/stop`,
+    handle(async (c) => {
+      const { carried, fence } = await parseBody(c, StopTaskBody);
+      const reason = "it was stopped from the board";
+      return c.json(
+        (await integrations.runnerHost.stopper.stop(
+          idParam(c),
+          reason,
+          carried.task.links,
+          fence,
+        )) satisfies StoppedWork,
+      );
+    }),
+  );
+  // What this machine refuses below, per task: a board whose counts went back catches up before it sends a start here.
+  app.get(FLEET_FENCES_PATH, (c) => c.json({ fences: services.holds.floors() } satisfies FenceFloors));
+  // The board telling this machine it lost a task (fleet.md#the-old-machine-gives-up).
+  app.post(
+    `${FLEET_TASKS_PATH}/:id/give-up`,
+    handle(async (c) => {
+      const { carried, fence, links } = await parseBody(c, GiveUpBody);
+      return c.json((await integrations.runnerHost.release.giveUp(idParam(c), carried, fence, links)) satisfies GaveUp);
+    }),
+  );
+  // Cortex done with a task here (ADR 0042): the worktrees made for it that hold nothing to lose go.
+  app.post(
+    `${FLEET_TASKS_PATH}/:id/clean`,
+    handle(async (c) => {
+      const request = await parseBody(c, CleanTaskRequest);
+      if (request.carried.task.id !== idParam(c)) throw new AppError("VALIDATION", "The task isn't the one named");
+      return c.json((await integrations.runnerHost.release.clean(request)) satisfies CleanedTask);
+    }),
+  );
+  // The board's poll: what it hasn't applied yet. Held open while there is nothing.
   app.get(
     FLEET_CHANGES_PATH,
     handle(async (c) => {
       const query = parseQuery(c, ChangesQuery);
-      if (query.prefix !== undefined) copies.setNumbering(query.prefix, query.counter ?? 0);
-      bridge.touch();
       const { tokenId, board } = machinePairingOf(c);
       const polledAt = Date.now();
       const lastPoll = lastPolls.get(tokenId);
@@ -315,31 +329,15 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
       lastPolls.set(tokenId, polledAt);
       const read = (): ChangesResponse => ({
         ...copies.changes(query.after, query.epoch),
-        requests: bridge.take(),
         sail: { revision: services.runnerSail.revision(), paused: services.sail.status().paused },
         settingsRevision: copies.settingsRevision(),
       });
       let changes = read();
-      if (changes.entries.length === 0 && changes.requests.length === 0 && query.wait > 0) {
+      if (changes.entries.length === 0 && query.wait > 0) {
         await bridge.wait(query.wait);
         changes = read();
-        bridge.touch();
       }
       return c.json(changes);
-    }),
-  );
-  app.post(
-    FLEET_EDITS_PATH,
-    handle(async (c) => {
-      // An edit this version can't read (a newer board's) still gets a verdict, with the task's state logged: an
-      // error here would leave the board showing an edit the task never took.
-      const raw = await parseBody(c, z.looseObject({ id: z.string().min(1), taskId: z.string().min(1) }));
-      const edit = HeldEditRequest.safeParse(raw);
-      return c.json(
-        edit.success
-          ? copies.applyEdit(edit.data)
-          : copies.refuseEdit(raw.id, raw.taskId, "This machine's version can't apply that edit; update it"),
-      );
     }),
   );
   // Work on a held task (docs/features/fleet.md#work-on-the-machine): the board starts a run, a command
@@ -368,18 +366,9 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
     }),
   );
   // Each project's folder here (fleet.md#projects-on-a-machine, ADR 0019): what the board shows and sets.
-  const refuseHosted = () => {
-    if (hosted) {
-      throw new AppError(
-        "CONFLICT",
-        "This machine is part of a board's own install, which keeps its own clones of projects",
-      );
-    }
-  };
   app.get(
     FLEET_PROJECTS_PATH,
     handle(async (c) => {
-      refuseHosted();
       const { remote } = parseQuery(c, MachineProjectsQuery);
       return c.json({
         projects: checkouts(),
@@ -390,7 +379,6 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
   app.put(
     `${FLEET_PROJECTS_PATH}/:id`,
     handle(async (c) => {
-      refuseHosted();
       const { project, path, dryRun, machineName } = await parseBody(c, SetMachineCheckoutRequest);
       const named = machineName || services.settings.get().machineName;
       if (project.id !== idParam(c))
@@ -406,6 +394,16 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
       return c.json(check);
     }),
   );
+  app.delete(
+    `${FLEET_PROJECTS_PATH}/:id`,
+    handle((c) => {
+      // The board no longer has the project (moved to another board, or deleted): its folder stops being this
+      // store's, so a call that names only the folder isn't taken for this board's too. Unknown here is nothing to forget.
+      const machineName = c.req.query("machineName");
+      if (copies.forgetProject(idParam(c), machineName)) services.runnerSail.reapply();
+      return noContent(c);
+    }),
+  );
 
   // The checkout as a project in this machine's T3 Code (fleet.md#its-project-in-t3-code): its state, and
   // adding it when the user asks.
@@ -414,7 +412,6 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
   app.get(
     `${FLEET_PROJECTS_PATH}/:id/t3`,
     handle(async (c) => {
-      refuseHosted();
       const { remote, machineName } = parseQuery(c, MachineProjectT3Query);
       return c.json(
         (await t3Projects.state({ id: idParam(c), remote }, namedAs(machineName))) satisfies MachineProjectT3,
@@ -424,7 +421,6 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
   app.post(
     `${FLEET_PROJECTS_PATH}/:id/t3`,
     handle(async (c) => {
-      refuseHosted();
       const { project, machineName } = await parseBody(c, AddMachineProjectT3Request);
       if (project.id !== idParam(c))
         throw new AppError("VALIDATION", "The project in the body isn't the one in the path");
@@ -433,37 +429,12 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
   );
 
   // The board's Sail, which this machine runs over the tasks it holds (fleet.md#sail-on-the-machine).
-  const cloning = new Set<string>();
-  /** Clones a project a pinned automation runs in, in the background, then gives it its switches. */
-  const adoptForSail = async (project: CopiedProject): Promise<void> => {
-    if (cloning.has(project.id)) return;
-    cloning.add(project.id);
-    try {
-      // A normal runner has the project once the user sets it up here; until then its automations wait for that.
-      if (!copies.projectFor(project)) {
-        if (!hosted) return;
-        const folder = await clones.ensure(project);
-        copies.adoptProject(project, folder);
-        logInfo(console, "fleet", `${project.title}, pinned to an automation, is at ${folder ?? "no folder"}`);
-      }
-      services.runnerSail.reapply();
-    } catch (error) {
-      console.warn(`[fleet] couldn't clone ${project.title} for a pinned automation: ${String(error)}`);
-    } finally {
-      cloning.delete(project.id);
-    }
-  };
   app.put(
     FLEET_SAIL_PATH,
     handle(async (c) => {
       const sent = await parseBody(c, MachineSailConfig);
-      const { revision, missing } = services.runnerSail.apply(sent);
-      logInfo(
-        console,
-        "sail",
-        `took the board's Sail settings (revision ${revision}${sent.paused ? ", paused" : ""}${missing.length > 0 ? `, cloning ${missing.length} pinned project${missing.length === 1 ? "" : "s"}` : ""})`,
-      );
-      for (const project of missing) void adoptForSail(project);
+      const { revision } = services.runnerSail.apply(sent);
+      logInfo(console, "sail", `took the board's Sail settings (revision ${revision}${sent.paused ? ", paused" : ""})`);
       return c.json({ revision } satisfies MachineSailAck);
     }),
   );
@@ -471,21 +442,47 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
   app.put(
     FLEET_SETTINGS_PATH,
     handle(async (c) => {
-      const { settings, revision, configuredProviders } = await parseBody(c, MachineSettingsInput);
-      work.applySettings(settings);
+      const { settings, revision, configuredProviders, cliPaths, shareSessions } = await parseBody(
+        c,
+        MachineSettingsInput,
+      );
+      work.applySettings(settings, cliPaths);
       readiness.setConfiguredProviders(configuredProviders);
+      // Only this store's copy of Cortex's switch: the machine's own is a file its owner writes, which nothing sent here can.
+      if (shareSessions !== undefined) copies.setSessionsShared(shareSessions);
       if (revision !== undefined) copies.setSettingsRevision(revision);
       logInfo(console, "fleet", `took the board's settings${revision === undefined ? "" : ` (revision ${revision})`}`);
       return noContent(c);
     }),
   );
   // A session that ran here, read where its files are. Found under the harness's own folder by its id, never by a
-  // path the request names.
+  // path the request names (fleet.md#sessions-usage-and-transcripts). Refused while either Share session history is off:
+  // the machine's own, which only its owner sets and nothing Cortex sends changes (token counts still go in the activity
+  // report: only transcripts are kept back), or this store's copy of Cortex's, kept across a restart so it refuses a
+  // read that Cortex's own check missed.
   app.post(
     FLEET_TRANSCRIPT_PATH,
     handle(async (c) => {
       const { sessionId, cwd, offset } = await parseBody(c, MachineTranscriptRequest);
+      const machineName = services.settings.get().machineName;
+      if (!machineSharesSessions()) {
+        const details: SessionsNotShared = { sessions: "kept-on-machine" };
+        throw new AppError("CONFLICT", keptOnMachine(machineName), details);
+      }
+      if (!copies.sessionsShared()) {
+        const details: SessionsNotShared = { sessions: "not-shared" };
+        throw new AppError("CONFLICT", notSharingSessions(machineName), details);
+      }
       return c.json(await integrations.readSessionTranscript({ sessionId, cwd }, offset));
+    }),
+  );
+  // Cortex asking how the sessions and threads started here for its tasks are doing (ADR 0042), read only, as this
+  // machine's own pollers read them.
+  app.post(
+    fleetLinkStatusPath,
+    handle(async (c) => {
+      const request = await parseBody(c, LinkStatusRequest);
+      return c.json((await integrations.linkStatus(request)) satisfies LinkStatusReply);
     }),
   );
   // The board acting in this machine's T3 Code for a task held here; the body is checked by the handler.
@@ -502,12 +499,18 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
       return c.json(await integrations.runnerHost.interactive.connectT3(await c.req.json()));
     }),
   );
-  // The folder and link of a CLI session the board opens here over SSH.
+  // The folder and link of a CLI session this machine starts for Cortex, in a detached tmux session.
   app.post(
     FLEET_SESSIONS_PATH,
     handle(async (c) => c.json(await integrations.runnerHost.interactive.session(await c.req.json()))),
   );
-  // One of a held task's pasted images, so the paths in the board's prompts resolve here.
+  // A cloud board's launch dialog options here, and opening a session this machine started for it again.
+  app.post(
+    FLEET_DETACHED_SESSIONS_PATH,
+    handle(async (c) => c.json(await integrations.runnerHost.interactive.detached(await c.req.json()))),
+  );
+  // One of a held task's pasted images, so the paths in the board's prompts resolve here. With no task, one pasted into a
+  // launch for a Cortex task, which has no copy here (ADR 0042).
   app.put(
     `${FLEET_ATTACHMENTS_PATH}/:id`,
     bodyLimit({
@@ -517,11 +520,11 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
     handle(async (c) => {
       const { taskId, filename } = parseQuery(
         c,
-        z.object({ taskId: z.string().min(1), filename: z.string().max(200) }),
+        z.object({ taskId: z.string().min(1).optional(), filename: z.string().max(200) }),
       );
       services.attachments.adopt({
         id: idParam(c),
-        taskId,
+        taskId: taskId ?? null,
         filename,
         mime: (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase(),
         bytes: new Uint8Array(await c.req.arrayBuffer()),
@@ -539,13 +542,6 @@ export function registerFleetApiRoutes(app: Hono, { services, integrations, conf
         "content-type": image.mime,
         [MACHINE_ATTACHMENT_FILENAME_HEADER]: encodeURIComponent(image.filename),
       });
-    }),
-  );
-  app.post(
-    FLEET_REPLIES_PATH,
-    handle(async (c) => {
-      bridge.reply(await parseBody(c, BridgeReply));
-      return noContent(c);
     }),
   );
 }

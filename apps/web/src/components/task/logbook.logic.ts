@@ -68,6 +68,38 @@ function keptText(value: unknown): string {
   const what = kept.length === 1 ? "1 worktree" : `${kept.length} worktrees`;
   return `. Kept ${what} there with work not pushed: ${kept.map((k) => k.path).join(", ")}`;
 }
+
+/** The changes of a machine that lost the task, as a list: each with what it wrote there (fleet.md#the-old-machine-gives-up). */
+function lateChangesText(value: unknown): string | null {
+  if (!Array.isArray(value)) return null;
+  const changes = value.flatMap((c: { what?: unknown; text?: unknown } | null) => {
+    const what = str(c?.what);
+    const text = str(c?.text);
+    return what ? [`- ${what}${text ? `:\n\n${text.replace(/^(?=.)/gm, "  ")}` : ""}`] : [];
+  });
+  return changes.length > 0 ? changes.join("\n") : null;
+}
+
+/** What a machine that lost the task stopped, pushed and kept, as a list (fleet.md#the-old-machine-gives-up). */
+function gaveUpText(p: Record<string, unknown>): string | null {
+  const texts = (value: unknown) =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  const rows = (value: unknown) =>
+    Array.isArray(value) ? value.filter((v): v is Record<string, unknown> => typeof v === "object" && v !== null) : [];
+  const lines = [
+    ...texts(p.stopped).map((what) => `- Stopped ${what}`),
+    ...texts(p.left).map((what) => `- Couldn't stop ${what}`),
+    ...rows(p.pushed).flatMap((push) => {
+      const commits = rows(push.commits);
+      const count = num(push.count) ?? commits.length;
+      const shown = commits.map((c) => `  - \`${(str(c.sha) ?? "").slice(0, 7)}\` ${str(c.subject) ?? ""}`);
+      const more = count > commits.length ? [`  - and ${count - commits.length} more`] : [];
+      return [`- Pushed ${plural(count, "commit")} to \`${str(push.branch) ?? "?"}\``, ...shown, ...more];
+    }),
+    ...rows(p.kept).map((kept) => `- Not pushed, still in \`${str(kept.path) ?? "?"}\`: ${str(kept.detail) ?? "?"}`),
+  ];
+  return lines.length > 0 ? lines.join("\n") : null;
+}
 const INTENT_NOUN: Record<string, string> = {
   archive: "archive",
   delete: "delete",
@@ -98,6 +130,21 @@ const num = (value: unknown): number | null => (typeof value === "number" ? valu
 /** Another task's number as an entry stored it: `42`, or `E7` for one a machine numbered. */
 const taskNum = storedTaskNumber;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** What a link dropped by a project move was, from the side of the task whose Logbook it is in. */
+const DROPPED_LINK_VERB: Record<string, string> = {
+  blocks: "blocked",
+  "blocked-by": "was blocked by",
+  "closed-by": "was closed by",
+  closes: "closed",
+};
+
+/** How the owner approved a task, as the Logbook's "approved" line says it. */
+const APPROVED_HOW: Record<string, string> = {
+  start: "approved this by starting it",
+  sail: "approved this by turning Sail on",
+  planned: "approved this by moving it to Planned",
+};
 
 /** Human sentence for one task event. Unknown types fall back to their name. */
 export function describeEvent(event: LogbookEntry, ctx: LogbookContext): LogbookLine {
@@ -339,9 +386,23 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
       return line("other", sailRunEventText(p));
     case "run_on": {
       const machine = str(p.machine);
-      if (!machine) return line("other", "set this to run where its project's tasks run");
-      return line("other", machine === "here" ? "set this to run on this machine" : `set this to run on ${machine}`);
+      if (!machine) return line("other", "set this to run where its epic's or project's tasks run");
+      if (machine === "here") return line("other", "set this to run on this machine");
+      if (machine === "any") return line("other", "set this to run on Any machine");
+      return line("other", `set this to run on ${machine}`);
     }
+    case "machine_picked": {
+      const machine = str(p.machine) ?? "a machine";
+      const reason = str(p.reason);
+      return line("other", `picked ${machine}${p.again === true ? " instead" : ""}${reason ? `: ${reason}` : ""}`);
+    }
+    case "machine_go_ahead":
+      return line("other", `told ${str(p.machine) ?? "the machine"} it may start this`);
+    case "machine_pick_lost":
+      return line(
+        "other",
+        `lost contact with ${str(p.machine) ?? "the machine"} before it started this, and took it back to pick another`,
+      );
     case "handed_over":
       return line("other", `handed this to ${str(p.machine) ?? "a machine"}, which orders its changes from here`);
     case "released": {
@@ -356,6 +417,51 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
         return line("other", `handed this back: ${why}${keptText(p.kept)}`);
       }
       return line("other", `took this back from ${machine}`);
+    }
+    case "machine_disconnected": {
+      const machine = str(p.machine) ?? "the machine";
+      return line("other", `lost contact with ${machine}${p.sailOff === true ? " and turned Sail off for this" : ""}`);
+    }
+    case "machine_reconnected":
+      return line("other", `reached ${str(p.machine) ?? "the machine"} again`);
+    case "machine_replaced": {
+      const machine = str(p.machine) ?? "its machine";
+      const sail = p.sailOff === true ? " and turned Sail off for this" : "";
+      if (p.started !== true) {
+        return line("other", `replaced ${machine} with a new install${sail}: this is set to run there`);
+      }
+      const branch = str(p.branch);
+      const from = branch ? `what was last pushed to ${branch}` : "what was last pushed";
+      return line("other", `replaced ${machine} with a new install${sail}: this goes on there from ${from}`);
+    }
+    case "reassigned":
+      return line("other", `reassigned this from ${str(p.from) ?? "its machine"} to ${str(p.to) ?? "another machine"}`);
+    case "late_update_refused":
+      return line(
+        "other",
+        `didn't apply what ${str(p.machine) ?? "the old machine"} did after it lost this`,
+        lateChangesText(p.changes),
+      );
+    case "machine_gave_up":
+      return line(
+        "other",
+        p.stays
+          ? `stopped the work on ${str(p.machine) ?? "its machine"} for a reassign that failed, so this stays there`
+          : `had ${str(p.machine) ?? "the old machine"} let go of this`,
+        gaveUpText(p),
+      );
+    case "branch_forked": {
+      const branch = str(p.branch);
+      const old = str(p.machine) ?? "the old machine";
+      if (!branch) return line("other", `found nothing pushed by ${old} to go on from, so this starts on a new branch`);
+      const urls = Array.isArray(p.pullRequests)
+        ? p.pullRequests.filter((u): u is string => typeof u === "string")
+        : [];
+      return line(
+        "other",
+        `forked ${branch} from ${str(p.from) ?? "the old branch"} at ${(str(p.base) ?? "").slice(0, 7)}`,
+        urls.length > 0 ? `In the place of ${urls.join(", ")}, which is left as it is.` : null,
+      );
     }
     // An archive, delete or move waiting for the machine holding the task (fleet.md#archiving-deleting-and-moving-a-held-task).
     case "intent_waiting": {
@@ -373,8 +479,39 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
       const reason = str(p.reason);
       return line("other", `took back a change made here: the machine refused it${reason ? ` (${reason})` : ""}`);
     }
+    // The approval gate (cortex.md#approval).
+    case "approved":
+      return line("other", APPROVED_HOW[str(p.how) ?? ""] ?? "approved this with your spoken yes");
+    case "approval_cancelled":
+      // Logged as the user's for a trust they lowered or a credential they revoked.
+      if (p.reason === "revoked") {
+        return line("other", "revoked the credential of the machine whose trust approved this, so approve it again");
+      }
+      if (p.reason === "trust")
+        return line("other", "trusts the machine that approved this less now, so approve it again");
+      return line("other", "changed this, so approve it again");
     case "renumbered":
       return line("other", `gave this a new number: #${taskNum(p.from) ?? "?"} was taken`);
+    case "project_moved": {
+      const from = str(p.from) ?? "another board";
+      const was = taskNum(p.fromNumber);
+      const into = str(p.into);
+      return line(
+        "project",
+        `moved this with its project from the board ${from} to ${str(p.to) ?? "another board"}${into ? `, into project ${into}` : ""}`,
+        was !== null ? `It was #${was} on ${from}, a number taken here.` : null,
+      );
+    }
+    case "link_dropped": {
+      const other = taskNum(p.task);
+      const otherName = [other !== null ? `#${other}` : null, str(p.title)].filter(Boolean).join(" ") || "a task";
+      const verb = DROPPED_LINK_VERB[str(p.kind) ?? ""] ?? "was linked to";
+      return line(
+        "link",
+        `dropped the link to ${otherName} on the board ${str(p.board) ?? "another board"}: this ${verb} it`,
+        p.sailOff ? "Its Sail flag was turned off, since a blocker that isn't done is gone." : null,
+      );
+    }
     default:
       return line("other", event.type.replace(/[_.]+/g, " "));
   }

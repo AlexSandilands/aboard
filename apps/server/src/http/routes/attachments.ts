@@ -13,7 +13,7 @@ const UploadQuery = z.object({
 });
 
 /** /api/attachments: images pasted into a task's text. The body of an upload is the image itself. */
-export function registerAttachmentRoutes(app: Hono, { services }: AppContext): void {
+export function registerAttachmentRoutes(app: Hono, { services, integrations }: AppContext): void {
   app.post(
     "/api/attachments",
     // Stops reading a body that runs past the cap, whatever its headers say; the service checks the size again.
@@ -37,8 +37,10 @@ export function registerAttachmentRoutes(app: Hono, { services }: AppContext): v
   );
   app.get(
     "/api/attachments/:id",
-    handle((c) => {
-      const { attachment, bytes } = services.attachments.read(idParam(c));
+    handle(async (c) => {
+      const id = idParam(c);
+      await integrations.bringImage(id);
+      const { attachment, bytes } = services.attachments.read(id);
       return c.body(new Uint8Array(bytes), 200, {
         "content-type": attachment.mime,
         // The type was checked on upload; these keep a browser from treating the bytes as anything else.

@@ -12,6 +12,7 @@ import { z } from "zod";
 import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
 import { AppFrame } from "./components/layout/AppFrame.tsx";
+import { boardBase } from "./lib/boardAddress.ts";
 import {
   boardSnapshotMotion,
   holdUrlWrites,
@@ -24,6 +25,7 @@ import { panelTransitionType } from "./lib/boardMotion.logic.ts";
 import { SailLimitsPage } from "./components/sail/SailPage.tsx";
 import {
   SailRunsPage,
+  AutomationRequestPage,
   CustomAutomationEditorPage,
   CustomAutomationImportPage,
   RuleEditorPage,
@@ -107,9 +109,8 @@ function movedSettingsRedirect(moved: string, search: { provider?: string; proje
     replace: true,
   });
 }
-/** `draft` opens an automation an agent drafted (docs/features/sail.md#drafts). */
-// `draft`: an agent's draft to review. `recipe`: one of AUTOMATION_RECIPES, opened like a file someone shared.
-const ImportSearch = z.object({ draft: z.string().optional(), recipe: z.string().optional() });
+// `recipe`: one of AUTOMATION_RECIPES, opened like a file someone shared.
+const ImportSearch = z.object({ recipe: z.string().optional() });
 
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -186,6 +187,12 @@ export const customAutomationEditorRoute = createRoute({
   component: CustomAutomationEditorPage,
 });
 
+export const automationRequestRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "sail/custom/$customId/review",
+  component: AutomationRequestPage,
+});
+
 // The Sail page's Runs tab: an automation's run history, or every automation's with `all`; the filters are
 // search params.
 export const sailRunsRoute = createRoute({
@@ -234,6 +241,8 @@ function boardPanelTransition(fromLocation: ParsedLocation | undefined, toLocati
 if (snapshotMotionSupported()) installUrlHold();
 
 export const router = createRouter({
+  // A board other than the server's first one is at `/b/<id>/`; routes and links are written without it.
+  basepath: boardBase || "/",
   routeTree: rootRoute.addChildren([
     appRoute.addChildren([
       boardRoute,
@@ -245,6 +254,7 @@ export const router = createRouter({
         templateEditorRoute,
         customAutomationImportRoute,
         customAutomationEditorRoute,
+        automationRequestRoute,
         sailRunsRoute,
         sailLimitsRoute,
         ruleEditorRoute,

@@ -6,19 +6,25 @@ import { SettingsRow } from "~/components/settings/settingsLayout";
 import { CHECKOUT_BADGES, checkoutLine } from "~/components/settings/fleet/fleet.logic";
 import { CheckoutT3Line } from "~/components/settings/fleet/CheckoutT3Line";
 import { SetUpCheckoutDialog } from "~/components/settings/fleet/SetUpCheckoutDialog";
-import { machineUsable } from "~/components/task/runOn.logic";
+import { machineUsable, runsOnMachines } from "~/components/task/runOn.logic";
 import { useMachineProjects, useFleet } from "~/state/fleet";
 
 const NO_MACHINES: Machine[] = [];
+
+/** "As devbox last said, Dec 3": the folder comes from the board's map while the machine can't be asked. */
+const lastSaid = (name: string, seenAt: string) =>
+  `As ${name} last said, ${new Date(seenAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
 
 /** The project's folder on one machine, from that machine's Projects view; nothing until the machine can say. */
 function MachineFolderRow({ project, machine }: { project: Project; machine: Machine }) {
   const projects = useMachineProjects(machine.id);
   const [open, setOpen] = useState(false);
   const view = projects.data?.projects.find((p) => p.projectId === project.id);
-  // A board's own runner, an older one or a project with no repository: nothing to choose here.
-  if (!view || projects.data?.blocked || view.state === "unknown") return null;
-  const line = checkoutLine(view, machine.name);
+  // A board's own runner, an older one, one never heard from or a project with no repository: nothing to show here.
+  if (!view || view.state === "unknown") return null;
+  // While the machine can't be asked, its folder as it last said (the board's map), with nothing to change from here.
+  const away = Boolean(projects.data?.blocked) || machine.connection !== "connected";
+  const line = checkoutLine(view);
   const badge = CHECKOUT_BADGES[view.state];
   const cloning = view.clone?.state === "running";
   return (
@@ -35,7 +41,11 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
               {line.text}
             </span>
           ) : null}
-          <CheckoutT3Line machine={machine} view={view} />
+          {view.seenAt ? (
+            <span className="text-muted-foreground">{lastSaid(machine.name, view.seenAt)}</span>
+          ) : away ? null : (
+            <CheckoutT3Line machine={machine} view={view} />
+          )}
         </span>
       }
       control={
@@ -43,7 +53,7 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
           <Button
             size="xs"
             variant={view.state === "not-set-up" ? "default" : "outline"}
-            disabled={machine.connection !== "connected"}
+            disabled={away}
             onClick={() => setOpen(true)}
           >
             {line.action}
@@ -58,11 +68,12 @@ function MachineFolderRow({ project, machine }: { project: Project; machine: Mac
 
 /**
  * Project settings: the project's folder on each connected machine (docs/features/fleet.md#projects-on-a-machine),
- * with the same Set up as the machine's card. Only for a project with a folder here, which is one a machine can run.
+ * with the same Set up as the machine's card. Only for a project a machine can run (runsOnMachines).
  */
 export function ProjectMachineFolderRows({ project }: { project: Project }) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
-  if (!project.workspaceRoot) return null;
+  // A folder on a machine is chosen in its own row (ProjectOnMachineRow), not set up on each machine.
+  if (!runsOnMachines(project) || project.onMachine) return null;
   return (
     <>
       {machines.filter(machineUsable).map((machine) => (

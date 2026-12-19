@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultRunGit } from "./backup.ts";
 import { codeStateRefusal, taskCodeState } from "./codeState.ts";
@@ -85,6 +85,38 @@ describe("taskCodeState", () => {
       reason: "dirty",
       headline: "This machine has uncommitted changes on aboard/7-abc.",
     });
+  });
+
+  it("reads the project's own checkout only while it is on one of the task's branches", async () => {
+    const { root } = repo();
+    // A thread that once worked in the checkout, which is on main now with changes of its own.
+    writeFileSync(join(root, "unrelated.txt"), "not the task's\n");
+    const state = await taskCodeState({
+      task,
+      root,
+      defaultBranch: "main",
+      runGit: defaultRunGit,
+      worktrees: [root, `${root}${sep}`],
+      lastCommits: true,
+    });
+    expect(state).toEqual({ branch: null, unpushed: [], dirty: [], lastCommits: [] });
+
+    // On one of the task's branches, it is the task's: the next test.
+  });
+
+  it("counts a worktree named two ways once", async () => {
+    const { root, worktree } = repo();
+    writeFileSync(join(worktree, "a.txt"), "a\n");
+    // As Windows names one folder by its long and short (8.3) names: two spellings, one folder.
+    const other = `${dirname(worktree)}${sep}.${sep}${basename(worktree)}${sep}`;
+    const state = await taskCodeState({
+      task,
+      root,
+      defaultBranch: "main",
+      runGit: defaultRunGit,
+      worktrees: [worktree, other],
+    });
+    expect(state.dirty).toEqual([{ path: worktree, branch: "aboard/7-abc", files: 1 }]);
   });
 
   it("finds changes in the project's own checkout while it has the task's branch checked out", async () => {

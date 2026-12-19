@@ -14,14 +14,26 @@ import { childEnvironment } from "./childEnv.ts";
 /** How much of the output a run keeps: the end, where errors usually are. */
 export const SHELL_OUTPUT_TAIL = 4_000;
 
+/** Where a cloud server sends a command or a script that no machine holds a task for. */
+export interface SentWork {
+  machineId: string;
+  projectId: string;
+}
+
 export interface ShellRequest {
   command: string;
   cwd: string;
   /** The task it runs for, when it has one: a task a connected machine holds runs there, in that machine's checkout. */
   taskId?: string | null;
+  /** On a cloud server, for work without a held task: the machine and the project it runs in there (ADR 0032). */
+  sentTo?: SentWork;
   /** Added to the server's environment, after the board's own variables are taken out. */
   env: Record<string, string>;
   timeoutMs: number;
+  /** Ends the command and what it started when aborted. */
+  signal?: AbortSignal;
+  /** Sent to a machine: asked before each try, and nothing more is sent once it says no (its automation went off). */
+  stillWanted?: () => boolean;
 }
 
 export interface ShellResult {
@@ -71,6 +83,7 @@ export const runShellCommand: RunShell = async (request) => {
     env: childEnvironment(request.env),
     timeoutMs: request.timeoutMs,
     tail: SHELL_OUTPUT_TAIL,
+    ...(request.signal ? { signal: request.signal } : {}),
   });
   return { exitCode, output, timedOut };
 };

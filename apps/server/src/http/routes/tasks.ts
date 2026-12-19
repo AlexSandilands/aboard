@@ -1,6 +1,5 @@
 import {
   SetRunOnInput,
-  CancelHeldIntentsQuery,
   type AddLinkResult,
   AttentionDismissalInput,
   type DeleteTasksResult,
@@ -11,6 +10,7 @@ import {
   LinkInput,
   MoveTaskInput,
   PlanInput,
+  ReassignInput,
   ReleaseInput,
   SetDeliveryInput,
   StartCustomHandoffInput,
@@ -41,7 +41,7 @@ const DeleteTaskQuery = z.object({ withTasks: queryFlag });
 /** A custom hand-off's id: the launch options then start on its model, for the dialog it opens. */
 const LaunchOptionsQuery = z.object({
   handoff: z.string().trim().min(1).optional(),
-  /** Where the window's strip puts a session that writes code on a started task: a machine's id, or `here` (#234). */
+  /** Where the window's strip puts a session that writes code on a started task: a machine's id, or `here`. */
   on: RunOn.optional(),
 });
 const launchOptionsArgs = (query: z.infer<typeof LaunchOptionsQuery>): [string | undefined, string | undefined] => [
@@ -53,13 +53,9 @@ const MoveQuery = z.object({ to: RunOn, kind: z.enum(["t3", "session"]).default(
 /** /api/tasks — task cards, plan replacement, phases, links and notes scoped to a task. */
 export function registerTaskRoutes(app: Hono, { services, integrations }: AppContext): void {
   const taskId = (c: Context) => services.tasks.resolveId(idParam(c));
-  /** What a delete did now, and what waits for a machine to give it back first. */
   const deleteTasks = (refs: readonly string[], opts: { withTasks?: boolean }, actor: string): DeleteTasksResult => {
-    // Resolved first: a task deleted now is in the trash after, where a number no longer finds it.
     const ids = refs.map((ref) => services.tasks.resolveId(ref));
-    const deleted = services.tasks.delete(ids, opts, actor);
-    const waiting = services.heldIntents.deleting(ids);
-    return waiting.length > 0 ? { deleted, waiting } : { deleted };
+    return { deleted: services.tasks.delete(ids, opts, actor) };
   };
 
   app.get(
@@ -82,7 +78,9 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
   app.post(
     "/api/tasks/:id/hold",
     handle(async (c) => {
-      const { machineId } = await parseBody(c, HandOverInput);
+      const { machineId, approving } = await parseBody(c, HandOverInput);
+      // Its machine may start it at once, so handing it over by hand is a start.
+      services.approvals.start(taskId(c), { seen: approving, machineId });
       return c.json(await integrations.fleetSync.handOver(taskId(c), machineId, actorOf(c)));
     }),
   );
@@ -144,25 +142,20 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
       return c.json(deleteTasks([taskId(c)], { withTasks }, actorOf(c)));
     }),
   );
-  // An archive, delete or move waiting for the task's machine, taken back (fleet.md#archiving-deleting-and-moving-a-held-task).
-  app.delete(
-    "/api/tasks/:id/held-intents",
-    handle((c) => {
-      const { action } = parseQuery(c, CancelHeldIntentsQuery);
-      services.heldIntents.cancelOn(taskId(c), action ?? null, actorOf(c));
-      return c.json(services.tasks.detail(taskId(c)));
-    }),
-  );
-  app.delete(
-    "/api/tasks/:id/held-intents/:intentId",
-    handle((c) => c.json(services.heldIntents.cancel(taskId(c), c.req.param("intentId") ?? "", actorOf(c)))),
-  );
   // Taking a started task back from its machine, to carry on here (fleet.md#pulling-a-task-back).
   app.post(
     "/api/tasks/:id/pull-back",
     handle(async (c) =>
       c.json(await integrations.fleetSync.pullBack(taskId(c), await parseBody(c, ReleaseInput), actorOf(c))),
     ),
+  );
+  // Moving a started task from the machine holding it to another, which needn't be reachable (fleet.md#reassigning-a-task).
+  app.post(
+    "/api/tasks/:id/reassign",
+    handle(async (c) => {
+      const { machineId } = await parseBody(c, ReassignInput);
+      return c.json(await integrations.fleetSync.reassign(taskId(c), machineId, actorOf(c)));
+    }),
   );
   // Where the task runs (fleet.md#choosing-the-machine): set until it starts, by the user only. The panel's
   // pick also hands the task over (`handOver`, ADR 0023).
@@ -192,13 +185,18 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
     ),
   );
   // Whether a started task can move to another machine for a session that writes code, asked as the strip's pick
-  // changes (#234); the launch asks again.
+  // changes; the launch asks again.
   app.get(
     "/api/tasks/:id/move",
     handle(async (c) => {
       const { to, kind } = parseQuery(c, MoveQuery);
       return c.json(await integrations.moveCheck(taskId(c), to, kind));
     }),
+  );
+  // Where a task on Any machine would go if it started now, or why no machine can take it (fleet.md#any-machine).
+  app.get(
+    "/api/tasks/:id/machine-pick",
+    handle((c) => c.json({ pick: integrations.machinePickNow(taskId(c)) })),
   );
   app.post(
     "/api/tasks/:id/t3-thread",

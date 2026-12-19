@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BRAND } from "./brand.ts";
 import { INHERIT, readLegacyModelChoice } from "./modelProfiles.ts";
+import { WINDOWS_RESERVED_MESSAGE, windowsReservedName } from "./skillSync.ts";
 import {
   AutomationInputDecl,
   AutomationSlotDecl,
@@ -34,13 +35,14 @@ export const SCRIPT_BUNDLE_VERSION = 2 as const;
 export const AUTOMATION_BUNDLE_VERSION = 3 as const;
 export const BUNDLE_SKILL_BODY_MAX = 100_000;
 
-/** A skill carried in the file by its text, written to the importer's skills on import after they confirm. */
+/** A skill carried in the file by its text, kept in the importer's board's skills on import after they confirm. */
 export const BundleSkill = z.object({
   /** The folder it is written to, so no path characters. */
   name: z
     .string()
     .trim()
-    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, "Use letters, digits, - and _ in a skill's name"),
+    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, "Use letters, digits, - and _ in a skill's name")
+    .refine((name) => !windowsReservedName(name), WINDOWS_RESERVED_MESSAGE),
   /** The whole `SKILL.md`. */
   body: z.string().min(1).max(BUNDLE_SKILL_BODY_MAX),
 });
@@ -244,19 +246,16 @@ export const ImportAutomationInput = z.object({
   slots: z.record(z.string(), z.array(z.string())).default({}),
   /** Only in these projects (in Preview), or everywhere when empty: its switches, like a new automation's. */
   projectIds: z.array(z.string().min(1)).default([]),
-  /** Write the file's skill into the user's skills. Only after they've seen it. */
+  /** Keep the file's skill in the board's skills, which its machines install. Only after the user has seen it. */
   installSkill: z.boolean().default(false),
   /** The importer has read the file's scripts and agrees they run on their machine. Required when it has one. */
   confirmScript: z.boolean().default(false),
-  /** The agent's draft this file came from, deleted once it is imported (docs/features/sail.md#drafts). */
-  draftId: z.string().min(1).optional(),
 });
 export type ImportAutomationInput = z.input<typeof ImportAutomationInput>;
 
-/** A skill written by an import. `renamed` when the file's name was taken. */
+/** A skill an import kept in the board's skills. `renamed` when another skill had the file's name. */
 export interface InstalledSkill {
   name: string;
-  path: string;
   renamed: boolean;
 }
 

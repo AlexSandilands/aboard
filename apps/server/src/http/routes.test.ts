@@ -1,6 +1,7 @@
 import { ACTOR_HEADER, type ApiErrorBody, type Project, type TaskDetail } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
 
 async function setup() {
   const h = createTestHarness();
@@ -12,7 +13,9 @@ async function setup() {
   });
   expect(res.status).toBe(201);
   const task = (await res.json()) as TaskDetail;
-  return { ...h, project, task };
+  // Settings, projects and what a start is made of are the owner's to change, from a browser.
+  const owner = await signInBrowser(h);
+  return { ...h, project, task, owner };
 }
 
 const errorCode = async (res: Response) => ((await res.json()) as ApiErrorBody).error.code;
@@ -120,10 +123,11 @@ describe("REST", () => {
       ref: { environmentId: "env-1", threadId },
       warning: "Linked without checking the thread exists",
     });
-    // Without T3 detected a bare id is still not a link.
+    // Without a machine to ask T3 Code, a bare id is still not a link.
     vi.restoreAllMocks();
     const unknown = await h.request(`/api/tasks/${h.task.id}/links`, { method: "POST", json: { value: threadId } });
-    expect(unknown.status).toBe(400);
+    expect(unknown.status).toBe(409);
+    expect(await errorCode(unknown)).toBe("NEEDS_RUNNER");
   });
 
   it("reads a PR link as soon as it is added, and a task's PRs when its panel opens", async () => {
@@ -195,12 +199,12 @@ describe("REST", () => {
   it("stores an image project icon and rejects unsafe ones", async () => {
     const h = await setup();
     const icon = { kind: "image", dataUrl: "data:image/png;base64,iVBORw0KGgo=" };
-    const saved = await h.request(`/api/projects/${h.project.id}`, { method: "PATCH", json: { icon } });
+    const saved = await h.owner.request(`/api/projects/${h.project.id}`, { method: "PATCH", json: { icon } });
     expect(saved.status).toBe(200);
     const projects = (await (await h.request("/api/projects")).json()) as Project[];
     expect(projects[0]?.icon).toEqual(icon);
 
-    const svg = await h.request(`/api/projects/${h.project.id}`, {
+    const svg = await h.owner.request(`/api/projects/${h.project.id}`, {
       method: "PATCH",
       json: { icon: { kind: "image", dataUrl: "data:image/svg+xml;base64,PHN2Zz4=" } },
     });
@@ -209,15 +213,19 @@ describe("REST", () => {
 
   it("hands out the General project, made again when it was deleted", async () => {
     const h = await setup();
-    const first = await h.request("/api/projects/general", { method: "POST", json: {} });
+    const first = await h.owner.request("/api/projects/general", { method: "POST", json: {} });
     expect(first.status).toBe(200);
     const general = (await first.json()) as Project;
     expect(general).toMatchObject({ title: "General", workspaceRoot: null });
-    const same = (await (await h.request("/api/projects/general", { method: "POST", json: {} })).json()) as Project;
+    const same = (await (
+      await h.owner.request("/api/projects/general", { method: "POST", json: {} })
+    ).json()) as Project;
     expect(same.id).toBe(general.id);
 
-    await h.request(`/api/projects/${general.id}`, { method: "DELETE" });
-    const again = (await (await h.request("/api/projects/general", { method: "POST", json: {} })).json()) as Project;
+    await h.owner.request(`/api/projects/${general.id}`, { method: "DELETE" });
+    const again = (await (
+      await h.owner.request("/api/projects/general", { method: "POST", json: {} })
+    ).json()) as Project;
     expect(again.id).not.toBe(general.id);
   });
 
@@ -237,19 +245,20 @@ describe("REST", () => {
 
   it("serves settings without the token", async () => {
     const h = await setup();
-    const res = await h.request("/api/settings", { method: "PATCH", json: { t3Token: "tok" } });
+    const res = await h.owner.request("/api/settings", { method: "PATCH", json: { t3Token: "tok" } });
     expect(await res.json()).toMatchObject({ t3TokenSet: true });
     const status = await h.request("/api/integrations/status");
     expect(await status.json()).toMatchObject({
       t3: { detected: false },
-      gitHosts: [{ kind: "github", available: false }],
+      // A Cortex's GitHub is its GitHub App, not yet connected.
+      gitHosts: [{ kind: "github", available: true, authenticated: false }],
     });
   });
 
   it("stores saved views as one list, drops a repeated id and rejects bad names", async () => {
     const h = await setup();
     const view = (id: string, name: string) => ({ id, name, filters: { status: "review", attention: true } });
-    const saved = await h.request("/api/settings", {
+    const saved = await h.owner.request("/api/settings", {
       method: "PATCH",
       json: { savedViews: [view("a", " Review queue "), view("a", "Again"), view("b", "Other")] },
     });
@@ -262,21 +271,24 @@ describe("REST", () => {
     expect(await read.json()).toMatchObject({ savedViews: [{ id: "a" }, { id: "b" }] });
 
     expect(
-      await errorCode(await h.request("/api/settings", { method: "PATCH", json: { savedViews: [view("c", " ")] } })),
+      await errorCode(
+        await h.owner.request("/api/settings", { method: "PATCH", json: { savedViews: [view("c", " ")] } }),
+      ),
     ).toBe("VALIDATION");
-    const twin = await h.request("/api/settings", {
+    const twin = await h.owner.request("/api/settings", {
       method: "PATCH",
       json: { savedViews: [view("a", "Same"), view("b", "same")] },
     });
     expect(await errorCode(twin)).toBe("VALIDATION");
     // A patch that leaves them out keeps them.
-    await h.request("/api/settings", { method: "PATCH", json: { githubPolling: false } });
+    await h.owner.request("/api/settings", { method: "PATCH", json: { githubPolling: false } });
     expect(await (await h.request("/api/settings")).json()).toMatchObject({ savedViews: [{ id: "a" }, { id: "b" }] });
   });
 
   it("stores keybinding overrides, replacing them on each save and refusing bad ones", async () => {
     const h = await setup();
-    const patch = (keybindings: unknown) => h.request("/api/settings", { method: "PATCH", json: { keybindings } });
+    const patch = (keybindings: unknown) =>
+      h.owner.request("/api/settings", { method: "PATCH", json: { keybindings } });
     expect(await (await h.request("/api/settings")).json()).toMatchObject({ keybindings: {} });
     expect(
       await (await patch({ back: { key: "Q" }, "palette.open": { when: "!editableFocus" } })).json(),
@@ -297,24 +309,10 @@ describe("REST", () => {
     const h = await setup();
     const bad = await h.request(`/api/tasks/${h.task.id}/t3-thread`, { method: "POST", json: { prompt: "" } });
     expect(bad.status).toBe(400);
+    // T3 Code runs on a machine, never on a Cortex.
     const options = await h.request(`/api/tasks/${h.task.id}/t3-launch-options`);
-    expect(options.status).toBe(400);
-    expect(((await options.json()) as ApiErrorBody).error.message).toBe("T3 Code is not running");
+    expect(options.status).toBe(409);
+    expect(((await options.json()) as ApiErrorBody).error.message).toMatch(/^Starting a T3 Code thread needs a runner/);
     expect((await h.request("/api/tasks/missing/t3-launch-options")).status).toBe(404);
-  });
-
-  it("validates project-level T3 launches the same way", async () => {
-    const h = await setup();
-    const id = h.task.projectId;
-    expect((await h.request(`/api/projects/${id}/t3-thread`, { method: "POST", json: { prompt: "" } })).status).toBe(
-      400,
-    );
-    const options = await h.request(`/api/projects/${id}/t3-launch-options`);
-    expect(options.status).toBe(400);
-    expect(((await options.json()) as ApiErrorBody).error.message).toBe("T3 Code is not running");
-    expect((await h.request("/api/projects/missing/t3-launch-options")).status).toBe(404);
-    expect((await h.request("/api/projects/missing/t3-thread", { method: "POST", json: { prompt: "x" } })).status).toBe(
-      404,
-    );
   });
 });

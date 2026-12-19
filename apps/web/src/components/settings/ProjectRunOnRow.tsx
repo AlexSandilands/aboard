@@ -1,9 +1,9 @@
-import { RUN_HERE, type Machine, type Project } from "@repo/contracts";
+import { ANY_MACHINE, RUN_HERE, type Machine, type Project } from "@repo/contracts";
 import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SelectButton } from "~/components/ui/select";
 import { SETTINGS_TEXT_WIDTH, SettingsRow } from "~/components/settings/settingsLayout";
-import { RunOnItems } from "~/components/task/RunOn";
-import { machineUsable, runOnOptions, type RunOnOption } from "~/components/task/runOn.logic";
+import { RunOnItems, useMachineWaits } from "~/components/task/RunOn";
+import { machineUsable, runOnOptions, runsOnMachines, type RunOnOption } from "~/components/task/runOn.logic";
 import { useRunOnSetUp } from "~/components/task/RunOnSetUp";
 import { useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useUpdateProject } from "~/state/mutations";
@@ -25,18 +25,35 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
     machines.filter(machineUsable).map((m) => m.id),
   );
   const known = machines.some((m) => m.id === project.runOn);
-  const value = known && project.runOn ? project.runOn : HERE;
+  const value = project.runOn === ANY_MACHINE ? ANY_MACHINE : known && project.runOn ? project.runOn : HERE;
   // The project default is the project's own choice, so it isn't one of them here.
-  const options = runOnOptions(project, machines, checkoutOf, loading).filter((o) => o.value !== null);
+  const options = runOnOptions(project, machines, checkoutOf, loading, useMachineWaits(project.id)).filter(
+    (o) => o.value !== null,
+  );
   const choose = (next: string) => updateProject.mutate({ id: project.id, runOn: next === HERE ? null : next });
   const setUp = useRunOnSetUp({
     projectId: project.id,
     target: { kind: "project", name: project.title },
-    current: options.find((o) => o.value === value)?.label ?? "This machine",
+    current: options.find((o) => o.value === value)?.label ?? "No machine",
     apply: choose,
   });
+  // A folder on a machine is worked on there only: nothing to choose (cortex.md#projects-by-machine-and-folder).
+  if (project.onMachine) {
+    const name = machines.find((m) => m.id === project.onMachine!.machineId)?.name;
+    return (
+      <SettingsRow
+        id="project.general.run-on"
+        title="Runs on"
+        description={
+          name
+            ? `${name}, where its folder is. Its tasks and its automations run there only.`
+            : "Nowhere until its folder is on a machine of this board."
+        }
+      />
+    );
+  }
   // As the task's own picker: only once a machine could take the project's tasks (canChooseRunOn).
-  if (!machines.some(machineUsable) || !project.workspaceRoot) return null;
+  if (machines.length === 0 || !runsOnMachines(project)) return null;
   const onPick = (option: RunOnOption) => {
     const next = option.value ?? HERE;
     // Picked again, the current machine still cancels a choice waiting for a clone here.
@@ -49,12 +66,12 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
     <SettingsRow
       id="project.general.run-on"
       title="Runs on"
-      description="Where this project's tasks run unless a task picks another machine. Tasks that have started stay where they are."
+      info="Where this project's tasks run unless an epic or a task picks another, and its automations unless Sail picks another for them. On Any machine, the board picks a ready machine with room as each task or run starts. Tasks that have started stay where they are."
       control={
         <>
           <Menu>
             <MenuTrigger render={<SelectButton size="sm" className={SETTINGS_TEXT_WIDTH} aria-label="Runs on" />}>
-              {options.find((o) => o.value === value)?.label ?? "This machine"}
+              {options.find((o) => o.value === value)?.label ?? "No machine"}
             </MenuTrigger>
             <MenuPopup align="end" className="max-w-80 min-w-64">
               <RunOnItems options={options} value={value} onPick={onPick} label="Runs on" />

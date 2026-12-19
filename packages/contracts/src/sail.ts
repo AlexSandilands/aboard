@@ -8,6 +8,8 @@ import { isLegacySailSessionName } from "./legacyNames.ts";
 import { isStalledPr } from "./prThreads.ts";
 import { RETRIED_PREFIX, isRetried, unretiredKey } from "./runKeys.ts";
 import type { TaskSummary } from "./schemas.ts";
+import { WorkWait } from "./workPlace.ts";
+import { ModelTokenUsage } from "./usage.ts";
 
 // Sail: a rule engine in the server that runs a catalogue of automations (docs/decisions/0008-autopilot-engine.md).
 
@@ -89,6 +91,8 @@ export const SailSetting = z.object({
   config: SailConfig,
   /** The last on-mode this scope was set to, kept through Off; null when it never was on. */
   lastOnMode: SailOnMode.nullable().default(null),
+  /** When this scope last left that mode; null while it is in it, and when it never was on. */
+  lastOnAt: z.string().nullable().default(null),
   updatedAt: z.string(),
 });
 export type SailSetting = z.infer<typeof SailSetting>;
@@ -325,8 +329,17 @@ export const SailAutomation = z.object({
   fields: z.array(SailField),
   /** Every field's value when no scope sets it. */
   defaults: SailConfig,
+  /**
+   * Whether the user let Improve automations review its runs on each machine and suggest changes to its prompt and
+   * skills (off until switched on); null for one it can't learn from: it starts no agent, or it is Improve itself.
+   */
+  improve: z.boolean().nullable().default(null),
 });
 export type SailAutomation = z.infer<typeof SailAutomation>;
+
+/** `PUT /api/sail/improve/:automation`: let machines suggest improvements to one automation, or stop. */
+export const SetImproveInput = z.object({ improve: z.boolean() });
+export type SetImproveInput = z.infer<typeof SetImproveInput>;
 
 /** An automation as seen from one scope: its own setting there and what it resolves to. */
 export const SailScopeEntry = z.object({
@@ -352,9 +365,9 @@ export type SailScopeEntry = z.infer<typeof SailScopeEntry>;
 const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM (24-hour)");
 
 /**
- * Where an agent run goes. Auto: a T3 Code thread when T3 is connected, else headless. Terminal: the CLI's interactive
- * session in a terminal here, as the hand-off menu opens one; a run that must be headless, or one on a machine, runs
- * headless instead.
+ * Where an agent run goes. Auto: a T3 Code thread when T3 is connected, else headless. Terminal is no longer offered
+ * (Sail opens no terminal): old settings and migrated boards may still hold it, and it runs headless
+ * (readRunnerOptions, effectiveRunner).
  */
 export const RunnerChoice = z.enum(["auto", "t3", "headless", "terminal"]);
 export type RunnerChoice = z.infer<typeof RunnerChoice>;
@@ -364,8 +377,19 @@ export const RUNNER_CHOICES: ReadonlyArray<{ value: RunnerChoice; label: string;
   { value: "auto", label: "Auto (T3 Code when connected, else headless)", short: "Auto" },
   { value: "t3", label: "T3 Code only", short: "T3 Code" },
   { value: "headless", label: "Headless only (a CLI in a worktree)", short: "Headless" },
-  { value: "terminal", label: "In a terminal (the CLI's interactive session)", short: "Terminal" },
 ];
+
+/** The runner a stored choice runs as: a stored "terminal" runs headless. */
+export const offeredRunner = (runner: RunnerChoice): Exclude<RunnerChoice, "terminal"> =>
+  runner === "terminal" ? "headless" : runner;
+
+/** A stored runner as one-line summaries name it ("Headless" for a stored "terminal"). */
+export const runnerShort = (runner: unknown): string => {
+  const parsed = RunnerChoice.safeParse(runner);
+  if (!parsed.success) return String(runner);
+  const value = offeredRunner(parsed.data);
+  return RUNNER_CHOICES.find((c) => c.value === value)?.short ?? value;
+};
 
 /** Where a run went, after "Started #12": "headless", "in T3 Code" or "in a terminal". */
 export const ranWhere = (runner: string | null | undefined): string =>
@@ -476,6 +500,13 @@ export type RunMachine = z.infer<typeof RunMachine>;
  */
 export const BOARD_HISTORY: RunMachine = { id: "board", name: "the board" };
 
+/**
+ * What a run sent to a machine brings back beside what it recorded: the tokens its headless agent reported, which Cortex
+ * stores as the run's usage, since the session's files stay on the machine (token-usage.md#on-a-connected-machine).
+ */
+export const MachineRunUsage = z.object({ usage: z.array(ModelTokenUsage).default([]) });
+export type MachineRunUsage = z.infer<typeof MachineRunUsage>;
+
 export const SailRun = z.object({
   id: z.string(),
   automation: z.string(),
@@ -512,6 +543,11 @@ export const SailRun = z.object({
   updatedAt: z.string(),
   /** The connected machine whose Sail made the run; absent or null for a run made here. */
   machine: RunMachine.nullable().optional(),
+  /**
+   * The connected machine this server sent its own run to, for work without a task (workPlace.ts); absent or null for
+   * every other run. A run on a held task is on the task's machine.
+   */
+  sentTo: RunMachine.nullable().optional(),
   /**
    * The folder the run worked from on the machine it ran on: its project's checkout there when it started. Absent or
    * null for a run with no project folder, and for runs from before it was kept (or from a machine that doesn't).
@@ -594,7 +630,7 @@ export type SailHint = z.infer<typeof SailHint>;
 /**
  * Something in Sail only the user can sort out, for the Needs you list: a failed run still flagged on its task
  * (a task-less failure isn't flagged; its automation's row shows it),
- * a draft an agent wrote for them to review, or an automation that can't run as set up (a tool slot or variable
+ * an automation or a change an agent proposed, or an automation that can't run as set up (a tool slot or variable
  * missing).
  */
 export const SailNeed = z.discriminatedUnion("kind", [
@@ -606,12 +642,12 @@ export const SailNeed = z.discriminatedUnion("kind", [
     /** "#12 Rewrite the cart drawer". Only a run on a task is flagged, so there always is one. */
     task: z.string(),
   }),
+  /** On a cloud board: an automation an agent wrote, or a change to one, that waits for the owner's yes. */
   z.object({
-    kind: z.literal("draft"),
-    draftId: z.string(),
+    kind: z.literal("automation_request"),
+    automation: z.string(),
     name: z.string(),
-    /** The custom automation it proposes a new version of (its current name), or null for a new one. */
-    replaces: z.object({ id: z.string(), name: z.string() }).nullable(),
+    change: z.boolean(),
     createdBy: z.string(),
     createdAt: z.string(),
   }),
@@ -660,7 +696,10 @@ export const SailOverview = z.object({
   automations: z.array(SailAutomation),
   /** Automations that are part of one in `automations` and so aren't listed there. */
   parts: z.array(SailAutomationPart).default([]),
-  /** Since local midnight: real agent runs started (as the daily run cap counts them) and what runs cost. */
+  /**
+   * Since local midnight: real agent runs started (as the daily run cap counts them) and what runs cost. On a cloud
+   * server, what its machines' runs come to, for it starts none itself.
+   */
   today: z.object({ agentRuns: z.number().int(), spendUsd: z.number() }),
   /** Failed runs (newest first), PRs waiting for the user's approval (oldest first), drafts, then setup gaps. */
   needsYou: z.array(SailNeed),
@@ -677,14 +716,14 @@ export type SailOverview = z.infer<typeof SailOverview>;
 
 /**
  * Why Orchestrate's next slot in a project won't start a run, the first that applies: switched off there, Pause Sail,
- * quiet hours at the slot, a daily cap reached, nothing to look at, or nothing new since its last look
- * (`orchestrateChanged`).
+ * no machine that can take it (a cloud server's; `OrchestrateState.wait` says why), quiet hours at the slot, a daily cap
+ * reached, nothing to look at, or nothing new since its last look (`orchestrateChanged`).
  */
-export const OrchestrateHold = z.enum(["off", "paused", "quiet_hours", "daily_cap", "idle", "unchanged"]);
+export const OrchestrateHold = z.enum(["off", "paused", "machine", "quiet_hours", "daily_cap", "idle", "unchanged"]);
 export type OrchestrateHold = z.infer<typeof OrchestrateHold>;
 
 /** Attention that is the user's to answer: an orchestrator can only wait on it. */
-const WAITING_ON_USER = new Set(["agent_request", "session_needs_input"]);
+const WAITING_ON_USER = new Set(["agent_request", "session_needs_input", "machine_disconnected", "choose_machine"]);
 
 /**
  * A T3 thread or Claude Code session on the task is at work now (a follow-up thread is the user's, so it doesn't
@@ -844,8 +883,16 @@ export function orchestrateSeenStuck(last: readonly string[] | null, entry: stri
 export const OrchestrateState = z.object({
   enabled: z.boolean(),
   everyMinutes: z.number().int(),
-  /** The next slot (`nextMinutesSlot`): when the next check is due, not a promise of a run. */
+  /** The next slot (`minutesSlotsIn`): when the next check is due, not a promise of a run. */
   nextSlotAt: z.string(),
+  /** Whose clock the slots go by: the board's (ADR 0044). */
+  timeZone: z.string().optional(),
+  /** The machine it runs on (on Any machine, the one a look would pick now); null without one. */
+  machineName: z.string().nullish(),
+  /** Why that machine can't take a look now; null when it can. */
+  wait: WorkWait.nullish(),
+  /** When quiet hours end where it runs ("07:00"), by that clock. */
+  quietUntil: z.string().optional(),
   /** Why that slot won't run; null when it will, if there is still something to look at by then. */
   hold: OrchestrateHold.nullable(),
   /** A run is queued or running in the project. */
@@ -860,10 +907,9 @@ export type OrchestrateState = z.infer<typeof OrchestrateState>;
 export { RETRIED_PREFIX, isRetried, unretiredKey };
 
 /**
- * A board's Start planned run that handed its task to a machine running Sail itself takes this key
- * (`handover:<task>:<runId>`) in place of its `start:` one, so the machine's own run of the start has that key to
- * itself and nothing retires either (fleet.md#handing-over-at-start). It started no agent, and has no Retry:
- * the machine starts the task.
+ * The key (`handover:<task>:<runId>`) an old board's Start planned run took when it handed its task to a machine that
+ * ran Sail itself. Nothing makes one now; runs brought from old boards and dumps may still have it. Such a run started
+ * no agent, and has no Retry.
  */
 export const HANDOVER_KEY_PREFIX = "handover:";
 

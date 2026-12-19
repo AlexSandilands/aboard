@@ -1,10 +1,13 @@
 import { TASK_STATUSES, type Project } from "@repo/contracts";
-import { ChevronRightIcon, GroupIcon, PlusIcon } from "lucide-react";
+import { ChevronRightIcon, GitBranchIcon, GroupIcon, PlusIcon } from "lucide-react";
 import { memo } from "react";
-import { canStartProjectT3Thread } from "~/components/handoff/handoff.logic";
 import { SailPill } from "~/components/sail/SailPill";
 import { PlanTasksMenu, SuggestEpicsMenu } from "~/components/handoff/HandoffActions";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
+import { EditingControls } from "~/components/layout/OfflineBanner";
+import { noticedRemote } from "~/components/settings/folderRemote.logic";
+import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
@@ -18,7 +21,6 @@ import {
   type LaneCells,
 } from "./board.logic";
 import { BoardCell } from "./BoardCell";
-import { useBoardContext } from "./BoardContext";
 import type { OverCell } from "./dnd.logic";
 import { EpicBand } from "./EpicBand";
 
@@ -60,7 +62,6 @@ export const BoardLane = memo(function BoardLane({
   const collapsed = project.collapsed;
   const toggleRow = laneHasCollapsibleCell(cells);
   const counts = laneCounts({ project, bands, cells });
-  const { t3, settings } = useBoardContext();
   const overLoose = overCell?.rowId === project.id ? overCell : null;
   return (
     <section
@@ -83,6 +84,7 @@ export const BoardLane = memo(function BoardLane({
         </Button>
         <ProjectFavicon title={project.title} icon={project.icon} className="size-4" />
         <h2 className="max-w-80 min-w-10 shrink-3 truncate text-sm font-medium text-foreground/90">{project.title}</h2>
+        <FolderRemoteBadge project={project} />
         {/* On a phone the room goes to the name and to what Sail is doing. */}
         <span className="ms-1 flex items-center gap-1 text-2xs tabular-nums text-muted-foreground/70 max-sm:hidden">
           {STATUS_ORDER.map((status, index) => (
@@ -92,39 +94,41 @@ export const BoardLane = memo(function BoardLane({
             </span>
           ))}
         </span>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost-muted"
-                size="icon-xs"
-                aria-label={`Add task to ${project.title}`}
-                onClick={() => usePalette.getState().openPalette({ kind: "new-task", projectId: project.id })}
-              />
-            }
-          >
-            <PlusIcon />
-          </TooltipTrigger>
-          <TooltipPopup>Add task</TooltipPopup>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost-muted"
-                size="icon-xs"
-                aria-label={`Add epic to ${project.title}`}
-                onClick={() => usePalette.getState().openPalette({ kind: "new-epic", projectId: project.id })}
-              />
-            }
-          >
-            <GroupIcon />
-          </TooltipTrigger>
-          <TooltipPopup>Add epic</TooltipPopup>
-        </Tooltip>
-        <SuggestEpicsMenu project={project} canStartT3={canStartProjectT3Thread(project, t3, settings)} />
-        <PlanTasksMenu project={project} canStartT3={canStartProjectT3Thread(project, t3, settings)} />
-        <SailPill project={project} />
+        <EditingControls hideWhenArchived>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  aria-label={`Add task to ${project.title}`}
+                  onClick={() => usePalette.getState().openPalette({ kind: "new-task", projectId: project.id })}
+                />
+              }
+            >
+              <PlusIcon />
+            </TooltipTrigger>
+            <TooltipPopup>Add task</TooltipPopup>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  aria-label={`Add epic to ${project.title}`}
+                  onClick={() => usePalette.getState().openPalette({ kind: "new-epic", projectId: project.id })}
+                />
+              }
+            >
+              <GroupIcon />
+            </TooltipTrigger>
+            <TooltipPopup>Add epic</TooltipPopup>
+          </Tooltip>
+          <SuggestEpicsMenu project={project} />
+          <PlanTasksMenu project={project} />
+          <SailPill project={project} />
+        </EditingControls>
       </header>
       {collapsed ? null : (
         <div className={cn(BOARD_GRID_CLASS_NAME, "mt-1")}>
@@ -166,3 +170,36 @@ export const BoardLane = memo(function BoardLane({
     </section>
   );
 });
+
+/**
+ * On Cortex, a project keyed by a folder whose folder has gained a git remote (cortex.md#projects-by-machine-and-folder):
+ * a badge that opens the project's Folder row, which offers to key it by that repository.
+ */
+function FolderRemoteBadge({ project }: { project: Project }) {
+  const openSettings = useOpenSettings();
+  const remote = noticedRemote(project);
+  if (!remote) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Badge
+            variant="info"
+            className="shrink-0 cursor-pointer gap-1"
+            render={
+              <button
+                type="button"
+                aria-label={`${project.title}'s folder has a git remote, ${remote}: open its settings`}
+                onClick={() => openSettings("project.general.on-machine", { project: project.id, highlight: true })}
+              />
+            }
+          />
+        }
+      >
+        <GitBranchIcon className="size-3" />
+        <span className="max-sm:hidden">Git remote</span>
+      </TooltipTrigger>
+      <TooltipPopup>This folder now has a git remote, {remote}: its settings say what can be done with it</TooltipPopup>
+    </Tooltip>
+  );
+}

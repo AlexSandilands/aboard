@@ -17,33 +17,34 @@ const descriptor: MachineDescriptor = {
 };
 const connected: LinkProbe = { state: "connected", descriptor };
 
-const ssh: MachineRoute = { kind: "ssh", target: "engine", port: null, remotePort: 4318 };
-const tailnet: MachineRoute = { kind: "direct", url: "http://100.101.102.103:4318" };
+// Two connections, as a machine has for a while when it joins again with a new credential.
+const ssh: MachineRoute = { kind: "socket", deviceId: "first" };
+const tailnet: MachineRoute = { kind: "socket", deviceId: "second" };
 
 /** Two routes whose reachability the test flips, with every open and close recorded. */
 function world(routes: MachineRoute[] = [ssh, tailnet]) {
-  const up = new Set<string>(routes.map((r) => r.kind));
+  const up = new Set<string>(routes.map((r) => r.deviceId));
   const opened: string[] = [];
   const closed: string[] = [];
   const end = new Map<string, () => void>();
   const states: LinkState[] = [];
   const lines: string[] = [];
-  let sshError = "ssh engine: Connection refused";
+  let sshError = "The connection closed";
   let answer: LinkProbe = connected;
   const link = createMachineLink({
     routes,
     open: (route) => {
-      opened.push(route.kind);
-      if (route.kind === "ssh" && !up.has("ssh")) return Promise.reject(new Error(sshError));
+      opened.push(route.deviceId);
+      if (route.deviceId === "first" && !up.has("first")) return Promise.reject(new Error(sshError));
       const handle: RouteHandle = {
-        url: `http://${route.kind}.test`,
-        close: () => closed.push(route.kind),
-        ended: new Promise<void>((resolve) => end.set(route.kind, resolve)),
+        url: `http://${route.deviceId}.test`,
+        close: () => closed.push(route.deviceId),
+        ended: new Promise<string>((resolve) => end.set(route.deviceId, () => resolve("The tunnel closed"))),
       };
       return Promise.resolve(handle);
     },
     probe: (url) => {
-      const kind = url.includes("ssh") ? "ssh" : "direct";
+      const kind = url.includes("first") ? "first" : "second";
       return up.has(kind) ? Promise.resolve(answer) : Promise.reject(new Error(`Nothing answers at ${url}`));
     },
     onChange: (state) => states.push(state),
@@ -60,7 +61,7 @@ function world(routes: MachineRoute[] = [ssh, tailnet]) {
     failWith: (error: string) => {
       sshError = error;
     },
-    endTunnel: () => end.get("ssh")?.(),
+    endTunnel: () => end.get("first")?.(),
     answerWith: (probe: LinkProbe) => {
       answer = probe;
     },
@@ -80,30 +81,30 @@ describe("a machine's link", () => {
     await w.link.check();
     expect(w.link.state()).toMatchObject({ connection: "connected", error: null, activeRoute: 0 });
     expect(w.link.state().routeStates.map((r) => r.status)).toEqual(["active", "standby"]);
-    expect(w.link.url()).toBe("http://ssh.test");
-    expect(w.opened).toEqual(["ssh"]);
+    expect(w.link.url()).toBe("http://first.test");
+    expect(w.opened).toEqual(["first"]);
     w.link.close();
   });
 
   it("falls to the next route, retries the better one with a growing wait, and moves back when it returns", async () => {
     const w = world();
-    w.up.delete("ssh");
+    w.up.delete("first");
     await vi.advanceTimersByTimeAsync(0);
     expect(w.link.state()).toMatchObject({ connection: "connected", activeRoute: 1 });
-    expect(w.link.state().routeStates[0]).toMatchObject({ status: "failed", error: "ssh engine: Connection refused" });
+    expect(w.link.state().routeStates[0]).toMatchObject({ status: "failed", error: "The connection closed" });
     expect(w.link.state().routeStates[0]?.retryAt).not.toBeNull();
 
     // Each check tries the better route again; it keeps failing, and the wait before the next try grows.
     await vi.advanceTimersByTimeAsync(LINK_CHECK_INTERVAL_MS * 3);
-    const tries = w.opened.filter((k) => k === "ssh").length;
+    const tries = w.opened.filter((k) => k === "first").length;
     expect(tries).toBeGreaterThan(1);
-    expect(w.link.url()).toBe("http://direct.test");
+    expect(w.link.url()).toBe("http://second.test");
 
-    w.up.add("ssh");
+    w.up.add("first");
     await vi.advanceTimersByTimeAsync(retryDelayMs(tries) + LINK_CHECK_INTERVAL_MS);
     expect(w.link.state()).toMatchObject({ connection: "connected", activeRoute: 0 });
     // The route it left is closed, and is the standby again.
-    expect(w.closed).toContain("direct");
+    expect(w.closed).toContain("second");
     expect(w.link.state().routeStates.map((r) => r.status)).toEqual(["active", "standby"]);
     w.link.close();
   });
@@ -115,10 +116,10 @@ describe("a machine's link", () => {
     expect(w.link.state()).toMatchObject({
       connection: "unreachable",
       activeRoute: null,
-      error: "ssh engine: Connection refused",
+      error: "The connection closed",
     });
     expect(w.link.url()).toBeNull();
-    w.up.add("direct");
+    w.up.add("second");
     await vi.advanceTimersByTimeAsync(retryDelayMs(1) + 1_000);
     expect(w.link.state()).toMatchObject({ connection: "connected", activeRoute: 1 });
     w.link.close();
@@ -127,11 +128,11 @@ describe("a machine's link", () => {
   it("reconnects at once when the tunnel in use ends", async () => {
     const w = world();
     await vi.advanceTimersByTimeAsync(0);
-    w.up.delete("ssh");
+    w.up.delete("first");
     w.endTunnel();
     await vi.advanceTimersByTimeAsync(0);
     expect(w.link.state()).toMatchObject({ connection: "connected", activeRoute: 1 });
-    expect(w.closed).toContain("ssh");
+    expect(w.closed).toContain("first");
     w.link.close();
   });
 
@@ -151,9 +152,9 @@ describe("a machine's link", () => {
     await w.link.check();
     expect(w.link.state()).toMatchObject({ connection: "needs-update", activeRoute: 0 });
     expect(w.link.state().error).toContain("updated");
-    w.answerWith({ state: "unpaired", descriptor });
+    w.answerWith({ state: "revoked", descriptor });
     await w.link.check();
-    expect(w.link.state()).toMatchObject({ connection: "unpaired", activeRoute: 0 });
+    expect(w.link.state()).toMatchObject({ connection: "revoked", activeRoute: 0 });
     w.answerWith(connected);
     await w.link.check();
     expect(w.link.state()).toMatchObject({ connection: "connected", error: null });
@@ -175,9 +176,9 @@ describe("a machine's link", () => {
     });
     await vi.advanceTimersByTimeAsync(0);
     link.close();
-    finish({ url: "http://ssh.test", close: () => closed.push("ssh"), ended: new Promise<void>(() => {}) });
+    finish({ url: "http://first.test", close: () => closed.push("first"), ended: new Promise<string>(() => {}) });
     await vi.advanceTimersByTimeAsync(LINK_CHECK_INTERVAL_MS * 2);
-    expect(closed).toEqual(["ssh"]);
+    expect(closed).toEqual(["first"]);
     expect(link.url()).toBeNull();
     // The one probe is the opened route's; no check ran after the close.
     expect(probes).toBe(1);
@@ -200,27 +201,25 @@ describe("a machine's link", () => {
 describe("a machine's link in the log", () => {
   it("says a route failing once per reason, and again when it opens", async () => {
     const w = world();
-    w.up.delete("ssh");
+    w.up.delete("first");
     await vi.advanceTimersByTimeAsync(0);
     // Tried again on every check, failing the same way each time.
     await vi.advanceTimersByTimeAsync(LINK_CHECK_INTERVAL_MS * 4);
-    expect(w.opened.filter((k) => k === "ssh").length).toBeGreaterThan(2);
+    expect(w.opened.filter((k) => k === "first").length).toBeGreaterThan(2);
     expect(w.lines).toEqual([
-      "[fleet] engine: route 1 (ssh engine) failed: ssh engine: Connection refused",
-      "[fleet] engine: route 2 (http://100.101.102.103:4318) opened",
+      "[fleet] engine: route 1 (its own connection) failed: The connection closed",
+      "[fleet] engine: route 2 (its own connection) opened",
     ]);
 
-    w.failWith("ssh engine: Network is unreachable");
+    w.failWith("Nothing answers");
     await vi.advanceTimersByTimeAsync(LINK_CHECK_INTERVAL_MS * 4);
-    expect(w.lines.slice(2)).toEqual([
-      "[fleet] engine: route 1 (ssh engine) failed: ssh engine: Network is unreachable",
-    ]);
+    expect(w.lines.slice(2)).toEqual(["[fleet] engine: route 1 (its own connection) failed: Nothing answers"]);
 
-    w.up.add("ssh");
+    w.up.add("first");
     await vi.advanceTimersByTimeAsync(retryDelayMs(10) + LINK_CHECK_INTERVAL_MS);
     expect(w.lines.slice(3)).toEqual([
-      "[fleet] engine: route 2 (http://100.101.102.103:4318) set aside for route 1 (ssh engine), which works again",
-      "[fleet] engine: route 1 (ssh engine) opened",
+      "[fleet] engine: route 2 (its own connection) set aside for route 1 (its own connection), which works again",
+      "[fleet] engine: route 1 (its own connection) opened",
     ]);
     w.link.close();
   });
@@ -228,10 +227,10 @@ describe("a machine's link in the log", () => {
   it("says why a tunnel in use ended", async () => {
     const w = world([ssh]);
     await vi.advanceTimersByTimeAsync(0);
-    w.up.delete("ssh");
+    w.up.delete("first");
     w.endTunnel();
     await vi.advanceTimersByTimeAsync(0);
-    expect(w.lines).toContain("[fleet] engine: route 1 (ssh engine) dropped: The tunnel closed");
+    expect(w.lines).toContain("[fleet] engine: route 1 (its own connection) dropped: The tunnel closed");
     w.link.close();
   });
 });

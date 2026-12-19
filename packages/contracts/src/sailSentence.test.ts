@@ -11,8 +11,11 @@ describe("automationSentence", () => {
     expect(say("auto_archive", { days: 30 })).toBe(
       "Archive tasks that have been in Done for 30 days, and finished epics with their tasks.",
     );
-    expect(say("digest", { mode: "summarised", time: "08:30", weekdaysOnly: true })).toBe(
-      "Every weekday at 08:30, write an agent's summary of what changed on the board.",
+    expect(say("improve_automations", { weekday: "3", time: "08:30" })).toMatch(
+      /^Every Wednesday at 08:30, an agent reads/,
+    );
+    expect(automationSentence({ key: "improve_automations", description: "" }, {}, { zone: "Europe/London" })).toMatch(
+      /^Every Monday at 07:00 \(Europe\/London\), an agent reads/,
     );
     expect(say("orchestrate", { everyMinutes: 15 })).toContain("Every 15 minutes");
     expect(say("orchestrate", { everyMinutes: 15 })).toContain("lists what's ready to merge");

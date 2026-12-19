@@ -1,16 +1,32 @@
-import { type AgentHarness, EMPTY_TOKEN_USAGE, type TicketSystem } from "@repo/contracts";
+import {
+  type AgentHarness,
+  EMPTY_TOKEN_USAGE,
+  harnessCliSetting,
+  type ImportAnswer,
+  type TicketSystem,
+} from "@repo/contracts";
 import { tmpdir } from "node:os";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
 
-import type { ClaudeMcpListing, ImportJob, ImportOutcome } from "./headlessImport.ts";
-import { createIssueImporter, MAX_IMPORT_ATTEMPTS, type IssueDetails } from "./issueImport.ts";
+import type { AgentRun } from "./fleet/agentOperation.ts";
+import type { ImportMachineNeed, ImportMachinePick } from "./fleet/importMachine.ts";
+import { importOperations } from "./fleet/importOperations.ts";
+import type { ClaudeMcpListing, ImportOutcome } from "./headlessImport.ts";
+import { createIssueImporter, MAX_IMPORT_ATTEMPTS, RESENT_WAIT_MS, type IssueDetails } from "./issueImport.ts";
+import type { RunModelUsage } from "./runUsage.ts";
+import { SERVER_WAIT } from "../test/timeouts.ts";
+
+// The importer on Cortex sends each import's agent to a machine (docs/features/issue-import.md#on-a-machine). Here the
+// machine is the real pair of import operations, run in-process with a fake agent, so what the agent is given and what
+// the task ends up with are both checked; importOnMachine.test.ts runs them across a real connection.
 
 const GH_URL = "https://github.com/acme/app/issues/45";
 /** The tools the test system allows an import to call. */
 const JIRA_TOOLS = ["mcp__jira__get_jira_issue", "mcp__jira__search_jira"];
 const JIRA: TicketSystem = { ...TEST_JIRA, importTools: JIRA_TOOLS };
+const ENGINE = { machineId: "machine-1", name: "engine" };
 
 const issue: IssueDetails = {
   title: "Export crashes on empty rows",
@@ -25,6 +41,28 @@ const outcome: ImportOutcome = {
   costUsd: 0.01,
 };
 
+/** The ticket key an agent was asked to read, from its prompt. */
+const keyOf = (job: AgentRun): string | undefined => /ticket (\S+) into a task/.exec(job.prompt)?.[1];
+/** What the agent was asked to summarise: "issue 46", "milestone 7". */
+const summaryOf = (job: AgentRun): string | undefined => {
+  const match = /Turn the GitHub (issue|milestone) "?\S+?"?(?:#| milestone )(\d+) into/.exec(job.prompt);
+  return match ? `${match[1]} ${match[2]}` : undefined;
+};
+
+/** What the test's agent answers: a task's details, or an answer as the CLI gave it (one that couldn't read it). */
+type Answer = (ImportOutcome & { usage?: RunModelUsage[] }) | ImportAnswer;
+
+const asAnswer = (answer: Answer): ImportAnswer =>
+  "found" in answer
+    ? answer
+    : {
+        found: true,
+        title: answer.title,
+        ...(answer.description ? { description: answer.description } : {}),
+        labels: answer.labels,
+        ...(answer.epic ? { isEpic: true, children: answer.epic.children, childTotal: answer.epic.total } : {}),
+      };
+
 function setup(
   opts: {
     getIssue?: () => Promise<IssueDetails>;
@@ -33,22 +71,50 @@ function setup(
     getMilestone?: () => Promise<{ title: string; description: string }>;
     /** The milestone's open issue URLs; none by default. */
     listMilestoneIssues?: () => Promise<string[]>;
-    runImport?: (job: ImportJob) => Promise<ImportOutcome>;
+    /** The machine's agent; it answers `outcome` by default. */
+    runImport?: (job: AgentRun) => Promise<Answer>;
     /** The MCP servers the CLI reports as connected. */
     servers?: string[];
     listServers?: () => Promise<string[] | ClaudeMcpListing>;
     /** The MCP servers each provider's CLI lists (listUserMcpServers); unknown (null) by default. */
     installed?: Partial<Record<AgentHarness, string[] | null>>;
+    /** The machine picked for each import; engine by default. */
+    pick?: (need: ImportMachineNeed) => ImportMachinePick;
+    now?: () => number;
   } = {},
 ) {
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   s.settings.update({ ticketSystems: [JIRA], providers: [{ id: "claude-code", enabled: true }] });
-  const jobs: ImportJob[] = [];
+  const jobs: AgentRun[] = [];
   const listed: string[] = [];
   const warnings: string[] = [];
   const installedAsked: AgentHarness[] = [];
+  const needs: ImportMachineNeed[] = [];
+  const sent: Array<{ machineId: string; operation: string; jobId: string }> = [];
+  const log = { warn: (message: string) => void warnings.push(message) };
+  const operations = importOperations({
+    agent: async (job) => {
+      jobs.push(job);
+      const answer = await (opts.runImport ? opts.runImport(job) : Promise.resolve(outcome));
+      return {
+        output: asAnswer(answer),
+        usage: "usage" in answer ? (answer.usage ?? []) : [],
+        costUsd: "costUsd" in answer ? answer.costUsd : null,
+      };
+    },
+    cliFor: (provider) => harnessCliSetting(s.settings.get(), provider),
+    listClaudeMcp: (_cli, cwd) => {
+      listed.push(cwd);
+      return opts.listServers ? opts.listServers() : Promise.resolve(opts.servers ?? ["jira"]);
+    },
+    userMcpServers: (provider) => {
+      installedAsked.push(provider);
+      return Promise.resolve(opts.installed?.[provider] ?? null);
+    },
+    log,
+  });
   const importer = createIssueImporter({
     services: () => s,
     issues: {
@@ -58,19 +124,27 @@ function setup(
         opts.getMilestone ?? (() => Promise.resolve({ title: "Checkout v2", description: "The new checkout." })),
       listMilestoneIssues: opts.listMilestoneIssues ?? (() => Promise.resolve([])),
     },
-    runImport: (job) => {
-      jobs.push(job);
-      return opts.runImport ? opts.runImport(job) : Promise.resolve(outcome);
+    machines: {
+      pick: (need) => {
+        needs.push(need);
+        return opts.pick ? opts.pick(need) : ENGINE;
+      },
+      async run(machineId, spec, args, jobId) {
+        sent.push({ machineId, operation: spec.id, jobId });
+        const operation = operations.find((o) => o.spec.id === spec.id)!;
+        const result = await operation.run({
+          args: spec.args.parse(args),
+          cwd: tmpdir(),
+          signal: new AbortController().signal,
+          update: () => {},
+          exec: () => Promise.reject(new Error("No program runs here")),
+        });
+        // As it comes back over the connection.
+        return JSON.parse(JSON.stringify(result)) as unknown;
+      },
     },
-    listMcpServers: (_cli, cwd) => {
-      listed.push(cwd);
-      return opts.listServers ? opts.listServers() : Promise.resolve(opts.servers ?? ["jira"]);
-    },
-    listUserMcpServers: (provider) => {
-      installedAsked.push(provider);
-      return Promise.resolve(opts.installed?.[provider] ?? null);
-    },
-    log: { warn: (message: string) => void warnings.push(message) },
+    log,
+    ...(opts.now ? { now: opts.now } : {}),
   });
   const create = (sourceUrl: string) => s.tasks.create({ projectId: project.id, sourceUrl });
   const run = async (taskId: string) => {
@@ -78,7 +152,7 @@ function setup(
     await importer.idle();
     return s.tasks.detail(taskId);
   };
-  return { h, s, project, importer, jobs, listed, warnings, installedAsked, create, run };
+  return { h, s, project, importer, jobs, listed, warnings, installedAsked, needs, sent, create, run };
 }
 
 describe("issue import", () => {
@@ -110,9 +184,15 @@ describe("issue import", () => {
       // The light tier, which has no model set here: the CLI's default.
       model: null,
       cwd: tmpdir(),
-      boardLabels: ["ux"],
-      source: { kind: "issue", repo: "acme/app", number: 45, title: issue.title },
+      shape: "githubImport",
     });
+    expect(summaryOf(jobs[0]!)).toBe("issue 45");
+    expect(jobs[0]!.prompt).toContain(`Title: ${issue.title}`);
+    expect(jobs[0]!.prompt).toContain(
+      "Labels already on the board (reuse these when they fit, add a new one only when none does): ux.",
+    );
+    // Summarised on a machine, under the task's own job id.
+    expect(done.import).not.toHaveProperty("machine");
   });
 
   it("runs a tier's Claude Code model, and the CLI's default while the tier has none", async () => {
@@ -167,26 +247,28 @@ describe("issue import", () => {
   });
 
   it("reads a ticket with its system's tools and instructions", async () => {
-    const { create, run, jobs, listed } = setup({
+    const { create, run, jobs, listed, needs, sent } = setup({
       servers: ["jira", "slack"],
       runImport: () => Promise.resolve({ ...outcome, labels: ["Jira"] }),
     });
-    const done = await run(create("PROJ-7").id);
+    const task = create("PROJ-7");
+    const done = await run(task.id);
     expect(done).toMatchObject({ title: outcome.title, labels: ["jira"], import: { status: "done" } });
+    // Any machine, one whose CLI has the server the tools name first.
+    expect(needs).toEqual([{ machineId: null, provider: "claude-code", servers: ["jira"] }]);
+    expect(sent).toEqual([{ machineId: ENGINE.machineId, operation: "import.ticket", jobId: `import-${task.id}` }]);
+    expect(keyOf(jobs[0]!)).toBe("PROJ-7");
+    expect(jobs[0]!.prompt).toContain(`System: Jira\nInstructions:\n${TEST_JIRA.importInstructions}`);
     expect(jobs[0]).toMatchObject({
-      source: {
-        kind: "ticket",
-        key: "PROJ-7",
-        system: { name: "Jira", importInstructions: TEST_JIRA.importInstructions },
-      },
+      shape: "ticketImport",
       // Only what the system lists: the board doesn't guess tool names.
-      importTools: JIRA_TOOLS,
+      tools: JIRA_TOOLS,
     });
     // Not the project's folder: its .mcp.json and settings are the repo's, and the run doesn't load them.
     expect(jobs[0]!.cwd).toBe(tmpdir());
     expect(listed).toEqual([tmpdir()]);
     // Every server's write-looking tools are denied, whatever the user's settings allow.
-    expect(jobs[0]!.denyTools).toEqual(expect.arrayContaining(["mcp__jira__create*", "mcp__slack__post*"]));
+    expect(jobs[0]!.deniedTools).toEqual(expect.arrayContaining(["mcp__jira__create*", "mcp__slack__post*"]));
   });
 
   it("reads a ticket of another system with that system's own tools", async () => {
@@ -202,15 +284,12 @@ describe("issue import", () => {
     s.settings.update({ ticketSystems: [shop, JIRA] });
     await run(create("SHOP-3").id);
     await run(create("PROJ-7").id);
-    expect(jobs[0]).toMatchObject({
-      source: {
-        kind: "ticket",
-        key: "SHOP-3",
-        system: { name: "Shop tracker", importInstructions: shop.importInstructions },
-      },
-      importTools: ["mcp__shop__read_ticket"],
-    });
-    expect(jobs[1]).toMatchObject({ source: { key: "PROJ-7", system: { name: "Jira" } }, importTools: JIRA_TOOLS });
+    expect(keyOf(jobs[0]!)).toBe("SHOP-3");
+    expect(jobs[0]!.prompt).toContain(`System: Shop tracker\nInstructions:\n${shop.importInstructions}`);
+    expect(jobs[0]).toMatchObject({ tools: ["mcp__shop__read_ticket"] });
+    expect(keyOf(jobs[1]!)).toBe("PROJ-7");
+    expect(jobs[1]!.prompt).toContain("System: Jira");
+    expect(jobs[1]).toMatchObject({ tools: JIRA_TOOLS });
   });
 
   it("fails a ticket import, and keeps a GitHub issue as written, when no provider can run it", async () => {
@@ -241,12 +320,14 @@ describe("issue import", () => {
     // Codex is the only provider on, so it runs the user's own MCP servers: the ticket reads there, with its list.
     const ticket = await run(create("PROJ-9").id);
     expect(ticket.import).toMatchObject({ status: "done" });
-    expect(jobs[1]).toMatchObject({ provider: "codex", mcpServers: ["jira", "github"] });
-    expect(jobs[1]!.denyTools).toContain("mcp__github__create*");
+    expect(jobs[1]).toMatchObject({ provider: "codex", otherMcpServers: ["jira", "github"] });
+    expect(jobs[1]!.deniedTools).toContain("mcp__github__create*");
   });
 
   it("reads a ticket on the provider chosen for the user's own MCP servers, or the ticket system's own choice", async () => {
-    const { s, create, run, jobs, warnings } = setup({ installed: { codex: ["jira"], "claude-code": ["jira"] } });
+    const { s, create, run, jobs, warnings } = setup({
+      installed: { codex: ["jira"], "claude-code": ["jira"] },
+    });
     s.settings.update({
       providers: [
         { id: "claude-code", enabled: true },
@@ -259,12 +340,14 @@ describe("issue import", () => {
     // The system's own choice wins; a built-in tool's rule is Claude Code's, and the log says Codex goes without it.
     s.settings.update({ ticketSystems: [{ ...JIRA, importTools: [...JIRA_TOOLS, "WebFetch"], mcpProvider: "codex" }] });
     expect((await run(create("PROJ-2").id)).import).toMatchObject({ status: "done" });
-    expect(jobs[1]).toMatchObject({ provider: "codex", mcpServers: ["jira"] });
+    expect(jobs[1]).toMatchObject({ provider: "codex", otherMcpServers: ["jira"] });
     expect(warnings.join("\n")).toContain("WebFetch is a Claude Code tool, so Codex reads the ticket without it.");
   });
 
   it("refuses a ticket whose server isn't installed in the provider that runs them, and never runs elsewhere", async () => {
-    const { s, create, run, jobs } = setup({ installed: { codex: ["github"], "claude-code": ["jira"] } });
+    const { s, create, run, jobs } = setup({
+      installed: { codex: ["github"], "claude-code": ["jira"] },
+    });
     s.settings.update({
       providers: [
         { id: "claude-code", enabled: true },
@@ -313,7 +396,7 @@ describe("issue import", () => {
     s.settings.update({ providers: [{ id: "codex", enabled: true }] });
     expect((await run(create("PROJ-8").id)).import).toMatchObject({ status: "done" });
     expect(jobs[0]).toMatchObject({ provider: "codex" });
-    expect(jobs[0]).not.toHaveProperty("mcpServers");
+    expect(jobs[0]).not.toHaveProperty("otherMcpServers");
   });
 
   it("asks which servers are connected once for several imports", async () => {
@@ -338,11 +421,13 @@ describe("issue import", () => {
   });
 
   it("still runs when the MCP servers couldn't be listed, denying writes on the system's own server", async () => {
-    const { create, run, warnings, jobs } = setup({ listServers: () => Promise.reject(new Error("claude not found")) });
+    const { create, run, warnings, jobs } = setup({
+      listServers: () => Promise.reject(new Error("claude not found")),
+    });
     const done = await run(create("PROJ-7").id);
     expect(done.import).toMatchObject({ status: "done" });
     expect(warnings.join()).toContain("claude not found");
-    expect(jobs[0]!.denyTools).toContain("mcp__jira__create*");
+    expect(jobs[0]!.deniedTools).toContain("mcp__jira__create*");
   });
 
   it("asks again after a listing that came back empty", async () => {
@@ -359,8 +444,8 @@ describe("issue import", () => {
     });
     s.settings.update({ ticketSystems: [{ ...TEST_JIRA, importTools: ["mcp__corp__read_ticket"] }] });
     await run(create("PROJ-7").id);
-    expect(jobs[0]!.importTools).toEqual(["mcp__corp__read_ticket"]);
-    expect(jobs[0]!.denyTools).toEqual(expect.arrayContaining(["mcp__corp__create*", "mcp__other__create*"]));
+    expect(jobs[0]!.tools).toEqual(["mcp__corp__read_ticket"]);
+    expect(jobs[0]!.deniedTools).toEqual(expect.arrayContaining(["mcp__corp__create*", "mcp__other__create*"]));
   });
 
   it("fails a ticket import whose system has no import tools, saying where to add them", async () => {
@@ -383,8 +468,14 @@ describe("issue import", () => {
   });
 
   it("fails a ticket import the model can't read, with its reason", async () => {
-    const { create, run } = setup({ runImport: () => Promise.reject(new Error("PROJ-7 not found")) });
+    const { create, run } = setup({ runImport: () => Promise.resolve({ found: false, reason: "PROJ-7 not found" }) });
     expect((await run(create("PROJ-7").id)).import).toMatchObject({ status: "failed", error: "PROJ-7 not found" });
+    // One that fails on the machine says which.
+    const broken = setup({ runImport: () => Promise.reject(new Error("Claude Code's import failed: timed out")) });
+    expect((await broken.run(broken.create("PROJ-7").id)).import).toMatchObject({
+      status: "failed",
+      error: "engine: Claude Code's import failed: timed out",
+    });
   });
 
   it("picks up pending imports after a restart, and gives up after a few tries", async () => {
@@ -437,6 +528,186 @@ describe("issue import", () => {
     expect(archived.s.tasks.summary(task.id).import?.status).toBe("done");
   });
 
+  it("waits for a machine that can read a ticket, with the reason, and runs once one can", async () => {
+    let free = false;
+    const { s, create, importer, run, jobs } = setup({
+      pick: () => (free ? ENGINE : { machineId: null, reason: "engine is offline", waits: true }),
+    });
+    const task = create("PROJ-7");
+    const waiting = await run(task.id);
+    expect(waiting.import).toMatchObject({
+      status: "pending",
+      machine: null,
+      waiting: "No machine can read it now: engine is offline.",
+    });
+    // Nothing ran, so no attempt counts.
+    expect(s.imports.get(task.id)?.attempts).toBe(0);
+    expect(jobs).toEqual([]);
+
+    // Asked again while nothing changed: it keeps waiting, and logs no change.
+    const updatedAt = s.imports.get(task.id)?.updatedAt;
+    importer.retryWaiting();
+    await importer.idle();
+    expect(s.imports.get(task.id)?.updatedAt).toBe(updatedAt);
+
+    free = true;
+    importer.retryWaiting();
+    await importer.idle();
+    expect(s.tasks.detail(task.id)).toMatchObject({ title: outcome.title, import: { status: "done" } });
+    expect(s.imports.get(task.id)).toMatchObject({ attempts: 1, machineName: null, waiting: null });
+  });
+
+  it("after a restart, waits a while for the machine a ticket was sent to, which may still be reading it", async () => {
+    let at = Date.parse("2026-12-01T10:00:00.000Z");
+    let back = false;
+    const { s, create, importer, needs, sent } = setup({
+      now: () => at,
+      pick: (need) =>
+        need.previous?.waitFor && !back
+          ? { machineId: null, reason: "it was sent to engine before the board restarted", waits: true }
+          : ENGINE,
+    });
+    const task = create("PROJ-7");
+    // As the board left it when it stopped: claimed and sent, still pending.
+    s.imports.claim(task.id);
+    s.imports.sentTo(task.id, ENGINE);
+
+    importer.resume();
+    await importer.idle();
+    expect(needs.at(-1)).toMatchObject({ previous: { machineId: ENGINE.machineId, waitFor: true } });
+    expect(s.imports.get(task.id)).toMatchObject({ status: "pending", machineId: ENGINE.machineId, machineName: null });
+    expect(s.tasks.summary(task.id).import?.waiting).toContain("sent to engine before the board restarted");
+    expect(sent).toEqual([]);
+
+    // It comes back: the import goes to it, under the same job id, so the job still running there is joined.
+    back = true;
+    importer.retryWaiting();
+    await importer.idle();
+    expect(sent).toEqual([{ machineId: ENGINE.machineId, operation: "import.ticket", jobId: `import-${task.id}` }]);
+    expect(s.imports.get(task.id)).toMatchObject({ status: "done", machineId: null });
+
+    // Long after the restart, any machine may take one that waits.
+    back = false;
+    const later = create("PROJ-8");
+    s.imports.claim(later.id);
+    s.imports.sentTo(later.id, ENGINE);
+    at += RESENT_WAIT_MS;
+    importer.resume();
+    await importer.idle();
+    expect(needs.at(-1)).toMatchObject({ previous: { machineId: ENGINE.machineId, waitFor: false } });
+    expect(s.imports.get(later.id)?.status).toBe("done");
+  });
+
+  describe("the recheck once a restart is no longer recent", () => {
+    /** A ticket sent to engine before the restart, which waits for engine while the restart is recent. */
+    async function waiting() {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const clock = { at: Date.parse("2026-12-01T10:00:00.000Z") };
+      const got = setup({
+        now: () => clock.at,
+        pick: (need) =>
+          need.previous?.waitFor
+            ? { machineId: null, reason: "it was sent to engine before the board restarted", waits: true }
+            : { machineId: "machine-2", name: "spare" },
+      });
+      const task = got.create("PROJ-7");
+      got.s.imports.claim(task.id);
+      got.s.imports.sentTo(task.id, ENGINE);
+      got.importer.resume();
+      await got.importer.idle();
+      expect(got.s.imports.get(task.id)?.waiting).toContain("sent to engine before the board restarted");
+      expect(vi.getTimerCount()).toBe(1);
+      return { ...got, task, clock };
+    }
+    afterEach(() => vi.useRealTimers());
+
+    it("sends a waiting import to any machine once the wait is over, though no machine connects to say so", async () => {
+      const { s, importer, task, clock, sent } = await waiting();
+      clock.at += RESENT_WAIT_MS;
+      vi.advanceTimersByTime(RESENT_WAIT_MS);
+      await importer.idle();
+      expect(sent).toEqual([{ machineId: "machine-2", operation: "import.ticket", jobId: `import-${task.id}` }]);
+      expect(s.imports.get(task.id)?.status).toBe("done");
+    });
+
+    it("never fires once the board's integrations stop, as its database may be closed by then", async () => {
+      const { s, importer, task, clock, sent } = await waiting();
+      const pending = vi.spyOn(s.imports, "pending");
+      importer.stop();
+      expect(vi.getTimerCount()).toBe(0);
+      clock.at += RESENT_WAIT_MS;
+      vi.advanceTimersByTime(RESENT_WAIT_MS);
+      importer.retryWaiting();
+      importer.start(task.id);
+      await importer.idle();
+      expect(pending).not.toHaveBeenCalled();
+      expect(sent).toEqual([]);
+    });
+
+    it("logs, rather than throws, when the board can't be read as it fires", async () => {
+      const { s, importer, clock, warnings } = await waiting();
+      vi.spyOn(s.imports, "pending").mockImplementation(() => {
+        throw new Error("database is not open");
+      });
+      clock.at += RESENT_WAIT_MS;
+      expect(() => vi.advanceTimersByTime(RESENT_WAIT_MS)).not.toThrow();
+      await importer.idle();
+      expect(warnings.at(-1)).toContain("database is not open");
+    });
+  });
+
+  it("says which machine reads it while it runs", async () => {
+    const gate: { release: () => void } = { release: () => {} };
+    const { s, create, importer, jobs } = setup({
+      runImport: () => new Promise((resolve) => (gate.release = () => resolve(outcome))),
+    });
+    const task = create("PROJ-7");
+    importer.start(task.id);
+    await vi.waitFor(() => expect(jobs).toHaveLength(1), SERVER_WAIT);
+    await vi.waitFor(
+      () => expect(s.tasks.summary(task.id).import).toMatchObject({ machine: "engine", waiting: null }),
+      SERVER_WAIT,
+    );
+    gate.release();
+    await importer.idle();
+    expect(s.tasks.summary(task.id).import?.status).toBe("done");
+  });
+
+  it("reads a ticket on the machine its system names, and fails it once that machine is gone", async () => {
+    const { s, create, run, needs } = setup({
+      pick: (need) =>
+        need.machineId === "gone"
+          ? {
+              machineId: null,
+              reason: "the machine chosen to import its tickets isn't one of your machines any more",
+              waits: false,
+            }
+          : ENGINE,
+    });
+    s.settings.update({ ticketSystems: [{ ...JIRA, importMachine: "machine-1" }] });
+    expect((await run(create("PROJ-7").id)).import?.status).toBe("done");
+    expect(needs[0]).toMatchObject({ machineId: "machine-1" });
+    s.settings.update({ ticketSystems: [{ ...JIRA, importMachine: "gone" }] });
+    expect((await run(create("PROJ-8").id)).import).toMatchObject({
+      status: "failed",
+      error:
+        "The machine chosen to import its tickets isn't one of your machines any more: pick another in Settings → Integrations → Ticket systems",
+    });
+  });
+
+  it("keeps a GitHub issue as written when no machine can summarise it", async () => {
+    const { create, run, jobs, warnings, needs } = setup({
+      pick: () => ({ machineId: null, reason: "no machine works for this board yet", waits: true }),
+    });
+    const done = await run(create(GH_URL).id);
+    expect(done).toMatchObject({ title: issue.title, import: { status: "done" } });
+    expect(needs).toEqual([{ machineId: null, provider: "claude-code", servers: [] }]);
+    expect(jobs).toEqual([]);
+    expect(warnings.join()).toContain(
+      "not summarised, using the issue as written: no machine works for this board yet",
+    );
+  });
+
   it("does nothing for a task that has no pending import", async () => {
     const { s, project, importer, jobs } = setup();
     const plain = s.tasks.create({ projectId: project.id, title: "Plain" });
@@ -449,11 +720,11 @@ describe("issue import", () => {
 describe("importing an epic", () => {
   const ticketEpic =
     (children: string[], total = children.length) =>
-    (job: ImportJob) =>
+    (job: AgentRun) =>
       Promise.resolve(
-        job.source.kind === "ticket" && job.source.key === "PROJ-7"
+        keyOf(job) === "PROJ-7"
           ? { ...outcome, title: "One-page checkout", epic: { children, total } }
-          : { ...outcome, title: `Do ${job.source.kind === "ticket" ? job.source.key : "it"}` },
+          : { ...outcome, title: `Do ${keyOf(job) ?? "it"}` },
       );
   const sorted = (values: Array<string | undefined>) => values.map(String).sort((a, b) => a.localeCompare(b));
   const notes = (task: { events: Array<{ type: string; payload: Record<string, unknown> }> }) =>
@@ -469,7 +740,9 @@ describe("importing an epic", () => {
     expect(epic.events.map((e) => e.type)).toContain("became_epic");
     expect(sorted(epic.children.map((c) => c.title))).toEqual(["Do PROJ-8", "Do PROJ-9"]);
     expect(epic.children.every((c) => c.import?.status === "done" && c.parent?.id === epic.id)).toBe(true);
-    expect(jobs.map((j) => (j.source.kind === "ticket" ? j.source.key : null))).toEqual(["PROJ-7", "PROJ-8", "PROJ-9"]);
+    // The epic first; its children import side by side, so in either order.
+    expect(keyOf(jobs[0]!)).toBe("PROJ-7");
+    expect(sorted(jobs.slice(1).map(keyOf))).toEqual(["PROJ-8", "PROJ-9"]);
     // A GitHub URL in a Jira epic's list came from the model, not Jira, so it is dropped like a bad key.
     expect(notes(epic)).toEqual(["Skipped 2 child issues that weren't a ticket of its system."]);
     expect(s.tasks.summaries({ projectId: epic.projectId })).toHaveLength(3);
@@ -490,7 +763,7 @@ describe("importing an epic", () => {
     const epic = await run(create("PROJ-7").id);
     expect(epic.children.map((c) => c.title)).toEqual(["Do PROJ-8"]);
     expect(notes(epic)).toEqual(["Skipped a child issue that wasn't a ticket of its system."]);
-    expect(jobs.map((j) => (j.source.kind === "ticket" ? j.source.key : null))).toEqual(["PROJ-7", "PROJ-8"]);
+    expect(jobs.map(keyOf)).toEqual(["PROJ-7", "PROJ-8"]);
   });
 
   it("reads an epic's bare-key children as its own system's, though another system listed first matches them", async () => {
@@ -504,11 +777,7 @@ describe("importing an epic", () => {
     };
     const { s, create, run, jobs } = setup({
       runImport: (job) =>
-        Promise.resolve(
-          job.source.kind === "ticket" && job.source.key === "BB-7"
-            ? { ...outcome, epic: { children: ["BB-8"], total: 1 } }
-            : outcome,
-        ),
+        Promise.resolve(keyOf(job) === "BB-7" ? { ...outcome, epic: { children: ["BB-8"], total: 1 } } : outcome),
     });
     s.settings.update({ ticketSystems: [first, second] });
     const epic = await run(create("https://second.example.com/issue/BB-7").id);
@@ -518,7 +787,8 @@ describe("importing an epic", () => {
     // One link, under the epic's system, though the first system listed matches the key too and auto-links it.
     expect(child.links.map((l) => (l.kind === "ticket" ? l.ref : null))).toEqual([{ system: "second", key: "BB-8" }]);
     expect(child.import?.status).toBe("done");
-    expect(jobs.at(-1)).toMatchObject({ source: { key: "BB-8", system: { name: "Second tracker" } } });
+    expect(keyOf(jobs.at(-1)!)).toBe("BB-8");
+    expect(jobs.at(-1)!.prompt).toContain("System: Second tracker");
   });
 
   it("turns a GitHub issue with sub-issues into an epic", async () => {
@@ -555,7 +825,9 @@ describe("importing an epic", () => {
   });
 
   it("puts children already on the board in the epic instead of creating them again", async () => {
-    const { s, project, create, run } = setup({ runImport: ticketEpic(["PROJ-8", "PROJ-9", "PROJ-10", "PROJ-11"]) });
+    const { s, project, create, run } = setup({
+      runImport: ticketEpic(["PROJ-8", "PROJ-9", "PROJ-10", "PROJ-11"]),
+    });
     const loose = s.tasks.create({ projectId: project.id, title: "Loose", links: [{ value: "PROJ-8" }] });
     const other = s.tasks.createEpic({ projectId: project.id, title: "Other epic" }, [], "user");
     const taken = s.tasks.create({
@@ -566,7 +838,7 @@ describe("importing an epic", () => {
     });
     const archived = s.tasks.create({ projectId: project.id, title: "Old", links: [{ value: "PROJ-10" }] });
     s.tasks.update(archived.id, { archived: true }, "user");
-    const elsewhere = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+    const elsewhere = s.projects.create({ title: "Beta", repository: "github.com/acme/beta" });
     s.tasks.create({ projectId: elsewhere.id, title: "Beta's", links: [{ value: "PROJ-11" }] });
 
     const epic = await run(create("PROJ-7").id);
@@ -605,10 +877,7 @@ describe("importing an epic", () => {
   it("keeps the epic when a child's import fails", async () => {
     const base = ticketEpic(["PROJ-8", "PROJ-9"]);
     const { run, create } = setup({
-      runImport: (job) =>
-        job.source.kind === "ticket" && job.source.key === "PROJ-9"
-          ? Promise.reject(new Error("no access"))
-          : base(job),
+      runImport: (job) => (keyOf(job) === "PROJ-9" ? Promise.reject(new Error("no access")) : base(job)),
     });
     const epic = await run(create("PROJ-7").id);
     expect(epic.kind).toBe("epic");
@@ -632,14 +901,11 @@ describe("importing a milestone", () => {
   const sorted = (values: string[]) => [...values].sort((a, b) => a.localeCompare(b));
   const MILESTONE = "https://github.com/acme/app/milestone/7";
   const gh = (n: number) => `https://github.com/acme/app/issues/${n}`;
-  const summarised = (job: ImportJob) =>
+  const summarised = (job: AgentRun) =>
     Promise.resolve(
-      job.source.kind === "milestone"
+      summaryOf(job) === "milestone 7"
         ? { ...outcome, title: "Ship the new checkout", labels: ["epic-ish"] }
-        : {
-            ...outcome,
-            title: `Do #${job.source.kind === "issue" ? job.source.number : "?"}`,
-          },
+        : { ...outcome, title: `Do #${summaryOf(job)?.replace("issue ", "") ?? "?"}` },
     );
 
   it("summarises it into an epic whose open issues each import on their own", async () => {
@@ -654,15 +920,9 @@ describe("importing a milestone", () => {
       import: { status: "done" },
     });
     expect(epic.links[0]).toMatchObject({ kind: "url", url: MILESTONE });
-    expect(jobs[0]?.source).toEqual({
-      kind: "milestone",
-      repo: "acme/app",
-      number: 7,
-      url: MILESTONE,
-      title: "Checkout v2",
-      body: "The new checkout.",
-    });
-    expect(jobs.slice(1).map((j) => j.source.kind)).toEqual(["issue", "issue"]);
+    expect(summaryOf(jobs[0]!)).toBe("milestone 7");
+    expect(jobs[0]!.prompt).toContain("Title: Checkout v2\nDescription:\nThe new checkout.");
+    expect(sorted(jobs.slice(1).map((j) => summaryOf(j) ?? ""))).toEqual(["issue 1", "issue 2"]);
     expect(sorted(epic.children.map((c) => c.title))).toEqual(["Do #1", "Do #2"]);
     expect(epic.children.every((c) => c.import?.status === "done")).toBe(true);
   });
@@ -670,7 +930,7 @@ describe("importing a milestone", () => {
   it("uses the milestone as written when the model can't summarise it", async () => {
     const { s, create, run, warnings } = setup({
       runImport: (job) =>
-        job.source.kind === "milestone" ? Promise.reject(new Error("CLI crashed")) : Promise.resolve(outcome),
+        summaryOf(job) === "milestone 7" ? Promise.reject(new Error("CLI crashed")) : Promise.resolve(outcome),
       listMilestoneIssues: () => Promise.resolve([gh(1)]),
     });
     const epic = await run(create(MILESTONE).id);
@@ -681,7 +941,7 @@ describe("importing a milestone", () => {
       labels: [],
     });
     expect(warnings).toContain(
-      `[import] ${MILESTONE}: summarising failed, using the milestone as written: CLI crashed`,
+      `[import] ${MILESTONE}: summarising on engine failed, using the milestone as written: CLI crashed`,
     );
     s.settings.update({ issueImportEnabled: false });
     const plain = await run(create(MILESTONE).id);

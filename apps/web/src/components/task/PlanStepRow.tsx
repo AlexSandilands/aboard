@@ -26,7 +26,8 @@ import { cycleStepStatus, railSegmentTone, STEP_STATUS_LABELS, type RailTone } f
 import { STEP_TITLE_TONE, StepStatusGlyph } from "./StepVisuals";
 import { useReadsLarge } from "./taskLayout";
 import type { PlanActions } from "./usePlanActions";
-import { StepWaitingMark } from "./RunOn";
+import { EditingControls } from "~/components/layout/OfflineBanner";
+import { useReadOnly } from "~/state/connection";
 
 const RAIL_TONE: Record<RailTone, string> = {
   success: "bg-success/40",
@@ -62,6 +63,7 @@ export function PlanStepRow({
   onInteract: () => void;
 }) {
   const { setNodeRef, transform, transition, isDragging, attributes, listeners } = useSortable({ id: step.id });
+  const readOnly = useReadOnly();
   const [expanded, setExpanded] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [editingNotes, setEditingNotes] = useState(false);
@@ -92,20 +94,22 @@ export function PlanStepRow({
           isCurrent && "bg-primary/6 ring-1 ring-inset ring-primary/20",
         )}
         onContextMenu={(event) => {
-          if ((event.target as HTMLElement).closest("input, textarea, a, [contenteditable='true']")) return;
+          if (readOnly || (event.target as HTMLElement).closest("input, textarea, a, [contenteditable='true']")) return;
           event.preventDefault();
           setMenuOpen(true);
         }}
       >
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          aria-label={`Reorder ${label} ${step.title}`}
-          className="mt-1.5 flex size-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/70 opacity-0 outline-none group-hover/step:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing pointer-coarse:opacity-100"
-        >
-          <GripVerticalIcon className="size-3.5" />
-        </button>
+        <EditingControls>
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            aria-label={`Reorder ${label} ${step.title}`}
+            className="mt-1.5 flex size-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/70 opacity-0 outline-none group-hover/step:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing pointer-coarse:opacity-100"
+          >
+            <GripVerticalIcon className="size-3.5" />
+          </button>
+        </EditingControls>
 
         <div className="relative flex w-6 shrink-0 justify-center">
           {prevStatus ? (
@@ -126,38 +130,41 @@ export function PlanStepRow({
               )}
             />
           ) : null}
-          <StepNode step={step} onCycle={() => setStatus(cycleStepStatus(step.status))} />
+          <EditingControls>
+            <StepNode step={step} onCycle={() => setStatus(cycleStepStatus(step.status))} />
+          </EditingControls>
         </div>
 
         <div className="min-w-0 flex-1 ps-1.5">
           <div className="flex min-h-8 items-center gap-2">
-            {editingTitle ? (
-              <InlineInput
-                ariaLabel="Step title"
-                size="sm"
-                value={step.title}
-                onCommit={(title) => {
-                  setEditingTitle(false);
-                  onInteract();
-                  actions.renameStep(step.id, title);
-                }}
-                onCancel={() => setEditingTitle(false)}
-              />
-            ) : (
-              <button
-                type="button"
-                onClick={() => setEditingTitle(true)}
-                className={cn(
-                  "min-w-0 cursor-text rounded-sm py-1 text-left text-[13px] leading-snug wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  STEP_TITLE_TONE[step.status],
-                  isCurrent && "font-medium",
-                )}
-              >
-                <span className="sr-only">{STEP_STATUS_LABELS[step.status]}: </span>
-                {step.title}
-              </button>
-            )}
-            <StepWaitingMark stepId={step.id} />
+            <EditingControls>
+              {editingTitle ? (
+                <InlineInput
+                  ariaLabel="Step title"
+                  size="sm"
+                  value={step.title}
+                  onCommit={(title) => {
+                    setEditingTitle(false);
+                    onInteract();
+                    actions.renameStep(step.id, title);
+                  }}
+                  onCancel={() => setEditingTitle(false)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEditingTitle(true)}
+                  className={cn(
+                    "min-w-0 cursor-text rounded-sm py-1 text-left text-[13px] leading-snug wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    STEP_TITLE_TONE[step.status],
+                    isCurrent && "font-medium",
+                  )}
+                >
+                  <span className="sr-only">{STEP_STATUS_LABELS[step.status]}: </span>
+                  {step.title}
+                </button>
+              )}
+            </EditingControls>
             {isCurrent && !editingTitle ? (
               <Badge variant="default" size="sm">
                 Now
@@ -168,20 +175,22 @@ export function PlanStepRow({
           {expanded ? (
             <div className="pb-2">
               {editingNotes ? (
-                <MarkdownEditor
-                  taskId={actions.taskId}
-                  ariaLabel={`Notes for ${step.title}`}
-                  value={step.notes ?? ""}
-                  placeholder="Notes, decisions, gotchas… (markdown)"
-                  onSave={(notes) => {
-                    setEditingNotes(false);
-                    if (notes !== (step.notes?.trim() || null)) {
-                      onInteract();
-                      actions.setStepNotes(step.id, notes);
-                    }
-                  }}
-                  onCancel={() => setEditingNotes(false)}
-                />
+                <EditingControls>
+                  <MarkdownEditor
+                    taskId={actions.taskId}
+                    ariaLabel={`Notes for ${step.title}`}
+                    value={step.notes ?? ""}
+                    placeholder="Notes, decisions, gotchas… (markdown)"
+                    onSave={(notes) => {
+                      setEditingNotes(false);
+                      if (notes !== (step.notes?.trim() || null)) {
+                        onInteract();
+                        actions.setStepNotes(step.id, notes);
+                      }
+                    }}
+                    onCancel={() => setEditingNotes(false)}
+                  />
+                </EditingControls>
               ) : (
                 <div className="flex flex-col items-start gap-1">
                   {hasNotes ? (
@@ -200,7 +209,7 @@ export function PlanStepRow({
                     <span className="text-xs text-muted-foreground/70">No notes yet.</span>
                   )}
                   <span className="text-xs">
-                    <InlineButton tone="muted" onClick={editNotes}>
+                    <InlineButton tone="muted" disabled={readOnly} onClick={editNotes}>
                       <NotebookPenIcon className="size-3" />
                       Edit notes
                     </InlineButton>
@@ -229,38 +238,40 @@ export function PlanStepRow({
           >
             <ChevronRightIcon className={cn("size-3.5 transition-transform", expanded && "rotate-90")} />
           </button>
-          <Menu open={menuOpen} onOpenChange={setMenuOpen}>
-            <MenuTrigger
-              aria-label={`Actions for ${step.title}`}
-              className="flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover/step:opacity-100 hover:bg-black/[0.035] hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:opacity-100 dark:hover:bg-white/[0.08] pointer-coarse:opacity-100"
-            >
-              <EllipsisIcon className="size-3.5" />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              {MENU_STATUSES.filter((status) => status !== step.status).map((status) => (
-                <MenuItem key={status} onClick={() => setStatus(status)}>
-                  <span className="flex size-4 items-center justify-center">
-                    <StepStatusGlyph status={status} size="sm" />
-                  </span>
-                  Mark {STEP_STATUS_LABELS[status].toLowerCase()}
+          <EditingControls>
+            <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+              <MenuTrigger
+                aria-label={`Actions for ${step.title}`}
+                className="flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover/step:opacity-100 hover:bg-black/[0.035] hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:opacity-100 dark:hover:bg-white/[0.08] pointer-coarse:opacity-100"
+              >
+                <EllipsisIcon className="size-3.5" />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {MENU_STATUSES.filter((status) => status !== step.status).map((status) => (
+                  <MenuItem key={status} onClick={() => setStatus(status)}>
+                    <span className="flex size-4 items-center justify-center">
+                      <StepStatusGlyph status={status} size="sm" />
+                    </span>
+                    Mark {STEP_STATUS_LABELS[status].toLowerCase()}
+                  </MenuItem>
+                ))}
+                <MenuSeparator />
+                <MenuItem onClick={() => setEditingTitle(true)}>
+                  <PencilIcon />
+                  Rename
                 </MenuItem>
-              ))}
-              <MenuSeparator />
-              <MenuItem onClick={() => setEditingTitle(true)}>
-                <PencilIcon />
-                Rename
-              </MenuItem>
-              <MenuItem onClick={editNotes}>
-                <NotebookPenIcon />
-                Edit notes
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem variant="destructive" onClick={() => actions.deleteStep(step.id)}>
-                <Trash2Icon />
-                Delete step
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
+                <MenuItem onClick={editNotes}>
+                  <NotebookPenIcon />
+                  Edit notes
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem variant="destructive" onClick={() => actions.deleteStep(step.id)}>
+                  <Trash2Icon />
+                  Delete step
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          </EditingControls>
         </div>
       </div>
     </li>

@@ -1,20 +1,22 @@
 import { machineReadiness, pushName, type Machine, type MachineProjectT3 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  resetLimitsLabel,
+  removeMachineText,
+  TRUST_LEVELS,
   asSentence,
-  connectLine,
+  confirmsTrust,
+  trustBadge,
+  trustLine,
   groupNeeds,
-  showConnectSummary,
   checkoutLine,
   checkoutT3Line,
   cloneUrlNote,
   defaultCloneFolder,
-  directRouteFrom,
   machineSummary,
-  moveRoute,
-  nameFromTarget,
+  projectsForVerdict,
+  readinessVerdict,
   t3Line,
-  untilLabel,
   versionLine,
 } from "./fleet.logic";
 
@@ -24,17 +26,11 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   name: "engine",
   prefix: "E",
   prefixFixed: false,
-  routes: [
-    { kind: "ssh", target: "alex@engine", port: null, remotePort: 4318 },
-    { kind: "direct", url: "http://100.101.102.103:4318" },
-  ],
+  routes: [{ kind: "socket", deviceId: "engine-device" }],
   connection: "connected",
   error: null,
   activeRoute: 0,
-  routeStates: [
-    { status: "active", error: null, retryAt: null },
-    { status: "standby", error: null, retryAt: null },
-  ],
+  routeStates: [{ status: "active", error: null, retryAt: null }],
   version: "1.4.2",
   protocolVersion: 1,
   platform: "linux-x64",
@@ -48,13 +44,24 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   pushes: null,
   os: null,
   readiness: null,
-  ssh: null,
   fixes: null,
   updatesWithApp: false,
+  clonesProjects: false,
   update: null,
   versionState: "same",
+  note: null,
+  runsSail: true,
+  projectsSetUp: null,
   lastSeenAt: "2026-11-15T10:00:00.000Z",
+  replaces: null,
+  worksHere: true,
+  shareSessions: true,
+  machineSharesSessions: true,
+  boards: null,
+  timeZone: null,
   createdAt: "2026-11-14T10:00:00.000Z",
+  trust: "ask",
+  thisComputer: false,
   ...over,
 });
 
@@ -62,15 +69,10 @@ describe("a machine's row", () => {
   it("is one quiet line while nothing is wrong", () => {
     expect(machineSummary(machine({ runsInFlight: 2 }))).toEqual({
       tone: "success",
-      text: "Connected over SSH · 2 runs",
+      text: "Connected · 2 runs",
       badges: [],
       attention: false,
     });
-    expect(machineSummary(machine({ activeRoute: 1 })).text).toBe("Connected over Tailscale");
-    const direct = (url: string) => machineSummary(machine({ routes: [{ kind: "direct", url }], activeRoute: 0 })).text;
-    expect(direct("http://engine.tail1234.ts.net:4318")).toBe("Connected over Tailscale");
-    expect(direct("https://engine.example.com")).toBe("Connected directly");
-    expect(direct("http://100.20.1.1:4318")).toBe("Connected directly");
   });
 
   it("names what is missing and opens by itself", () => {
@@ -93,7 +95,7 @@ describe("a machine's row", () => {
     const of = (connection: Machine["connection"]) => machineSummary(machine({ connection, activeRoute: null }));
     expect(of("unreachable")).toMatchObject({ tone: "danger", text: "Can't be reached", attention: true });
     expect(of("needs-update")).toMatchObject({ tone: "warning", text: "Needs updating", attention: true });
-    expect(of("unpaired")).toMatchObject({ tone: "warning", text: "Not paired", attention: true });
+    expect(of("revoked")).toMatchObject({ tone: "warning", text: "Credential revoked", attention: true });
     expect(of("connecting")).toMatchObject({ tone: "muted", text: "Connecting", attention: false });
   });
 
@@ -156,46 +158,10 @@ describe("the version line", () => {
   });
 });
 
-describe("routes", () => {
-  it("move one place up or down and stay put at the ends", () => {
-    const [ssh, direct] = machine().routes;
-    expect(moveRoute([ssh!, direct!], 1, -1)).toEqual([direct, ssh]);
-    expect(moveRoute([ssh!, direct!], 0, 1)).toEqual([direct, ssh]);
-    expect(moveRoute([ssh!, direct!], 0, -1)).toEqual([ssh, direct]);
-    expect(moveRoute([ssh!, direct!], 1, 1)).toEqual([ssh, direct]);
-  });
-
-  it("are made from an address as typed", () => {
-    expect(directRouteFrom(" 100.101.102.103:4318 ")).toEqual({ kind: "direct", url: "http://100.101.102.103:4318" });
-    expect(directRouteFrom("https://engine.example.com/")).toEqual({
-      kind: "direct",
-      url: "https://engine.example.com",
-    });
-    expect(directRouteFrom("")).toBeNull();
-    expect(directRouteFrom("not a url")).toBeNull();
-  });
-
-  it("say when a failed one is tried next", () => {
-    const now = Date.parse("2026-11-15T10:00:00.000Z");
-    expect(untilLabel("2026-11-15T10:00:40.000Z", now)).toBe("40s");
-    expect(untilLabel("2026-11-15T10:01:20.000Z", now)).toBe("1m 20s");
-    expect(untilLabel("2026-11-15T10:02:00.000Z", now)).toBe("2m");
-    expect(untilLabel("2026-11-15T09:59:00.000Z", now)).toBe("a moment");
-    expect(untilLabel(null, now)).toBe("a moment");
-  });
-});
-
 describe("an error shown before more text", () => {
   it("ends in one full stop", () => {
     expect(asSentence("ssh engine: Connection refused")).toBe("ssh engine: Connection refused.");
     expect(asSentence("Run `ssh engine` once, then try again. ")).toBe("Run `ssh engine` once, then try again.");
-  });
-});
-
-describe("the name of a machine added over SSH", () => {
-  it("is the host part of the destination", () => {
-    expect(nameFromTarget(" alex@engine ")).toBe("engine");
-    expect(nameFromTarget("engine")).toBe("engine");
   });
 });
 
@@ -209,7 +175,8 @@ describe("the machine's T3 Code", () => {
     // It points at T3 Code's environment for the machine, which may be only the desktop app's SSH one.
     expect(line("not-connected").text).toContain("T3 Code's environment for engine, under Settings → Connections");
     expect(line("not-running")).toMatchObject({ badge: { label: "Not running" }, connect: true });
-    expect(line("not-running").text).toContain("“t3 service install”");
+    // How to start it is in the pairing help beside it.
+    expect(line("not-running").text).toBe("Start it on engine to connect it.");
     expect(line("error", "Token expired or revoked. Paste a new pairing link")).toMatchObject({
       badge: { label: "Connection refused", tone: "error" },
       text: "Token expired or revoked. Paste a new pairing link. Make one in T3 Code's environment for engine, under Settings → Connections.",
@@ -242,10 +209,16 @@ describe("the machine's T3 Code", () => {
   });
 
   it("sends a machine that is itself a board to that board's Settings", () => {
-    const line = t3Line(machine({ updatesWithApp: true }));
+    const line = t3Line(machine({ updatesWithApp: true, clonesProjects: true }));
     expect(line.connect).toBe(false);
     expect(line.badge?.label).toBe("Connected");
     expect(line.text).toMatch(/^engine runs tasks inside .+ there, which shares its T3 Code connection/);
+  });
+
+  it("treats a Cortex's runner, which updates with its app, as any runner", () => {
+    const line = t3Line(machine({ updatesWithApp: true, clonesProjects: false }));
+    expect(line.text).not.toContain("shares its T3 Code connection");
+    expect(line).toEqual(t3Line(machine()));
   });
 });
 
@@ -307,31 +280,18 @@ describe("each project's push on a machine", () => {
   });
 });
 
-describe("what the card's tiles and the connect summary say", () => {
+describe("what the card says of each kind of work", () => {
   const noTmux = machine({
     readiness: [{ id: "tmux", group: "cli", state: "missing", detail: null, fix: null }],
-    ssh: { target: "alex@engine", state: "failing", detail: null, fix: null, checkedAt: new Date().toISOString() },
   });
   const cli = (m: Machine) => machineReadiness(m, ["claude-code"]).groups.find((g) => g.id === "cli")!;
 
   it("name what stands in the way, or what the group unlocks when it is ready", () => {
-    expect(groupNeeds(cli(noTmux))).toBe("ssh login and tmux to fix");
-    expect(connectLine(cli(noTmux))).toBe("Needs ssh login and tmux.");
+    expect(groupNeeds(cli(noTmux))).toBe("tmux missing");
     const headless = machineReadiness(noTmux, ["claude-code"]).groups[0]!;
     expect(groupNeeds(headless)).toBe("Sail and automations");
-    expect(connectLine(headless)).toBe("Ready.");
     // An older runner: nothing to blame, nothing known.
     expect(groupNeeds(cli(machine()))).toBe("Can't tell yet");
-  });
-
-  it("show the summary for a day after a machine connects, until dismissed", () => {
-    const now = Date.parse("2026-11-29T10:00:00Z");
-    const fresh = machine({ createdAt: "2026-11-29T09:00:00Z" });
-    expect(showConnectSummary(fresh, false, now)).toBe(true);
-    expect(showConnectSummary(fresh, true, now)).toBe(false);
-    expect(showConnectSummary({ ...fresh, createdAt: "2026-11-27T09:00:00Z" }, false, now)).toBe(false);
-    // Not before it has answered with what it has.
-    expect(showConnectSummary({ ...fresh, logins: null }, false, now)).toBe(false);
   });
 
   it("badge a machine that can't open CLI sessions on its closed row", () => {
@@ -342,21 +302,21 @@ describe("what the card's tiles and the connect summary say", () => {
 describe("a project's folder on a machine", () => {
   const view = { state: "ready" as const, path: "~/Projects/app", clone: null };
   it("shows the folder, or what stands in the way, with the one thing to do", () => {
-    expect(checkoutLine(view, "engine")).toEqual({ text: "~/Projects/app", action: "Use another folder…" });
-    expect(checkoutLine({ ...view, state: "not-set-up", path: null }, "engine")).toEqual({
-      text: "Tasks can't run on engine until you choose its folder.",
+    expect(checkoutLine(view)).toEqual({ text: "~/Projects/app", action: "Use another folder…" });
+    expect(checkoutLine({ ...view, state: "not-set-up", path: null })).toEqual({
+      text: null,
       action: "Set up…",
     });
-    expect(checkoutLine({ ...view, state: "missing" }, "engine")).toEqual({
+    expect(checkoutLine({ ...view, state: "missing" })).toEqual({
       text: "~/Projects/app isn't there any more. Choose it again.",
       action: "Set up again…",
     });
-    expect(checkoutLine({ ...view, state: "unknown" }, "engine")).toEqual({ text: null, action: null });
+    expect(checkoutLine({ ...view, state: "unknown" })).toEqual({ text: null, action: null });
   });
 
   it("shows a clone's progress instead, with nothing to start meanwhile", () => {
     const clone = { state: "running" as const, path: "~/app", progress: "Receiving objects:  42%", error: null };
-    expect(checkoutLine({ ...view, state: "not-set-up", clone }, "engine")).toEqual({
+    expect(checkoutLine({ ...view, state: "not-set-up", clone })).toEqual({
       text: "Receiving objects:  42%",
       action: null,
     });
@@ -436,5 +396,103 @@ describe("checkoutT3Line", () => {
       pending: true,
       action: null,
     });
+  });
+});
+
+describe("a machine's trust", () => {
+  it("names Trusted and Full trust in the open row, and nothing for Ask", () => {
+    // U10: the closed row is the name and its dot; trust is said once the row is open.
+    expect(machineSummary(machine({ trust: "trusted" })).badges).toEqual([]);
+    expect(trustBadge("ask")).toBeNull();
+    expect(trustBadge("trusted")).toEqual({ tone: "info", label: "Trusted" });
+    expect(trustBadge("full")).toEqual({ tone: "info", label: "Full trust" });
+    expect(trustBadge("self")).toEqual({ tone: "info", label: "Always trusted" });
+  });
+
+  it("offers the three levels in order, each with its line", () => {
+    expect(TRUST_LEVELS.map((level) => level.label)).toEqual(["Ask", "Trusted", "Full trust"]);
+    expect(trustLine("trusted")).toContain("move it to Planned");
+    expect(trustLine("full")).toBe(
+      "Its agents' tasks are approved. Sail starts them only when they're flagged, which agents do only when told to.",
+    );
+    expect(trustLine("self")).toMatch(/^Always trusted: this computer/);
+  });
+
+  it("asks first only when raising to Full trust", () => {
+    expect(confirmsTrust("ask", "full")).toBe(true);
+    expect(confirmsTrust("trusted", "full")).toBe(true);
+    expect(confirmsTrust("full", "full")).toBe(false);
+    expect(confirmsTrust("ask", "trusted")).toBe(false);
+    expect(confirmsTrust("full", "trusted")).toBe(false);
+    expect(confirmsTrust("full", "ask")).toBe(false);
+  });
+});
+
+describe("readinessVerdict", () => {
+  const ready = { groups: [{ state: "ready", title: "Headless runs" }] } as never;
+  const verdict = (over: Partial<Parameters<typeof readinessVerdict>[0]>) =>
+    readinessVerdict({ view: ready, needs: 0, providersOn: 1, projects: [], ...over }).text;
+
+  // "Ready" while every provider was off, and "Everything is in place" while every project needed a folder.
+  it("isn't ready while no provider is on", () => {
+    expect(verdict({ providersOn: 0 })).toBe("No provider is on, so nothing runs here.");
+  });
+
+  it("isn't ready while no project has a folder there", () => {
+    expect(verdict({ projects: [{ state: "not-set-up" }, { state: "missing" }] })).toBe(
+      "No project has a folder here yet.",
+    );
+    expect(verdict({ projects: [{ state: "not-set-up" }, { state: "ready" }] })).toBe("Ready for Headless runs.");
+  });
+
+  it("isn't ready while its projects can't be read, or none of their folders is known yet", () => {
+    expect(verdict({ projects: null })).toBe("Its projects couldn't be read.");
+    expect(verdict({ projects: [{ state: "unknown" }] })).toBe("Its projects' folders aren't known yet.");
+    expect(verdict({ projects: [{ state: "unknown" }, { state: "ready" }] })).toBe("Ready for Headless runs.");
+  });
+
+  it("counts what needs the user first", () => {
+    expect(verdict({ needs: 2 })).toBe("2 things to fix.");
+  });
+});
+
+describe("removeMachineText", () => {
+  it("tells how to uninstall a runner of its own, which stays installed", () => {
+    expect(removeMachineText(machine({ trust: "ask" }))).toMatch(/service uninstall/);
+  });
+
+  it("never offers to uninstall this computer's runner: that service runs the server, and the runner joins again", () => {
+    const text = removeMachineText(machine({ trust: "self" }));
+    expect(text).not.toMatch(/uninstall/);
+    expect(text).toMatch(/joins again/);
+    expect(removeMachineText(machine({ updatesWithApp: true }))).not.toMatch(/uninstall/);
+  });
+});
+
+describe("resetLimitsLabel", () => {
+  const board = (id: string, name: string, isDefault: boolean) => ({ id, name, isDefault });
+  it("names the default board, whose limits a reset takes, from a page on another board", () => {
+    // The page is on Personal, capped; Main, the default, isn't. The reset is Main's, for every board.
+    const list = { current: "personal", boards: [board("main", "Main", true), board("personal", "Personal", false)] };
+    expect(resetLimitsLabel(list, true)).toBe("Use Main's limits for every board");
+  });
+
+  it("says the default board when its name isn't known, and drops every board with one", () => {
+    expect(resetLimitsLabel(undefined, true)).toBe("Use the default board's limits for every board");
+    expect(resetLimitsLabel({ current: "main", boards: [board("main", "Main", true)] }, false)).toBe(
+      "Use Main's limits",
+    );
+  });
+});
+
+describe("projectsForVerdict", () => {
+  const ready = [{ state: "ready" as const }];
+  it("lets a failed refresh win over the list it last read, so the verdict doesn't stay Ready", () => {
+    expect(projectsForVerdict({ data: { projects: ready }, error: new Error("offline") })).toBeNull();
+    expect(projectsForVerdict({ data: undefined, error: new Error("offline") })).toBeNull();
+  });
+  it("uses the list once read, and counts one still on its way as unknown, not as none", () => {
+    expect(projectsForVerdict({ data: { projects: ready }, error: null })).toBe(ready);
+    expect(projectsForVerdict({ data: undefined, error: null })).toEqual([{ state: "unknown" }]);
   });
 });

@@ -5,6 +5,7 @@ import { desktopBridge } from "~/lib/desktopBridge";
 import { Outlet, useLocation } from "@tanstack/react-router";
 import {
   BlocksIcon,
+  ServerIcon,
   BotIcon,
   FolderIcon,
   KeyboardIcon,
@@ -19,6 +20,8 @@ import {
   AppRouteModalClose,
   closeAppWindow,
 } from "~/components/layout/AppRouteModal";
+import { ArchivedBanner } from "~/components/boards/ArchivedBanner";
+import { OfflineBanner } from "~/components/layout/OfflineBanner";
 import {
   SidebarContent,
   SidebarGroup,
@@ -59,6 +62,7 @@ const GROUP_ICONS: Record<SettingsGroupId, LucideIcon> = {
   agents: BotIcon,
   sail: SailIcon,
   integrations: BlocksIcon,
+  server: ServerIcon,
   project: FolderIcon,
 };
 
@@ -82,6 +86,8 @@ export function SettingsShell() {
       <div className="relative flex min-h-0 flex-1">
         <SettingsRail />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <OfflineBanner />
+          <ArchivedBanner />
           <Outlet />
         </div>
       </div>

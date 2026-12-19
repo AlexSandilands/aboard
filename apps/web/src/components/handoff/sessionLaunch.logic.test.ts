@@ -59,32 +59,26 @@ describe("new session dialog", () => {
     expect(modelError("opus && calc")).toMatch(/only letters/);
   });
 
-  it("says where the session runs and where the full prompt went", () => {
-    expect(startedDescription({ branch: null, shortPrompt: null, linkId: "l1" }, "claude-code", [3], false)).toBe(
-      "#3 is linked to the new session.",
+  const detached = { machine: "engine", tmux: "aboard-0123456789ab" };
+  const command = "tmux attach -t aboard-0123456789ab";
+  const attach =
+    "It runs in tmux on engine: attach to it there, or over your own SSH, with `tmux attach -t aboard-0123456789ab`.";
+
+  it("says what is linked, where the session runs, and how to attach to it on its machine", () => {
+    expect(startedDescription({ branch: null, linkId: "l1", detached, command }, "claude-code", [3])).toBe(
+      `#3 is linked to it. ${attach}`,
     );
-    expect(
-      startedDescription(
-        { branch: "aboard/3-abc", shortPrompt: "Let's work on #3", linkId: "l1" },
-        "claude-code",
-        [3],
-        true,
-      ),
-    ).toBe(
-      "#3 is linked to the new session. It runs in a new worktree on aboard/3-abc. The full prompt is on your clipboard: paste it into the session.",
+    expect(startedDescription({ branch: "aboard/3-abc", linkId: "l1", detached, command }, "claude-code", [3])).toBe(
+      `#3 is linked to it. It runs in a new worktree on aboard/3-abc. ${attach}`,
     );
-    // The clipboard refused it: the toast's Copy prompt button is the way to it.
-    expect(
-      startedDescription({ branch: null, shortPrompt: "Let's work on #3", linkId: "l1" }, "claude-code", [3], false),
-    ).toBe("#3 is linked to the new session. Copy the full prompt and paste it into the session.");
-    expect(startedDescription({ branch: null, shortPrompt: null, linkId: "l1" }, "copilot-cli", [3, 4, 7], false)).toBe(
-      "#3, #4 and #7 are linked to the new session.",
+    expect(startedDescription({ branch: null, linkId: "l1", detached, command }, "copilot-cli", [3, 4, 7])).toBe(
+      `#3, #4 and #7 are linked to it. ${attach}`,
     );
   });
 
   it("says a Codex session links itself, as the board has nothing to link", () => {
-    expect(startedDescription({ branch: "aboard/3-abc", shortPrompt: null, linkId: null }, "codex", [3], false)).toBe(
-      "The session links itself to #3 once Codex starts. It runs in a new worktree on aboard/3-abc.",
+    expect(startedDescription({ branch: null, linkId: null, detached, command }, "codex", [3])).toBe(
+      `It links itself to #3 once Codex starts. ${attach}`,
     );
   });
 });
@@ -99,7 +93,6 @@ const launchOptions = (model: string | null): SessionLaunchOptions => ({
   efforts: { "claude-code": model ? "high" : null, codex: null, "copilot-cli": null, antigravity: null },
   tier: "standard",
   model: null,
-  namedWindow: false,
 });
 
 describe("the session dialog's choices", () => {
@@ -182,9 +175,9 @@ describe("the task's branches in the session dialog", () => {
   });
 
   it("says the session runs in the task's worktree, not a new one", () => {
-    const result = { branch: "in-wt", shortPrompt: null, linkId: "l1" };
-    expect(startedDescription(result, "claude-code", [3], false, true)).toBe(
-      "#3 is linked to the new session. It runs in the task's worktree on in-wt.",
+    const result = { branch: "in-wt", linkId: "l1", detached: { machine: "engine", tmux: "t" }, command: "c" };
+    expect(startedDescription(result, "claude-code", [3], true)).toMatch(
+      /^#3 is linked to it\. It runs in the task's worktree on in-wt\. /,
     );
   });
 });

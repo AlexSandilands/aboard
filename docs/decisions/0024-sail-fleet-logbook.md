@@ -1,6 +1,7 @@
 # 0024 Autopilot is Sail, Machines is Fleet, and the activity log is the Logbook
 
-Status: Accepted
+Status: Accepted. Since #401 there is no pairing and no machine token, so `GET /machine/descriptor` and
+`POST /machine/update` are the old paths left, and no machine writes a change log to read in an older format
 
 ## Context
 

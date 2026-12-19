@@ -3,9 +3,9 @@ import type { CloseTaskInput, TaskStatus, TaskSummary } from "@repo/contracts";
 import type { PickResolution } from "~/components/task/CloseTaskDialog";
 import { copyToClipboard } from "~/components/task/InlineInput";
 import { toastManager } from "~/components/ui/toast";
+import { moveUpdate, sailUpdate } from "~/components/task/automation.logic";
 import { useMoveTask, useResolveTask, useUpdateTask } from "~/state/mutations";
-import { waitingAfterUpdate } from "~/components/task/runOn.logic";
-import { archiveSummary, bulkMove, bulkSummary, referenceList, type BulkMove } from "./bulkMenu.logic";
+import { bulkMove, bulkSummary, referenceList, type BulkMove } from "./bulkMenu.logic";
 
 /** Runs `fn` on every task at once and counts how many the server took. */
 async function runAll<T>(tasks: readonly T[], fn: (task: T) => Promise<unknown>) {
@@ -33,7 +33,7 @@ export function useBulkActions() {
     const plan: BulkMove = bulkMove(tasks, status);
     // The plan gate is checked up front; a PLAN_REQUIRED the server still answers with (a plan deleted meanwhile) counts
     // with the rest as failed; the summary toast is the only one.
-    const { ok, failed } = await runAll(plan.move, (t) => moveTask({ id: t.id, status }));
+    const { ok, failed } = await runAll(plan.move, (t) => moveTask({ id: t.id, ...moveUpdate(t, status) }));
     const counts = { ok, skipped: plan.refused.length, failed };
     toast(
       bulkSummary((n) => `Moved ${n} to ${label}`, counts, "no plan"),
@@ -51,7 +51,7 @@ export function useBulkActions() {
 
   // Off clears Sail and auto-merge to Default, which behaves the same and keeps the panel reading "Default".
   const setSail = async (tasks: readonly TaskSummary[], on: boolean) => {
-    const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, sail: on ? true : null }));
+    const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, ...sailUpdate(t, on) }));
     toast(
       bulkSummary((n) => `Turned Sail ${on ? "on" : "off"} for ${n}`, { ok, failed }),
       { ok, failed },
@@ -76,21 +76,11 @@ export function useBulkActions() {
   };
 
   const archive = async (tasks: readonly TaskSummary[], archived: boolean) => {
-    if (!archived) {
-      const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, archived }));
-      toast(
-        bulkSummary((n) => `Unarchived ${n}`, { ok, failed }),
-        { ok, failed },
-      );
-      return;
-    }
-    // A task a machine holds is archived once the machine gives it back: counted apart, not as archived.
-    let waiting = 0;
-    const { ok, failed } = await runAll(tasks, async (t) => {
-      if (waitingAfterUpdate({ archived }, await updateTask({ id: t.id, archived }))) waiting += 1;
-    });
-    const counts = { ok: ok - waiting, waiting, failed };
-    toast(archiveSummary(counts), { ok, failed });
+    const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, archived }));
+    toast(
+      bulkSummary((n) => `${archived ? "Archived" : "Unarchived"} ${n}`, { ok, failed }),
+      { ok, failed },
+    );
   };
 
   const setLabel = async (tasks: readonly TaskSummary[], label: string, mode: "add" | "remove") => {

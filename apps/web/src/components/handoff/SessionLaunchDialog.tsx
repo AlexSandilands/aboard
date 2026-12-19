@@ -1,12 +1,11 @@
 import {
-  taskNumberValue,
+  approvingFrom,
   taskLabel,
   AGENT_HARNESSES,
   customHandoffLabel,
   customHandoffModel,
   renderCustomHandoffPrompt,
   taskHandoffPrompt,
-  taskWindowName,
   defaultHandoffMode,
   customHandoffWritesCode,
   sessionWritesCode,
@@ -19,12 +18,13 @@ import {
   type TaskSummary,
   type SessionWorkspace,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import { ArrowUpIcon, LightbulbIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { HarnessIcon } from "~/components/sessions/SessionParts";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
 import { modelLevels } from "~/components/models/choicePicker.logic";
-import { copyToClipboard } from "~/components/task/InlineInput";
+import { copyPrompt } from "~/components/task/InlineInput";
 import { Dialog, DialogDescription, DialogHeader, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -48,6 +48,7 @@ import { AddImageControl, LaunchImageThumbs, useLaunchImages } from "./LaunchIma
 import { LaunchUnavailable, ToolbarSkeleton } from "./LaunchStates";
 import { BranchPicker } from "./BranchPicker";
 import { announceSession } from "./announceSession";
+import { SESSION_MCP } from "./sessionMcp";
 import { HandoffBadge, HandoffNote } from "./HandoffPreset";
 import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
 import { ComposerControl } from "./T3LaunchPickers";
@@ -134,7 +135,7 @@ function SessionLaunch({
   preset: CustomHandoff | null;
   onDone: () => void;
 }) {
-  // Whether the session writes code, which decides whether the strip can move a started task for it (#234). The
+  // Whether the session writes code, which decides whether the strip can move a started task for it. The
   // composer owns Plan with me and reports it here, where the launch options are read for wherever the pick is.
   const [planning, setPlanning] = useState(() => !fixLinkId && !preset && defaultHandoffMode(task) === "plan");
   const kind = fixLinkId
@@ -218,7 +219,7 @@ function Composer({
   fix: PrFixInfo | null;
   /** The custom hand-off the dialog opens on: its prompt, and its model and workspace picked. */
   preset: CustomHandoff | null;
-  /** Where this session runs when it moves a started task (#234). */
+  /** Where this session runs when it moves a started task. */
   move: MovePick;
   onPlanChange: (plan: boolean) => void;
   onDone: () => void;
@@ -229,27 +230,33 @@ function Composer({
   const followup = !fix && defaultHandoffMode(task) === "followup";
   const epicBranch = useFollowupEpicBranch(task);
   const mode = fix ? "fix" : epic ? "orchestrate" : followup ? "followup" : null;
+  // A session runs on a machine, which has the board's own server.
   const promptFor = (plan: boolean) =>
     fix
       ? fix.prompt
       : preset
-        ? renderCustomHandoffPrompt(preset, task, window.location.origin)
+        ? renderCustomHandoffPrompt(preset, task, boardUrl(), SESSION_MCP.name)
         : taskHandoffPrompt({
             task,
-            boardUrl: window.location.origin,
+            boardUrl: boardUrl(),
             mode: epic ? "orchestrate" : followup ? "followup" : plan ? "plan" : "work",
             linkedSession: true,
             // Codex picks its own session id, so its prompt asks it to link itself.
             sessionHarness: harness,
             epicBranch,
+            mcpName: SESSION_MCP.name,
           });
   // A hand-off's own text has no planning variant, so its dialog has no Plan with me.
   const [plan, setPlan] = useState(!fix && !preset && defaultHandoffMode(task) === "plan");
   const [prompt, setPrompt] = useState(() => promptFor(plan));
+  // The start approves the task as it was when the dialog opened (cortex.md#approval): one an agent
+  // changed meanwhile is refused.
+  const [read] = useState(task.gate?.version);
+  const approving = approvingFrom(read, task.gate?.version);
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
   // A follow-up starts where the code is: the epic's branch while it's only there, else the default branch.
-  // A session moving the task to another machine starts from the task's branch, from origin (#234).
+  // A session moving the task to another machine starts from the task's branch, from origin.
   // The move check's branch first: it reads the machine with the code, so it knows a CLI session's branch too.
   const check = useMoveCheck(move.moveTo ? task : null, move.moveTo, "session");
   // Once checked, its answer stands, none included: that machine names only a branch origin has.
@@ -295,7 +302,7 @@ function Composer({
   // Where the session runs (fleet.md#choosing-the-machine): a Backlog task set to run on another machine is
   // handed to it first; a Planned one is only planned here.
   const { placement } = useRunOn(task);
-  // A session that writes code on a started task runs where the strip's pick is, moving the task there (#234).
+  // A session that writes code on a started task runs where the strip's pick is, moving the task there.
   const moveLine = move.moveTo
     ? moveStatus(
         { data: check.data, pending: check.isPending, error: check.error?.message ?? null },
@@ -365,17 +372,15 @@ function Composer({
         workspace,
         permissions,
         ...(move.moveTo ? { moveTo: move.moveTo } : {}),
+        ...(approving ? { approving } : {}),
       },
       {
         onSuccess: (result) => {
           announceSession(result, {
             harness,
-            prompt,
             taskNumbers: [task.number],
             existingWorktree: workspace.mode === "existing_worktree",
           });
-          // Closed even when the terminal didn't open, so starting again doesn't quietly make a second worktree
-          // beside the one the command uses.
           onDone();
         },
         // Starting a T3 Code thread instead, or connecting the machine's first, closes this dialog.
@@ -461,11 +466,8 @@ function Composer({
           options ? (
             <>
               {options.machine
-                ? `Runs on ${options.machine.name}: opens over SSH in tmux there, so it keeps going when this terminal closes. `
+                ? `Runs on ${options.machine.name}: it starts in tmux there, so it keeps going when this terminal closes. `
                 : null}
-              {options.namedWindow
-                ? `Opens in the Windows Terminal window ${taskWindowName(taskNumberValue(task))}${selfLinks ? "." : ", which the session's link brings back while it runs."}`
-                : "Opens in the terminal chosen in Settings → Integrations → Terminal."}
               {selfLinks
                 ? ` ${harnessLabel(harness)} picks its own session id, so the session links itself to the task once it starts.`
                 : null}
@@ -501,7 +503,7 @@ function Composer({
         <LaunchUnavailable
           message={failure.message}
           onRetry={failure.onRetry}
-          onCopy={() => copyToClipboard(prompt, fix ? "fix prompt" : "prompt")}
+          onCopy={() => copyPrompt(prompt, fix ? "fix prompt" : "prompt")}
         />
       ) : null}
       {options?.model && !plan ? (

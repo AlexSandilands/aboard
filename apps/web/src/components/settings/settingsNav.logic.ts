@@ -1,6 +1,6 @@
 // Pure helpers for the settings page: its groups and sub-sections, scroll-spy, where old targets moved, and the
 // provider its Providers page edits.
-import { SAIL_RECURRING, ProviderId } from "@repo/contracts";
+import { PROVIDERS, SAIL_RECURRING, ProviderId } from "@repo/contracts";
 import { keybindingGroups } from "./keybindings.logic";
 
 export const SETTINGS_GROUP_IDS = [
@@ -10,6 +10,7 @@ export const SETTINGS_GROUP_IDS = [
   "agents",
   "sail",
   "integrations",
+  "server",
   "project",
 ] as const;
 export type SettingsGroupId = (typeof SETTINGS_GROUP_IDS)[number];
@@ -42,7 +43,11 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
     sections: [
       section("board.appearance", "Appearance", ["theme", "dark", "light", "banner", "contrast", "font"]),
       section("board.notifications", "Notifications", ["pop-ups", "alerts", "quiet hours"]),
+      section("board.time-zone", "Time zone", ["timezone", "clock", "utc", "local time", "schedule", "travel"]),
       section("board.desktop", "Desktop app", [
+        "cortex",
+        "board on screen",
+        "switch board",
         "updates",
         "update",
         "version",
@@ -88,10 +93,12 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "antigravity",
         "agy",
         "mcp",
-        "skill",
         "cli",
         "session",
-        "pairing",
+        "machine",
+        "rescan",
+        "version",
+        "installed",
         "threads",
         "openai",
         "vs code",
@@ -129,6 +136,18 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "placeholder",
         "sandbox",
       ]),
+      section("agents.skills", "Skills", [
+        "skill",
+        "skills",
+        "skill.md",
+        "skill sync",
+        "sync now",
+        "overwrite",
+        "differs",
+        "add skill",
+        "board skill",
+        "snippet",
+      ]),
       section("agents.operations", "Operations", [
         "operation",
         "reviewer model",
@@ -136,7 +155,6 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "pr review",
         "fix prs",
         "orchestrate",
-        "digest",
         "issue import",
         "ask",
         "headless",
@@ -178,21 +196,67 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
     id: "integrations",
     label: "Integrations",
     sections: [
-      section("integrations.github", "GitHub", ["gh", "pull requests", "enterprise"]),
+      section("integrations.github", "GitHub", ["gh", "pull requests", "enterprise", "github app", "connect github"]),
       section("integrations.tickets", "Ticket systems", ["jira", "linear", "issue keys", "presets"]),
-      section("integrations.terminal", "Terminal", ["open in terminal", "windows terminal", "sessions"]),
-      section("integrations.fleet", "Fleet", [
+      section("integrations.model-prices", "Model prices", ["litellm", "cost", "pricing", "usage", "tokens"]),
+    ],
+  },
+  {
+    // The server's, for every board on it: its machines, who holds a credential, its boards and where it runs.
+    id: "server",
+    label: "Server",
+    sections: [
+      section("server.fleet", "Fleet", [
         "machines",
         "remote",
         "runner",
-        "ssh",
         "tailscale",
         "server",
         "another computer",
-        "pairing code",
-        "routes",
+        "join code",
+        "session history",
+        "transcripts",
       ]),
-      section("integrations.model-prices", "Model prices", ["litellm", "cost", "pricing", "usage", "tokens"]),
+      section("server.devices", "Devices", [
+        "browsers",
+        "agents",
+        "credential",
+        "token",
+        "sign out",
+        "signed in",
+        "revoke",
+        "connect an agent",
+        "mcp",
+      ]),
+      section("server.boards", "Boards", [
+        "new board",
+        "another board",
+        "switch board",
+        "archive",
+        "restore",
+        "delete board",
+        "migrate into cortex",
+        "export",
+        "import",
+        "board file",
+        "cortex",
+        "personal",
+        "work",
+        "where is it stored",
+        "folder",
+        "other machines",
+      ]),
+      section("server.moves", "Move server", [
+        "move server",
+        "migrate",
+        "another machine",
+        "always on",
+        "move back",
+        "rollback",
+        "roll back",
+        "new host",
+        "cortex",
+      ]),
     ],
   },
   {
@@ -207,7 +271,8 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "pnpm",
         "node version",
         "tools",
-        "regenerate",
+        "propose",
+        "verify",
       ]),
       section("project.overrides", "This project's overrides", [
         "per project",
@@ -216,7 +281,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         "review skill",
         "reviewer model",
       ]),
-      section("project.danger-zone", "Danger zone", ["archive", "delete"]),
+      section("project.danger-zone", "Danger zone", ["archive", "move", "board", "delete"]),
     ],
   },
 ];
@@ -237,11 +302,22 @@ const MOVED_PROVIDER_SECTIONS: Record<string, ProviderId> = {
   "integrations.codex": "codex",
 };
 
-/** Rows that were renamed when they moved, by their old id after the section. */
-const MOVED_PROVIDER_ROWS: Record<string, string> = {
-  "providers.t3-code.connection": "providers.t3-code.status",
-  "providers.copilot-cli.cli": "providers.copilot-cli.mcp",
-};
+/** A provider's rows that are still where they were; the board-wide ones for T3 Code too. */
+const PROVIDER_ROWS: ReadonlySet<string> = new Set(["cli-path", "handoff-menus", "open-links-in", "agent-threads"]);
+
+/**
+ * A provider's row as it is now. Its status, version, MCP command, skills and pairing rows went with each machine's
+ * card, which the CLI path row opens; a provider with no CLI (T3 Code) has its switch row, and one the board no longer
+ * offers, the Providers section.
+ */
+function providerRow(target: string): string {
+  const [group, page, id, row] = target.split(".");
+  const provider = ProviderId.safeParse(id);
+  if (group !== "agents" || page !== "providers" || !provider.success) return target;
+  if (!PROVIDERS[provider.data].offered) return "agents.providers";
+  if (row === undefined || PROVIDER_ROWS.has(row)) return target;
+  return PROVIDERS[provider.data].cli ? `agents.providers.${id}.cli-path` : `agents.providers.${id}`;
+}
 
 /**
  * Targets that moved to the Models page, or to their own section, by their old id; one ending in "." moves every row
@@ -264,7 +340,24 @@ const MOVED_TARGETS: ReadonlyArray<[string, string]> = [
   ["project.recurring.rules", `sail.automations.${SAIL_RECURRING}`],
   ["project.recurring.examples", `sail.automations.${SAIL_RECURRING}`],
   ["project.recurring", `sail.automations.${SAIL_RECURRING}`],
+  // The dead Terminal section.
+  ["integrations.terminal", "integrations"],
 ];
+
+/** The server's sections, out of Integrations into a group of their own: their old targets by prefix. */
+const MOVED_TO_SERVER: ReadonlyArray<[string, string]> = [
+  ["integrations.fleet", "server.fleet"],
+  ["integrations.devices", "server.devices"],
+  ["integrations.boards", "server.boards"],
+  ["integrations.server", "server.moves"],
+];
+
+function movedToServer(target: string): string {
+  for (const [old, moved] of MOVED_TO_SERVER) {
+    if (target === old || target.startsWith(`${old}.`)) return moved + target.slice(old.length);
+  }
+  return target;
+}
 
 /**
  * The Providers and Models pages, merged into Agents: their old targets by prefix (the longest that matches wins), so
@@ -327,7 +420,8 @@ export function redirectSettingsTarget(target: string, project?: string | null):
   return PROJECT_OVERRIDE_ROWS.find(([row]) => row === moved)?.[1] ?? moved;
 }
 
-function movedTarget(target: string): string {
+function movedTarget(asked: string): string {
+  const target = movedToServer(asked);
   for (const [old, moved] of MOVED_TARGETS) {
     if (old.endsWith(".") ? target.startsWith(old) : target === old) {
       return movedToAgents(old.endsWith(".") ? moved + target.slice(old.length) : moved);
@@ -335,10 +429,9 @@ function movedTarget(target: string): string {
   }
   for (const [old, provider] of Object.entries(MOVED_PROVIDER_SECTIONS)) {
     if (target !== old && !target.startsWith(`${old}.`)) continue;
-    const moved = `providers.${provider}${target.slice(old.length)}`;
-    return movedToAgents(MOVED_PROVIDER_ROWS[moved] ?? moved);
+    return providerRow(movedToAgents(`providers.${provider}${target.slice(old.length)}`));
   }
-  return movedToAgents(MOVED_PROVIDER_ROWS[target] ?? target);
+  return providerRow(movedToAgents(target));
 }
 
 /**
@@ -368,18 +461,19 @@ export function providerOfTarget(target: string | null | undefined): ProviderId 
 export const DESKTOP_ONLY_SECTIONS: ReadonlySet<string> = new Set(["board.desktop"]);
 
 /**
- * The sub-sections the list shows for a group: on Agents only Providers until the user adds one, since Models and
- * Operations have nothing to set without one; Board's Desktop app only in the desktop shell.
+ * The sub-sections the list shows for a group: on Agents only Providers and Custom hand-offs (which start on the
+ * machines) until the user adds a provider, since Models and Operations have nothing to set without one; Board's
+ * Desktop app only in the desktop shell; and never the hidden ones.
  */
 export function visibleSections(
   group: SettingsGroupDef,
   added: ReadonlyArray<{ id: ProviderId }> | undefined,
   desktop = false,
 ): ReadonlyArray<SettingsSectionDef> {
-  if (group.id === "board")
-    return desktop ? group.sections : group.sections.filter((s) => !DESKTOP_ONLY_SECTIONS.has(s.id));
+  const hidden = (s: SettingsSectionDef) => !desktop && DESKTOP_ONLY_SECTIONS.has(s.id);
+  if (group.sections.some(hidden)) return group.sections.filter((s) => !hidden(s));
   if (group.id !== "agents" || (added?.length ?? 0) > 0) return group.sections;
-  return group.sections.filter((entry) => entry.id === "agents.providers");
+  return group.sections.filter((entry) => entry.id === "agents.providers" || entry.id === "agents.handoffs");
 }
 
 /** The sidebar section that holds an anchor (a section id, or a row id under one). */

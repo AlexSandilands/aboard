@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   automationChoices,
-  runSessionLink,
   shortSessionId,
   threadLinkLabel,
   describeRunFilter,
@@ -11,6 +10,7 @@ import {
   runHistoryParams,
   RunHistorySearch,
   runsOfPages,
+  runMachineOf,
 } from "./runHistory.logic";
 
 const now = new Date("2026-03-10T12:00:00.000Z");
@@ -116,20 +116,6 @@ describe("filter text", () => {
 });
 
 describe("run links", () => {
-  const sessionLink = {
-    id: "l1",
-    kind: "agent_session" as const,
-    ref: { harness: "claude-code" as const, sessionId: "s-123456789", cwd: "/w" },
-  };
-  const tasks = [{ id: "t1", links: [sessionLink] as never[] }];
-
-  it("finds the session link a run's session was linked as on its task", () => {
-    expect(runSessionLink(tasks, { taskId: "t1", sessionId: "s-123456789" })?.id).toBe("l1");
-    expect(runSessionLink(tasks, { taskId: "t1", sessionId: "other" })).toBeNull();
-    expect(runSessionLink(tasks, { taskId: null, sessionId: "s-123456789" })).toBeNull();
-    expect(runSessionLink(undefined, { taskId: "t1", sessionId: "s-123456789" })).toBeNull();
-  });
-
   it("shortens a session id and names where a thread opens", () => {
     expect(shortSessionId("6f1c2e0a-9d3b-4c52")).toBe("6f1c2e0a");
     expect(threadLinkLabel("t3code://threads/x")).toBe("Open in T3 Code");
@@ -142,7 +128,7 @@ describe("automationChoices", () => {
     const automations = [
       { key: "start_planned", title: "Start planned tasks" },
       { key: "orchestrate", title: "Orchestrate" },
-      { key: "digest", title: "Digest" },
+      { key: "improve_automations", title: "Improve automations" },
     ];
     const parts = [{ key: "task_sessions", title: "Task sessions", description: "", partOf: "orchestrate" }];
     const choices = automationChoices(automations, parts);
@@ -150,10 +136,19 @@ describe("automationChoices", () => {
       { value: "start_planned", label: "Start planned tasks" },
       { value: "orchestrate", label: "Orchestrate" },
       { value: "task_sessions", label: "Orchestrate › Task sessions" },
-      { value: "digest", label: "Digest" },
+      { value: "improve_automations", label: "Improve automations" },
     ]);
     expect(choices.slice(4).every((c) => c.label.endsWith("(retired)"))).toBe(true);
     // A part whose automation isn't listed still has its runs.
     expect(automationChoices([], parts)[0]).toEqual({ value: "task_sessions", label: "Task sessions" });
+  });
+});
+
+describe("runMachineOf", () => {
+  it("names the machine a run ran on, and how it got there", () => {
+    const attic = { id: "m", name: "attic" };
+    expect(runMachineOf({ machine: attic })).toEqual({ name: "attic", how: "by its own Sail" });
+    expect(runMachineOf({ machine: null, sentTo: attic })).toEqual({ name: "attic", how: "sent there by the board" });
+    expect(runMachineOf({ machine: null, sentTo: null })).toBeNull();
   });
 });

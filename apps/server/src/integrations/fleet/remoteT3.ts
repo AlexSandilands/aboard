@@ -47,8 +47,8 @@ export function withMachineThreads(
       const there = deps.remote().t3(taskId, { op: "start", taskId, input, actor });
       if (!there) return t3.startThread(taskId, input, actor);
       const link = (await there) as TaskLink;
-      // The images are the task's now, here as on the machine (which claimed its copies): backed up and deleted with
-      // it, as a launch here does. After the start, so a failure here can't undo a thread that started.
+      // The images are the task's now, on Cortex: backed up and deleted with it, as a launch here does. The copies sent
+      // to the machine stay there unclaimed until its sweep removes them. After the start, so a failure here can't undo a thread that started.
       if (input.attachmentIds?.length) {
         try {
           deps.services().attachments.claimIds(taskId, input.attachmentIds);
@@ -66,8 +66,8 @@ export function withMachineThreads(
       return { ...launched, link: await caughtUp(taskId, launched.link) };
     },
 
-    async sendToThread(link, text, commandId) {
-      if (!link.ref.machine) return t3.sendToThread(link, text, commandId);
+    async sendToThread(link, text, commandId, options) {
+      if (!link.ref.machine) return t3.sendToThread(link, text, commandId, options);
       const there = deps
         .remote()
         .t3(link.taskId, { op: "message", taskId: link.taskId, linkId: link.id, text, commandId });

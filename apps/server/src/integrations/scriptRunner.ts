@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { captureProcess } from "./captureProcess.ts";
 import { childEnvironment } from "./childEnv.ts";
-import { powershellScript, SHELL_OUTPUT_TAIL } from "./shellCommand.ts";
+import { powershellScript, SHELL_OUTPUT_TAIL, type SentWork } from "./shellCommand.ts";
 
 // Sail's script actions: a script the user wrote, run in a project's folder by its language's interpreter. As
 // with shell actions, task values reach it only as environment variables (and, here, as JSON on stdin): the body is
@@ -18,11 +18,17 @@ export interface ScriptRequest {
   cwd: string;
   /** The task it runs for, when it has one: a task a connected machine holds runs there, in that machine's checkout. */
   taskId?: string | null;
+  /** On a cloud server, for work without a held task: the machine and the project it runs in there (ADR 0032). */
+  sentTo?: SentWork;
   /** Added to the server's environment, after the board's own variables are taken out. */
   env: Record<string, string>;
   /** Written to the script's stdin as JSON. */
   context: unknown;
   timeoutMs: number;
+  /** Ends the script and what it started when aborted. */
+  signal?: AbortSignal;
+  /** Sent to a machine: asked before each try, and nothing more is sent once it says no (its automation went off). */
+  stillWanted?: () => boolean;
 }
 
 export interface ScriptResult {
@@ -165,6 +171,7 @@ export const runScript: RunScript = async (request) => {
       stdin: asciiJson(request.context),
       timeoutMs: request.timeoutMs,
       tail: SHELL_OUTPUT_TAIL,
+      ...(request.signal ? { signal: request.signal } : {}),
     });
     return { exitCode, output, timedOut, stdout, stdoutTruncated, stderr };
   } finally {

@@ -29,6 +29,7 @@ const state = (patch: Partial<Parameters<typeof orchestrateLine>[0]> = {}) => ({
   hold: null,
   running: false,
   requestedAt: null,
+  quietUntil: "07:00",
   ...patch,
 });
 
@@ -52,28 +53,52 @@ describe("orchestrateLine", () => {
   const now = new Date(2026, 9, 17, 13, 44, 30);
 
   it("counts down to the next slot from everyMinutes", () => {
-    const line = orchestrateLine(state({ everyMinutes: 15 }), quiet, now);
+    const line = orchestrateLine(state({ everyMinutes: 15 }), now);
     expect(line).toMatchObject({ kind: "countdown", text: "Next check in 0:30" });
     expect(line.kind === "countdown" && line.nextAt).toEqual(new Date(2026, 9, 17, 13, 45));
   });
 
   it("says why no check is coming instead of counting down", () => {
-    expect(orchestrateLine(state({ hold: "idle" }), quiet, now).text).toBe("Idle: nothing to check");
-    expect(orchestrateLine(state({ hold: "unchanged" }), quiet, now).text).toBe(
+    expect(orchestrateLine(state({ hold: "idle" }), now).text).toBe("Idle: nothing to check");
+    expect(orchestrateLine(state({ hold: "unchanged" }), now).text).toBe(
       "Waiting: nothing has changed since the last check",
     );
-    expect(orchestrateLine(state({ hold: "paused" }), quiet, now).text).toContain("Paused");
-    expect(orchestrateLine(state({ hold: "quiet_hours" }), quiet, now).text).toBe("Quiet hours: no checks until 07:00");
-    expect(orchestrateLine(state({ hold: "daily_cap" }), quiet, now).text).toContain("until tomorrow");
-    expect(orchestrateLine(state({ enabled: false, hold: "off" }), quiet, now).text).toBe("Off in this project");
+    expect(orchestrateLine(state({ hold: "paused" }), now).text).toContain("Paused");
+    expect(orchestrateLine(state({ hold: "quiet_hours" }), now).text).toBe("Quiet hours: no checks until 07:00");
+    expect(orchestrateLine(state({ hold: "daily_cap" }), now).text).toContain("until tomorrow");
+    expect(orchestrateLine(state({ enabled: false, hold: "off" }), now).text).toBe("Off in this project");
+  });
+
+  it("names the machine it waits for on a cloud board, or asks for one", () => {
+    const wait = { reason: "offline" as const, detail: "it's offline" };
+    expect(orchestrateLine(state({ hold: "machine", machineName: "attic", wait }), now).text).toBe(
+      "Waiting for attic: it's offline",
+    );
+    expect(orchestrateLine(state({ hold: "machine", machineName: null }), now).text).toBe(
+      "Choose a machine: no checks until you do",
+    );
+    expect(orchestrateLine(state({ hold: "quiet_hours", machineName: "attic" }), now).text).toBe(
+      "Quiet hours on attic: no checks until 07:00",
+    );
+    const full = { reason: "none-free" as const, detail: "attic has no free slot" };
+    expect(orchestrateLine(state({ hold: "machine", machineName: null, wait: full }), now).text).toBe(
+      "No machine can take it now: attic has no free slot",
+    );
+  });
+
+  it("counts to the slot of the clock where it runs", () => {
+    // Every two hours from midnight: 10:00 in Kolkata is 04:30 in UTC.
+    const line = orchestrateLine(
+      state({ everyMinutes: 120, timeZone: "Asia/Kolkata" }),
+      new Date("2026-01-05T03:00:00Z"),
+    );
+    expect(line.kind === "countdown" && line.nextAt.toISOString()).toBe("2026-01-05T04:30:00.000Z");
   });
 
   it("puts a run going or asked for first", () => {
-    expect(orchestrateLine(state({ hold: "idle", running: true }), quiet, now).kind).toBe("running");
-    expect(orchestrateLine(state({ hold: "idle", requestedAt: now.toISOString() }), quiet, now).kind).toBe("requested");
-    expect(orchestrateLine(state({ hold: "paused", requestedAt: now.toISOString() }), quiet, now).text).toContain(
-      "Paused",
-    );
+    expect(orchestrateLine(state({ hold: "idle", running: true }), now).kind).toBe("running");
+    expect(orchestrateLine(state({ hold: "idle", requestedAt: now.toISOString() }), now).kind).toBe("requested");
+    expect(orchestrateLine(state({ hold: "paused", requestedAt: now.toISOString() }), now).text).toContain("Paused");
   });
 });
 
@@ -108,6 +133,14 @@ describe("pillTimerAt", () => {
     expect(pillTimerAt({ ...base, running: true })).toBeNull();
     expect(pillTimerAt({ ...base, hasWork: false })).toBeNull();
     expect(pillTimerAt({ ...base, now: new Date(2026, 9, 17, 21, 50) })).toBeNull();
+  });
+
+  it("goes by the machine's clock and limits on a cloud board", () => {
+    // 22:30 in Tokyo.
+    const at = new Date("2026-01-05T13:30:00Z");
+    expect(pillTimerAt({ ...base, now: at, timeZone: "Asia/Tokyo" })).toBeNull();
+    expect(pillTimerAt({ ...base, now: at, timeZone: "UTC" })?.toISOString()).toBe("2026-01-05T14:00:00.000Z");
+    expect(pillTimerAt({ ...base, waiting: true })).toBeNull();
   });
 
   it("finds work the way the server does", () => {

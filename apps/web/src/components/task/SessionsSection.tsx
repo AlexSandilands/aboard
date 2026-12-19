@@ -11,7 +11,7 @@ import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";
 
 import { MachineLabel } from "~/components/sessions/MachineLabel";
-import { HarnessIcon, SessionMenuItems, T3Icon, useHarnessAvailable } from "~/components/sessions/SessionParts";
+import { HarnessIcon, SessionMenuItems, T3Icon } from "~/components/sessions/SessionParts";
 import {
   folderName,
   isSettledSession,
@@ -37,6 +37,7 @@ import { openHref, t3LinkTargets } from "~/lib/t3Links";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useFleet } from "~/state/fleet";
+import { CLOUD_RESUME_HINT, cloudOpenTitle } from "~/components/handoff/cloudRunner.logic";
 import { useBoard, useSettings } from "~/state/queries";
 import { copyToClipboard } from "./InlineInput";
 import { linkProps, RemoveItem, T3_UNDETECTED, useRemoveTaskLink } from "./LinksSection";
@@ -53,6 +54,7 @@ import { PANEL_ICON_CLASS, PanelControl, PanelSplitGroup, PanelSplitSeparator } 
 import { PanelLabel } from "./PanelLabel";
 import { SessionsSummary } from "./SectionSummaries";
 import { TaskSection } from "./TaskSection";
+import { useReadOnly } from "~/state/connection";
 
 /** The task's T3 threads and agent sessions, in a section of their own so Links stays PRs, issues, tickets and URLs. */
 export function SessionsSection({ task }: { task: TaskDetail }) {
@@ -67,7 +69,7 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
   const multiThread =
     threads.length > 1 ? { firstId: threads[0]!.id, showModel: threadModelsDiffer(threads) } : undefined;
   const { shown, hidden } = previewRows(sessionRows, showAll);
-  // A started task that moved to another machine since a session ran (#234): opening it would write code where the
+  // A started task that moved to another machine since a session ran: opening it would write code where the
   // task no longer is. Unknown while the machines load, so nothing is turned off on a guess.
   const machines = useFleet().data?.machines;
   const holder = task.hold ? machines?.find((m) => m.id === task.hold!.machineId) : undefined;
@@ -295,7 +297,7 @@ function SessionRow({
 }: {
   taskId: string;
   link: SessionLink;
-  /** Why it can't be opened again: the task has moved to another machine since it ran (#234); null when it can. */
+  /** Why it can't be opened again: the task has moved to another machine since it ran; null when it can. */
   movedFrom: string | null;
   onRemove: () => void;
 }) {
@@ -303,19 +305,17 @@ function SessionRow({
   const status = sessionStatusPresentation(link.snapshot);
   const harness = AGENT_HARNESSES[link.ref.harness].label;
   const name = sessionName(link);
-  const available = useHarnessAvailable(link.ref.harness) && !movedFrom;
+  const readOnly = useReadOnly();
+  // A session on a machine is opened by asking the machine, which resumes it in tmux there.
+  const available = Boolean(link.ref.machine) && !movedFrom;
   return (
     <PanelSplitGroup className={cn(isSettledSession(link.snapshot) && "opacity-80 hover:opacity-100")}>
       <PanelControl
         part="primary"
         title={
-          movedFrom
-            ? movedFrom
-            : available
-              ? `Open in a terminal: ${harness} session ${link.ref.sessionId} in ${link.ref.cwd}`
-              : `The ${harness} CLI isn't available here: set it up in Settings → Integrations, or copy the resume command`
+          movedFrom ? movedFrom : link.ref.machine ? cloudOpenTitle(link.ref.machine.name) : `${CLOUD_RESUME_HINT}.`
         }
-        disabled={pending || !available}
+        disabled={pending || !available || readOnly}
         onClick={() => open(link)}
       >
         <HarnessIcon harness={link.ref.harness} className="size-4" />

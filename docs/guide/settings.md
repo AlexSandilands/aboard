@@ -20,43 +20,38 @@ The box above the list searches every setting. Press **/** or **Ctrl/Cmd F** to 
 It matches names first, then other names people know a setting by ("dark mode", "agy", "budget") and its
 description, and every word you type has to match. **↑ ↓** move through the results, **Enter** opens one, and
 **Esc** clears the box. Opening a result goes to its page, opens the folded section it is in (one automation under
-Sail, say), scrolls to it and marks it for a moment. A setting that only shows in some states (the issue import's model while
-import is off) lands on the part of the page that does.
+Sail, say), scrolls to it and marks it for a moment. A setting that only shows in some states (the
+Models section before a provider is switched on) lands on the part of the page that does.
 
 ### Asking in plain words
 
-If you don't know what a setting is called, ask. The first row of the results is **Ask: your question**; it starts
-selected when what you typed reads as a question ("How do I stop agents running at night?"), so Enter asks it. It
-answers in a sentence or two and names the setting, and **Go there** (or Enter) opens it and marks it, like a
-result. If no one setting fits, you get the answer without a button. The row names what answers it ("Answered by
-Codex · gpt-5.5-mini (low)"): the provider and model of the Ask row under Agents › Operations, the light tier unless
-you set one, on that provider's CLI. It runs with no tools and a one-minute limit per question (on Claude Code also a few cents of
-budget), so nothing but the question and the list of settings is sent. Codex can't be started with no tools, so there it runs read-only in an
-empty folder, where it could still read your files: the row ends "with a note", and hovering it shows the note. When
-no provider you added can answer, the row says so and **Open Providers** takes you to the list; when the provider's
-CLI can't be found, **Set the … CLI path** takes you to that setting. If it can't answer (not signed in, too slow,
-over budget on Claude Code) the row shows why, and a click tries again.
+The first row of the results is **Ask: your question**, which puts your question about the settings to one of your
+agents and shows its answer with links to the settings it names. Cortex runs no agent itself, so the question goes to
+a connected machine, this computer first when it is one, and the row says which machine and model will answer. With
+more than one connected, **Change machine** in the row picks another, also when the one picked lacks the CLI or
+doesn't answer. With no machine connected, or none with the CLI the Ask runs on, the row says so; search by the words
+above instead.
 
 ## The pages
 
-| Page             | Sections                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------- |
-| **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the task's side nav, the Sail countdown on lanes, panel animations, fonts), Notifications, [Desktop app](#updating-the-desktop-app) (desktop app only), Data (backup to git, archived projects, recently deleted tasks and how long they are kept) |
-| **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box |
-| **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes) |
-| **Agents**       | [Providers](#providers) (T3 Code, Claude Code, Codex and Antigravity, once you add them: [connecting agents](connect-agents.md), [T3 Code](t3-code.md)), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), Operations (the model each kind of run uses) |
-| **Sail**    | [Automations](sail.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](sail.md#run-history), [Limits & safety](sail.md#limits) (caps, quiet hours, Preview everything, variables) |
-| **Integrations** | GitHub, Ticket systems, Terminal, [Fleet](fleet.md), Model prices |
-| **Projects**     | General (name, icon, folder), This project's overrides, Danger zone, for the project chosen at the top |
+| Page             | Sections                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Board**        | [Appearance](#appearance) (colors & themes, contrast, glass, sidebar banner, priority lane and its pinned height, scroll to a task, the task's side nav, the Sail countdown on lanes, panel animations, fonts), Notifications, [Time zone](hosting.md#its-time-zone), [Desktop app](#updating-the-desktop-app) (desktop app only), Data ([backup](configuration.md#backup-and-restore) to GitHub and a bucket, archived projects, recently deleted tasks and how long they are kept) |
+| **Keybindings**  | [Shortcuts](using-the-board.md#keyboard) by group (General, Navigation, Layout, Tasks), with a search box                                                                                                                                                                                                                                                                                                                                                                            |
+| **Tasks**        | New tasks ([templates](templates.md), [issue import](importing-issues.md)), [Planning](using-the-board.md#planning-several-tasks-at-once) (planning skill), [Review](local-review.md), [Suggestions](#suggested-changes)                                                                                                                                                                                                                                                             |
+| **Agents**       | [Providers](#providers) (which agents your machines use), [Models](#models) (the Light, Standard and Deep tiers and custom models picked by a task label), Custom hand-offs (your own saved prompts for the hand-off menu: [using the board](using-the-board.md#custom-hand-offs)), [Skills](#skills) (the skills every machine's agents get), Operations (the model each kind of run uses)                                                                                          |
+| **Sail**         | [Automations](sail.md#switching-automations-on) (status, Needs you, every automation and [your own](custom-automations.md) in one list), [Runs](sail.md#run-history), [Limits & safety](sail.md#limits) (caps, quiet hours, Preview everything, variables)                                                                                                                                                                                                                           |
+| **Integrations** | [GitHub](hosting.md#github), Ticket systems, Model prices                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Server**       | What every board on this server shares: [Fleet](fleet.md), [Devices](hosting.md#your-devices), [Boards](boards.md), [Move server](hosting.md#moving-your-server)                                                                                                                                                                                                                                                                                                                     |
+| **Projects**     | General (name, icon, repository, its folder on a machine, the machine it runs on), This project's overrides, Danger zone, for the project chosen at the top                                                                                                                                                                                                                                                                                                                          |
 
-- **Projects → General → Choose icon → Image** lists the images already in the project's folder under **Found in
-  project**: PNG, JPEG, WebP, GIF, SVG and ICO files under 2 MB, up to 60, with names like `favicon` and `logo` first,
-  then the shallower paths. In a git folder the list comes from git, so ignored files (`node_modules`, build output)
-  are left out; any other folder is searched four levels deep. Click one to preview it, then **Save icon**: it is
-  resized to a small square like an uploaded image, so the file itself isn't kept or linked. The list is empty for
-  General and for a project with no folder.
-- GitHub, Ticket systems and Terminal each have a dot by their name: green when working, amber when something needs
-  fixing.
+- Some sections need a computer of yours, which Cortex isn't, and only say so for now: **Tasks → New tasks → Issue
+  import** (pasted GitHub issues still import, as written: [importing issues](importing-issues.md)) and **Tasks →
+  Review** ([local review](local-review.md)). The settings those sections had aren't available on Cortex yet. A
+  terminal session starts on the task's machine ([Terminal sessions](hosting.md#terminal-sessions)).
+- **Projects → General → Choose icon → Image** takes an image you upload. Cortex has no project folders, so it finds
+  none in the project for you.
+- GitHub and Ticket systems each have a dot by their name: green when working, amber when something needs fixing.
 - When your GitHub account's API limit runs out (often because agents' own `gh` calls used it), GitHub shows the host
   as still signed in, with **Rate limited**, which limit it is (REST or GraphQL) and the time it resets. Signing in
   again won't help. Only the requests that use that limit wait until the reset, then carry on by themselves: GitHub
@@ -64,22 +59,20 @@ over budget on Claude Code) the row shows why, and a click tries again.
 - When the board can't reach GitHub to check your sign-in (the network is still coming back after the computer wakes
   from sleep, say), GitHub shows the host as still signed in, with **Can't reach github.com**. Signing in again won't
   help: the board checks again within a minute, and the badge goes once the network is back.
-- A session whose CLI isn't available here has no **Open in terminal** or **Fork in terminal** in its menus, only
-  the copy commands.
+- A session runs in tmux on its machine, so its menus copy the command that attaches to it there rather than open a
+  terminal here.
 - On the Sail page each automation is a row with its switch; clicking it shows what it does, its Off / Preview /
   On mode and its settings. Only a project's or epic's switch has Inherit.
 
 ## Settings for one project
 
-The **Projects** page starts with **Settings for [All projects ▾]**: pick a project there to see and change it. With
-All projects chosen it asks you to pick one. A project's gear or right-click in the sidebar opens it with that project
+The **Projects** page starts with **Settings for [project ▾]**, on the first project: pick another there to see and
+change it. A project's gear or right-click in the sidebar opens it with that project
 already chosen. With more than six projects the menu has a search
 box. For the project it shows:
 
-- **General**: its name, icon, folder and linked T3 project.
-- **This project's overrides**: its own **Planning skill**, **Review skill** and **Reviewer model** (for the reviewer
-  subagent and the board reviewer; a task can still pick its own in its panel). Its folder's skills are listed first;
-  **Board's** goes back to the board's. One the project has changed is marked **Overridden for this project**, with a
+- **General**: its name, icon, repository, its folder on each machine, and **Runs on**, the machine its tasks run on.
+- **This project's overrides**: its own **Planning skill**. **Board's** goes back to the board's. One the project has changed is marked **Overridden for this project**, with a
   button that puts it back to the board's.
 - **Danger zone**: archive or delete it.
 
@@ -127,77 +120,77 @@ and **Details** opens the full list of changes. **View on GitHub** opens the rel
 
 ## Models
 
-Every place you choose a model uses the same picker: the providers you added down the side, a search over their
+Every place you choose a model uses the same picker: the providers you switched on down the side, a search over their
 models, and the effort beside the list. Its first tab holds **Inherit** (where there is one, with what it comes down
 to), the three tiers and your custom models, each saying what it would run on. A provider that can't do what the job
-needs is greyed out; hover it to see why. Claude Code, Codex and Antigravity list the models their CLI offers (Codex
-also says which one it runs by default, and at which effort); a model a provider doesn't list can be typed in the
-search and used.
+needs is greyed out; hover it to see why. The models come from the CLIs on your connected machines: a model only some
+of them offer says **Only on** and names them, and one no machine has reported yet can still be typed in the search.
+**Rescan models** at the top of **Agents › Models** asks every connected machine again (a CLI you just updated, say).
 
-On **Agents › Models** the tiers and your custom models are listed on the left, like the providers above them, each
-with its description or the models it runs; pick one to edit it on the right. **Rescan models** asks the CLIs again.
+On **Agents › Models** the tiers and your custom models are listed on the left, each with its description or the
+models it runs; pick one to edit it on the right.
 
-- **Tiers**: a description (named in copied prompts), then one row per provider you added and switched on with the
+- **Tiers**: a description (named in copied prompts), then one row per provider you switched on with the
   model and effort a session starts on when a task suggests that tier (**Default model** leaves the provider's
   default). **Preferred provider** is the one headless runs on that tier try first; with **First that can**, or when it
-  can't do the job, the first able provider in your Providers list runs it.
+  can't do the job, the first able provider in the Providers list runs it.
 - **Custom models**: **Add model** adds one: a name, the task labels that pick it whatever the task's tier, and the
   same per-provider rows.
 - **Operations**: the model for each kind of run, in three groups: Review (the reviewer subagent, the board reviewer,
-  PR review and fixes), Sail (task runs, Orchestrate, the digest, custom automations) and Board tools (new
+  PR review and fixes), Sail (task runs, Orchestrate, Improve automations, custom automations) and Board tools (new
   sessions, issue import, Ask). **Default** keeps the built-in choice. Under each row is what it resolves to right now,
-  on which provider and why, or why nothing can run it. Until a Claude Code, Codex or Antigravity provider is added
-  and switched on, nothing here can run, so the rows are greyed out under one note saying so. A project (under **Projects**)
+  on which provider and why, or why nothing can run it. Until a Claude Code, Codex or Antigravity provider is switched
+  on, nothing here can run, so the rows are greyed out under one note saying so. A project (under **Projects**)
   and a task can still pick their own reviewer, and
   each automation its own Model.
 
 ## Providers
 
-The board only offers the tools you add here. On a new install **Agents** shows only an empty Providers card:
-**Add provider** lists T3 Code,
-Claude Code, Codex and Antigravity with what this machine has (installed and its version, running, or not found),
-and picking one adds it and opens it. GitHub Copilot isn't offered until it has been tested end to end: one you added
-before is kept, switched off, and doesn't show. Until you add a provider it appears nowhere else: not in the hand-off menus,
-the launch and planning dialogs, or Models, Custom hand-offs and Operations, which appear once you add one. An upgraded board starts with the
-providers you were already using.
+**Agents → Providers** has a switch for each agent your machines may use for the board's tasks: Claude Code, Codex,
+Antigravity and T3 Code. Until one is on, Sail starts no task, and Models and Operations stay hidden. Each CLI is
+installed and signed in on the machine itself: the machine's card under **Settings → Server → Fleet** says
+which are ready there, and connects the machine's T3 Code ([T3 Code](t3-code.md)).
 
-The list on the left shows each provider you added with a dot, its version (or T3 Code's name) and an on/off switch;
-the selected one's settings are on the right, and its name is in the address (`?provider=claude-code`), so a link or a
-reload opens it. On a narrow window the two stack. Each provider's settings come in the same parts:
+Every provider you switch on runs every job it can, with nothing to accept. Where one keeps a safeguard only in part, a
+note under its name says so. Codex's: it can't confine its file reads, so text anyone can write (a pull request, an
+issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.
 
-- **Status**: whether the CLI runs, its version and path, and how many models it lists; **Re-check** runs every check
-  again. Otherwise the page shows the last answer at once and, once it is over a minute old, checks again in the
-  background and updates if something changed. For T3 Code, whether the app is running.
-- **Connection**: the CLI path the board runs (empty uses the name on your PATH), or T3 Code's pairing link, where its
-  links open and whether agents may start threads.
-- **MCP & skill**: the command that registers the board's MCP server, whether it is registered, and **Board skills**.
-- **Hand-off menu**: **Show in hand-off menus**, to stop offering a new thread or session in that tool while keeping it
-  added.
+Below the switches, **Menus and links** holds what is the same on every machine:
 
-Every provider you add runs every job it can, with nothing to accept. Where one keeps a safeguard only in part, a note
-under its name says so. Codex's: it can't confine its file reads, so text anyone can write (a pull request, an issue, a
-repository's files) could make it copy a local file into what it returns, such as a review the board posts. It still
-runs PR review, issue import and project checklists, and the note is repeated on each such run. Which provider a job
-falls back to follows the order of this list.
+- **Show in hand-off menus**, per provider: whether its "New … session" (or "New T3 Code thread") is offered on tasks
+  and lanes.
+- **Open thread links in** and **Let agents start threads**, for T3 Code: whether "Open in T3 Code" goes to the
+  desktop app or the browser, and whether an agent orchestrating an epic may start its tasks in new T3 threads or CLI sessions on your machines, and
+  message those threads.
+- **Your own MCP servers**: the provider that runs work needing an MCP server you set up yourself. Without it, such
+  work (a custom automation whose tools name your own server) runs on the only provider switched on, and with several
+  on it refuses and says so.
 
-**Your own MCP servers**, under the list, picks the provider that runs work needing an MCP server you set up yourself:
-ticket imports (a Jira server, say) and custom automations whose tools name a server. Set the server up in that one
-CLI (`claude mcp add --scope user`, `codex mcp add` or `agy mcp add`); the board never installs, copies or writes a
-server, so a server you keep in one provider stays out of the others. Left on **Not chosen**, the only provider
-switched on runs them; with several on, such runs refuse until you choose. A ticket system or an automation can pick
-another provider for itself. The row shows which servers that provider's CLI lists, and the ticket system and
-automation editors warn when a server their tools name isn't among them.
-
-The dot is green when the CLI runs and the board's MCP server is registered with it (the board finds the server by its
-address, so it doesn't matter what you named it; `localhost` and `127.0.0.1` count as the same), or for T3 Code once a
-saved token connects. Amber says what to fix (hover it); grey means switched off or not set up.
-
-**Switch off** keeps a provider's settings and hides it everywhere; **Remove** also forgets its CLI path. Both say what
-stops working first. Sessions and threads already linked to a task still open either way. Old links to
-**Integrations → Claude Code**, **Providers** and **Models** (the pages before Agents) open the same setting here.
+**On each machine** then has a card per machine, this computer first, saying what that machine last reported and
+when: for each provider you switched on, whether its CLI was found and its version, whether the board's MCP server is
+added to it (with the command to add it when it isn't), how many models it lists and the MCP servers you set up in it.
+**CLI path** is set for that machine only; until you set one there, the machine keeps the path it has, and once you
+have, leaving it empty runs the CLI from the PATH there. A machine that is offline is greyed out, read-only, and shows
+its last report with how old it is; one that didn't answer says why, and one that runs an
+older version offers **Update**. **Rescan** on a card asks that machine again; **Rescan all** asks every connected
+one.
 
 Editing a template, a custom automation or a recurring rule opens it as a page of its own; the top bar shows where
 you are (**Settings / Tasks / Template: Bug**), and **Esc** or **Cancel** goes back to the list.
+
+## Skills
+
+**Agents → Skills** lists the skills the board installs on every machine, in the skills folder of each agent you
+switched on: **Built in** (the workflow, writing automations, planning and review, which change with each update),
+**Yours** and **From automations** (the skill an automation you imported or said yes to brought). **Add skill** takes
+a `SKILL.md` you paste or pick. Pick a skill to read or edit its text; **On each machine** switches it off on one, or
+gives it that machine's own text.
+
+**Machines** says how each one stands: **Up to date**, or how many skills **differ** because someone changed the copy
+on that machine. The board never writes over such a copy unless you choose **Overwrite** for it. **Sync now** sends the
+skills at once; otherwise a machine gets them when it connects and after any change. A skill you delete, or switch off
+on a machine, is taken away there unless it was changed by hand. For agents that read no skills, **Copy snippet** copies
+the `AGENTS.md` snippet.
 
 ## Appearance
 
@@ -247,7 +240,8 @@ kept in this browser, not on the server: another browser (or the desktop app) ha
 ## Suggested changes
 
 Agents can suggest changes to the prompts and skills the board runs them with: the review and planning skills you
-chose (on the board or a project), your custom automations' prompts, and the skills those automations name. Each
+chose (on the board or a project), the skills you chose in Sail's automations (Start planned's Implement skill, Review
+PRs' and Fix PRs' skill), your custom automations' prompts, and the skills those automations name. Each
 suggestion waits under **Settings → Tasks → Suggestions**, with a count beside the section in the list and a
 notification when a new one arrives. Nothing changes until you decide. The
 [Improve automations](sail.md#improve-automations) automation can make them every week.
@@ -256,12 +250,12 @@ Each one shows why the agent suggests it, the evidence (tasks open on the board,
 change as a diff; **Show the whole proposed text** shows all of it. Read it before you accept: it is an agent's
 text, and it will steer later agents.
 
-- **Accept** writes the change: the skill's `SKILL.md`, or the automation's prompt. A skill in a project's folder is
-  a file in that repository, so commit the change there.
-- A **built-in** skill can't be edited. **Save as my own skill** saves the changed text as a skill of your own
-  (in a `-custom` folder under `~/.claude/skills`) and switches Settings to it.
+- **Accept** writes the change: to the automation's prompt, or to the board's copy of the skill, which every machine
+  gets with its next skill sync. A built-in skill changes with the app, so accepting a change to one keeps it as your
+  own skill (**Settings → Agents → Skills**), named after the built-in with `-custom`, and switches the settings and
+  automations that used the built-in to it.
 - **Reject** drops it.
-- If the text changed after the agent read it (you edited the file, say), the suggestion can't be applied: it says
+- If the text changed after the agent read it (you edited the skill, say), the suggestion can't be applied: it says
   so, and accepting marks it out of date. An agent can suggest it again on the new text.
 - A new suggestion for the same prompt or skill replaces the open one.
 

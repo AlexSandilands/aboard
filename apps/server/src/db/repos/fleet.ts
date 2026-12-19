@@ -16,6 +16,14 @@ export interface MachineRecord {
   platform: string | null;
   logins: MachineLogin[] | null;
   lastSeenAt: string | null;
+  /** Since when the board counts it as disconnected; null while it is in contact. */
+  disconnectedAt: string | null;
+  /** What the user says of it, for whoever picks one; null without. */
+  note: string | null;
+  /** The zone its clock goes by, as it last said; null from one that hasn't. */
+  timeZone: string | null;
+  /** When a new install took its place (replacements.ts); null without one. */
+  replacedAt: string | null;
   createdAt: string;
 }
 
@@ -31,10 +39,48 @@ interface MachineRow {
   platform: string | null;
   logins_json: string | null;
   last_seen_at: string | null;
+  disconnected_at: string | null;
+  note: string | null;
+  time_zone: string | null;
+  replaced_at: string | null;
   created_at: string;
 }
 
-const Routes = z.array(MachineRoute);
+/** Where a machine's id is kept for as long as what it is kept on. Its holds and edits aren't: a machine without any. */
+const NAMES_A_MACHINE = [
+  // The machine a project with no repository is keyed by: a new install of it has the same folders. Before run_on, so
+  // a project whose folder stays behind (give) keeps both on the old machine.
+  ["projects", "machine_id"],
+  ["projects", "run_on"],
+  ["tasks", "run_on"],
+  ["tasks", "ran_on_machine_id"],
+  ["sail_custom", "machine_id"],
+  ["sail_runs", "machine_id"],
+  ["sail_runs", "unreachable_machine_id"],
+  ["sail_runs", "sent_to_id"],
+  ["sail_runs", "ran_on_id"],
+  ["sail_machines", "machine_id"],
+  ["sail_work", "machine_id"],
+  ["session_usage", "machine_id"],
+  ["machine_commits", "machine_id"],
+  ["lost_holds", "machine_id"],
+  ["machine_picks", "machine_id"],
+  // Where each project is on it: a new install of it has the same folders. One `to` has already keeps its own.
+  ["project_folders", "machine_id"],
+] as const;
+
+/**
+ * The routes of a machine this version knows. Another kind is left out: an SSH tunnel or the runner's own address,
+ * which boards no longer use (machines connect by themselves, ADR 0027), or one a later version wrote.
+ */
+export function routesOf(json: string): MachineRoute[] {
+  const routes: unknown = parseJson(json);
+  if (!Array.isArray(routes)) return [];
+  return routes.flatMap((route: unknown) => {
+    const known = MachineRoute.safeParse(route);
+    return known.success ? [known.data] : [];
+  });
+}
 const Logins = z.array(MachineLogin);
 
 const recordOf = (r: MachineRow): MachineRecord => ({
@@ -43,13 +89,16 @@ const recordOf = (r: MachineRow): MachineRecord => ({
   name: r.name,
   prefix: r.prefix,
   prefixFixed: r.prefix_fixed === 1,
-  // A route kind a later version wrote would fail the parse; such a machine has no routes this version can use.
-  routes: Routes.safeParse(parseJson(r.routes_json)).data ?? [],
+  routes: routesOf(r.routes_json),
   version: r.version,
   protocolVersion: r.protocol_version,
   platform: r.platform,
   logins: r.logins_json === null ? null : (Logins.safeParse(parseJson(r.logins_json)).data ?? null),
   lastSeenAt: r.last_seen_at,
+  disconnectedAt: r.disconnected_at,
+  note: r.note,
+  timeZone: r.time_zone,
+  replacedAt: r.replaced_at,
   createdAt: r.created_at,
 });
 
@@ -65,6 +114,10 @@ const rowOf = (m: MachineRecord): MachineRow => ({
   platform: m.platform,
   logins_json: m.logins === null ? null : JSON.stringify(m.logins),
   last_seen_at: m.lastSeenAt,
+  disconnected_at: m.disconnectedAt,
+  note: m.note,
+  time_zone: m.timeZone,
+  replaced_at: m.replacedAt,
   created_at: m.createdAt,
 });
 
@@ -99,6 +152,53 @@ export function createFleetRepo(sql: Sql) {
         limits === null ? null : JSON.stringify(limits),
         id,
       );
+    },
+    /** What the machine last said of each part of its providers report, as stored (machine_reports). */
+    reports(id: string): Array<{ part: string; json: string }> {
+      return sql
+        .all<{ part: string; report_json: string }>(
+          "SELECT part, report_json FROM machine_reports WHERE machine_id = ?",
+          id,
+        )
+        .map((r) => ({ part: r.part, json: r.report_json }));
+    },
+    putReport(id: string, part: string, json: string, readAt: string): void {
+      sql.run(
+        `INSERT INTO machine_reports (machine_id, part, report_json, read_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(machine_id, part) DO UPDATE SET report_json = excluded.report_json, read_at = excluded.read_at`,
+        id,
+        part,
+        json,
+        readAt,
+      );
+    },
+    /** The CLI paths set for the machine from this board, as stored; null while none was set. */
+    cliPaths(id: string): unknown {
+      const row = sql.get<{ v: string | null }>("SELECT cli_paths_json AS v FROM fleet WHERE id = ?", id);
+      return row?.v ? parseJson(row.v) : null;
+    },
+    setCliPaths(id: string, paths: Record<string, string | null>): void {
+      sql.run("UPDATE fleet SET cli_paths_json = ? WHERE id = ?", JSON.stringify(paths), id);
+    },
+    /**
+     * Gives everything that names the machine `from` to `to`, whose own place in a log goes: `from` is what `to` is from
+     * now on. `from` itself is left for the caller to delete.
+     */
+    give(from: string, to: string): void {
+      for (const [table, column] of NAMES_A_MACHINE) {
+        // A folder `to` already has a project for keeps the one it has: the old machine's stays, saying so.
+        const or = (table === "projects" && column === "machine_id") || table === "project_folders" ? "OR IGNORE " : "";
+        const stayed =
+          table === "projects" && column === "run_on" ? " AND (machine_id IS NULL OR machine_id <> ?)" : "";
+        sql.run(
+          `UPDATE ${or}${table} SET ${column} = ? WHERE ${column} = ?${stayed}`,
+          to,
+          from,
+          ...(stayed ? [from] : []),
+        );
+      }
+      sql.run("DELETE FROM fleet_sync WHERE machine_id = ?", to);
+      sql.run("UPDATE fleet_sync SET machine_id = ? WHERE machine_id = ?", to, from);
     },
     /** How many rows went. */
     delete(id: string): number {

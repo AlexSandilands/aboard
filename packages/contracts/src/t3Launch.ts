@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ApprovingVersion } from "./approvals.ts";
 import { RunOn } from "./runOn.ts";
 import { LaunchAttachmentIds } from "./attachments.ts";
 import { TaskBranch } from "./taskBranches.ts";
@@ -169,9 +170,10 @@ export const StartT3ThreadInput = z.object({
   followUp: z.boolean().optional(),
   /**
    * A session that writes code on a started task, run on another machine than the one with its code: the task moves
-   * there first (#234). A machine's id, or `here`; absent or where the code is, it runs where it is.
+   * there first. A machine's id, or `here`; absent or where the code is, it runs where it is.
    */
   moveTo: RunOn.optional(),
+  approving: ApprovingVersion.optional(),
 });
 export type StartT3ThreadInput = z.infer<typeof StartT3ThreadInput>;
 

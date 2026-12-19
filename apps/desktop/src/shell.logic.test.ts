@@ -4,23 +4,34 @@ import {
   LogTail,
   allowSubFrameNavigation,
   decideNavigation,
+  decideRedirect,
   isDesktopTheme,
   isOwnHealth,
   linuxAutostartEntry,
   parseBackgroundColor,
   parseDesktopBadge,
   parseDesktopNotification,
+  takeoverDialog,
+  TRAY_TEXT,
+  trayMcpItem,
+  trayToolTip,
 } from "./shell.logic.ts";
 
 describe("isOwnHealth", () => {
-  it("accepts only our brand id, as a board", () => {
-    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0" })).toBe(true);
-    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "board" })).toBe(true);
-    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "runner" })).toBe(false);
-    expect(isOwnHealth({ ok: true, id: "something-else", version: "1.0.0" })).toBe(false);
+  it("accepts only our brand id, in the role asked for", () => {
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "cortex" }, "cortex")).toBe(true);
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "runner" }, "cortex")).toBe(false);
+    expect(isOwnHealth({ ok: true, id: "something-else", version: "1.0.0", role: "cortex" }, "cortex")).toBe(false);
     // Older servers answered `{ ok: true }` without an id.
-    expect(isOwnHealth({ ok: true })).toBe(false);
-    expect(isOwnHealth("<html>")).toBe(false);
+    expect(isOwnHealth({ ok: true }, "cortex")).toBe(false);
+    expect(isOwnHealth("<html>", "cortex")).toBe(false);
+  });
+
+  it("tells an older version's board server, which named no role, from one of today's", () => {
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0" }, "board")).toBe(true);
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "board" }, "board")).toBe(true);
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0" }, "cortex")).toBe(false);
+    expect(isOwnHealth({ ok: true, id: BRAND.id, version: "1.0.0", role: "cortex" }, "board")).toBe(false);
   });
 });
 
@@ -54,6 +65,25 @@ describe("allowSubFrameNavigation", () => {
     expect(allowSubFrameNavigation("data:text/html,<script>fetch('//x')</script>")).toBe(false);
     expect(allowSubFrameNavigation("javascript:alert(1)")).toBe(false);
     expect(allowSubFrameNavigation("about:srcdoc#x")).toBe(false);
+  });
+});
+
+describe("decideRedirect", () => {
+  const cortex = "https://cortex.example.com";
+
+  it("holds a redirect of the window to the board's own rule", () => {
+    expect(decideRedirect("https://cortex.example.com/?board=abc", true, cortex)).toBe("allow");
+    // A board on another computer sending the window to another site, or back to a page on this computer.
+    expect(decideRedirect("https://evil.example/", true, cortex)).toBe("external");
+    expect(decideRedirect("http://127.0.0.1:4317/", true, cortex)).toBe("external");
+    expect(decideRedirect("file:///etc/passwd", true, cortex)).toBe("block");
+  });
+
+  it("keeps a redirected sub-frame on its srcdoc or a blank page", () => {
+    expect(decideRedirect("about:blank", false, cortex)).toBe("allow");
+    // Never opened outside either: the frame is an agent's art.
+    expect(decideRedirect("https://cortex.example.com/", false, cortex)).toBe("block");
+    expect(decideRedirect("https://example.com/", false, cortex)).toBe("block");
   });
 });
 
@@ -149,5 +179,48 @@ describe("linuxAutostartEntry", () => {
     // Quoting escapes these with a backslash, and the string value doubles every backslash again.
     expect(linuxAutostartEntry("Aboard", '/a/$b"c`d\\e', [])).toContain('Exec="/a/\\\\$b\\\\"c\\\\`d\\\\\\\\e"\n');
     expect(linuxAutostartEntry("Aboard", "/a/100%", [])).toContain("Exec=/a/100%%\n");
+  });
+});
+
+describe("the tray's Copy MCP URL", () => {
+  it("copies this computer's runner when one runs here, which agents here register as cortex", () => {
+    expect(trayMcpItem("http://127.0.0.1:4318", "http://127.0.0.1:4319")).toEqual({
+      label: "Copy MCP URL",
+      url: "http://127.0.0.1:4318/mcp",
+    });
+  });
+
+  it("copies Cortex's own /mcp, and says so, when no runner runs here", () => {
+    expect(trayMcpItem(null, "https://cortex.example.com/")).toEqual({
+      label: "Copy the server's MCP URL",
+      url: "https://cortex.example.com/mcp",
+    });
+    expect(trayMcpItem(null, null)).toEqual({
+      label: "Copy MCP URL",
+      url: null,
+    });
+  });
+});
+
+// code-web-gemini r2 R4: the first run says the tray is where to change it, and the tray said Cortex.
+describe("the tray's words", () => {
+  it("say the server, as the app's pages do", () => {
+    const all = [
+      ...Object.values(TRAY_TEXT),
+      trayToolTip(BRAND.name, "Main", false),
+      trayToolTip(BRAND.name, null, true),
+      ...Object.values(takeoverDialog("https://board.example.com")).flat(),
+    ];
+    for (const text of all) expect(text).not.toContain("Cortex");
+    expect(TRAY_TEXT).toEqual({ boards: "Server", signIn: "Sign in to the server…" });
+    expect(trayToolTip(BRAND.name, "Main", false)).toBe(`${BRAND.name} · Main`);
+    expect(trayToolTip(BRAND.name, null, true)).toBe(`${BRAND.name} · this computer's server isn't running`);
+  });
+
+  it("ask before this computer stops working for another server", () => {
+    const dialog = takeoverDialog("https://board.example.com");
+    expect(dialog.detail).toContain("To run the server here");
+    expect(dialog.detail).toContain("https://board.example.com");
+    expect(dialog.buttons).toEqual(["Stop and run the server here", "Cancel"]);
   });
 });

@@ -1,4 +1,5 @@
-import { GitHostKind } from "./gitHosts.ts";
+import { parseGitHubRepository, type GitHubRepository } from "./brand.ts";
+import { MovedAway } from "./projectMoves.ts";
 import { z } from "zod";
 
 // A backup is the board's tables written out as JSON, one file per task, so it diffs well in git. Rows keep the
@@ -66,6 +67,21 @@ export function machineNameFrom(hostname: string): string {
     .slice(0, MACHINE_NAME_MAX)
     .replace(/\.+$/, "");
   return MachineName.safeParse(name).success ? name : "machine";
+}
+
+/**
+ * The default machine name of a board beside the server's first one, whose name is `base`: each board is a machine of its
+ * own to the backup repo, so `laptop` and `laptop-personal` can share one.
+ */
+export function boardMachineName(base: string, board: { id: string; name: string }): string {
+  const named = board.name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const ending = `-${named || board.id}`.slice(0, MACHINE_NAME_MAX / 2).replace(/-$/, "");
+  return machineNameFrom(`${base.slice(0, MACHINE_NAME_MAX - ending.length)}${ending}`);
 }
 
 /** One table row as stored: column name to value. */
@@ -136,12 +152,17 @@ export const BoardDump = z.object({
   sail_recurring: z.array(BackupRow).default([]),
   /** Custom automations. Dumps taken before them have none. */
   sail_custom: z.array(BackupRow).default([]),
+  /** The board's own skills, the user's and automations' (built-ins are the app's). Dumps from before have none. */
+  skills: z.array(BackupRow).default([]),
   /** Suggested changes to prompts and skills. Dumps taken before them have none. */
   suggestions: z.array(BackupRow).default([]),
   /** Tasks this board moved in from other machines (`transfers.json`, read by them). Dumps from before have none. */
   task_transfers: z.array(BackupRow).default([]),
   /** Other boards' moves of this board's tasks it has acted on. Dumps from before moves have none. */
   applied_transfers: z.array(BackupRow).default([]),
+  /** Projects this board sent to or took from another board of its server, and where each task that left went. Dumps from before project moves have none. */
+  project_moves: z.array(BackupRow).default([]),
+  moved_tasks: z.array(BackupRow).default([]),
   tasks: z.array(TaskBundle),
   logbook_entries: z.array(BackupRow),
   /**
@@ -181,10 +202,128 @@ export const BackupStatus = z.object({
   lastCommitAt: z.string().nullable(),
   lastCommit: z.string().nullable(),
   lastPushAt: z.string().nullable(),
+  /** When a run last ended with nothing wrong, whether or not there was anything new to push. */
+  lastSuccessAt: z.string().nullable(),
   /** Set when the last run failed or could not push; cleared by the next clean run. */
   lastError: z.string().nullable(),
 });
 export type BackupStatus = z.infer<typeof BackupStatus>;
+
+/** How one of a cloud server's copies in its bucket is doing. Times are ISO strings; null means never. */
+const BucketCopy = z.object({
+  lastCopiedAt: z.string().nullable(),
+  /** Why the latest of it isn't in the bucket; null when all is well. */
+  error: z.string().nullable(),
+});
+
+/** The bucket a cloud server copies itself to as it changes (docs/features/cortex.md#how-the-backups-are-doing). */
+export const BucketStatus = z.object({
+  name: z.string(),
+  /** Litestream's copy. `lastCopiedAt` is when the last change got there, which is long ago on a quiet board. */
+  database: BucketCopy,
+  images: BucketCopy.extend({
+    copied: z.number().int(),
+    /** Not in the bucket yet. */
+    waiting: z.number().int(),
+    /** On the board without a file on the server: still to come from the bucket, or lost. */
+    missing: z.number().int(),
+  }),
+});
+export type BucketStatus = z.infer<typeof BucketStatus>;
+
+// A cloud server's backup to a repository its owner makes on GitHub (docs/features/cortex.md#backup-to-a-github-repository).
+// It signs in with a deploy key it makes itself: the owner pastes the public half into the repository once.
+
+/** The GitHub repository in what someone pastes: any address of it, of a page in it, or `owner/name`. */
+export function githubRepositoryOf(text: string): GitHubRepository | null {
+  const value = text.trim();
+  const page = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+)(?:[/?#].*)?$/i.exec(value);
+  const short = /^([\w-]+)\/([\w.-]+)$/.exec(value);
+  const found = page
+    ? { owner: page[1]!, repo: page[2]!.replace(/\.git$/i, "") }
+    : short
+      ? { owner: short[1]!, repo: short[2]!.replace(/\.git$/i, "") }
+      : parseGitHubRepository(value);
+  // Each becomes part of an address, where these mean a folder.
+  return found && ![found.owner, found.repo].some((part) => part === "" || part === "." || part === "..")
+    ? found
+    : null;
+}
+
+const CloudRepository = z
+  .string()
+  .max(300)
+  .refine((text) => githubRepositoryOf(text) !== null, "Paste the address of a repository on GitHub");
+
+/** How a cloud server's backups are doing, and under it what sets up the one to GitHub. DELETE disconnects it. */
+export const CLOUD_BACKUPS_PATH = "/api/backup/cloud";
+
+/** `POST /api/backup/cloud/key`: makes the key for a repository, or gives the one made for it and not used yet. */
+export const DeployKeyInput = z.object({ repository: CloudRepository });
+export type DeployKeyInput = z.infer<typeof DeployKeyInput>;
+
+export const DeployKey = z.object({
+  /** `owner/name`. */
+  repository: z.string(),
+  /** The line to paste into the repository's deploy keys. */
+  publicKey: z.string(),
+  /** Where it is pasted. */
+  keysUrl: z.string(),
+  /** What the repository's folder for this board is called unless the owner says otherwise. */
+  machineName: z.string(),
+});
+export type DeployKey = z.infer<typeof DeployKey>;
+
+/** `POST /api/backup/cloud/check`: whether the key made last opens its repository, and what that holds. */
+export const DeployKeyCheck = z.object({
+  /**
+   * ready: the server can push. key_missing: GitHub doesn't know the key. read_only: it was added without write access.
+   * not_found: GitHub knows the key, but not for this repository. error: anything else, such as being offline.
+   */
+  status: z.enum(["ready", "key_missing", "read_only", "not_found", "error"]),
+  /** git's own message when it isn't ready. */
+  message: z.string().nullable(),
+  /** What the repository holds: nothing yet, a backup of ours, or something else the board won't write into. */
+  content: z.enum(["empty", "backup", "other"]).nullable(),
+  /** The machine folders already in it. */
+  machines: z.array(z.lazy(() => BackupMachine)),
+  /** Whether anybody can read the repository; null when GitHub couldn't be asked. */
+  public: z.boolean().nullable(),
+});
+export type DeployKeyCheck = z.infer<typeof DeployKeyCheck>;
+
+/** Sorts what GitHub says to a key that can't push into what its owner has to do. */
+export function deployKeyFailure(message: string): Exclude<DeployKeyCheck["status"], "ready"> {
+  if (/marked as read.only/i.test(message)) return "read_only";
+  if (/repository not found/i.test(message)) return "not_found";
+  if (/permission denied \(publickey/i.test(message)) return "key_missing";
+  return "error";
+}
+
+/** `POST /api/backup/cloud/connect`: backs up to the checked repository from now on, starting with one backup. */
+export const ConnectCloudBackupInput = z.object({ machineName: MachineName });
+export type ConnectCloudBackupInput = z.infer<typeof ConnectCloudBackupInput>;
+
+/** Both of a cloud server's backups (`GET /api/backup/cloud`). */
+export const CloudBackups = z.object({
+  /** Null without a bucket, which is set where the server is hosted. */
+  bucket: BucketStatus.nullable(),
+  /** Null until a repository is connected. How the last backup went is in `GET /api/backup/status`. */
+  repository: z
+    .object({
+      /** `owner/name`. */
+      name: z.string(),
+      url: z.string(),
+      keysUrl: z.string(),
+      /** False when the key was sealed with another cookie secret: the backup stops until it is replaced. */
+      keyReadable: z.boolean(),
+      public: z.boolean().nullable(),
+    })
+    .nullable(),
+  /** The repository another board of this server is backed up to, which this one can be too; null when none is. */
+  otherBoardsRepository: z.string().nullable(),
+});
+export type CloudBackups = z.infer<typeof CloudBackups>;
 
 /** A machine folder in the backup repo (`GET /api/backup/machines`). */
 export const BackupMachine = z.object({
@@ -224,9 +363,17 @@ export const BackupDiffTask = z.object({
   status: z.string(),
   kind: z.string(),
   projectName: z.string().nullable(),
-  /** A task can only come back into a project that is on the board. */
+  /**
+   * A task can only come back into a project that is on the board, or one the backup has that comes back with it: not
+   * one whose repository another project here has.
+   */
   projectOnBoard: z.boolean(),
   change: z.enum(["missing", "changed"]),
+  /**
+   * Missing because it moved with its project to another board of this server since the backup: it is restored there,
+   * not here. Absent from servers before project moves.
+   */
+  movedAway: MovedAway.nullable().optional(),
 });
 export type BackupDiffTask = z.infer<typeof BackupDiffTask>;
 
@@ -291,60 +438,6 @@ export const RestoreBoardResult = z.object({
   tookOver: z.string().nullable(),
 });
 export type RestoreBoardResult = z.infer<typeof RestoreBoardResult>;
-/** What the backup setup dialog starts from (`GET /api/backup/setup-info`). */
-export const BackupSetupInfo = z.object({
-  /** The git host a new backup repo is made on, and whether its CLI can make one. */
-  host: z.object({
-    kind: GitHostKind,
-    /** Whether the host's CLI (gh) is installed. */
-    available: z.boolean(),
-    /** Signed in to the host's main site (github.com), so it can create a repo. */
-    signedIn: z.boolean(),
-    /** The account it is signed in as; null when signed out or when the CLI is too old to say. */
-    login: z.string().nullable(),
-  }),
-  /** `<data dir>/backup`, offered when no folder is set. */
-  defaultDir: z.string(),
-  backupDir: z.string().nullable(),
-  backupRemote: z.string().nullable(),
-  machineName: z.string(),
-  machineNameIsDefault: z.boolean(),
-  /** The repo name the dialog offers to create: `<product id>-backup`. */
-  suggestedRepoName: z.string(),
-});
-export type BackupSetupInfo = z.infer<typeof BackupSetupInfo>;
-
-/** A GitHub repository name: what `gh repo create` accepts without changing it. */
-export const GithubRepoName = z
-  .string()
-  .trim()
-  .min(1, "Give the repo a name")
-  .max(100, "At most 100 characters")
-  .regex(/^[A-Za-z0-9._-]+$/, "Use letters, digits, '.', '_' or '-'")
-  .refine((name) => name !== "." && name !== "..", "Choose another name");
-
-/** `POST /api/backup/github-repo`: a new private repo on the account gh is signed in as. */
-export const CreateBackupRepoInput = z.object({ name: GithubRepoName });
-export type CreateBackupRepoInput = z.infer<typeof CreateBackupRepoInput>;
-
-export const CreateBackupRepoResult = z.object({
-  /** What to clone and push to: `https://github.com/<owner>/<name>.git`. */
-  remote: z.string(),
-  /** The repo's page. */
-  url: z.string(),
-});
-export type CreateBackupRepoResult = z.infer<typeof CreateBackupRepoResult>;
-
-/** `POST /api/backup/check-remote`: whether this machine's git can reach a remote, and what it holds. */
-export const CheckBackupRemoteInput = z.object({
-  remote: z
-    .string()
-    .trim()
-    .min(1, "Paste the repo's URL")
-    // git would read it as an option.
-    .refine((remote) => !remote.startsWith("-"), "That isn't a repo URL"),
-});
-export type CheckBackupRemoteInput = z.infer<typeof CheckBackupRemoteInput>;
 
 export const BackupRemoteCheck = z.object({
   /**

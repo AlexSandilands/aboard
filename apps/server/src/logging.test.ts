@@ -45,7 +45,7 @@ describe("the log stamp", () => {
     expect(lines).toEqual([["2026-11-29T08:15:30.123Z once"], ["plain"]]);
   });
 
-  it("gives what a hosted runner starts its prefix: its own lines, timers and requests", async () => {
+  it("gives what a runner in another server's process starts its prefix: its own lines, timers and requests", async () => {
     const { lines, target } = fakeConsole();
     undo = installLogStamp(target, () => NOW);
     const server = await withLogPrefix("[runner]", async () => {

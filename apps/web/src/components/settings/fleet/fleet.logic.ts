@@ -1,13 +1,15 @@
-// Pure helpers for Settings › Integrations › Fleet: what a machine's closed row says, and the sentences in it.
+// Pure helpers for Settings › Server › Fleet: what a machine's closed row says, and the sentences in it.
 import {
   BRAND,
+  SERVER_LAUNCHER_NAME,
   machineReadiness,
+  type CallerTrust,
   type Machine,
+  type MachineTrust,
   type MachineCloneUrl,
   type MachineProjectState,
   type MachineProjectT3,
   type MachineProjectView,
-  type MachineRoute,
   type MachineT3State,
   type ProviderId,
   type ReadinessGroupView,
@@ -19,9 +21,9 @@ export type BadgeTone = "success" | "warning" | "error" | "info";
 
 export interface MachineSummary {
   tone: StatusTone;
-  /** "Connected over SSH", "Can't be reached", … */
+  /** "Connected", "Can't be reached", …: the status dot's label and the open row's first line. */
   text: string;
-  /** What is wrong or going on, named on the closed row. */
+  /** What is wrong or going on, named on the open row's first line. */
   badges: Array<{ tone: BadgeTone; label: string }>;
   /** Whether the row opens by itself: the machine needs something from the user. */
   attention: boolean;
@@ -34,8 +36,7 @@ export const listWords = (words: readonly string[]): string =>
   words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
 /** A check as a tile names it: short, since the tile lists every one that needs the user. */
-const shortName = (row: ReadinessRow): string =>
-  row.id === "ssh" ? "ssh login" : row.id.startsWith("push:") ? "git push" : row.name;
+const shortName = (row: ReadinessRow): string => (row.id.startsWith("push:") ? "git push" : row.name);
 
 /** A tile's second line: what the group unlocks when it is ready, else what stands in its way. */
 export function groupNeeds(group: ReadinessGroupView): string {
@@ -45,27 +46,7 @@ export function groupNeeds(group: ReadinessGroupView): string {
   return `${listWords(names)} ${group.missing.every((r) => r.state === "missing") ? "missing" : "to fix"}`;
 }
 
-/** Whether a route's URL is a Tailscale address (100.64.0.0/10) or MagicDNS name. */
-function onTailnet(url: string): boolean {
-  let host: string;
-  try {
-    host = new URL(url).hostname;
-  } catch {
-    return false;
-  }
-  const [a, b] = host.split(".").map(Number);
-  return host.endsWith(".ts.net") || (a === 100 && b !== undefined && b >= 64 && b <= 127);
-}
-
 export function machineSummary(machine: Machine, providersInUse?: readonly ProviderId[]): MachineSummary {
-  const route = machine.activeRoute === null ? undefined : machine.routes[machine.activeRoute];
-  const via = route
-    ? route.kind === "ssh"
-      ? " over SSH"
-      : onTailnet(route.url)
-        ? " over Tailscale"
-        : " directly"
-    : "";
   const view = machineReadiness(machine, providersInUse);
   const headless = view.groups.find((g) => g.id === "headless")?.missing ?? [];
   const missing = headless.filter((row) => row.id.startsWith("login:")).length;
@@ -85,40 +66,72 @@ export function machineSummary(machine: Machine, providersInUse?: readonly Provi
   if (update === "failed") badges.push({ tone: "error", label: "Update failed" });
 
   const states: Record<Machine["connection"], [StatusTone, string]> = {
-    connected: ["success", `Connected${via}`],
+    connected: ["success", "Connected"],
     connecting: ["muted", "Connecting"],
     unreachable: ["danger", "Can't be reached"],
     "needs-update": ["warning", "Needs updating"],
-    unpaired: ["warning", "Not paired"],
+    revoked: ["warning", "Credential revoked"],
   };
-  const [tone, text] = states[machine.connection];
+  const [connectionTone, text] = states[machine.connection];
   const runs = machine.runsInFlight ? ` · ${plural(machine.runsInFlight, "run")}` : "";
+  // The closed row is its name and this dot alone, so a connected machine that needs something says so by its colour.
+  const wanting = badges.some((badge) => badge.tone === "warning" || badge.tone === "error");
   return {
-    tone,
+    tone: connectionTone === "success" && wanting ? "warning" : connectionTone,
     text: `${text}${runs}`,
     badges,
     attention:
       machine.connection === "unreachable" ||
       machine.connection === "needs-update" ||
-      machine.connection === "unpaired" ||
+      machine.connection === "revoked" ||
       missing > 0 ||
       failingPushes > 0 ||
       update === "failed",
   };
 }
 
+/** The levels the owner picks from for a joined machine, and what each does to its agents' tasks. */
+export const TRUST_LEVELS: ReadonlyArray<{
+  value: MachineTrust;
+  label: string;
+  line: string;
+}> = [
+  {
+    value: "ask",
+    label: "Ask",
+    line: "Its agents' tasks wait for you: nothing starts them until you approve.",
+  },
+  {
+    value: "trusted",
+    label: "Trusted",
+    line: "Its agents' tasks are approved and land in Backlog. Sail starts one once you move it to Planned and it is flagged.",
+  },
+  {
+    value: "full",
+    label: "Full trust",
+    line: "Its agents' tasks are approved. Sail starts them only when they're flagged, which agents do only when told to.",
+  },
+];
+
+/** What the trust part says for a level; this computer's own runner (`self`) has no choice to make. */
+export function trustLine(trust: CallerTrust): string {
+  if (trust === "self") return "Always trusted: this computer. Its agents act for you, as you do on the board.";
+  return TRUST_LEVELS.find((level) => level.value === trust)!.line;
+}
+
+/** The badge for a level, in the machine's open row. Ask, the default, needs none. */
+export function trustBadge(trust: CallerTrust | null): { tone: "info"; label: string } | null {
+  if (trust === "trusted") return { tone: "info", label: "Trusted" };
+  if (trust === "full") return { tone: "info", label: "Full trust" };
+  if (trust === "self") return { tone: "info", label: "Always trusted" };
+  return null;
+}
+
+/** Whether changing a machine's trust asks first: only a raise to Full trust, which lets Sail start tasks with no step of yours. */
+export const confirmsTrust = (from: CallerTrust, to: MachineTrust): boolean => to === "full" && from !== "full";
+
 /** `text` as a sentence to carry on from: one full stop at its end, whether or not it came with one. */
 export const asSentence = (text: string): string => `${text.trim().replace(/[.!?]+$/, "")}.`;
-
-/** "40s", "2m", "1m 20s": how long until `at`, from `now`; "a moment" once it is due. */
-export function untilLabel(at: string | null, now: number): string {
-  const seconds = at === null ? 0 : Math.round((Date.parse(at) - now) / 1000);
-  if (!(seconds > 0)) return "a moment";
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`;
-}
 
 export interface VersionLine {
   badge: { tone: BadgeTone; label: string } | null;
@@ -196,33 +209,6 @@ export function versionLine(machine: Machine, boardVersion: string): VersionLine
   return { badge: null, text: "Not known until it has answered once.", action: null };
 }
 
-/** `routes` with the one at `index` moved one place up (`-1`) or down (`1`); unchanged at either end. */
-export function moveRoute(routes: readonly MachineRoute[], index: number, by: -1 | 1): MachineRoute[] {
-  const to = index + by;
-  const next = [...routes];
-  const moved = next[index];
-  const other = next[to];
-  if (!moved || !other) return next;
-  next[index] = other;
-  next[to] = moved;
-  return next;
-}
-
-/** A direct route from what was typed: a full URL, or a bare address given `http://`. Null when it is neither. */
-export function directRouteFrom(typed: string): MachineRoute | null {
-  const text = typed.trim();
-  if (text === "") return null;
-  try {
-    const url = new URL(/^https?:\/\//i.test(text) ? text : `http://${text}`);
-    return url.hostname ? { kind: "direct", url: url.origin } : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The name a machine added over SSH will get when none is typed: the host part of the destination. */
-export const nameFromTarget = (target: string): string => target.trim().split("@").pop() ?? "";
-
 /** How the machine's own T3 Code reads in its badge. */
 export const T3_BADGES: Record<MachineT3State, { tone: BadgeTone; label: string }> = {
   connected: { tone: "success", label: "Connected" },
@@ -252,8 +238,9 @@ export function t3Line(machine: Machine): T3Line {
       connect: false,
     };
   }
-  // A board on that machine runs it, and its own T3 Code connection is the one the runner uses.
-  const shared = machine.updatesWithApp
+  // A board on that machine runs it, and its own T3 Code connection is the one the runner uses. A Cortex's runner has
+  // one of its own, connected from here as any runner's is.
+  const shared = machine.clonesProjects
     ? `${name} runs tasks inside ${BRAND.name} there, which shares its T3 Code connection: connect T3 Code in ${BRAND.name}'s Settings on ${name}.`
     : null;
   if (!machine.t3) {
@@ -285,35 +272,62 @@ export function t3Line(machine: Machine): T3Line {
     connected: `Threads of the tasks ${name} holds start in its own T3 Code.`,
     "read-only": `${detail ?? "This connection can only read threads."} Pair a link that allows “Operate tasks”.`,
     "not-connected": `${name} has no connection to its T3 Code yet. Create a pairing link ${where}, and paste it here.`,
-    "not-running": `T3 Code isn't running on ${name}. Open its environment in the T3 Code app, or run “t3 service install” there to keep it running, then connect it here.`,
+    "not-running": `Start it on ${name} to connect it.`,
     // T3 Code's own sentence already says to pair again.
     error: `${detail ?? "T3 Code refused the connection."} Make one ${where}.`,
   };
   return { badge, text: texts[machine.t3.state], connect: true };
 }
 
-/** How long after a machine is first connected its row says what it can do yet. */
-export const CONNECT_SUMMARY_MS = 24 * 60 * 60_000;
+export interface ReadinessVerdict {
+  tone: StatusTone;
+  text: string;
+}
 
 /**
- * Whether the row shows what a newly connected machine can and can't do yet: once it answered with its logins, within
- * a day of being connected, until the user dismisses it.
+ * The machine's readiness in a line, from what the board would start there: nothing is ready while no provider is on,
+ * or while no project has a folder on it, whatever its checks say.
  */
-export const showConnectSummary = (
-  machine: Pick<Machine, "connection" | "logins" | "createdAt">,
-  dismissed: boolean,
-  now: number,
-): boolean =>
-  !dismissed &&
-  machine.connection === "connected" &&
-  machine.logins !== null &&
-  now - Date.parse(machine.createdAt) < CONNECT_SUMMARY_MS;
+export function readinessVerdict({
+  view,
+  needs,
+  providersOn,
+  projects,
+}: {
+  view: { groups: readonly ReadinessGroupView[] };
+  /** How many checks need the user. */
+  needs: number;
+  providersOn: number;
+  /** Null when they couldn't be read: that is not "none". */
+  projects: readonly Pick<MachineProjectView, "state">[] | null;
+}): ReadinessVerdict {
+  if (providersOn === 0) return { tone: "warning", text: "No provider is on, so nothing runs here." };
+  if (needs > 0) return { tone: "warning", text: `${plural(needs, "thing")} to fix.` };
+  if (projects === null) return { tone: "muted", text: "Its projects couldn't be read." };
+  // Only a folder known to be there counts: an unknown one may have no path at all.
+  if (projects.length > 0 && !projects.some((p) => p.state === "ready")) {
+    return projects.some((p) => p.state === "unknown")
+      ? { tone: "muted", text: "Its projects' folders aren't known yet." }
+      : { tone: "warning", text: "No project has a folder here yet." };
+  }
+  if (view.groups.some((g) => g.state === "unknown")) return { tone: "muted", text: "Some checks can't be made yet." };
+  const ready = view.groups.filter((g) => g.state === "ready").map((g) => g.title);
+  return ready.length > 0
+    ? { tone: "success", text: `Ready for ${listWords(ready)}.` }
+    : { tone: "warning", text: "Not ready." };
+}
 
-/** A group's line in that summary: ready, what it still needs, or that it can't be told yet. */
-export function connectLine(group: ReadinessGroupView): string {
-  if (group.state === "ready") return "Ready.";
-  if (group.missing.length === 0) return "Can't tell yet.";
-  return `Needs ${listWords([...new Set(group.missing.map(shortName))])}.`;
+/**
+ * The projects the verdict goes by, from the machine's project read. A failed read is not an empty list, and a failed
+ * refresh wins over the list read before it, so the line doesn't stay Ready on what may be gone; one still on its way
+ * is unknown.
+ */
+export function projectsForVerdict(read: {
+  data: { projects: readonly Pick<MachineProjectView, "state">[] } | undefined;
+  error: Error | null;
+}): readonly Pick<MachineProjectView, "state">[] | null {
+  if (read.error) return null;
+  return read.data ? read.data.projects : [{ state: "unknown" }];
 }
 
 // --- Each project's folder on the machine (docs/features/fleet.md#projects-on-a-machine) ---
@@ -327,10 +341,10 @@ export const CHECKOUT_BADGES: Record<MachineProjectState, { tone: BadgeTone | "o
 };
 
 /** What the row says under the project's name, and the button it offers. */
-export function checkoutLine(
-  view: Pick<MachineProjectView, "state" | "path" | "clone">,
-  machineName: string,
-): { text: string | null; action: string | null } {
+export function checkoutLine(view: Pick<MachineProjectView, "state" | "path" | "clone">): {
+  text: string | null;
+  action: string | null;
+} {
   if (view.clone?.state === "running") return { text: view.clone.progress ?? "Starting the clone…", action: null };
   switch (view.state) {
     case "ready":
@@ -338,7 +352,8 @@ export function checkoutLine(
     case "missing":
       return { text: `${view.path ?? "The folder"} isn't there any more. Choose it again.`, action: "Set up again…" };
     case "not-set-up":
-      return { text: `Tasks can't run on ${machineName} until you choose its folder.`, action: "Set up…" };
+      // The badge says it isn't set up, and the button what to do.
+      return { text: null, action: "Set up…" };
     case "unknown":
       return { text: null, action: null };
   }
@@ -410,3 +425,26 @@ export const CHECKOUT_T3_ACTIONS: Record<CheckoutT3Action, string> = {
   "add-again": "Add again",
   connect: "Connect…",
 };
+
+/**
+ * What removing a machine leaves behind. This computer's runner is part of the server's own install: its service runs
+ * the server too, so uninstalling it would stop every board, and the runner joins again when the server next starts.
+ */
+export function removeMachineText(machine: Pick<Machine, "trust" | "updatesWithApp">): string {
+  if (machine.trust === "self" || machine.updatesWithApp)
+    return "It is this computer's own runner: it joins again when the server next starts.";
+  return `The runner stays installed there; ${SERVER_LAUNCHER_NAME} service uninstall removes it.`;
+}
+
+/**
+ * The reset of a machine's own limits: it takes the default board's Sail limits for every board the machine works for,
+ * whichever board the page is on, so it names that board (and the scope, with several).
+ */
+export function resetLimitsLabel(
+  list: { current?: string; boards: readonly { name: string; isDefault: boolean }[] } | undefined,
+  severalBoards: boolean,
+): string {
+  const named = list?.boards.find((b) => b.isDefault)?.name;
+  const whose = named ? `${named}'s` : "the default board's";
+  return `Use ${whose} limits${severalBoards ? " for every board" : ""}`;
+}

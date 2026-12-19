@@ -332,5 +332,10 @@ export const ResumeResult = z.object({
   focused: z.boolean().optional(),
   command: z.string(),
   error: z.string().nullable(),
+  /**
+   * A session a connected machine runs by itself for a cloud board: still running there, or resumed there (`command`
+   * then attaches to it). Absent for one opened in a terminal of the board's.
+   */
+  detached: z.object({ machine: z.string(), tmux: z.string(), state: z.enum(["running", "resumed"]) }).nullish(),
 });
 export type ResumeResult = z.infer<typeof ResumeResult>;

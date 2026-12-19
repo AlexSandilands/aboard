@@ -14,7 +14,7 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
-import { MergeTargetError } from "../../integrations/prMerge.ts";
+import { AlreadyMergedError, MergeTargetError } from "../../integrations/prMerge.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { isTransientHostError, rateLimitOf } from "../../integrations/gitHost.ts";
 import type { GitHostActions } from "../../integrations/gitHosts.ts";
@@ -251,7 +251,7 @@ const schema = z.object({ intoMain: z.boolean() });
 type MergeReadyConfig = z.infer<typeof schema>;
 
 /**
- * Merge ready PRs (docs/features/sail.md#merge-ready-prs; the key is still merge_epic_prs from when it only merged
+ * Merge ready PRs (docs/guide/sail.md#merge-ready-prs; the key is still merge_epic_prs from when it only merged
  * into epic branches). Two targets:
  * - Into epic branches, always on with it: for each epic delivered through an integration branch, merges a task's PR
  *   into the branch once `notMergeable` finds nothing in the way, with a merge commit if the repository allows one,
@@ -423,6 +423,8 @@ async function actEpic(
     try {
       ({ method } = await gitHosts.mergeIntoEpicBranch(link, { base: data.branch, headOid: data.headOid }));
     } catch (error) {
+      // Merged meanwhile from elsewhere (a machine's Sail, the user): the refresh that found it moved the task on.
+      if (error instanceof AlreadyMergedError) return { summary: `PR #${data.number} was merged already` };
       if (error instanceof MergeTargetError) {
         return {
           status: "failed",

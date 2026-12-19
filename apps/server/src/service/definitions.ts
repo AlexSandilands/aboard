@@ -1,17 +1,15 @@
 // POSIX paths whatever the host: the service exists only on Linux and macOS, and tests build them anywhere.
 import { join } from "node:path/posix";
-import { BRAND } from "@repo/contracts";
+import { BRAND, SYSTEMD_UNIT } from "@repo/contracts";
 
 // The runner's background service: what gets written where, for each OS (docs/features/fleet.md#the-service).
 // Pure, so tests can check the files without installing anything.
 
-/** The systemd user unit's name. */
-export const SYSTEMD_UNIT = `${BRAND.id}-runner.service`;
 /** The launchd agent's label, which is also its plist's name. */
 export const LAUNCHD_LABEL = `${BRAND.id}.runner`;
 
 export interface ServiceSpec {
-  /** The command the service runs, `--runner` included. */
+  /** The command the service runs, `--service` included. */
   command: string[];
   /** Variables the service starts with: PATH, so the runner finds `git`, `gh` and the agent CLIs, and our own. */
   environment: Record<string, string>;
@@ -39,7 +37,7 @@ export function systemdUnit(spec: ServiceSpec, configHome: string): ServiceFile 
   );
   const contents = [
     "[Unit]",
-    `Description=${BRAND.name} runner`,
+    `Description=${BRAND.name} service (runner and Cortex)`,
     "",
     "[Service]",
     "Type=simple",

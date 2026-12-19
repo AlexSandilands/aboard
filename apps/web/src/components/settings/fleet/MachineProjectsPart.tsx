@@ -17,7 +17,7 @@ import { SetUpCheckoutDialog } from "./SetUpCheckoutDialog";
 const reachable = (machine: Machine) => machine.connection === "connected";
 
 /**
- * The project's checks there (#228): how many pass in a badge, and every check behind Show checks. What fails is also
+ * The project's checks there: how many pass in a badge, and every check behind Show checks. What fails is also
  * in Ready for's Needs you, with its fix, so the rows here only say how each stands.
  */
 function ProjectChecks({ checks, machine }: { checks: MachineProjectChecks; machine: Machine }) {
@@ -71,7 +71,7 @@ export function CheckoutRow({
   showTitle?: boolean;
 }) {
   const dismiss = useDismissMachineClone();
-  const line = checkoutLine(view, machine.name);
+  const line = checkoutLine(view);
   const badge = CHECKOUT_BADGES[view.clone?.state === "running" ? "unknown" : view.state];
   const clone = view.clone;
   return (
@@ -108,7 +108,7 @@ export function CheckoutRow({
         <div className="flex shrink-0 items-center gap-1.5">
           {clone?.state === "running" ? (
             <Button
-              size="xs"
+              size="sm"
               variant="ghost"
               disabled={dismiss.isPending}
               onClick={() => dismiss.mutate({ machineId: machine.id, projectId: view.projectId })}
@@ -117,8 +117,8 @@ export function CheckoutRow({
             </Button>
           ) : line.action ? (
             <Button
-              size="xs"
-              variant={view.state === "ready" ? "ghost" : view.state === "missing" ? "outline" : "default"}
+              size="sm"
+              variant={view.state === "ready" ? "ghost" : "outline"}
               disabled={!reachable(machine)}
               onClick={onSetUp}
             >
@@ -134,11 +134,11 @@ export function CheckoutRow({
         <Callout tone="error">
           <p className="break-words">{asSentence(clone.error ?? "The clone failed")}</p>
           <div className="flex flex-wrap gap-2">
-            <Button size="xs" variant="outline" disabled={!reachable(machine)} onClick={onSetUp}>
+            <Button size="sm" variant="outline" disabled={!reachable(machine)} onClick={onSetUp}>
               Try again…
             </Button>
             <Button
-              size="xs"
+              size="sm"
               variant="ghost"
               disabled={dismiss.isPending}
               onClick={() => dismiss.mutate({ machineId: machine.id, projectId: view.projectId })}
@@ -163,7 +163,7 @@ export function MachineProjectsPart({ machine }: { machine: Machine }) {
   const data = projects.data;
   const open = data?.projects.find((p) => p.projectId === setting) ?? null;
   return (
-    <Part title={`Projects on ${machine.name}`}>
+    <Part title="Projects">
       {!data ? (
         <Hint>{projects.error ? projects.error.message : "Loading projects…"}</Hint>
       ) : data.blocked ? (
@@ -182,11 +182,7 @@ export function MachineProjectsPart({ machine }: { machine: Machine }) {
               />
             ))}
           </ul>
-          <Hint>
-            {reachable(machine)
-              ? `Agents on ${machine.name} work in worktrees made from each project's folder. Projects with no repository need none.`
-              : `Folders can be set once ${machine.name} is connected.`}
-          </Hint>
+          {reachable(machine) ? null : <Hint>Folders can be set once {machine.name} is connected.</Hint>}
         </>
       )}
       {open ? <SetUpCheckoutDialog machine={machine} view={open} onClose={() => setSetting(null)} /> : null}

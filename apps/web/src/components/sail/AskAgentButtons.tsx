@@ -8,6 +8,8 @@ import {
   type SailRun,
   type CustomAutomation,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
+import { pastedMcpName } from "~/lib/serverRole";
 import { AskAgentMenu } from "~/components/handoff/HandoffActions";
 import { useCustomAutomations } from "~/state/customAutomations";
 
@@ -23,8 +25,9 @@ export function AskToChange({
   return (
     <AskAgentMenu
       label={`Ask an agent to change ${automation.title}`}
-      threadLabel={`Change ${automation.title}`}
-      prompt={() => changeAutomationPrompt({ boardUrl: window.location.origin, automation, custom, sentence })}
+      prompt={() =>
+        changeAutomationPrompt({ boardUrl: boardUrl(), automation, custom, sentence, mcpName: pastedMcpName() })
+      }
       triggerLabel="Ask an agent to change this"
     />
   );
@@ -52,18 +55,16 @@ export function AskToFix({
   return (
     <AskAgentMenu
       label={`Ask an agent to fix the failed ${automationTitle} run`}
-      threadLabel={`Fix the failed ${automationTitle} run`}
       prompt={() =>
         fixRunPrompt({
-          boardUrl: window.location.origin,
+          boardUrl: boardUrl(),
           run,
           automation: { key: run.automation, title: automationTitle },
           custom: customs?.find((c) => c.id === customAutomationId(run.automation)) ?? null,
           task,
+          mcpName: pastedMcpName(),
         })
       }
-      projectId={run.projectId}
-      writesCode
       variant={variant}
       triggerLabel={triggerLabel}
       caret={caret}

@@ -7,7 +7,6 @@ import {
   type SailOnMode,
   type SailScopeEntry,
 } from "./sail.ts";
-import { SAIL_DIGEST } from "./digest.ts";
 import { SAIL_MERGE_EPIC_PRS } from "./delivery.ts";
 import { SAIL_FIX_PRS, SAIL_REVIEW_PRS } from "./prReview.ts";
 
@@ -45,11 +44,6 @@ const ARCHIVE_ITEM: PresetItem = {
   detail: "Archives tasks that have sat in Done a while.",
   previewable: false,
 };
-const DIGEST_ITEM: PresetItem = {
-  automation: SAIL_DIGEST,
-  detail: "A plain list of what changed on the board.",
-  previewable: false,
-};
 const UNSTICK_ITEM: PresetItem = {
   automation: SAIL_UNSTICK,
   detail: "Tells you about work that has gone quiet or a thread waiting on you.",
@@ -70,9 +64,8 @@ export const QUICK_SETUP_PRESETS: Record<QuickSetupLevel, QuickSetupPreset> = {
   notify: {
     level: "notify",
     label: "Notify",
-    blurb: "Tells you what changed and what has stalled. No agent starts and nothing is merged.",
+    blurb: "Tells you what has stalled and what is unblocked. No agent starts and nothing is merged.",
     items: [
-      DIGEST_ITEM,
       UNSTICK_ITEM,
       { automation: UNBLOCK_DEPENDENTS, detail: "Tells you when a task's last blocker finishes.", previewable: false },
       ARCHIVE_ITEM,
@@ -82,7 +75,7 @@ export const QUICK_SETUP_PRESETS: Record<QuickSetupLevel, QuickSetupPreset> = {
     level: "assist",
     label: "Assist",
     blurb: "Agents review and fix the PRs your tasks open. They never start work or merge.",
-    items: [REVIEW_ITEM, FIX_ITEM, DIGEST_ITEM, UNSTICK_ITEM, ARCHIVE_ITEM],
+    items: [REVIEW_ITEM, FIX_ITEM, UNSTICK_ITEM, ARCHIVE_ITEM],
   },
   hands_off: {
     level: "hands_off",

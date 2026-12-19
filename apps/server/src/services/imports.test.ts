@@ -7,7 +7,7 @@ import { importLabels } from "./imports.ts";
 
 function setup() {
   const h = createTestHarness();
-  const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   h.services.settings.update({ ticketSystems: [TEST_JIRA] });
   return { ...h, s: h.services, project };
 }
@@ -35,11 +35,17 @@ describe("creating a task from an issue", () => {
     ]);
   });
 
-  it("links a ticket key once, however it is written", () => {
+  it("links a ticket key once, however it is written, and leaves importing a ticket to a machine", () => {
     const { s, project } = setup();
-    const task = s.tasks.create({ projectId: project.id, sourceUrl: "https://other.example.com/browse/PROJ-7" });
-    expect(task.title).toBe("PROJ-7");
-    expect(task.import?.status).toBe("pending");
+    // Read by an agent on one of the user's machines (integrations/issueImport.ts): it waits here for one.
+    const imported = s.tasks.create({ projectId: project.id, sourceUrl: "PROJ-7" });
+    expect(s.tasks.detail(imported.id).import).toMatchObject({ status: "pending", machine: null, waiting: null });
+    const task = s.tasks.create({
+      projectId: project.id,
+      title: "Fix it",
+      links: [{ value: "https://other.example.com/browse/PROJ-7" }],
+    });
+    expect(s.tasks.detail(task.id).links.filter((l) => l.kind === "ticket")).toHaveLength(1);
     s.links.add(task.id, { value: "PROJ-7" }, "user");
     expect(s.tasks.detail(task.id).links.filter((l) => l.kind === "ticket")).toHaveLength(1);
   });
@@ -65,7 +71,7 @@ describe("creating a task from an issue", () => {
 
   it("tells an agent that the details are still coming", () => {
     const { s, project } = setup();
-    const task = s.tasks.create({ projectId: project.id, sourceUrl: "PROJ-7" });
+    const task = s.tasks.create({ projectId: project.id, sourceUrl: "https://github.com/acme/app/issues/7" });
     expect(renderTaskDetail(task, project)).toContain("Import: pending.");
     s.imports.complete(task.id, { title: "T", description: null, labels: [] });
     expect(renderTaskDetail(s.tasks.detail(task.id), project)).not.toContain("Import:");

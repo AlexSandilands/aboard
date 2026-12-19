@@ -66,8 +66,8 @@ export const NOTIFICATION_KINDS: ReadonlyArray<{ kind: NotificationKind; label: 
   { kind: "agent_request", label: "Agent requests", description: "An agent asked you to look at a task" },
   {
     kind: "automation_draft",
-    label: "Automation drafts",
-    description: "An agent drafted an automation for you to review and import",
+    label: "Automations agents write",
+    description: "An agent wrote an automation, or a change to one, for you to say yes to",
   },
   { kind: "backup_notice", label: "Backup changes", description: "A change the git backup made to the backup repo" },
 ];
@@ -141,7 +141,7 @@ export const NotificationSettings = z.object({
 });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
 
-/** What the user is told about unless they switch it off: only what needs them. Digests and unblocks are news. */
+/** What the user is told about unless they switch it off: only what needs them. Unblocks are news. */
 export const DEFAULT_NOTIFICATION_KINDS: Record<NotificationKind, boolean> = {
   thread_waiting: true,
   session_waiting: true,

@@ -5,6 +5,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { SAIL_REVIEW_PRS } from "@repo/contracts";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { holdOnMachine } from "../test/tasks.ts";
 
 type Harness = ReturnType<typeof createTestHarness>;
 
@@ -15,7 +16,7 @@ async function connect(h: Harness, name = "implementer") {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1:4317");
-      return Promise.resolve(h.app.request(url.pathname + url.search, { ...init, headers }));
+      return Promise.resolve(h.request(url.pathname + url.search, { ...init, headers }));
     },
   });
   await client.connect(transport);
@@ -36,13 +37,14 @@ describe("local review loop over MCP", () => {
   beforeEach(async () => {
     h = createTestHarness();
     agent = await connect(h);
-    const project = h.services.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+    const project = h.services.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
     const task = h.services.tasks.create({
       projectId: project.id,
       title: "Add CSV export",
       plan: { phases: [{ title: "Build", steps: [{ title: "Export" }] }] },
     });
     taskRef = `#${task.number}`;
+    holdOnMachine(h.services, task.id);
     h.services.tasks.move(task.id, { status: "in_progress" }, "implementer");
   });
   afterEach(async () => {

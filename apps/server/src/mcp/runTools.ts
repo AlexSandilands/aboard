@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { SAIL_ACTOR, BRAND, parseReviewMarker, startsWithSailMark, taskLabel } from "@repo/contracts";
+import { SAIL_ACTOR, BRAND, CallToolReply, parseReviewMarker, startsWithSailMark, taskLabel } from "@repo/contracts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -11,9 +11,11 @@ import { TASK_SESSION_NOTE_MAX, TASK_SESSION_REQUEST_TTL_MS } from "../services/
 import { registerHostSlice } from "./hostTools.ts";
 import { registerResultTool } from "./resultTool.ts";
 import { registerWorkspaceTools } from "./workspaceTools.ts";
-import { RUNNER_READ_TOOLS, guardRunnerTools, taskRefs } from "./runnerTools.ts";
+import { guardRunnerTools } from "./runnerTools.ts";
 import { registerBoardTools } from "./server.ts";
 import { errorResult, run, taskField, textResult, type ToolContext } from "./shared.ts";
+import { messageOf } from "../integrations/util.ts";
+import type { MachineCodeState } from "../integrations/fleet/remoteWork.ts";
 import { hookVerdict } from "../integrations/runPolicy.ts";
 import { RUN_SERVER_NAME, type PrSlice, type RunGrant, type RunTokens } from "./runTokens.ts";
 import { UNTRUSTED, cached, commentsPage, diffPage, filesPage, more, pageField, renderOverview } from "./runRender.ts";
@@ -29,6 +31,12 @@ export const PR_REVIEW_TOOLS = ["pr_overview", "pr_files", "pr_diff", "pr_commen
 
 /** The run-only board tool a board slice with a project may name: asking for a session on a stalled task (ADR 0018). */
 export const START_TASK_SESSION = "start_task_session";
+
+/**
+ * The run-only board tool that reads what the machine a task runs on has of its code, for Orchestrate on a server whose
+ * tasks run on several machines. Read only: it starts nothing.
+ */
+export const MACHINE_STATUS = "machine_status";
 
 /**
  * The run tools' route. The token goes in an `Authorization: Bearer` header, never in the URL, so it shows up in no
@@ -247,7 +255,7 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
         "hand-off prompt and your note, on the runner and provider the user set for task runs (T3 Code or a headless " +
         "CLI), on the task's open PR branch when it has one, else on a new branch. It starts on a later Sail " +
         `pass, as a Sail run under the user's pause, quiet hours and caps, which may hold it for up to ${hours} ` +
-        "hours; on a task a connected machine holds, that machine's Sail starts it, and the result says so. " +
+        "hours. " +
         "Refused, with the reason, for a manual task, an epic, a task in Planned (Start planned's to start), " +
         "Backlog or Done, a blocked task, one with a T3 thread or agent session working on it (message the thread " +
         "instead), one a Sail run is working on, one outside this project, and one a session was already " +
@@ -277,17 +285,149 @@ function registerStartTaskSession(server: McpServer, grant: RunGrant, projectId:
         });
         const summary = services.tasks.summary(request.taskId);
         const ref = `${taskLabel(summary)} "${summary.title}"`;
-        const machine = request.passedTo ? services.taskSessions.heldElsewhere(request.taskId) : null;
-        const where = machine
-          ? `Queued for ${machine}, which holds the task: its Sail's Task sessions starts it on a later pass ` +
-            "once it has the request (at once if it is connected, else when it reconnects)"
-          : "Sail's Task sessions starts it on a later pass";
         return textResult(
-          `Asked for a new agent session on ${ref}. ${where}, as a Sail run under the user's limits (it may ` +
+          `Asked for a new agent session on ${ref}. Sail's Task sessions starts it on a later pass, as a Sail run under the user's limits (it may ` +
             `wait up to ${hours} hours for room, and is dropped after). Don't message the task's thread or ask again ` +
             `this run: look at ${taskLabel(summary)} again on a later run, and mention it in your handover.`,
         );
       }),
+  );
+}
+
+/** The board tools that only read, which a run bound to a project may call about any task. */
+const READ_TOOLS: ReadonlySet<string> = new Set([
+  "board_overview",
+  "board_logbook",
+  "list_projects",
+  "list_templates",
+  "list_machines",
+  "list_tasks",
+  "get_task",
+  "epic_overview",
+  "get_handoff_prompt",
+  "list_editable_prompts",
+  "get_editable_prompt",
+]);
+
+/** The task references a call names, wherever a tool takes them. */
+function taskRefs(args: Record<string, unknown>): string[] {
+  const refs: string[] = [];
+  for (const key of ["task", "epic"]) if (typeof args[key] === "string") refs.push(args[key]);
+  if (Array.isArray(args.tasks)) refs.push(...args.tasks.filter((t): t is string => typeof t === "string"));
+  return refs;
+}
+
+const utcMinute = (iso: string): string => {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? iso : `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+};
+
+/** "3 hours ago", for a commit's age. */
+const ago = (iso: string, now: number): string => {
+  const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
+  if (Number.isNaN(minutes)) return "at an unknown time";
+  const [n, unit] =
+    minutes < 60
+      ? [minutes, "minute"]
+      : minutes < 48 * 60
+        ? [Math.round(minutes / 60), "hour"]
+        : [Math.round(minutes / 1440), "day"];
+  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+};
+
+/** machine_status's answer, as plain text for the run. */
+export function machineStatusText(ref: string, status: MachineCodeState, now: number): string {
+  if (status.kind === "no-machine") {
+    return `${ref} runs on no machine, so there is no other machine's code to read: its PR (get_task, pr_status) is what there is.`;
+  }
+  const { name } = status.machine;
+  if (status.kind === "offline") {
+    const seen = status.lastSeenAt ? `, last seen ${utcMinute(status.lastSeenAt)}` : "";
+    return `${ref} runs on ${name}, which is offline${seen}. Nothing was read; whatever it has that isn't pushed stays there until it is back.`;
+  }
+  if (status.kind === "unanswered") {
+    return `${ref} runs on ${name}, which is online but didn't answer: ${status.error}. Nothing was read.`;
+  }
+  const { state } = status;
+  if (state.noCheckout) {
+    return (
+      `${ref} runs on ${name} (online), which has no folder for this project, so nothing of the task's code was read ` +
+      "there: what it has, if anything, is unknown. Its folder is chosen on that machine (Settings › Fleet)."
+    );
+  }
+  const lines = [
+    `${ref} runs on ${name} (online). Read from its git just now; "pushed" is as its checkout last fetched origin.`,
+  ];
+  lines.push(
+    state.branch
+      ? `Branch to carry on from: ${state.branch} (on origin).`
+      : "Branch to carry on from: none on origin yet.",
+  );
+  const unpushed = new Map(state.unpushed.map((b) => [b.branch, b.commits]));
+  const last = new Map((state.lastCommits ?? []).map((c) => [c.branch, c]));
+  const branches = [...new Set([...unpushed.keys(), ...last.keys()])];
+  if (branches.length === 0) lines.push(`Branches on ${name}: none of the task's.`);
+  else {
+    lines.push(`Branches on ${name}:`);
+    for (const branch of branches) {
+      const commits = unpushed.get(branch) ?? 0;
+      const pushed = commits > 0 ? `${commits} commit${commits === 1 ? "" : "s"} not pushed` : "all pushed";
+      const commit = last.get(branch);
+      const newest = commit
+        ? `; last commit ${utcMinute(commit.at)} (${ago(commit.at, now)}): ${JSON.stringify(commit.subject)}`
+        : "";
+      lines.push(`- ${branch}: ${pushed}${newest}`);
+    }
+  }
+  if (state.dirty.length === 0) lines.push("Uncommitted changes: none.");
+  else {
+    lines.push("Uncommitted changes:");
+    for (const d of state.dirty) {
+      lines.push(`- ${d.files} file${d.files === 1 ? "" : "s"} in ${d.path}${d.branch ? ` (on ${d.branch})` : ""}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Reads what the machine a task of the run's project runs on has of its code: asked of that machine over its
+ * connection, read only, with a timeout.
+ */
+function registerMachineStatus(server: McpServer, projectId: string, app: AppContext): void {
+  const { services } = app;
+  server.registerTool(
+    MACHINE_STATUS,
+    {
+      title: "Read the task's code on the machine it runs on",
+      description:
+        "Read what the machine a task runs on has of its code, which you can't see from here: the task's branches " +
+        "there, how many commits on each aren't pushed, each branch's newest commit (time and subject), and " +
+        "worktrees with uncommitted changes. Use it on a task In Progress or in Review whose PR is missing, " +
+        "stale, or behind what its thread or notes say, to tell work that is there but not pushed from work that " +
+        "never happened. Read only, a few seconds at most; it starts nothing. When the machine is offline, " +
+        "doesn't answer, or the task runs on no machine, it says so. Refused for a task outside this project.",
+      inputSchema: { task: taskField },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ task }) => {
+      try {
+        const summary = services.tasks.summary(services.tasks.resolveId(task));
+        const ref = `${taskLabel(summary)} "${summary.title}"`;
+        if (summary.projectId !== projectId) {
+          const title = services.projects.get(projectId).title;
+          return errorResult(`CONFLICT: ${taskLabel(summary)} isn't in ${title}, the project this run looks after.`);
+        }
+        const status = await app.integrations.remoteWork.codeState(summary.id);
+        return textResult(machineStatusText(ref, status, Date.now()));
+      } catch (error) {
+        return errorResult(messageOf(error));
+      }
+    },
   );
 }
 
@@ -316,7 +456,7 @@ function boundToProject(server: McpServer, services: Services, projectId: string
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
   server.registerTool = ((name: string, config: unknown, handler: Handler) =>
     register(name, config, (args: Record<string, unknown>, extra: unknown) => {
-      if (!RUNNER_READ_TOOLS.has(name)) {
+      if (!READ_TOOLS.has(name)) {
         const elsewhere = taskRefs(args ?? {}).flatMap((ref) => outside(ref) ?? []);
         if (elsewhere.length > 0) {
           const title = services.projects.get(projectId).title;
@@ -330,14 +470,53 @@ function boundToProject(server: McpServer, services: Services, projectId: string
 }
 
 /**
- * The board slice: the board's own tools named in it, registered as `/mcp` registers them (so held tasks, a runner's
- * refusals and every description behave the same), with its writes pinned to the slice's actor.
+ * Sends every call of the tools registered on `server` after this to the cloud server the run came from, naming only
+ * the run: what it may call, on which project, and whether it is still going are the server's to judge (ADR 0032).
+ */
+function askingServer(server: McpServer, grant: RunGrant, app: AppContext): void {
+  const { bridge } = app.integrations.runnerHost;
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  server.registerTool = ((name: string, config: unknown) =>
+    register(name, config, async (args: Record<string, unknown>) => {
+      try {
+        const asked = { runId: grant.runId, name, arguments: args ?? {} };
+        const reply = CallToolReply.parse(await bridge.request("callRunTool", asked));
+        return reply.isError ? errorResult(reply.text) : textResult(reply.text);
+      } catch (error) {
+        // The answer may be what was lost, not the call.
+        return errorResult(
+          `CONFLICT: ${messageOf(error)}. If ${name} changes anything, read the task again before you repeat it.`,
+        );
+      }
+    })) as typeof server.registerTool;
+}
+
+/**
+ * The board slice: the board's own tools named in it, registered as `/mcp` registers them (so a runner's pass-through,
+ * its refusals and every description behave the same), with its writes pinned to the slice's actor.
  */
 function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext): void {
   const slice = grant.board!;
   const allowed = new Set(slice.tools);
-  const tc: ToolContext = { ctx: app, services: app.services, actor: () => slice.actor, client: () => undefined };
-  // Outermost last: a name filter, then the project's bounds, then a runner's refusals, then the tool.
+  const tc: ToolContext = {
+    ctx: app,
+    services: app.services,
+    actor: () => slice.actor,
+    client: () => undefined,
+    fromRun: true,
+    ...(slice.machineId ? { onlyMachine: slice.machineId } : {}),
+  };
+  if (slice.onServer) {
+    askingServer(server, grant, app);
+    onlyNamed(server, allowed);
+    registerBoardTools(server, tc);
+    if (allowed.has(START_TASK_SESSION) && slice.projectId) {
+      registerStartTaskSession(server, grant, slice.projectId, app.services);
+    }
+    if (allowed.has(MACHINE_STATUS) && slice.projectId) registerMachineStatus(server, slice.projectId, app);
+    return;
+  }
+  // Outermost last: a name filter, then the project's bounds, then a runner's pass-through to its Cortex, then the tool.
   if (app.config.role === "runner") guardRunnerTools(server, tc);
   if (slice.projectId) boundToProject(server, app.services, slice.projectId);
   onlyNamed(server, allowed);
@@ -345,6 +524,10 @@ function registerBoardSlice(server: McpServer, grant: RunGrant, app: AppContext)
   // Minting refuses the name without a project (runTokens.ts).
   if (allowed.has(START_TASK_SESSION) && slice.projectId) {
     registerStartTaskSession(server, grant, slice.projectId, app.services);
+  }
+  // A runner passes its calls on to Cortex and has no machines of its own to ask.
+  if (allowed.has(MACHINE_STATUS) && slice.projectId && app.config.role !== "runner") {
+    registerMachineStatus(server, slice.projectId, app);
   }
 }
 
@@ -378,7 +561,10 @@ function createRunServer(grant: RunGrant, app: AppContext, prHost: RunHost | nul
     if (grant.pr.threadsAndIssues) registerRepoPrReviewTools(server, grant, grant.pr, prHost);
     else registerPrReviewTools(server, grant, grant.pr, prHost);
   }
-  if (grant.host) registerHostSlice(server, grant, grant.host, app.services, app.integrations.runTools.gitHost);
+  if (grant.host) {
+    const { runTools, runnerHost } = app.integrations;
+    registerHostSlice(server, grant, grant.host, app.services, runTools.gitHost, runnerHost.bridge);
+  }
   if (grant.workspace) registerWorkspaceTools(server, grant.workspace);
   if (grant.result) registerResultTool(server, grant.result);
   // Last: the board slice wraps registerTool, which must not reach the slices above.

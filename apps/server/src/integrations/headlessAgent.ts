@@ -11,6 +11,7 @@ import {
 import { childEnvironment } from "./childEnv.ts";
 import { claudeFailure, readClaudeResult, runClaude } from "./claudeCli.ts";
 import { RUN_SERVER_NAME, type HookSlice, type ResultBox } from "../mcp/runTokens.ts";
+import { claudeMcpEntries, mcpServerKey, otherBoardNames } from "./userMcp.ts";
 
 // Sail's headless agent: Claude Code (`claude -p`) doing real work in a worktree the board made for the run.
 // Unlike the board's reviewer it keeps its session, so the user can resume it with `claude --resume <id>`, and it
@@ -163,9 +164,10 @@ export interface AgentArgsInput {
    * naming it, under the board's own name, so it takes the place of whatever registration the user has under that name
    * (another board's, a sandbox's real one, none on a machine set up only as a runner). The executor sets it
    * (keepsUserMcpServers). `token` says the board has a token: the file carries it, and a CLI given only the URL
-   * (Codex) reads it from BOARD_TOKEN_ENV.
+   * (Codex) reads it from BOARD_TOKEN_ENV. `hidden` names the user's other entries for a board (otherBoardNames), which
+   * the run switches off so it has exactly one.
    */
-  ownMcp?: { url: string; configPath: string; token: boolean };
+  ownMcp?: { url: string; configPath: string; token: boolean; hidden?: readonly string[] };
   /** Folders outside the working folder the run may read (e.g. a task's screenshots). */
   readDirs?: readonly string[];
 }
@@ -266,6 +268,8 @@ export function agentArgs(input: AgentArgsInput): string[] {
     ...(readOnly ? ["Edit", "Write", "NotebookEdit"] : []),
     ...pushDenyRules(input.defaultBranch),
     ...(input.deniedTools ?? []),
+    // The user's other entries for a board: a rule naming the server alone takes away all of its tools.
+    ...(input.ownMcp?.hidden ?? []).map((name) => `mcp__${mcpServerKey(name)}`),
     ...(input.readDirs?.length ? ["--add-dir", ...input.readDirs] : []),
     // No MCP servers, and none of the settings the checkout carries: a branch's .claude/settings.json could allow
     // anything or run hooks, for anyone who can push to it. The user's own settings stay (some set up the login), so
@@ -348,7 +352,7 @@ export interface AgentJob {
   onStdoutLine?: (line: string) => void;
   /** Added to the server's environment once the board's own variables are out, e.g. the push guard's (armPushGuard). */
   env?: Record<string, string>;
-  /** Ends the agent and what it started when aborted (a runner's standby Orchestrate, once the board is back). */
+  /** Ends the agent and what it started when aborted (the task was stopped). */
   signal?: AbortSignal;
 }
 
@@ -422,6 +426,11 @@ export interface HeadlessDriver {
    * run that has one, and a reason refuses the run, so it never starts on whatever the user's registration names.
    */
   ownMcpRefusal?: (ctx: { input: AgentArgsInput; userHome: string }) => Promise<string | null>;
+  /**
+   * The user's entries in this CLI's config that a run in `cwd` with the board's own server (`ownMcp`, at `url`) would
+   * see as a second board (otherBoardNames). The executor puts them in `ownMcp.hidden`.
+   */
+  otherBoards?: (ctx: { userHome: string; cwd: string; url: string }) => Promise<string[]>;
   /** The CLI reads the output schema from a file (`outputSchemaPath`), which withDriverArgs writes in strict form. */
   schemaFile?: "strict";
   /** The argv for a run; the prompt goes over stdin. `sessionId` is ignored without `presetSessionId`. */
@@ -454,6 +463,7 @@ export const claudeDriver: ArgvHeadlessDriver = {
   capabilities: HEADLESS_CAPABILITIES["claude-code"],
   args: agentArgs,
   parse: (stdout, outputSchema) => parseAgentOutput(stdout, Boolean(outputSchema)),
+  otherBoards: async ({ userHome, cwd, url }) => otherBoardNames(await claudeMcpEntries(userHome, cwd), url),
 };
 
 /** Runs one headless agent to the end and returns its stdout. */

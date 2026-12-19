@@ -10,6 +10,7 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "@repo/contracts";
+import { boardStorageKey } from "~/lib/boardAddress";
 import { create } from "zustand";
 import type { BoardSearch } from "~/router";
 import { persist } from "zustand/middleware";
@@ -110,7 +111,7 @@ export const useBoardView = create<BoardViewState>()(
         }),
     }),
     {
-      name: storageKey("board-view"),
+      name: boardStorageKey("board-view"),
       version: 3,
       migrate: migrateBoardView,
       partialize: ({
@@ -149,8 +150,7 @@ export const useBoardPick = create<BoardPickState>()((set) => ({
   clearPicked: () => set((s) => (s.picked.length ? { picked: [] } : s)),
 }));
 
-/** Where a bulk planning session starts: a T3 Code thread, a CLI in a terminal, or a prompt on the clipboard. */
-export type PlanTarget = { kind: "t3" } | { kind: "session"; harness: AgentHarness } | { kind: "copy" };
+/** Where a bulk planning session starts: a CLI in a terminal, or a prompt on the clipboard. */
 
 /**
  * Persisted look-and-feel choices that live in the browser rather than server settings. The contrast, glass,
@@ -341,7 +341,6 @@ export function useSectionLayout(): SectionLayout {
 export type PaletteIntent =
   | { kind: "root" }
   | { kind: "add-project" }
-  | { kind: "import-t3" }
   /** A task for the Backlog: just a title and description. `epicId` puts it in that epic. */
   | { kind: "new-task"; projectId?: string; epicId?: string }
   /** An epic, which groups tasks. */
@@ -370,7 +369,7 @@ export const usePalette = create<PaletteState>()(
       closePalette: () => set({ open: false }),
       setLastProjectId: (lastProjectId) => set({ lastProjectId }),
     }),
-    { name: storageKey("palette"), partialize: ({ lastProjectId }) => ({ lastProjectId }) },
+    { name: boardStorageKey("palette"), partialize: ({ lastProjectId }) => ({ lastProjectId }) },
   ),
 );
 
@@ -391,7 +390,7 @@ export const useProjectScope = create<ProjectScopeState>()(
       setProjectIds: (projectIds) => set({ projectIds }),
     }),
     {
-      name: storageKey("project-scope"),
+      name: boardStorageKey("project-scope"),
       // Stored data is untrusted: anything but a list of strings is no scope.
       merge: (persisted, current) => {
         const ids = (persisted as Partial<ProjectScopeState> | undefined)?.projectIds;
@@ -416,29 +415,18 @@ export interface ImagePreview {
 
 /** App-level dialogs opened from anywhere (header buttons, palette, panel menus). */
 interface DialogsState {
-  /** The Sail digest panel, from the header button or the palette. */
-  digestOpen: boolean;
   /**
    * What the open "Start in T3 Code" dialog starts a thread for: a task (with `fixLinkId`, to fix that PR link: "Fix in →";
-   * with `preset`, a custom hand-off whose prompt, model and workspace it opens on), or a project's Suggest epics.
+   * with `preset`, a custom hand-off whose prompt, model and workspace it opens on).
    */
-  t3Launch:
-    | { kind: "task"; taskId: string; fixLinkId?: string; preset?: CustomHandoff }
-    | { kind: "project"; projectId: string }
-    /** A thread that plans several of the project's tasks, linked to each. */
-    | { kind: "plan"; projectId: string; taskIds: string[] }
-    /** A thread that starts from a prompt the board built (Ask an agent on Settings → Sail), linked to nothing. */
-    | { kind: "prompt"; projectId: string; label: string; prompt: string; writesCode: boolean }
-    | null;
+  t3Launch: { kind: "task"; taskId: string; fixLinkId?: string; preset?: CustomHandoff } | null;
   /**
    * The open "New Claude Code / Copilot session" dialog: the task and the CLI it starts, the PR link it fixes, or the
    * custom hand-off it opens on.
    */
   sessionLaunch: { taskId: string; harness: AgentHarness; fixLinkId?: string; preset?: CustomHandoff } | null;
-  /** "Plan tasks…": the picker of the project's tasks to plan, and where the session starts once they are picked. */
-  planPicker: { projectId: string; target: PlanTarget } | null;
-  /** The new CLI session that plans the picked tasks. */
-  planSession: { projectId: string; taskIds: string[]; harness: AgentHarness } | null;
+  /** "Plan tasks…": the picker of the project's tasks to plan, which copies their planning prompt. */
+  planPicker: { projectId: string } | null;
   /** PR link whose merge dialog is open, from the panel or a card chip. */
   mergePr: { taskId: string; linkId: string } | null;
   /** Agent session the server wouldn't reopen because it is running, with the status it read. */
@@ -452,17 +440,11 @@ interface DialogsState {
   releaseNotes: { mode: "update"; since: string } | { mode: "history" } | null;
   openReleaseNotes: (dialog: NonNullable<DialogsState["releaseNotes"]>) => void;
   closeReleaseNotes: () => void;
-  setDigestOpen: (open: boolean) => void;
   openViewDialog: (dialog: NonNullable<DialogsState["viewDialog"]>) => void;
   closeViewDialog: () => void;
   openT3Launch: (taskId: string, fixLinkId?: string, preset?: CustomHandoff) => void;
-  openProjectT3Launch: (projectId: string) => void;
-  openPlanT3Launch: (projectId: string, taskIds: string[]) => void;
-  openPromptT3Launch: (projectId: string, label: string, prompt: string, writesCode: boolean) => void;
-  openPlanPicker: (projectId: string, target: PlanTarget) => void;
+  openPlanPicker: (projectId: string) => void;
   closePlanPicker: () => void;
-  openPlanSession: (projectId: string, taskIds: string[], harness: AgentHarness) => void;
-  closePlanSession: () => void;
   closeT3Launch: () => void;
   openSessionLaunch: (taskId: string, harness: AgentHarness, fixLinkId?: string, preset?: CustomHandoff) => void;
   closeSessionLaunch: () => void;
@@ -507,12 +489,10 @@ export type DeletableTask = Pick<TaskSummary, "id" | "number" | "title" | "kind"
 /** True while any of the app's dialogs is open (what the `dialogOpen` shortcut condition means). */
 export function anyDialogOpen(state: DialogsState): boolean {
   return (
-    state.digestOpen ||
     state.viewDialog !== null ||
     state.releaseNotes !== null ||
     state.t3Launch !== null ||
     state.planPicker !== null ||
-    state.planSession !== null ||
     state.mergePr !== null ||
     state.sessionWarning !== null ||
     state.templateDraft !== null ||
@@ -524,13 +504,11 @@ export function anyDialogOpen(state: DialogsState): boolean {
 }
 
 export const useDialogs = create<DialogsState>()((set) => ({
-  digestOpen: false,
   viewDialog: null,
   releaseNotes: null,
   t3Launch: null,
   sessionLaunch: null,
   planPicker: null,
-  planSession: null,
   mergePr: null,
   sessionWarning: null,
   templateDraft: null,
@@ -538,21 +516,14 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeEpic: null,
   deleteTask: null,
   imagePreview: null,
-  setDigestOpen: (digestOpen) => set({ digestOpen }),
   openViewDialog: (viewDialog) => set({ viewDialog }),
   closeViewDialog: () => set({ viewDialog: null }),
   openReleaseNotes: (releaseNotes) => set({ releaseNotes }),
   closeReleaseNotes: () => set({ releaseNotes: null }),
   openT3Launch: (taskId, fixLinkId, preset) =>
     set({ t3Launch: { kind: "task", taskId, ...(fixLinkId ? { fixLinkId } : {}), ...(preset ? { preset } : {}) } }),
-  openProjectT3Launch: (projectId) => set({ t3Launch: { kind: "project", projectId } }),
-  openPlanT3Launch: (projectId, taskIds) => set({ t3Launch: { kind: "plan", projectId, taskIds } }),
-  openPromptT3Launch: (projectId, label, prompt, writesCode) =>
-    set({ t3Launch: { kind: "prompt", projectId, label, prompt, writesCode } }),
-  openPlanPicker: (projectId, target) => set({ planPicker: { projectId, target } }),
+  openPlanPicker: (projectId) => set({ planPicker: { projectId } }),
   closePlanPicker: () => set({ planPicker: null }),
-  openPlanSession: (projectId, taskIds, harness) => set({ planSession: { projectId, taskIds, harness } }),
-  closePlanSession: () => set({ planSession: null }),
   closeT3Launch: () => set({ t3Launch: null }),
   openSessionLaunch: (taskId, harness, fixLinkId, preset) =>
     set({

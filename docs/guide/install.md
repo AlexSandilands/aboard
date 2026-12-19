@@ -1,0 +1,128 @@
+# Installing and the first run
+
+Aboard is one server, **Cortex**, that holds your boards, and your computers connect to it to run tasks. The first time
+you start it, you choose where Cortex runs. You can choose again later.
+
+## The desktop app
+
+Download it from the [latest release](https://github.com/AlexSandilands/aboard/releases/latest) ([which file](../../README.md#install)).
+The first time it opens, it asks **Where should the server run?**
+
+| Choice                       | What happens                                                                                                                                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **This computer** (the default) | Cortex starts on this computer, with this computer running its tasks, and the board opens. There's nothing to sign in to: anything on this computer, you and your agents, is let in as you |
+| **In the cloud**             | Opens the [hosting guide](hosting.md), to put Cortex on Railway or a machine with Docker. Then enter its address, as below                                                                         |
+| **Somewhere else**           | Enter the address of a Cortex already running on another machine. You sign in through your browser, and this computer joins it as one of its machines, ready to run tasks                        |
+
+With **This computer**, Cortex is at `http://127.0.0.1:4319`, and this computer's runner, which runs its tasks, is
+started inside it on port 4318. Agents on this computer use the runner's address, `http://127.0.0.1:4318/mcp`
+([connecting agents](connect-agents.md)). Cortex's data is in `~/.aboard-cortex`, and the runner keeps its own in
+`~/.aboard-runner`.
+
+**On Windows**, there's no background service, so Cortex runs while the app is open, in the tray. For work that runs
+overnight, put Cortex on a machine that is always on: one in the cloud, or another computer of yours.
+
+**Had a board on this computer before Cortex?** The first run says so. Its data in `~/.aboard` isn't touched: it stays
+there until you bring its boards in, as below. **Bring in my old boards** runs Cortex here and opens Settings where you
+bring them in with one more click, and **Export the old boards to a file…** on the same page writes them to
+a file for a Cortex elsewhere. This version doesn't run the old board server any more, so agents that used it need the
+new address.
+
+### Choosing again
+
+**Where the server runs…** in the tray menu shows the first run again. So does **Choose where the server runs** when
+the app can't reach your Cortex or you cancelled signing in; **Back** leaves things as they are. Choosing another
+place stops the server the app started, signs out of the Cortex you leave, and this computer stops running its tasks.
+Your boards stay on the Cortex they are on. On Linux, a background service you installed switches over with you.
+If this computer already runs tasks for another server, **This computer** asks before it stops doing so, as a
+computer runs tasks for one Cortex; remove it from that server's machines afterwards.
+
+Once you add a second machine, Cortex is the board every machine talks to, so it is worth having it on a machine that
+is always on.
+
+## Without the desktop app
+
+On a Linux or macOS machine with no desktop, such as a home server, install the server and run `setup`:
+
+```sh
+curl -fsSL https://github.com/AlexSandilands/aboard/releases/latest/download/install-runner.sh | sh
+aboard-server setup
+```
+
+`setup` asks the same question at the terminal:
+
+1. **This machine**: installs the [background service](fleet.md#a-board-on-a-machine-without-the-app) with Cortex in
+   it, at `http://127.0.0.1:4319`, and this machine's runner inside Cortex. It keeps running after you log out, and
+   starts again after a reboot. If this machine already runs tasks for a Cortex elsewhere, `setup` says so and changes
+   nothing: end that first with `aboard-server connect stop`, and remove the machine there.
+2. **In the cloud**: prints the address of the hosting guide, then goes on as 3.
+3. **Somewhere else**: asks for Cortex's address and a code from **Add machine** in its **Settings → Server →
+   Fleet**, connects this machine to it, and installs the background service to keep it connected.
+
+Or give the answer on the command line:
+
+```sh
+aboard-server setup this-machine
+aboard-server setup elsewhere https://cortex.example.com K7P4-9QXM
+```
+
+A Cortex on this machine is listed by `aboard-server service status`, and switched with
+`aboard-server service cortex on|off`. To move from it to a Cortex elsewhere, switch it off first:
+`aboard-server service cortex off`.
+
+On Windows, run `aboard-server --cortex` in a terminal for Cortex on this machine. It runs until you close it.
+
+## Bringing your old boards into Cortex
+
+If this computer had a board before Cortex, bring its boards in once, keeping everything: tasks, plans, the Logbook,
+epics, images, templates, saved views, automations, Sail's run history, notifications and usage. Every board in the old
+folder comes, archived ones too, archived. The old folder is only read: nothing in it changes.
+
+**Cortex on this computer.** If an older version still runs the old board server, stop it first: quit that app, or
+the older background service that runs it. Then, in Cortex, open **Settings › Server › Boards › Boards from before
+Cortex**. It shows each board and what each project becomes:
+
+- a project with a repository is found by it, and its folder becomes this computer's checkout;
+- one with no repository keeps its folder on this computer's machine;
+- two projects of one repository become one.
+
+Tasks a machine numbered, such as `#E7`, get numbers of the board; `#E7` still finds them. Click **Bring them in**.
+Sail is paused on each board: turn it on in Automations once you have looked the boards over.
+
+**Cortex in the cloud or on another computer.** Write the old boards to a file, then import it there:
+
+- the desktop app's first run has **Export the old boards to a file…**, and `aboard-server setup cloud` or `elsewhere`
+  offers to write one;
+- or, with the old board server stopped:
+
+  ```sh
+  aboard-server old-boards              # what the old folder has
+  aboard-server old-boards export       # writes a .boards file in your home folder
+  ```
+
+On Cortex, open **Settings › Server › Boards › Board files**, click **Import…** and choose the file. Delete the
+file once it is imported: it holds every task and this computer's T3 Code token. Folders are set on this computer once
+it has joined that Cortex as a machine.
+
+Either way:
+
+- Your other machines aren't told: the section lists each with the command to run on it, with a code from Cortex's
+  **Add machine**.
+- A new Cortex has an empty first board of its own: a board of the same name arrives as `Main 2`, so rename yours and
+  archive the empty one in Settings › Server › Boards.
+- A task a machine held comes as the board last knew it; the result says which, and what stays on the machine.
+- Work not committed or not pushed in Sail's worktrees and clones stays where it is, and is listed.
+- Once you have looked the boards over, **Remove the old folder…** deletes it for good. It first lists what only the
+  folder still has, such as worktrees with work not committed or not pushed.
+
+The same section exports any board of a Cortex to a file, to import on another Cortex.
+
+## Good to know
+
+- `local` sign-in, what **This computer** uses, lets in only callers on this computer. Cortex refuses to start with it
+  behind a proxy or on a public address: for a Cortex others reach, use the [hosting guide](hosting.md)'s sign-in.
+- To put the server on a machine that stays on, join that machine first, then **Settings › Server › Move
+  server**: everything moves, your machines follow, and you can move back within a week
+  ([Moving your server](hosting.md#moving-your-server)).
+- [Configuration](configuration.md) covers the data folder and ports. `ABOARD_CORTEX_HOME`, `ABOARD_CORTEX_PORT`,
+  `ABOARD_RUNNER_HOME` and `ABOARD_RUNNER_PORT` move this computer's Cortex and runner.

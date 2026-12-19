@@ -1,9 +1,11 @@
 import {
   BRAND,
+  type AnyServerRole,
   GitHubApiRelease,
   Health,
   INSIDERS_PACKAGE_TYPE,
   splitReleaseNotes,
+  DesktopBoardChoice,
   type DesktopBadge,
   type DesktopNotification,
   type DesktopRelease,
@@ -14,12 +16,12 @@ import {
 } from "@repo/contracts";
 
 /**
- * True when a `/api/health` body comes from our board server, not some other app holding the port. A runner (the
- * headless server for another machine) is ours too, but has no board to show.
+ * True when a `/api/health` body comes from our server in `role`, not some other app holding the port, nor one of ours
+ * in another role. `board` is an older version's board server, which the app only names when it holds a port.
  */
-export function isOwnHealth(body: unknown): boolean {
+export function isOwnHealth(body: unknown, role: AnyServerRole): boolean {
   const parsed = Health.safeParse(body);
-  return parsed.success && parsed.data.id === BRAND.id && parsed.data.role === "board";
+  return parsed.success && parsed.data.id === BRAND.id && parsed.data.role === role;
 }
 
 const DESKTOP_THEMES = new Set<unknown>(["light", "dark", "system"] satisfies DesktopTheme[]);
@@ -60,6 +62,15 @@ export function allowSubFrameNavigation(target: string): boolean {
   return target === "about:srcdoc" || target === "about:blank";
 }
 
+/**
+ * Where a server's redirect may take a frame. will-navigate never sees a redirect, and a board on another computer may
+ * send the window anywhere: the top frame follows the board's own rule, and a sub-frame stays where it may load.
+ */
+export function decideRedirect(target: string, isMainFrame: boolean, boardUrl: string): NavigationDecision {
+  if (isMainFrame) return decideNavigation(target, boardUrl);
+  return allowSubFrameNavigation(target) ? "allow" : "block";
+}
+
 /** Keeps the last `max` lines of a stream of output chunks, for error reports. */
 export class LogTail {
   private lines: string[] = [];
@@ -91,6 +102,12 @@ export function parseDesktopNotification(value: unknown): DesktopNotification | 
   const checked = { id: text(id, 100), taskId: taskId === null ? null : text(taskId, 100) };
   if (checked.id === null || (taskId !== null && checked.taskId === null)) return null;
   return { id: checked.id, title: title.slice(0, 300), body: body.slice(0, 1000), taskId: checked.taskId };
+}
+
+/** Validates a board the page asks to show; whether it is in the list is the server's to say. */
+export function parseDesktopBoardChoice(value: unknown): DesktopBoardChoice | null {
+  const parsed = DesktopBoardChoice.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
@@ -520,4 +537,43 @@ export function dismissedPrefs<T extends { lastSeenVersion: string | null; showR
  */
 export function shouldClearCache(prefs: { cacheVersion: string | null }, currentVersion: string): boolean {
   return prefs.cacheVersion !== currentVersion;
+}
+
+/**
+ * What the tray's Copy MCP URL copies (docs/features/desktop.md#window-and-tray). This computer's runner when one runs here: it
+ * is what agents on this computer register, as `cortex`, and passes every call on to Cortex with what only this computer
+ * knows (a folder, a session to link, an image's path). Else Cortex's own `/mcp`, which serves all its boards but refuses
+ * those, so the item says whose it is. Neither address carries a token.
+ */
+export function trayMcpItem(runnerUrl: string | null, cortexUrl: string | null): { label: string; url: string | null } {
+  if (runnerUrl)
+    return {
+      label: "Copy MCP URL",
+      url: `${runnerUrl.replace(/\/+$/, "")}/mcp`,
+    };
+  if (cortexUrl)
+    return {
+      label: "Copy the server's MCP URL",
+      url: `${cortexUrl.replace(/\/+$/, "")}/mcp`,
+    };
+  return { label: "Copy MCP URL", url: null };
+}
+
+/** The tray's fixed words: the board list's heading and its sign-in item. The server, as the app's pages say. */
+export const TRAY_TEXT = { boards: "Server", signIn: "Sign in to the server…" } as const;
+
+/** The tray's tooltip: the app, the board on screen, and a server here that isn't running. */
+export function trayToolTip(productName: string, boardName: string | null, serverDown: boolean): string {
+  return `${productName}${boardName ? ` · ${boardName}` : ""}${serverDown ? " · this computer's server isn't running" : ""}`;
+}
+
+/** What the app asks before this computer stops running tasks for the server at `url`, to run the server here. */
+export function takeoverDialog(url: string): { message: string; detail: string; buttons: [string, string] } {
+  return {
+    message: "This computer runs tasks for another server",
+    detail:
+      `A computer runs tasks for one server. To run the server here, this computer stops working for ${url}; ` +
+      "remove it from that server's machines afterwards. Nothing on that server is deleted.",
+    buttons: ["Stop and run the server here", "Cancel"],
+  };
 }

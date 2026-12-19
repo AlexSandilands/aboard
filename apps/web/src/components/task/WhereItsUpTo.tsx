@@ -1,4 +1,4 @@
-import type { TaskDetail } from "@repo/contracts";
+import { needsApproval, type TaskDetail } from "@repo/contracts";
 import {
   CheckIcon,
   ChevronRightIcon,
@@ -16,6 +16,7 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { StepSegments, StepStatusGlyph } from "./StepVisuals";
 import type { PlanActions } from "./usePlanActions";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 
 /**
  * The first thing under the title: where the task is up to (the current step, its notes,
@@ -86,26 +87,31 @@ export function WhereItsUpTo({
             </div>
             {step?.notes?.trim() ? <ClampedMarkdown key={step.id} text={step.notes} /> : null}
           </div>
-          {current.status === "todo" ? (
-            <Button size="xs" variant="outline" onClick={() => actions.setStepStatus(current.id, "in_progress")}>
-              <PlayIcon />
-              Start
-            </Button>
-          ) : current.status === "in_progress" ? (
-            <Button size="xs" variant="outline" onClick={() => actions.setStepStatus(current.id, "done")}>
-              <CheckIcon />
-              Mark done
-            </Button>
-          ) : null}
+          <EditingControls>
+            {/* It would mark the step and start nothing, which reads as the start that approves the task. */}
+            {needsApproval(task) ? null : current.status === "todo" ? (
+              <Button size="xs" variant="outline" onClick={() => actions.setStepStatus(current.id, "in_progress")}>
+                <PlayIcon />
+                Start
+              </Button>
+            ) : current.status === "in_progress" ? (
+              <Button size="xs" variant="outline" onClick={() => actions.setStepStatus(current.id, "done")}>
+                <CheckIcon />
+                Mark done
+              </Button>
+            ) : null}
+          </EditingControls>
         </div>
       ) : total === 0 ? (
         <div className="mt-2 flex items-center gap-3 ps-7">
           <p className="min-w-0 flex-1 text-xs text-muted-foreground">
             {task.status === "backlog" ? "Tasks need a plan before they can leave Backlog." : "This task has no steps."}
           </p>
-          <Button size="xs" variant="outline" onClick={onWritePlan}>
-            Write plan
-          </Button>
+          <EditingControls>
+            <Button size="xs" variant="outline" onClick={onWritePlan}>
+              Write plan
+            </Button>
+          </EditingControls>
         </div>
       ) : null}
 

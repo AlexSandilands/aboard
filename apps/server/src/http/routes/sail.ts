@@ -3,6 +3,9 @@ import {
   DismissHintInput,
   ResumeAutoPauseInput,
   ListSailRunsQuery,
+  SAIL_ORCHESTRATE,
+  SetImproveInput,
+  SetOrchestrateMachineInput,
   UpdateSailEngineInput,
   UpdateSailLimitsInput,
   UpdateSailSettingInput,
@@ -23,7 +26,7 @@ const epicParam = (c: Context): string => c.req.param("epicId") ?? "";
  * Retrying a run is the exception (retry_sail_run): it lifts no limit, since the engine still decides.
  * Dismissing a run's flag is REST only: it is the user's call that they have dealt with it.
  */
-export function registerSailRoutes(app: Hono, { services, integrations }: AppContext): void {
+export function registerSailRoutes(app: Hono, { services, integrations, config }: AppContext): void {
   const sail = services.sail;
 
   app.get(
@@ -42,6 +45,14 @@ export function registerSailRoutes(app: Hono, { services, integrations }: AppCon
   app.put(
     "/api/sail/fleet/:id/limits",
     handle(async (c) => c.json(sail.setMachineLimits(idParam(c), await parseBody(c, UpdateSailLimitsInput)))),
+  );
+  // Improve automations' opt-in, on each automation's page: whether machines suggest improvements to it.
+  app.put(
+    "/api/sail/improve/:automation",
+    handle(async (c) => {
+      sail.setImprove(automationParam(c), (await parseBody(c, SetImproveInput)).improve);
+      return c.body(null, 204);
+    }),
   );
   app.post(
     "/api/sail/pause",
@@ -78,37 +89,43 @@ export function registerSailRoutes(app: Hono, { services, integrations }: AppCon
     ),
   );
 
+  /** Where Cortex would send Orchestrate's look now, and why it can't; null when it has no answer. */
+  const lookAt = (projectId: string) => integrations.sailPlace({ automation: SAIL_ORCHESTRATE, projectId }) ?? null;
+
   // Orchestrate in one project, and Run now. The request publishes sail.changed, which starts a pass a second
   // later; the pass started here doesn't wait for that.
   app.get(
     "/api/sail/orchestrate/:id",
-    handle((c) => c.json(orchestrateState(services, idParam(c), new Date()))),
+    handle((c) => c.json(orchestrateState(services, idParam(c), new Date(), lookAt(idParam(c))))),
   );
   app.post(
     "/api/sail/orchestrate/:id/run",
     handle((c) => {
-      const state = requestOrchestrateRun(services, idParam(c), new Date());
+      const state = requestOrchestrateRun(services, idParam(c), new Date(), lookAt(idParam(c)));
       integrations.sailPass();
       return c.json(state, 202);
     }),
   );
 
-  // The digest of what changed (docs/features/sail.md#automations). Registered before /:id/read.
+  // Where work without a task runs on a cloud server, and Orchestrate's own machine there (docs/features/cortex.md#work-without-a-task).
   app.get(
-    "/api/sail/digests",
-    handle((c) => c.json(services.digests.list())),
+    "/api/sail/places",
+    handle((c) => c.json(integrations.sailPlaces())),
   );
-  app.post(
-    "/api/sail/digests",
+  app.put(
+    "/api/sail/orchestrate/:id/machine",
     handle(async (c) => {
-      const started = await integrations.generateDigest();
-      // 202: an agent is writing it, and the digest arrives with sail.changed.
-      return c.json(started, started.digest ? 201 : 202);
+      if (config.role !== "cortex") {
+        throw new AppError(
+          "VALIDATION",
+          "This board runs Orchestrate itself: only a board in the cloud has a machine do it",
+        );
+      }
+      const { machineId } = await parseBody(c, SetOrchestrateMachineInput);
+      services.workPlaces.setOrchestrateMachine(idParam(c), machineId);
+      integrations.sailPass();
+      return c.body(null, 204);
     }),
-  );
-  app.post(
-    "/api/sail/digests/:id/read",
-    handle((c) => c.json(services.digests.markRead(idParam(c)))),
   );
 
   // An epic's switches: only for an epic in that project, anything else is not found.

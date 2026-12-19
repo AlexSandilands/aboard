@@ -3,13 +3,19 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EventBus } from "./bus.ts";
-import type { Config } from "./config.ts";
+import type { BoardScope } from "./boards/types.ts";
+import { configWith, type Config } from "./config.ts";
 import { openDatabase, type Db } from "./db/database.ts";
+import { createRepos } from "./db/repos/index.ts";
 import { instanceIdOf } from "./instance.ts";
+import type { RunnerScope } from "./runner/types.ts";
+import { othersOnMachine } from "./runner/share.ts";
+import { withoutComputer } from "./integrations/cortex.ts";
 import { createIntegrations, type IntegrationOverrides } from "./integrations/index.ts";
-import { fleetSecretsPath } from "./integrations/fleetSecrets.ts";
 import { remoteIdentity } from "./integrations/fleet/checkouts.ts";
+import { machineWorkWait, taskWorkMachine, workMachine } from "./integrations/fleet/workWait.ts";
 import { createServices } from "./services/index.ts";
+import { applyTimeZone, storedTimeZone } from "./services/timeZone.ts";
 import type { Services } from "./services/types.ts";
 import type { AppContext } from "./app.ts";
 
@@ -25,30 +31,76 @@ function readRemote(workspaceRoot: string): { remote: string; remoteUrl: string 
   return remote ? { remote, remoteUrl } : null;
 }
 
+const INSTANCE_ID_KEY = "instanceId";
+
+/**
+ * A cloud server's id, kept in its database: brought back from the bucket on an empty volume it is the same board, whose
+ * folder in the backup repository is its own. The file in the data dir isn't in the bucket.
+ */
+function instanceIdIn(db: Db, make: () => string): string {
+  const { settings } = createRepos(db);
+  const known = settings.get(INSTANCE_ID_KEY);
+  if (typeof known === "string") return known;
+  const id = make();
+  settings.set(INSTANCE_ID_KEY, id);
+  return id;
+}
+
+type ContextConfig = Pick<
+  Config,
+  "dbPath" | "port" | "webPort" | "token" | "t3Home" | "pollers" | "userHome" | "sessionDirs" | "role"
+> &
+  Partial<
+    Pick<
+      Config,
+      | "webDist"
+      | "worktreesDir"
+      | "attachmentsDir"
+      | "harnessHomes"
+      | "demo"
+      | "modelPricesPath"
+      | "bind"
+      | "releaseUrl"
+      | "insideCortex"
+      | "signIn"
+      | "proxy"
+      | "bucket"
+    >
+  > & {
+    /** This board's id (instance.ts); read from the data dir unless set. An in-memory database gets a new one. */
+    instanceId?: string;
+  };
+
 /** Wires db → bus → integrations → services. Used by main.ts and tests. */
 export function createContext(
-  config: Pick<Config, "dbPath" | "port" | "webPort" | "token" | "t3Home" | "pollers" | "userHome" | "sessionDirs"> &
-    Partial<
-      Pick<
-        Config,
-        | "webDist"
-        | "worktreesDir"
-        | "attachmentsDir"
-        | "harnessHomes"
-        | "demo"
-        | "modelPricesPath"
-        | "role"
-        | "bind"
-        | "releaseUrl"
-        | "hostedBy"
-      >
-    > & {
-      /** This board's id (instance.ts); read from the data dir unless set. An in-memory database gets a new one. */
-      instanceId?: string;
-    },
-  overrides: IntegrationOverrides = {},
+  config: ContextConfig,
+  given: IntegrationOverrides = {},
+  /** The board's view of the server it shares with others (boards/host.ts); none for a runner, or a test of one board. */
+  server?: BoardScope,
+  /** A store's view of the runner it is in (runner/stores.ts); none for a board. */
+  runner?: RunnerScope,
 ): AppContext & { db: Db } {
   const db = openDatabase(config.dbPath);
+  try {
+    return wire(db, config, config.role === "cortex" ? withoutComputer(given) : given, server, runner);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function wire(
+  db: Db,
+  config: ContextConfig,
+  overrides: IntegrationOverrides,
+  server?: BoardScope,
+  runner?: RunnerScope,
+): AppContext & { db: Db } {
+  // Before anything reads the local time of a date. A server with a list of boards did it before it opened any.
+  if (config.role === "cortex" && !server) {
+    const zone = storedTimeZone(createRepos(db));
+    if (zone) applyTimeZone(zone);
+  }
   // Next to the database unless set; an in-memory one (tests) has no folder, so a temp one stands in.
   const attachmentsDir =
     config.attachmentsDir ??
@@ -56,42 +108,47 @@ export function createContext(
   // An in-memory board keeps the fetched price list in memory only.
   const modelPricesPath =
     config.modelPricesPath ?? (config.dbPath === ":memory:" ? null : join(dirname(config.dbPath), "model-prices.json"));
-  const instanceId =
+  const ownId = () =>
     config.instanceId ?? (config.dbPath === ":memory:" ? randomUUID() : instanceIdOf(dirname(config.dbPath)));
+  const instanceId = config.role === "cortex" ? instanceIdIn(db, ownId) : ownId();
   const bus = new EventBus();
   let services: Services | null = null;
   const integrations = createIntegrations(
     {
       // Next to the database unless set, so a test's worktrees land in its own temp folder.
-      config: {
-        ...config,
+      config: configWith(config, {
+        // What this board starts calls this board, and the links it gives open it.
+        ...(server ? { basePath: server.basePath, pagePath: server.pagePath, boardRef: server.ref } : {}),
         worktreesDir: config.worktreesDir ?? join(dirname(config.dbPath), "worktrees"),
         attachmentsDir,
         instanceId,
         modelPricesPath,
         // An in-memory board keeps its machine tokens in memory too.
-        fleetSecretsPath: config.dbPath === ":memory:" ? null : fleetSecretsPath(dirname(config.dbPath)),
         reposDir:
           config.dbPath === ":memory:"
             ? join(tmpdir(), "repos-test", instanceId)
             : join(dirname(config.dbPath), "repos"),
         backupDefaultDir:
           config.dbPath === ":memory:" ? join(tmpdir(), "backup-test") : join(dirname(config.dbPath), "backup"),
-      },
+      }),
       bus,
       services: () => {
         if (!services) throw new Error("services not ready");
         return services;
       },
+      ...(server ? { server } : {}),
+      ...(runner ? { runner } : {}),
     },
     overrides,
   );
   services = createServices({
     db,
     bus,
+    ...(runner ? { othersOnMachine: (at: Date) => othersOnMachine(runner, at) } : {}),
     t3Status: () => integrations.t3Status(),
     attachmentsDir,
     instanceId,
+    cookieSecret: config.signIn?.cookieSecret ?? null,
     userHome: config.userHome,
     ...(config.harnessHomes ? { harnessHomes: config.harnessHomes } : {}),
     usageDirs: {
@@ -101,21 +158,47 @@ export function createContext(
     prHostHoldsTasks: (host) => integrations.prHostHoldsTasks(host),
     fetchThreadUsage: (threadId) => integrations.t3ThreadUsage(threadId),
     modelPrices: () => integrations.modelPrices.current(),
-    role: config.role ?? "board",
-    machineRunsSail: (machineId) => integrations.fleet.can(machineId, "sail"),
-    machineCan: (machineId, capability) => integrations.fleet.can(machineId, capability),
+    role: config.role,
     machineCheckout: (machineId, projectId) => integrations.machineProjects.state(machineId, projectId),
-    onHeldEdit: (machineId) => integrations.fleetSync.flush(machineId),
     heldWork: {
       shell: (request) => integrations.remoteWork.shell(request),
       script: (request) => integrations.remoteWork.script(request),
+      folder: (machineId, projectId) =>
+        integrations.fleet.checkouts(machineId)?.find((c) => c.projectId === projectId)?.path ?? null,
+      wait: (machineId, projectId, needsAgent) =>
+        machineWorkWait(services!, integrations.fleet, machineId, projectId, needsAgent),
+      runsOn: ({ automation, projectId, taskId }, needsAgent) =>
+        taskId
+          ? taskWorkMachine(services!, integrations.fleet, taskId, needsAgent, overrides.now?.())
+          : workMachine(services!, integrations.fleet, { automation, projectId }, needsAgent, overrides.now?.()),
+    },
+    stoppable: {
+      shell: (run) => integrations.runnerHost.stopper.command("command", run),
+      script: (run) => integrations.runnerHost.stopper.command("script", run),
     },
     readRemote: overrides.readRemote ?? readRemote,
+    ...(server ? { shared: server } : {}),
+    ownRunner: overrides.cortexOwnRunner ?? server?.ownRunner ?? (() => null),
+    ownRunnerDevice: overrides.cortexOwnRunnerDevice ?? server?.ownRunnerDevice ?? (() => null),
+    localSignIn: config.signIn?.provider.kind === "local",
     ...(overrides.now ? { now: overrides.now } : {}),
     ...(overrides.automations ? { automations: overrides.automations } : {}),
     ...(overrides.runShell ? { runShell: overrides.runShell } : {}),
     ...(overrides.runScript ? { runScript: overrides.runScript } : {}),
     ...(overrides.runGit ? { runGit: overrides.runGit } : {}),
   });
-  return { db, bus, services, integrations, config, instanceId };
+  const { signInProvider } = overrides;
+  return {
+    db,
+    bus,
+    services,
+    integrations,
+    config: server
+      ? configWith(config, { basePath: server.basePath, pagePath: server.pagePath, boardRef: server.ref })
+      : config,
+    instanceId,
+    ...(server ? { server } : {}),
+    ...(runner ? { runner } : {}),
+    ...(signInProvider ? { signInProvider } : {}),
+  };
 }

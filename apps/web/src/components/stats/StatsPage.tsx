@@ -429,7 +429,6 @@ function StatsSections({ data }: { data: StatsResponse }) {
         import: "Issue import",
         ask: "Settings questions",
         checklist: "Project checklists",
-        digest: "Digest",
       } as Record<string, string>
     )[key] ??
     automationTitleOf(catalogue, key) ??

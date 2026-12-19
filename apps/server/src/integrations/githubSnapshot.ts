@@ -94,7 +94,9 @@ const ReviewThreadNode = z.object({
   /** The newest comment's body, only to match Sail's marked reply: it is never put in a prompt. */
   latest: z
     .object({
-      nodes: z.array(z.object({ body: z.string().nullish(), viewerDidAuthor: z.boolean().nullish() }).nullable()),
+      nodes: z.array(
+        z.object({ body: z.string().nullish(), viewerDidAuthor: z.boolean().nullish(), author: Author }).nullable(),
+      ),
     })
     .nullish(),
 });
@@ -160,7 +162,26 @@ const REVIEW_STATES: Record<string, PrReviewInfo["state"]> = {
 };
 
 /** Submitted reviews, oldest first; a pending one is only its author's draft. */
-function mapReviews(nodes: ReadonlyArray<z.infer<typeof ReviewNode> | null> | undefined): PrReviewInfo[] {
+/**
+ * Logins whose comments are the board's own beside the token's: on a cloud server, which reads as its app, the app's
+ * owner, whose machines and own hands post as them (ADR 0034). Lower case. Empty on a board, where the token is theirs.
+ */
+export type OwnLogins = ReadonlySet<string>;
+const NO_OWN_LOGINS: OwnLogins = new Set();
+
+/** Whether the signed-in account wrote it, or one of `own`. */
+const isOwn = (
+  node:
+    | { viewerDidAuthor?: boolean | null | undefined; author?: { login: string } | null | undefined }
+    | null
+    | undefined,
+  own: OwnLogins,
+): boolean => node?.viewerDidAuthor === true || (own.size > 0 && own.has(node?.author?.login.toLowerCase() ?? "\0"));
+
+function mapReviews(
+  nodes: ReadonlyArray<z.infer<typeof ReviewNode> | null> | undefined,
+  own: OwnLogins,
+): PrReviewInfo[] {
   return (nodes ?? []).flatMap((node) => {
     const state = node && REVIEW_STATES[node.state.toUpperCase()];
     if (!node || !state) return [];
@@ -170,7 +191,7 @@ function mapReviews(nodes: ReadonlyArray<z.infer<typeof ReviewNode> | null> | un
         author: node.author?.login ?? null,
         state,
         submittedAt: node.submittedAt ?? null,
-        own: node.viewerDidAuthor ?? false,
+        own: isOwn(node, own),
         trusted: TRUSTED.has(node.authorAssociation?.toUpperCase() ?? ""),
         hasBody: (node.body ?? "").trim() !== "",
         marked: isSailMarked(node.body),
@@ -183,6 +204,7 @@ function mapReviews(nodes: ReadonlyArray<z.infer<typeof ReviewNode> | null> | un
 /** The conversation comments read, oldest first, without their bodies. */
 function mapConversationComments(
   nodes: ReadonlyArray<z.infer<typeof ConversationCommentNode> | null> | undefined,
+  own: OwnLogins,
 ): PrConversationCommentInfo[] {
   return (nodes ?? []).flatMap((c): PrConversationCommentInfo[] =>
     c && typeof c.databaseId === "number"
@@ -191,7 +213,7 @@ function mapConversationComments(
             id: c.databaseId,
             author: c.author?.login ?? null,
             createdAt: c.createdAt,
-            own: c.viewerDidAuthor ?? false,
+            own: isOwn(c, own),
             trusted: TRUSTED.has(c.authorAssociation?.toUpperCase() ?? ""),
             marked: isSailMarked(c.body),
           },
@@ -204,9 +226,9 @@ function mapConversationComments(
 const newestComment = (thread: ReviewThreadNode) => thread.comments.nodes.findLast((c) => c !== null) ?? null;
 
 /** What Sail's reply as the newest comment of the thread says, or null when someone else spoke last. */
-function threadReply(thread: ReviewThreadNode): ReturnType<typeof parseSailReply> {
+function threadReply(thread: ReviewThreadNode, own: OwnLogins): ReturnType<typeof parseSailReply> {
   const latest = thread.latest?.nodes.at(-1);
-  return latest?.viewerDidAuthor === true ? parseSailReply(latest.body ?? "") : null;
+  return isOwn(latest, own) ? parseSailReply(latest?.body ?? "") : null;
 }
 
 /**
@@ -214,10 +236,10 @@ function threadReply(thread: ReviewThreadNode): ReturnType<typeof parseSailReply
  * signed-in account answered last: Sail posts as the user, and its reply said what it fixed or declined, so
  * asking again would only let two review bots ping-pong.
  */
-function mapReviewComments(threads: z.infer<typeof GraphqlPr>["reviewThreads"]): PrReviewCommentInfo[] {
+function mapReviewComments(threads: z.infer<typeof GraphqlPr>["reviewThreads"], own: OwnLogins): PrReviewCommentInfo[] {
   return (threads?.nodes ?? [])
     .flatMap((thread) =>
-      thread && !thread.isResolved && newestComment(thread)?.viewerDidAuthor !== true ? thread.comments.nodes : [],
+      thread && !thread.isResolved && !isOwn(newestComment(thread), own) ? thread.comments.nodes : [],
     )
     .flatMap((c): PrReviewCommentInfo[] =>
       c && typeof c.databaseId === "number"
@@ -227,7 +249,7 @@ function mapReviewComments(threads: z.infer<typeof GraphqlPr>["reviewThreads"]):
               author: c.author?.login ?? null,
               createdAt: c.createdAt,
               reviewId: c.pullRequestReview?.databaseId ?? null,
-              own: c.viewerDidAuthor ?? false,
+              own: isOwn(c, own),
               trusted: TRUSTED.has(c.authorAssociation?.toUpperCase() ?? ""),
             },
           ]
@@ -237,7 +259,10 @@ function mapReviewComments(threads: z.infer<typeof GraphqlPr>["reviewThreads"]):
 }
 
 /** The unresolved threads that have a node id, in GitHub's order, as the poll keeps them. */
-export function mapReviewThreads(nodes: ReadonlyArray<ReviewThreadNode | null> | undefined): PrReviewThreadInfo[] {
+export function mapReviewThreads(
+  nodes: ReadonlyArray<ReviewThreadNode | null> | undefined,
+  own: OwnLogins = NO_OWN_LOGINS,
+): PrReviewThreadInfo[] {
   return (nodes ?? []).flatMap((thread): PrReviewThreadInfo[] => {
     if (!thread || thread.isResolved || !thread.id) return [];
     const newest = newestComment(thread);
@@ -246,7 +271,7 @@ export function mapReviewThreads(nodes: ReadonlyArray<ReviewThreadNode | null> |
         id: thread.id,
         canResolve: thread.viewerCanResolve ?? false,
         lastCommentId: newest?.databaseId ?? null,
-        ownLast: newest?.viewerDidAuthor === true,
+        ownLast: isOwn(newest, own),
         lastReviewId: newest?.pullRequestReview?.databaseId ?? null,
         lastAuthor: newest ? (newest.author?.login ?? "") : null,
         lastTrusted: TRUSTED.has(newest?.authorAssociation?.toUpperCase() ?? ""),
@@ -256,12 +281,15 @@ export function mapReviewThreads(nodes: ReadonlyArray<ReviewThreadNode | null> |
 }
 
 /** The unresolved threads of the fresh read, with their first comment and what Sail's newest reply says. */
-export function mapReviewThreadDetails(nodes: ReadonlyArray<ReviewThreadNode | null>): ReviewThreadDetail[] {
+export function mapReviewThreadDetails(
+  nodes: ReadonlyArray<ReviewThreadNode | null>,
+  own: OwnLogins = NO_OWN_LOGINS,
+): ReviewThreadDetail[] {
   const byId = new Map(nodes.flatMap((t) => (t?.id ? [[t.id, t] as const] : [])));
-  return mapReviewThreads(nodes).map((info) => {
+  return mapReviewThreads(nodes, own).map((info) => {
     const thread = byId.get(info.id)!;
     const root = thread.root?.nodes[0];
-    const reply = threadReply(thread);
+    const reply = threadReply(thread, own);
     return {
       ...info,
       rootCommentId: root?.databaseId ?? null,
@@ -271,7 +299,7 @@ export function mapReviewThreadDetails(nodes: ReadonlyArray<ReviewThreadNode | n
       speakers: [
         ...new Set([
           ...(root ? [root.author?.login ?? ""] : []),
-          ...thread.comments.nodes.flatMap((c) => (c && c.viewerDidAuthor !== true ? [c.author?.login ?? ""] : [])),
+          ...thread.comments.nodes.flatMap((c) => (c && !isOwn(c, own) ? [c.author?.login ?? ""] : [])),
         ]),
       ],
       reply: reply?.kind ?? null,
@@ -369,7 +397,7 @@ export function allowedMergeMethods(repo: {
 }
 
 /** Maps one pull request, and the repo it lives in, to a PrSnapshot. */
-export function mapPrSnapshot(input: GraphqlPr, repoInput: GraphqlRepo): PrSnapshot {
+export function mapPrSnapshot(input: GraphqlPr, repoInput: GraphqlRepo, own: OwnLogins = NO_OWN_LOGINS): PrSnapshot {
   const pr = GraphqlPr.parse(input);
   const repo = GraphqlRepo.parse(repoInput);
   const rawState = pr.state.toUpperCase();
@@ -392,7 +420,7 @@ export function mapPrSnapshot(input: GraphqlPr, repoInput: GraphqlRepo): PrSnaps
   const mergeMethods = allowedMergeMethods(repo);
   const optionalChecks = mapOptionalChecks(rollup);
   const mergeState = asMergeState(pr.mergeStateStatus);
-  const threads = mapReviewThreads(pr.reviewThreads?.nodes);
+  const threads = mapReviewThreads(pr.reviewThreads?.nodes, own);
   return {
     state,
     title: pr.title,
@@ -410,11 +438,11 @@ export function mapPrSnapshot(input: GraphqlPr, repoInput: GraphqlRepo): PrSnaps
     canMerge: CAN_MERGE.has(repo.viewerPermission?.toUpperCase() ?? ""),
     headOid: pr.headRefOid || null,
     isCrossRepository: pr.isCrossRepository ?? false,
-    reviews: mapReviews(pr.reviews?.nodes),
-    reviewComments: mapReviewComments(pr.reviewThreads),
+    reviews: mapReviews(pr.reviews?.nodes, own),
+    reviewComments: mapReviewComments(pr.reviewThreads, own),
     reviewThreads: threads,
     unresolvedThreads: (pr.reviewThreads?.nodes ?? []).filter((t) => t && !t.isResolved).length,
-    conversationComments: mapConversationComments(pr.comments?.nodes),
+    conversationComments: mapConversationComments(pr.comments?.nodes, own),
     headCommittedAt: headCommit?.committedDate ?? null,
   };
 }
@@ -439,7 +467,7 @@ const THREAD_FIELDS = `reviewThreads(last: 30) { nodes { id isResolved viewerCan
 const THREAD_DETAIL_FIELDS = `reviewThreads(last: 100) { nodes { id isResolved viewerCanResolve
         root: comments(first: 1) { nodes { databaseId author { login } pullRequestReview { databaseId } } }
         ${COMMENT_FIELDS}
-        latest: comments(last: 1) { nodes { body viewerDidAuthor } }
+        latest: comments(last: 1) { nodes { body viewerDidAuthor author { login } } }
       } }`;
 const prFields = (
   numberVar: string,

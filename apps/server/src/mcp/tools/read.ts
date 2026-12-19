@@ -13,8 +13,9 @@ import {
   type HandoffMode,
   type TaskStatus,
   type Project,
-  runOnLocked,
+  withBoardNote,
   type TaskDetail,
+  MACHINE_IMAGE_PREFIX,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { planSkillFor, tasksToPlan } from "../../services/planning.ts";
@@ -30,25 +31,33 @@ import {
   summaryLine,
 } from "../format.ts";
 import {
+  callerMachine,
   boardUrl,
+  boardWhere,
   childLogbook,
   epicBranchOf,
   findProject,
+  isConnector,
+  machineScoped,
   hasProjectRef,
   projectFields,
+  projectRefText,
   run,
   safeProject,
-  t3LaunchBlocker,
+  NOT_LET,
+  agentsMayStart,
+  startRefusal,
+  threadCallerRefusal,
   epicDeliveryHint,
   taskField,
   textResult,
   type ToolRegistrar,
+  directOnCortex,
 } from "../shared.ts";
 import { openRoundPointer } from "./reviews.ts";
 import { renderLogbook } from "../logbookFormat.ts";
-import { taskRunsOn } from "../../services/runOn.ts";
+import { machineLine } from "../machines.ts";
 import { fixPrsTrustedBots } from "../../sail/automations/fixPrs.ts";
-import type { Services } from "../../services/types.ts";
 
 const HOUR_MS = 3_600_000;
 
@@ -86,7 +95,59 @@ function withOpenRoundPointer(detail: string, task: TaskDetail): string {
  * Orientation and lookup tools: board_overview, list_projects, list_tasks, get_task, epic_overview, and
  * get_handoff_prompt.
  */
-export const registerReadTools: ToolRegistrar = (server, { services, ctx, client }) => {
+export const registerReadTools: ToolRegistrar = (server, tc) => {
+  const { services, ctx } = tc;
+
+  /**
+   * What start_task_thread would do now for each of the epic's tasks left to start, from the check the tool itself
+   * makes (integrations.launchWhere): where a T3 Code thread would start, where only a CLI session would, and why the
+   * rest can't start now.
+   */
+  const startLine = (epic: TaskDetail): string => {
+    const otherwise = "Start the rest as subagents or with prompts for the user.";
+    if (!agentsMayStart(tc)) return `Starting tasks: start_task_thread isn't available. ${NOT_LET}. ${otherwise}`;
+    const open = epic.children.filter((t) => t.status !== "done" && !t.manual && !t.archivedAt);
+    if (open.length === 0) return "Starting tasks: none left to start.";
+    const t3 = new Map<string, string[]>();
+    const session = new Map<string, string[]>();
+    const refused: string[] = [];
+    const where = (taskId: string, via: "t3" | "session") => {
+      try {
+        const machine = ctx.integrations.launchWhere(taskId, via);
+        // As start_task_thread refuses this caller there (M3).
+        const callerRefused = ctx.config.role === "cortex" ? threadCallerRefusal(tc.fromRun, machine) : null;
+        return callerRefused ? { why: callerRefused } : { machine };
+      } catch (error) {
+        return { why: error instanceof Error ? error.message.replace(/[.\s]+$/, "") : String(error) };
+      }
+    };
+    const add = (into: Map<string, string[]>, name: string, label: string) =>
+      into.set(name, [...(into.get(name) ?? []), label]);
+    for (const task of open) {
+      const label = taskLabel(task);
+      const before = startRefusal(services, task, defaultHandoffMode(task));
+      if (before) {
+        refused.push(`${label}: ${before.message.replace(/[.\s]+$/, "")}`);
+        continue;
+      }
+      const thread = where(task.id, "t3");
+      if ("machine" in thread) {
+        add(t3, thread.machine?.name ?? "this machine", label);
+        continue;
+      }
+      const cli = where(task.id, "session");
+      if ("machine" in cli) add(session, `${cli.machine?.name ?? "this machine"} (${thread.why})`, label);
+      else refused.push(`${label}: ${thread.why}`);
+    }
+    const on = (groups: Map<string, string[]>) =>
+      [...groups].map(([name, labels]) => `${labels.join(", ")} on ${name}`).join("; ");
+    const parts = [
+      t3.size ? `T3 Code is available for ${on(t3)}.` : "",
+      session.size ? `Only a CLI session (via: "session") for ${on(session)}.` : "",
+      refused.length ? `Can't start now: ${refused.join("; ")}. ${otherwise}` : "",
+    ];
+    return `Starting tasks (start_task_thread): ${parts.filter(Boolean).join(" ")}`;
+  };
   server.registerTool(
     "board_overview",
     {
@@ -102,10 +163,16 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
     (args) =>
       run(() => {
         const snapshot = services.board.snapshot();
-        const active = snapshot.tasks.filter((t) => !t.archivedAt);
+        const active = machineScoped(
+          services,
+          snapshot.tasks.filter((t) => !t.archivedAt),
+          tc.onlyMachine,
+        );
         const lines: string[] = [];
         if (snapshot.projects.length === 0) {
-          lines.push("The board is empty. add_to_backlog or create_task with your workspacePath to start a project.");
+          lines.push(
+            `The board is empty. add_to_backlog or create_task with your workspacePath (through your runner) or your repository to start a project.`,
+          );
         }
         for (const project of snapshot.projects.filter((p) => !p.archivedAt)) {
           const inProject = active.filter((t) => t.projectId === project.id);
@@ -126,11 +193,11 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
           }
         }
         if (hasProjectRef(args)) {
-          const project = findProject(services, args);
+          const project = findProject(services, args, callerMachine(tc));
           lines.push("");
           if (!project) {
             lines.push(
-              `No project for ${args.workspacePath ?? args.projectId} yet — it is created on first add_to_backlog/create_task.`,
+              `No project for ${projectRefText(args)} yet — it is created on first add_to_backlog/create_task.`,
             );
           } else {
             const open = active.filter((t) => t.projectId === project.id && t.status !== "done");
@@ -179,11 +246,11 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
         if (from >= to) throw new AppError("VALIDATION", "since must be before until");
         let projectId: string | undefined;
         if (hasProjectRef(args)) {
-          const project = findProject(services, args);
-          if (!project) return textResult(`No Logbook for ${args.workspacePath ?? args.projectId}: no such project.`);
+          const project = findProject(services, args, callerMachine(tc));
+          if (!project) return textResult(`No Logbook for ${projectRefText(args)}: no such project.`);
           projectId = project.id;
         }
-        return textResult(renderLogbook(services.logbook.between(from, to, projectId)));
+        return textResult(renderLogbook(services.logbook.between(from, to, projectId, tc.onlyMachine)));
       }),
   );
 
@@ -191,7 +258,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
     "list_projects",
     {
       title: "List projects",
-      description: "Lists projects (swimlanes) on the board with their ids and workspace paths.",
+      description: "Lists projects (swimlanes) on the board with their ids, workspace paths and repositories.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -217,7 +284,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
     },
     (args) =>
       run(() => {
-        const project = hasProjectRef(args) ? findProject(services, args) : null;
+        const project = hasProjectRef(args) ? findProject(services, args, callerMachine(tc)) : null;
         const templates = services.templates.list(project ? { projectId: project.id } : undefined);
         // An unknown project has no templates of its own, only the board-wide ones.
         const shown = hasProjectRef(args) && !project ? templates.filter((t) => t.projectId === null) : templates;
@@ -256,11 +323,11 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
       run(() => {
         let projectId: string | undefined;
         if (hasProjectRef(args)) {
-          const project = findProject(services, args);
-          if (!project) return textResult(`No tasks yet for ${args.workspacePath ?? args.projectId}.`);
+          const project = findProject(services, args, callerMachine(tc));
+          if (!project) return textResult(`No tasks yet for ${projectRefText(args)}.`);
           projectId = project.id;
         }
-        const tasks = services.tasks.summaries({
+        const all = services.tasks.summaries({
           ...(projectId ? { projectId } : {}),
           ...(args.status ? { status: args.status } : {}),
           ...(args.query ? { query: args.query } : {}),
@@ -269,6 +336,10 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
           ...(args.includeArchived ? { includeArchived: true } : {}),
           ...(args.epic ? { epicId: services.tasks.resolveId(args.epic) } : {}),
         });
+        // attentionOnly matched every flag; a run limited to one machine's runs doesn't see the others' Sail flags.
+        const tasks = machineScoped(services, all, tc.onlyMachine).filter(
+          (t) => !args.attentionOnly || t.attention.length > 0,
+        );
         if (tasks.length === 0) return textResult("No matching tasks.");
         const limit = args.limit ?? 100;
         const shown = tasks.slice(0, limit);
@@ -302,8 +373,12 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
         "The 'where was I' call. Full task detail: description, plan context, every phase/step with its status " +
         "and id (1.2 [x] ...), the current step, links with live PR/thread state, and recent Logbook entries including " +
         "handover notes. ALWAYS call this before resuming work on an existing task, then act on any 'Missing links' " +
-        "it lists (the task's ticket and, if you're working on it, your own session or thread). Images the user pasted into the text (a screenshot of a bug) " +
-        "are listed under 'Images' with their absolute file paths: open them with your file tools.",
+        (directOnCortex(tc)
+          ? "it lists (the task's ticket). Images the user pasted into the text (a screenshot of a bug) "
+          : "it lists (the task's ticket and, if you're working on it, your own session or thread). Images the user pasted into the text (a screenshot of a bug) ") +
+        (directOnCortex(tc)
+          ? "are listed under 'Images' with their addresses on this server: fetch them to look at them."
+          : "are listed under 'Images' with their absolute file paths: open them with your file tools."),
       inputSchema: {
         task: taskField,
         logbook: z
@@ -318,20 +393,36 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
     },
     (args) =>
       run(() => {
-        const task = services.tasks.detail(services.tasks.resolveId(args.task));
+        const [task] = machineScoped(
+          services,
+          [services.tasks.detail(services.tasks.resolveId(args.task))],
+          tc.onlyMachine,
+        ) as [TaskDetail];
         const detail = renderTaskDetail(task, safeProject(services, task.projectId), {
           logbook: args.logbook ?? 10,
           labelsInUse: services.labels.usage(),
-          sessionHarness: harnessOfClient(client()),
+          // The call reaches Cortex as the machine's, so the agent's client is the one its runner read.
+          sessionHarness: harnessOfClient(tc.passedOn?.client),
           progress: { now: Date.now() },
           autoReview: services.reviews.effectiveAutoReview(task.id),
-          images: services.attachments.forTask(task.id),
+          // For a machine's agent, which can't sign in here: names the machine fetches each by and puts its file's
+          // path in place of (ADR 0042).
+          images: tc.passedOn
+            ? services.attachments
+                .forTask(task.id)
+                .map((image) => ({ ...image, path: `${MACHINE_IMAGE_PREFIX}${image.id}` }))
+            : services.attachments.forTask(task.id),
+          ...(tc.passedOn ? {} : { imagesUrl: `${boardUrl(ctx)}/api/attachments` }),
           ticketSystems: services.settings.get().ticketSystems,
           trustedBots: fixPrsTrustedBots(services, task),
           modelSettings: services.settings.get(),
           epicBranch: epicBranchOf(services, task),
-          startsOn: startsOnOf(services, task),
-          ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task) } : {}),
+          canApprove: isConnector(),
+          boardLine: boardWhere(tc),
+          machineLine: machineLine(ctx, task),
+          // Only an agent on a machine has a session or thread the board can open there.
+          selfLinkHints: Boolean(tc.passedOn),
+          ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task, tc.onlyMachine) } : {}),
         });
         return textResult(withOpenRoundPointer(detail, task));
       }),
@@ -345,14 +436,18 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
         "How every task in an epic is getting on, in one call: each task's status, progress and current step, " +
         "anything needing attention (blocked steps, failing PRs, open review findings), its review round, its live " +
         "T3 thread, its latest note and its newest activity. Use it to monitor an epic's tasks, however they were " +
-        "started (T3 threads, subagents or sessions the user opened), and whether T3 Code can start them " +
-        "(start_task_thread). get_task on the epic shows the same list.",
+        "started (T3 threads, subagents or sessions the user opened), and which of them start_task_thread can start " +
+        "now, on which machine, as a T3 Code thread or only a CLI session. get_task on the epic shows the same list.",
       inputSchema: { task: taskField.describe('The epic: "#12", "12" or its uuid.') },
       annotations: { readOnlyHint: true },
     },
     (args) =>
       run(() => {
-        const epic = services.tasks.detail(services.tasks.resolveId(args.task));
+        const [epic] = machineScoped(
+          services,
+          [services.tasks.detail(services.tasks.resolveId(args.task))],
+          tc.onlyMachine,
+        ) as [TaskDetail];
         if (epic.kind !== "epic") {
           throw new AppError(
             "VALIDATION",
@@ -363,15 +458,12 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
         }
         const project = safeProject(services, epic.projectId);
         const header = `Epic ${taskLabel(epic)} ${epic.title} [${statusLabel(epic.status)}]  ·  ${projectLabel(project)}`;
-        const blocker = project ? t3LaunchBlocker(ctx, project) : "its project is missing";
-        const t3 = blocker
-          ? `T3 Code: not available (${blocker}). Start tasks as subagents or with prompts for the user.`
-          : `T3 Code: available. start_task_thread starts a task in a new thread${epic.integrationBranch ? ` from ${epic.integrationBranch}` : ""}; message_task_thread talks to it.`;
+        const t3 = project ? startLine(epic) : "Starting tasks: its project is missing.";
         const delivery = deliveryLine(epic) ?? "Delivery: pull requests to the default branch, which the user merges.";
-        const hint = epicDeliveryHint(services, epic.id);
+        const hint = epicDeliveryHint(ctx, epic.id);
         const ask = hint ? `\n\nEpic delivery not chosen:\n- ${hint}` : "";
         return textResult(
-          `${header}\n${delivery}\n${t3}\n\n${renderEpicChildren(epic, childLogbook(services, epic), services.settings.get())}${ask}`,
+          `${header}\n${delivery}\n${t3}\n\n${renderEpicChildren(epic, childLogbook(services, epic, tc.onlyMachine), services.settings.get())}${ask}`,
         );
       }),
   );
@@ -424,7 +516,7 @@ export const registerReadTools: ToolRegistrar = (server, { services, ctx, client
           });
           return textResult(`Plan prompt for ${planningSessionLabel(tasks).replace(/^Planning /, "")}. Pass it on as it is:
 ---
-${prompt}
+${withBoardNote(prompt, ctx.server?.ref() ?? null)}
 ---`);
         }
         if (!args.task) throw new AppError("VALIDATION", "Pass task, or tasks to plan several at once");
@@ -462,17 +554,8 @@ ${model}`
           : "";
         return textResult(`${head}
 ---
-${prompt}
+${withBoardNote(prompt, ctx.server?.ref() ?? null)}
 ---${tail}`);
       }),
   );
 };
-
-/** Where a task that hasn't started is set to run, for get_task's Machine line; null for this machine. */
-function startsOnOf(services: Services, task: TaskDetail): { machineName: string; source: "task" | "project" } | null {
-  if (task.kind === "epic" || task.manual || task.hold || runOnLocked(task)) return null;
-  const where = taskRunsOn(services, task.id);
-  return where.machineName && where.source !== "board"
-    ? { machineName: where.machineName, source: where.source }
-    : null;
-}

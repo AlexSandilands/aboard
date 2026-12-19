@@ -1,4 +1,16 @@
-import { attachmentUrl, storageKey, type ApiErrorBody, type ApiErrorCode, type TaskAttachment } from "@repo/contracts";
+import {
+  attachmentUrl,
+  BOARDS_PATH,
+  storageKey,
+  type ApiErrorBody,
+  type ApiErrorCode,
+  type BoardList,
+  type TaskAttachment,
+} from "@repo/contracts";
+import { OFFLINE_MESSAGE } from "~/state/connection.logic";
+import { isOffline } from "~/state/connection";
+import { boardKnown, pinBoard, toBoard } from "./boardAddress";
+import { needsSignIn, signInUrl } from "./signIn.logic";
 
 export class ApiError extends Error {
   constructor(
@@ -33,34 +45,78 @@ function authToken(): string | null {
 /** The SSE stream URL; EventSource can't send headers, so the token rides in the query. */
 export function eventsUrl(): string {
   const token = authToken();
-  return token ? `/events?token=${encodeURIComponent(token)}` : "/events";
+  return toBoard(token ? `/events?token=${encodeURIComponent(token)}` : "/events");
 }
 
 /** Where an `<img>` loads an attachment from; it can't send a header, so the token rides in the query. */
 export function attachmentSrc(id: string): string {
   const token = authToken();
-  return token ? `${attachmentUrl(id)}?token=${encodeURIComponent(token)}` : attachmentUrl(id);
+  return toBoard(token ? `${attachmentUrl(id)}?token=${encodeURIComponent(token)}` : attachmentUrl(id));
 }
 
-/** Where an image found in a project's folder loads from, for an `<img>` or a fetch; the token rides in the query. */
-export function iconCandidateSrc(projectId: string, path: string): string {
-  const query = new URLSearchParams({ path });
-  const token = authToken();
-  if (token) query.set("token", token);
-  return `/api/projects/${encodeURIComponent(projectId)}/icon-candidates/file?${query}`;
+let pinning: Promise<void> | null = null;
+let listing: Promise<BoardList> | null = null;
+
+/**
+ * The board list from an address without a board, once at a time: the page's own read of it and `boardReady` share it,
+ * and its answer names the page's board.
+ */
+function listBoards(): Promise<BoardList> {
+  listing ??= send<BoardList>(BOARDS_PATH, "GET").then(
+    (list) => {
+      listing = null;
+      pinBoard(list.current);
+      return list;
+    },
+    (error: unknown) => {
+      listing = null;
+      throw error;
+    },
+  );
+  return listing;
+}
+
+/**
+ * Settles once requests know their board. At an address without one the server answers for its default board, which
+ * archiving this one changes, so nothing is sent until it has said which board the page opened on: reads, writes,
+ * uploads and the event stream alike. One question at a time; a failed one is asked again by the next request.
+ */
+export function boardReady(): Promise<void> {
+  if (boardKnown()) return Promise.resolve();
+  pinning ??= listBoards().then(
+    () => undefined,
+    (error: unknown) => {
+      pinning = null;
+      throw error;
+    },
+  );
+  return pinning;
+}
+
+/** Refuses an edit while the board is offline, rather than leave it to a request that can't arrive. */
+function assertOnline(): void {
+  if (isOffline()) throw new ApiError("CONFLICT", OFFLINE_MESSAGE, 0);
+}
+
+/** Takes the browser to the server's sign-in when its session is over. The request still fails as it would. */
+function signInIfNeeded(status: number): void {
+  if (needsSignIn(status)) window.location.assign(signInUrl(window.location));
 }
 
 /** Uploads an image (the body is the file itself). `taskId` is null in the new-task box, whose task isn't created yet. */
 export async function uploadAttachment(file: Blob, filename: string, taskId: string | null): Promise<TaskAttachment> {
+  assertOnline();
+  await boardReady();
   const token = authToken();
   const query = new URLSearchParams({ filename, ...(taskId ? { taskId } : {}) });
-  const res = await fetch(`/api/attachments?${query}`, {
+  const res = await fetch(toBoard(`/api/attachments?${query}`), {
     method: "POST",
     headers: { "content-type": file.type, ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: file,
   });
   const json = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) {
+    signInIfNeeded(res.status);
     const err = (json as ApiErrorBody | null)?.error;
     throw new ApiError(
       err?.code ?? "INTERNAL",
@@ -72,17 +128,26 @@ export async function uploadAttachment(file: Blob, filename: string, taskId: str
   return json as TaskAttachment;
 }
 
-/** JSON fetch against the server. Throws ApiError with the server's error code. */
+/** JSON fetch against this board. Throws ApiError with the server's error code. */
 export async function api<T>(
   path: string,
   init?: { method?: string; body?: unknown; signal?: AbortSignal },
 ): Promise<T> {
+  const method = init?.method ?? (init?.body === undefined ? "GET" : "POST");
+  if (method !== "GET") assertOnline();
+  // Reading the board list needs no board: it is how the page learns its own. Anything else waits for that.
+  if (path === BOARDS_PATH && method === "GET" && !boardKnown()) return listBoards() as Promise<T>;
+  await boardReady();
+  return send<T>(path, method, init);
+}
+
+async function send<T>(path: string, method: string, init?: { body?: unknown; signal?: AbortSignal }): Promise<T> {
   const token = authToken();
   const headers: Record<string, string> = {};
   if (init?.body !== undefined) headers["content-type"] = "application/json";
   if (token) headers.authorization = `Bearer ${token}`;
-  const res = await fetch(path, {
-    method: init?.method ?? (init?.body === undefined ? "GET" : "POST"),
+  const res = await fetch(toBoard(path), {
+    method,
     headers,
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),
     signal: init?.signal,
@@ -90,10 +155,40 @@ export async function api<T>(
   if (res.status === 204) return undefined as T;
   const json = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) {
+    signInIfNeeded(res.status);
     const err = (json as ApiErrorBody | null)?.error;
     throw new ApiError(
       err?.code ?? "INTERNAL",
       err?.message ?? `Request failed (${res.status})`,
+      res.status,
+      err?.details,
+    );
+  }
+  return json as T;
+}
+
+/** Sends bytes as they are (a part of a file being uploaded) and reads JSON back, as `api` does. */
+export async function apiBytes<T>(
+  path: string,
+  body: Blob,
+  init?: { method?: string; signal?: AbortSignal },
+): Promise<T> {
+  assertOnline();
+  await boardReady();
+  const token = authToken();
+  const res = await fetch(toBoard(path), {
+    method: init?.method ?? "PUT",
+    headers: { "content-type": "application/octet-stream", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body,
+    signal: init?.signal,
+  });
+  const json = (await res.json().catch(() => null)) as unknown;
+  if (!res.ok) {
+    signInIfNeeded(res.status);
+    const err = (json as ApiErrorBody | null)?.error;
+    throw new ApiError(
+      err?.code ?? "INTERNAL",
+      err?.message ?? `Upload failed (${res.status})`,
       res.status,
       err?.details,
     );

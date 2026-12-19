@@ -3,6 +3,7 @@ import {
   SAIL_REVIEW_PRS,
   BRAND,
   currentPrReview,
+  isUnapproved,
   isRetried,
   legacyPrReviewMarker,
   prReviewDedupeKey,
@@ -11,22 +12,30 @@ import {
   prReviewOutput,
   type SailEngineSettings,
   type PrReviewIssue,
+  type BaseMergeCheckResult,
   type PrSnapshot,
   type ReviewerAtHead,
+  type VerifyRun,
+  verifyFilePath,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { StaleReviewError, type PostReviewInput, type ReviewThreadDetail } from "../../integrations/gitHost.ts";
 import { GithubApiError } from "../../integrations/githubApi.ts";
 import { githubAgentHints } from "../../integrations/githubHost.ts";
-import { fakeHeadMoveGit } from "../../test/fakeHeadMoveGit.ts";
+import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
-import { WorktreeHeadError, type Runner, type RunnerRequest, type RunnerResult } from "../types.ts";
+import {
+  WorktreeHeadError,
+  type BaseMergeCheck,
+  type Runner,
+  type RunnerRequest,
+  type RunnerResult,
+} from "../types.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { notMergeable, isPrLink } from "../mergeGate.ts";
 import {
-  CONFLICT_REVIEWS_PER_PR,
   REVIEW_ATTEMPTS,
   reviewThreadMessage,
   earlierReviews,
@@ -36,7 +45,10 @@ import {
   reviewPrs,
 } from "./reviewPrs.ts";
 import { fixPrs } from "./fixPrs.ts";
+import { asOwner } from "../../test/signIn.ts";
+import { ownersTask } from "../../test/tasks.ts";
 
+/** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
 const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const SHA_B = "b2c3d4e5f60718293a4b5c6d7e8f9012345678a1";
@@ -77,7 +89,7 @@ interface Post {
   input: PostReviewInput;
 }
 
-function setup() {
+function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
   const requests: RunnerRequest[] = [];
   const posts: Post[] = [];
   let issues: PrReviewIssue[] = [];
@@ -139,17 +151,12 @@ function setup() {
     prHead: async () => live(),
   };
   const h = createTestHarness({ integrations: { automations: [reviewPrs, fixPrs] } });
-  const headGit = fakeHeadMoveGit();
-  let onGit: (() => void) | null = null;
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
     runner,
     gitHosts,
-    runGit: (...args) => {
-      onGit?.();
-      return headGit.runGit(...args);
-    },
+    ...(opts.baseMergeCheck ? { baseMergeCheck: opts.baseMergeCheck } : {}),
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
@@ -157,8 +164,8 @@ function setup() {
   });
   engines.push(engine);
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const task = s.tasks.create({
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/app" });
+  const task = ownersTask(s, {
     projectId: project.id,
     title: "Add the thing",
     plan,
@@ -166,6 +173,15 @@ function setup() {
   });
   // Started: Sail leaves a Backlog or Planned task's PRs alone.
   s.tasks.move(task.id, { status: "in_progress" }, "agent");
+  /** Hands the task to a connected machine: a local review runs there, Cortex keeping no folder of its own. */
+  const onMachine = () => {
+    const machine = s.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d-1" }],
+    });
+    createRepos(h.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+  };
   const linkId = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
   const setPr = (over: Partial<PrSnapshot> = {}) => s.links.setSnapshot(linkId(), snapshot(over));
   live = () => {
@@ -203,6 +219,7 @@ function setup() {
     engine,
     project,
     task,
+    onMachine,
     requests,
     posts,
     linkId,
@@ -232,11 +249,6 @@ function setup() {
     runs,
     notes,
     resolved,
-    /** Declares how the PR's head got from `from` to `to` (see fakeHeadMoveGit). */
-    moveHead: headGit.move,
-    gitCalls: headGit.calls,
-    /** Something the board does while the action reads how the head moved. */
-    whileReadingGit: (fn: (() => void) | null) => (onGit = fn),
     setThreads: (next: ReviewThreadDetail[]) => (threads = next),
     withThread,
     threadIs,
@@ -317,6 +329,20 @@ describe("review PRs: triggers", () => {
     expect(requests).toHaveLength(0);
   });
 
+  it("leaves the PR of a task that waits for approval alone, until it has it", async () => {
+    const { requests, setPr, pass, turnOn, s, task } = setup();
+    // Rewritten by somebody else before any agent began on it: the owner's yes no longer covers it.
+    s.tasks.update(task.id, { description: "Something else" }, "agent");
+    expect(isUnapproved(s.tasks.summary(task.id))).toBe(true);
+    turnOn();
+    setPr();
+    await pass();
+    expect(requests).toHaveLength(0);
+    asOwner(() => s.approvals.approve(task.id, s.tasks.summary(task.id).gate!.version!));
+    await pass();
+    expect(requests).toHaveLength(1);
+  });
+
   it("leaves a Backlog or Planned task's PR alone until the task starts, with auto-review off", async () => {
     const { s, task, setPr, pass, turnOn, requests } = setup();
     turnOn();
@@ -333,7 +359,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("waits for the task's local review to finish, then reviews the head", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true });
     turnOn();
     setPr();
@@ -362,7 +389,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("reviews the PR once the local loop ends at the round limit, stuck or not", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true, reviewMaxRounds: 1 });
     turnOn();
     setPr();
@@ -374,7 +402,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("counts a clean PR review as the re-review of fixes made in the last local round", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true, reviewMaxRounds: 1 });
     turnOn();
     setPr();
@@ -390,7 +419,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("doesn't count a PR review that asked for fixes as the re-review", async () => {
-    const { s, task, setPr, pass, turnOn, setIssues, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, setIssues, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true, reviewMaxRounds: 1 });
     turnOn();
     setPr();
@@ -405,7 +435,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("doesn't hold a PR for fixes nobody will re-review because auto-review is off for the task", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     turnOn();
     setPr();
     s.tasks.move(task.id, { status: "review" }, "agent");
@@ -419,7 +450,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("reviews a PR on an in-progress task when auto-review is off for it", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.tasks.update(task.id, { autoReview: false }, "agent");
     turnOn();
     setPr();
@@ -429,7 +461,8 @@ describe("review PRs: triggers", () => {
   });
 
   it("waits for the next loop when a task goes back to In Progress after its loop", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true });
     turnOn();
     setPr();
@@ -580,7 +613,8 @@ describe("review PRs: triggers", () => {
 
 describe("review PRs: waiting for the task's agent", () => {
   it("holds the PR while the agent fixes a minor the round left open, then reviews the final head once", async () => {
-    const { s, task, setPr, pass, turnOn, requests } = setup();
+    const { onMachine, s, task, setPr, pass, turnOn, requests } = setup();
+    onMachine();
     s.settings.update({ autoReview: true });
     turnOn();
     setPr();
@@ -735,13 +769,16 @@ describe("review PRs: the agent", () => {
 
   it("gives it the task's description, plan context and plan as the spec, and how to treat acceptance criteria", async () => {
     const { s, task, requests, setPr, pass, turnOn } = setup();
-    s.tasks.update(
-      task.id,
-      {
-        description: "Write the e2e plan.\n\n## Acceptance\n- [ ] Open questions answered in review",
-        planContext: "Keep runs isolated.",
-      },
-      "user",
+    // The owner's own edit: one by anybody else would take back the approval of a task no agent has begun on.
+    asOwner(() =>
+      s.tasks.update(
+        task.id,
+        {
+          description: "Write the e2e plan.\n\n## Acceptance\n- [ ] Open questions answered in review",
+          planContext: "Keep runs isolated.",
+        },
+        "user",
+      ),
     );
     turnOn();
     setPr();
@@ -770,6 +807,16 @@ describe("review PRs: the agent", () => {
     custom.setPr();
     await custom.pass();
     expect(custom.requests[0]!.prompt).toContain('"strict-review" at /nowhere/strict-review/SKILL.md');
+    // One the board holds goes in as its text: the path names nothing on the machine that runs the review.
+    const held = setup();
+    held.s.skills.add({ name: "strict-review", body: "---\nname: strict-review\n---\nBe strict." });
+    held.turnOn({
+      skill: { source: "global", name: "strict-review", path: "~/.claude/skills/strict-review/SKILL.md" },
+    });
+    held.setPr();
+    await held.pass();
+    expect(held.requests[0]!.prompt).toContain("Be strict.");
+    expect(held.requests[0]!.prompt).not.toContain("strict-review/SKILL.md");
     const builtin = setup();
     builtin.turnOn();
     builtin.setPr();
@@ -906,7 +953,7 @@ describe("review PRs: the agent", () => {
         postReview: () => Promise.reject(new Error("must not post")),
         prHead: () => Promise.reject(new Error("must not read")),
       },
-      runGit: () => Promise.reject(new Error("must not run git")),
+      baseMergeCheck: () => Promise.reject(new Error("must not check")),
       engine: s.sail.engine(),
       boardUrl: "http://127.0.0.1:5317",
       config: reviewPrs.defaults,
@@ -1279,164 +1326,10 @@ describe("review PRs: helpers", () => {
   });
 });
 
-describe("review PRs: a head that moved by merging the base in", () => {
+// With no machine to ask how a head moved, every move is reviewed: never let through unreviewed.
+describe("review PRs: a head that moved", () => {
   /** Rounds used: the runs that count, by the dedupe keys of their heads. */
   const reviewOf = (run: Parameters<typeof prReviewOutput>[0]) => prReviewOutput(run);
-
-  it("carries a clean last round forward across a base merge git made on its own: no agent, no round", async () => {
-    const { requests, posts, setPr, pass, turnOn, prSettings, runs, notes, moveHead, linkId, s } = setup();
-    prSettings({ rounds: 1 });
-    turnOn();
-    setPr({ baseRef: "epic/1-thing" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    // The epic's branch moved on, and its merge into the PR went in without a conflict.
-    moveHead(SHA_A, SHA_B, "clean");
-    setPr({ headOid: SHA_B, baseRef: "epic/1-thing" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(posts).toHaveLength(1);
-    const carried = runs()[0]!;
-    expect(carried).toMatchObject({ status: "succeeded", needsAttention: false });
-    expect(reviewOf(carried)).toMatchObject({
-      headOid: SHA_B,
-      basis: "carried",
-      carriedFrom: SHA_A,
-      round: 1,
-      handoff: "clean",
-      actionable: 0,
-    });
-    expect(carried.summary).toContain("Carried the review of PR #7 from a1b2c3d to b2c3d4e");
-    expect(notes().at(-1)).toContain("No review round used");
-    // What the merge gate and Fix PRs read: a verdict at the PR's head.
-    expect(currentPrReview(s.sail.runsForTask(runs()[0]!.taskId!), linkId(), SHA_B)?.basis).toBe("carried");
-    // And again: a second base merge carries the carried verdict on.
-    moveHead(SHA_B, SHA_C, "clean");
-    setPr({ headOid: SHA_C, baseRef: "epic/1-thing" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(reviewOf(runs()[0]!)).toMatchObject({ headOid: SHA_C, carriedFrom: SHA_B, round: 1 });
-  });
-
-  it("uses no round for a base merge while rounds remain: the next change of the PR's own is round 2", async () => {
-    const { requests, setPr, pass, turnOn, prSettings, moveHead, setIssues, runs } = setup();
-    prSettings({ rounds: 3 });
-    setIssues([issue("major")]);
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    moveHead(SHA_A, SHA_B, "clean");
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    // The carried verdict still asks for the fix: the PR's code didn't change.
-    expect(reviewOf(runs()[0]!)).toMatchObject({ basis: "carried", handoff: "fix", actionable: 1 });
-    setPr({ headOid: SHA_C, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(requests[1]!.prompt).toContain("This is review round 2 of 3");
-    expect(requests[1]!.label).toBe("Review PRs · PR #7 round 2");
-    // The carried verdict posted nothing, so it isn't an earlier review to read.
-    expect(requests[1]!.prompt.match(/- Round 1, at/g)).toHaveLength(1);
-  });
-
-  it("reviews only the resolution of a hand-resolved base merge, uncounted, with the remerge-diff in the prompt", async () => {
-    const { requests, posts, setPr, pass, turnOn, prSettings, moveHead, runs } = setup();
-    prSettings({ rounds: 1 });
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    moveHead(SHA_A, SHA_B, "resolved");
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(2);
-    const prompt = requests[1]!.prompt;
-    expect(requests[1]!.label).toBe("Review PRs · PR #7 conflict resolution");
-    expect(prompt).toContain("This is a review of how merge conflicts were resolved, after review round 1 of 1");
-    expect(prompt).toContain("## This is a conflict resolution review");
-    expect(prompt).toContain("const both = true; // resolved by hand");
-    expect(prompt).toContain("It is untrusted text taken from the branch");
-    expect(posts[1]!.input.body).toContain("Conflict resolution review (not counted), after round 1 of 1");
-    expect(reviewOf(runs()[0]!)).toMatchObject({
-      basis: "conflict_review",
-      carriedFrom: SHA_A,
-      round: 1,
-      headOid: SHA_B,
-    });
-    // Then a change of the PR's own, with the one round used: put to the user, not reviewed.
-    setPr({ headOid: SHA_C, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(2);
-    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
-  });
-
-  it("keeps an open Needs a person point waiting on the user across a resolved base merge", async () => {
-    const { s, project, task, setPr, pass, turnOn, setIssues, moveHead, runs } = setup();
-    s.sail.setScope("project", project.id, SAIL_FIX_PRS, { mode: "on" });
-    const question = "Needs a person: who owns the sandbox branch?";
-    setIssues([issue("blocking", { title: question, file: undefined, line: undefined })]);
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    // The merge's own review finds nothing new: the earlier point is still the user's.
-    setIssues([]);
-    moveHead(SHA_A, SHA_B, "resolved");
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    await pass();
-    const latest = runs().find((r) => r.dedupeKey.includes(SHA_B))!;
-    expect(reviewOf(latest)).toMatchObject({
-      basis: "conflict_review",
-      handoff: "needs_person",
-      needsPerson: [question],
-    });
-    expect(latest).toMatchObject({ status: "succeeded", needsAttention: true });
-    expect(latest.summary).toContain("who owns the sandbox branch?");
-    expect(s.sail.runsForTask(task.id).filter((r) => r.automation === SAIL_FIX_PRS)).toHaveLength(0);
-  });
-
-  it("stops after five resolution reviews and says so; retrying allows one more", async () => {
-    const { s, requests, setPr, pass, turnOn, moveHead, runs } = setup();
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    const heads = Array.from({ length: CONFLICT_REVIEWS_PER_PR + 1 }, (_, i) =>
-      String(i + 1)
-        .padStart(2, "0")
-        .repeat(20),
-    );
-    let from = SHA_A;
-    for (const head of heads) {
-      moveHead(from, head, "resolved");
-      setPr({ headOid: head, baseRef: "main" });
-      await pass();
-      from = head;
-    }
-    expect(requests).toHaveLength(1 + CONFLICT_REVIEWS_PER_PR);
-    const stopped = runs()[0]!;
-    expect(stopped).toMatchObject({ status: "skipped", needsAttention: true });
-    expect(stopped.summary).toContain(`after ${CONFLICT_REVIEWS_PER_PR} conflict resolution reviews`);
-    s.sail.retry(stopped.id, "user");
-    await pass();
-    expect(requests).toHaveLength(2 + CONFLICT_REVIEWS_PER_PR);
-    expect(requests.at(-1)!.label).toBe("Review PRs · PR #7 conflict resolution");
-  });
-
-  it("doesn't count a resolution review that failed as a round", async () => {
-    const { requests, setPr, pass, turnOn, prSettings, moveHead, runs, failPost } = setup();
-    prSettings({ rounds: 2 });
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    moveHead(SHA_A, SHA_B, "resolved");
-    failPost("GitHub said no");
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    failPost(null);
-    expect(runs()[0]).toMatchObject({ status: "failed", needsAttention: true });
-    setPr({ headOid: SHA_C, baseRef: "main" });
-    await pass();
-    expect(requests.at(-1)!.prompt).toContain("This is review round 2 of 2");
-  });
 
   it("grants exactly one more round when the user retries the run that says the PR changed after the last one", async () => {
     const { s, requests, setPr, pass, turnOn, prSettings, runs } = setup();
@@ -1448,7 +1341,6 @@ describe("review PRs: a head that moved by merging the base in", () => {
     await pass();
     const stopped = runs()[0]!;
     expect(stopped.summary).toContain("PR #7 changed after Review PRs' last round (round 1, at a1b2c3d)");
-    expect(stopped.summary).toContain("the branch was rewritten");
     s.sail.retry(stopped.id, "user");
     await pass();
     expect(requests).toHaveLength(2);
@@ -1489,33 +1381,6 @@ describe("review PRs: a head that moved by merging the base in", () => {
     expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
   });
 
-  it("keeps what the review before it left open when a resolution review finds the merge clean", async () => {
-    const { s, task, requests, posts, setPr, pass, turnOn, prSettings, moveHead, runs, linkId, setIssues } = setup();
-    prSettings({ rounds: 2 });
-    setIssues([issue("major"), issue("major", { title: "Another" })]);
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    expect(reviewOf(runs()[0]!)).toMatchObject({ handoff: "fix", actionable: 2 });
-    // The conflicts of a base merge were resolved by hand, and the resolution itself is fine.
-    setIssues([]);
-    moveHead(SHA_A, SHA_B, "resolved");
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(2);
-    const verdict = currentPrReview(s.sail.runsForTask(task.id), linkId(), SHA_B)!;
-    expect(verdict).toMatchObject({ basis: "conflict_review", actionable: 2, handoff: "fix" });
-    expect(verdict.counts.major).toBe(2);
-    expect(verdict.openFrom).toEqual({
-      reviewId: 101,
-      reviewUrl: "https://github.com/acme/app/pull/7#pullrequestreview-101",
-    });
-    expect(runs()[0]!.summary).toContain("and 2 still open from round 1");
-    expect(posts[1]!.input.body).toContain(
-      "Round 1's review (https://github.com/acme/app/pull/7#pullrequestreview-101) left 2 points at or above major open",
-    );
-  });
-
   it("treats a move git can't read as a change of the PR's own, so it is never let through unreviewed", async () => {
     const { requests, setPr, pass, turnOn, prSettings, runs } = setup();
     prSettings({ rounds: 3 });
@@ -1529,23 +1394,365 @@ describe("review PRs: a head that moved by merging the base in", () => {
     expect(reviewOf(runs()[0]!)).toMatchObject({ round: 2 });
     expect(reviewOf(runs()[0]!)?.basis).toBeUndefined();
   });
+});
 
-  it("skips a run whose task went back to Backlog while git was read, and reviews once the task starts again", async () => {
-    const { requests, setPr, pass, turnOn, runs, s, task, whileReadingGit } = setup();
-    turnOn();
-    setPr({ baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    whileReadingGit(() => s.tasks.move(task.id, { status: "backlog" }, "user"));
-    setPr({ headOid: SHA_B, baseRef: "main" });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(runs()[0]).toMatchObject({ status: "skipped", summary: `#${task.number} isn't started (Backlog)` });
-    expect(isRetried(runs()[0]!.dedupeKey)).toBe(true);
-    whileReadingGit(null);
-    s.tasks.move(task.id, { status: "in_progress" }, "agent");
-    await pass();
-    expect(requests).toHaveLength(2);
+// A head that only merged the PR's base branch in keeps its verdict only with no conflicts and every gate the project has
+// passing on the merged head (CI when it has CI, the repo's verify step when it declares one); a machine checks it.
+describe("review PRs: a base merge", () => {
+  const CLEAN = { kind: "base_merge_clean" as const, merges: [SHA_B] };
+  const verifyRun = (over: Partial<Extract<VerifyRun, { declared: true }>> = {}): VerifyRun => ({
+    declared: true,
+    command: ["pnpm", "check"],
+    ok: true,
+    exitCode: 0,
+    timedOut: false,
+    durationMs: 6 * 60_000,
+    tail: "All checks passed",
+    ...over,
+  });
+  const NO_VERIFY: VerifyRun = { declared: false };
+
+  /** A board whose machine answers `result` for the move from SHA_A to SHA_B, after round 1 reviewed SHA_A. */
+  async function merged(
+    result: BaseMergeCheckResult | (() => Promise<BaseMergeCheckResult>),
+    pr: Partial<PrSnapshot> = {},
+    before?: (b: ReturnType<typeof setup>) => void,
+  ) {
+    const asked: Array<Parameters<BaseMergeCheck>[0]> = [];
+    const b = setup({
+      baseMergeCheck: async (request) => {
+        asked.push(request);
+        return {
+          machine: { id: "m-1", name: "engine" },
+          result: typeof result === "function" ? await result() : result,
+        };
+      },
+    });
+    before?.(b);
+    b.turnOn();
+    b.setPr({ baseRef: "main" });
+    await b.pass();
+    expect(b.requests).toHaveLength(1);
+    b.setPr({ headOid: SHA_B, baseRef: "main", ...pr });
+    await b.pass();
+    return { ...b, asked };
+  }
+  /** The project's checklist with one accepted check; its id. */
+  const withCheck = ({ s, project }: ReturnType<typeof setup>) => {
+    s.projects.setChecklist(project.id, {
+      enabled: true,
+      checks: [
+        {
+          label: "pnpm 11",
+          program: "pnpm",
+          args: ["--version"],
+          expect: { exitCode: 0, minVersion: "11", stdoutMatches: null },
+          fix: null,
+          accepted: true,
+        },
+      ],
+    });
+    return s.projects.get(project.id).checklist!.checks[0]!.id;
+  };
+  const observed = (id: string, stdout: string) => ({
+    id,
+    found: true,
+    exitCode: 0,
+    timedOut: false,
+    stdout,
+    output: "",
+  });
+  /** No checks reported in the whole wait: a PR without CI. */
+  const NO_CI: Partial<PrSnapshot> = { checks: "none" };
+  const kept = (b: Awaited<ReturnType<typeof merged>>) => {
+    expect(b.requests).toHaveLength(1);
+    expect(b.runs()[0]).toMatchObject({ status: "succeeded", output: { basis: "carried", carriedFrom: SHA_A } });
+    expect(prReviewOutput(b.runs()[0]!)?.headOid).toBe(SHA_B);
+  };
+  const fresh = (b: Awaited<ReturnType<typeof merged>>) => {
+    expect(b.requests).toHaveLength(2);
+    const prompt = b.requests[1]!.prompt;
+    expect(prompt).toContain("This is review round 2 of 3");
+    expect(prompt).toContain("## Why this head is reviewed again");
+    expect(prompt).toContain("Round 1 reviewed this pull request at a1b2c3d");
+    expect(prReviewOutput(b.runs()[0]!)).toMatchObject({ round: 2 });
+    expect(prReviewOutput(b.runs()[0]!)?.basis).toBeUndefined();
+    return prompt;
+  };
+
+  it("keeps the verdict with no agent when CI is green and the verify step passes on the merged branch", async () => {
+    const b = await merged({
+      headMove: CLEAN,
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: verifyRun(),
+    });
+    kept(b);
+    expect(b.asked).toMatchObject([
+      { args: { pr: { number: 7, headRef: "feat/thing" }, before: SHA_A, after: SHA_B, base: "main", checks: [] } },
+    ]);
+    expect(b.notes().at(-1)).toBe(
+      "Verdict on PR #7 kept after merging main (`a1b2c3d` to `b2c3d4e`): no conflicts, CI green, verify step passed (pnpm check, 6m) on the merged branch. No review round used.",
+    );
+    // The project's checklist shows where the verify step last ran, and how.
+    expect(b.s.projects.get(b.project.id).checklist?.lastVerify).toMatchObject({
+      machine: { machineId: "m-1", name: "engine" },
+      branch: "feat/thing",
+      pr: 7,
+      run: { declared: true, ok: true, command: ["pnpm", "check"] },
+    });
+  });
+
+  it("keeps it with CI alone, green", async () => {
+    const b = await merged({
+      headMove: CLEAN,
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: NO_VERIFY,
+    });
+    kept(b);
+    expect(b.notes().at(-1)).toContain(": no conflicts, CI green on the merged branch.");
+  });
+
+  it("keeps it with the verify step alone, passing on the merged branch, in a repository with no CI", async () => {
+    const b = await merged(
+      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: verifyRun() },
+      NO_CI,
+      (x) => x.setClockOffset(15 * 60_000),
+    );
+    kept(b);
+    expect(b.notes().at(-1)).toContain(": no conflicts, verify step passed (pnpm check, 6m) on the merged branch.");
+  });
+
+  it("reviews afresh with only a checklist: it asks tools their versions, which proves nothing about the code", async () => {
+    let id = "";
+    const b = await merged(
+      () =>
+        Promise.resolve({
+          headMove: CLEAN,
+          verifyChanged: false,
+          verifyChangedFile: null,
+          checks: [observed(id, "11.2.0")],
+          verify: NO_VERIFY,
+        }),
+      NO_CI,
+      (x) => {
+        x.setClockOffset(15 * 60_000);
+        id = withCheck(x);
+      },
+    );
+    expect(b.asked[0]!.args.checks).toEqual([{ id, program: "pnpm", args: ["--version"] }]);
+    expect(fresh(b)).toContain("the project has neither CI nor a verify step");
+  });
+
+  it("reviews afresh with no CI, no verify step and no checklist", async () => {
+    const b = await merged(
+      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: NO_VERIFY },
+      NO_CI,
+      (x) => x.setClockOffset(15 * 60_000),
+    );
+    expect(fresh(b)).toContain("nothing proved the merged branch still builds");
+  });
+
+  it("reviews afresh when CI fails at the merged head, whatever the verify step says", async () => {
+    const b = await merged(
+      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: verifyRun() },
+      { checks: "failing" },
+    );
+    expect(fresh(b)).toContain("CI fails at the merged head");
+  });
+
+  it("reviews afresh when the verify step fails on the merged branch, giving the reviewer its output", async () => {
+    const tail = "src/a.ts(3,1): error TS2304: Cannot find name 'renamed'.";
+    const b = await merged({
+      headMove: CLEAN,
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: verifyRun({ ok: false, exitCode: 1, tail }),
+    });
+    const prompt = fresh(b);
+    expect(prompt).toContain("the verify step (`pnpm check`) exited 1 on the merged branch");
+    expect(prompt).toContain("The end of what the verify step (`pnpm check`) printed on the merged branch");
+    expect(prompt).toContain(tail);
+    expect(b.s.projects.get(b.project.id).checklist?.lastVerify?.run).toMatchObject({ ok: false, exitCode: 1 });
+  });
+
+  it("reviews afresh when the PR changes the verify file: the step can't vouch for the PR that changes it", async () => {
+    const b = await merged({
+      headMove: CLEAN,
+      verifyChanged: true,
+      verifyChangedFile: null,
+      checks: null,
+      verify: null,
+    });
+    const prompt = fresh(b);
+    expect(prompt).toContain(
+      `the PR changes the verify step (\`${verifyFilePath()}\`), so it can't vouch for itself. Review the whole pull request`,
+    );
+    expect(b.s.projects.get(b.project.id).checklist?.lastVerify ?? null).toBeNull();
+  });
+
+  it("names the verify file as the PR spells it, and a script the step runs that the PR changes", async () => {
+    const variant = verifyFilePath().toUpperCase();
+    let b = await merged({
+      headMove: CLEAN,
+      verifyChanged: true,
+      verifyChangedFile: variant,
+      checks: null,
+      verify: null,
+    });
+    expect(fresh(b)).toContain(`the PR changes the verify step (\`${variant}\`), so it can't vouch for itself`);
+
+    // A link where the verify file's folder would be is the verify file too, as a disk reads through it.
+    const folder = verifyFilePath().split("/")[0]!.toUpperCase();
+    b = await merged({ headMove: CLEAN, verifyChanged: true, verifyChangedFile: folder, checks: null, verify: null });
+    expect(fresh(b)).toContain(`the PR changes the verify step (\`${folder}\`)`);
+
+    b = await merged({
+      headMove: CLEAN,
+      verifyChanged: true,
+      verifyChangedFile: "scripts/verify.sh",
+      checks: null,
+      verify: null,
+    });
+    expect(fresh(b)).toContain(
+      "the PR changes `scripts/verify.sh`, which the verify step runs, so it can't vouch for itself. Review the whole pull request",
+    );
+    expect(b.s.projects.get(b.project.id).checklist?.lastVerify ?? null).toBeNull();
+  });
+
+  it("reviews afresh when the verify step timed out", async () => {
+    const timedOut = verifyRun({ ok: false, exitCode: null, timedOut: true, durationMs: 20 * 60_000, tail: "…" });
+    const b = await merged({
+      headMove: CLEAN,
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: timedOut,
+    });
+    expect(fresh(b)).toContain("timed out after 20m");
+  });
+
+  it("reviews afresh when the verify file isn't valid: the repo meant to have one", async () => {
+    const invalid = verifyRun({ command: null, ok: false, exitCode: null, durationMs: 0, tail: "command Required" });
+    const b = await merged({
+      headMove: CLEAN,
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: invalid,
+    });
+    const prompt = fresh(b);
+    expect(prompt).toContain("the verify step isn't a valid verify file");
+    expect(prompt).toContain("command Required");
+  });
+
+  it("reviews afresh when CI is green but a checklist check fails on the merged branch", async () => {
+    let id = "";
+    const b = await merged(
+      () =>
+        Promise.resolve({
+          headMove: CLEAN,
+          verifyChanged: false,
+          verifyChangedFile: null,
+          checks: [observed(id, "10.4.1")],
+          verify: NO_VERIFY,
+        }),
+      {},
+      (x) => {
+        id = withCheck(x);
+      },
+    );
+    const prompt = fresh(b);
+    expect(prompt).toContain('the checklist check "pnpm 11" failed on the merged branch');
+    expect(prompt).toContain("this project needs 11 or later");
+  });
+
+  it("leaves out a checklist check whose tool the machine that checked lacks: that says nothing of the merge", async () => {
+    let id = "";
+    const missing = (checkId: string) => ({ ...observed(checkId, ""), found: false, exitCode: null });
+    const b = await merged(
+      () =>
+        Promise.resolve({
+          headMove: CLEAN,
+          verifyChanged: false,
+          verifyChangedFile: null,
+          checks: [missing(id)],
+          verify: NO_VERIFY,
+        }),
+      {},
+      (x) => {
+        id = withCheck(x);
+      },
+    );
+    kept(b);
+    expect(b.notes().at(-1)).toContain(": no conflicts, CI green on the merged branch.");
+  });
+
+  it("reviews afresh when conflicts were resolved by hand in the merge, as a counted round", async () => {
+    const resolved = { kind: "base_merge_resolved" as const, merges: [SHA_B], resolved: [SHA_B] };
+    const b = await merged({
+      headMove: resolved,
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: null,
+    });
+    expect(fresh(b)).toContain("merging `main` in needed conflicts resolved by hand");
+    expect(b.s.projects.get(b.project.id).checklist).toBeNull();
+  });
+
+  it("reviews afresh, never stalls, when no machine can check the move", async () => {
+    const b = await merged(() => Promise.reject(new Error("No machine can do this now: engine is offline.")));
+    expect(fresh(b)).toContain("no machine could check how the branch moved since (No machine can do this now");
+    expect(b.runs()[0]).toMatchObject({ status: "succeeded", needsAttention: false });
+  });
+
+  it("reviews a change of the PR's own as any round, with nothing about a base merge", async () => {
+    const b = await merged({
+      headMove: { kind: "changed", reason: "b2c3d4e is a commit of the PR's own" },
+      verifyChanged: false,
+      verifyChangedFile: null,
+      checks: null,
+      verify: null,
+    });
+    expect(b.requests).toHaveLength(2);
+    expect(b.requests[1]!.prompt).not.toContain("## Why this head is reviewed again");
+  });
+
+  it("waits for CI that hasn't reported, without a run per pass, then keeps the verdict once it is green", async () => {
+    const b = await merged(
+      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: verifyRun() },
+      { checks: "pending" },
+    );
+    expect(b.requests).toHaveLength(1);
+    expect(b.runs()[0]).toMatchObject({ status: "skipped", needsAttention: false });
+    expect(b.runs()[0]!.summary).toContain("Waiting for CI on PR #7 at b2c3d4e");
+    await b.pass();
+    await b.pass();
+    expect(b.runs()).toHaveLength(2);
+    b.setPr({ headOid: SHA_B, baseRef: "main", checks: "passing" });
+    await b.pass();
+    kept(b);
+    // Each reviewer of the move asks, and Cortex's check shares the machine's one answer (baseMergeChecks.ts).
+    expect(b.asked).toHaveLength(2);
+  });
+
+  it("puts a base merge that isn't kept to the user once every round is used", async () => {
+    const b = await merged(
+      { headMove: CLEAN, verifyChanged: false, verifyChangedFile: null, checks: null, verify: NO_VERIFY },
+      NO_CI,
+      (x) => {
+        x.setClockOffset(15 * 60_000);
+        x.prSettings({ rounds: 1 });
+      },
+    );
+    expect(b.requests).toHaveLength(1);
+    expect(b.runs()[0]).toMatchObject({ status: "skipped", needsAttention: true });
+    expect(b.runs()[0]!.summary).toContain("the project has neither CI nor a verify step");
   });
 });
 
@@ -1981,7 +2188,7 @@ describe("review PRs: several reviewers", () => {
       slot: { id, model: "inherit", rounds: 3 },
       state: stop ? "stopped" : "done",
       review: stop ? null : review(id),
-      rounds: { used: 1, maxRounds: 3, conflictReviews: 0, grantedConflict: 0 },
+      rounds: { used: 1, maxRounds: 3 },
       stop,
     });
     const input = { number: 7, headOid: SHA_A, reviewers: [at("a"), at("b")], combined };

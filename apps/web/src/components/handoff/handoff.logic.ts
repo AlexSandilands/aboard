@@ -3,13 +3,11 @@ import {
   cliSessionAvailability,
   clampRuntimeMode,
   defaultBaseRef,
-  type AgentCliStatus,
   type AgentHarness,
   type AppSettings,
   type CustomHandoffWorkspace,
   type PlanSkillRef,
   providerActive,
-  providerOfHarness,
   type Project,
   type T3IntegrationStatus,
   type T3LaunchModel,
@@ -53,7 +51,8 @@ export function followupEpicBranch(
 }
 
 /**
- * "New T3 Code thread" needs a running T3, a token and a project T3 could know (by id or folder). A task
+ * "New T3 Code thread" needs T3 Code added and on in Settings → Agents → Providers and not hidden from the menus, a
+ * running T3, a token and a project T3 could know (by id or folder). A task
  * can have several threads (a follow-up for conflicts, a review, …), so linked ones don't hide it. Whether T3 really has the project is only known once the dialog loads its options.
  */
 export function canStartT3Thread(
@@ -62,25 +61,8 @@ export function canStartT3Thread(
   t3: Pick<T3IntegrationStatus, "detected">,
   settings: HandoffSettings | undefined,
 ): boolean {
-  return showHandoffActions(task) && canStartProjectT3Thread(project, t3, settings);
-}
-
-/** The skill a project's planning sessions follow: its own, else the board's, else the built-in one. */
-export const planSkillOf = (
-  project: Pick<Project, "planSkill">,
-  settings: Pick<AppSettings, "planSkill"> | undefined,
-): PlanSkillRef => project.planSkill ?? settings?.planSkill ?? { source: "builtin" };
-
-/**
- * A thread about a project as a whole (Suggest epics) needs the same: T3 Code added and on in Settings → Agents → Providers, a
- * running T3, a token, a folder. Either way the user can hide T3 from the menus in settings.
- */
-export function canStartProjectT3Thread(
-  project: Pick<Project, "t3ProjectId" | "workspaceRoot"> | undefined,
-  t3: Pick<T3IntegrationStatus, "detected">,
-  settings: HandoffSettings | undefined,
-): boolean {
   return (
+    showHandoffActions(task) &&
     t3.detected &&
     settings?.t3TokenSet === true &&
     providerActive(settings, "t3-code") &&
@@ -89,28 +71,13 @@ export function canStartProjectT3Thread(
   );
 }
 
-type HandoffSettings = Pick<AppSettings, "t3TokenSet" | "providers"> & Partial<Pick<AppSettings, "handoffMenus">>;
+/** The skill a project's planning sessions follow: its own, else the board's, else the built-in one. */
+export const planSkillOf = (
+  project: Pick<Project, "planSkill">,
+  settings: Pick<AppSettings, "planSkill"> | undefined,
+): PlanSkillRef => project.planSkill ?? settings?.planSkill ?? { source: "builtin" };
 
-/**
- * The CLIs the menus offer a new session in: the providers added and on that run here, less those the user hid from
- * the menus. Codex and Antigravity are among them: they can't be given a session id, so their sessions link themselves
- * (selfLinkLine).
- */
-export const handoffClis = (
-  clis: readonly AgentCliStatus[] | undefined,
-  settings: (Pick<AppSettings, "providers"> & Partial<Pick<AppSettings, "handoffMenus">>) | undefined,
-): AgentHarness[] => {
-  const menus: Partial<Record<AgentHarness, boolean>> | undefined = settings?.handoffMenus;
-  return (clis ?? [])
-    .filter(
-      (cli) =>
-        cli.available &&
-        LAUNCHABLE_HARNESSES.includes(cli.harness) &&
-        providerActive(settings, providerOfHarness(cli.harness)) &&
-        menus?.[cli.harness] !== false,
-    )
-    .map((cli) => cli.harness);
-};
+type HandoffSettings = Pick<AppSettings, "t3TokenSet" | "providers"> & Partial<Pick<AppSettings, "handoffMenus">>;
 
 /** A CLI the hand-off menu offers a session in, and why it can't open there when the machine's checks say so. */
 export interface HandoffCli {
@@ -120,20 +87,18 @@ export interface HandoffCli {
 }
 
 /**
- * The CLIs the menus offer for a task a machine holds: its session runs there, so whether the CLI is installed here
- * doesn't matter. Each provider added, on and shown in the menus, turned off only when the machine's checks say it
- * can't open (cliSessionAvailability); anything not known for sure leaves it on, for the launch's own check.
+ * The CLIs the menus offer for a task a machine holds: its session runs there, so the server has no providers of its own
+ * to add (docs/features/agent-sessions.md#started-by-a-cloud-board). Each one shown in the menus, turned off only when
+ * the machine's checks say it can't open (cliSessionAvailability); anything not known for sure leaves it on, for the
+ * launch's own check.
  */
 export function heldHandoffClis(
-  settings: (Pick<AppSettings, "providers"> & Partial<Pick<AppSettings, "handoffMenus">>) | undefined,
+  settings: Partial<Pick<AppSettings, "handoffMenus">> | undefined,
   machine: Parameters<typeof cliSessionAvailability>[0] | undefined,
-  now: number = Date.now(),
 ): HandoffCli[] {
   const menus: Partial<Record<AgentHarness, boolean>> | undefined = settings?.handoffMenus;
-  return LAUNCHABLE_HARNESSES.filter(
-    (harness) => providerActive(settings, providerOfHarness(harness)) && menus?.[harness] !== false,
-  ).map((harness) => {
-    const found = machine ? cliSessionAvailability(machine, harness, now) : null;
+  return LAUNCHABLE_HARNESSES.filter((harness) => menus?.[harness] !== false).map((harness) => {
+    const found = machine ? cliSessionAvailability(machine, harness) : null;
     return { harness, unavailable: found?.state === "unavailable" ? found.reason : null };
   });
 }
@@ -351,7 +316,6 @@ export interface Picks {
 export function initialPicks(
   options: T3LaunchOptions,
   subject: {
-    checkout?: boolean;
     integrationBranch?: string | null;
     fixBranch?: string | null;
     /** A custom hand-off's workspace, which the dialog opens on. */
@@ -364,7 +328,6 @@ export function initialPicks(
     options.defaults.runtimeMode,
     options.providers.find((p) => p.instanceId === selection?.instanceId),
   );
-  if (subject.checkout) return { selection, runtimeMode, choice: { mode: "current", ref: null } };
   const preset = subject.workspace
     ? presetWorkspaceChoice(options, subject.workspace, subject.integrationBranch ?? null)
     : null;

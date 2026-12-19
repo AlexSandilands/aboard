@@ -5,11 +5,14 @@ import type { DefaultBranchMergeInput } from "../../integrations/gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
 import { mergeTaskPr } from "../../integrations/mergeTaskPr.ts";
 import { MergeTargetError } from "../../integrations/prMerge.ts";
+import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
-import { NO_RUNNER } from "../types.ts";
+import { NO_BASE_MERGE_CHECK, NO_RUNNER } from "../types.ts";
 import { mergeEpicPrs } from "./mergeEpicPrs.ts";
+import { ownersTask } from "../../test/tasks.ts";
 
+/** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
 const plan = { phases: [{ title: "Do", steps: [{ title: "it", status: "done" as const }] }] };
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const SHA_B = "b2c3d4e5f60718293a4b5c6d7e8f9012345678a1";
@@ -66,7 +69,12 @@ function setup() {
   const gitHosts: GitHostActions = {
     ...NO_GIT_HOSTS,
     mergeAutoMergeTask: (taskId, input, actor) =>
-      mergeTaskPr({ services: s, merges, hosts: { resolve: async () => null } }, taskId, input, actor),
+      mergeTaskPr(
+        { services: s, merges, hosts: { resolve: async () => null, forHost: () => null } },
+        taskId,
+        input,
+        actor,
+      ),
     rereadPr: async (link) => {
       reread.push(link.id);
       tick();
@@ -85,9 +93,9 @@ function setup() {
     log: { warn: () => {} },
   });
   engines.push(engine);
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/app" });
   const flaggedTask = (n: number, over: { autoMerge?: boolean; epicId?: string } = {}) => {
-    const task = s.tasks.create({
+    const task = ownersTask(s, {
       projectId: project.id,
       title: `Task ${n}`,
       plan,
@@ -204,7 +212,7 @@ describe("Merge ready PRs: Into main", () => {
   });
 
   it("waits while it isn't reviewed, changes are requested, checks are red, it conflicts or GitHub hasn't said", async () => {
-    const { s, flaggedTask, setPr, pass, turnOn, runs, merged } = setup();
+    const { s, db, flaggedTask, setPr, pass, turnOn, runs, merged } = setup();
     const task = flaggedTask(4);
     turnOn();
     for (const over of [
@@ -219,7 +227,13 @@ describe("Merge ready PRs: Into main", () => {
       await pass();
     }
     expect(merged).toEqual([]);
-    // Green and clean, but its local review is still going.
+    // Green and clean, but its local review is still going: on the machine the task is on, Cortex keeping no folder.
+    const machine = s.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d-1" }],
+    });
+    createRepos(db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
     s.reviews.openRound(task.id, { trigger: "manual", actor: "user", force: true });
     setPr(task.id);
     await pass();
@@ -246,7 +260,7 @@ describe("Merge ready PRs: Into main", () => {
       services: s,
       runner: NO_RUNNER,
       gitHosts: { ...NO_GIT_HOSTS, mergeAutoMergeTask: () => Promise.reject(new Error("must not merge")) },
-      runGit: () => Promise.reject(new Error("must not run git")),
+      baseMergeCheck: NO_BASE_MERGE_CHECK,
       engine: s.sail.engine(),
       boardUrl: "",
       config: { intoMain: true },

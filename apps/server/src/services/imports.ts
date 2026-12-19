@@ -13,6 +13,7 @@ import type { ImportRecord } from "../db/repos/imports.ts";
 import { toLink } from "../db/repos/links.ts";
 import { AppError, notFound } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
+import { asRequester } from "./requester.ts";
 import type { ImportCompletion, ImportResult, ImportsService, SettingsService, TasksService } from "./types.ts";
 
 /** Actor recorded for what the background import changes. */
@@ -52,7 +53,10 @@ function issueIdentity(source: { kind: "ticket"; ref: TicketRef } | { kind: "iss
 /** Tasks created from a ticket or a GitHub issue: the state of filling in their details in the background. */
 export function createImportsService(
   core: Core,
-  deps: { tasks: () => TasksService; settings: SettingsService },
+  deps: {
+    tasks: () => TasksService;
+    settings: SettingsService;
+  },
 ): ImportsModule {
   const { repos } = core;
 
@@ -210,8 +214,35 @@ export function createImportsService(
       });
     },
 
+    sentTo(taskId, machine) {
+      core.write((fx) => {
+        const record = repos.imports.get(taskId);
+        if (record?.status !== "pending") return;
+        repos.imports.update({
+          ...record,
+          machineName: machine.name,
+          machineId: machine.machineId,
+          waiting: null,
+          updatedAt: nowIso(),
+        });
+        fx.detail(taskId);
+      });
+    },
+
+    wait(taskId, reason) {
+      core.write((fx) => {
+        const record = repos.imports.get(taskId);
+        if (record?.status !== "pending" || (record.waiting === reason && record.machineName === null)) return;
+        repos.imports.update({ ...record, machineName: null, waiting: reason, updatedAt: nowIso() });
+        fx.detail(taskId);
+      });
+    },
+
     complete(taskId, result: ImportResult): ImportCompletion {
-      return core.write((fx) => {
+      const read = recordOf(taskId);
+      // What comes in is others' text, whoever pasted the issue.
+      const requester = { kind: "import" as const, id: null, name: read.sourceUrl };
+      const work = (fx: Effects): ImportCompletion => {
         const record = recordOf(taskId);
         const task = deps.tasks().detail(taskId);
         const source = parseImportSource(record.sourceUrl, deps.settings.get().ticketSystems);
@@ -239,17 +270,34 @@ export function createImportsService(
               result.epic,
             )
           : [];
-        repos.imports.update({ ...record, status: "done", error: null, updatedAt: nowIso() });
+        repos.imports.update({
+          ...record,
+          status: "done",
+          error: null,
+          machineName: null,
+          machineId: null,
+          waiting: null,
+          updatedAt: nowIso(),
+        });
         fx.log(taskId, IMPORT_ACTOR, "imported", { source: record.sourceUrl });
         return { childImports };
-      });
+      };
+      return asRequester(requester, () => core.write(work));
     },
 
     fail(taskId, message) {
       const error = message.length > ERROR_MAX ? `${message.slice(0, ERROR_MAX - 1)}…` : message;
       core.write((fx) => {
         const record = recordOf(taskId);
-        repos.imports.update({ ...record, status: "failed", error, updatedAt: nowIso() });
+        repos.imports.update({
+          ...record,
+          status: "failed",
+          error,
+          machineName: null,
+          machineId: null,
+          waiting: null,
+          updatedAt: nowIso(),
+        });
         fx.log(taskId, IMPORT_ACTOR, "import_failed", { source: record.sourceUrl, error });
       });
     },
@@ -259,7 +307,16 @@ export function createImportsService(
         const record = recordOf(taskId);
         // A pending one may be stuck (its task was archived at a restart, say) or running, which a retry leaves alone.
         if (record.status === "done") throw new AppError("CONFLICT", "This import already finished");
-        repos.imports.update({ ...record, status: "pending", error: null, attempts: 0, updatedAt: nowIso() });
+        repos.imports.update({
+          ...record,
+          status: "pending",
+          error: null,
+          attempts: 0,
+          machineName: null,
+          machineId: null,
+          waiting: null,
+          updatedAt: nowIso(),
+        });
         fx.log(taskId, actor, "import_retried", { source: record.sourceUrl });
       });
     },
@@ -277,6 +334,9 @@ export function createImportsService(
         status: "pending",
         error: null,
         attempts: 0,
+        machineName: null,
+        machineId: null,
+        waiting: null,
         createdAt: now,
         updatedAt: now,
       });

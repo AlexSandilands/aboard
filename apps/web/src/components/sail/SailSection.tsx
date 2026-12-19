@@ -1,4 +1,4 @@
-import { canRetryRun, type AttentionReason, type SailRun, type TaskDetail } from "@repo/contracts";
+import { canRetryRun, needsApproval, type AttentionReason, type SailRun, type TaskDetail } from "@repo/contracts";
 import { ChevronRightIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { AttentionIcon } from "~/components/board/attention";
@@ -9,11 +9,12 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
+import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useDismissSailRun, useRetrySailRun } from "~/state/mutations";
 import { useSailOverview, useSailRuns } from "~/state/queries";
 import { useTaskPanelPrefs } from "~/state/ui";
 import { FlagRetryButton } from "./FlagRetryButton";
+import { gateNotice } from "./gate.logic";
 import { pausedForRun } from "./health.logic";
 import { DetailLink, RunMachineBadge, SessionValue } from "./RunHistoryRow";
 import { threadLinkLabel } from "./runHistory.logic";
@@ -28,6 +29,8 @@ import {
   visibleRuns,
 } from "./sail.logic";
 import { RunReviewerLabel } from "./RunReviewerLabel";
+import { EditingControls } from "~/components/layout/OfflineBanner";
+import { useReadOnly } from "~/state/connection";
 
 /**
  * The task's one Sail section: what Sail may do with it (SailFlags), the flag it put on the task, and
@@ -56,14 +59,21 @@ export function SailSection({ task }: { task: TaskDetail }) {
           >
             {shownFlagged ? "Needs attention" : runStatusLabel(shown)}
           </Badge>
+        ) : needsApproval(task) ? (
+          <Badge variant="warning" size="sm">
+            Needs approval
+          </Badge>
         ) : undefined
       }
     >
-      {epic || task.manual ? null : <SailFlags task={task} />}
+      <Approval task={task} />
+      {epic || task.manual ? null : (
+        <EditingControls>
+          <SailFlags task={task} />
+        </EditingControls>
+      )}
       {flag && flagged ? <FlagNotice task={task} runId={flag.id} reason={flagged} /> : null}
-      {runs.length === 0 ? (
-        <p className="px-1.5 text-xs text-muted-foreground">Sail hasn&apos;t run on this task.</p>
-      ) : (
+      {runs.length === 0 ? null : (
         // Keyed by task, so Show older starts closed on each task while the fold choice carries over.
         <RunList
           key={task.id}
@@ -74,6 +84,33 @@ export function SailSection({ task }: { task: TaskDetail }) {
         />
       )}
     </TaskSection>
+  );
+}
+
+/**
+ * That the task needs approval and where it came from, or how it was approved. There is no
+ * button for it: turning Sail on, moving it to Planned or starting it is what approves it.
+ */
+function Approval({ task }: { task: TaskDetail }) {
+  const notice = gateNotice(task);
+  if (!notice) return null;
+  if (!notice.needed) {
+    return (
+      <p className="px-1.5 pb-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        {notice.text},{" "}
+        <time dateTime={notice.at} title={new Date(notice.at).toLocaleString()}>
+          {formatRelativeTimeLabel(notice.at)}
+        </time>
+      </p>
+    );
+  }
+  return (
+    <div className="mx-1.5 mb-1.5 flex min-w-0 flex-col items-start gap-1 rounded-md border border-warning/30 bg-warning/6 p-2 text-xs">
+      <Badge variant="warning" size="sm">
+        Needs approval
+      </Badge>
+      <p className="text-muted-foreground [overflow-wrap:anywhere]">{notice.text}</p>
+    </div>
   );
 }
 
@@ -142,6 +179,7 @@ function RunList({
  */
 function FlagNotice({ task, runId, reason }: { task: TaskDetail; runId: string; reason: AttentionReason }) {
   const { mutate: dismiss, isPending } = useDismissSailRun();
+  const readOnly = useReadOnly();
   return (
     <div className="mx-1.5 mb-1.5 flex min-w-0 items-start gap-2 rounded-md border border-border/60 bg-card/40 p-2 text-xs">
       <AttentionIcon severity={reason.severity} className="mt-0.5" />
@@ -150,7 +188,7 @@ function FlagNotice({ task, runId, reason }: { task: TaskDetail; runId: string; 
       <Button
         size="xs"
         variant="outline"
-        disabled={isPending}
+        disabled={isPending || readOnly}
         title="Clear this flag without retrying: nothing is redone"
         onClick={() => dismiss(runId)}
       >
@@ -175,7 +213,7 @@ function RunRow({ run, title, retryable }: { run: SailRun; title: string; retrya
         </Badge>
         <span className="min-w-0 truncate font-medium text-foreground/90">{title}</span>
         <RunReviewerLabel run={run} />
-        {run.machine ? <RunMachineBadge name={run.machine.name} folder={run.checkoutPath} /> : null}
+        <RunMachineBadge run={run} />
         <span className="ms-auto shrink-0 tabular-nums text-secondary-label" title={new Date(at).toLocaleString()}>
           {formatElapsedDurationLabel(at)}
         </span>
@@ -188,7 +226,7 @@ function RunRow({ run, title, retryable }: { run: SailRun; title: string; retrya
         {run.threadUrl && isOpenable(run.threadUrl) ? (
           <DetailLink href={run.threadUrl} external={isWebUrl(run.threadUrl)} label={threadLinkLabel(run.threadUrl)} />
         ) : null}
-        {run.sessionId ? <SessionValue run={run} sessionId={run.sessionId} /> : null}
+        {run.sessionId ? <SessionValue sessionId={run.sessionId} /> : null}
         {cost ? <span className="tabular-nums">{cost}</span> : null}
         {run.exitCode !== null ? <span className="tabular-nums">exit {run.exitCode}</span> : null}
       </div>
@@ -210,12 +248,13 @@ function RunRow({ run, title, retryable }: { run: SailRun; title: string; retrya
 /** Frees the run's work for the engine's next pass, which acts again if there is still work to do. */
 function RetryButton({ runId, title }: { runId: string; title: string }) {
   const retry = useRetrySailRun();
+  const readOnly = useReadOnly();
   return (
     <Button
       size="xs"
       variant="ghost"
       className="-my-0.5 shrink-0"
-      disabled={retry.isPending}
+      disabled={retry.isPending || readOnly}
       title={title}
       onClick={() => retry.mutate(runId)}
     >

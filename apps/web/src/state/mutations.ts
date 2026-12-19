@@ -1,10 +1,8 @@
 import { applyWhereWrites, type SailMode, type WhereTarget } from "@repo/contracts";
 import type {
   ModelPricesStatus,
-  HeldIntentAction,
   DeleteTasksResult,
   AddLinkResult,
-  AgentModels,
   AppSettings,
   AskSettingsInput,
   AskSettingsResult,
@@ -36,16 +34,13 @@ import type {
   ResumeMode,
   ResumeResult,
   ReviewFinding,
-  StartPlanningSessionInput,
-  StartPlanningThreadInput,
+  TaskReview,
   StartSessionInput,
   StartSessionResult,
   StartT3ThreadInput,
   StepPatch,
-  T3ThreadRef,
   TaskDetail,
   TaskLink,
-  TaskReview,
   TaskSummary,
   UpdateSailEngineInput,
   UpdateSailSettingInput,
@@ -54,13 +49,11 @@ import type {
   UpdateTaskInput,
   UpdateTemplateInput,
   ProviderSetting,
-  ProvidersStatus,
 } from "@repo/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { api, ApiError } from "~/lib/api";
 import { snapshotCardRects } from "~/components/board/cardMotion";
-import { waitingAfterUpdate } from "~/components/task/runOn.logic";
 import { toastManager } from "~/components/ui/toast";
 import { applyMove, moveWasReverted, rollbackMove } from "./boardReducer";
 import { queryKeys, WHERE_MUTATION_KEY } from "./queries";
@@ -113,17 +106,8 @@ export const useGeneralProject = (opts?: MutationOpts) =>
   useApiMutation(() => api<Project>("/api/projects/general", { method: "POST", body: {} }), opts);
 export const useReorderProjects = (opts?: MutationOpts) =>
   useApiMutation((ids: string[]) => api<void>("/api/projects/reorder", { body: { ids } }), opts);
-/** Deletes a project; one with tasks a machine holds answers with the project, its delete waiting for them. */
 export const useDeleteProject = (opts?: MutationOpts) =>
-  useApiMutation((id: string) => api<Project | undefined>(`/api/projects/${enc(id)}`, { method: "DELETE" }), opts);
-/** Takes back a project's archive or delete waiting for its held tasks. */
-export const useCancelProjectWaiting = (opts?: MutationOpts) =>
-  useApiMutation((id: string) => api<Project>(`/api/projects/${enc(id)}/waiting`, { method: "DELETE" }), opts);
-export const useImportT3Projects = (opts?: MutationOpts) =>
-  useApiMutation(
-    (t3ProjectIds: string[]) => api<Project[]>("/api/integrations/t3/import", { body: { t3ProjectIds } }),
-    opts,
-  );
+  useApiMutation((id: string) => api<void>(`/api/projects/${enc(id)}`, { method: "DELETE" }), opts);
 
 // ── Tasks ────────────────────────────────────────────────────────────────
 
@@ -163,66 +147,10 @@ export const useRestoreAttention = (opts?: MutationOpts) =>
 export const useUpdateTask = (opts?: MutationOpts) =>
   useApiMutation(
     ({ id, ...input }: UpdateTaskInput & { id: string }) =>
-      api<TaskDetail>(`/api/tasks/${enc(id)}`, { method: "PATCH", body: input }).then((detail) => {
-        // A bulk action is silent and says it once, in its summary.
-        if (!opts?.silent) toastIfWaiting(input, detail);
-        return detail;
-      }),
+      api<TaskDetail>(`/api/tasks/${enc(id)}`, { method: "PATCH", body: input }),
     opts,
   );
 
-/**
- * An archive or move of a task a machine holds waits for the machine to give it back
- * (fleet.md#archiving-deleting-and-moving-a-held-task): says so, with Cancel, wherever it was asked from.
- */
-function toastIfWaiting(input: UpdateTaskInput, detail: TaskDetail): void {
-  const waiting = waitingAfterUpdate(input, detail);
-  if (!waiting) return;
-  toastManager.add({
-    type: "info",
-    title: waiting.title,
-    description: waiting.description,
-    actionProps: {
-      children: "Cancel",
-      onClick: () =>
-        void api(`/api/tasks/${enc(detail.id)}/held-intents?action=${waiting.action}`, { method: "DELETE" }).catch(
-          (error: unknown) =>
-            toastManager.add({
-              type: "error",
-              title: "Couldn't cancel it",
-              description: error instanceof Error ? error.message : String(error),
-            }),
-        ),
-    },
-  });
-}
-
-/**
- * Takes a task back from a machine that can't be reached, without waiting for it; what waited for it (a delete) is then
- * done. Null once that deleted it.
- */
-export const useTakeBackByForce = (opts?: MutationOpts) =>
-  useApiMutation(
-    (taskId: string) =>
-      api<TaskDetail | null>(`/api/tasks/${enc(taskId)}/pull-back`, { method: "POST", body: { force: true } }),
-    opts,
-  );
-
-/** Takes back what waits to be done to a task (of one action) for the machine that holds it. */
-export const useCancelWaiting = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ taskId, action }: { taskId: string; action: HeldIntentAction }) =>
-      api<TaskDetail>(`/api/tasks/${enc(taskId)}/held-intents?action=${action}`, { method: "DELETE" }),
-    opts,
-  );
-
-/** Takes back an archive, delete or move waiting for the machine that holds the task. */
-export const useCancelHeldIntent = (taskId: string, opts?: MutationOpts) =>
-  useApiMutation(
-    (intentId: string) =>
-      api<TaskDetail>(`/api/tasks/${enc(taskId)}/held-intents/${enc(intentId)}`, { method: "DELETE" }),
-    opts,
-  );
 /** Sets an epic's delivery; switching to integration makes its branch on origin first, so it can take a moment. */
 export const useSetEpicDelivery = (epicId: string, opts?: MutationOpts) =>
   useApiMutation(
@@ -250,9 +178,29 @@ export const useSetRunOn = (taskId: string, { handOver, ...opts }: MutationOpts 
     },
   );
 };
+/** Moves a held task to another machine, which goes on from what the old one pushed (fleet.md#reassigning-a-task). */
+export const useReassign = (taskId: string, opts?: MutationOpts) =>
+  useApiMutation(
+    (machineId: string) => api<TaskDetail>(`/api/tasks/${enc(taskId)}/reassign`, { body: { machineId } }),
+    opts,
+  );
 /**
- * Takes a started task back from the machine holding it. `force` doesn't wait for a machine that can't be reached,
- * and loses what it changed since. The server refuses while a run for the task is going there; the caller shows why.
+ * Hands a task nobody holds to a machine now (fleet.md#held-tasks): the offer on a stuck PR's flag.
+ * `approving`: the task's version as shown, which a start needs from its owner.
+ */
+export const useHandOver = (taskId: string, opts?: MutationOpts) =>
+  useApiMutation(
+    ({ machineId, approving }: { machineId: string; approving?: string | undefined }) =>
+      api<TaskDetail>(`/api/tasks/${enc(taskId)}/hold`, {
+        method: "POST",
+        body: { machineId, ...(approving ? { approving } : {}) },
+      }),
+    opts,
+  );
+/**
+ * Takes a started task back from the machine holding it; the machine keeps no copy, so nothing comes back from it.
+ * `force` doesn't wait on a run there when the machine can't be reached. The server refuses while a run for the task is
+ * going on one that answers; the caller shows why.
  */
 export const usePullBack = (taskId: string, opts?: MutationOpts) =>
   useApiMutation(
@@ -461,7 +409,7 @@ export function isPlanRequired(error: unknown): boolean {
 
 // ── Local review ─────────────────────────────────────────────────────────
 
-/** Opens the next review round (past the round limit too: it's the user asking). */
+/** Opens a round past the limit (the user asked); the server refuses while no machine holds the task. */
 export const useStartReview = (opts?: MutationOpts) =>
   useApiMutation((taskId: string) => api<TaskReview>(`/api/tasks/${enc(taskId)}/reviews`, { body: {} }), opts);
 export const useResolveFinding = (opts?: MutationOpts) =>
@@ -471,41 +419,7 @@ export const useResolveFinding = (opts?: MutationOpts) =>
     opts,
   );
 
-/** Asks the CLIs for their models again, past the server's cache, and shows the answer. */
-export function useRescanAgentModels() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<AgentModels>("/api/agent-models?refresh=1"),
-    onSuccess: (result) => queryClient.setQueryData(queryKeys.agentModels, result),
-    onError: (error) =>
-      toastManager.add({
-        type: "error",
-        title: "Couldn't scan for models",
-        description: error instanceof Error ? error.message : String(error),
-      }),
-  });
-}
-
-/** Runs every provider check again, past the server's cache, and shows the answer. */
-export function useRecheckProviders() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<ProvidersStatus>("/api/providers?refresh=1"),
-    onSuccess: (result) => {
-      queryClient.setQueryData(queryKeys.providers, result);
-      // The CLI-only answer the menus read was refreshed with it.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.providerClis });
-    },
-    onError: (error) =>
-      toastManager.add({
-        type: "error",
-        title: "Couldn't check the providers",
-        description: error instanceof Error ? error.message : String(error),
-      }),
-  });
-}
-
-/** The review loop prompt for pasting into any harness. */
+/** The loop prompt (or, after a board review, the fix instructions) to paste into any agent session. */
 export const fetchReviewPrompt = async (taskId: string): Promise<string> =>
   (await api<{ prompt: string }>(`/api/tasks/${enc(taskId)}/review-prompt`)).prompt;
 
@@ -565,27 +479,6 @@ export const useStartT3Thread = (opts?: MutationOpts) =>
   useApiMutation(
     ({ taskId, ...input }: StartT3ThreadInput & { taskId: string }) =>
       api<TaskLink>(`/api/tasks/${enc(taskId)}/t3-thread`, { body: input }),
-    opts,
-  );
-/** Starts a thread about a whole project (Suggest epics); nothing is linked, so it returns the thread. */
-export const useStartProjectT3Thread = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ projectId, ...input }: StartT3ThreadInput & { projectId: string }) =>
-      api<T3ThreadRef>(`/api/projects/${enc(projectId)}/t3-thread`, { body: input }),
-    opts,
-  );
-/** Starts a T3 Code thread that plans several of a project's tasks; its links arrive over SSE. */
-export const useStartPlanningThread = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ projectId, ...input }: StartPlanningThreadInput & { projectId: string }) =>
-      api<TaskLink[]>(`/api/projects/${enc(projectId)}/plan-thread`, { body: input }),
-    opts,
-  );
-/** Starts a CLI session that plans several of a project's tasks, in its checkout; its links arrive over SSE. */
-export const useStartPlanningSession = (opts?: MutationOpts) =>
-  useApiMutation(
-    ({ projectId, ...input }: StartPlanningSessionInput & { projectId: string }) =>
-      api<StartSessionResult>(`/api/projects/${enc(projectId)}/plan-session`, { body: input }),
     opts,
   );
 /** Starts a Claude Code or Copilot CLI session on a task in a terminal; the link arrives over SSE. */
@@ -681,10 +574,7 @@ export function useUpdateProviders() {
   const mutate = useCallback(
     (change: (current: ProviderSetting[]) => ProviderSetting[]) => {
       const current = queryClient.getQueryData<AppSettings>(queryKeys.settings)?.providers ?? [];
-      save(
-        { providers: change(current) },
-        { onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.providers }) },
-      );
+      save({ providers: change(current) });
     },
     [queryClient, save],
   );
@@ -875,6 +765,30 @@ export function useUpdateSailEngine() {
       toastManager.add({
         type: "error",
         title: "Couldn't save the Sail limits",
+        description: error instanceof Error ? error.message : String(error),
+      }),
+  });
+}
+
+/**
+ * Lets machines suggest improvements to an automation (Improve automations' opt-in), or stops them. Written into the
+ * overview at once; the sail.changed it publishes refetches it.
+ */
+export function useSetImprove() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ automation, improve }: { automation: string; improve: boolean }) =>
+      api<void>(`/api/sail/improve/${encodeURIComponent(automation)}`, { method: "PUT", body: { improve } }),
+    onSuccess: (_, { automation, improve }) =>
+      queryClient.setQueryData<SailOverview>(queryKeys.sail, (current) =>
+        current
+          ? { ...current, automations: current.automations.map((a) => (a.key === automation ? { ...a, improve } : a)) }
+          : current,
+      ),
+    onError: (error) =>
+      toastManager.add({
+        type: "error",
+        title: "Couldn't change whether machines suggest improvements",
         description: error instanceof Error ? error.message : String(error),
       }),
   });

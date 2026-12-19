@@ -1,5 +1,6 @@
 import type { UsageService } from "./usage.ts";
 import {
+  awaitsGo,
   taskLabel,
   deriveEpicRollup,
   deriveEpicStatus,
@@ -21,7 +22,10 @@ import {
   type TaskDetail,
   type TaskSummary,
   RUN_HERE,
+  ANY_MACHINE,
   runOnLocked,
+  movedAwayMessage,
+  type MovedAwayNow,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import { nowIso } from "../db/database.ts";
@@ -29,9 +33,12 @@ import type { Repos } from "../db/repos/index.ts";
 import { toLink } from "../db/repos/links.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, deletedError, notFound, planRequired } from "../errors.ts";
+import { pointerOf } from "../projectMoves/pointers.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
 import { assembleSummaries, taskRef, type AssembledTask } from "./summaries.ts";
+import { approveEpicMachine, type ApprovalsService } from "./approvals.ts";
+import { actsAsOwner, isOwner } from "./requester.ts";
 import type { AttachmentsService } from "./attachments.ts";
 import type { ImportsModule } from "./imports.ts";
 import type { LabelsModule } from "./labels.ts";
@@ -104,9 +111,6 @@ export function syncEpicStatus(
   let epic = repos.tasks.get(epicId);
   if (!epic || epic.kind !== "epic") return;
   fx.task(epicId);
-  // On a runner an epic is only a reference to the board's: its status is what the board said, not what the few
-  // tasks held here add up to.
-  if (repos.workingCopies.get(epicId)?.role === "reference") return;
   // An archived epic keeps the status it left with (Done), so a task of it archived later can't move it (reopening or
   // unarchiving one unarchives the epic first, see unarchiveEpicFor). Its card is still republished: the roll-up may
   // have changed.
@@ -177,6 +181,7 @@ export function createTasksService(
     imports: () => ImportsModule;
     templates: TemplatesService;
     relations: () => RelationsModule;
+    approvals: () => Pick<ApprovalsService, "forNew" | "ownerFlagged" | "trustedCaller">;
     attachments: AttachmentsService;
     /** Tokens of the task's sessions for its detail; optional so tests that build tasks alone needn't. */
     usage?: Pick<UsageService, "taskUsage">;
@@ -185,6 +190,11 @@ export function createTasksService(
      * WorkingCopiesService.nextNumber).
      */
     numbering?: () => { prefix: string; number: number };
+    /**
+     * Where a task that moved away with its project is now, followed across the server's boards; unset, this board's
+     * own pointer says where it went.
+     */
+    whereIs?: (ref: string) => MovedAwayNow | null;
   },
 ): { service: TasksService; record: (id: string) => TaskRecord } {
   const { repos } = core;
@@ -204,7 +214,15 @@ export function createTasksService(
   /** Not found, saying so when the task is in the trash: its number still belongs to it and to no other task. */
   const missing = (ref: string): AppError => {
     const trashed = lookUp(ref);
-    return trashed?.deletedAt ? deletedError(trashed) : notFound("Task", ref.trim());
+    if (trashed?.deletedAt) return deletedError(trashed);
+    // A number or id of a task that went to another board with its project: say where, so the caller can follow it.
+    const moved = deps.whereIs ? deps.whereIs(ref) : pointerHere(ref);
+    if (moved) return new AppError("NOT_FOUND", movedAwayMessage(moved), { movedAway: moved });
+    return notFound("Task", ref.trim());
+  };
+  const pointerHere = (ref: string): MovedAwayNow | null => {
+    const pointer = pointerOf(core.db, ref);
+    return pointer ? { pointer, now: null } : null;
   };
 
   /** A task in the trash or not, by uuid or number; NOT_FOUND once it is purged. */
@@ -438,10 +456,7 @@ export function createTasksService(
 
   const service: TasksService = {
     summaries(query: TaskQuery = {}): TaskSummary[] {
-      // On a runner, the tasks its held ones only point at aren't its tasks to list.
-      const listed = repos.tasks.list(query);
-      const roles = repos.workingCopies.forTasks(listed.map((t) => t.id));
-      const records = listed.filter((t) => roles.get(t.id)?.role !== "reference");
+      const records = repos.tasks.list(query);
       // A filter, not a label list: no cap, and a term that normalises to nothing just matches nothing.
       const labels = query.labels?.length ? query.labels.map(normalizeLabel) : null;
       return [...assembleSummaries(repos, records).values()]
@@ -571,7 +586,9 @@ export function createTasksService(
         const hasSteps = (plan?.phases ?? []).some((p) => p.steps.length > 0);
         const now = nowIso();
         const numbering = opts.number ?? deps.numbering?.() ?? { prefix: "", number: repos.tasks.nextNumber() };
-        const status = input.status ?? (input.plan && hasSteps ? "planned" : "backlog");
+        // A Trusted machine's tasks wait in Backlog for the owner to move them to Planned (ADR 0046).
+        const wanted = input.status ?? (input.plan && hasSteps ? "planned" : "backlog");
+        const status = wanted === "planned" && deps.approvals().trustedCaller() !== null ? "backlog" : wanted;
         if (status === "planned" && !hasSteps && !manual) {
           throw new AppError(
             "VALIDATION",
@@ -614,9 +631,12 @@ export function createTasksService(
           integrationBranch: null,
           integrationMergedAt: null,
           movedTo: null,
+          movedFrom: null,
           deletedAt: null,
           runOn: null,
           ranOn: null,
+          workingBranch: null,
+          ...deps.approvals().forNew({ imports: input.sourceUrl ?? null, cameFrom: input.cameFrom }),
         };
         repos.tasks.insert(task);
         fx.log(task.id, actor, "created", {
@@ -690,7 +710,8 @@ export function createTasksService(
                           ? "it is a manual task"
                           : null;
         if (reason) return reason;
-        repos.tasks.update({ ...task, kind: "epic", updatedAt: nowIso() });
+        // The task's own machine isn't a choice for the tasks it will have: an epic's is set as one (ADR 0039).
+        repos.tasks.update({ ...task, kind: "epic", runOn: null, updatedAt: nowIso() });
         fx.log(id, actor, "became_epic", {});
         // The status now follows its tasks (none yet: Backlog).
         syncEpic(id, actor, fx);
@@ -893,6 +914,8 @@ export function createTasksService(
         if (changed.includes("title")) linkTitleKeys(id, next.title, actor, current.title);
         fx.task(id);
       });
+      // The owner turning Sail on approves what they saw (ADR 0046): on again too, for a task an agent flagged.
+      if (input.sail === true) deps.approvals().ownerFlagged(id, "sail", input.approving);
       return service.detail(id);
     },
 
@@ -900,33 +923,54 @@ export function createTasksService(
       core.write((fx) => {
         const current = record(id);
         const label = taskLabel(current);
+        // An epic's choice is for its tasks that don't choose themselves; a cloud board's only (ADR 0039).
+        const epic = current.kind === "epic";
         // A pull-back (`afterStart`) only records where the task now is, whatever it has become meanwhile.
         if (!opts.afterStart) {
-          if (current.kind === "epic")
+          if (epic && !repos.inCloud) {
             throw new AppError("VALIDATION", `${label} is an epic; its tasks each run somewhere`);
+          }
+          if (epic && runOn === RUN_HERE) {
+            throw new AppError("VALIDATION", `${label} is an epic; choose a machine or Any machine for its tasks`);
+          }
           if (current.manual) throw new AppError("VALIDATION", `${label} is a manual task; nothing runs it`);
           if (current.archivedAt) throw new AppError("VALIDATION", `${label} is archived`);
+          if (runOn === ANY_MACHINE && !repos.inCloud) {
+            throw new AppError("VALIDATION", "Any machine is for a board in the cloud; choose a machine");
+          }
         }
         const hold = repos.holds.get(id);
         // A task pulled back from its machine stays here (`afterStart`); otherwise a started task keeps its place.
-        if (hold || (!opts.afterStart && runOnLocked({ status: current.status, hold }))) {
+        if (!epic && (hold || (!opts.afterStart && runOnLocked({ status: current.status, hold })))) {
           const where = hold ? (repos.fleet.get(hold.machineId)?.name ?? "a machine") : "this machine";
           throw new AppError(
             "CONFLICT",
-            `${label} has started on ${where}, and stays there` +
+            `${label} ${hold && current.status === "planned" ? "was handed to" : "has started on"} ${where}, and stays there` +
               (hold
                 ? `: it comes back by itself once it is finished, or pull it back to change where it runs now`
                 : `; move it back to Planned to choose again`),
           );
         }
         if (runOn === current.runOn) return;
+        // A project keyed by a folder on a machine runs there only, so Any machine is refused for it too.
+        const fixed = runOn === ANY_MACHINE && !!deps.projects.get(current.projectId).onMachine;
         const next =
-          runOn === null || runOn === RUN_HERE ? runOn : deps.projects.machineChoice(current.projectId, runOn);
+          (runOn === null || runOn === RUN_HERE || runOn === ANY_MACHINE) && !fixed
+            ? runOn
+            : deps.projects.machineChoice(current.projectId, runOn);
         if (next === current.runOn) return;
         repos.tasks.update({ ...current, runOn: next, updatedAt: nowIso() });
         fx.log(id, actor, "run_on", {
-          machine: next === null ? null : next === RUN_HERE ? RUN_HERE : repos.fleet.get(next)!.name,
+          machine: next === null || next === RUN_HERE || next === ANY_MACHINE ? next : repos.fleet.get(next)!.name,
         });
+        if (epic) {
+          // Its tasks not started yet follow it: their cards say where they go, and the machine is part of what the
+          // owner approved (approvals.ts).
+          for (const child of repos.tasks.childrenOf([id])) {
+            if (child.status === "backlog" || child.status === "planned") fx.task(child.id);
+          }
+          if (isOwner()) approveEpicMachine(repos, id, current.runOn);
+        }
       });
       return service.detail(id);
     },
@@ -971,10 +1015,13 @@ export function createTasksService(
     },
 
     move(id, input, actor, because) {
+      // Only a move into Planned approves (ADR 0046): reordering a card already there doesn't.
+      let intoPlanned = false;
       core.write((fx) => {
         const current = record(id);
         const status = input.status ?? current.status;
         const statusChanged = status !== current.status;
+        intoPlanned = statusChanged && status === "planned";
         if (statusChanged && current.kind === "epic" && current.resolution !== null) {
           if (current.archivedAt !== null) {
             throw new AppError("VALIDATION", `Epic ${taskLabel(current)} is archived; unarchive it first`);
@@ -1013,6 +1060,23 @@ export function createTasksService(
         }
         if (statusChanged && status !== "backlog" && !current.manual && repos.plans.countSteps(id) === 0) {
           throw planRequired(taskNumberValue(current));
+        }
+        const trusted = deps.approvals().trustedCaller();
+        if (intoPlanned && trusted !== null) {
+          throw new AppError(
+            "VALIDATION",
+            `${trusted} is Trusted: the user moves its tasks to Planned. Leave ${taskLabel(current)} where it is.`,
+          );
+        }
+        // A Trusted machine's approval leaves the go to the user: nobody else sends its task towards Sail.
+        const approval = current.approval;
+        if (intoPlanned && awaitsGo(approval) && !actsAsOwner()) {
+          throw new AppError(
+            "VALIDATION",
+            `${taskLabel(current)} came from ${approval?.by?.name ?? "a Trusted machine"}, which is Trusted: the user ` +
+              "moves it to Planned themselves, on the board, and approving it again doesn't change that. Leave it where " +
+              "it is; if the user asked you to move it, tell them to drag it to Planned on the board.",
+          );
         }
         if (!statusChanged && !input.beforeId && !input.afterId) return;
         if (input.beforeId === id || input.afterId === id) {
@@ -1054,6 +1118,8 @@ export function createTasksService(
           if (current.parentId) syncEpic(current.parentId, actor, fx);
         } else fx.task(id);
       });
+      // The owner moving a task to Planned approves what they saw (ADR 0046).
+      if (intoPlanned) deps.approvals().ownerFlagged(id, "planned", input.approving);
       return service.summary(id);
     },
 

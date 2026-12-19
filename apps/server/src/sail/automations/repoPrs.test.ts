@@ -12,10 +12,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StaleReviewError, type PostReviewInput, type PostedComment, type RepoPr } from "../../integrations/gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
 import { createTestHarness } from "../../test/harness.ts";
+import { placementTo } from "../../test/sail.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import type { Runner, RunnerRequest, RunnerResult } from "../types.ts";
 import { reviewMarker } from "@repo/contracts";
-import { otherPrsPolled, renderHandoff, resetOtherPrsPolls, settleDecision } from "./repoPrs.ts";
+import { otherPrCandidates, otherPrsPolled, renderHandoff, resetOtherPrsPolls, settleDecision } from "./repoPrs.ts";
 import { reviewPrs } from "./reviewPrs.ts";
 
 const ME = "owner";
@@ -163,10 +164,19 @@ function setup() {
     },
   };
   const h = createTestHarness({ integrations: { automations: [reviewPrs] } });
+  const machine = h.services.fleet.add({
+    instanceId: "engine-1",
+    name: "engine",
+    routes: [{ kind: "socket", deviceId: "d-1" }],
+  });
+  // Placed as Cortex places it: each review is sent to a machine, which checks the PR out in its own checkout. The fake
+  // runner stands in for the job sent there.
+  const toMachine = { machine: { id: machine.id, name: machine.name }, wait: null };
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
     runner,
+    placement: placementTo(() => h.services, toMachine),
     gitHosts,
     repoOf: async () => ({ host: "github.com", repo: "acme/app" }),
     debounceMs: 5,
@@ -175,7 +185,7 @@ function setup() {
   });
   engines.push(engine);
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/app" });
   const turnOn = (config: Record<string, unknown> = {}) =>
     s.sail.setScope("project", project.id, SAIL_REVIEW_PRS, {
       mode: "on",
@@ -220,6 +230,33 @@ function setup() {
   };
 }
 
+describe("other people's PRs: two boards in one process", () => {
+  it("reads for each, also where a copied board has the same project", async () => {
+    const [one, two] = [setup(), setup()];
+    const project = one.s.projects.get(one.project.id);
+    const read: string[] = [];
+    const check = (name: string, services: typeof one.s) =>
+      otherPrCandidates({
+        services,
+        now: new Date(),
+        projects: [{ project, config: { otherPrs: true, otherAuthors: "alice" } }],
+        repoOf: async () => ({ host: "github.com", repo: "acme/app" }),
+        gitHosts: {
+          ...NO_GIT_HOSTS,
+          listOpenPrs: async () => {
+            read.push(name);
+            return [];
+          },
+        },
+      } as unknown as Parameters<typeof otherPrCandidates>[0]);
+    check("one", one.s);
+    check("two", two.s);
+    check("one", one.s);
+    await otherPrsPolled();
+    expect(read).toEqual(["one", "two"]);
+  });
+});
+
 describe("other people's PRs: rate limits", () => {
   const limited = () =>
     new AppError("CONFLICT", "GitHub API rate limit reached on github.com", {
@@ -255,8 +292,10 @@ describe("other people's PRs: approving", () => {
       runTools: { pr: { host: "github.com", repo: "acme/app", number: 42, threadsAndIssues: true } },
       checkout: { branch: "feat/thing", tag: "pr42" },
       expectHead: A,
-      repo: "/work/alpha",
+      // No folder here: the machine it is sent to checks the PR out in its own checkout.
+      repo: null,
     });
+    expect(request.run.sentTo).toEqual({ id: expect.any(String), name: "engine" });
     expect(request.prompt).toContain("Open issues that mention it (often a bug report against it, read each one): #50");
     expect(request.prompt).toContain("Concurrency and contracts");
     expect(t.reviews).toHaveLength(1);
@@ -811,9 +850,9 @@ describe("other people's PRs: what is left alone", () => {
     expect(t.runs()).toHaveLength(0);
   });
 
-  it("doesn't read a repository, or record a failed read, for a project with no folder", async () => {
+  it("doesn't read a repository, or record a failed read, for a project with no repository", async () => {
     const t = setup();
-    t.s.projects.update(t.project.id, { workspaceRoot: null });
+    t.s.projects.update(t.project.id, { repository: null });
     t.turnOn();
     await t.pass();
     expect(t.requests).toHaveLength(0);

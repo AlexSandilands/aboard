@@ -1,133 +1,120 @@
-import type { HeldEditOp, HeldIntentAction, TaskReference } from "@repo/contracts";
+import { FENCE_COUNT_MAX, FENCE_LIMIT, type TaskLink } from "@repo/contracts";
+import { AppError } from "../../errors.ts";
 import { parseJson } from "../database.ts";
 import { jsonList, type Sql } from "./sql.ts";
 
-/** A task handed to a machine, as the board stores it. */
+/** A task handed to a machine, as Cortex stores it. */
 export interface HoldRecord {
   taskId: string;
   machineId: string;
   heldAt: string;
-  /** The machine's log position when it took the task; its entries for the task up to it are from an earlier hold. */
-  afterLogId: number;
 }
 
-/** How far the board has applied a machine's change log. */
+/** A task a machine held and lost without being told yet (see the lost_holds migration). */
+export interface LostHoldRecord {
+  taskId: string;
+  machineId: string;
+  lostAt: string;
+}
+
+/**
+ * What a machine is still to be told it lost, or that a restore took off the board (`gone`): the fence count of the
+ * loss, which its give-up carries, and the links to stop beside the task's own (a restore's, from before it).
+ */
+export interface LossRecord {
+  taskId: string;
+  machineId: string;
+  seq: number;
+  links: TaskLink[];
+  gone: boolean;
+}
+
+/** One session or thread, whichever list it came from: a link's own id differs between a board and its backup. */
+const stopKey = (link: TaskLink): string =>
+  link.kind === "t3_thread"
+    ? `thread:${link.ref.threadId}`
+    : link.kind === "agent_session"
+      ? `session:${link.ref.sessionId}`
+      : `link:${link.id}`;
+
+/**
+ * What a machine is to stop of a task, from each list in turn, each once: the links a restore saved for an earlier
+ * loss are still to be stopped when another restore replaces the task again.
+ */
+export function mergeStopLinks(...lists: ReadonlyArray<readonly TaskLink[]>): TaskLink[] {
+  const seen = new Set<string>();
+  const out: TaskLink[] = [];
+  for (const link of lists.flat()) {
+    if (seen.has(stopKey(link))) continue;
+    seen.add(stopKey(link));
+    out.push(link);
+  }
+  return out;
+}
+
+/** How far Cortex has applied a machine's change log. */
 export interface FleetSyncRecord {
   machineId: string;
   epoch: string | null;
   appliedLogId: number;
 }
 
-/** An edit made on the board to a held task, waiting for its machine. */
-export interface HeldEditRecord {
-  seq: number;
-  id: string;
-  taskId: string;
-  machineId: string;
-  op: HeldEditOp;
-  args: unknown[];
-  ids: string[];
-  references: TaskReference[];
-  /** The Logbook entries the board wrote when it showed the edit; the machine's own replace them. */
-  eventIds: number[];
-  /** The machine's log position carrying the outcome; null while the edit hasn't reached it. */
-  settledHead: number | null;
-  createdAt: string;
-}
-
 interface HoldRow {
   task_id: string;
   machine_id: string;
   held_at: string;
-  after_log_id: number;
 }
-
-interface EditRow {
-  seq: number;
-  id: string;
-  task_id: string;
-  machine_id: string;
-  op: HeldEditOp;
-  args_json: string;
-  ids_json: string;
-  references_json: string;
-  event_ids_json: string;
-  settled_head: number | null;
-  created_at: string;
-}
-
-/** What an archive, delete or move waits on: a held task's return (see the held_intents migration). */
-export interface HeldIntentRecord {
-  seq: number;
-  id: string;
-  /** Rows recorded together; the action is done once the last of them is back. */
-  groupId: string;
-  /** The held task it waits for. */
-  taskId: string;
-  /** The task it is done to: the held task, or its epic. For a project's action, the held task (`args.projectId`). */
-  targetId: string;
-  action: HeldIntentAction;
-  args: HeldIntentArgs;
-  actor: string;
-  requestedAt: string;
-}
-
-export interface HeldIntentArgs {
-  /** move_project: where to, and the epic there when one was given with it. archive_project, delete_project: which. */
-  projectId?: string;
-  epicId?: string | null;
-  /** delete of an epic: its tasks go with it. */
-  withTasks?: boolean;
-}
-
-interface IntentRow {
-  seq: number;
-  id: string;
-  group_id: string;
-  task_id: string;
-  target_id: string;
-  action: HeldIntentAction;
-  args_json: string;
-  actor: string;
-  requested_at: string;
-}
-
-const toIntent = (r: IntentRow): HeldIntentRecord => ({
-  seq: r.seq,
-  id: r.id,
-  groupId: r.group_id,
-  taskId: r.task_id,
-  targetId: r.target_id,
-  action: r.action,
-  args: parseJson<HeldIntentArgs>(r.args_json) ?? {},
-  actor: r.actor,
-  requestedAt: r.requested_at,
-});
 
 const toHold = (r: HoldRow): HoldRecord => ({
   taskId: r.task_id,
   machineId: r.machine_id,
   heldAt: r.held_at,
-  afterLogId: r.after_log_id,
 });
 
-const toEdit = (r: EditRow): HeldEditRecord => ({
-  seq: r.seq,
-  id: r.id,
-  taskId: r.task_id,
-  machineId: r.machine_id,
-  op: r.op,
-  args: parseJson<unknown[]>(r.args_json) ?? [],
-  ids: parseJson<string[]>(r.ids_json) ?? [],
-  references: parseJson<TaskReference[]>(r.references_json) ?? [],
-  eventIds: parseJson<number[]>(r.event_ids_json) ?? [],
-  settledHead: r.settled_head,
-  createdAt: r.created_at,
-});
-
-/** Typed access to what a board keeps about tasks its machines hold: the holds, the log positions, the edit queue. */
+/** Typed access to what Cortex keeps about tasks on its machines: the holds, the losses, the log positions. */
 export function createHoldsRepo(sql: Sql) {
+  /**
+   * Per task, how many times its hold was placed or ended in this process: a start sent under one hold compares it
+   * before each POST (fleet.md#the-dispatch-fence). In memory, as nothing sent outlives the process that sent it, and
+   * put back if the write that moved it rolls back: a refused restore leaves a start on its way under the hold it kept.
+   */
+  const generations = new Map<string, number>();
+  const bump = (taskId: string) => {
+    const was = generations.get(taskId);
+    generations.set(taskId, (was ?? 0) + 1);
+    sql.onRollback(() => (was === undefined ? generations.delete(taskId) : generations.set(taskId, was)));
+  };
+  /**
+   * Moves the task's fence count on by one and returns it; a stop marks it as the last stop's too. Strictly: never a
+   * tie with a count given before. Past `FENCE_COUNT_MAX` that can't be done exactly, so it throws instead (fail
+   * closed): nothing is placed, lost or stopped under a count that ties.
+   */
+  const bumpFence = (taskId: string, stop = false): number => {
+    const now = sql.get<{ seq: number }>("SELECT seq FROM task_fences WHERE task_id = ?", taskId)?.seq ?? 0;
+    if (now >= FENCE_COUNT_MAX) {
+      throw new AppError("CONFLICT", "This task's fence count can't be moved on any further; restore it from a backup");
+    }
+    return sql.get<{ seq: number }>(
+      `INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, 1, ?)
+       ON CONFLICT (task_id) DO UPDATE SET seq = seq + 1,
+         stopped_seq = CASE WHEN ? THEN seq + 1 ELSE stopped_seq END
+       RETURNING seq`,
+      taskId,
+      stop ? 1 : 0,
+      stop ? 1 : 0,
+    )!.seq;
+  };
   return {
+    generation: (taskId: string): number => generations.get(taskId) ?? 0,
+    /** The task's fence count now (task_fences): 0 for one nothing was done to yet. */
+    fence(taskId: string): number {
+      return sql.get<{ seq: number }>("SELECT seq FROM task_fences WHERE task_id = ?", taskId)?.seq ?? 0;
+    },
+    /** The count at the task's last stop. */
+    stoppedFence(taskId: string): number {
+      return sql.get<{ s: number }>("SELECT stopped_seq AS s FROM task_fences WHERE task_id = ?", taskId)?.s ?? 0;
+    },
+    bumpFence,
     get(taskId: string): HoldRecord | null {
       const row = sql.get<HoldRow>("SELECT * FROM task_holds WHERE task_id = ?", taskId);
       return row ? toHold(row) : null;
@@ -165,20 +152,150 @@ export function createHoldsRepo(sql: Sql) {
       return sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM task_holds")!.n > 0;
     },
     insert(hold: HoldRecord): void {
+      bump(hold.taskId);
+      bumpFence(hold.taskId);
       sql.run(
-        "INSERT INTO task_holds (task_id, machine_id, held_at, after_log_id) VALUES (?, ?, ?, ?)",
+        "INSERT INTO task_holds (task_id, machine_id, held_at) VALUES (?, ?, ?)",
         hold.taskId,
         hold.machineId,
         hold.heldAt,
-        hold.afterLogId,
       );
     },
-    /** Forgets where a machine's holds started in its log: the log is another one now, and its ids start again. */
-    resetLogPositions(machineId: string): void {
-      sql.run("UPDATE task_holds SET after_log_id = 0 WHERE machine_id = ?", machineId);
-    },
     delete(taskId: string): boolean {
+      bump(taskId);
+      bumpFence(taskId);
       return Number(sql.run("DELETE FROM task_holds WHERE task_id = ?", taskId).changes) > 0;
+    },
+
+    lost(taskId: string, machineId: string): LostHoldRecord | null {
+      const row = sql.get<{ lost_at: string }>(
+        "SELECT lost_at FROM lost_holds WHERE task_id = ? AND machine_id = ?",
+        taskId,
+        machineId,
+      );
+      return row ? { taskId, machineId, lostAt: row.lost_at } : null;
+    },
+    /**
+     * Records the loss, or when it happened again, under a fence count of its own: what was sent to the machine before
+     * it is refused there. `links`: what to stop there beside the task's own, for a restore that replaced them.
+     */
+    setLost(lost: LostHoldRecord, links: readonly TaskLink[] | null = null): void {
+      const seq = bumpFence(lost.taskId);
+      sql.run(
+        `INSERT INTO lost_holds (task_id, machine_id, lost_at, seq, links_json) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (task_id, machine_id) DO UPDATE SET lost_at = excluded.lost_at, seq = excluded.seq,
+           links_json = COALESCE(excluded.links_json, links_json)`,
+        lost.taskId,
+        lost.machineId,
+        lost.lostAt,
+        seq,
+        links ? JSON.stringify(links) : null,
+      );
+    },
+    /** A task a restore took off the board while the machine held it or was still to give it up: told by its id. */
+    setGone(taskId: string, machineId: string, links: readonly TaskLink[]): void {
+      const seq = bumpFence(taskId);
+      sql.run(
+        `INSERT INTO gone_holds (task_id, machine_id, seq, links_json) VALUES (?, ?, ?, ?)
+         ON CONFLICT (task_id, machine_id) DO UPDATE SET seq = excluded.seq, links_json = excluded.links_json`,
+        taskId,
+        machineId,
+        seq,
+        JSON.stringify(links),
+      );
+    },
+    /** What the machine is still to be told of the task: a loss, or the task gone; null when nothing. */
+    loss(taskId: string, machineId: string): LossRecord | null {
+      const lost = sql.get<{ seq: number; links_json: string | null }>(
+        "SELECT seq, links_json FROM lost_holds WHERE task_id = ? AND machine_id = ?",
+        taskId,
+        machineId,
+      );
+      if (lost) {
+        const links = (lost.links_json ? parseJson<TaskLink[]>(lost.links_json) : null) ?? [];
+        return { taskId, machineId, seq: lost.seq, links, gone: false };
+      }
+      const gone = sql.get<{ seq: number; links_json: string }>(
+        "SELECT seq, links_json FROM gone_holds WHERE task_id = ? AND machine_id = ?",
+        taskId,
+        machineId,
+      );
+      if (!gone) return null;
+      return { taskId, machineId, seq: gone.seq, links: parseJson<TaskLink[]>(gone.links_json) ?? [], gone: true };
+    },
+    /** The machines a restore took the task away from, still to be told it is gone. */
+    goneOf(taskId: string): string[] {
+      return sql
+        .all<{ machine_id: string }>("SELECT machine_id FROM gone_holds WHERE task_id = ?", taskId)
+        .map((r) => r.machine_id);
+    },
+    goneBy(machineId: string): string[] {
+      return sql
+        .all<{ task_id: string }>("SELECT task_id FROM gone_holds WHERE machine_id = ?", machineId)
+        .map((r) => r.task_id);
+    },
+    deleteGone(taskId: string, machineId: string): void {
+      sql.run("DELETE FROM gone_holds WHERE task_id = ? AND machine_id = ?", taskId, machineId);
+    },
+    /** On a machine: Cortex took the task from it or stopped it at `fence`. Only ever raised. */
+    revoke(taskId: string, fence: number): void {
+      sql.run(
+        `INSERT INTO revoked_fences (task_id, below) VALUES (?, ?)
+         ON CONFLICT (task_id) DO UPDATE SET below = max(below, excluded.below)`,
+        taskId,
+        fence,
+      );
+    },
+    /** On a machine: the count below which nothing sent for the task starts. */
+    revokedBelow(taskId: string): number {
+      return sql.get<{ below: number }>("SELECT below FROM revoked_fences WHERE task_id = ?", taskId)?.below ?? 0;
+    },
+    /** On a machine: every task's count it refuses below. */
+    revokedAll(): Array<{ taskId: string; below: number }> {
+      return sql
+        .all<{ task_id: string; below: number }>("SELECT task_id, below FROM revoked_fences ORDER BY task_id")
+        .map((r) => ({ taskId: r.task_id, below: r.below }));
+    },
+    /**
+     * Brings any count past `FENCE_COUNT_MAX` (one no board could count on from exactly, from a build before the limits)
+     * back to `FENCE_LIMIT`, where the board's own counting has all the room it needs. Every count up to
+     * `FENCE_COUNT_MAX` is left as it is: the board's own counts go above `FENCE_LIMIT`, and never go back. Answers how
+     * many tasks it changed.
+     */
+    capFences(): number {
+      return Number(
+        sql.run(
+          `UPDATE task_fences SET seq = min(seq, ${FENCE_LIMIT}), stopped_seq = min(stopped_seq, ${FENCE_LIMIT})
+           WHERE seq > ${FENCE_COUNT_MAX} OR stopped_seq > ${FENCE_COUNT_MAX}`,
+        ).changes,
+      );
+    },
+    /**
+     * On Cortex: raises the task's counts to at least `floor`, a count a machine refuses below. Both: what was sent
+     * under a lower count is as good as stopped there.
+     */
+    raiseFence(taskId: string, floor: number): void {
+      sql.run(
+        `INSERT INTO task_fences (task_id, seq, stopped_seq) VALUES (?, ?, ?)
+         ON CONFLICT (task_id) DO UPDATE SET seq = max(seq, excluded.seq), stopped_seq = max(stopped_seq, excluded.seq)`,
+        taskId,
+        floor,
+        floor,
+      );
+    },
+    /** The machines that lost the task and haven't been told yet, the earliest loss first. */
+    lostOf(taskId: string): string[] {
+      return sql
+        .all<{ machine_id: string }>("SELECT machine_id FROM lost_holds WHERE task_id = ? ORDER BY lost_at", taskId)
+        .map((r) => r.machine_id);
+    },
+    deleteLost(taskId: string, machineId: string): void {
+      sql.run("DELETE FROM lost_holds WHERE task_id = ? AND machine_id = ?", taskId, machineId);
+    },
+    lostBy(machineId: string): string[] {
+      return sql
+        .all<{ task_id: string }>("SELECT task_id FROM lost_holds WHERE machine_id = ?", machineId)
+        .map((r) => r.task_id);
     },
 
     sync(machineId: string): FleetSyncRecord {
@@ -196,120 +313,6 @@ export function createHoldsRepo(sql: Sql) {
         record.epoch,
         record.appliedLogId,
       );
-    },
-
-    edit(id: string): HeldEditRecord | null {
-      const row = sql.get<EditRow>("SELECT * FROM held_edits WHERE id = ?", id);
-      return row ? toEdit(row) : null;
-    },
-    /** A machine's edits in the order they were made. */
-    editsForMachine(machineId: string): HeldEditRecord[] {
-      return sql.all<EditRow>("SELECT * FROM held_edits WHERE machine_id = ? ORDER BY seq", machineId).map(toEdit);
-    },
-    editsForTask(taskId: string): HeldEditRecord[] {
-      return sql.all<EditRow>("SELECT * FROM held_edits WHERE task_id = ? ORDER BY seq", taskId).map(toEdit);
-    },
-    /** How many edits wait per task: those the machine hasn't answered yet. */
-    waitingFor(taskIds: readonly string[]): Map<string, number> {
-      const rows = sql.all<{ task_id: string; n: number }>(
-        `SELECT task_id, COUNT(*) AS n FROM held_edits
-         WHERE task_id IN (SELECT value FROM json_each(?)) AND settled_head IS NULL GROUP BY task_id`,
-        jsonList(taskIds),
-      );
-      return new Map(rows.map((r) => [r.task_id, r.n]));
-    },
-    insertEdit(edit: Omit<HeldEditRecord, "seq">): void {
-      sql.run(
-        `INSERT INTO held_edits (id, task_id, machine_id, op, args_json, ids_json, references_json, event_ids_json,
-           settled_head, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        edit.id,
-        edit.taskId,
-        edit.machineId,
-        edit.op,
-        JSON.stringify(edit.args),
-        JSON.stringify(edit.ids),
-        JSON.stringify(edit.references),
-        JSON.stringify(edit.eventIds),
-        edit.settledHead,
-        edit.createdAt,
-      );
-    },
-    settleEdit(id: string, head: number): void {
-      sql.run("UPDATE held_edits SET settled_head = ? WHERE id = ?", head, id);
-    },
-    deleteEdit(id: string): void {
-      sql.run("DELETE FROM held_edits WHERE id = ?", id);
-    },
-    deleteEvents(ids: readonly number[]): void {
-      sql.run("DELETE FROM logbook_entries WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(ids));
-    },
-
-    intent(id: string): HeldIntentRecord | null {
-      const row = sql.get<IntentRow>("SELECT * FROM held_intents WHERE id = ?", id);
-      return row ? toIntent(row) : null;
-    },
-    /** The actions waiting for these held tasks, oldest first. */
-    intentsFor(taskIds: readonly string[]): HeldIntentRecord[] {
-      return sql
-        .all<IntentRow>(
-          "SELECT * FROM held_intents WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY seq",
-          jsonList(taskIds),
-        )
-        .map(toIntent);
-    },
-    /** The actions to be done to these tasks, whichever held task each waits for. */
-    intentsOn(targetIds: readonly string[]): HeldIntentRecord[] {
-      return sql
-        .all<IntentRow>(
-          "SELECT * FROM held_intents WHERE target_id IN (SELECT value FROM json_each(?)) ORDER BY seq",
-          jsonList(targetIds),
-        )
-        .map(toIntent);
-    },
-    /** The archives and deletes of these projects waiting for held tasks of theirs, oldest first. */
-    intentsForProjects(projectIds: readonly string[]): HeldIntentRecord[] {
-      return sql
-        .all<IntentRow>(
-          `SELECT * FROM held_intents WHERE action IN ('archive_project', 'delete_project')
-           AND json_extract(args_json, '$.projectId') IN (SELECT value FROM json_each(?)) ORDER BY seq`,
-          jsonList(projectIds),
-        )
-        .map(toIntent);
-    },
-    intentGroup(groupId: string): HeldIntentRecord[] {
-      return sql.all<IntentRow>("SELECT * FROM held_intents WHERE group_id = ? ORDER BY seq", groupId).map(toIntent);
-    },
-    /** Tasks with an action waiting that no machine holds any more: theirs are due. */
-    releasedWithIntents(): string[] {
-      return sql
-        .all<{ task_id: string }>(
-          `SELECT task_id FROM held_intents WHERE task_id NOT IN (SELECT task_id FROM task_holds)
-           GROUP BY task_id ORDER BY min(seq)`,
-        )
-        .map((r) => r.task_id);
-    },
-    insertIntent(intent: Omit<HeldIntentRecord, "seq">): void {
-      sql.run(
-        `INSERT INTO held_intents (id, group_id, task_id, target_id, action, args_json, actor, requested_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        intent.id,
-        intent.groupId,
-        intent.taskId,
-        intent.targetId,
-        intent.action,
-        JSON.stringify(intent.args),
-        intent.actor,
-        intent.requestedAt,
-      );
-    },
-    deleteIntent(id: string): void {
-      sql.run("DELETE FROM held_intents WHERE id = ?", id);
-    },
-    deleteIntentGroup(groupId: string): void {
-      sql.run("DELETE FROM held_intents WHERE group_id = ?", groupId);
-    },
-    deleteIntentsFor(taskId: string): void {
-      sql.run("DELETE FROM held_intents WHERE task_id = ?", taskId);
     },
   };
 }

@@ -8,6 +8,8 @@ import {
   readsSessionStatus,
   storedTaskNumber,
   taskLabel,
+  movedFromLine,
+  workingBranchLine,
   AGENT_HARNESSES,
   cacheReadShare,
   totalTokens,
@@ -53,6 +55,12 @@ import {
   type TicketSystem,
   unansweredThreads,
   approvalBlock,
+  ApprovalHow,
+  approvalText,
+  isGated,
+  needsApproval,
+  notStartedYet,
+  originText,
 } from "@repo/contracts";
 
 /** A model choice as an agent writes it back: a tier, a custom model's id, or provider:model. */
@@ -116,7 +124,8 @@ export function resolutionText(task: Pick<TaskSummary, "resolution" | "resolvedB
 
 export function projectLabel(project: Project | undefined): string {
   if (!project) return "unknown project";
-  return project.workspaceRoot ? `${project.title} (${project.workspaceRoot})` : project.title;
+  const where = [project.workspaceRoot, project.repository].filter(Boolean).join(", ");
+  return where ? `${project.title} (${where})` : project.title;
 }
 
 /** Checks that aren't required to merge, shown beside the verdict: "checks passing (1 optional pending)". */
@@ -258,6 +267,7 @@ export function summaryLine(task: TaskSummary, opts: { inEpic?: boolean } = {}):
   } else if (task.status === "backlog" && !task.manual) {
     parts.push("no plan");
   }
+  if (needsApproval(task)) parts.push("needs approval");
   if (task.parent && opts.inEpic !== false) parts.push(`in epic ${taskLabel(task.parent)}`);
   if (task.dueDate) parts.push(`due ${task.dueDate}`);
   if (task.blocked)
@@ -378,6 +388,24 @@ export function eventText(event: LogbookEntry): string {
       if (typeof p.epic === "number") what += ` in epic #${p.epic}`;
       if (str("template")) what += ` from template "${str("template")}"`;
       break;
+    case "approved": {
+      const how = ApprovalHow.safeParse(p.how).data ?? "start";
+      const by = {
+        spoken: `with a spoken yes to ${event.actor}`,
+        sail: "by turning Sail on",
+        planned: "by moving it to Planned",
+      } as Partial<Record<ApprovalHow, string>>;
+      what = `the user approved it ${by[how] ?? "by starting a thread on the board"}`;
+      break;
+    }
+    case "approval_cancelled":
+      what =
+        p.reason === "revoked"
+          ? "approval cancelled: the credential of the machine whose trust approved it was revoked"
+          : p.reason === "trust"
+            ? "approval cancelled: the user trusts the machine that approved it less now"
+            : "approval cancelled: the task changed before it started";
+      break;
     case "became_epic":
       what = "turned into an epic: the imported issue is one";
       break;
@@ -427,6 +455,47 @@ export function eventText(event: LogbookEntry): string {
       break;
     case "sail_run":
       what = sailRunEventText(p);
+      break;
+    case "late_update_refused": {
+      // Uncut, unlike the generic fallback: this is the only place the old machine's words are.
+      const changes = Array.isArray(p.changes) ? (p.changes as Array<{ what?: unknown; text?: unknown }>) : [];
+      const said = changes.map((c) => `${String(c.what)}${typeof c.text === "string" ? `: ${c.text}` : ""}`);
+      what = `not applied, from ${str("machine") ?? "the old machine"} after it lost the task: ${said.join("; ")}`;
+      break;
+    }
+    case "machine_gave_up": {
+      const texts = (k: string) => (Array.isArray(p[k]) ? (p[k] as string[]) : []);
+      const pushed = Array.isArray(p.pushed) ? (p.pushed as Array<{ branch: string; count: number }>) : [];
+      const kept = Array.isArray(p.kept) ? (p.kept as Array<{ path: string; detail: string }>) : [];
+      const did = [
+        ...texts("stopped").map((s) => `stopped ${s}`),
+        ...texts("left").map((s) => `couldn't stop ${s}`),
+        ...pushed.map((b) => `pushed ${b.count} commit(s) to ${b.branch}`),
+        ...kept.map((k) => `not pushed, still in ${k.path}: ${k.detail}`),
+      ];
+      const machine = str("machine") ?? "the old machine";
+      what = `${machine} ${p.stays ? "made way for a reassign that failed, and keeps the task" : "let go of the task"}: ${did.join("; ")}`;
+      break;
+    }
+    case "machine_replaced":
+      what = p.started
+        ? `${str("machine") ?? "its machine"} was replaced by a new install: what it hadn't pushed is gone, and the task goes on from ${str("branch") ?? "what was last pushed"}`
+        : `${str("machine") ?? "its machine"} was replaced by a new install, which the task is set to run on`;
+      break;
+    // Any machine on a cloud board (fleet.md#any-machine).
+    case "machine_picked":
+      what = `picked ${str("machine") ?? "a machine"}${p.again === true ? " instead" : ""}${str("reason") ? `: ${str("reason")}` : ""}`;
+      break;
+    case "machine_go_ahead":
+      what = `told ${str("machine") ?? "the machine"} it may start the task`;
+      break;
+    case "machine_pick_lost":
+      what = `lost contact with ${str("machine") ?? "the machine"} before it started the task, and took it back to pick another`;
+      break;
+    case "branch_forked":
+      what = str("branch")
+        ? `work goes on on ${str("branch")}, forked from ${str("from") ?? "?"} at ${(str("base") ?? "").slice(0, 7)}`
+        : `${str("machine") ?? "the old machine"} had pushed nothing to go on from: the work starts on a new branch`;
       break;
     // An archive, delete or move waiting for the machine holding the task.
     case "intent_waiting":
@@ -903,6 +972,13 @@ export function usageLine(usage: TaskDetail["usage"]): string | null {
   return `Usage: ${parts.join(" · ")}`;
 }
 
+/** Whose choice of machine a task follows, as get_task says it. */
+export const WHOSE_CHOICE: Record<"task" | "epic" | "project", string> = {
+  task: "the user's choice",
+  epic: "its epic's choice",
+  project: "its project's default",
+};
+
 /** Full "where was I" rendering of a task. */
 export function renderTaskDetail(
   task: TaskDetail,
@@ -917,6 +993,11 @@ export function renderTaskDetail(
     sessionHarness?: AgentHarness | null;
     /** The caller is starting work on the task: tell it how to link itself, whatever is linked already. */
     selfLink?: SelfLinkAsk;
+    /**
+     * False for an agent that calls Cortex itself rather than through a machine's runner: the board can't open a session
+     * or thread it has nowhere, so nothing asks for a link to it.
+     */
+    selfLinkHints?: boolean;
     /** Whether Start planned tasks is on for the task's scope, which makes the Sail flag worth asking about. */
     sailHint?: boolean;
     /** The epic delivery question (deliveryHint), when the caller found it applies. */
@@ -928,7 +1009,9 @@ export function renderTaskDetail(
     /** For an epic: each child's newest activity, shown in its overview. */
     childLogbook?: ChildLogbook;
     /** Images pasted into the task's text, with where they are on disk. */
-    images?: ReadonlyArray<{ path: string; filename: string; size: number }>;
+    images?: ReadonlyArray<{ id: string; path: string; filename: string; size: number }>;
+    /** In the cloud, where the images are fetched from: their paths are on a computer the agent can't read. */
+    imagesUrl?: string;
     /** The configured ticket systems, which name ticket links and find the keys a task hasn't linked. */
     ticketSystems?: readonly TicketSystem[];
     /** Fix PRs' "Trusted bot reviewers" for the task, parsed: the PR line doesn't call them authors without access. */
@@ -937,11 +1020,12 @@ export function renderTaskDetail(
     modelSettings?: ModelSettings;
     /** For a Done task: its epic's branch while its code is only there (epicBranchOf), so it isn't read as on main. */
     epicBranch?: string | null;
-    /**
-     * Where the task is set to run when it hasn't started and no machine holds it yet (services/runOn.ts): the
-     * connected machine's name and whose choice it is. Null or absent for this machine.
-     */
-    startsOn?: { machineName: string; source: "task" | "project" } | null;
+    /** The line that says where the task runs, when no machine holds it (mcp/machines.ts). */
+    machineLine?: string | null;
+    /** Which board the task is on (boardWhere), under its project. */
+    boardLine?: string | null;
+    /** The caller is the user's connector, which may record their approval (approvalLine). */
+    canApprove?: boolean;
   } = {},
 ): string {
   const lines: string[] = [];
@@ -949,6 +1033,8 @@ export function renderTaskDetail(
   const status = epic ? `Epic · ${statusLabel(task.status)}` : statusLabel(task.status);
   lines.push(`${taskLabel(task)} ${task.title} [${status}]${task.archivedAt ? " (archived)" : ""}`);
   lines.push(`Project: ${projectLabel(project)}  ·  task id: ${task.id}`);
+  if (opts.boardLine) lines.push(opts.boardLine);
+  if (task.movedFrom) lines.push(movedFromLine(task.movedFrom));
   if (task.parent) lines.push(`Epic: ${taskLabel(task.parent)} ${task.parent.title}`);
   // A Done task's work is finished, so the "start from / open your PR against" advice no longer applies: while the
   // epic's branch is unmerged its code is only there, and after that it is on the default branch with the epic.
@@ -958,6 +1044,8 @@ export function renderTaskDetail(
       ? `Delivery: was through ${task.integrationBranch}, the epic's integration branch; this task is Done`
       : deliveryLine(task);
   if (delivery) lines.push(delivery);
+  const working = epic || task.status === "done" ? null : workingBranchLine(task);
+  if (working) lines.push(`Branch: ${working}`);
   if (task.labels.length) lines.push(`Labels: ${task.labels.join(", ")}`);
   if (task.suggestedModel) {
     const { tier, reason } = task.suggestedModel;
@@ -966,61 +1054,20 @@ export function renderTaskDetail(
   const runsOn = opts.modelSettings ? runsOnText(task, opts.modelSettings) : null;
   if (runsOn) lines.push(`Runs on: ${runsOn}`);
   if (task.hold) {
-    const waiting =
-      task.hold.waiting > 0
-        ? `; ${task.hold.waiting} ${task.hold.waiting === 1 ? "change" : "changes"} made on the board ${task.hold.waiting === 1 ? "is" : "are"} waiting for it and may still be refused`
-        : "";
     lines.push(
-      `Held by: ${task.hold.machineName} (a connected machine that orders this task's changes; yours go through it${waiting}). ` +
-        "It comes back to the board by itself once it is finished (Done, Won't do or archived) and nothing works on it there, or when the user pulls it back " +
-        "or starts a session that writes code on it on another machine, which moves it there once its work is pushed",
+      `Held by: ${task.hold.machineName} (the machine this task runs on: its work goes there, and every change, yours ` +
+        "included, is made on the board). Once it is finished (Done, Won't do or archived) and nothing works on it there, " +
+        "the board lets it go and that machine removes its worktrees that hold nothing unpushed. The user can move it to " +
+        "another machine at any time, which tells this one to stop and push",
     );
-    const intents = task.hold.intents ?? [];
-    if (intents.length > 0) {
-      const what = intents.map((intent) =>
-        intent.action === "move_project"
-          ? "move to another project"
-          : intent.action === "archive_project"
-            ? "archive its project"
-            : intent.action === "delete_project"
-              ? "delete its project"
-              : `${intent.action}${intent.targetId === task.id ? "" : " its epic"}`,
-      );
-      lines.push(
-        `Waiting for ${task.hold.machineName}: ${[...new Set(what)].join(", ")}. ` +
-          "The board takes the task back once nothing works on it there, then does it; the user can cancel it from the task",
-      );
-    }
-  } else if (task.waitingOnHeld?.length) {
-    const what = {
-      archive: "archive",
-      delete: "delete",
-      move_project: "move to another project",
-      archive_project: "archive its project",
-      delete_project: "delete its project",
-    };
-    for (const waiting of task.waitingOnHeld) {
-      lines.push(
-        `Waiting for ${waiting.tasks.join(", ")} to come back from ${waiting.machines.join(", ") || "its machine"}: ` +
-          `${what[waiting.action]}. The board takes them back once nothing works on them there, then does it; the user can cancel it from this task`,
-      );
-    }
-  } else if (opts.startsOn) {
-    const whose = opts.startsOn.source === "task" ? "the user's choice" : "its project's default";
-    // A Backlog task goes there with the first session the user starts on it from the board (ADR 0020).
-    const goes =
-      task.status === "backlog"
-        ? "a session the user starts on it from the board hands the task to it first, and Sail starts it there"
-        : "Sail hands the task to it when it starts the task";
-    lines.push(
-      `Machine: ${opts.startsOn.machineName} (${whose}; ${goes}. Until then the board still holds it, so it can be ` +
-        `changed on the board but not from ${opts.startsOn.machineName}; the user can hand it over now by picking ` +
-        `${opts.startsOn.machineName} under Run on in the task's panel. Only the user changes where a task runs)`,
-    );
+  } else if (opts.machineLine) {
+    lines.push(opts.machineLine);
   } else if (task.ranOn) {
-    lines.push(`Ran on: ${task.ranOn.machineName} (the machine that last held this task; it is back on the board now)`);
+    lines.push(`Ran on: ${task.ranOn.machineName} (the machine this task last ran on; it runs on none now)`);
   }
   if (task.sail !== null) lines.push(`Sail: flagged ${task.sail ? "on" : "off"}`);
+  const approval = approvalLine(task, opts.canApprove ?? false);
+  if (approval) lines.push(approval);
   if (task.prReviewers) {
     const which =
       "count" in task.prReviewers
@@ -1033,7 +1080,7 @@ export function renderTaskDetail(
     const how = (choice: TaskOperationChoice) =>
       "t3" in choice
         ? `${choice.t3.label} in T3 Code`
-        : `${modelChoiceText(choice.model)}${choice.runs ? ` (${choice.runs === "terminal" ? "in a terminal" : "headless"})` : ""}`;
+        : `${modelChoiceText(choice.model)}${choice.runs ? " (headless)" : ""}`;
     const which = operationModels.map(([op, choice]) => `${TASK_OPERATION_LABELS[op]} on ${how(choice)}`);
     lines.push(`Sail models: ${which.join(", ")} (set on this task)`);
   }
@@ -1076,14 +1123,22 @@ export function renderTaskDetail(
   if (task.blocks.length) lines.push(`Blocks: ${task.blocks.map(relationText).join("; ")}`);
   if (task.attention.length) lines.push(`Needs attention: ${task.attention.map((a) => a.message).join("; ")}`);
   if (task.import?.status === "pending") {
-    lines.push(`Import: pending. The title, description and labels are being filled in from ${task.import.sourceUrl}.`);
+    lines.push(
+      task.import.waiting
+        ? `Import: waiting. ${task.import.waiting} The title, description and labels are filled in from ${task.import.sourceUrl} once one of the user's machines reads it.`
+        : `Import: pending. The title, description and labels are being filled in from ${task.import.sourceUrl}.`,
+    );
   }
 
   if (task.description?.trim()) lines.push("", "Description:", task.description.trim());
   if (task.planContext?.trim()) lines.push("", "Plan context:", task.planContext.trim());
   if (opts.images?.length) {
-    lines.push("", "Images (pasted into the text as ![..](attachment:id); open them as files):");
-    for (const image of opts.images) lines.push(`- ${image.path} (${image.filename}, ${formatBytes(image.size)})`);
+    const how = opts.imagesUrl ? "download them to look at them" : "open them as files";
+    lines.push("", `Images (pasted into the text as ![..](attachment:id); ${how}):`);
+    for (const image of opts.images) {
+      const where = opts.imagesUrl ? `${opts.imagesUrl}/${image.id}` : image.path;
+      lines.push(`- ${where} (${image.filename}, ${formatBytes(image.size)})`);
+    }
   }
 
   lines.push("");
@@ -1117,13 +1172,17 @@ export function renderTaskDetail(
       lines.push(`- ${linkText(link, opts.ticketSystems, opts.trustedBots, wait)}`);
     }
   }
-  const reminder = opts.selfLink && !task.manual && task.status !== "done" && !task.archivedAt ? opts.selfLink : null;
+  const reminder =
+    opts.selfLink && opts.selfLinkHints !== false && !task.manual && task.status !== "done" && !task.archivedAt
+      ? opts.selfLink
+      : null;
   const missing = missingLinkHints(
     task,
     opts.sessionHarness ?? null,
     opts.ticketSystems,
     opts.autoReview ?? false,
-    reminder === null,
+    // The reminder says it all, so Missing links doesn't repeat it.
+    opts.selfLinkHints !== false && reminder === null,
   );
   if (missing.length) {
     lines.push("", "Missing links:");
@@ -1159,6 +1218,43 @@ export function renderTaskDetail(
   return lines.join("\n");
 }
 
+/**
+ * Whether the user has approved a task of a cloud board, and where it came from; null on a board without the gate and
+ * for what the gate doesn't hold. `canApprove` is the connector, which passes on the user's yes.
+ */
+export function approvalLine(task: TaskSummary, canApprove: boolean): string | null {
+  const { gate } = task;
+  if (!gate || (!gate.needed && !isGated(task))) return null;
+  const from = gate.origin ? `It came from ${originText(gate.origin, "the user")}` : null;
+  if (gate.needed) {
+    // Rewritten once it was In Progress, with no machine having had it: the yes it has was for another text.
+    const before = gate.approval
+      ? `It was approved ${approvalText(gate.approval, "the user")}, and rewritten since. `
+      : "";
+    return (
+      `Approval: needed. ${from ? `${from}. ` : ""}${before}Nothing starts on it until the user approves it. ` +
+      (canApprove
+        ? `Tell them what it is and where it came from, and record their yes with approve_task(version: "${gate.version}"), which approves it as it is here`
+        : "They do that on the board, by turning Sail on for it, moving it to Planned or starting it, or by telling their connector; there is no tool for you to do it, so don't start it another way")
+    );
+  }
+  if (!gate.approval) return null;
+  const at = `${gate.approval.at.slice(0, 16).replace("T", " ")} UTC`;
+  const trust = gate.approval.how === "trusted" ? gate.approval.trust : null;
+  const machine = gate.approval.by?.name ?? "its machine";
+  const cancels = notStartedYet(task.status)
+    ? ` Until it starts, a change to its title, description, plan, project or machine by anyone but the user${trust ? ` or ${machine}` : ""} cancels that`
+    : "";
+  // What the level leaves to the user (ADR 0046): a Trusted machine's task waits in Backlog for them.
+  const next =
+    trust?.level === "trusted" && task.status === "backlog"
+      ? ` ${machine} is Trusted, so the user moves it to Planned when they want it done; leave it in Backlog.`
+      : trust
+        ? " Sail starts it only once it is flagged: turn Sail on only when the user told you to."
+        : "";
+  return `Approval: approved ${approvalText(gate.approval, "the user")} (${at}).${from ? ` ${from}.` : ""}${next}${cancels}`;
+}
+
 /** Short post-mutation rendering: header, current step and the plan. */
 export function renderTaskShort(
   task: TaskDetail,
@@ -1175,6 +1271,9 @@ export function renderTaskShort(
     /** Fix PRs' trusted bots for the task, as get_task passes them, so the PR line reads the same in both. */
     trustedBots?: readonly string[];
     selfLink?: SelfLinkAsk;
+    selfLinkHints?: boolean;
+    machineLine?: string | null;
+    canApprove?: boolean;
   } = {},
 ): string {
   return renderTaskDetail(task, project, { ...opts, logbook: 0 });

@@ -5,9 +5,9 @@ import { BlurInput } from "./BlurInput";
 import { SettingsLink, SettingsRow } from "./settingsLayout";
 
 /**
- * The board's own reviewer: a fallback for rounds no agent picks up (a card dragged to Review by hand, or an
- * agent that stopped early). It runs headless and read-only in the task's worktree, on the provider the Board reviewer
- * operation resolves to.
+ * The board's own reviewer: a fallback for rounds no agent picks up (a card dragged to Review by hand, or an agent
+ * that stopped early). It runs headless and read-only in the task's worktree on the machine the task runs on, on the
+ * provider the Board reviewer operation resolves to.
  */
 export function HeadlessReviewerRows({ settings }: { settings: AppSettings }) {
   const updateSettings = useUpdateSettings();
@@ -19,7 +19,8 @@ export function HeadlessReviewerRows({ settings }: { settings: AppSettings }) {
         description="When no agent reviews a round, the board runs one headless and read-only."
         info={
           <>
-            It runs after a T3 thread was nudged, if there is one, on the provider set for Board reviewer under{" "}
+            It runs after a T3 thread was nudged, if there is one, in the task&apos;s worktree on the machine the task
+            runs on, with the provider set for Board reviewer under{" "}
             <SettingsLink to="agents.operations">Agents › Operations</SettingsLink>.
           </>
         }
@@ -32,28 +33,26 @@ export function HeadlessReviewerRows({ settings }: { settings: AppSettings }) {
         }
       />
       {settings.headlessReviewEnabled ? (
-        <>
-          <SettingsRow
-            id="tasks.review.budget"
-            title="Budget per review"
-            description="The most one board review may spend, in US dollars."
-            control={
-              <BlurInput
-                aria-label="Budget per review in US dollars"
-                size="sm"
-                className="sm:w-24"
-                inputMode="decimal"
-                value={String(settings.headlessReviewBudgetUsd)}
-                onSave={(next) => {
-                  const amount = Number(next);
-                  if (Number.isFinite(amount) && amount > 0 && amount <= 100) {
-                    updateSettings.mutate({ headlessReviewBudgetUsd: amount });
-                  }
-                }}
-              />
-            }
-          />
-        </>
+        <SettingsRow
+          id="tasks.review.budget"
+          title="Budget per review"
+          description="The most one board review may spend, in US dollars."
+          control={
+            <BlurInput
+              aria-label="Budget per review in US dollars"
+              size="sm"
+              className="sm:w-24"
+              inputMode="decimal"
+              value={String(settings.headlessReviewBudgetUsd)}
+              onSave={(next) => {
+                const amount = Number(next);
+                if (Number.isFinite(amount) && amount > 0 && amount <= 100) {
+                  updateSettings.mutate({ headlessReviewBudgetUsd: amount });
+                }
+              }}
+            />
+          }
+        />
       ) : null}
     </>
   );

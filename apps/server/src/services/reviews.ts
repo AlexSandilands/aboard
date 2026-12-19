@@ -7,6 +7,7 @@ import {
   reviewerModelLine,
   reviewSkillName,
   reviewWantsAnotherRound,
+  type ReviewBriefSkill,
   type ReviewFinding,
   type ReviewRoundStatus,
   type ReviewSkillRef,
@@ -16,9 +17,10 @@ import {
 import { nowIso } from "../db/database.ts";
 import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
-import { AppError, notFound } from "../errors.ts";
+import { AppError, needsRunner, notFound } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
+import type { SkillsService } from "./skills.ts";
 import { loadSettings } from "./settings.ts";
 import { toTaskReviews } from "./summaries.ts";
 import type { OpenRoundOptions, ReviewsService } from "./types.ts";
@@ -35,7 +37,17 @@ const countBySeverity = (findings: ReadonlyArray<{ severity: FindingRecord["seve
 /** Local review rounds and their findings. */
 export function createReviewsService(
   core: Core,
-  deps: { task: (id: string) => TaskRecord; notifications: NotificationsService },
+  deps: {
+    task: (id: string) => TaskRecord;
+    notifications: NotificationsService;
+    /**
+     * Whether a reviewer can read the task's working tree. On Cortex only while the task runs on a machine, where the
+     * reviewer works (ADR 0042); everywhere when unset.
+     */
+    local?: (taskId: string) => boolean;
+    /** The board's skills, which a chosen review skill is looked up in by name. */
+    skills: Pick<SkillsService, "find" | "instructions">;
+  },
 ): ReviewsService {
   const { repos } = core;
 
@@ -99,6 +111,15 @@ export function createReviewsService(
     return project?.reviewSkill ?? loadSettings(repos).reviewSkill;
   };
 
+  const briefSkillFor = (taskId: string): ReviewBriefSkill => {
+    const ref = skillFor(taskId);
+    if (ref.source === "builtin") return ref;
+    // The machine's own text for it, when it was given one; the board's when it has the skill off, as it was chosen.
+    const body = deps.skills.instructions(ref.name, repos.holds.get(taskId)?.machineId);
+    if (body === null) return { source: "machine", name: ref.name };
+    return { source: "board", name: deps.skills.find(ref.name)?.name ?? ref.name, body };
+  };
+
   /** What the reviewer operations resolve against: the task's model and the task's and project's overrides. */
   const reviewerContext = (taskId: string) => {
     const task = deps.task(taskId);
@@ -128,6 +149,14 @@ export function createReviewsService(
       throw new AppError(
         "VALIDATION",
         `${taskLabel(task)} is a manual task, a to-do for a person, so it has no change to review. Make it a code task first if it does.`,
+      );
+    }
+    // After those: no machine ever holds an epic or a manual task, so "start work on it" would send an agent nowhere.
+    if (deps.local?.(taskId) === false) {
+      throw needsRunner(
+        "Local review",
+        "It runs on the machine the task runs on, and this one runs on none yet: start work on it on one of the " +
+          "user's machines (a session, or Sail), then call start_review from that work.",
       );
     }
     const latest = repos.reviews.latest(taskId);
@@ -199,6 +228,7 @@ export function createReviewsService(
     list: reviewsOf,
 
     effectiveAutoReview(taskId) {
+      if (deps.local?.(taskId) === false) return false;
       const task = deps.task(taskId);
       // A manual task has no change for a reviewer to read.
       if (task.manual) return false;
@@ -206,6 +236,7 @@ export function createReviewsService(
     },
 
     skillFor,
+    briefSkillFor,
 
     boardReviewerModel: (taskId) =>
       resolveOperationModel(

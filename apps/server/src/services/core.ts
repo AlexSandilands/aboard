@@ -1,5 +1,6 @@
 import {
   isLinkReasonKey,
+  SAIL_ACTOR,
   type BoardEvent,
   type InboxNotification,
   type T3IntegrationStatus,
@@ -9,7 +10,12 @@ import { generateKeyBetween } from "fractional-indexing";
 import { randomUUID } from "node:crypto";
 import type { EventBus } from "../bus.ts";
 import { nowIso, parseJson, transaction, type Db } from "../db/database.ts";
+import type { ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
+import type { PasskeysRepo } from "../db/repos/passkeys.ts";
+import type { DevicesRepo } from "../db/repos/devices.ts";
 import type { Repos } from "../db/repos/index.ts";
+import type { SecretsRepo } from "../db/repos/secrets.ts";
+import type { SettingsRepo } from "../db/repos/settings.ts";
 import { AppError } from "../errors.ts";
 import { loadSailStatus } from "./sail.ts";
 import { endQuietNotice, unreadNotifications } from "./notifications.ts";
@@ -35,8 +41,12 @@ export interface Effects {
   notificationsChanged(): void;
   /** A suggested change was made or decided (publishes suggestions.changed). */
   suggestions(): void;
+  /** The board's skills, or a machine's choice for one, changed (publishes skills.changed). */
+  skills(): void;
   /** The added providers changed (publishes providers.changed). */
   providers(): void;
+  /** The board's time zone was set (publishes time_zone.changed). */
+  timeZone(zone: string): void;
   /** Appends a logbook_entries row and marks the task's card changed. */
   log(taskId: string, actor: string, type: string, payload?: Record<string, unknown>): void;
   /**
@@ -50,13 +60,31 @@ export interface Effects {
 export interface WriteMarks {
   /** Tasks whose card or detail was marked changed, deleted ones left out. */
   tasks: readonly string[];
+  /** Those whose plan was written anew, which can change what its steps say without changing their titles. */
+  replanned: readonly string[];
+  /** Those an agent is seen at work on: moved to In Progress or Review, or given a session or thread of their own. */
+  workedOn: readonly string[];
+  /** Projects marked changed, deleted ones too. */
+  projects: readonly string[];
+  /** Tasks deleted or purged. */
+  deletedTasks: readonly string[];
 }
 
 /** Log entries that can leave a task Done or archived (`status_changed`, `closed`, `archived`). */
 const FINISHING_EVENTS: ReadonlySet<string> = new Set(["status_changed", "closed", "archived"]);
 
+/** The log entry of a plan written over the one before. */
+const PLAN_WRITTEN = "plan_set";
+
+/** Whether a log entry is an agent at work (`WriteMarks.workedOn`). Sail links the sessions of its reviewers too. */
+const showsWork = (actor: string, type: string, payload: Record<string, unknown> = {}): boolean =>
+  (type === "status_changed" && (payload.to === "in_progress" || payload.to === "review")) ||
+  (type === "link_added" && (payload.kind === "agent_session" || payload.kind === "t3_thread") && actor !== SAIL_ACTOR);
+
 interface Pending {
   tasks: Set<string>;
+  replanned: Set<string>;
+  workedOn: Set<string>;
   details: Set<string>;
   projects: Set<string>;
   deletedProjects: Set<string>;
@@ -68,12 +96,33 @@ interface Pending {
   notified: Array<{ notification: InboxNotification; popup: boolean }>;
   notificationsChanged: boolean;
   suggestions: boolean;
+  skills: boolean;
   providers: boolean;
+  timeZone: string | null;
+}
+
+/**
+ * What a board shares with the others on its server (ADR 0033): the devices, and the settings of this process or computer
+ * (`SERVER_SETTINGS` in boards/types.ts). A server with no list of boards (a runner, a test of one board) keeps them in
+ * the board's own database.
+ */
+export interface ServerData {
+  devices: DevicesRepo;
+  /** What apps connected by signing in hold (ADR 0035). */
+  connectors: ConnectorAccessRepo;
+  /** The owner's passkeys, on a Cortex that signs in with them. */
+  passkeys: PasskeysRepo;
+  settings: SettingsRepo;
+  /** Credentials every board on the server shares, such as its GitHub App (ADR 0034). */
+  secrets: SecretsRepo;
+  /** Runs `fn` in a transaction of its own database, which an archived board may write to as well. */
+  write: <T>(fn: () => T) => T;
 }
 
 export interface Core {
   db: Db;
   repos: Repos;
+  server: ServerData;
   bus: EventBus;
   t3Status: () => T3IntegrationStatus;
   /** The clock, swapped in by tests. */
@@ -105,6 +154,9 @@ export function createCore(deps: {
   bus: EventBus;
   t3Status: () => T3IntegrationStatus;
   now?: () => Date;
+  server?: ServerData;
+  /** Why this board can't be changed, or null: it is archived. */
+  readOnly?: () => string | null;
 }): Core {
   const { db, repos, bus } = deps;
   const now = deps.now ?? (() => new Date());
@@ -134,21 +186,30 @@ export function createCore(deps: {
     notificationsChanged: () => {
       p.notificationsChanged = true;
     },
+    skills: () => {
+      p.skills = true;
+    },
     suggestions: () => {
       p.suggestions = true;
     },
     providers: () => {
       p.providers = true;
     },
+    timeZone: (zone) => {
+      p.timeZone = zone;
+    },
     log: (taskId, actor, type, payload) => {
       repos.logbook.append(taskId, nowIso(), actor, type, payload);
       if (FINISHING_EVENTS.has(type)) p.finishing.add(taskId);
+      if (type === PLAN_WRITTEN) p.replanned.add(taskId);
+      if (showsWork(actor, type, payload)) p.workedOn.add(taskId);
       if (endQuietNotice(repos, taskId, actor, nowIso())) p.notificationsChanged = true;
       p.tasks.add(taskId);
     },
     replay: (taskId, event) => {
       repos.logbook.append(taskId, event.at, event.actor, event.type, event.payload);
       if (FINISHING_EVENTS.has(event.type)) p.finishing.add(taskId);
+      if (event.type === PLAN_WRITTEN) p.replanned.add(taskId);
       if (endQuietNotice(repos, taskId, event.actor, event.at)) p.notificationsChanged = true;
       p.tasks.add(taskId);
     },
@@ -242,8 +303,11 @@ export function createCore(deps: {
       if (!p.tasks.has(taskId) && !p.deletedTasks.has(taskId)) events.push({ type: "task.detail_changed", taskId });
     }
     if (p.labelColors) events.push({ type: "labels.colors_changed", labelColors: repos.labels.colors() });
+    // Before sail.changed, which has windows refetch the schedules they show in it.
+    if (p.timeZone) events.push({ type: "time_zone.changed", timeZone: p.timeZone });
     if (p.sail) events.push({ type: "sail.changed", sail: loadSailStatus(repos) });
     if (p.suggestions) events.push({ type: "suggestions.changed", open: repos.suggestions.openCount() });
+    if (p.skills) events.push({ type: "skills.changed" });
     if (p.providers) {
       events.push({ type: "providers.changed", providers: storedProviderList(repos.settings.all().get("providers")) });
     }
@@ -261,49 +325,75 @@ export function createCore(deps: {
     for (const event of events) bus.publish(event);
   };
 
+  const write: Core["write"] = (fn) => {
+    if (pending) return fn(effectsFor(pending));
+    const refused = deps.readOnly?.() ?? null;
+    if (refused) throw new AppError("CONFLICT", refused);
+    const p: Pending = {
+      tasks: new Set(),
+      replanned: new Set(),
+      workedOn: new Set(),
+      details: new Set(),
+      projects: new Set(),
+      deletedProjects: new Set(),
+      deletedTasks: new Set(),
+      labelColors: false,
+      sail: false,
+      finishing: new Set(),
+      notified: [],
+      notificationsChanged: false,
+      suggestions: false,
+      skills: false,
+      providers: false,
+      timeZone: null,
+    };
+    pending = p;
+    let result: ReturnType<typeof fn>;
+    try {
+      result = transaction(db, () => {
+        const fx = effectsFor(p);
+        const value = fn(fx);
+        if (beforeCommitHooks.length > 0) {
+          const tasks = [...new Set([...p.tasks, ...p.details])].filter((id) => !p.deletedTasks.has(id));
+          for (const hook of beforeCommitHooks)
+            hook(
+              {
+                tasks,
+                replanned: [...p.replanned],
+                workedOn: [...p.workedOn],
+                projects: [...new Set([...p.projects, ...p.deletedProjects])],
+                deletedTasks: [...p.deletedTasks],
+              },
+              fx,
+            );
+        }
+        readFinished(p);
+        dropLapsedDismissals(p);
+        return value;
+      });
+    } finally {
+      pending = null;
+    }
+    flush(p);
+    for (const hook of afterCommitHooks) hook();
+    return result;
+  };
+
   return {
     db,
     repos,
+    server: deps.server ?? {
+      devices: repos.devices,
+      connectors: repos.connectors,
+      passkeys: repos.passkeys,
+      settings: repos.settings,
+      secrets: repos.secrets,
+      write: (fn) => write(() => fn()),
+    },
     bus,
     t3Status: deps.t3Status,
     now,
-    write<T>(fn: (fx: Effects) => T): T {
-      if (pending) return fn(effectsFor(pending));
-      const p: Pending = {
-        tasks: new Set(),
-        details: new Set(),
-        projects: new Set(),
-        deletedProjects: new Set(),
-        deletedTasks: new Set(),
-        labelColors: false,
-        sail: false,
-        finishing: new Set(),
-        notified: [],
-        notificationsChanged: false,
-        suggestions: false,
-        providers: false,
-      };
-      pending = p;
-      let result: T;
-      try {
-        result = transaction(db, () => {
-          const fx = effectsFor(p);
-          const value = fn(fx);
-          if (beforeCommitHooks.length > 0) {
-            const tasks = [...new Set([...p.tasks, ...p.details])].filter((id) => !p.deletedTasks.has(id));
-            for (const hook of beforeCommitHooks) hook({ tasks }, fx);
-          }
-          readFinished(p);
-          dropLapsedDismissals(p);
-          return value;
-        });
-      } finally {
-        pending = null;
-      }
-      flush(p);
-      for (const hook of afterCommitHooks) hook();
-      return result;
-    },
+    write,
     newId() {
       const id = supplied?.shift() ?? randomUUID();
       recording?.push(id);

@@ -18,6 +18,9 @@ const DEFAULTS = {
   showReleaseNotes: true,
   insiders: false,
   cacheVersion: null,
+  setup: null,
+  cortexUrl: null,
+  shown: { board: null },
 };
 
 describe("parsePrefs", () => {
@@ -76,6 +79,9 @@ describe("readPrefs and writePrefs", () => {
       showReleaseNotes: false,
       insiders: true,
       cacheVersion: "1.4.0",
+      setup: "elsewhere",
+      cortexUrl: "https://cortex.example.com",
+      shown: { board: "k3f9x2ab" },
     } as const;
     writePrefs(nested, prefs);
     expect(readPrefs(nested)).toEqual(prefs);
@@ -86,5 +92,49 @@ describe("readPrefs and writePrefs", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "prefs.json"), "{ not json");
     expect(readPrefs(dir)).toEqual(DEFAULTS);
+  });
+});
+
+describe("the Cortex address and the board shown", () => {
+  it("keeps a Cortex address only as the app saves it", () => {
+    expect(parsePrefs({ cortexUrl: "https://cortex.example.com" }).cortexUrl).toBe("https://cortex.example.com");
+    expect(parsePrefs({ cortexUrl: "http://127.0.0.1:4319" }).cortexUrl).toBe("http://127.0.0.1:4319");
+    for (const cortexUrl of ["cortex.example.com", "https://cortex.example.com/", "http://cortex.example.com", 3]) {
+      expect(parsePrefs({ cortexUrl }).cortexUrl).toBeNull();
+    }
+  });
+
+  it("keeps the board of Cortex's last shown", () => {
+    const cortexUrl = "https://cortex.example.com";
+    expect(parsePrefs({ cortexUrl, shown: { board: "k3f9x2ab" } }).shown).toEqual({ board: "k3f9x2ab" });
+    // Older versions also kept the server; Cortex's is the one there is.
+    expect(parsePrefs({ cortexUrl, shown: { server: "cortex", board: "k3f9x2ab" } }).shown).toEqual({
+      board: "k3f9x2ab",
+    });
+  });
+
+  it("shows Cortex's default board when the choice can't be followed", () => {
+    // A board of this computer's, which an older version showed, isn't one of Cortex's.
+    expect(parsePrefs({ shown: { server: "local", board: "k3f9x2ab" } }).shown).toEqual({ board: null });
+    expect(parsePrefs({ shown: { board: "../../etc" } }).shown).toEqual({ board: null });
+    expect(parsePrefs({ shown: "cortex" }).shown).toEqual({ board: null });
+  });
+
+  it("keeps where the server runs", () => {
+    for (const setup of ["this-computer", "elsewhere"]) expect(parsePrefs({ setup }).setup).toBe(setup);
+  });
+
+  it("reads an older version's board setup, or any it doesn't know, as no choice, so the first run shows", () => {
+    const cortexUrl = "https://cortex.example.com";
+    const old = parsePrefs({ setup: "board", cortexUrl, shown: { server: "local", board: "k3f9x2ab" } });
+    expect(old.setup).toBeNull();
+    expect(old.shown).toEqual({ board: null });
+    for (const setup of ["cloud", 3, null, ""]) expect(parsePrefs({ setup }).setup).toBeNull();
+  });
+
+  it("writes and reads them back", () => {
+    const prefs = parsePrefs({ cortexUrl: "https://cortex.example.com", shown: { board: null } });
+    writePrefs(dir, prefs);
+    expect(readPrefs(dir)).toEqual(prefs);
   });
 });

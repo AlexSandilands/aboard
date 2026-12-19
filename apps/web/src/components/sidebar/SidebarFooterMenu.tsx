@@ -7,6 +7,7 @@ import { useTheme } from "~/hooks/useTheme";
 import { useOpenSettings } from "~/components/settings/settingsNavigation";
 import { useInSocial, useLeaveSocial } from "~/components/social/useSocialNavigation";
 import { useOpenStats } from "~/components/stats/useOpenStats";
+import { SignOutItem } from "./SignOutItem";
 
 function SidebarUtilityItem({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
   return (
@@ -62,6 +63,7 @@ export function SidebarFooterMenu() {
           label={`Switch to ${nextTheme} theme`}
           onClick={() => setTheme(nextTheme)}
         />
+        <SignOutItem />
       </SidebarMenu>
     </SidebarFooter>
   );

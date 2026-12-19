@@ -4,6 +4,7 @@ import { FolderPlusIcon, ListFilterIcon, SearchIcon, SquarePenIcon, XIcon } from
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox";
 import { useApplyProjectOrder } from "~/components/project/useApplyProjectOrder";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
 import { SidebarInput } from "~/components/ui/sidebar";
 import { usePalette } from "~/state/ui";
@@ -67,25 +68,29 @@ export function SidebarSearchHeader({ projects }: { projects: ReadonlyArray<Proj
         {projects.length > 0 ? (
           <>
             <SidebarProjectFilter projects={projects} selectedIds={projectFilter} anchorRef={searchFieldRef} />
-            <SidebarHeaderIconButton
-              label="Add project"
-              onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
-            >
-              <FolderPlusIcon />
-            </SidebarHeaderIconButton>
+            <EditingControls hideWhenArchived>
+              <SidebarHeaderIconButton
+                label="Add project"
+                onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
+              >
+                <FolderPlusIcon />
+              </SidebarHeaderIconButton>
+            </EditingControls>
           </>
         ) : null}
-        <SidebarHeaderIconButton
-          label="New task"
-          tooltip={newTaskShortcut ? `New task (${newTaskShortcut})` : "New task"}
-          onClick={() =>
-            usePalette
-              .getState()
-              .openPalette({ kind: "new-task", projectId: projectFilter.length === 1 ? projectFilter[0] : undefined })
-          }
-        >
-          <SquarePenIcon />
-        </SidebarHeaderIconButton>
+        <EditingControls hideWhenArchived>
+          <SidebarHeaderIconButton
+            label="New task"
+            tooltip={newTaskShortcut ? `New task (${newTaskShortcut})` : "New task"}
+            onClick={() =>
+              usePalette
+                .getState()
+                .openPalette({ kind: "new-task", projectId: projectFilter.length === 1 ? projectFilter[0] : undefined })
+            }
+          >
+            <SquarePenIcon />
+          </SidebarHeaderIconButton>
+        </EditingControls>
       </div>
     </div>
   );

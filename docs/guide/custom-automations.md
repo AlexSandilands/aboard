@@ -24,7 +24,7 @@ says what to fix.
    - **A task sits in a column too long**: N hours in In Progress, say. Once per stay in the column.
    - **A task's last blocker finishes**.
    - **On a schedule**: weekdays at a time, or every N minutes (5 to 1440) or hours (1 to 24) from midnight
-     (local time), so every 15 minutes runs at 00:00, 00:15, 00:30 and so on. It runs once in each project it's on
+     (in the board's time zone), so every 15 minutes runs at 00:00, 00:15, 00:30 and so on. It runs once in each project it's on
      in, with no task, so it can't filter by label or skip epics. If the board was off, it runs once when it's back, not
      once for each slot it missed.
 2. **Do**: one of these, then its **Details** on the next step: the prompt, the command or the script, up front.
@@ -37,7 +37,7 @@ says what to fix.
      [inputs](#inputs-and-required-tools) as `{{inputs.name}}`; the task's title, labels, PR and description are added after it. Optionally name a
      skill the agent should use, a model (inherit, a tier, a custom model or any provider's model), and whether to work on the task's pull request branch. The runner,
      budget and timeout are the automation's settings under **Advanced** in the Sail list, like any agent automation's
-     ([Sail](sail.md#runners)). On a schedule the agent has no task: it runs headless in an empty
+     ([Sail](../features/sail.md#runners)). On a schedule the agent has no task: it runs headless in an empty
      temporary folder, not the project's own, and is told the project's name and folder (and not to edit the folder, which is only a request: nothing stops it); it can use the board's
      tools to find its work, with the same edit access as any Sail agent (it is told not to push to the default
      branch or merge). It always runs headless, whatever the runner setting says, and can't work on a pull request's
@@ -121,7 +121,7 @@ into a repository, so a checked-out branch can't change what runs).
 
 | Language   | Needs                                                                                        |
 | ---------- | -------------------------------------------------------------------------------------------- |
-| Node.js    | Nothing: it runs on the board's own Node.                                                    |
+| Node.js    | Nothing: it runs on the runner's own Node, on the machine.                                   |
 | Python     | Python 3 on the PATH (`py` on Windows). Run with `-I`, so your Python settings are left out. |
 | PowerShell | `pwsh`, or Windows PowerShell on Windows.                                                    |
 | sh         | `sh` on the PATH.                                                                            |
@@ -284,7 +284,8 @@ button is disabled. If you empty a slot of one that is already on, it stops star
 On a custom automation's row, **Export** downloads a file (`triage.automation.json`). It holds the trigger,
 prompt, skill name and allowed tools, any script or check script (in full), the declared inputs with their current values as defaults, and the declared
 slots **without** their tools. It leaves out your projects, your epic and the tools you filled the slots with. If the
-automation names a skill you have installed, the skill's text goes in the file.
+automation names one of the board's [skills](settings.md#skills), the skill's text goes in the file. For a skill only a
+machine has, Export asks which machine to read it from, or exports without it.
 
 To use someone's file: **+ Add automation → Import a file**, then choose the file. It opens as the builder's review:
 what it does in one sentence, and before anything is saved, everything it would run: the prompt, any command, script or
@@ -299,8 +300,9 @@ it" switch, on Review & try, before it saves.
 
 - A file with a script needs one more step: a switch that says you've read the script and understand it runs on your
   machine as you. **Import** waits for it.
-- A skill in the file is written to `~/.claude/skills` only if you switch **Save the skill** on. One that already
-  exists is never overwritten: a name you use is kept apart (`triage-2`) and the automation names the new one.
+- A skill in the file is kept in the board's [skills](settings.md#skills), which go to every machine, and runs of the
+  automation take it with them. A skill name you use already for other text gets a number (`triage-2`), and the
+  automation uses that.
 - Export tells you when a skill went into the file. Only its `SKILL.md` travels, not scripts or other files beside
   it, so check the skill for anything private first.
 - An automation name you already use gets a number: `Triage (2)`.
@@ -323,51 +325,49 @@ hand-offs and `/sail stop` carry over.
 ## Asking an agent for one
 
 You can ask an agent connected to the board to write an automation for you: "every weekday at 8, triage the new
-defects in Jira", "when a PR merges, run the release notes script". The agent can't set one up itself. It drafts it,
-and you get a notification and a link to the review page, where the draft opens like a shared file, with a banner
-saying an agent wrote it and the agent's note to you. Read it with the same care, fill in its inputs and tools, and
-import it (in Preview unless you choose On), or **Edit first**.
+defects in Jira", "when a PR merges, run the release notes script". The agent saves it on the board switched off, and
+it runs nothing until you say yes ([Automations an agent writes](hosting.md#automations-an-agent-writes)):
+
+1. Open **Settings → Sail**. It is under **Needs you**, with who wrote it.
+2. Click **Review** and read all of it: when it runs, its whole prompt, command or script, and on which machine.
+   **Edit** opens it in the builder first; **Delete** drops it.
+3. Click **Switch on**. A command or script needs the same "I've read it" switch as an import first. If it was
+   changed while you were reading, you are asked to read it again.
 
 ### Changes to one you have
 
 An agent can also propose a change to one of your custom automations: a better prompt, a fixed check script,
 another time. It sends the whole new version naming the automation it replaces, and **Needs you** shows **Change to
-<name>**. **Review** shows the difference field by field (trigger, prompt, check script, inputs, allowed tools...)
-with the agent's reason, and three buttons:
+<name>**. The automation goes on as it is meanwhile. **Review** shows the difference field by field (trigger, prompt,
+check script, inputs, allowed tools...) with the agent's reason, and:
 
 - **Apply change** changes the automation in place: it keeps its switches (Off, Preview or On), where it runs, its run
-  history, the values you gave its inputs and the tools in its slots. New inputs and slots are asked for on the
-  page. A changed script needs the same "I've read it" switch as an import, and a skill the change carries is saved only
-  if you switch it on (under a new name when you already have one by its name); otherwise the automation keeps its own
-  skill of that name, or names none.
-- **Edit first** opens the builder on the automation with the change filled in; **Save changes** applies it as you leave
-  it (a changed script still needs the "I've read it" switch on Review & try).
+  history, the values you gave its inputs and the tools in its slots. A changed script needs the same "I've read it"
+  switch as an import.
 - **Keep current** drops the proposal.
 
-With **Settings → Agents → Providers → Board skills** on, the agent also has the `aboard-automations` skill, which tells it
-how to pick a trigger and action, use your variables, inputs and tool slots, write a script that fails loudly and
-treats what it reads as data, and test it before handing it over. Without it the agent still has the tool, just
-less guidance.
+A newer proposal takes the place of the one before.
+
+With the `aboard-automations` skill, which the board installs for your agents ([connecting agents](connect-agents.md)), the
+agent knows how to pick a trigger and action, use your variables, inputs and tool slots, write a script that fails
+loudly and treats what it reads as data, and test it before handing it over. Without it the agent still has the tool,
+just less guidance.
 
 You don't need to know what to ask. **Ask an agent** (beside **+ Add automation**, and in the Add dialog) gives you a
-prompt to paste into your own agent, or starts a new T3 Code thread with it, which you can edit first. The same menu is
+prompt to paste into your own agent. The same menu is
 on each automation as **Ask an agent to change this** (it hands over the automation's current definition and asks for a
 [change](#changes-to-one-you-have); for a built-in it tells you which settings to change) and on a failed run as **Ask an agent to fix**
 (with the error and the end of its output). There's no chat box: the agent works in your own session, and what it
-makes arrives as a draft.
-
-Drafts waiting for you are listed under **Needs you** at the top of Settings → Sail, with **Review** and
-**Dismiss**. Importing or applying a
-draft removes it; one you leave is dropped after 14 days. Drafts aren't backed up.
+makes arrives switched off, under **Needs you**.
 
 ## Commands and scripts run on your machine
 
-A command or script runs as you, in sh (Windows PowerShell on Windows) or its language's interpreter, whenever its
-trigger fires in a project it's on in. The builder reminds you with a **Runs as you** pill by the Details heading:
-hover, tap or tab to it for the short version, and the Windows advice for a command. For a task a
-[connected machine](fleet.md) holds, the command or script runs on that machine instead, in its own clone
-of the project and as the user its runner runs as; the pill names your machines, and the run says where it ran. The board's own environment variables, such as its API token, are left out of its
-environment. An agent can only draft one over MCP, which you import (see [Asking an agent for one](#asking-an-agent-for-one)),
+A command or script runs on one of your [machines](fleet.md), as the user its runner runs as, in sh (Windows
+PowerShell on Windows) or its language's interpreter, whenever its trigger fires in a project it's on in: on a task's
+machine for a run on a task, else on the machine under the automation's **Runs on**. The builder reminds you with a
+**Runs as you** pill by the Details heading: hover, tap or tab to it for the short version, and the Windows advice for
+a command. The run says where it ran. The board's own environment variables, such as its API token, are left out of its
+environment. An agent can only save one switched off over MCP, which you switch on (see [Asking an agent for one](#asking-an-agent-for-one)),
 and the API only takes a command, a script or a check from the board's settings page (a request without the page's
 Origin is refused). That keeps agents from setting one up by accident; it isn't a lock, since anything that can run
 commands on your machine already can.
@@ -389,5 +389,5 @@ A script can do anything you can. Three things to think about before you switch 
 
 A script you imported is someone else's code: read it on the import page before you switch it on.
 
-Custom automations are part of the board's [backup](../features/backup.md). Agents can't see or change the ones you
-have; they can only draft new ones.
+Custom automations are part of the board's [backup](../features/backup.md). Agents can read the ones you have, and
+propose new ones or changes, which wait for your yes.

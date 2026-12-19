@@ -2,11 +2,13 @@ import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { VARIABLE_NAME, variableHasValue } from "./automationVariables.ts";
 import { AgentHarness } from "./agentSessions.ts";
+import { Requester } from "./approvals.ts";
 import { BRAND, brandEnv } from "./brand.ts";
 import { INHERIT, ModelChoice } from "./modelProfiles.ts";
 import type { OperationNeed } from "./operations.ts";
 import { requestNeeds, type RequestShapeId } from "./requestShapes.ts";
-import { WeeklySchedule } from "./recurring.ts";
+import { localStamp, nextDue, WeeklySchedule } from "./recurring.ts";
+import { SkillBody, SkillName } from "./skillSync.ts";
 import { CustomToolRule, userMcpServers } from "./toolRules.ts";
 import { TaskStatus, type Project, type TaskLink, type TaskSummary } from "./schemas.ts";
 
@@ -239,6 +241,36 @@ const Definition = {
   action: CustomAction,
 };
 
+/**
+ * What an agent asks the owner of a cloud board to say yes to (docs/features/cortex.md#automations-agents-write): an
+ * automation it made, which is off until then, or a change to one, kept beside it while it runs as it was.
+ */
+export const AutomationProposal = z.object({
+  /** The new version; null when the automation itself waits, never switched on since it was made. */
+  definition: z.object(Definition).nullable(),
+  /** The machine asked for; absent leaves the automation's own choice. Only for a schedule. */
+  machineId: z.string().nullable().optional(),
+  /** Where a new one is switched on: these projects, or everywhere when empty. A change leaves the switches as they are. */
+  projectIds: z.array(z.string()).default([]),
+  /** To the owner, from whoever wrote it. */
+  note: z.string().default(""),
+  /** The skill the file brought, kept in the board's skills on the owner's yes and named by the action then. */
+  skill: z.object({ name: SkillName, body: SkillBody }).nullable().default(null),
+  by: Requester,
+  at: z.string(),
+});
+export type AutomationProposal = z.infer<typeof AutomationProposal>;
+
+/** The owner's yes to an automation: signed in on its page, or spoken to their connector. */
+export const AutomationApproval = z.object({
+  how: z.enum(["page", "spoken"]),
+  by: Requester,
+  at: z.string(),
+  /** Whether it was to a change, rather than to switching it on. */
+  change: z.boolean(),
+});
+export type AutomationApproval = z.infer<typeof AutomationApproval>;
+
 export const CustomAutomation = z.object({
   id: z.string(),
   ...Definition,
@@ -257,6 +289,10 @@ export const CustomAutomation = z.object({
    * board's machines, or on a runner the instance id of the runner it is pinned to. Null or absent: the board.
    */
   machineId: z.string().nullable().optional(),
+  /** On a cloud board: what waits for the owner's yes. */
+  proposal: AutomationProposal.nullable().optional(),
+  /** On a cloud board: the last yes the owner gave to something an agent wrote or asked for. */
+  approval: AutomationApproval.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -264,6 +300,57 @@ export type CustomAutomation = z.infer<typeof CustomAutomation>;
 
 export type CustomDefinition = Pick<CustomAutomation, "name" | "trigger" | "filters" | "action">;
 
+/** Whether an agent wrote the automation and nobody has said yes to it: it is off, Preview included. */
+export const awaitsFirstYes = (custom: Pick<CustomAutomation, "proposal">): boolean =>
+  custom.proposal != null && custom.proposal.definition === null;
+
+/** A project a yes has it run in, and on which machine there. */
+export interface AutomationRequestProject {
+  id: string;
+  title: string;
+  machineId: string | null;
+  machineName: string | null;
+  /** No machine can be chosen for it (`no-repository` in workPlace.ts). */
+  noRepository?: boolean;
+  /** Set when only these epics of it are covered, by title: the project itself is off. */
+  epics?: string[];
+}
+
+/** The project as it is read out: "Alpha, only in its epic Checkout". */
+export const requestProjectTitle = ({ title, epics }: Pick<AutomationRequestProject, "title" | "epics">): string =>
+  epics ? `${title}, only in its ${epics.length === 1 ? "epic" : "epics"} ${epics.join(", ")}` : title;
+
+/**
+ * What a yes would do, as its page and the connector are shown it (`GET /api/sail/custom/:id/request`). `version` names
+ * all of it: a yes to another version is refused.
+ */
+export interface AutomationRequest {
+  automationId: string;
+  /** Switch on one that is off (an agent's new one, or one that was on before), or take a proposed change. */
+  kind: "switch_on" | "change";
+  version: string;
+  /** The automation as it is now; `next` is what it becomes. The same when nothing changes but its switch. */
+  current: CustomDefinition;
+  next: CustomDefinition;
+  /** Where it runs (a change) or would be switched on, and on which machine there. `everywhere` covers later projects. */
+  everywhere: boolean;
+  projects: AutomationRequestProject[];
+  /** Whether a change is to one that is on somewhere, so it takes effect at once. */
+  live: boolean;
+  /** Why it can't be said yes to yet; null when it can. */
+  refusal: string | null;
+  /** Projects it would skip, for want of a value for one of its variables. */
+  skips: string[];
+  note: string;
+  /** The skill a yes keeps in the board's skills, for the action to use; null when it brings none. */
+  skill: { name: string; body: string } | null;
+  by: Requester | null;
+  at: string | null;
+}
+
+/** `POST /api/sail/custom/:id/approve`. */
+export const ApproveAutomationInput = z.object({ version: z.string().min(1).max(100) });
+export type ApproveAutomationInput = z.infer<typeof ApproveAutomationInput>;
 /** The `armedProjects` key of an epic. */
 export const epicArmKey = (epicId: string): string => `epic:${epicId}`;
 
@@ -557,6 +644,8 @@ export const TestScriptInput = z.object({
   role: z.enum(["action", "check"]),
   /** A task to give an action's values of, as when a task trigger fires; none runs it as a schedule would. */
   taskId: z.string().min(1).nullable().default(null),
+  /** On a cloud server, the saved automation it belongs to: it runs on the machine picked for that one. */
+  automationId: z.string().min(1).nullable().default(null),
   /** The automation's name and inputs (name to value), as the script gets them. */
   name: z.string().trim().max(CUSTOM_NAME_MAX).default(""),
   inputs: z.record(z.string(), z.string().max(CUSTOM_INPUT_VALUE_MAX)).default({}),
@@ -583,6 +672,8 @@ export interface TestScriptResult {
    * `problem` says why the output isn't a list of items.
    */
   items: { items: CheckItem[]; dropped: number; prompt: string | null } | { problem: string } | null;
+  /** The machine it ran on; absent on a server that runs its own. */
+  machine?: string;
 }
 
 export const prLinksOf = (task: Pick<TaskSummary, "links">): PrLink[] =>
@@ -734,8 +825,9 @@ export const customAgentNeeds = (triggerKind: CustomTrigger["kind"], action: Age
 export const emptySlots = (action: CustomAction): AutomationSlot[] =>
   action.kind === "agent" ? action.slots.filter((slot) => slot.tools.length === 0) : [];
 
-/** Why an automation can't be switched on, or null: a required tool slot is empty. */
-export function customBlockedReason(action: CustomAction): string | null {
+/** Why an automation can't be switched on, or null: nobody said yes to it (`awaitsFirstYes`), or a required tool slot is empty. */
+export function customBlockedReason(action: CustomAction, waiting = false): string | null {
+  if (waiting) return "An agent wrote it: read it and say yes on its page to switch it on";
   const empty = emptySlots(action);
   return empty.length > 0 ? `Won't work until you fill in: ${empty.map((slot) => slot.label).join(", ")}` : null;
 }
@@ -1015,4 +1107,22 @@ export function nextMinutesSlot(everyMinutes: number, now: Date): Date {
     if (slot > now) return slot;
   }
   return new Date(day[0], day[1], day[2] + 1);
+}
+
+/**
+ * The first slot after `now` of a scheduled trigger, on the clock `now` is read by; null when there is none within a
+ * year. `clockIn` and `fromClockIn` ask it for a machine's clock.
+ */
+export function nextScheduleSlot(
+  schedule: Extract<CustomTrigger, { kind: "schedule" }>["schedule"],
+  now: Date,
+): Date | null {
+  switch (schedule.kind) {
+    case "minutes":
+      return nextMinutesSlot(schedule.everyMinutes, now);
+    case "hourly":
+      return nextMinutesSlot(schedule.everyHours * 60, now);
+    default:
+      return nextDue(schedule, localStamp(now));
+  }
 }

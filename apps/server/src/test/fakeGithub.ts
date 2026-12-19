@@ -3,6 +3,7 @@ import { createGitHosts, gitHostActions, gitHostIssues } from "../integrations/g
 import { createGithubHost } from "../integrations/githubHost.ts";
 import type { GraphqlPr, GraphqlRepo } from "../integrations/githubSnapshot.ts";
 import { createPrMerges } from "../integrations/prMerge.ts";
+import { createMergeClaims, type MergeClaims } from "../services/mergeClaims.ts";
 import { createPrPoller, type PollLogger, type PrPollerServices } from "../integrations/prPoller.ts";
 import type { FetchFn } from "../integrations/t3.ts";
 import type { TasksService } from "../services/types.ts";
@@ -38,6 +39,19 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
   let noCiAnswer: () => unknown = () => ({ data: { repository: null } });
   /** An error for the next review post, which GitHub may or may not have created before answering with it. */
   let failNextReview: { message: string; landed: boolean } | null = null;
+  let failNextMerge: string | null = null;
+  /**
+   * Branches by `owner/name`, each name to its commit; the default branch is `main`. A repository not set has `main`
+   * alone, and an empty map is an empty repository.
+   */
+  const branches = new Map<string, Map<string, string>>();
+  const branchesOf = (repo: string): Map<string, string> => {
+    let found = branches.get(repo);
+    if (!found) branches.set(repo, (found = new Map([["main", `oid-${repo}-main`]])));
+    return found;
+  };
+  /** Somebody else makes the branch between the next branch read and its CreateRef. */
+  let raceNextCreateRef = false;
   /** The reviews the signed-in account has posted, by PR key. */
   const reviews = new Map<
     string,
@@ -206,6 +220,20 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
         },
       };
     }
+    if (operation === "EpicBranch") {
+      const { owner, name, ref } = variables as { owner: string; name: string; ref: string };
+      const held = branchesOf(`${owner}/${name}`);
+      const main = held.get("main");
+      return {
+        data: {
+          repository: {
+            id: `R_${owner}/${name}`,
+            defaultBranchRef: main ? { name: "main", target: { oid: main } } : null,
+            ref: held.has(ref.replace(/^refs\/heads\//, "")) ? { name: ref.replace(/^refs\/heads\//, "") } : null,
+          },
+        },
+      };
+    }
     const input = (variables.input ?? variables) as Record<string, unknown>;
     if (operation === "CreatePullRequest") {
       mutations.push({ operation, input });
@@ -225,6 +253,22 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     const message = failNextMutations.shift();
     if (message !== undefined) {
       return { data: null, errors: [{ type: "UNPROCESSABLE", message }] };
+    }
+    if (operation === "CreateRef") {
+      const held = branchesOf(String(input.repositoryId).slice(2));
+      const branch = String(input.name).replace(/^refs\/heads\//, "");
+      if (raceNextCreateRef) {
+        raceNextCreateRef = false;
+        held.set(branch, "oid-theirs");
+      }
+      if (held.has(branch)) {
+        return {
+          data: null,
+          errors: [{ type: "UNPROCESSABLE", message: `A ref named "refs/heads/${branch}" already exists` }],
+        };
+      }
+      held.set(branch, String(input.oid));
+      return { data: { createRef: { ref: { name: branch } } } };
     }
     if (operation === "ResolveReviewThread") {
       const thread = [...prs.values()]
@@ -267,6 +311,19 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
         REBASE: settings.rebaseMergeAllowed ? null : "Rebase merges are not allowed on this repository.",
       }[String(input.mergeMethod) as "MERGE" | "SQUASH" | "REBASE"];
       if (refusal) return { data: null, errors: [{ type: "UNPROCESSABLE", message: refusal }] };
+      const failed = failNextMerge;
+      failNextMerge = null;
+      if (failed) return { data: null, errors: [{ type: "FORBIDDEN", message: failed }] };
+      // As GitHub: a merge names the head it checked, and a push since then refuses it.
+      if (input.expectedHeadOid && input.expectedHeadOid !== pr.headRefOid) {
+        return {
+          data: null,
+          errors: [{ type: "UNPROCESSABLE", message: "Head branch was modified. Review and try the merge again." }],
+        };
+      }
+      if (pr.state === "MERGED") {
+        return { data: null, errors: [{ type: "UNPROCESSABLE", message: "Pull request is already merged" }] };
+      }
       pr.state = "MERGED";
     } else if (operation === "EnableAutoMerge") pr.autoMergeRequest = { mergeMethod: String(input.mergeMethod) };
     else if (operation === "DisableAutoMerge") pr.autoMergeRequest = null;
@@ -299,8 +356,13 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     repos,
     requests,
     mutations,
+    branches,
     fetch,
     runGh,
+    /** Somebody else makes the branch just before the next CreateRef, which GitHub then refuses. */
+    raceNextCreateRef() {
+      raceNextCreateRef = true;
+    },
     failNextMutation(message: string) {
       failNextMutations.push(message);
     },
@@ -314,6 +376,10 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     /** The next review post answers with this error; with `landed`, GitHub created the review all the same. */
     failNextReview(message: string, how: { landed: boolean }) {
       failNextReview = { message, landed: how.landed };
+    },
+    /** The next merge is refused with this message, and nothing merges. */
+    failNextMerge(message: string) {
+      failNextMerge = message;
     },
     reviews,
   };
@@ -352,7 +418,7 @@ export function fakePr(overrides: Partial<FakePr> = {}): FakePr {
  * merges, Sail's actions and the host's status, flattened into one object for tests.
  */
 export function createGithubStack(deps: {
-  services: () => PrPollerServices & { tasks: Pick<TasksService, "summary"> };
+  services: () => PrPollerServices & { tasks: Pick<TasksService, "summary">; mergeClaims?: MergeClaims };
   runGh?: RunGh;
   fetch?: FetchFn;
   log?: PollLogger;
@@ -363,9 +429,12 @@ export function createGithubStack(deps: {
   });
   const hosts = createGitHosts([host]);
   const poller = createPrPoller({ services: deps.services, hosts, ...(deps.log ? { log: deps.log } : {}) });
+  const ownClaims = createMergeClaims();
   const merges = createPrMerges({
     hosts,
     tasks: () => deps.services().tasks,
+    links: () => deps.services().links,
+    claims: () => deps.services().mergeClaims ?? ownClaims,
     refresh: (link, opts) => poller.reread(link, opts),
   });
   const actions = gitHostActions(hosts, merges);

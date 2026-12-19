@@ -30,23 +30,26 @@ stored on the board and written into the text as a pill; agents get its file pat
 - **A task that doesn't exist yet:** the palette uploads without a `taskId` (the row's `task_id` is null, the
   file waits in `attachments/_pending/`). Creating the task claims the images its description refers to and
   moves them into its folder. The server removes unclaimed images older than a day when it starts.
+- **On a connected machine** the runner keeps the images of Cortex's tasks it fetches for its agents in
+  `attachments/_fetched/` of its own data dir (`keepFetched`), swept after a day like unclaimed ones.
 - **Deleting a task** deletes its folder. Deleting a project leaves its folders until the next start, when
   folders of tasks that no longer exist are swept.
 - **Agents:** `get_task` lists the task's images under **Images** with absolute paths, so Claude Code can open
-  a screenshot as a file. Nothing else shows them to agents.
+  a screenshot as a file. Nothing else shows them to agents. Called on [Cortex](cortex.md) itself, whose files an agent
+  can't open, it lists their URLs; an agent on a machine gets the machine's paths (below).
 - **Agents attach images too:** `update_step(step, images: [absolute paths])` stores image files from the
-  board's machine for the task (the screen capture step of a UI task, see [plans.md](plans.md#screen-captures)).
+  agent's machine for the task (the screen capture step of a UI task, see [plans.md](plans.md#screen-captures)).
   `AttachmentsService.uploadFromPaths` reads each file, takes the type from its leading bytes (the file name is
   not trusted) and applies the same rules as an upload: PNG, JPEG, GIF or WebP, up to 5 MB, signature checked.
   Every path is checked before any is stored, so one bad path attaches nothing. Each image's token is appended
   to the step's notes, which is what shows its thumbnail under the step. The server doesn't shrink images, so a
   file over 5 MB is refused with a message to save it as JPEG or WebP or scale it down; agents are told to do that
-  up front.
+  up front. Cortex can't read an agent's files, so a call made to it directly answers `NEEDS_RUNNER`; on a machine the
+  runner reads them and sends them along (below).
 
 ## In the launch dialogs
 
-The hand-off dialogs (a new T3 Code thread, a new Claude Code or Copilot CLI session, and their Plan tasks, Suggest
-epics and Fix in → forms) take images too: paste or drop them into the first message, or pick them with the image
+The hand-off dialogs (a new T3 Code thread, and its Suggest epics and Fix in → forms) take images too: paste or drop them into the first message, or pick them with the image
 button. They are not written into the prompt as tokens: the dialog keeps them as thumbnails under it (a click
 previews, × removes), and Send waits for uploads to finish.
 
@@ -55,27 +58,46 @@ previews, × removes), and Send waits for uploads to finish.
   in order); the server refuses an id that is gone or belongs to another task, before anything starts.
 - **T3 Code:** the server uploads each image to T3 and sends it with the first message
   ([agent-handoff.md](agent-handoff.md#how-the-launch-works)).
-- **CLI sessions:** the prompt gets a `[Attached image "<name>" is saved at: <path>]` line per image (T3's wording),
-  and so does the short prompt when the full one can't go on the command line.
-- **Whose they are:** a task's launch gives the images to the task once it starts (for a CLI, before the prompt is
-  built, so the path is where the file stays): they are backed up, deleted with it, and listed by `get_task`. A
-  Suggest epics or Plan tasks launch has no one task, so its images stay unclaimed and are swept after a day; T3
-  keeps its own copy, and a CLI session has read the file by then.
+- **CLI sessions** take no images yet: a session runs on a machine, where the CLI can't open a path of the board's
+  ([agent-sessions.md](agent-sessions.md#starting-a-session)).
+- **Whose they are:** a task's launch gives the images to the task once it starts : they are backed up, deleted with it, and listed by `get_task`. A
+  Suggest epics launch has no one task, so its images stay unclaimed and are swept after a day; T3 keeps its own
+  copy.
 
 ## On a connected machine
 
-A task handed to a connected machine takes its images along: after the hand-over, and before each run, the board
-sends the ones the machine doesn't have, and the runner stores them under the same ids in its own attachments
-folder (`attachments.adopt`, with the same type and size checks). The paths an agent on the machine is given are
-therefore the machine's. Images attached on the machine (an agent's screenshots) are copied back to the board after
-it reads the machine's log, under the same ids ([Fleet](fleet.md#images)).
+A task that runs on a connected machine keeps its images on the board: the machine keeps no copy of the task
+([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)). An agent there gets them by asking:
+`get_task` names each one, and the runner fetches it from the board over its connection into `attachments/_fetched/`
+(above), so the paths it is given are the machine's ([Fleet](fleet.md#images)). Images an agent attaches there
+(`update_step(images)`) are read by the runner and carried to the board with the call (`prepare` in
+`mcp/runnerTools.ts`), which stores them like an upload.
 
-Until one arrives, its pill says where it is. The task panel gives the images in it the holding machine's name and a
-revision (the detail query's `dataUpdatedAt`, since the image's arrival changes nothing in the detail) through
-`AttachmentSourceProvider`; `useImageMissing` loads each image again when the revision moves. One that doesn't load
-shows as a dashed pill reading "On <machine>, not here yet" for a held task and "Image missing" otherwise
-(`missingImage.logic.ts`), an inline image falls back to that pill, thumbnails leave it out, and the preview (which reads the task's detail for its revision) shows the same words
-instead of a broken image until it loads.
+A launch in the machine's T3 Code sends the dialog's images unclaimed (`PUT /fleet/attachments/:id` without
+`taskId`), for the machine to upload to its T3 Code; the board gives them to the task once the start is sent, and the
+machine sweeps its unclaimed copies after a day.
+
+The task panel gives the images in it the name of the machine the task runs on and a revision (the detail query's
+`dataUpdatedAt`) through `AttachmentSourceProvider`; `useImageMissing` loads each image again when the revision moves.
+One that doesn't load shows as a dashed pill reading "On <machine>, not here yet" for a task on a machine and "Image
+missing" otherwise (`missingImage.logic.ts`), an inline image falls back to that pill, thumbnails leave it out, and the
+preview (which reads the task's detail for its revision) shows the same words instead of a broken image until it loads.
+
+## In a cloud server's bucket
+
+[Cortex](cortex.md#the-image) with a bucket copies each image there as well, since Litestream copies only the database.
+`integrations/bucket/index.ts` looks every five seconds for images that aren't copied, and tries again a minute after a
+failure. They are in a folder beside the database's, `<ABOARD_BUCKET_PATH>-images/<id>.<ext>` for the first board and
+[one of its own](cortex.md#several-boards) for every other, so neither program touches the other's files. The `image_copies` table records what is there, and is compared with the bucket at startup and daily.
+
+- **Back on an empty volume**, the database comes first and its images after it, in the background. One that a page or a
+  machine asks for before then is fetched at once (`bringImage`).
+- **A deleted image** stays in the bucket for seven days, as far back as the database there can be taken, so a board from
+  before the deletion finds it.
+
+
+A board [brought into Cortex](board-moves.md) carries each image by itself, checked against its SHA-256 as the board is
+built, so the new board has them in its bucket too. An image with a row and no file isn't brought.
 
 ## Backup
 
@@ -106,6 +128,7 @@ A row whose ids aren't ids is never turned into a path. See [backup.md](backup.m
 | `apps/server/src/services/attachments.ts`            | Upload (also from file paths), read, claim, resolve and claim a launch's images, delete files, sweep |
 | `apps/server/src/http/routes/attachments.ts`         | `POST /api/attachments`, `GET /api/attachments/:id`           |
 | `apps/server/src/db/migrations/024_task_attachments.sql` | The table                                                 |
+| `apps/server/src/services/imageCopies.ts`, `integrations/bucket/` | The copies in a cloud server's bucket            |
 | `apps/server/src/services/backup/files.ts`           | Copying images into and out of a backup folder                |
 | `apps/web/src/lib/attachments.ts`, `.logic.ts`       | Shrinking before upload                                       |
 | `apps/web/src/components/attachments/`               | Paste hook, pill, thumbnails, inline image, preview dialog    |

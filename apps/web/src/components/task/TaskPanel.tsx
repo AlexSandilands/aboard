@@ -1,5 +1,5 @@
-import { storageKey, type Project, type TaskDetail } from "@repo/contracts";
-import { ClockIcon, FileQuestionIcon, Maximize2Icon, XIcon } from "lucide-react";
+import { movedAwayMessage, storageKey, type MovedAwayNow, type Project, type TaskDetail } from "@repo/contracts";
+import { ArrowRightLeftIcon, FileQuestionIcon, Maximize2Icon, XIcon } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -16,9 +16,10 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Skeleton } from "~/components/ui/skeleton";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth, type ResizableWidthHandlers } from "~/hooks/useResizableWidth";
-import { ApiError } from "~/lib/api";
+import { taskGone } from "./taskGone.logic";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
+import { useReadOnly } from "~/state/connection";
 import { useBoard, useSailRuns, useTaskDetail } from "~/state/queries";
 import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSource";
 import { useTaskView } from "~/state/taskView";
@@ -59,9 +60,7 @@ import {
   type TaskPanelLayout,
 } from "./sections.logic";
 import { TaskLayoutContext } from "./taskLayout";
-import { MachineOfflineCallout, WaitingStepsProvider, useRunOn } from "./RunOn";
-import { waitingOnHeldText } from "./runOn.logic";
-import { useCancelWaiting } from "~/state/mutations";
+import { MachineNeedCallout, MachineOfflineCallout, useRunOn } from "./RunOn";
 
 const MIN_WIDTH = 380;
 const DEFAULT_WIDTH = 540;
@@ -252,9 +251,15 @@ export function TaskPanelContent({
     handledPlanEditorRequest = Math.max(handledPlanEditorRequest, seenPlanEditorRequest);
   }, [seenPlanEditorRequest]);
 
-  if (detail.isPending) return <PanelSkeleton layout={layout} onClose={onClose} />;
-  if (detail.isError && !detail.data) {
-    const notFound = detail.error instanceof ApiError && detail.error.code === "NOT_FOUND";
+  const readOnly = useReadOnly();
+  // Offline it may never ask at all: a query waits for the browser's network.
+  const neverOpened = readOnly && !detail.data;
+  if (detail.isPending && !neverOpened) return <PanelSkeleton layout={layout} onClose={onClose} />;
+  // A definite NOT_FOUND wins over a cached detail: the task moved to another board or was deleted.
+  const gone = taskGone(detail.error);
+  if (gone?.kind === "moved") return <MovedAwayNotice moved={gone.moved} onClose={onClose} />;
+  if (!detail.data || gone) {
+    const notFound = gone !== null;
     return (
       <Empty>
         <EmptyHeader>
@@ -263,12 +268,16 @@ export function TaskPanelContent({
           </EmptyMedia>
           <EmptyTitle>{notFound ? "Task not found" : "Couldn't load task"}</EmptyTitle>
           <EmptyDescription>
-            {notFound ? "It may have been deleted or the link is out of date." : detail.error.message}
+            {notFound
+              ? "It may have been deleted or the link is out of date."
+              : readOnly
+                ? "It wasn't opened before the board went offline. It loads once the board has reconnected."
+                : detail.error?.message}
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <div className="flex gap-2">
-            {notFound ? null : (
+            {notFound || readOnly ? null : (
               <Button size="sm" variant="outline" onClick={() => void detail.refetch()}>
                 Retry
               </Button>
@@ -295,24 +304,22 @@ export function TaskPanelContent({
         onOpenPlanEditor={openPlanEditor}
       />
       <HeldOfflineCallout task={task} />
-      <WaitingOnHeldCallout task={task} />
+      <MachineNeedCallout task={task} />
       <div className="min-h-0 flex-1">
         <PanelTaskLinksProvider>
-          <WaitingStepsProvider task={task}>
-            <AttachmentSourceProvider
-              value={{ taskId: task.id, machineName: task.hold?.machineName ?? null, revision: detail.dataUpdatedAt }}
-            >
-              <TaskPanelBody
-                task={task}
-                layout={layout}
-                projects={projects}
-                onOpenEditor={openEditor}
-                titleActions={
-                  <TaskActions task={task} projects={projects} onClose={onClose} onOpenPlanEditor={openPlanEditor} />
-                }
-              />
-            </AttachmentSourceProvider>
-          </WaitingStepsProvider>
+          <AttachmentSourceProvider
+            value={{ taskId: task.id, machineName: task.hold?.machineName ?? null, revision: detail.dataUpdatedAt }}
+          >
+            <TaskPanelBody
+              task={task}
+              layout={layout}
+              projects={projects}
+              onOpenEditor={openEditor}
+              titleActions={
+                <TaskActions task={task} projects={projects} onClose={onClose} onOpenPlanEditor={openPlanEditor} />
+              }
+            />
+          </AttachmentSourceProvider>
         </PanelTaskLinksProvider>
       </div>
       <PlanEditor
@@ -509,39 +516,6 @@ function PanelSkeleton({ layout, onClose }: { layout: TaskPanelLayout; onClose: 
   );
 }
 
-/**
- * Under the header of an epic whose archive, delete or move waits for tasks of it a machine holds: what waits, with
- * Cancel (the held tasks' own chips list it too).
- */
-function WaitingOnHeldCallout({ task }: { task: TaskDetail }) {
-  const cancel = useCancelWaiting();
-  if (!task.waitingOnHeld?.length) return null;
-  return (
-    <div className="shrink-0 space-y-1.5 px-3 pt-2">
-      {task.waitingOnHeld.map((waiting) => (
-        <div
-          key={`${waiting.action}:${waiting.tasks.join(",")}`}
-          role="status"
-          className="flex items-center justify-between gap-2 rounded-lg bg-warning/8 px-3 py-2 text-xs text-warning-foreground dark:bg-warning/16"
-        >
-          <span className="flex min-w-0 items-center gap-1.5">
-            <ClockIcon aria-hidden className="size-3.5 shrink-0" />
-            {waitingOnHeldText(waiting)}
-          </span>
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={cancel.isPending}
-            onClick={() => cancel.mutate({ taskId: task.id, action: waiting.action })}
-          >
-            Cancel
-          </Button>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /** Under the header while the machine holding the task can't be reached (MachineOfflineCallout). */
 function HeldOfflineCallout({ task }: { task: TaskDetail }) {
   const { placement } = useRunOn(task);
@@ -550,5 +524,35 @@ function HeldOfflineCallout({ task }: { task: TaskDetail }) {
     <div className="shrink-0 px-3 pt-2">
       <MachineOfflineCallout placement={placement} />
     </div>
+  );
+}
+
+/** An old link or number of a task whose project moved to another board: where it is now, and the way there. */
+function MovedAwayNotice({ moved, onClose }: { moved: MovedAwayNow; onClose: () => void }) {
+  const { now } = moved;
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <ArrowRightLeftIcon />
+        </EmptyMedia>
+        <EmptyTitle>Moved to another board</EmptyTitle>
+        <EmptyDescription>{movedAwayMessage(moved)}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <div className="flex gap-2">
+          {now ? (
+            // Another board's page: a page load, as switching boards is.
+            <Button size="sm" onClick={() => window.location.assign(now.path)}>
+              Open it on {now.boardName}
+            </Button>
+          ) : null}
+          <Button size="sm" variant="outline" onClick={onClose}>
+            <XIcon />
+            Close
+          </Button>
+        </div>
+      </EmptyContent>
+    </Empty>
   );
 }

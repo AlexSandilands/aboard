@@ -56,7 +56,7 @@ export interface Readiness {
 
 export interface ReadinessProbes {
   /**
-   * Runs the check script as an ssh session would: through the user's own shell, which runs `sh -lc` with it. `code` is
+   * Runs the check script as a session would: through the user's own shell, which runs `sh -lc` with it. `code` is
    * null when it was killed or couldn't start.
    */
   run(script: string, timeoutMs: number): Promise<ProbeResult>;
@@ -89,6 +89,11 @@ export interface ReadinessOptions {
   now?: () => number;
   /** How long the check script and the sudo check may run; a test of a hung shell shortens them. */
   timeouts?: { checkMs: number; sudoMs: number };
+  /**
+   * Items read afresh at each read, outside the minute's cache, as they cost a few lstats and a repair should show at
+   * once: T3 Code's Antigravity skill links.
+   */
+  liveItems?: () => MachineReadinessItem[];
 }
 
 /**
@@ -206,7 +211,7 @@ export function createReadinessDetector(
 
   const detect = async (clis: readonly AgentHarness[]): Promise<Readiness> => {
     if (probes.platform === "win32") {
-      // Sessions there would run over ssh in tmux, which Windows doesn't have.
+      // Sessions there would run in tmux, which Windows doesn't have.
       return {
         os: { id: "windows", name: "Windows", packageManager: null },
         sudo: null,
@@ -264,6 +269,16 @@ export function createReadinessDetector(
     return { os: found.os, items, sudo: await sudoFound };
   };
 
+  const withLive = (found: Readiness): Readiness => {
+    let live: MachineReadinessItem[];
+    try {
+      live = options.liveItems?.() ?? [];
+    } catch {
+      live = [];
+    }
+    return live.length > 0 ? { ...found, items: [...found.items, ...live] } : found;
+  };
+
   const readiness = (): Promise<Readiness> => {
     const clis = harnesses();
     const key = clis.join(",");
@@ -283,7 +298,8 @@ export function createReadinessDetector(
       const fallback = new Promise<Readiness | null>((resolve) => {
         timer = setTimeout(() => resolve(last), maxWaitMs);
       });
-      return Promise.race([readiness().catch(() => last), fallback]).finally(() => clearTimeout(timer));
+      const found = await Promise.race([readiness().catch(() => last), fallback]).finally(() => clearTimeout(timer));
+      return found && withLive(found);
     },
     setConfiguredProviders(ids) {
       configured = ids;
@@ -304,7 +320,7 @@ export interface LoginPathOptions {
 }
 
 /**
- * The PATH a CLI session there would have (#228's checks find their programs on it): a login shell's, started the way
+ * The PATH a CLI session there would have (a project's checks find their programs on it): a login shell's, started the way
  * the readiness check starts one, with the folders installers use in front as the check script puts them. Read at
  * most once a minute. On Windows, and when the shell can't say, the server's own PATH.
  */

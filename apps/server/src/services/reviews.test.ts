@@ -1,15 +1,25 @@
 import type { PlanInput } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
 
 const plan: PlanInput = { phases: [{ title: "Build", steps: [{ title: "a" }] }] };
 
-function setup() {
+/** On Cortex a task is reviewed on the machine that holds it (ADR 0042): `held` puts it on one. */
+function setup({ held = true } = {}) {
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const task = s.tasks.create({ projectId: project.id, title: "Feature", plan });
+  if (held) {
+    const machine = s.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d" }],
+    });
+    createRepos(h.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+  }
   return { ...h, s, project, task };
 }
 
@@ -25,6 +35,15 @@ const expectCode = (fn: () => unknown, code: string) => {
 };
 
 describe("reviews", () => {
+  it("opens no round, and reviews nothing by itself, while no machine holds the task", () => {
+    const { s, task } = setup({ held: false });
+    s.settings.update({ autoReview: true });
+    expect(s.reviews.effectiveAutoReview(task.id)).toBe(false);
+    expectCode(() => s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" }), "NEEDS_RUNNER");
+    expect(s.tasks.move(task.id, { status: "review" }, "agent").status).toBe("review");
+    expect(s.reviews.list(task.id)).toEqual([]);
+  });
+
   it("opens rounds as pending and records findings with labels", () => {
     const { s, task } = setup();
     const opened = s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" });
@@ -264,6 +283,29 @@ describe("reviews", () => {
     s.projects.update(project.id, { reviewSkill: local });
     expect(s.reviews.skillFor(task.id)).toEqual(local);
     expect(s.reviews.openRound(task.id, { trigger: "manual", actor: "agent" }).skill).toBe("pr-review");
+  });
+
+  it("gives the review prompts the chosen skill by its name: the board's text, as the holding machine has it", () => {
+    const { s, db, task } = setup();
+    expect(s.reviews.briefSkillFor(task.id)).toEqual({ source: "builtin" });
+    s.skills.add({ body: "---\nname: strict\n---\nRead every line twice.\n" });
+    // The path is where a machine keeps it; Cortex has no such file and doesn't need one.
+    s.settings.update({ reviewSkill: { source: "global", name: "Strict", path: "~/.claude/skills/strict/SKILL.md" } });
+    expect(s.reviews.briefSkillFor(task.id)).toEqual({
+      source: "board",
+      name: "strict",
+      body: "Read every line twice.",
+    });
+
+    const machineId = createRepos(db).holds.get(task.id)!.machineId;
+    s.skills.setChoice(machineId, "strict", { mode: "override", body: "---\nname: strict\n---\nOnly the tests." });
+    expect(s.reviews.briefSkillFor(task.id)).toMatchObject({ source: "board", body: "Only the tests." });
+    // Off there, the board's text still goes with the prompt: the review was told to follow it.
+    s.skills.setChoice(machineId, "strict", { mode: "off" });
+    expect(s.reviews.briefSkillFor(task.id)).toMatchObject({ source: "board", body: "Read every line twice." });
+
+    s.settings.update({ reviewSkill: { source: "global", name: "own", path: "~/.codex/skills/own/SKILL.md" } });
+    expect(s.reviews.briefSkillFor(task.id)).toEqual({ source: "machine", name: "own" });
   });
 
   it("resolves the board reviewer's model from task, project and board settings", () => {

@@ -19,6 +19,12 @@ export const brandEnv = (key: string): string => `${BRAND.id.toUpperCase().repla
 /** Namespaced browser storage key, e.g. `storageKey("theme")` → `aboard:theme`. */
 export const storageKey = (key: string): string => `${BRAND.id}:${key}`;
 
+/**
+ * Where a repository keeps its verify step (repoVerify.ts), relative to its root and with `/` on every OS, e.g.
+ * `.aboard/verify.json`. The repo's owner commits it; nothing of the product's ever writes it.
+ */
+export const verifyFilePath = (): string => `.${BRAND.id}/verify.json`;
+
 /** Header REST clients use to say which agent made a write. */
 export const ACTOR_HEADER = `x-${BRAND.id}-actor`;
 

@@ -2,8 +2,9 @@
 
 PR links on GitHub and GitHub Enterprise show their live state on the card (open, draft, merged, closed,
 checks, review, conflicts), and problems surface under **Needs attention**. A task in Review can merge
-its PR, or turn on auto-merge, from the board. The board calls GitHub's GraphQL API with the token the
-user's `gh` CLI holds, so it needs no token of its own
+its PR, or turn on auto-merge, from the board. The board calls GitHub's GraphQL API through a GitHub App of its own
+([Cortex](cortex.md#github), [ADR 0034](../decisions/0034-cortex-reaches-github-through-its-own-app.md)); a runner,
+which has no app, uses the token the user's `gh` CLI holds
 ([ADR 0006](../decisions/0006-github-graphql-via-gh-token.md)). GitHub is one git host kind behind the `GitHost`
 interface and the `GitHosts` registry ([ADR 0014](../decisions/0014-git-hosts.md)): the poller, the merges and
 Sail are host-neutral and reach GitHub only through it.
@@ -22,13 +23,17 @@ parse URLs) gave a ref to links stored before this, as plain URLs or ref-less PR
 
 ### Hosts and sign-in
 
+Cortex reaches GitHub through its GitHub App, with a token for one repository at a time, and Settings shows the app
+([Cortex](cortex.md#github)). What follows of `gh` is how a runner signs in, which has no app (`createGithubHost`
+without the app's `login`).
+
 - The poller only asks hosts a git host kind serves (`GitHosts.forHost`, `integrations/gitHosts.ts`). For GitHub
   that is github.com, `*.ghe.com`, a host with a `github` DNS label (`github.example.com`; `GITHUB_HOST.claimsHost`
   in `packages/contracts/src/gitHosts.ts`), or any host `gh` is signed in to. A link to `/a/b/pull/1` on some other site
   is never sent anywhere.
 - And only hosts `gh` is signed in to, since that's where its token is sent. `gh auth status --json
-  hosts` and `gh --version` are read every 10 minutes (`githubStatus.ts`) and shown in Settings: the CLI and its
-  version, then each host and its account. `GET /api/integrations/status` returns them as `gitHosts`, one
+  hosts` and `gh --version` are read every 10 minutes (`githubStatus.ts`): the CLI and its version, then each host and
+  its account. `GET /api/integrations/status` returns them as `gitHosts`, one
   `GitHostStatus` per kind. A `gh` too old for `--json` falls
   back to the exit code of `gh auth status`, which can't name hosts, so only github.com is used then.
 - The token is `gh auth token --hostname <host>`, kept in memory for five minutes (`githubApi.ts`).
@@ -44,8 +49,8 @@ parse URLs) gave a ref to links stored before this, as plain URLs or ref-less PR
   "GitHub API rate limit reached on github.com, resets at HH:MM" rather than "run `gh auth login`" (see Rate limits
   below). REST and GraphQL count separately, and nearly every action (reviews, merges, threads, the poll) spends
   GraphQL, so a used-up `core` holds only the REST reads (milestones, branch rules, compares). `gh repo create`, which
-  runs outside the API client, checks `exhausted(host, "graphql")` itself, as gh makes the repo over GraphQL. Settings → Integrations shows the host as signed in with a **Rate
-  limited** badge, which limit it is and the reset time, without a sign-in hint.
+  runs outside the API client, checks `exhausted(host, "graphql")` itself, as gh makes the repo over GraphQL. The status says the host is signed in, with which limit it is and the reset
+  time.
 - **A network error isn't being signed out.** With no network (the first seconds after a resume from sleep, say),
   `gh auth status` can't check a login either, and reports `state: "error"` with the connection error
   (`dial tcp …: connection refused`, a DNS failure) or `state: "timeout"`. An error that doesn't start with
@@ -55,7 +60,7 @@ parse URLs) gave a ref to links stored before this, as plain URLs or ref-less PR
   host out. A working login wins over a rate-limited one, which wins over an unreachable one. While any host is
   unreachable, `ensure()` reads the status again after `GH_STATUS_RETRY_MS` (30 s) instead of 10 minutes. And before
   `requireSignedIn` refuses a host gh could serve on a cached status, it reads the status once more, so one bad check can't lock GitHub
-  out until the next. Settings shows the host as signed in with a **Can't reach `<host>`** badge and a warning dot.
+  out until the next. Settings shows the app, not `gh`, so these states are only in the status and the errors.
 
 ### Rate limits
 
@@ -80,10 +85,8 @@ of every answer to the board's own requests, per host and resource (REST spends 
 `apps/server/src/integrations/prPoller.ts`, which reads each batch with the host's `readSnapshots` (GitHub's GraphQL
 query and mapping are `githubSnapshot.ts`):
 
-- **A task a connected machine holds** and whose machine runs Sail isn't polled by the board (`polledElsewhere`):
-  the machine polls its PRs with its own `gh` login, reviews, fixes and merges them, and its log carries the snapshots
-  it read, so the card shows the same thing. One writer, so a merged PR moves the task once and notifies once
-  ([Fleet](fleet.md#sail-on-the-machine)).
+- **A task that runs on a connected machine** is polled by the board like any other: the machine keeps no copy of it,
+  and the board's Sail reviews, fixes and merges its PRs ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)).
 
 - A tick every 20 seconds picks the `pr` links that are due (`prIsDue`, `integrations/prPolling.ts`), groups them
   by host and repo, and reads each group with one aliased query (`pollQuery`: `pr0`, `pr1`, … with numbers as
@@ -150,14 +153,13 @@ Sail's marked reply with `parseSailReply`, the PR's newest 100 commits) is read 
 
 `optionalChecks`, `mergeState` and the last fourteen are optional, so snapshots stored by the old `gh pr view` poller still parse (and offer
 no merge until the next poll). `links.setSnapshot` stores the snapshot, and publishes the card only
-when it changed. `headSeenAt` is in the snapshot, not in `PrChanges`, so it goes with a [held task](fleet.md#held-tasks)
-and the web can show the checks wait. A first read (a new link, a task just handed over, a restored board) counts from
-then. A snapshot stored before the field existed takes `PrChanges.newHead`, else the link's creation.
+when it changed. `headSeenAt` is in the snapshot, not in `PrChanges`, so the web can show the checks wait. A first read
+(a new link, a restored board) counts from then. A snapshot stored before the field existed takes `PrChanges.newHead`, else the link's creation.
 
 ### A repository with no CI
 
 GitHub reports no checks for a moment after a push, so `checks: none` doesn't say whether any will come. `noCi`
-(`integrations/githubNoCi.ts`) does, and shortens the [merge gate's](sail.md#merge-ready-prs) wait from 10 minutes to 1.
+(`integrations/githubNoCi.ts`) does, and shortens the [merge gate's](../guide/sail.md#merge-ready-prs) wait from 10 minutes to 1.
 It is set when all of these hold:
 
 - there is no `.github/workflows` at the PR's head, its base branch's tip or the default branch's tip, so a first
@@ -171,9 +173,7 @@ with a `NOT_FOUND` error, and only that error counts as "no workflows", never a 
 
 `readSnapshots` and `readSnapshot` ask with one more query per batch (`RepositoryCi`, 1 rate-limit point), only when the
 batch has an open PR without checks, and not while the GraphQL allowance runs low. A failure never costs the poll its
-snapshots. Nothing is cached, since the gate relies on evidence read after its wait. For the same reason a snapshot with
-`noCi` copied with a [held task](fleet.md#held-tasks) counts as read when its head was first seen, not at the task's last
-edit, so the side it arrives on reads the PR itself before the short wait can end (`copiedReadAt` in `services/taskState.ts`).
+snapshots. Nothing is cached, since the gate relies on evidence read after its wait.
 
 **Known gap:** CI that only posts commit statuses, added since the last PR, isn't seen on its first PR if it takes over a
 minute to report.
@@ -252,10 +252,26 @@ ordinary PR.
 - A squash writes the board's own message ([below](#the-squash-commit-message)), read with the PR's commits just
   before the merge. Auto-merge's message is fixed when it is turned on: a commit pushed after that isn't listed in
   it. A merge commit or a rebase keeps GitHub's.
-- GitHub's error is shown as is. The branch is never deleted by the board; the repo may delete it on merge.
+- GitHub's error is shown as is, unless the refresh then shows the PR merged (from elsewhere, or by a merge whose answer
+  was lost): that is finished, not failed (`AlreadyMergedError`). The branch is never deleted by the board; the repo may
+  delete it on merge.
 - Then the link is refreshed. A merged PR then finishes the task the usual way (below).
 
+**One merge per task at a time.** The Merge button, [`merge_task_pr`](#merge_task_pr) and Sail's merges take a claim on
+the task first (`services/mergeClaims.ts`, in memory) and refuse a second while one is going, naming the first. A hand-over
+to a machine is refused while one is claimed ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). Before the dialog merges, it asks
+`GET /api/links/:id/merge` what else is at work on the task (`integrations/mergeBusy.ts`: a hand-over going, a Sail run
+queued or running, an agent at work where the task's code is now) and warns, with **Merge anyway**. A task that runs on
+a machine merges the same way, on the server. Whether the account may merge comes from `GitHost.mergeAllowed` where the
+host has it (the server's app), else the snapshot's `canMerge`; `merge_task_pr` asks it too, once the snapshot's other checks pass.
+
 Merging is UI only, with one exception for agents: [`merge_task_pr`](#merge_task_pr).
+
+### Carrying a PR on from another branch
+
+`GitHost.continuePr(ref, head)` opens a pull request from `head` with the base, title, text and draft state of an existing
+one, and a line saying which it carries on from; one already open from `head` into that base is taken as it is. The old PR
+isn't touched. A machine uses it when it takes over another's task ([Fleet](fleet.md#handover-branches)).
 
 ### The squash commit message
 
@@ -283,7 +299,7 @@ This repo's own `main` requires green checks but no approval ([GitHub setup](git
 The MCP tool `merge_task_pr(task, method?)` lets an agent (the orchestrator of an epic, say) merge a task's PR into
 the default branch, for tasks the user allowed to be merged that way ([ADR 0008](../decisions/0008-autopilot-engine.md)).
 Sail's Merge ready PRs, with **Into main** on, merges through the same `mergeTaskPr` (with `expectedHeadOid`, so
-only at the head it checked), one PR at a time per repository ([Sail](sail.md#merge-ready-prs)). The rules
+only at the head it checked), one PR at a time per repository ([Sail](../guide/sail.md#merge-ready-prs)). The rules
 below are `autoMergeVerdict`, which both share.
 
 - **The flag.** `tasks.auto_merge`: null (Default) and 0 (Off) refuse, 1 (On) allows. Set in the REST task update
@@ -293,16 +309,29 @@ below are `autoMergeVerdict`, which both share.
 - **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/mergeTaskPr.ts`) for an epic, a
   task without the flag On, a task in an epic delivered through an integration branch (Sail merges those), a
   task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into an `epic/` branch (the task isn't in that epic), and whenever `notMergeable`
-  ([Sail's gate](sail.md#merge-ready-prs)) gives a reason: not in Review, PR not open or a draft,
+  ([Sail's gate](../guide/sail.md#merge-ready-prs)) gives a reason: not in Review, PR not open or a draft,
   local review going or blocking/major findings open, a Review PRs or Fix PRs run going, Review PRs (when on) not
   clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)), changes requested, checks not passing (or none reported yet: the reason says when that counts as passing, 10 minutes after the head was first seen, or 1 in [a repository with no CI](#a-repository-with-no-ci)), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
   an approving review is still required (with the unresolved threads that may be why, `approvalBlockReason`), the account can't merge, or the repo doesn't allow the method asked for.
+- **Busy.** The tool, not Sail's Into main (which runs as its own Sail run), also refuses while anything else is at
+  work on the task (`mergeBusy`): "Didn't merge #N's pull request: An agent is at work on #N on engine (a Claude Code
+  session; if that is you, call again with self set to every id you linked yourself by: …); merge it once that has
+  finished". `self` leaves out the caller's own links, all of them (an agent in T3 Code links its thread and its CLI
+  session): the task's own agent is mid-turn while it asks, so it would otherwise never merge. It is the caller's word,
+  like `actor`, so the refusal names only the kind of agent, never an id another agent could copy. Only sessions and threads where the task's code is now count (the holding machine's,
+  or the board's own): one left busy on a machine the task moved from isn't refreshed any more. A second merge of the task is refused by the
+  [claim](#merging).
+- **Workflow files.** GitHub refuses a login that may not write `.github/workflows` (an app without the Workflows
+  permission, a `gh` token without the `workflow` scope) a merge that changes them. `WORKFLOW_REFUSED` (`prMerge.ts`)
+  says so instead of GitHub's raw error, on every merge path.
 - **Merging.** `mergeIntoDefaultBranch` (`integrations/prMerge.ts`) reads the PR fresh with the host's `mergeTarget`, runs `checkSailMergeTarget` with
   `into: "default"` (the base must be GitHub's default branch, and still the one the snapshot showed), stops with a
   `CONFLICT` and refreshes the link if the head moved, refuses unless GitHub's `mergeStateStatus` is `CLEAN`,
   `HAS_HOOKS` or `UNSTABLE` (so an admin's account never merges past a branch rule such as a required approval), then calls `mergePullRequest` with `expectedHeadOid` and the
   method (asked for, else `pickMergeMethod`'s squash, merge, rebase). The link is refreshed, which finishes the task
   ([below](#finishing-on-merge)); if the refresh failed the tool moves it to Done itself. It notes the merge on the task.
+  A PR that turns out to be merged already moves the task to Done all the same, noted as merged already, and the result
+  says so (`alreadyMerged`).
 
 ### Fixing a PR by hand
 
@@ -395,6 +424,7 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/integrations/gh.ts`                     | Running `gh`                                                    |
 | `apps/server/src/integrations/index.ts`                  | Starts the integrations, `refreshLink`, `mergePr`, `mergeTaskPr` |
 | `apps/server/src/integrations/mergeTaskPr.ts`            | `merge_task_pr`'s checks and merge into the default branch      |
+| `apps/server/src/services/mergeClaims.ts`, `integrations/mergeBusy.ts` | One merge per task, and what else is at work on it |
 | `apps/server/src/sail/mergeGate.ts`                 | `notMergeable`, the gate shared with Merge ready PRs            |
 | `apps/server/src/mcp/tools/merge.ts`                     | The `merge_task_pr` tool                                        |
 | `apps/server/src/services/links.ts`                      | Adding links, `setSnapshot`, `completeOnMerge`                  |

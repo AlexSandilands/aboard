@@ -12,8 +12,9 @@ finds its way back to the task.
 
 There are two directions, and they use different channels.
 
-**Agent → board: MCP.** Every agent session talks to the board through the MCP server at
-`http://127.0.0.1:4317/mcp`. The agent reads the task (`get_task`), writes the plan (`set_plan`), updates
+**Agent → board: MCP.** Every agent session talks to the board through Cortex's MCP server, `<address>/mcp`
+(`http://127.0.0.1:4319/mcp` for this computer's Cortex), or through its machine's runner, which passes each call on to
+Cortex. The agent reads the task (`get_task`), writes the plan (`set_plan`), updates
 steps, links PRs and leaves handover notes. The skill in `skills/aboard/` teaches agents that workflow.
 This direction works with any MCP-capable harness and needs no configuration on the board's side.
 
@@ -24,10 +25,14 @@ harness-specific way. It offers two levels:
 |---|---|---|---|
 | **Copy prompt** | Any harness with the MCP server registered | Copies a ready-to-paste prompt | Open a session, paste, send |
 | **New T3 Code thread** | T3 Code, with a token set | Creates the T3 thread, starts the agent and links the thread to the task | Pick model and workspace, press Send |
-| **New Claude Code / Codex / Copilot CLI / Antigravity session** | The CLI installed (PATH or Settings) | Makes a worktree (or uses the task's), opens the CLI in a terminal with the prompt and links the session (Codex and Antigravity link themselves) | Pick model and workspace, press Send ([agent sessions](agent-sessions.md#starting-a-session)) |
+| **New Claude Code / Codex / Copilot CLI / Antigravity session** | A connected machine holding the task (or chosen under Run on), with the CLI installed there | Makes a worktree on that machine (or uses the task's), starts the CLI in tmux there with the prompt and links the session (Codex and Antigravity link themselves) | Pick model and workspace, press Send ([agent sessions](agent-sessions.md#starting-a-session)) |
 
 Both hand-offs send the same kind of prompt, so the agent behaves the same either way. The user's own saved prompts
 start the same threads and sessions with a prompt of theirs instead: see [Custom hand-offs](#custom-hand-offs).
+
+On a board [in the cloud](cortex.md#in-the-web-app) a thread or a CLI session starts on a connected machine or not at
+all: the machine starts a session itself, in tmux, and no terminal opens
+([Agent sessions](agent-sessions.md#started-by-a-cloud-board)).
 
 ### The hand-off prompt
 
@@ -60,23 +65,23 @@ Backlog or without a plan, and off otherwise. The copy button offers "Copy promp
 
 #### Suggest epics (projects)
 
-A project has two hand-offs in its lane header. The first is **Suggest epics**, as a new T3 Code thread or a copied prompt. An
+A project has two hand-offs in its lane header. The first is **Suggest epics**, as a copied prompt. An
 agent proposes epics for the project's open tasks and creates the ones the user agrees to. The launch dialog is
 the same, without **Plan with me** or a task to link
 ([epics.md](epics.md#suggesting-epics)).
 
 #### Plan tasks (several tasks at once)
 
-The second, **Plan tasks…**, starts one session that plans several of the project's tasks with the user. Ctrl/⌘-click
+The second, **Plan tasks…**, copies one prompt that plans several of the project's tasks with the user. Ctrl/⌘-click
 picks cards on the board (`useBoardPick` in `state/ui.ts`, not persisted; a plain click on a card or Esc drops the
 pick, and a Ctrl/⌘-press never starts a drag), and the button shows how many of the lane's cards are picked. Any card
 can be picked (a task card, not an epic), since the pick also drives the card menu's bulk actions (see
 [board-layout.md](board-layout.md#the-card-menu)); only the plannable ones count here. Its menu
-offers a new T3 Code thread, a session for each installed CLI, or the prompt to copy; each opens a picker
+has one item, **Copy planning prompt…**, which opens a picker
 (`PlanTasksDialog`) listing the tasks a planning session can take, with the picked ones ticked. Those are the open
 tasks still in Backlog or without a plan, never an epic (`planTaskProblem` in contracts, which the server checks too);
 one session takes up to 50 (`isPlannable` in `boardSelection.logic.ts` filters the pick down to them, for the button's count
-and the picker's ticks). The card menu's **Plan with an agent** offers the same menu (`PlanTasksMenuItems`) for the
+and the picker's ticks). The card menu's **Plan with an agent** offers the same item (`PlanTasksMenuItems`) for the
 picked cards.
 
 The prompt (`planTasksPrompt` in `packages/contracts/src/planPrompt.ts`) lists each task with its `get_task` call and
@@ -88,16 +93,10 @@ set and complex ones one at a time, then save each (`set_plan` with a tier, labe
 about the Sail flag. It ends each turn by restating what was saved, since T3 Code folds every message of a
 finished turn but the last.
 
-- **T3 Code**: the launch dialog, without **Plan with me** and starting in the project's checkout (planning writes no
-  code). `POST /api/projects/:id/plan-thread` checks the tasks before anything starts, starts the thread titled
-  "Planning #3, #4: <project>" and links it to every task.
-- **Claude Code, Codex, Copilot CLI or Antigravity**: `POST /api/projects/:id/plan-session` opens the CLI in the project's checkout and
-  links the one session to every task, labelled "Planning #3, #4"
-  ([agent-sessions.md](agent-sessions.md#starting-a-session)).
-- **Copy prompt** copies it for any harness; that agent links itself to each task.
+The picker's **Copy prompt** copies it for any harness; that agent links itself to each task. The board doesn't start
+a planning session itself: Cortex has no checkout to open a CLI in.
 
-Agents get the same prompt from `get_handoff_prompt(tasks: ["#3", "#4"])`, which is also where a CLI session's short
-prompt sends it when the full one can't go on the command line.
+Agents get the same prompt from `get_handoff_prompt(tasks: ["#3", "#4"])`.
 
 #### Orchestrate (epics) and subagents
 
@@ -131,9 +130,9 @@ PR doesn't carry the unmerged epic to the default branch).
 - `start_task_thread(task, mode: "followup")` does the same over MCP, beside a thread still busy on the task.
 
 Agents get the same prompts over MCP with `get_handoff_prompt(task, mode?, subagent?)`, which defaults the mode
-like the menu does. Its board link points at this server when it serves the built web app, else at the Vite dev
-server (`boardUrl` in `apps/server/src/mcp/shared.ts`). Under `pnpm dev` with a `dist/` left from an earlier
-build, that means the server's stale copy on :4317 rather than Vite.
+like the menu does. Its board link points at the address the owner opens Cortex at (`boardUrl` in
+`apps/server/src/mcp/shared.ts`, `publicOrigin`): with `local` sign-in Cortex's own port, never Vite's, so under
+`pnpm dev` it opens the build in `apps/web/dist`, which may be older than the code.
 
 ### Suggested model
 
@@ -206,10 +205,11 @@ an epic, when the provider is added and on in Settings → Agents → Providers 
 - a token is set;
 - the project has a T3 project id or a workspace folder T3 could know.
 
-Each of these entries also has a **Show in hand-off menus** switch in Settings → Agents → Providers (T3 Code, Claude Code,
-Copilot), stored as `handoffMenus` (each switch merges in, like notification kinds). Turning one off takes it out of the hand-off, Plan tasks, Suggest epics
-and Fix PR menus (`canStartProjectT3Thread`, `handoffClis`), for someone who has the tool but doesn't want it offered.
-Sessions and threads already linked still open, and agents can still start threads (`agentT3Threads`).
+Each of these entries can be left out of the menus by the `handoffMenus` setting (T3 Code, Claude Code, Copilot; each
+switch merges in, like notification kinds). Its **Show in hand-off menus** switches were on the Providers page, removed
+with the board role and not on Cortex ([provider settings](sail.md#provider-settings)), so `PATCH /api/settings` sets it. Turning
+one off takes it out of the hand-off, Plan tasks and Fix PR menus (`canStartT3Thread`,
+`handoffClis`), for someone who has the tool but doesn't want it offered. Sessions and threads already linked still open.
 
 After those entries comes **Custom hand-offs**, listing the user's saved prompts shown on the task's project whose
 target can start here (see [Custom hand-offs](#custom-hand-offs)). With none, it stays and leads to their settings.
@@ -266,9 +266,8 @@ A line under the chips shows only for a warning or an error, never a hint, and t
 
 - **Warning, a Backlog task**: any thread or session hands the task to its machine first and runs there
   ([hand-over at launch](fleet.md#choosing-the-machine)). The line says so: "This hands #5 to engine first.
-  The session runs on engine, and the task stays there until you pull it back." For this task the machine menu's header
-  reads "This session runs on" (whichever machine is picked), since the pick is where the session runs (`runOnMenuLabel`). A Planned or started task
-  keeps the header "Run on" and the two lines below, because for it the pick is where Sail starts the task.
+  The session runs on engine, and the task stays there until you pull it back." The machine menu is called
+  **Run on** wherever it appears in a task's flow.
 - **Error, a Planned task**: its work can't start in a thread or session from here, which would run on this machine;
   Sail's Start planned starts it on its machine. Send is off and the line says to pick **This machine** or plan it
   with Plan with me.
@@ -334,7 +333,7 @@ own web client uses:
      passes the images on to the harness itself (Claude and Codex get the image; others a path line).
 4. On success, give the images to the task (they are then backed up, deleted with it and listed by `get_task`) and add
    a `t3_thread` link to it. The card shows the thread straight away, and the 20-second live status poll takes over
-   from there. A Suggest epics or Plan tasks thread has no one task, so its images stay unclaimed.
+   from there.
 
 #### On a machine
 
@@ -400,8 +399,11 @@ too, and each branch also stays in its usual place in the full list.
   call for a task without such links. A git failure only leaves the group out.
 - **Order.** Branches of open PRs first, then the other active ones, newest link first, then those whose PRs all merged
   or closed, dimmed. A branch found several ways is listed once with each source.
+- **After a reassign** the branch the new machine forked leads the group ("Forked from …"), and the branches it replaces
+  aren't offered: they are a record only their own machine writes to ([Fleet](fleet.md#handover-branches)). The work
+  prompt says the same in words (`workingBranchLine`).
 - **Left out.** The default branch and the epic's integration branch: they are bases, not the task's work. A task with
-  no known branch has no group, and the picker looks as before. So do Plan tasks, Suggest epics and a PR's **Fix in →**.
+  no known branch has no group, and the picker looks as before. So does a PR's **Fix in →**.
 - **Picking one with its own worktree runs the session there**, whatever workspace was chosen: in T3 the dialog switches
   to Current checkout on that branch ("Task worktree"), which T3 runs as `existing_worktree`; the board adds the
   worktree to T3's refs (`withTaskRefs`) when T3 didn't list it or its folder. The CLI dialog sends the new
@@ -456,7 +458,9 @@ here, by the same rules as the built-in entries (`canStartT3Thread`, `handoffCli
 switches). An epic, a manual task and an archived task offer none, and show no entry. Elsewhere, with no hand-off to
 offer (none saved, or none for this project or what can start here), the entry stays without a count, and its submenu
 explains the feature and links to **Set up custom hand-offs…**, so the feature isn't only found in Settings. The entry
-is hidden only when nothing at all can start here (no T3 Code and no CLI in the menu).
+is hidden only when nothing at all can start here (no T3 Code and no CLI in the menu). On a board in the cloud, T3 Code
+ones are offered when the task's machine can start a thread, and CLI ones when it can start that CLI
+(`customHandoffStarts`).
 
 **With the dialog.** The entry opens its target's own launch dialog (`openT3Launch` / `openSessionLaunch` with the
 hand-off as `preset`) with the rendered prompt, and a badge beside the title naming the hand-off. The dialog has no
@@ -471,7 +475,8 @@ hand-off as `preset`) with the rendered prompt, and a badge beside the title nam
   so several threads on one task can be told apart in T3 Code.
 
 **Without the dialog** (`POST /api/tasks/:id/custom-handoffs/:handoffId`, `integrations/customHandoff.ts`): the server
-renders the prompt and starts it, after checking what the menu checked (the project, the provider, its menu switch).
+renders the prompt and starts it, after checking what the menu checked (the project, the provider, its menu switch). A
+cloud server checks for a machine to start the thread or session on instead of the provider.
 
 - **T3 Code** goes through `launchTaskThread`, the launch Sail and `start_task_thread` use, so the access is never
   above T3's default. The hand-off's workspace is passed as `AutoLaunchChoice.workspace` (the project's checkout, or
@@ -518,7 +523,7 @@ threads included):
 |---|---|
 | Connected, thread exists | Linked in the detected environment |
 | Connected, no such thread | Rejected: "No T3 Code thread with ID …" |
-| Detected but unpaired or unreachable | Linked unchecked; the response carries a `warning` (a toast in the panel, a `Warning:` line from `link`) |
+| Detected but revoked or unreachable  | Linked unchecked; the response carries a `warning` (a toast in the panel, a `Warning:` line from `link`) |
 | Not detected | A bare ID is rejected (when creating a task, the task is still made and the result says it wasn't linked); a browser URL is just a URL |
 
 ## Thread usage
@@ -569,8 +574,8 @@ For starting T3 threads:
 The chosen option means the board writes to T3 Code, which it originally never did. It still never touches
 T3's database or files; it only acts through T3's own API, with a token you issue. [Local review](local-review.md) uses the same channel for one more write: when nobody runs a review
 round, it posts a message into the task's linked thread (`orchestration.dispatchCommand`, `message.dispatch`).
-Epics add the only writes an agent can trigger: `start_task_thread` and `message_task_thread`. They stay off until
-the user turns on **Let agents start threads** ([epics.md](epics.md#t3-code-threads)).
+Epics add the writes an agent can trigger, `start_task_thread` and `message_task_thread`, both behind the
+**Let agents start threads** setting ([epics.md](epics.md#t3-code-threads)).
 
 ## Code map
 
@@ -579,7 +584,7 @@ the user turns on **Let agents start threads** ([epics.md](epics.md#t3-code-thre
 | `packages/contracts/src/handoff.ts` | The hand-off prompts (`taskHandoffPrompt`: work, plan, orchestrate, subagent), the suggested model line and the default mode |
 | `packages/contracts/src/customHandoffs.ts` | Custom hand-offs: rendering a prompt, which a task offers (`customHandoffsFor`), the model per target and its warning (tested); the schema is in `schemas.ts` |
 | `apps/server/src/integrations/customHandoff.ts` | Starting a custom hand-off without its dialog, on the T3 or the CLI path (tested) |
-| `packages/contracts/src/planPrompt.ts` | Plan tasks: the built-in planning skill, `planTasksPrompt` and its short CLI prompt, which tasks can be planned, the launch inputs |
+| `packages/contracts/src/planPrompt.ts` | Plan tasks: the built-in planning skill, `planTasksPrompt`, which tasks can be planned |
 | `apps/server/src/services/planning.ts` | Checks a planning session's tasks (`tasksToPlan`) and resolves the project's planning skill |
 | `packages/contracts/src/modelTiers.ts` | Model tiers, the task's `suggestedModel` and the tier settings |
 | `packages/contracts/src/modelProfiles.ts` | Custom models, `ModelChoice` and `resolveTaskModel`, a task's own model; `operations.ts` resolves an operation's (tested) |
@@ -588,7 +593,7 @@ the user turns on **Let agents start threads** ([epics.md](epics.md#t3-code-thre
 | `apps/server/src/integrations/t3Launch.ts` | Lenient schemas for T3's responses, defaults, the suggested tier's model (`resolveSuggestion`), workspace → `workspaceStrategy`, a launch without the dialog (`autoLaunchSettings`) |
 | `apps/server/src/integrations/t3.ts` | `launchOptions`, `startThread` and `launchTaskThread`, and linking the new thread to the task; `startProjectThread` for a project's Suggest epics |
 | `packages/contracts/src/taskBranches.ts` | The task's branches: `TaskBranch` and `linkBranches` (sources, order, exclusions) |
-| `apps/server/src/integrations/taskBranches.ts` | Sessions' branches and each branch's worktree from `git worktree list`; `findWorktree` checks an `existing_worktree` launch |
+| `apps/server/src/integrations/taskBranches.ts` | Sessions' branches and each branch's worktree from `git worktree list`, and a folder's branches (`readBranches`) |
 | `apps/web/src/components/handoff/CustomHandoffMenu.tsx`, `customHandoffLaunch.ts`, `customHandoffs.logic.ts` | The Custom hand-offs submenu, running one (its dialog, or the launch and its toast) and the toast's text (tested) |
 | `apps/web/src/components/handoff/` | Buttons, the dialog (for a task, a project or a set of tasks to plan) and its pickers (`BranchPicker.tsx`: the branch picker with the pinned group), `PlanTasksDialog`; pasted images (`LaunchImages.tsx`, `launchImages.logic.ts`); pure logic in `handoff.logic.ts` |
 | `apps/web/src/components/board/boardSelection.logic.ts` | Ctrl/⌘-click picking of cards, and which of them a planning session can take |

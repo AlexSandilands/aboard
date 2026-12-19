@@ -56,7 +56,7 @@ describe("loop monitor", () => {
     m.stop();
   });
 
-  it("runs one monitor per process, so a hosted runner's server doesn't log each stall twice", () => {
+  it("runs one monitor per process, so the runner in Cortex's process doesn't log each stall twice", () => {
     const board = monitor();
     const runner = monitor();
     board.start();
@@ -65,6 +65,20 @@ describe("loop monitor", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     board.stop();
     runner.stop();
+  });
+
+  it("hands over to another that was started when the one that runs stops", () => {
+    const [first, second, third] = [monitor(), monitor(), monitor()];
+    first.start();
+    second.start();
+    third.start();
+    second.stop();
+    first.stop();
+    tick(500);
+    expect(warn).toHaveBeenCalledTimes(1);
+    third.stop();
+    tick(500);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it("keeps an async job running until it settles, and forgets it then, even when it fails", async () => {

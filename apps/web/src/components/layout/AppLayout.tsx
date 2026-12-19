@@ -1,4 +1,5 @@
 import { useLocation, useSearch } from "@tanstack/react-router";
+import { pagePath } from "~/lib/boardAddress";
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { Board } from "~/components/board/Board";
 import {
@@ -11,11 +12,13 @@ import { TaskPanel } from "~/components/task/TaskPanel";
 import { TaskWindow } from "~/components/task/TaskWindow";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { taskHomeIsPanel } from "~/lib/windowZoom";
+import { useBoards } from "~/state/boards";
+import { taskToMarkRead } from "~/state/connection.logic";
 import { useMarkTaskNotificationsRead } from "~/state/mutations";
 import { useSettingsNav, useTaskPanelPrefs } from "~/state/ui";
 
 /** The app loaded on the board itself, so a panel on its first board mount is restored, not opened. */
-const loadedOnBoard = typeof window !== "undefined" && window.location.pathname === "/";
+const loadedOnBoard = typeof window !== "undefined" && pagePath() === "/";
 let boardMounted = false;
 
 /**
@@ -105,8 +108,10 @@ export function AppLayout() {
 function MarkNotificationsRead({ taskId }: { taskId: string | null }) {
   const markTaskRead = useMarkTaskNotificationsRead();
   const clearNotifications = useEffectEvent((id: string) => markTaskRead.mutate(id));
+  // An archived board refuses it: wait for the boards list to say this one is open.
+  const toMark = taskToMarkRead(taskId, useBoards().data);
   useEffect(() => {
-    if (taskId) clearNotifications(taskId);
-  }, [taskId]);
+    if (toMark) clearNotifications(toMark);
+  }, [toMark]);
   return null;
 }

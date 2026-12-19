@@ -1,6 +1,7 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { BRAND } from "./brand.ts";
-import { REVIEW_PR_STEP, type ReviewSkillRef } from "./reviews.ts";
+import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
+import { REVIEW_PR_STEP } from "./reviews.ts";
 import type { TaskSummary } from "./schemas.ts";
 
 /**
@@ -97,6 +98,16 @@ suggestion. Be specific enough that someone can act on it without asking you.
 
 type TaskRef = Pick<TaskSummary, "number" | "title">;
 
+/**
+ * The review skill as a prompt gives it, resolved by the server from the chosen skill's name: the built-in one, one
+ * the board holds with its text (as the machine the task runs on has it), or one only a machine has, which the
+ * agent there finds in its own skills folder.
+ */
+export type ReviewBriefSkill =
+  | { source: "builtin" }
+  | { source: "board"; name: string; body: string }
+  | { source: "machine"; name: string };
+
 /** What the implementer does with a finding only the user can settle (the skill tells reviewers to raise them so). */
 const NEEDS_PERSON_FIX_RULE =
   'A finding titled "Needs a person: …" is for the user to settle, not you: don\'t answer it in the files or the task; mark it wont_fix with a note that it waits for the user, and list it in the PR description.';
@@ -108,23 +119,40 @@ export interface ReviewPromptInput {
   /** Which round of the current cycle it is; the limit applies per cycle. */
   cycleRound: number;
   maxRounds: number;
-  skill: ReviewSkillRef;
+  skill: ReviewBriefSkill;
   /** Which model the reviewer subagent runs on (`reviewerModelLine`); null or left out says nothing, so it inherits. */
   modelLine?: string | null;
+  /**
+   * What the agent reading it calls the board's MCP server, RUN_MCP_NAME by default: the implementing agent's own name
+   * for it when the instructions go to a thread on the user's setup (docs/features/mcp.md#connector-names).
+   */
+  mcpName?: string;
 }
 
-const skillLines = (skill: ReviewSkillRef): string[] =>
-  skill.source === "builtin"
-    ? ["How to review:", "", BUILTIN_REVIEW_SKILL_BODY.trim()]
-    : [`How to review: read the skill "${skill.name}" at ${skill.path} and follow it.`];
+// The board's text goes in whole, as the built-in one does: the reviewer needn't have it installed, nor read a file.
+const skillLines = (skill: ReviewBriefSkill): string[] => {
+  switch (skill.source) {
+    case "builtin":
+      return ["How to review:", "", BUILTIN_REVIEW_SKILL_BODY.trim()];
+    case "board":
+      return [`How to review: follow the skill "${skill.name}":`, "", skill.body.trim()];
+    case "machine":
+      return [`How to review: follow your skill "${skill.name}", in your skills folder.`];
+  }
+};
 
 /** What the reviewer subagent (or the board's headless reviewer) is given. Read-only: it records, never edits. */
-export function reviewerBrief({ task, round, skill }: Pick<ReviewPromptInput, "task" | "round" | "skill">): string {
+export function reviewerBrief({
+  task,
+  round,
+  skill,
+  mcpName = RUN_MCP_NAME,
+}: Pick<ReviewPromptInput, "task" | "round" | "skill" | "mcpName">): string {
   const ref = `"${taskLabel(task)}"`;
   return [
     `Review task ${taskLabel(task)} "${task.title}" from the ${BRAND.id} task board. This is review round ${round}.`,
     "",
-    `- Call get_task(${ref}) on the ${BRAND.id} MCP server for what the change should do and for earlier rounds' findings and resolutions.`,
+    `- Call get_task(${ref}) ${onBoardServer(mcpName)} for what the change should do and for earlier rounds' findings and resolutions.`,
     "- Review the changes on the current branch, including uncommitted work. Don't edit any files.",
     `- Record your result with submit_review(task: ${ref}, round: ${round}, summary, headSha: output of \`git rev-parse HEAD\`, findings: [{severity, title, file, line, body, suggestion}]). Submit an empty findings list if the change is clean.`,
     "- Then reply with one short paragraph: the number of findings by severity.",
@@ -142,11 +170,12 @@ export function reviewFixInstructions({
   round,
   cycleRound,
   maxRounds,
+  mcpName = RUN_MCP_NAME,
 }: Omit<ReviewPromptInput, "skill">): string {
   const ref = `"${taskLabel(task)}"`;
   return [
     `Review round ${round} of task ${taskLabel(task)} "${task.title}" found blocking or major issues. Before you open a pull request:`,
-    `1. Call get_task(${ref}) on the ${BRAND.id} MCP server and read the open findings.`,
+    `1. Call get_task(${ref}) ${onBoardServer(mcpName)} and read the open findings.`,
     `2. Fix every open blocking and major finding (minor and nit too when cheap), then mark each with resolve_finding (status fixed, or wont_fix with a note saying why). ${NEEDS_PERSON_FIX_RULE}`,
     cycleRound < maxRounds
       ? `3. Once none are open, the board opens the next round itself (when auto-review is on): call start_review(${ref}) and follow what it returns (it hands you that round's brief to run with a fresh reviewer), up to ${maxRounds} rounds.`

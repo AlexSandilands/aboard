@@ -1,38 +1,24 @@
 import { z } from "zod";
-import { AgentHarness } from "./agentSessions.ts";
+import { CarriedTask } from "./carriedTask.ts";
+import { ApprovingVersion } from "./approvals.ts";
+import { AgentSessionRef, AgentSessionSnapshot } from "./agentSessions.ts";
 import { renamedChangeLogPayload } from "./legacyNames.ts";
+import { RepoPrReviewed } from "./repoPrReview.ts";
 import { SailRun } from "./sail.ts";
-import { ModelChoice } from "./modelProfiles.ts";
-import { TaskPrReviewers } from "./prReview.ts";
-import { TaskOperationModels } from "./operations.ts";
-import { SuggestedModel } from "./modelTiers.ts";
-import { FindingSeverity, FindingStatus, ReviewRoundStatus, ReviewTrigger } from "./reviews.ts";
 import { NotificationKind } from "./notifications.ts";
-import {
-  AttentionRequest,
-  DueDate,
-  EpicDelivery,
-  LinkKind,
-  StepStatus,
-  TaskKind,
-  TaskResolution,
-  TaskStatus,
-} from "./schemas.ts";
+import { PrRef, T3ThreadSnapshot, TaskLink } from "./schemas.ts";
 
-// Working copies and their change log (docs/features/fleet.md#held-tasks): what a board (bridge) and a
-// runner exchange about a task the runner holds. The board owns the task; the runner holds a copy of it, orders
-// every change to it, and records each as an entry the board applies.
+// What a board and a runner exchange (docs/features/fleet.md): the runner's change log of what its own Sail did and the
+// notifications it raised, which the board reads, and the board's calls about a task that runs there. A runner keeps no
+// copy of the board's tasks: each call about one carries the task (`CarriedTask`).
 
 export const FLEET_TASKS_PATH = "/fleet/tasks";
-export const FLEET_CHANGES_PATH = "/fleet/changes";
-export const FLEET_EDITS_PATH = "/fleet/edits";
-export const FLEET_REPLIES_PATH = "/fleet/replies";
 /**
- * `PUT`: the tasks the held ones point at, as the board has them now: a blocker finishing on the board is what lets
- * the machine's Sail start the task it blocked.
+ * `GET`: each task's fence count the machine refuses below (fleet.md#the-dispatch-fence), a `FenceFloors`. A board
+ * reads it before it first sends a start there, and raises its own counts to them.
  */
-export const FLEET_REFERENCES_PATH = "/fleet/references";
-/** `DELETE`: the board taking a task back. */
+export const FLEET_FENCES_PATH = "/fleet/fences";
+export const FLEET_CHANGES_PATH = "/fleet/changes";
 export const fleetTaskPath = (taskId: string): string => `${FLEET_TASKS_PATH}/${encodeURIComponent(taskId)}`;
 
 /**
@@ -42,255 +28,23 @@ export const fleetTaskPath = (taskId: string): string => `${FLEET_TASKS_PATH}/${
  */
 export const CHANGE_LOG_FORMAT = 3;
 
-/** The task's own fields a runner orders changes to. What the board keeps to itself is in fleet.md. */
-export const CopiedTaskFields = z.object({
-  title: z.string(),
-  description: z.string().nullable(),
-  planContext: z.string().nullable(),
-  status: TaskStatus,
-  statusChangedAt: z.string(),
-  updatedAt: z.string(),
-  resolution: TaskResolution.nullable(),
-  resolvedByTaskId: z.string().nullable(),
-  autoReview: z.boolean().nullable(),
-  reviewModel: ModelChoice.nullable(),
-  /** Added after format 2 without raising it: an entry without it leaves the task's as it is. */
-  prReviewers: TaskPrReviewers.nullable().optional(),
-  /** Added after format 2 without raising it, like prReviewers. */
-  operationModels: TaskOperationModels.optional(),
-  sail: z.boolean().nullable(),
-  autoMerge: z.boolean().nullable(),
-  priority: z.boolean(),
-  manual: z.boolean(),
-  dueDate: DueDate.nullable(),
-  attentionRequest: AttentionRequest.nullable(),
-  suggestedModel: SuggestedModel.nullable(),
-});
-export type CopiedTaskFields = z.infer<typeof CopiedTaskFields>;
-
-export const CopiedStep = z.object({
-  id: z.string(),
-  title: z.string(),
-  notes: z.string().nullable(),
-  status: StepStatus,
-  position: z.string(),
-  startedAt: z.string().nullable(),
-  completedAt: z.string().nullable(),
-  updatedAt: z.string(),
-});
-export type CopiedStep = z.infer<typeof CopiedStep>;
-
-export const CopiedPhase = z.object({
-  id: z.string(),
-  title: z.string(),
-  position: z.string(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-  steps: z.array(CopiedStep),
-});
-export type CopiedPhase = z.infer<typeof CopiedPhase>;
-
-/** A link as stored, without what a poller read of it: each side polls for itself. */
-export const CopiedLink = z.object({
-  id: z.string(),
-  kind: LinkKind,
-  url: z.string(),
-  label: z.string().nullable(),
-  /** The stored ref, as JSON text. */
-  ref: z.string().nullable(),
-  createdAt: z.string(),
-  auto: z.boolean(),
-  /**
-   * An agent session's status and title as last read, as JSON text. Only for a session that ran on a machine (its
-   * ref names one): its files are there, so the board can't read them and takes the machine's word.
-   */
-  snapshot: z.string().nullable().optional(),
-});
-export type CopiedLink = z.infer<typeof CopiedLink>;
-
-/** A Logbook entry without its id, which each database gives its own. */
-export const CopiedEvent = z.object({
-  at: z.string(),
-  actor: z.string(),
-  type: z.string(),
-  payload: z.record(z.string(), z.unknown()),
-});
-export type CopiedEvent = z.infer<typeof CopiedEvent>;
-
-export const CopiedFinding = z.object({
-  id: z.string(),
-  position: z.number().int(),
-  severity: FindingSeverity,
-  file: z.string().nullable(),
-  line: z.number().int().nullable(),
-  title: z.string(),
-  body: z.string().nullable(),
-  suggestion: z.string().nullable(),
-  status: FindingStatus,
-  resolutionNote: z.string().nullable(),
-  resolvedBy: z.string().nullable(),
-  resolvedAt: z.string().nullable(),
-  createdAt: z.string(),
-});
-export type CopiedFinding = z.infer<typeof CopiedFinding>;
-
-/** A local review round with its findings: opened and run where the task is held, shown on the board. */
-export const CopiedReview = z.object({
-  id: z.string(),
-  round: z.number().int(),
-  cycle: z.number().int(),
-  status: ReviewRoundStatus,
-  trigger: ReviewTrigger,
-  openedBy: z.string(),
-  reviewer: z.string().nullable(),
-  skill: z.string().nullable(),
-  headSha: z.string().nullable(),
-  summary: z.string().nullable(),
-  error: z.string().nullable(),
-  nudgedAt: z.string().nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-  completedAt: z.string().nullable(),
-  findings: z.array(CopiedFinding),
-});
-export type CopiedReview = z.infer<typeof CopiedReview>;
+// CopiedProject lives apart (copiedProject.ts), so that jobs that carry a task can name it (carriedTask.ts).
+export { CopiedProject } from "./copiedProject.ts";
 
 /**
- * Tokens a session or a run on the machine used for the task: one stored bucket (a file of a session, a local day, a
- * model), whole, so writing it twice changes nothing.
- */
-export const CopiedUsage = z.object({
-  harness: AgentHarness,
-  sessionId: z.string(),
-  sourceFile: z.string(),
-  day: z.string(),
-  model: z.string(),
-  source: z.enum(["transcript", "run_output"]),
-  /** Set for a run's own usage (the reviewer's), which no session link leads to. */
-  ofTask: z.boolean(),
-  purpose: z.string().nullable(),
-  tokens: z.object({
-    input: z.number(),
-    output: z.number(),
-    cacheRead: z.number(),
-    cacheWrite5m: z.number(),
-    cacheWrite1h: z.number(),
-    requests: z.number().optional(),
-  }),
-  reportedCostUsd: z.number().nullable(),
-});
-export type CopiedUsage = z.infer<typeof CopiedUsage>;
-
-/** Everything of a task a runner orders: after each change, the whole of it. */
-export const TaskState = z.object({
-  task: CopiedTaskFields,
-  labels: z.array(z.string()),
-  phases: z.array(CopiedPhase),
-  links: z.array(CopiedLink),
-  /** Ids of the tasks blocking this one, and of those it blocks. */
-  blockedBy: z.array(z.string()),
-  blocks: z.array(z.string()),
-  /** The task's review rounds. Absent from a version that kept them out of the copy: the reader then leaves its own. */
-  reviews: z.array(CopiedReview).optional(),
-});
-export type TaskState = z.infer<typeof TaskState>;
-
-/** What never changes about a task. */
-export const TaskIdentity = z.object({
-  id: z.string(),
-  numberPrefix: z.string(),
-  number: z.number().int(),
-  kind: TaskKind,
-  createdBy: z.string(),
-  createdAt: z.string(),
-});
-export type TaskIdentity = z.infer<typeof TaskIdentity>;
-
-/**
- * A task the held one points at (its epic, a blocker, the task it was closed against) that the runner doesn't hold:
- * enough to show it and to tell whether it still blocks. A runner never changes one.
- */
-export const TaskReference = z.object({
-  id: z.string(),
-  numberPrefix: z.string(),
-  number: z.number().int(),
-  kind: TaskKind,
-  title: z.string(),
-  status: TaskStatus,
-  archived: z.boolean(),
-  /** An epic's delivery and integration branch, which its tasks start from and open their pull requests against. */
-  delivery: EpicDelivery.nullable().optional(),
-  integrationBranch: z.string().nullable().optional(),
-});
-export type TaskReference = z.infer<typeof TaskReference>;
-
-/** A project as a runner needs it: the board's id for it, and the repository it is, by its remote. */
-export const CopiedProject = z.object({
-  id: z.string(),
-  title: z.string(),
-  /** The URL to clone from, as the board's checkout has it; null for a project with no repository. */
-  remoteUrl: z.string().nullable(),
-  /** `host/owner/repo`, lower case: what makes two checkouts the same project, whatever their paths. */
-  remote: z.string().nullable(),
-});
-export type CopiedProject = z.infer<typeof CopiedProject>;
-
-export const ChangeLogKind = z.enum(["state", "created", "released", "run", "notice"]);
-export type ChangeLogKind = z.infer<typeof ChangeLogKind>;
-
-const StatePayload = z.object({
-  state: TaskState,
-  events: z.array(CopiedEvent),
-  /** What the task's sessions and runs on the machine have used so far; absent when the entry says nothing of it. */
-  usage: z.array(CopiedUsage).optional(),
-});
-const CreatedPayload = StatePayload.extend({
-  identity: TaskIdentity,
-  project: CopiedProject,
-  /** The epic the task was put in, when the runner knows one. */
-  epicId: z.string().nullable(),
-  references: z.array(TaskReference),
-});
-
-/**
- * Why the board took a finished task back by itself (fleet.md#handing-a-finished-task-back): it is Done, Won't
- * do (a Done task closed as won't do) or archived.
+ * Why the board took a finished task back from its machine by itself (fleet.md#handing-a-finished-task-back): it is
+ * Done, Won't do (a Done task closed as won't do) or archived.
  */
 export const HandBackReason = z.enum(["done", "wont_do", "archived"]);
 export type HandBackReason = z.infer<typeof HandBackReason>;
 
-/** A worktree of the task's that the runner kept when it gave the task back: it has work that isn't pushed. */
+/** A worktree of the task's that the runner kept when it cleaned up after it: it has work that isn't pushed. */
 export const KeptWorktree = z.object({
   path: z.string(),
   /** `dirty`: uncommitted changes; `unpushed`: commits on no branch of `origin`. */
   why: z.enum(["dirty", "unpushed"]),
 });
 export type KeptWorktree = z.infer<typeof KeptWorktree>;
-
-/**
- * `released` carries the last state, and for a hand-back (added without raising the format, so optional) why, with
- * the worktrees the runner kept when it cleaned up the task's.
- */
-const ReleasedPayload = StatePayload.extend({
-  handBack: z.object({ reason: HandBackReason, kept: z.array(KeptWorktree) }).optional(),
-});
-
-/**
- * `DELETE /fleet/tasks/:id`: the board taking the task back. A board's hand-back of a finished task
- * (`releaseIfIdle` capability) passes `ifIdle`, so the runner refuses (CONFLICT) while a run, job or busy session for
- * the task is going there, and `handBack`, so it removes the task's worktrees it can lose first. `mergedHeads` are
- * the head commits of the task's merged pull requests, comma-separated: a clean worktree whose tip is one of them, or
- * behind one, goes too, though its commits may be on no branch of `origin` any more (a squash merge that deleted it).
- */
-export const ReleaseQuery = z.object({
-  ifIdle: z.literal("1").optional(),
-  handBack: HandBackReason.optional(),
-  mergedHeads: z
-    .string()
-    .regex(/^[0-9a-f]{7,64}(,[0-9a-f]{7,64})*$/)
-    .optional(),
-});
-export type ReleaseQuery = z.infer<typeof ReleaseQuery>;
 
 /**
  * A run the machine's own Sail made (format 2), whole as it stands after the change: the board keeps it under
@@ -319,16 +73,6 @@ const NoticePayload = z.union([
 
 /** A log entry in the current format. */
 export const ChangeLogEntry = z.discriminatedUnion("kind", [
-  /** The task as it is after a change, with the Logbook entries it wrote. */
-  z.object({ kind: z.literal("state"), ...entryBase(), payload: StatePayload }),
-  /** A task made on the runner: the board creates it, held by that machine. */
-  z.object({ kind: z.literal("created"), ...entryBase(), payload: CreatedPayload }),
-  /** The task's last state as the runner gives it back; the board holds it again once this is applied. */
-  z.object({
-    kind: z.literal("released"),
-    ...entryBase(),
-    payload: ReleasedPayload,
-  }),
   /** A run of the machine's Sail, as it now stands. `taskId` is its task's, or "" for a run with none. */
   z.object({ kind: z.literal("run"), ...entryBase(), payload: RunPayload }),
   /** A notification the machine raised or resolved. `taskId` as for a run. */
@@ -337,6 +81,11 @@ export const ChangeLogEntry = z.discriminatedUnion("kind", [
     ...entryBase(),
     payload: NoticePayload,
   }),
+  /**
+   * What the machine's Sail did on another person's PR, or how one's wait for the user ended. `taskId` is "". Added
+   * without raising the format: only a machine a cloud server gave such work to writes one, and that server reads it.
+   */
+  z.object({ kind: z.literal("repo_pr"), ...entryBase(), payload: RepoPrReviewed }),
 ]);
 export type ChangeLogEntry = z.infer<typeof ChangeLogEntry>;
 
@@ -401,75 +150,173 @@ export function readChangeLogEntry(stored: StoredChangeLogEntry): ChangeLogEntry
   return parsed.data;
 }
 
-/** `POST /fleet/tasks`: the board handing a task over. */
-export const HandOverRequest = z.object({
-  identity: TaskIdentity,
-  project: CopiedProject,
-  epicId: z.string().nullable(),
-  state: TaskState,
-  /** The task's recent Logbook entries, oldest first, so an agent on the runner reads the same handover notes. */
-  events: z.array(CopiedEvent),
-  references: z.array(TaskReference),
-  /**
-   * The task's finished Sail runs, so the machine's engine knows what was done (a head already reviewed, the
-   * rounds and fix attempts used). Absent from a board from before Sail ran on machines.
-   */
-  runs: z.array(SailRun).optional(),
-  /**
-   * The board sets each project's folder on the machine (ADR 0019), so a runner may refuse a project that has none.
-   * Absent from a board from before that, which a runner with `checkouts` refuses, saying to update the board.
-   */
-  checkouts: z.boolean().optional(),
-  /** What the board calls the machine, for the sentences the machine answers with; its own name otherwise. */
-  machineName: z.string().max(100).optional(),
+/**
+ * `POST` a `CodeStateRequest`: a `TaskCodeState` (runOn.ts) for a task Cortex sends with the request (ADR 0042), with the
+ * newest commit on each of its branches.
+ */
+export const fleetTaskCodePath = (taskId: string): string => `${fleetTaskPath(taskId)}/code`;
+
+/** Cortex asking a machine what of a task's code it has (Orchestrate's machine_status): the machine keeps no copy. */
+export const CodeStateRequest = z.object({
+  carried: CarriedTask,
+  /** The worktrees of the task's runs there, as Cortex recorded them: the machine's runs for it carry no task. */
+  worktrees: z.array(z.string()).default([]),
 });
-export type HandOverRequest = z.infer<typeof HandOverRequest>;
+export type CodeStateRequest = z.infer<typeof CodeStateRequest>;
 
-/** `PUT /fleet/references`. */
-export const ReferencesUpdate = z.object({
-  references: z.array(TaskReference),
-  /**
-   * The epic each held task is in on the board, by task id; null for none. The board's to decide, so a task's state
-   * never carries it. Missing from a board before it: that says nothing about any task's epic.
-   */
-  epics: z.record(z.string(), z.string().nullable()).optional(),
+/** `POST`: stop what works on a task here (fleet.md#stopping-a-running-task). Answers a `StoppedWork`. */
+export const fleetTaskStopPath = (taskId: string): string => `${fleetTaskPath(taskId)}/stop`;
+
+/** What a stop ended on the machine asked, each as a short phrase, and what it couldn't or wouldn't end. */
+export const StoppedWork = z.object({
+  stopped: z.array(z.string()),
+  left: z.array(z.string()),
 });
-export type ReferencesUpdate = z.infer<typeof ReferencesUpdate>;
+export type StoppedWork = z.infer<typeof StoppedWork>;
 
-/** The runner's log position: what the board has applied once it reaches `head`. */
-export const LogPosition = z.object({ head: z.number().int().nonnegative() });
-export type LogPosition = z.infer<typeof LogPosition>;
+/**
+ * `POST` a `CarriedTaskBody`: the board tells a machine it lost a task (fleet.md#the-old-machine-gives-up): it stops
+ * what works on it and pushes what it hadn't, each to the branch that work was on. Answers a `GaveUp`.
+ */
+export const fleetTaskGiveUpPath = (taskId: string): string => `${fleetTaskPath(taskId)}/give-up`;
 
-/** What a runner may ask of its board, carried back on the board's own poll: a runner never dials out. */
-export const BridgeRequestMethod = z.enum(["allocateNumber", "callTool"]);
+export const GaveUp = StoppedWork.extend({
+  /** The same each time it is asked about one loss, so the board writes it down once. */
+  id: z.string(),
+  pushed: z.array(
+    z.object({
+      branch: z.string(),
+      /** Newest first, at most 20 of them. */
+      commits: z.array(z.object({ sha: z.string(), subject: z.string() })),
+      count: z.number().int().positive(),
+    }),
+  ),
+  /** The branches its work there goes to, pushed or not, the one to go on from first. */
+  branches: z.array(z.string()),
+  /** Work that stays on the machine, with where and why. */
+  kept: z.array(
+    z.object({
+      path: z.string(),
+      branch: z.string().nullable(),
+      /** `diverged`: `origin`'s branch has commits this one doesn't, and nothing is overwritten. */
+      why: z.enum(["diverged", "uncommitted", "failed"]),
+      detail: z.string(),
+    }),
+  ),
+});
+export type GaveUp = z.infer<typeof GaveUp>;
+
+/** `POST /api/tasks/:id/reassign`: the machine that takes the task over from the one holding it. */
+export const ReassignInput = z.object({ machineId: z.string().min(1) });
+export type ReassignInput = z.infer<typeof ReassignInput>;
+
+/**
+ * What a runner may ask of its Cortex, over the connection the runner opened (ADR 0042): a tool call, a run's tool call
+ * or pull request, one of a task's images for an agent on the machine to open, and which task a reference names, for a
+ * machine that works for several boards, and a task's links as they are now, for a machine stopping what works on it.
+ */
+export const BridgeRequestMethod = z.enum([
+  "callTool",
+  "callRunTool",
+  "findRunPr",
+  "attachment",
+  "findTask",
+  "taskLinks",
+]);
 export type BridgeRequestMethod = z.infer<typeof BridgeRequestMethod>;
 
-export const BridgeRequest = z.object({
-  id: z.string(),
-  method: z.string(),
-  params: z.unknown(),
+/** An image file an agent on a machine named by its path there, read by the machine and sent with its call. */
+export const CarriedFile = z.object({
+  /** The path the agent gave, which the call's arguments still name. */
+  path: z.string(),
+  filename: z.string(),
+  mime: z.string(),
+  /** The file's bytes, base64. */
+  data: z.string(),
 });
-export type BridgeRequest = z.infer<typeof BridgeRequest>;
+export type CarriedFile = z.infer<typeof CarriedFile>;
 
-/** `POST /fleet/replies`: the board's answer to a `BridgeRequest`. */
-export const BridgeReply = z.object({
-  id: z.string(),
-  ok: z.boolean(),
-  result: z.unknown().optional(),
-  error: z.string().optional(),
-});
-export type BridgeReply = z.infer<typeof BridgeReply>;
-
-/** A tool call a runner passes to its board, for a task it doesn't hold. */
+/**
+ * A tool call a runner passes to its board: for a task it doesn't hold, or, to a Cortex, every call (ADR 0042), with
+ * the image files its arguments name by path on the machine.
+ */
 export const CallToolParams = z.object({
   name: z.string(),
   arguments: z.record(z.string(), z.unknown()),
   actor: z.string().optional(),
+  files: z.array(CarriedFile).optional(),
+  /**
+   * For `link` of a session the board opened in a terminal on the machine (Codex): the tmux session the machine found
+   * for it. Beside the arguments, which an agent fills in, so only the machine says it.
+   */
+  tmux: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
+  /**
+   * The git remote `origin` the machine read for each folder it named in the arguments, by that folder. Beside the
+   * arguments, as an agent may name another project's repository from a folder with none of its own.
+   */
+  origins: z.record(z.string(), z.string()).optional(),
+  /**
+   * The name the agent's MCP client gave the machine (`initialize`, else its User-Agent), which says which harness it
+   * is: Cortex asks it to link its own session by it.
+   */
+  client: z.string().max(128).optional(),
 });
 export type CallToolParams = z.infer<typeof CallToolParams>;
 
 export const CallToolReply = z.object({ text: z.string(), isError: z.boolean() });
 export type CallToolReply = z.infer<typeof CallToolReply>;
+
+/**
+ * In a Cortex's reply to a machine's call, where a task's image is named (`<prefix><id>`): the machine fetches it
+ * (`attachment`) and names the file it saved instead, since its agents can't sign in to Cortex to download it.
+ */
+export const MACHINE_IMAGE_PREFIX = "cortex-image:";
+
+/** `attachment`: one of the board's images. */
+export const AttachmentParams = z.object({ id: z.string() });
+export type AttachmentParams = z.infer<typeof AttachmentParams>;
+
+export const AttachmentReply = z.object({ filename: z.string(), mime: z.string(), data: z.string() });
+export type AttachmentReply = z.infer<typeof AttachmentReply>;
+
+/** `findTask`: the task a reference ("#12", "E7", an id) names on the board, if any. */
+export const FindTaskParams = z.object({ ref: z.string() });
+export type FindTaskParams = z.infer<typeof FindTaskParams>;
+
+/**
+ * `taskLinks`: a task's links as Cortex has them now. A machine stopping what works on a task it was carried reads them,
+ * so a thread started there during a run, and linked only after the task was sent, is stopped too.
+ */
+export const TaskLinksParams = z.object({ taskId: z.string() });
+export type TaskLinksParams = z.infer<typeof TaskLinksParams>;
+
+export const TaskLinksReply = z.object({ links: z.array(TaskLink) });
+export type TaskLinksReply = z.infer<typeof TaskLinksReply>;
+
+export const FoundTaskReply = z.object({ id: z.string(), title: z.string(), label: z.string() }).nullable();
+export type FoundTaskReply = z.infer<typeof FoundTaskReply>;
+
+/**
+ * A call to one of the board tools of a run a cloud server sent here for no held task (ADR 0032). It says only which
+ * run: what that run may do, and in which project, is the server's to know.
+ */
+export const CallRunToolParams = z.object({
+  runId: z.string(),
+  name: z.string(),
+  arguments: z.record(z.string(), z.unknown()),
+});
+export type CallRunToolParams = z.infer<typeof CallRunToolParams>;
+
+/** Asks which pull request `pr` names, of those the tasks of the run's project link. */
+export const FindRunPrParams = z.object({ runId: z.string(), pr: z.string() });
+export type FindRunPrParams = z.infer<typeof FindRunPrParams>;
+
+/** A pull request a run may read, and the task that links it. */
+export const RunPr = z.object({ ref: PrRef, url: z.string(), task: z.string() });
+export type RunPr = z.infer<typeof RunPr>;
 
 /** `GET /fleet/changes?after=<id>&wait=<ms>`: the query. */
 export const ChangesQuery = z.object({
@@ -479,9 +326,6 @@ export const ChangesQuery = z.object({
   wait: z.coerce.number().int().min(0).max(25_000).default(0),
   /** The log the cursor belongs to; a runner whose log is another one starts the board from the beginning. */
   epoch: z.string().optional(),
-  /** The machine's prefix on this board and the highest number the board has seen it give out. */
-  prefix: z.string().optional(),
-  counter: z.coerce.number().int().nonnegative().optional(),
 });
 export type ChangesQuery = z.infer<typeof ChangesQuery>;
 
@@ -490,9 +334,6 @@ export const ChangesResponse = z.object({
   epoch: z.string(),
   head: z.number().int().nonnegative(),
   entries: z.array(StoredChangeLogEntry),
-  requests: z.array(BridgeRequest),
-  /** Ids of every task the runner holds now. */
-  held: z.array(z.string()),
   /**
    * The board's Sail as the runner has it: the revision it last took (null when it never got one) and whether
    * it is paused. Absent from a runner from before Sail ran on machines.
@@ -506,67 +347,103 @@ export const ChangesResponse = z.object({
 });
 export type ChangesResponse = z.infer<typeof ChangesResponse>;
 
-/** The edits a board passes on for a task a machine holds. Each names a service call; `args` are its arguments. */
-export const HeldEditOp = z.enum([
-  "tasks.update",
-  "tasks.move",
-  "tasks.close",
-  "tasks.addNote",
-  "plans.setPlan",
-  "plans.updatePlan",
-  "plans.addPhase",
-  "plans.updatePhase",
-  "plans.deletePhase",
-  "plans.addSteps",
-  "plans.updateStep",
-  "plans.moveStep",
-  "plans.deleteStep",
-  "links.add",
-  "links.remove",
-  "links.unlink",
-  "attention.request",
-  "attention.clear",
-  "reviews.openRound",
-  "reviews.submit",
-  "reviews.resolveFinding",
-  // A run the machine's own Sail made, retried or its flag dismissed on the board: the machine's engine owns it.
-  "sail.retry",
-  "sail.dismiss",
-  // A session Orchestrate asked for on the board (start_task_session): the machine's own Task sessions starts it.
-  "taskSessions.request",
-]);
-export type HeldEditOp = z.infer<typeof HeldEditOp>;
-
-/** `POST /fleet/edits`: one edit made on the board to a task the runner holds. */
-export const HeldEditRequest = z.object({
-  /** The board's id for the edit, so one sent twice is applied once. */
-  id: z.string(),
-  taskId: z.string(),
-  op: HeldEditOp,
-  args: z.array(z.unknown()),
-  /** The ids the board gave what the edit made (steps, links), in order, so both sides name them the same. */
-  ids: z.array(z.string()),
-  /** Tasks the edit points at that the runner may not have. */
-  references: z.array(TaskReference),
-});
-export type HeldEditRequest = z.infer<typeof HeldEditRequest>;
-
-export const HeldEditResult = z.object({
-  /** False when the runner refused the edit as the task stands there; `error` says why. */
-  applied: z.boolean(),
-  error: z.string().nullable(),
-  /** The log position that carries the edit's outcome. */
-  head: z.number().int().nonnegative(),
-});
-export type HeldEditResult = z.infer<typeof HeldEditResult>;
-
 /** `POST /api/tasks/:id/hold`. */
-export const HandOverInput = z.object({ machineId: z.string().min(1) });
+export const HandOverInput = z.object({ machineId: z.string().min(1), approving: ApprovingVersion.optional() });
 export type HandOverInput = z.infer<typeof HandOverInput>;
 
 /** `DELETE /api/tasks/:id/hold`. */
 export const ReleaseInput = z.object({
-  /** Take the task back without the machine: what it changed and the board hasn't seen is lost. */
+  /** Take the task back without waiting for the machine, which is told to stop and push once it is reached. */
   force: z.boolean().optional(),
 });
 export type ReleaseInput = z.infer<typeof ReleaseInput>;
+
+/**
+ * The body of a board's stop and give-up of a task on a machine (`/fleet/tasks/:id/stop`, `/give-up`): the task, which
+ * the machine has no copy of.
+ */
+export const CarriedTaskBody = z.object({ carried: CarriedTask });
+
+/**
+ * A stop (`/fleet/tasks/:id/stop`): the carried task, and the task's fence count at the stop, below which nothing sent
+ * for it starts there any more, however late it comes (fleet.md#the-dispatch-fence).
+ */
+export const StopTaskBody = CarriedTaskBody.extend({ fence: z.number().int().nonnegative().optional() });
+export type StopTaskBody = z.infer<typeof StopTaskBody>;
+
+/**
+ * A give-up (`fleetTaskGiveUpPath`): the carried task, and the task's fence count when Cortex took it from the machine,
+ * which then refuses what was sent for the task before (fleet.md#the-dispatch-fence). With no task, one no longer on the
+ * board (deleted, or gone with a restore): the machine stops what works on it by its id, and pushes nothing. `links`:
+ * what to stop there beside the task's own, as they were before a restore replaced them.
+ */
+export const GiveUpBody = z.object({
+  carried: CarriedTask.optional(),
+  fence: z.number().int().nonnegative().optional(),
+  links: z.array(TaskLink).optional(),
+});
+export type GiveUpBody = z.infer<typeof GiveUpBody>;
+
+/**
+ * The highest fence count a board takes from a machine (fleet.md#the-dispatch-fence): far more than any task is moved
+ * or stopped, and far below where its arithmetic stops being exact. One above is passed over, never counted on.
+ */
+export const FENCE_LIMIT = 2 ** 31;
+
+/**
+ * The highest count a board counts to by itself: past it a stop or a loss can't be a count of its own (its arithmetic
+ * stops being exact), so the board refuses to move it on, and sends nothing under it. From `FENCE_LIMIT` there are
+ * some 9e15 steps of room, which no task uses.
+ */
+export const FENCE_COUNT_MAX = Number.MAX_SAFE_INTEGER - 1;
+
+/** `FLEET_FENCES_PATH`'s answer. */
+export const FenceFloors = z.object({
+  fences: z.array(z.object({ taskId: z.string(), below: z.number().int().nonnegative() })),
+});
+export type FenceFloors = z.infer<typeof FenceFloors>;
+export type CarriedTaskBody = z.infer<typeof CarriedTaskBody>;
+
+/**
+ * Cortex telling a machine a task it ran there is finished, or runs elsewhere now (`/fleet/tasks/:id/clean`): it removes
+ * the worktrees it made for the task that hold nothing to lose, and answers the ones it kept.
+ */
+export const CleanTaskRequest = z.object({
+  carried: CarriedTask,
+  /** What the task's merged pull requests ended at: a worktree whose work is in one is removed too. */
+  mergedHeads: z.array(z.string()).default([]),
+  /** The worktrees of the task's runs there, as Cortex recorded them: the machine's runs for it carry no task. */
+  worktrees: z.array(z.string()).default([]),
+  /**
+   * Only the worktrees whose work is in `mergedHeads` go, for a task still open there: its other worktrees may be for a
+   * PR still open, which an idle thread will come back to.
+   */
+  onlyMerged: z.boolean().default(false),
+});
+export type CleanTaskRequest = z.infer<typeof CleanTaskRequest>;
+
+/** `POST` a `CleanTaskRequest`; answers a `CleanedTask`. */
+export const fleetTaskCleanPath = (taskId: string): string => `${fleetTaskPath(taskId)}/clean`;
+
+export const CleanedTask = z.object({ kept: z.array(KeptWorktree) });
+export type CleanedTask = z.infer<typeof CleanedTask>;
+
+/**
+ * Cortex asking a machine how the sessions and T3 Code threads it started for Cortex's tasks are doing
+ * (`POST /fleet/links/status`, ADR 0042): with no copy there, nothing else brings their status back. Each is read there
+ * as the machine's own pollers would; one it can't read is left out of the answer.
+ */
+export const LinkStatusRequest = z.object({
+  sessions: z.array(AgentSessionRef).max(500),
+  /** T3 Code thread ids in the machine's own T3 Code. */
+  threads: z.array(z.string().min(1).max(200)).max(500),
+});
+export type LinkStatusRequest = z.infer<typeof LinkStatusRequest>;
+
+export const fleetLinkStatusPath = "/fleet/links/status";
+
+export const LinkStatusReply = z.object({
+  sessions: z.array(z.object({ sessionId: z.string(), snapshot: AgentSessionSnapshot })),
+  threads: z.array(z.object({ threadId: z.string(), snapshot: T3ThreadSnapshot })),
+});
+export type LinkStatusReply = z.infer<typeof LinkStatusReply>;

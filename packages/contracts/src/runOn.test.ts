@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANY_MACHINE,
   RUN_HERE,
   SetRunOnInput,
   codeMachineOf,
@@ -22,18 +23,29 @@ describe("SetRunOnInput", () => {
 
 describe("resolveRunOn", () => {
   it("takes the task's own choice first", () => {
-    expect(resolveRunOn("mini", "engine", known)).toEqual({ machineId: "mini", source: "task" });
-    expect(resolveRunOn(RUN_HERE, "engine", known)).toEqual({ machineId: null, source: "task" });
+    expect(resolveRunOn("mini", "engine", known)).toEqual({ machineId: "mini", source: "task", any: false });
+    expect(resolveRunOn(RUN_HERE, "engine", known)).toEqual({ machineId: null, source: "task", any: false });
   });
 
   it("follows the project's default when the task has none", () => {
-    expect(resolveRunOn(null, "engine", known)).toEqual({ machineId: "engine", source: "project" });
-    expect(resolveRunOn(undefined, RUN_HERE, known)).toEqual({ machineId: null, source: "project" });
+    expect(resolveRunOn(null, "engine", known)).toEqual({ machineId: "engine", source: "project", any: false });
+    expect(resolveRunOn(undefined, RUN_HERE, known)).toEqual({ machineId: null, source: "project", any: false });
+  });
+
+  it("takes the epic's choice before the project's, and never this machine from it", () => {
+    expect(resolveRunOn(null, "engine", known, "mini")).toEqual({ machineId: "mini", source: "epic", any: false });
+    expect(resolveRunOn("engine", "engine", known, ANY_MACHINE)).toMatchObject({ machineId: "engine", source: "task" });
+    expect(resolveRunOn(null, "engine", known, RUN_HERE)).toMatchObject({ machineId: "engine", source: "project" });
+  });
+
+  it("says Any machine, with no machine until the board picks one", () => {
+    expect(resolveRunOn(ANY_MACHINE, "engine", known)).toEqual({ machineId: null, source: "task", any: true });
+    expect(resolveRunOn(null, ANY_MACHINE, known, null)).toEqual({ machineId: null, source: "project", any: true });
   });
 
   it("skips a machine the board no longer has", () => {
-    expect(resolveRunOn("gone", "engine", known)).toEqual({ machineId: "engine", source: "project" });
-    expect(resolveRunOn("gone", "gone too", known)).toEqual({ machineId: null, source: "board" });
+    expect(resolveRunOn("gone", "engine", known)).toEqual({ machineId: "engine", source: "project", any: false });
+    expect(resolveRunOn("gone", "gone too", known)).toEqual({ machineId: null, source: "board", any: false });
   });
 });
 
@@ -50,9 +62,9 @@ describe("runOnLocked", () => {
 });
 
 describe("handsOverAtLaunch", () => {
-  it("is a code task in Backlog that no machine holds", () => {
+  it("is a code task in Backlog or Planned that no machine holds", () => {
     expect(handsOverAtLaunch({ status: "backlog" })).toBe(true);
-    expect(handsOverAtLaunch({ status: "planned" })).toBe(false);
+    expect(handsOverAtLaunch({ status: "planned" })).toBe(true);
     expect(handsOverAtLaunch({ status: "in_progress" })).toBe(false);
     expect(handsOverAtLaunch({ status: "backlog", hold: { machineId: "engine" } })).toBe(false);
     expect(handsOverAtLaunch({ status: "backlog", kind: "epic" })).toBe(false);

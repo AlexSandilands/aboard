@@ -18,12 +18,13 @@ import type { Core } from "../core.ts";
 import type { NotificationsService } from "../notifications.ts";
 import { syncEpicStatus } from "../tasks.ts";
 import { copyAttachmentFiles } from "./files.ts";
-import { insertRows, upgradeDump } from "./restore.ts";
+import { assertOwnRows, broughtBy, insertRows, upgradeDump } from "./restore.ts";
 
-// Moving and copying tasks between boards through the backup repo (docs/features/backup.md#moving-tasks-between-
-// machines). The board taking a task keeps its uuid, gives it a number of its own and, for a move, records a transfer;
-// the board it came from reads that transfer from the repo and archives its copy through applyTransfer, the one way
-// a transfer is acted on, so one that arrives twice (by git, later by a live link) is applied once.
+// Moving and copying tasks between boards through the backup repo
+// (docs/features/backup.md#moving-tasks-between-machines). The board taking a task keeps its uuid, gives it a number of
+// its own and, for a move, records a transfer; the board it came from reads that transfer from the repo and archives
+// its copy through applyTransfer, the one way a transfer is acted on, so one that arrives twice (by git, later by a
+// live link) is applied once.
 
 /** Where a task went when it was moved off a board. */
 export interface MovedAway {
@@ -95,12 +96,17 @@ export interface TransferService {
   heldBy(): Record<string, string>;
 }
 
+/** A round that holds the task's PR back until its reviewer reports. */
+const OPEN_ROUND_STATUSES = new Set(["pending", "running", "stalled"]);
+
 export function createTransferService(
   core: Core,
   deps: {
     attachmentsDir: string;
     instanceId: string;
     notifications: () => NotificationsService;
+    /** In the cloud, where no reviewer can be started: a review round still waiting for one isn't brought along. */
+    byRepository?: boolean;
   },
 ): TransferService {
   const { db, repos } = core;
@@ -189,6 +195,7 @@ export function createTransferService(
   ): { number: number; dropped: number } => {
     const taskId = String(bundle.task.id);
     const fromNumber = Number(bundle.task.number);
+    assertOwnRows(bundle);
     return core.write((fx) => {
       // An archived copy here (moved away earlier, or archived by hand) or one in the trash is replaced; a live one never is.
       const existing = repos.tasks.getAny(taskId);
@@ -224,6 +231,9 @@ export function createTransferService(
         archived_at: null,
         moved_to_json: null,
         deleted_at: null,
+        // Another board's word on it isn't this one's: it waits for the owner here, where there is a gate.
+        origin_json: deps.byRepository ? JSON.stringify(broughtBy(bundle)) : null,
+        approval_json: null,
       };
       if (task.resolved_by_task_id && !repos.tasks.get(String(task.resolved_by_task_id))) {
         task.resolved_by_task_id = null;
@@ -236,9 +246,19 @@ export function createTransferService(
       }
       const links = bundle.task_links.filter((l) => !MACHINE_LINK_KINDS.has(String(l.kind)));
       const dropped = bundle.task_links.length - links.length;
+      const reviews = deps.byRepository
+        ? bundle.task_reviews.filter((r) => !OPEN_ROUND_STATUSES.has(String(r.status)))
+        : bundle.task_reviews;
+      const kept = new Set(reviews.map((r) => r.id));
+      const rows = {
+        ...bundle,
+        task_links: links,
+        task_reviews: reviews,
+        review_findings: bundle.review_findings.filter((f) => kept.has(f.review_id)),
+      };
       insertRows(db, "tasks", [task]);
       for (const table of TASK_BUNDLE_TABLES) {
-        insertRows(db, table, table === "task_links" ? links : bundle[table]);
+        insertRows(db, table, rows[table]);
       }
       insertRows(
         db,
@@ -409,14 +429,10 @@ export function createTransferService(
       const twice = task.movedTo !== null;
       const changed = !twice && task.updatedAt > transfer.sourceUpdatedAt;
       const busy = busyTaskIds().includes(task.id);
-      // Moved away while a machine here held it (handed over after the backup the other board read): the hold ends,
-      // and what the machine changes from now on is not this board's.
-      if (repos.holds.delete(task.id)) {
-        for (const edit of repos.holds.editsForTask(task.id)) repos.holds.deleteEdit(edit.id);
-        // Archive, delete or move waiting for it: it is the other board's now.
-        repos.holds.deleteIntentsFor(task.id);
-        fx.log(task.id, actor, "released", { moved: true });
-      }
+      // Moved away while a machine here held it (handed over after the backup the other board read): the hold ends.
+      if (repos.holds.delete(task.id)) fx.log(task.id, actor, "released", { moved: true });
+      // The machine the board picked for it on Any machine is this board's pick, of no use to the other one.
+      repos.machinePicks.delete(task.id);
       // Its open tasks stay here, loose: an archived epic would hide them while they still claim it.
       if (task.kind === "epic") {
         for (const child of repos.tasks.childrenOf([task.id]).filter((c) => c.archivedAt === null)) {

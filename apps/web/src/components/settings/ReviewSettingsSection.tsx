@@ -7,11 +7,11 @@ import { useOverridingProjects, useSkills } from "~/state/queries";
 import { HeadlessReviewerRows } from "./HeadlessReviewerRows";
 import { OperationModelLink } from "./OperationModelLink";
 import { OverriddenInProjects } from "./SettingsScope";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingsLink, SettingsRow, SettingsSection } from "./settingsLayout";
 
 const ROUND_LIMITS = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `${n} round${n === 1 ? "" : "s"}` }));
 
-/** A select over review skills: the built-in one plus SKILL.md files found on disk. */
+/** A select over skills: the built-in one plus the board's and its machines' (`/api/skills`), by name. */
 export function ReviewSkillSelect({
   options,
   value,
@@ -53,22 +53,8 @@ export function ReviewSkillSelect({
 /** Local review settings, board-wide. A project can pick its own review skill under Projects. */
 export function ReviewSettingsSection({ settings }: { settings: AppSettings }) {
   const updateSettings = useUpdateSettings();
-  // The board's skill can't come from one project's folder, so only the user's are listed.
   const skills = useSkills(null).data ?? [];
   const overriding = useOverridingProjects("reviewSkill");
-  const skillControl = (
-    <ReviewSkillSelect
-      ariaLabel="Review skill"
-      options={skillOptions(
-        skills.filter((s) => s.source === "global"),
-        settings.reviewSkill,
-      )}
-      value={settings.reviewSkill}
-      onChange={(skill) => {
-        if (skill) updateSettings.mutate({ reviewSkill: skill });
-      }}
-    />
-  );
   return (
     <SettingsSection id="tasks.review.settings" title="Local review">
       <SettingsRow
@@ -88,13 +74,27 @@ export function ReviewSettingsSection({ settings }: { settings: AppSettings }) {
         id="tasks.review.skill"
         title="Review skill"
         description="What the reviewer follows."
-        info="Skills installed for Claude Code, Copilot, Codex or Antigravity are listed. A project can pick one of its own under Projects."
+        info={
+          <>
+            The board&apos;s skills (<SettingsLink to="agents.skills">Agents › Skills</SettingsLink>) and those your
+            machines have of their own are listed. A project can pick its own under Projects.
+          </>
+        }
         status={
           overriding.length > 0 ? (
             <OverriddenInProjects projects={overriding} target="project.overrides.review-skill" />
           ) : null
         }
-        control={skillControl}
+        control={
+          <ReviewSkillSelect
+            ariaLabel="Review skill"
+            options={skillOptions(skills, settings.reviewSkill)}
+            value={settings.reviewSkill}
+            onChange={(skill) => {
+              if (skill) updateSettings.mutate({ reviewSkill: skill });
+            }}
+          />
+        }
       />
       <SettingsRow
         id="tasks.review.rounds"
@@ -127,7 +127,7 @@ export function ReviewSettingsSection({ settings }: { settings: AppSettings }) {
   );
 }
 
-/** Projects › overrides: the project's review skill, one of its folder's or the user's, which beats the board's. */
+/** Projects › overrides: the project's review skill, which beats the board's. */
 export function ProjectReviewSkillRow({ project, settings }: { project: Project; settings: AppSettings }) {
   const updateProject = useUpdateProject();
   const skills = useSkills(project.id).data ?? [];
@@ -135,12 +135,7 @@ export function ProjectReviewSkillRow({ project, settings }: { project: Project;
     <SettingsRow
       id="project.overrides.review-skill"
       title="Review skill"
-      description={
-        project.workspaceRoot
-          ? "What the reviewer of this project's tasks follows."
-          : "Set the project's workspace folder to pick one of its own skills."
-      }
-      info="The project's own skills (in its .claude/skills, .github/skills or .agents/skills folders) are listed first."
+      description="What the reviewer of this project's tasks follows."
       override={
         project.reviewSkill
           ? { label: "review skill", onReset: () => updateProject.mutate({ id: project.id, reviewSkill: null }) }

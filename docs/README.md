@@ -9,7 +9,7 @@ files under each app.
 | Doc                                      | Holds                                                                                  | Write or update it when                                                                  |
 | ---------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `guide/<name>.md`                        | How to use one part of the board, for users: what it does and how to set it up         | What a user sees or has to do changes. Keep the detail of how it works in the feature doc   |
-| [architecture.md](architecture.md)       | The system overview: packages, how a request flows, data model, guard, data dir        | A package, a cross-cutting flow, a table or an env var changes                           |
+| [architecture.md](architecture.md)       | The system overview: packages, roles, how a request flows, data model, guards, data dirs | A package, a cross-cutting flow, a table or an env var changes                           |
 | `features/<name>.md`                     | How one feature works, the decisions behind it, the alternatives turned down, its code | You add a feature, or change how one behaves                                             |
 | `decisions/NNNN-title.md`                | One cross-cutting decision (an ADR): context, decision, consequences                   | A choice constrains code beyond one feature. Never rewrite one; supersede it with a new one |
 | `reference/<name>.md`                    | Lookup material that isn't about our behaviour, such as where the styles come from     | The source it describes changes                                                          |
@@ -30,7 +30,10 @@ files under each app.
   name lives in the root `package.json`.
 - **Link with relative paths** and name code by path (`apps/server/src/services/tasks.ts`).
   `pnpm docs:check` (part of `pnpm check`) fails on broken relative links in Markdown files and on
-  `docs/...` paths in source comments that don't exist.
+  `docs/...` paths in source comments that don't exist. It checks their `#anchors` too, same-page ones included:
+  an anchor is a heading's GitHub slug (`-1`, `-2` for a repeated heading) or an `<a id>`, and a bare
+  `name.md#anchor` in code passes when any Markdown file of that name has it. A broken one is reported with the
+  closest anchor the file has, so renaming a heading means fixing what points at it.
 
 ## Index
 
@@ -38,20 +41,23 @@ files under each app.
 
 ### Guides
 
+- [Installing and the first run](guide/install.md): where the server runs (this computer, the cloud, somewhere else), and `setup` on a machine without the app
 - [Installing on Arch Linux](guide/arch-linux.md): the install script, what it does, doing it by hand
 - [Using the board](guide/using-the-board.md): plans, closing, links, labels, layout, shortcuts
+- [Several boards](guide/boards.md): making, switching, archiving and deleting boards, moving a project to another, and how agents find the right one
 - [Settings](guide/settings.md): the settings page, its groups and how to get to them
 - [Templates](guide/templates.md): Bug, Spike, Feature and your own starting points for tasks
 - [Recurring tasks](guide/recurring-tasks.md): tasks made from a template on a schedule
 - [Custom automations](guide/custom-automations.md): your own triggers and actions, an agent or a command
-- [Digest of what changed](guide/digest.md): a daily summary of the board, plain or written by an agent
 - [Importing issues](guide/importing-issues.md): a task from a ticket or GitHub issue URL
 - [Connecting agents](guide/connect-agents.md): MCP setup and the shipped skills
+- [Connecting an assistant app](guide/connect-an-app.md): adding a board in the cloud to Claude, ChatGPT or another app you talk to
 - [Local review](guide/local-review.md): turning on the review loop
-- [Your Fleet](guide/fleet.md): running tasks on other machines, adding a machine over SSH or by a pairing code, logins, routes, updates
+- [Your Fleet](guide/fleet.md): running tasks on other machines, joining a machine with a code, logins, updates
+- [Hosting a board in the cloud](guide/hosting.md): Cortex on Railway or any machine with Docker, sign-in, machines, Sail, backups, upgrading
 - [Sail](guide/sail.md): switching automations on, reviewing PRs, limits, pausing
 - [T3 Code](guide/t3-code.md): thread links, pairing, starting threads
-- [Configuration](guide/configuration.md): data folder, ports, access token, the desktop tray
+- [Configuration](guide/configuration.md): data folders, ports, the desktop tray
 - [Notifications](guide/notifications.md): the inbox, pop-ups, taskbar badge and what you're told about
 - [Stats](guide/stats.md): the weekly charts of work, reviews, PRs and Sail
 
@@ -66,6 +72,10 @@ files under each app.
 - [Live sync](features/live-sync.md): server-sent events and the web app's cache
 - [Labels](features/labels.md): task labels, colours, filtering, and asking agents to suggest them
 - [Appearance](features/appearance.md): themes (T3 Code's palettes, custom themes, the editor, import), contrast, glass, panel animations, fonts, the boot paint
+- [Boards](features/boards.md): several boards on one server, their addresses, archiving and deleting, what they share
+- [Moving a project](features/project-moves.md): a project with all of its tasks to another board of the same server, the pointers it leaves, old numbers
+- [Bringing boards into Cortex](features/board-moves.md): the old board server's boards from its folder; board files, export and import
+- [Moving the server](features/server-moves.md): the whole Cortex to another machine or an installed Cortex, re-pointing runners, rolling back and moving back
 - [Board and panel layout](features/board-layout.md): collapsible columns and panel sections, links on cards, the settings page
 - [Board filters and saved views](features/saved-views.md): filters as URL params, matching, named views kept on the server
 - [GitHub PRs](features/github-prs.md): live PR state and merging, on github.com and Enterprise hosts
@@ -76,7 +86,8 @@ files under each app.
 - [Local review](features/local-review.md): the review loop before a PR
 - [Desktop app](features/desktop.md): the Electron shell
 - [Releases](features/releases.md): cutting a release (by hand or with the release skill), the release notes format the desktop app reads, the installers and the pacman repo CI builds for it
-- [Fleet](features/fleet.md): the runner role, the headless server release with its own Node, the background service, and held tasks: working copies, the change log, replay and machine-prefixed numbers
+- [Fleet](features/fleet.md): the runner role, the headless server release with its own Node, the background service, joining and the connection, and tasks on a machine: hand-over, taking back, machine-prefixed numbers
+- [Cortex](features/cortex.md): the board's server, on this computer or in the cloud: the cortex role, `local` sign-in and this computer's runner, sign-in and devices, its image and Railway setup, what needs a runner there, approving tasks, work without a task, automations agents write, projects by repository address
 - [GitHub setup](features/github-setup.md): the rulesets on `main` and release tags, repo options, Dependabot, applying them
 - [Notifications](features/notifications.md): the attention inbox, OS pop-ups, badges
 - [Rich Markdown editor](features/rich-editor.md): editing descriptions and notes as rich text, stored as exact Markdown
@@ -115,6 +126,29 @@ files under each app.
 - [0022 A provider the board offers runs every operation by itself, or isn't offered](decisions/0022-every-offered-provider-runs-every-operation.md)
 - [0023 Picking a machine in the task's panel hands the task over at once](decisions/0023-picking-a-machine-hands-the-task-over.md)
 - [0024 Autopilot is Sail, Machines is Fleet, and the activity log is the Logbook](decisions/0024-sail-fleet-logbook.md)
+- [0025 A cloud server is a role of the same server, and what needs a computer waits for a runner](decisions/0025-cortex-cloud-server.md)
+- [0026 A cloud server has one owner, who signs in with WorkOS, and a credential of its own for each device](decisions/0026-cortex-sign-in-and-devices.md)
+- [0027 A runner opens the connection to its board, and one service per machine holds it](decisions/0027-runners-connect-outward.md)
+- [0028 A lost machine's tasks wait for the user, and go on elsewhere on a branch of their own](decisions/0028-a-lost-machines-tasks-are-reassigned-by-hand.md)
+- [0029 On a cloud board a chosen machine only says where a task runs, and nobody else may choose it](decisions/0029-a-cloud-boards-pick-only-says-where.md)
+- [0030 On a cloud board nothing starts on a task the owner hasn't approved](decisions/0030-the-owner-approves-what-others-add.md)
+- [0031 A machine joins with a short code, and a new install takes an old machine's place only when the user says so](decisions/0031-a-machine-joins-with-a-short-code.md)
+- [0032 On a cloud board, work without a task runs on the project's machine, and one server acts on each piece of it](decisions/0032-work-without-a-task-runs-on-the-projects-machine.md)
+- [0033 A server holds several boards, each a database and folder of its own](decisions/0033-a-server-holds-several-boards.md)
+- [0034 A cloud server reaches GitHub through a GitHub App of its own, and merges what nobody else is merging](decisions/0034-cortex-reaches-github-through-its-own-app.md)
+- [0035 Any MCP app may connect to a cloud server once the owner signs in and allows it, as one connector device](decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md)
+- [0036 The desktop app signs in to Cortex through the browser, as a browser device of its own](decisions/0036-the-desktop-app-signs-in-through-the-browser.md)
+- [0037 A board moves between a computer and Cortex as a new board, and the old one goes off before the new one comes on](decisions/0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md)
+- [0038 A machine works for every board of one server, with a store for each, and its owner manages the boards there](decisions/0038-a-machine-works-for-every-board-of-one-server.md)
+- [0039 On a cloud board a task can run on any machine: the board picks one when it starts, and the machine asks before it does](decisions/0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md)
+- [0040 A project moves to another board of its server whole, by a journal, and leaves only pointers](decisions/0040-a-project-moves-between-boards-whole-by-a-journal.md)
+- [0041 Cortex is the only server, and every computer, its own included, is a runner of it](decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)
+- [0042 A runner of Cortex keeps no copy of a task: its agents' calls go to Cortex, and its work comes with the task](decisions/0042-runners-pass-every-call-through-to-cortex.md)
+- [0043 A whole Cortex moves to another host by one copy, the old one goes off first and stays a week to move back to](decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md)
+- [0044 Cortex decides every run of work without a task, and Any machine picks one for each run](decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)
+- [0045 Cortex brings old boards in by reading their folder, and boards go between servers as files](decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)
+- [0046 A machine's trust belongs to its credential, and the owner approves by flagging or planning a task](decisions/0046-machine-trust-is-a-property-of-its-credential.md)
+- [0047 Machines say what happened in their checkouts, and Cortex keeps what it hands them](decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)
 
 ### Reference
 

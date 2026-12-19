@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { LEGACY_SAIL_BRANCH_PREFIX, type TaskLink } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup.ts";
 import { installPushGuard, type PushGuard } from "./pushGuard.ts";
@@ -44,12 +44,14 @@ export interface Worktree {
   defaultBranch: string | null;
   /** The push guard, with `pushGuard`: armPushGuard points the agent's git at it at the start of each run. */
   pushGuard: PushGuard | null;
+  /** The repository has no `origin` (a Cortex project known by its machine and folder): nothing to push to. */
+  noOrigin?: true;
 }
 
-/** Whether `child` is `parent` or inside it. */
+/** Whether `child` is `parent` or inside it. By whole names: a folder named `..b` is inside like any other. */
 export function isInside(child: string, parent: string): boolean {
   const rel = relative(resolve(parent), resolve(child));
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /**
@@ -83,6 +85,12 @@ export async function defaultBranchOf(runGit: RunGit, repo: string): Promise<str
   return null;
 }
 
+/** The branch a checkout is on; null when it isn't on one. */
+async function currentBranchOf(runGit: RunGit, repo: string): Promise<string | null> {
+  const current = await runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], repo);
+  return current.code === 0 && current.stdout.trim() ? current.stdout.trim() : null;
+}
+
 export const refExists = async (runGit: RunGit, repo: string, ref: string) =>
   (await runGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], repo)).code === 0;
 
@@ -100,8 +108,11 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   const top = await runGit(["rev-parse", "--show-toplevel"], req.repo);
   if (top.code !== 0) throw new Error(`${req.repo} isn't a git repository`);
   const checkout = resolve(top.stdout.trim());
-  const defaultBranch = await defaultBranchOf(runGit, checkout);
   const hasOrigin = (await runGit(["remote", "get-url", "origin"], checkout)).code === 0;
+  // A repository with no origin (a Cortex project known by its machine and folder) and no main or master: the branch
+  // its folder is on is the one the user works on, so a run starts from it.
+  const defaultBranch =
+    (await defaultBranchOf(runGit, checkout)) ?? (hasOrigin ? null : await currentBranchOf(runGit, checkout));
   // Best effort: offline (or timed out), the local refs still give a starting point.
   if (hasOrigin) await runGit(["fetch", "--quiet", "origin"], checkout).catch(() => null);
 
@@ -150,6 +161,8 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   mkdirSync(dirname(path), { recursive: true });
   const added = await runGit(["worktree", "add", "--no-track", "-b", branch, path, start], checkout);
   if (added.code !== 0) throw gitError(`Couldn't add a worktree from ${start}`, added);
+  // For whoever pushes the work later without having made the worktree (fleet/leftovers.ts). Best effort.
+  if (pushTo && !req.readOnly) await runGit(["config", pushToKey(branch), pushTo], checkout).catch(() => null);
   let pushGuard: PushGuard | null = null;
   if (req.pushGuard) {
     try {
@@ -161,7 +174,32 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
       throw error;
     }
   }
-  return { path, branch, pushTo: pushTo ?? branch, defaultBranch, pushGuard };
+  return { path, branch, pushTo: pushTo ?? branch, defaultBranch, pushGuard, ...(hasOrigin ? {} : { noOrigin: true }) };
+}
+
+/** The git config a worktree's branch keeps the branch on origin its work goes to in. */
+const pushToKey = (branch: string): string => `branch.${branch}.agentpushto`;
+
+/**
+ * The branch on origin the work on a local branch goes to: the one its worktree was made for (a pull request's), the
+ * one it tracks, else its own name. A branch that tracks the default branch was started from it, not made for it. So may
+ * one that tracks another task's branch have been: a tracked one counts only when it is among `known`.
+ */
+export async function pushToOf(
+  runGit: RunGit,
+  cwd: string,
+  branch: string,
+  known: ReadonlySet<string>,
+): Promise<string> {
+  const recorded = await runGit(["config", "--get", pushToKey(branch)], cwd);
+  if (recorded.code === 0 && recorded.stdout.trim()) return recorded.stdout.trim();
+  if (await refExists(runGit, cwd, `refs/remotes/origin/${branch}`)) return branch;
+  const remote = await runGit(["config", "--get", `branch.${branch}.remote`], cwd);
+  const merge = await runGit(["config", "--get", `branch.${branch}.merge`], cwd);
+  const tracked = merge.stdout.trim().replace(/^refs\/heads\//, "");
+  if (remote.stdout.trim() !== "origin" || merge.code !== 0 || !tracked) return branch;
+  if (!known.has(tracked)) return branch;
+  return tracked === (await defaultBranchOf(runGit, cwd)) ? branch : tracked;
 }
 
 /** What the task's merged PRs ended at, as the board polled them. */
@@ -194,6 +232,31 @@ export async function tipInMerged(
     if (behind.code === 0) return true;
   }
   return false;
+}
+
+/** How deep under a worktree folder one is: `sessions/<repo>/<name>` at most. */
+const WORKTREE_DEPTH = 3;
+
+/** The worktrees in the folder `root`, whoever's they are. */
+export function worktreesUnder(root: string, depth = WORKTREE_DEPTH): string[] {
+  if (existsSync(join(root, ".git"))) return [root];
+  if (depth === 0 || !existsSync(root)) return [];
+  return readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap((entry) => worktreesUnder(join(root, entry.name), depth - 1));
+}
+
+/**
+ * Those of `worktrees` with changes that aren't committed, which are nowhere else: a commit is in the repository the
+ * worktree is of. One git can't read counts too: nobody knows what is in it.
+ */
+export async function uncommittedWork(runGit: RunGit, worktrees: readonly string[]): Promise<string[]> {
+  const found: string[] = [];
+  for (const path of worktrees) {
+    const status = await runGit(["status", "--porcelain"], path).catch(() => null);
+    if (!status || status.code !== 0 || status.stdout.trim()) found.push(path);
+  }
+  return found;
 }
 
 export type RemoveOutcome = "removed" | "dirty" | "missing" | "has commits";

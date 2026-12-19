@@ -24,10 +24,10 @@ import { CliModelPicker } from "~/components/models/ModelChoicePicker";
 import { PickerIcon } from "~/components/models/PickerIcon";
 import { Button } from "~/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
-import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { useRescanAgentModels, useUpdateSettings } from "~/state/mutations";
-import { useAgentModels, useT3ModelCatalog } from "~/state/queries";
+import { useRescanMachineProviders } from "~/state/fleet";
+import { useUpdateSettings } from "~/state/mutations";
+import { useT3ModelCatalog } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
 import { BlurInput } from "../BlurInput";
 import {
@@ -47,13 +47,7 @@ import {
   type TierChange,
   type TierProvider,
 } from "../modelTiers.logic";
-import {
-  SETTINGS_PICKER_WIDTH,
-  SettingsLink,
-  SettingsRow,
-  SettingsSectionHeader,
-  SettingsSubsection,
-} from "../settingsLayout";
+import { SETTINGS_PICKER_WIDTH, SettingsRow, SettingsSectionHeader, SettingsSubsection } from "../settingsLayout";
 import {
   modelItemOfTarget,
   modelSummary,
@@ -117,10 +111,10 @@ export function ModelsSection({ settings, t3 }: { settings: ModelsSettings; t3: 
     catalog: catalog.data,
     catalogError: catalog.error?.message ?? null,
   };
-  const anyCli = shown.some((p) => p !== "t3");
-  const scanned = useAgentModels(anyCli);
-  const rescan = useRescanAgentModels();
   const profiles = settings.modelProfiles;
+  // The CLIs are on the machines: Rescan asks each connected one for its models again.
+  const anyCli = shown.some((p) => p !== "t3");
+  const rescan = useRescanMachineProviders();
 
   // The item the user picked; a reload keeps the one in the URL hash, and a link to a tier or custom model (search,
   // a picker's "set in Settings") picks it, the way a folded section opens for a link to one of its rows.
@@ -158,12 +152,13 @@ export function ModelsSection({ settings, t3 }: { settings: ModelsSettings; t3: 
                 size="xs"
                 variant="ghost-muted"
                 className="-me-2"
-                disabled={rescan.isPending || scanned.isFetching}
-                onClick={() => rescan.mutate()}
-                title="Ask the CLIs which models they offer"
+                disabled={rescan.isPending}
+                aria-busy={rescan.isPending}
+                onClick={() => rescan.mutate({ parts: ["models"] })}
+                title="Ask every connected machine which models its CLIs offer"
               >
-                {rescan.isPending || scanned.isFetching ? <Spinner /> : <RefreshCwIcon />}
-                <span className="hidden sm:inline">Rescan models</span>
+                <RefreshCwIcon className={cn(rescan.isPending && "animate-spin")} />
+                <span className="hidden sm:inline">{rescan.isPending ? "Rescanning…" : "Rescan models"}</span>
               </Button>
             ) : null
           }
@@ -420,9 +415,7 @@ function ModelRows({
             }
             status={
               provider === "t3" && !providers.t3Ready ? (
-                <span>
-                  <SettingsLink to="agents.providers.t3-code.pairing">Connect T3 Code</SettingsLink> to pick its models.
-                </span>
+                <span>Connect T3 Code on a machine under Fleet to pick its models.</span>
               ) : null
             }
             control={
@@ -452,7 +445,7 @@ function ModelRows({
           <SettingsRow
             title="Preferred provider"
             description="Tried first by Sail and the reviewer; else the first that can."
-            info="A headless run (a Sail task, the board reviewer, PR review, the digest) needs a CLI. It runs on this one when it can do what the run needs, else on the first provider in your list that can."
+            info="A headless run (a Sail task, the board reviewer, PR review, Ask) needs a CLI. It runs on this one when it can do what the run needs, else on the first provider in your list that can."
             control={
               <Select
                 items={choices.map((harness) => ({ value: harness, label: PROVIDERS[harness].label }))}

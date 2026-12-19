@@ -1,8 +1,10 @@
-import { EPIC_BRANCH_PREFIX, type MergeMethod, type MergePrInput, type TaskLink } from "@repo/contracts";
+import { EPIC_BRANCH_PREFIX, taskLabel, type MergeMethod, type MergePrInput, type TaskLink } from "@repo/contracts";
 import { AppError } from "../errors.ts";
-import type { TasksService } from "../services/types.ts";
+import type { MergeClaims } from "../services/mergeClaims.ts";
+import type { LinksService, TasksService } from "../services/types.ts";
 import { toAppError, type DefaultBranchMergeInput, type EpicMergeInput, type GitHost } from "./gitHost.ts";
 import type { GitHosts } from "./gitHosts.ts";
+import { messageOf } from "./util.ts";
 
 // The board's merges, on any git host: the panel's merge button, Sail's merges into an epic's branch and
 // merge_task_pr's into the default branch. The guards here are the board's own; the host only reads and merges.
@@ -12,6 +14,17 @@ export class MergeTargetError extends AppError {
   constructor(message: string) {
     super("VALIDATION", message);
     this.name = "MergeTargetError";
+  }
+}
+
+/**
+ * The PR was merged before this merge got to it: by hand, by a machine's Sail, by another of the board's paths. The
+ * refresh that found it has moved the task on, so it is finished, not failed (ADR 0034).
+ */
+export class AlreadyMergedError extends AppError {
+  constructor(number: number) {
+    super("CONFLICT", `PR #${number} was merged already`);
+    this.name = "AlreadyMergedError";
   }
 }
 
@@ -88,9 +101,30 @@ export interface PrMerges {
   mergeIntoDefaultBranch(link: TaskLink, input: DefaultBranchMergeInput): Promise<void>;
 }
 
+/**
+ * GitHub's refusal to let a login write `.github/workflows` without the Workflows permission (an app) or the workflow
+ * scope (gh's token): merging such a PR writes them to the base branch. Whether Cortex's app asks for that permission
+ * is the owner's call (ADR 0034), so until then such a PR is merged by hand.
+ */
+const WORKFLOW_REFUSAL = /refusing to allow an? .+ to create or update workflow/i;
+export const WORKFLOW_REFUSED =
+  "GitHub won't let the board's GitHub login change workflow files, and this PR changes some under " +
+  ".github/workflows: merge it on GitHub, or give that login the Workflows permission (the server's GitHub App) " +
+  "or the workflow scope (gh)";
+
+/** Who each path's claim names, in the refusal a second merge gets. */
+const CLAIMED_BY = {
+  button: "the Merge button",
+  epic: "Sail",
+  default: "an auto-merge into the default branch",
+} as const;
+
 export function createPrMerges(deps: {
   hosts: GitHosts;
   tasks: () => Pick<TasksService, "summary">;
+  links: () => Pick<LinksService, "get">;
+  /** One merge per task at a time (ADR 0034); each path claims the task before it asks the host. */
+  claims: () => Pick<MergeClaims, "claim">;
   /** Reads the link again and stores it; logs rather than throws when `quiet`. */
   refresh(link: RefPrLink, opts?: { quiet?: boolean }): Promise<void>;
 }): PrMerges {
@@ -110,9 +144,25 @@ export function createPrMerges(deps: {
     return host;
   };
 
-  /** Shows the new head (or whatever the host now says) before reporting why it failed, as an AppError. */
+  /** Runs `merge` under the task's merge claim, through the refresh that shows what it did. */
+  const claimed = async <T>(link: TaskLink, by: string, merge: () => Promise<T>): Promise<T> => {
+    const release = deps.claims().claim(link.taskId, by, taskLabel(deps.tasks().summary(link.taskId)));
+    try {
+      return await merge();
+    } finally {
+      release();
+    }
+  };
+
+  /**
+   * Shows the new head (or whatever the host now says) before reporting why it failed, as an AppError. A PR that turns
+   * out merged already is AlreadyMergedError: the refresh has finished its task.
+   */
   const failed = async (link: RefPrLink, error: unknown): Promise<never> => {
     await deps.refresh(link).catch(() => {});
+    const now = deps.links().get(link.id);
+    if (now.kind === "pr" && now.snapshot?.state === "merged") throw new AlreadyMergedError(link.ref.number);
+    if (WORKFLOW_REFUSAL.test(messageOf(error))) throw new AppError("VALIDATION", WORKFLOW_REFUSED);
     throw toAppError(error);
   };
 
@@ -181,28 +231,45 @@ export function createPrMerges(deps: {
       if (task.status !== "review") throw new AppError("VALIDATION", "Only a task in Review can merge its PR");
       const snapshot = link.snapshot;
       if (!snapshot) throw new AppError("VALIDATION", "Refresh the PR before merging it");
-      if (!snapshot.canMerge) {
-        const label = hosts.forHost(link.ref.host)?.definition.label ?? kindLabels();
+      // The snapshot may be older than the app's current grant, which is what counts here.
+      const known = hosts.forHost(link.ref.host);
+      const canMerge = known?.mergeAllowed ? await known.mergeAllowed(link.ref) : snapshot.canMerge;
+      if (!canMerge) {
+        const label = known?.definition.label ?? kindLabels();
         throw new AppError("VALIDATION", `The signed-in ${label} account can't merge this PR`);
       }
       if (input.action !== "disable_auto" && !snapshot.mergeMethods?.includes(input.method!)) {
         throw new AppError("VALIDATION", `This repository doesn't allow ${input.method} merges`);
       }
-      const host = await hostOf(pr, notHosted);
-      try {
-        await host.merge(pr.ref, { ...input, expectedHeadOid: snapshot.headOid ?? null });
-      } catch (error) {
-        return failed(pr, error);
-      }
-      await deps.refresh(pr, { quiet: true });
+      // Turning auto-merge off merges nothing, so it needs no claim.
+      const run = async () => {
+        const host = await hostOf(pr, notHosted);
+        try {
+          await host.merge(pr.ref, { ...input, expectedHeadOid: snapshot.headOid ?? null });
+        } catch (error) {
+          try {
+            return await failed(pr, error);
+          } catch (refusal) {
+            // Merged meanwhile from elsewhere: what the user asked for is done.
+            if (refusal instanceof AlreadyMergedError) return;
+            throw refusal;
+          }
+        }
+        await deps.refresh(pr, { quiet: true });
+      };
+      await (input.action === "disable_auto" ? run() : claimed(link, CLAIMED_BY.button, run));
     },
     mergeIntoEpicBranch(link, input) {
       // A merge commit where the repository allows one, so the epic's branch keeps each task's commits; else the
       // method its settings do allow.
-      return mergeChecked(link, { into: "epic", base: input.base, headOid: input.headOid });
+      return claimed(link, CLAIMED_BY.epic, () =>
+        mergeChecked(link, { into: "epic", base: input.base, headOid: input.headOid }),
+      );
     },
     async mergeIntoDefaultBranch(link, input) {
-      await mergeChecked(link, { into: "default", base: input.base, headOid: input.headOid, method: input.method });
+      await claimed(link, CLAIMED_BY.default, () =>
+        mergeChecked(link, { into: "default", base: input.base, headOid: input.headOid, method: input.method }),
+      );
     },
   };
 }

@@ -3,6 +3,7 @@ import {
   SAIL_REVIEW_PRS,
   BRAND,
   isSailMarked,
+  isUnapproved,
   isRetried,
   parseSailReply,
   prCommentReply,
@@ -24,6 +25,7 @@ import type { PrThreadState, ReviewThreadDetail } from "../../integrations/gitHo
 import { afterEach, describe, expect, it } from "vitest";
 import { GithubApiError } from "../../integrations/githubApi.ts";
 import { createTestHarness } from "../../test/harness.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { githubAgentHints } from "../../integrations/githubHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
@@ -45,7 +47,9 @@ import {
   resolveDedupeKey,
 } from "./fixPrs.ts";
 import { reviewPrs } from "./reviewPrs.ts";
+import { ownersTask } from "../../test/tasks.ts";
 
+/** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
 const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const SHA_B = "b2c3d4e5f60718293a4b5c6d7e8f9012345678a1";
@@ -190,8 +194,8 @@ function setup() {
   });
   engines.push(engine);
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const task = s.tasks.create({
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/app" });
+  const task = ownersTask(s, {
     projectId: project.id,
     title: "Add the thing",
     plan,
@@ -394,10 +398,10 @@ describe("fix PRs: triggers", () => {
     expect(runs()[0]!.dedupeKey).toMatch(/:review@900$/);
   });
 
-  it("acts on a verdict Review PRs carried across a base merge, and not again on one it already handled", async () => {
+  it("acts on a verdict Review PRs kept across a base merge, and not again on one it already handled", async () => {
     const { requests, setPr, pass, turnOn, reviewed, runs } = setup();
     turnOn();
-    // Reviewed at SHA_A, then the base was merged in before Fix PRs got to it: the verdict was carried to SHA_B.
+    // Reviewed at SHA_A, then the base was merged in before Fix PRs got to it: the verdict was kept at SHA_B.
     setPr({ headOid: SHA_B });
     reviewed();
     await pass();
@@ -407,30 +411,11 @@ describe("fix PRs: triggers", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.prompt).toContain("2 points at or above **major** to fix");
     expect(runs()[0]!.dedupeKey).toMatch(/:review@900$/);
-    // Another base merge carries the same review on: it was handed over already, so nothing starts again.
+    // Another base merge keeps the same review: it was handed over already, so nothing starts again.
     setPr({ headOid: SHA_C });
     reviewed({ headOid: SHA_C, basis: "carried", carriedFrom: SHA_B });
     await pass();
     expect(requests).toHaveLength(1);
-  });
-
-  it("points the fixer at the earlier review whose points a conflict resolution review carried", async () => {
-    const { requests, setPr, pass, turnOn, reviewed } = setup();
-    turnOn();
-    setPr({ headOid: SHA_B });
-    reviewed({
-      headOid: SHA_B,
-      reviewId: 950,
-      reviewUrl: "https://github.com/acme/app/pull/7#pullrequestreview-950",
-      basis: "conflict_review",
-      carriedFrom: SHA_A,
-      openFrom: { reviewId: 900, reviewUrl: "https://github.com/acme/app/pull/7#pullrequestreview-900" },
-    });
-    await pass();
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.prompt).toContain("gh api repos/acme/app/pulls/7/reviews/950/comments");
-    expect(requests[0]!.prompt).toContain("only checked how merge conflicts were resolved");
-    expect(requests[0]!.prompt).toContain("gh api repos/acme/app/pulls/7/reviews/900/comments");
   });
 
   it("ignores a review that was clean, gave up, or is of an older head", async () => {
@@ -480,6 +465,20 @@ describe("fix PRs: tasks that haven't started", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.prompt).toContain("**Failing checks.**");
     expect(requests[0]!.prompt).toContain("**Merge conflicts**");
+  });
+
+  it("leaves the PR of a task that waits for approval alone", async () => {
+    const { requests, setPr, pass, turnOn, s, task } = setup();
+    // Rewritten by somebody else before any agent began on it: the owner's yes no longer covers it.
+    s.tasks.update(task.id, { description: "Something else" }, "agent");
+    expect(isUnapproved(s.tasks.summary(task.id))).toBe(true);
+    turnOn();
+    setPr({ checks: "failing" });
+    await pass();
+    expect(requests).toHaveLength(0);
+    asOwner(() => s.approvals.approve(task.id, s.tasks.summary(task.id).gate!.version!));
+    await pass();
+    expect(requests).toHaveLength(1);
   });
 
   it("skips a run whose task went back to Backlog while it waited, and fixes the PR once the task starts again", async () => {
@@ -1463,6 +1462,9 @@ describe("manualFix: Fix in → on a PR", () => {
     expect(manualFix(s, linkId(), githubAgentHints).prompt).toContain(
       'Read the skill "fixer" at /nowhere/fixer/SKILL.md and follow it.',
     );
+    // One the board holds goes in as its text.
+    s.skills.add({ name: "fixer", body: "---\nname: fixer\n---\nFix the cause." });
+    expect(manualFix(s, linkId(), githubAgentHints).prompt).toContain("## Skill\n\nFix the cause.");
   });
 
   it("quotes the branch name wherever the agent is told to run it", () => {

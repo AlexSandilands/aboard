@@ -1,6 +1,7 @@
 # 0018 A run tool may ask the board for work, bound to the run's scope
 
-Status: Accepted
+Status: Accepted. Its amendment for a request on a task a machine holds (#222) no longer applies: machines hold no copies
+([0042](0042-runners-pass-every-call-through-to-cortex.md)), Cortex's Sail runs every automation of a task, and held edits were removed in #401
 
 Amends [0013](0013-board-served-run-tools.md), whose run tools only read; it stays the rule for every tool that reads
 a git host.
@@ -62,3 +63,12 @@ request:
   forever; a run of Orchestrate asks once per CI run.
 - **Nothing else on the host is written.** No comment, review, merge or push goes through a run tool; those stay with
   the board's own automations.
+
+## Amendment: the board slice of a run on a machine (#383)
+
+On a cloud board Orchestrate's agent runs on a machine, and its board tools are the cloud server's
+([0032](0032-work-without-a-task-runs-on-the-projects-machine.md)). The machine serves the agent the same tools and
+passes each call to the server over the connection it already has. The server works out what the run may do from its own
+record of it, so the grant still lives with the board: the tools, the project, and the run's end. `start_task_session`
+is one of them and still only records a request. `ci_rerun` is asked and decided on the machine, whose GitHub login
+does it, by the same rules.

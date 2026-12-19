@@ -1,6 +1,10 @@
-import type { HeldIntent, Machine, MoveCheck, TaskHold } from "@repo/contracts";
+import { machineWait, SailLimits, type Machine, type MoveCheck, type TaskHold } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  offlineCallout,
+  anyMachineNeed,
+  anyPreviewText,
+  epicRunOnChipText,
   canChooseRunOn,
   canMoveForSession,
   moveBlocker,
@@ -14,20 +18,22 @@ import {
   sessionMachine,
   stripShowsMachine,
   machineNumberParts,
+  machineNeed,
+  MACHINE_LIMIT_MAX,
+  stepLimit,
   placementOf,
+  stuckPrHandOver,
   placementTitle,
-  handOverTo,
   heldSinceText,
-  intentBadge,
-  intentText,
-  waitingAfterUpdate,
-  waitingOnHeldText,
   pendingCloneOutcome,
   ranLabel,
+  reassignOptions,
+  reassignText,
   runOnChipText,
   runOnGroups,
-  runOnMenuLabel,
   runOnOptions,
+  runsOnMachines,
+  OTHER_MACHINES_FOLDER,
   withFolder,
   withoutPlace,
   type CheckoutOf,
@@ -54,11 +60,10 @@ const task = (patch: Partial<Parameters<typeof placementOf>[0]> = {}) => ({
   hold: null,
   ...patch,
 });
-const hold = (waiting: number, machineId = "engine"): TaskHold => ({
+const hold = (machineId = "engine"): TaskHold => ({
   machineId,
   machineName: machineId,
   since: "2026-11-15T10:00:00.000Z",
-  waiting,
 });
 
 describe("where a task back from its machine ran", () => {
@@ -69,7 +74,7 @@ describe("where a task back from its machine ran", () => {
     expect(placement).toEqual({ state: "ran", machineName: "engine", prefix: "E" });
     expect(ranLabel(placement as Extract<Placement, { state: "ran" }>)).toBe("Ran on engine");
     expect(placementTitle(placement)).toBe("Ran on engine. It's back on this board now.");
-    expect(machineNumberParts({ number: 198 }, placement as Exclude<Placement, { state: "here" }>)).toEqual({
+    expect(machineNumberParts({ number: 198 }, placement as Exclude<Placement, { state: "here" | "any" }>)).toEqual({
       letter: "E",
       rest: "198",
     });
@@ -90,7 +95,7 @@ describe("where a task back from its machine ran", () => {
   });
 
   it("gives way to a hold, and to where a reopened task will start", () => {
-    expect(placementOf(task({ status: "in_progress", ranOn, hold: hold(0) }), project, machines).state).toBe("held");
+    expect(placementOf(task({ status: "in_progress", ranOn, hold: hold() }), project, machines).state).toBe("held");
     expect(placementOf(task({ ranOn, runOn: "engine" }), project, machines).state).toBe("will");
     // Reopened and set to run here: still shows where it ran before.
     expect(placementOf(task({ ranOn, runOn: "here" }), project, machines).state).toBe("ran");
@@ -98,17 +103,19 @@ describe("where a task back from its machine ran", () => {
 });
 
 describe("placementOf", () => {
-  it("is here unless the task, then its project, names a machine", () => {
+  it("is on no machine unless the task, then its project, names one", () => {
     expect(placementOf(task(), project, machines)).toEqual({ state: "here" });
     expect(placementOf(task({ runOn: "engine" }), project, machines)).toEqual({
       state: "will",
       machine: engine,
-      atLaunch: false,
+      atLaunch: true,
+      source: "task",
     });
     expect(placementOf(task(), { ...project, runOn: "engine" }, machines)).toEqual({
       state: "will",
       machine: engine,
-      atLaunch: false,
+      atLaunch: true,
+      source: "project",
     });
     expect(placementOf(task({ runOn: "here" }), { ...project, runOn: "engine" }, machines)).toEqual({ state: "here" });
   });
@@ -117,153 +124,220 @@ describe("placementOf", () => {
     expect(placementOf(task({ status: "in_progress", runOn: "engine" }), project, machines)).toEqual({ state: "here" });
   });
 
-  it("says which machine holds the task, with its waiting edits and whether it can be reached", () => {
-    expect(placementOf(task({ status: "in_progress", hold: hold(2) }), project, machines)).toMatchObject({
+  it("says which machine holds the task, and whether it can be reached", () => {
+    expect(placementOf(task({ status: "in_progress", hold: hold() }), project, machines)).toMatchObject({
       state: "held",
       machineName: "engine",
-      waiting: 2,
       offline: false,
     });
-    expect(placementOf(task({ hold: hold(0, "studio") }), project, machines)).toMatchObject({ offline: true });
+    expect(placementOf(task({ hold: hold("studio") }), project, machines)).toMatchObject({ offline: true });
+  });
+});
+
+describe("Any machine (ADR 0039)", () => {
+  const pick = (machineId: string | null) => ({
+    machineId,
+    machineName: machineId ?? "",
+    reason: "the most free slots",
+    at: "2026-12-15T10:00:00.000Z",
+  });
+
+  it("follows the task, then its epic, then its project, and waits for the pick on a cloud board", () => {
+    expect(placementOf(task({ runOn: "any" }), project, machines)).toEqual({
+      state: "any",
+      source: "task",
+      atLaunch: true,
+    });
+    expect(placementOf(task({ epicRunOn: "any" }), { ...project, runOn: "engine" }, machines)).toMatchObject({
+      state: "any",
+      source: "epic",
+    });
+    expect(placementOf(task(), { ...project, runOn: "any" }, machines)).toMatchObject({
+      state: "any",
+      source: "project",
+    });
+    // A task's own machine wins over its epic's Any machine.
+    expect(placementOf(task({ runOn: "engine", epicRunOn: "any" }), project, machines)).toMatchObject({
+      state: "will",
+      machine: engine,
+    });
+    // An epic's machine wins over the project's.
+    expect(placementOf(task({ epicRunOn: "engine" }), { ...project, runOn: "any" }, machines)).toMatchObject({
+      state: "will",
+      machine: engine,
+    });
+  });
+
+  it("shows the picked machine while the task goes there, and waits again once that pick is dropped", () => {
+    const picked = placementOf(task({ runOn: "any", machinePick: pick("engine") }), project, machines);
+    expect(picked).toMatchObject({ state: "will", machine: engine, picked: true });
+    expect(runOnChipText(picked)).toEqual({ full: "Going to engine", short: "engine" });
+    expect(placementOf(task({ runOn: "any", machinePick: pick(null) }), project, machines)).toMatchObject({
+      state: "any",
+    });
+  });
+
+  it("says why the board picked the machine that holds it", () => {
+    const held = placementOf(task({ runOn: "any", hold: hold(), machinePick: pick("engine") }), project, machines);
+    expect(placementTitle(held)).toBe(
+      "engine runs this task: its work goes there, and every change to it is made here. The board picked it on " +
+        "Any machine: the most free slots.",
+    );
+  });
+
+  it("reads as Any machine on the chip, with no letter on the card and no wait of its own", () => {
+    const any = placementOf(task({ runOn: "any" }), project, machines);
+    expect(runOnChipText(any)).toEqual({ full: "Run on any machine", short: "Any" });
+    expect(placementTitle(any)).toMatch(/^Runs on any machine: when Sail or a session starts it/);
+    expect(placementTitle(placementOf(task({ epicRunOn: "any" }), project, machines))).toMatch(
+      /^Runs on any machine, as its epic says/,
+    );
+    expect(machineNeed(task({ runOn: "any" }), { ...project, id: "p", title: "App" }, [])).toBeNull();
+  });
+
+  it("is a choice, and an epic's menu has no 'no machine'", () => {
+    const cloud = runOnOptions({ ...project, runOn: "any" }, machines, undefined, undefined);
+    expect(cloud.slice(0, 3)).toMatchObject([
+      { value: null, label: "Project default", detail: "Any machine" },
+      { value: "here", label: "No machine" },
+      { value: "any", label: "Any machine" },
+    ]);
+    const inEpic = runOnOptions(project, machines, undefined, undefined, undefined, { epicRunOn: "engine" });
+    expect(inEpic[0]).toMatchObject({ value: null, label: "Epic's choice", detail: "engine" });
+    const forEpic = runOnOptions(project, machines, undefined, undefined, undefined, { epic: true });
+    expect(forEpic.map((o) => o.value).slice(0, 2)).toEqual([null, "any"]);
+  });
+
+  // U9: a task's menu said "No machine" twice, once as the default's detail and once as its own choice.
+  it("tells the project default and no machine apart in a task's menu", () => {
+    const [byDefault, none] = runOnOptions(project, machines, undefined, undefined, undefined, { task: true });
+    expect(byDefault).toMatchObject({ label: "Project default", detail: "None set" });
+    expect(none).toMatchObject({ value: "here", label: "No machine", detail: "Even if the project has a default" });
+  });
+
+  it("offers only the machine a project's folder is on, on a cloud board", () => {
+    const notes = {
+      workspaceRoot: null,
+      runOn: "engine",
+      onMachine: { machineId: "engine", folder: "/home/me/notes" },
+    };
+    expect(runsOnMachines(notes)).toBe(true);
+    const options = runOnOptions(notes, [engine, machine("bridge")], undefined, undefined);
+    expect(options.map((o) => [o.value, o.disabled])).toEqual([
+      [null, false],
+      ["engine", false],
+      ["bridge", true],
+    ]);
+    expect(options[2]).toMatchObject({ detail: OTHER_MACHINES_FOLDER, group: "waiting", needsSetUp: false });
+    // Its card says the task goes nowhere else, not that another machine can be chosen.
+    expect(placementTitle(placementOf(task({}), notes, machines))).toMatch(
+      /^Runs on engine, where its project's folder is: .* and to no other machine\./,
+    );
+  });
+
+  it("says why the board picked the machine, and whose choice a machine is", () => {
+    const picked = placementOf(task({ runOn: "any", machinePick: pick("engine") }), project, machines);
+    expect(placementTitle(picked)).toBe(
+      "Going to engine: the board picked it to run this task (the most free slots), and hands it over now.",
+    );
+    const fromEpic = placementOf(task({ epicRunOn: "engine" }), project, machines);
+    expect(placementTitle(fromEpic)).toMatch(/^Runs on engine, as its epic says: it goes there/);
+    expect(placementTitle(placementOf(task({ runOn: "engine" }), project, machines))).toMatch(
+      /^Runs on engine: it goes there/,
+    );
+  });
+
+  it("waits for a machine, saying why, when the board's preview finds none", () => {
+    const none = { machineId: null, reason: "engine is offline; studio has no free slot", skipped: [] };
+    const any = task({ runOn: "any" });
+    expect(anyMachineNeed(any, project, machines, none)).toEqual({
+      kind: "no-machine",
+      title: "Waiting for a machine",
+      detail: "engine is offline; studio has no free slot.",
+    });
+    const noProvider = { machineId: null, reason: "no provider is switched on (engine)", skipped: [] };
+    expect(anyMachineNeed(any, project, machines, noProvider)?.detail).toMatch(/^No provider is switched on/);
+    // One can take it, it isn't on Any machine, or it started: nothing to say.
+    const some = { machineId: "engine", name: "engine", reason: "the most free slots (2)", runnersUp: [] };
+    expect(anyMachineNeed(any, project, machines, some)).toBeNull();
+    expect(anyMachineNeed(task({ runOn: "engine" }), project, machines, none)).toBeNull();
+    expect(anyMachineNeed(task({ runOn: "any", status: "in_progress" }), project, machines, none)).toBeNull();
+    const placement = placementOf(any, project, machines);
+    expect(runOnChipText(placement, true)).toEqual({ full: "Waiting for a machine", short: "Any" });
+  });
+
+  it("previews in the hand-off window where a session started now would go", () => {
+    expect(anyPreviewText(undefined)).toEqual({ label: "Any machine", title: null });
+    expect(
+      anyPreviewText({ machineId: "engine", name: "engine", reason: "the most free slots (2)", runnersUp: [] }),
+    ).toEqual({
+      label: "Any machine: engine",
+      title:
+        "Started now, it goes to engine: the most free slots (2). The board picks again as it starts, with the latest " +
+        "word of each machine.",
+    });
+    expect(anyPreviewText({ machineId: null, reason: "engine is offline", skipped: [] })).toEqual({
+      label: "Any machine: none free",
+      title: "No machine can take it now: engine is offline.",
+    });
+  });
+
+  it("names where an epic's tasks run: its own choice, or its project's", () => {
+    // code-web-astra R9: the epic's chip has the task's name, Run on; the tooltip says it is for its tasks.
+    expect(epicRunOnChipText("any", project, machines)).toMatchObject({ full: "Run on any machine", short: "Any" });
+    expect(epicRunOnChipText("engine", project, machines)).toMatchObject({ full: "Run on engine", short: "engine" });
+    const followed = epicRunOnChipText(null, { runOn: "studio" }, machines);
+    expect(followed).toMatchObject({ full: "Run on", short: "Run on" });
+    expect(followed.title).toContain("where its project's do (studio)");
+    expect(epicRunOnChipText(null, project, machines).title).toContain("(no machine yet)");
   });
 });
 
 describe("the chip's words", () => {
-  const held = (waiting: number, offline = false, intents: HeldIntent[] = []) =>
+  const held = (offline = false) =>
     ({
       state: "held",
       machineId: "engine",
       machineName: "engine",
       machine: engine,
-      waiting,
-      intents,
       offline,
     }) as Extract<Placement, { state: "held" }>;
-  const intent = (action: HeldIntent["action"], targetId = "t1"): HeldIntent => ({
-    id: `i-${action}`,
-    action,
-    targetId,
-    requestedAt: "2026-11-29T10:00:00.000Z",
-  });
 
-  it("says where the task is, how many edits wait, and that a machine is offline", () => {
-    expect(heldLabel(held(0))).toBe("On engine");
-    expect(heldLabel(held(2))).toBe("On engine · 2 waiting");
-    expect(heldLabel(held(2, true))).toBe("engine · offline");
+  it("says where the task is, and that a machine is offline", () => {
+    expect(heldLabel(held())).toBe("On engine");
+    expect(heldLabel(held(true))).toBe("engine · offline");
   });
 
   it("says where a task that hasn't started will run, or where it is going, with a short text for a phone", () => {
     const will = placementOf(task({ runOn: "engine" }), project, machines);
-    expect(runOnChipText(will, null)).toEqual({ full: "Run on engine", short: "engine" });
-    expect(runOnChipText(will, "engine")).toEqual({ full: "Handing over to engine…", short: "To engine" });
+    expect(runOnChipText(will)).toEqual({ full: "Run on engine", short: "engine" });
     const here = placementOf(task(), project, machines);
-    expect(runOnChipText(here, null)).toEqual({ full: "Run on this machine", short: "Here" });
+    expect(runOnChipText(here)).toEqual({ full: "Run on", short: "Run on" });
   });
 
-  it("counts an archive, delete or move waiting for the machine with the edits", () => {
-    expect(heldLabel(held(1, false, [intent("archive")]))).toBe("On engine · 2 waiting");
-    expect(placementTitle(held(0, false, [intent("archive")]))).toContain(
-      "Archive is waiting for it: done once engine gives the task back.",
+  it("says in the hover that the work goes to the machine and every change is made here", () => {
+    expect(placementTitle(held())).toBe(
+      "engine runs this task: its work goes there, and every change to it is made here.",
     );
-    expect(placementTitle(held(0, false, [intent("archive"), intent("move_project")]))).toContain(
-      "Archive and move to another project are waiting for it",
-    );
-  });
-
-  it("names a waiting action on the card and in the panel", () => {
-    const withIntents = (intents: HeldIntent[]) => ({ id: "t1", hold: { ...hold(0), intents } });
-    expect(intentBadge(withIntents([]))).toBeNull();
-    expect(intentBadge(withIntents([intent("archive")]))).toEqual({
-      label: "Archiving",
-      title: "Archived once engine gives it back",
-    });
-    expect(intentBadge(withIntents([intent("move_project")]))?.label).toBe("Moving");
-    expect(intentBadge(withIntents([intent("archive"), intent("delete")]))?.label).toBe("Deleting");
-    expect(intentBadge(withIntents([intent("archive", "epic")]))?.title).toBe(
-      "With its epic: archived once engine gives it back",
-    );
-    expect(intentText(intent("archive"), "t1")).toBe("Archive");
-    expect(intentText(intent("archive", "epic"), "t1")).toBe("Archive its epic");
-  });
-
-  it("names its project's archive or delete waiting for the task", () => {
-    const withIntents = (intents: HeldIntent[]) => ({ id: "t1", hold: { ...hold(0), intents } });
-    expect(intentBadge(withIntents([intent("archive_project")]))).toEqual({
-      label: "Archiving",
-      title: "Its project is archived once engine gives it back",
-    });
-    expect(intentBadge(withIntents([intent("archive"), intent("delete_project")]))?.label).toBe("Deleting");
-    expect(intentText(intent("delete_project"), "t1")).toBe("Delete its project");
-  });
-
-  it("shows an epic's action waiting for held tasks of it on the epic", () => {
-    const waiting = { action: "archive" as const, tasks: ["#3"], machines: ["engine"] };
-    expect(intentBadge({ id: "epic", hold: null, waitingOnHeld: [waiting] })).toEqual({
-      label: "Archiving",
-      title: "Archived once #3 is back from engine",
-    });
-    expect(waitingOnHeldText({ action: "delete", tasks: ["#3", "#E5"], machines: ["engine", "studio"] })).toBe(
-      "Deleted once #3 and #E5 are back from engine and studio",
-    );
-    expect(intentBadge({ id: "epic", hold: null })).toBeNull();
-  });
-
-  it("tells an archive or move that waits from one that happened", () => {
-    const detail = {
-      number: 239,
-      kind: "task" as const,
-      archivedAt: null,
-      projectId: "p1",
-      hold: hold(0),
-    };
-    expect(waitingAfterUpdate({ archived: true }, detail)).toMatchObject({
-      action: "archive",
-      title: "#239 is archived once engine gives it back",
-    });
-    expect(waitingAfterUpdate({ projectId: "p2" }, detail)).toMatchObject({ action: "move_project" });
-    expect(waitingAfterUpdate({ archived: true }, { ...detail, archivedAt: "2026-11-29T10:00:00.000Z" })).toBeNull();
-    expect(waitingAfterUpdate({ projectId: "p1" }, detail)).toBeNull();
-    expect(waitingAfterUpdate({ archived: true }, { ...detail, kind: "epic", hold: null })?.title).toBe(
-      "#239 is archived once its tasks are back from their machine",
-    );
-  });
-
-  it("explains the waiting edits in the hover", () => {
-    expect(placementTitle(held(1))).toContain("1 change made here is waiting for it");
-    expect(placementTitle(held(3))).toContain("3 changes made here are waiting for it");
+    expect(placementTitle(held(true))).toContain("Its work waits for it; the task is still changed here.");
     expect(placementTitle({ state: "here" })).toBeNull();
   });
 
-  it("says this board holds the task until it is handed over, and how to do that now", () => {
-    const will = (atLaunch: boolean) => placementTitle({ state: "will", machine: engine, atLaunch });
-    for (const title of [will(true), will(false)]) {
-      expect(title).toContain(
-        "Until then this board holds it, and engine can't change it; pick engine again under Run on to hand it over now.",
-      );
-    }
-    expect(will(false)).toContain("Starts on engine: Sail hands it over");
-  });
-
   it("says whether a held task has started there", () => {
-    const at = (status: "backlog" | "planned" | "in_progress") => heldSinceText({ status }, held(0));
-    expect(at("backlog")).toBe("Handed to engine, not started yet · stays there until it's pulled back");
+    const at = (status: "backlog" | "planned" | "in_progress") => heldSinceText({ status }, held());
+    expect(at("backlog")).toBe("Handed to engine, not started yet · stays there until it's pulled back or reassigned");
     expect(at("planned")).toBe(at("backlog"));
-    expect(at("in_progress")).toBe("Runs on engine since it started · stays there until it's pulled back");
-  });
-
-  it("names the machine a pick hands the task to, through the project's default too", () => {
-    expect(handOverTo("engine", project, machines)).toBe("engine");
-    expect(handOverTo("here", { runOn: "engine" }, machines)).toBeNull();
-    expect(handOverTo(null, { runOn: "engine" }, machines)).toBe("engine");
-    expect(handOverTo(null, project, machines)).toBeNull();
+    expect(at("in_progress")).toBe(
+      "Runs on engine since it started · stays there until it's pulled back or reassigned",
+    );
   });
 
   it("names the folder the task works in where it runs, once it is known", () => {
-    expect(withFolder("Held there.", held(0), "~/Projects/aboard")).toBe(
+    expect(withFolder("Held there.", held(), "~/Projects/aboard")).toBe(
       "Held there. Its folder there: ~/Projects/aboard.",
     );
     expect(withFolder("Runs here.", { state: "here" }, "/home/me/aboard")).toBe("Runs here. Folder: /home/me/aboard.");
-    expect(withFolder("Held there.", held(0), null)).toBe("Held there.");
+    expect(withFolder("Held there.", held(), null)).toBe("Held there.");
     // Back from its machine, it runs here again: the folder is this board's.
     expect(withFolder("Runs here.", { state: "ran", machineName: "engine", prefix: "E" }, "/home/me/aboard")).toBe(
       "Runs here. Folder: /home/me/aboard.",
@@ -279,12 +353,12 @@ describe("choosing the machine", () => {
     expect(canChooseRunOn(task({ kind: "epic" }), project, machines)).toBe(false);
     expect(canChooseRunOn(task({ manual: true }), project, machines)).toBe(false);
     expect(canChooseRunOn(task({ status: "review" }), project, machines)).toBe(false);
-    // A machine that has to be paired again or updated first can't take it.
-    expect(canChooseRunOn(task(), project, [machine("old", "needs-update"), machine("gone", "unpaired")])).toBe(false);
+    // A machine that is away can be chosen too: the task waits for it.
+    expect(canChooseRunOn(task(), project, [machine("old", "needs-update"), machine("gone", "revoked")])).toBe(true);
     expect(canChooseRunOn(task(), project, [studio])).toBe(true);
   });
 
-  it("lists the project's default, this machine, then each machine, off where it can't be reached", () => {
+  it("lists the project's default, no machine, any machine, then each machine, even one that can't be reached", () => {
     expect(runOnOptions({ ...project, runOn: "engine" }, machines)).toMatchObject([
       {
         value: null,
@@ -292,19 +366,21 @@ describe("choosing the machine", () => {
         detail: "engine",
         disabled: false,
       },
-      { value: "here", label: "This machine", disabled: false },
+      { value: "here", label: "No machine", disabled: false },
+      { value: "any", label: "Any machine", disabled: false },
       { value: "engine", detail: "Connected", disabled: false },
-      { value: "studio", detail: "Can't be reached", disabled: true },
+      { value: "studio", detail: "Can't be reached", disabled: false, group: "offline" },
     ]);
   });
 
-  it("hands a Backlog task over when a session starts on it, and a Planned one only when Sail starts it", () => {
+  it("hands a Backlog or Planned task over when a session or Sail starts it", () => {
     expect(placementOf(task({ status: "backlog", runOn: "engine" }), project, machines)).toEqual({
       state: "will",
       machine: engine,
       atLaunch: true,
+      source: "task",
     });
-    expect(placementOf(task({ runOn: "engine" }), project, machines)).toMatchObject({ atLaunch: false });
+    expect(placementOf(task({ runOn: "engine" }), project, machines)).toMatchObject({ atLaunch: true });
   });
 });
 
@@ -320,17 +396,19 @@ describe("runOnOptions with each machine's checkout", () => {
     })[id] as ReturnType<CheckoutOf>;
 
   it("shows the folder where the project is set up, and Set up where it isn't", () => {
-    expect(runOnOptions(project, all, checkouts).slice(2)).toMatchObject([
+    expect(runOnOptions(project, all, checkouts).slice(3)).toMatchObject([
       { value: "engine", detail: "~/code/app", group: "ready", needsSetUp: false, disabled: false },
-      { value: "studio", detail: "Not set up · Set up…", group: "set-up", needsSetUp: true, disabled: false },
+      // code-web-astra R5: under Needs setting up, the row says only what to do.
+      { value: "studio", detail: "Set up…", group: "set-up", needsSetUp: true, disabled: false },
       // An older runner, or one not heard from yet, can't say: it can be chosen as it is.
       { value: "box", detail: "Connected", group: "ready", needsSetUp: false, state: { state: "unknown" } },
-      { value: "nas", detail: "Can't be reached", group: "offline", needsSetUp: false, disabled: true },
+      // The task waits for it, so a machine that is away can be chosen too.
+      { value: "nas", detail: "Can't be reached", group: "offline", needsSetUp: false, disabled: false },
     ]);
   });
 
   it("holds a machine back while its projects are still being read", () => {
-    const [, , option] = runOnOptions(
+    const [, , , option] = runOnOptions(
       project,
       [engine],
       () => undefined,
@@ -338,7 +416,7 @@ describe("runOnOptions with each machine's checkout", () => {
     );
     expect(option).toMatchObject({ detail: "Checking…", disabled: true, needsSetUp: false });
     // Once read, an older runner that can't say is a choice like any other.
-    const [, , known] = runOnOptions(
+    const [, , , known] = runOnOptions(
       project,
       [engine],
       () => undefined,
@@ -348,7 +426,7 @@ describe("runOnOptions with each machine's checkout", () => {
   });
 
   it("asks for Set up again when the chosen folder is gone", () => {
-    const [, , option] = runOnOptions(project, [engine], () => ({ state: "missing", path: "~/old/app" }));
+    const [, , , option] = runOnOptions(project, [engine], () => ({ state: "missing", path: "~/old/app" }));
     expect(option).toMatchObject({
       detail: "~/old/app isn't there any more · Set up…",
       group: "set-up",
@@ -360,7 +438,7 @@ describe("runOnOptions with each machine's checkout", () => {
   it("groups the machines under Ready, Needs setting up and Can't be reached, leaving out empty groups", () => {
     const groups = runOnGroups(runOnOptions(project, all, checkouts));
     expect(groups.map((g) => [g.label, g.options.map((o) => o.value)])).toEqual([
-      [null, [null, "here"]],
+      [null, [null, "here", "any"]],
       ["Ready", ["engine", "box"]],
       ["Needs setting up", ["studio"]],
       ["Can't be reached", ["nas"]],
@@ -375,10 +453,47 @@ describe("a machine that can't open CLI sessions", () => {
       ...engine,
       readiness: [{ id: "tmux", group: "cli" as const, state: "missing" as const, detail: null, fix: null }],
     };
-    expect(runOnOptions(project, [noTmux])[2]).toMatchObject({
+    expect(runOnOptions(project, [noTmux])[3]).toMatchObject({
       value: "engine",
       detail: "Connected · no CLI sessions until it's fixed",
       disabled: false,
+    });
+  });
+});
+
+describe("reassigning a held task", () => {
+  const held = (status: "in_progress" | "done" = "in_progress") => ({ status, hold: hold() });
+  const laptop = machine("laptop");
+  const box = machine("box");
+
+  it("offers every other machine, and says why one can't have it", () => {
+    const checkouts: CheckoutOf = (id) =>
+      id === "laptop" ? { state: "ready", path: "~/app" } : { state: "missing", path: "~/old" };
+    expect(reassignOptions(held(), project, [engine, laptop, box, studio], checkouts)).toEqual([
+      { machineId: "laptop", name: "laptop", disabledReason: null },
+      { machineId: "box", name: "box", disabledReason: "~/old isn't there any more" },
+      { machineId: "studio", name: "studio", disabledReason: "Can't be reached" },
+    ]);
+    expect(reassignOptions(held("done"), project, [engine, laptop])).toEqual([]);
+    expect(reassignOptions({ status: "in_progress", hold: null }, project, [engine, laptop])).toEqual([]);
+  });
+
+  it("says what happens to the old machine's work, whether it is there or not", () => {
+    const placement = (connection: Machine["connection"]) =>
+      placementOf(task({ status: "in_progress", hold: hold() }), project, [machine("engine", connection)]) as Extract<
+        Placement,
+        { state: "held" }
+      >;
+    expect(reassignText(placement("connected"), "laptop")).toContain(
+      "engine stops its agent and pushes its work first.",
+    );
+    expect(reassignText(placement("unreachable"), "laptop")).toContain("Once engine is back, its agent is stopped");
+  });
+
+  it("knows a machine the board gave up as disconnected", () => {
+    const gone = { ...hold(), disconnectedAt: "2026-12-14T10:00:00.000Z" };
+    expect(placementOf(task({ status: "in_progress", hold: gone }), project, [studio])).toMatchObject({
+      disconnected: true,
     });
   });
 });
@@ -390,8 +505,6 @@ describe("machineNumberParts", () => {
       machineId,
       machineName: machineId,
       machine: machines.find((m) => m.id === machineId),
-      waiting: 0,
-      intents: [],
       offline: false,
     }) as const;
 
@@ -404,23 +517,6 @@ describe("machineNumberParts", () => {
   });
 });
 
-describe("runOnMenuLabel", () => {
-  const backlog = {
-    kind: "task",
-    manual: false,
-    archivedAt: null,
-    status: "backlog",
-    runOn: null,
-    hold: null,
-  } as const;
-
-  it("says the pick is where the session runs for a Backlog task, whichever machine is picked", () => {
-    expect(runOnMenuLabel(backlog)).toBe("This session runs on");
-    expect(runOnMenuLabel({ ...backlog, runOn: "engine" })).toBe("This session runs on");
-    expect(runOnMenuLabel({ ...backlog, runOn: "here" })).toBe("This session runs on");
-  });
-});
-
 describe("launchElsewhere", () => {
   const will = { state: "will", machine: engine, atLaunch: false } as const;
   const atLaunch = { state: "will", machine: engine, atLaunch: true } as const;
@@ -429,8 +525,6 @@ describe("launchElsewhere", () => {
     machineId: "engine",
     machineName: "engine",
     machine: engine,
-    waiting: 0,
-    intents: [],
     offline: false,
   } as const;
 
@@ -486,8 +580,6 @@ describe("sessionMachine", () => {
         machineId: "studio",
         machineName: "studio",
         machine: studio,
-        waiting: 0,
-        intents: [],
         offline: true,
       }),
     ).toEqual({ machineId: "studio", machineName: "studio" });
@@ -496,6 +588,14 @@ describe("sessionMachine", () => {
   it("is null for a Planned task, which starts here until Sail hands it over, and for one that runs here", () => {
     expect(sessionMachine({ state: "will", machine: engine, atLaunch: false })).toBeNull();
     expect(sessionMachine({ state: "here" })).toBeNull();
+  });
+
+  it("is the machine the board would pick now for a task on Any machine, and none when it finds none", () => {
+    const any = { state: "any", source: "project", atLaunch: true } as const;
+    const pick = { machineId: "engine", name: "engine", reason: "the most free slots", runnersUp: [] };
+    expect(sessionMachine(any, pick)).toEqual({ machineId: "engine", machineName: "engine" });
+    expect(sessionMachine(any, { machineId: null, reason: "engine is offline", skipped: [] })).toBeNull();
+    expect(sessionMachine(any, undefined)).toBeNull();
   });
 });
 
@@ -508,8 +608,6 @@ describe("stripShowsMachine", () => {
       machineId: "e",
       machineName: "engine",
       machine: undefined,
-      waiting: 0,
-      intents: [],
       offline: false,
     } as const;
     expect(stripShowsMachine(held, false)).toBe(true);
@@ -588,18 +686,16 @@ describe("moving a started task for a session that writes code (#234)", () => {
     expect(canMoveForSession(started, project, [], true)).toBe(false);
   });
 
-  it("lists this machine and the machines, saying which has the code and which move it", () => {
+  it("lists the machines, saying which has the code and which move it", () => {
     const options = moveOptions(held, "#7", project, machines);
     expect(options.map((o) => [o.value, o.detail, o.disabled])).toEqual([
-      ["here", "Where the board runs · moves #7 here", false],
       ["engine", "Has #7's code now", false],
       ["studio", "Can't be reached", true],
     ]);
     // No project default: a started task only moves to a machine the user names.
     expect(options.some((o) => o.value === null)).toBe(false);
-    const fromHere = moveOptions(started, "#7", project, machines);
-    expect(fromHere.find((o) => o.value === "here")?.detail).toBe("Has #7's code now");
-    expect(fromHere.find((o) => o.value === "engine")?.detail).toBe("Connected · moves #7 here");
+    const unheld = moveOptions(started, "#7", project, machines);
+    expect(unheld.find((o) => o.value === "engine")?.detail).toBe("Connected · moves #7 here");
   });
 
   it("doesn't offer a machine the project isn't set up on", () => {
@@ -701,5 +797,169 @@ describe("moving a started task for a session that writes code (#234)", () => {
     expect(t3?.refs).toEqual([
       { name: "origin/aboard/7-session", isRemote: true, current: false, isDefault: false, worktreePath: null },
     ]);
+  });
+});
+
+describe("the machine a cloud board's task needs", () => {
+  const cloudProject = {
+    id: "p1",
+    title: "App",
+    workspaceRoot: null,
+    repository: "github.com/acme/app",
+    runOn: null as string | null,
+  };
+  const full = (over: Partial<Machine>): Machine =>
+    ({
+      id: "bridge",
+      name: "bridge",
+      prefix: "B",
+      connection: "connected",
+      lastSeenAt: null,
+      logins: [],
+      pushes: null,
+      t3: null,
+      os: null,
+      readiness: null,
+      ssh: null,
+      version: null,
+      note: null,
+      runsSail: true,
+      projectsSetUp: null,
+      ...over,
+    }) as Machine;
+  const bridge = full({ note: "strong GPU" });
+  const away = full({ id: "engine", name: "engine", prefix: "E", connection: "unreachable" });
+  const fleet = [bridge, away];
+  const need = (patch = {}, on = cloudProject, list: Machine[] = fleet) => machineNeed(task(patch), on, list);
+
+  it("offers a stuck PR's task nobody holds to the machines that can take it, its own first", () => {
+    const stuck = (kind: "pr_conflict" | "pr_checks_failing" | "review_failed") => ({
+      ...task({ status: "review" }),
+      attention: [{ kind, severity: "warning" as const, message: "", key: "k", fingerprint: "f" }],
+    });
+    const attic = full({ id: "attic", name: "attic", prefix: "A" });
+    const offer = (t = stuck("pr_conflict"), on = cloudProject) =>
+      stuckPrHandOver(t, on, [bridge, away, attic])?.map((m) => m.name) ?? null;
+    expect(offer()).toEqual(["bridge", "attic"]);
+    expect(offer(stuck("pr_checks_failing"), { ...cloudProject, runOn: "attic" })).toEqual(["attic", "bridge"]);
+    // Nothing a machine would fix, or a task a machine has already.
+    expect(offer(stuck("review_failed"))).toBeNull();
+    expect(
+      offer({ ...stuck("pr_conflict"), hold: { machineId: "bridge", machineName: "bridge", since: "" } }),
+    ).toBeNull();
+    expect(stuckPrHandOver(stuck("pr_conflict"), cloudProject, [away])).toBeNull();
+  });
+
+  it("asks for one while the task and its project have none", () => {
+    expect(need()).toMatchObject({ kind: "choose", title: "Choose a machine" });
+    expect(need({ runOn: "here" }, { ...cloudProject, runOn: "bridge" })).toMatchObject({ kind: "choose" });
+    expect(need({}, cloudProject, [])?.detail).toBe("No machine is connected yet");
+  });
+
+  it("waits for a machine that can't take it, and says why", () => {
+    expect(need({ runOn: "engine" })).toMatchObject({ kind: "waiting", title: "Waiting for engine" });
+    expect(need({ runOn: "engine" })?.detail).toContain("engine is offline");
+    expect(need({}, { ...cloudProject, runOn: "engine" })).toMatchObject({ kind: "waiting" });
+    expect(need({ runOn: "engine" })?.detail).toBe("engine is offline.");
+    const gate = { origin: null, approval: null, needed: true, version: "a.b" };
+    expect(need({ runOn: "engine", gate })?.detail).toContain("It also needs your approval.");
+    const bare = full({ projectsSetUp: [] });
+    expect(need({ runOn: "bridge" }, cloudProject, [bare])?.detail).toContain("App isn't set up on bridge");
+  });
+
+  it("needs nothing once its machine is ready, before it is planned, or once it started", () => {
+    expect(need({ runOn: "bridge" })).toBeNull();
+    expect(need({ status: "backlog" })).toBeNull();
+    expect(need({ status: "in_progress", hold: hold() })).toBeNull();
+    expect(need({}, { ...cloudProject, repository: null as unknown as string })).toBeNull();
+  });
+
+  it("says so on the chip", () => {
+    const set = placementOf(task({ runOn: "engine" }), cloudProject, fleet);
+    expect(runOnChipText(set, true).full).toBe("Waiting for engine");
+    expect(runOnChipText(set).full).toBe("Run on engine");
+    expect(runOnChipText(placementOf(task(), cloudProject, fleet)).full).toBe("Run on");
+    expect(placementTitle(set)).toContain("you can choose another machine");
+  });
+
+  it("sends a Planned task with a session too", () => {
+    const set = placementOf(task({ runOn: "bridge" }), cloudProject, fleet);
+    expect(sessionMachine(set)).toEqual({ machineId: "bridge", machineName: "bridge" });
+    expect(launchElsewhere(set, false).blocker).toBeNull();
+  });
+
+  it("lists each machine's status and note, and lets one that is away be chosen", () => {
+    const waitOf = (id: string) => machineWait(id === "bridge" ? bridge : away, null);
+    const option = (id: string) =>
+      runOnOptions(cloudProject, fleet, undefined, undefined, waitOf).find((o) => o.value === id);
+    expect(option("bridge")).toMatchObject({ detail: "Connected", note: "strong GPU", disabled: false });
+    expect(option("engine")).toMatchObject({
+      detail: "Offline · tasks wait for it",
+      disabled: false,
+      group: "offline",
+    });
+    expect(option("engine")).not.toHaveProperty("note");
+    const signedOut = () => ({ reason: "signed-out" as const, detail: "No agent is signed in on bridge" });
+    const options = runOnOptions(cloudProject, [bridge], undefined, undefined, signedOut);
+    expect(options.find((o) => o.value === "bridge")).toMatchObject({ group: "waiting", disabled: false });
+    expect(runOnGroups(options).map((g) => g.label)).toEqual([null, "Can't start tasks now"]);
+    expect(canChooseRunOn(task(), cloudProject, [away])).toBe(true);
+    // A move takes the machine now, so there it must be reachable.
+    const held = { hold: hold("bridge") };
+    const moves = moveOptions(held, "#4", cloudProject, fleet, undefined, undefined);
+    expect(moves.find((o) => o.value === "engine")?.disabled).toBe(true);
+  });
+
+  it("steps a machine's limit within what Sail takes", () => {
+    expect(stepLimit(2, 1)).toBe(3);
+    expect(stepLimit(1, -1)).toBe(1);
+    expect(stepLimit(MACHINE_LIMIT_MAX, 1)).toBe(MACHINE_LIMIT_MAX);
+    expect(SailLimits.shape.maxConcurrent.safeParse(MACHINE_LIMIT_MAX).success).toBe(true);
+    expect(SailLimits.shape.maxConcurrent.safeParse(MACHINE_LIMIT_MAX + 1).success).toBe(false);
+  });
+});
+
+describe("for a project known by its repository", () => {
+  const cloudProject = { workspaceRoot: null, repository: "github.com/acme/app", runOn: null };
+
+  it("offers the machines for a project known by its repository alone", () => {
+    expect(canChooseRunOn(task(), cloudProject, machines)).toBe(true);
+    expect(canChooseRunOn(task(), { ...cloudProject, repository: null }, machines)).toBe(false);
+    expect(canMoveForSession(task({ status: "in_progress" }), cloudProject, machines, true)).toBe(true);
+  });
+
+  it("never says a task runs where the board is", () => {
+    const options = runOnOptions(cloudProject, machines, undefined, undefined);
+    expect(options.map((o) => `${o.label} ${o.detail}`).join()).not.toContain("his machine");
+    expect(options.map((o) => o.label)).toContain("No machine");
+    expect(runOnChipText({ state: "here" }).full).toBe("Run on");
+  });
+
+  it("moves a session between machines only", () => {
+    const held = { hold: hold() };
+    expect(moveOptions(held, "#4", cloudProject, machines).map((o) => o.value)).toEqual(["engine", "studio"]);
+  });
+});
+
+describe("offlineCallout", () => {
+  const held = {
+    state: "held",
+    machineId: "m1",
+    machineName: "engine",
+    machine: { id: "m1", name: "engine" },
+    offline: true,
+    disconnected: true,
+  } as unknown as Extract<Placement, { state: "held" }>;
+
+  it("offers Try now, and says how to go on without the machine", () => {
+    expect(offlineCallout(held, { archived: false })).toEqual({
+      text: "Its agent carries on there. To go on without it, reassign the task or take it back above.",
+      retry: true,
+    });
+  });
+
+  // code-web-astra r2 R5: an archived board refuses the check and every reassignment, so neither is offered.
+  it("offers neither on an archived board", () => {
+    expect(offlineCallout(held, { archived: true })).toEqual({ text: "Its agent carries on there.", retry: false });
   });
 });

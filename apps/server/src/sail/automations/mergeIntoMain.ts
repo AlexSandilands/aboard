@@ -10,7 +10,7 @@ import type { Services } from "../../services/types.ts";
 import { approvalRefusal, awaitsApproval, isPrLink, NEEDS_APPROVAL, type PrLink } from "../mergeGate.ts";
 import type { ActionResult, Candidate } from "../types.ts";
 
-// Merge ready PRs' Into main (docs/features/sail.md#merge-ready-prs): a task the user flagged for auto-merge has
+// Merge ready PRs' Into main (docs/guide/sail.md#merge-ready-prs): a task the user flagged for auto-merge has
 // its one open PR merged into the default branch once merge_task_pr's own rules (autoMergeVerdict) say it's ready, one
 // PR at a time per repository, and only once every other candidate there has been read again since the last merge.
 
@@ -90,7 +90,7 @@ export function mainCandidates(services: Services, tasks: readonly TaskSummary[]
   if (all.length === 0) return [];
   const active = services.sail
     .status()
-    // A machine merges what it holds by itself; only this server's own merges hold a repository here.
+    // Cortex does every merge itself; a run recorded on a machine merges nothing, so it holds no repository here.
     .active.filter((r) => r.automation === SAIL_MERGE_EPIC_PRS && r.taskId !== null && !r.machine);
   const busy = new Set<string>();
   for (const run of active) {
@@ -204,8 +204,9 @@ export async function mainMergeAction(
     };
   }
   let method: string;
+  let already = false;
   try {
-    ({ method } = await gitHosts.mergeAutoMergeTask(
+    ({ method, alreadyMerged: already = false } = await gitHosts.mergeAutoMergeTask(
       task.id,
       { expectedHeadOid: data.headOid, via: "Sail's Merge ready PRs" },
       actor,
@@ -260,5 +261,8 @@ export async function mainMergeAction(
     .flatMap((t) => t.links.filter(isPrLink))
     .filter((l) => l.id !== verdict.link.id && repoOf(l) === repo && l.snapshot?.state === "open");
   for (const link of others) await gitHosts.rereadPr(link);
-  return { summary: `Merged PR #${data.number} into ${data.base} (${method})`, output: { into: "main" } };
+  const done = already
+    ? `PR #${data.number} was merged already`
+    : `Merged PR #${data.number} into ${data.base} (${method})`;
+  return { summary: done, output: { into: "main" } };
 }

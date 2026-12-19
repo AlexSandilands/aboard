@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve as resolvePath } from "node:path";
+import { join, relative, resolve as resolvePath } from "node:path";
 import {
   BRAND,
   EMPTY_MODEL_TIERS,
@@ -12,8 +12,6 @@ import {
   type ModelProfile,
   type OperationSettings,
   type ProviderSetting,
-  type StartSessionInput,
-  type StartSessionResult,
   type T3IntegrationStatus,
   type TaskOperationModels,
 } from "@repo/contracts";
@@ -26,7 +24,7 @@ import { RUN_SERVER_NAME } from "../mcp/runTokens.ts";
 import { FAKE_SESSION_ID, startRunToolsServer, writeFakeAcpAgent } from "../test/fakeAcpAgent.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
-import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT } from "../test/timeouts.ts";
+import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT, SERVER_WAIT } from "../test/timeouts.ts";
 
 /** Built at runtime, so it reads as no credential to anything scanning the source. */
 const BOARD_TOKEN = ["board", "test", "value"].join("-");
@@ -34,7 +32,7 @@ const RUN_TOKEN = ["run", "test", "value"].join("-");
 import { GUARD_HOOK_NAME, GUARD_REPLACED_NOTE, type ProbeHooks } from "./pushGuard.ts";
 import { createSailRunner, headlessRun } from "./runner.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
-import { RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
+import { MachineWaitError, RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 const ALL_PROVIDERS: ProviderSetting[] = [
@@ -98,17 +96,17 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       retryFailure?: Error;
       prepareMs?: number;
       agent?: (job: AgentJob) => Promise<string>;
+      /** The plain folders in use, shared with another runner's, as a runner's boards share one. */
+      plainFolders?: Set<string>;
       /** What the push guard's probe hears from git; the machine's own git when unset. */
       probeHooks?: ProbeHooks;
       /** The MCP servers each provider lists; none passed when unset. */
       userMcpServers?: (provider: AgentHarness, cwd: string) => Promise<string[] | null>;
       /** Runs headless jobs instead of `agent` (a conversation driver's, on a fake agent). */
       executor?: HeadlessExecutor;
-      /** What opening a terminal session answers, over one that opened and linked a Claude Code session; false: no terminal. */
-      terminal?: false | ((input: StartSessionInput) => Partial<StartSessionResult>);
     } = {},
   ) {
-    const h = createTestHarness();
+    const h = createTestHarness({ role: "runner" });
     // Every CLI added, Claude Code first: a run goes to the first that can do what it needs (resolveOperationModel).
     h.services.settings.update({ providers: ALL_PROVIDERS });
     const project = h.services.projects.create({ title: "App", workspaceRoot: repo.checkout });
@@ -122,36 +120,6 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const nudgeFailures = [...(opts.nudgeFailures ?? [])];
     const workspaces = [...(opts.workspaces ?? [{}])];
     const retries: Array<{ runId: string; commandId: string }> = [];
-    const sessions: Array<{ taskId: string; input: StartSessionInput; actor: string }> = [];
-    const startSession = async (
-      taskId: string,
-      input: StartSessionInput,
-      actor: string,
-    ): Promise<StartSessionResult> => {
-      sessions.push({ taskId, input, actor });
-      const cwd = join(repo.worktrees, "sessions", "app", "1");
-      // As sessionLaunch does: a CLI that takes a session id is linked by the board, one that picks its own links itself.
-      const linkId =
-        input.harness === "codex"
-          ? null
-          : h.services.links.add(
-              taskId,
-              { agentSession: { harness: input.harness, sessionId: SESSION, cwd }, label: input.label ?? "x" },
-              actor,
-            ).id;
-      const fixed = opts.terminal ? opts.terminal(input) : {};
-      return {
-        launched: true,
-        command: `cd ${cwd} && claude`,
-        error: null,
-        cwd,
-        branch: "session/1",
-        shortPrompt: null,
-        shortReason: null,
-        linkId,
-        ...fixed,
-      };
-    };
     const t3: Pick<
       T3Integration,
       "status" | "test" | "launchTaskThread" | "sendToThread" | "threadWorkspace" | "retryPreparation"
@@ -190,6 +158,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     };
     const runner = createSailRunner({
       services: () => h.services,
+      ...(opts.plainFolders ? { plainFolders: opts.plainFolders } : {}),
       t3,
       t3HoldMs: opts.holdMs ?? 0,
       t3RetryMs: 5,
@@ -207,7 +176,6 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       ...(opts.probeHooks ? { probeHooks: opts.probeHooks } : {}),
       ...(opts.userMcpServers ? { userMcpServers: opts.userMcpServers } : {}),
       ...(opts.executor ? { executor: opts.executor } : {}),
-      ...(opts.terminal === false ? {} : { startSession }),
       log: { warn: () => {} },
     });
     // Each setup makes its own run, so worktrees from two setups in one test don't collide.
@@ -258,7 +226,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       patches,
       looks,
       retries,
-      sessions,
+      worktrees: repo.worktrees,
     };
   }
 
@@ -330,81 +298,122 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     );
   });
 
-  describe("in a terminal", () => {
-    it("opens the CLI's session in a new worktree from origin's default branch, and records the session it linked", async () => {
-      const { jobs, launches, sessions, start, patches } = setup({ t3: T3_UP });
-      const out = await start({ label: "Start planned", options: { runner: "terminal" } });
-      expect(jobs).toEqual([]);
-      expect(launches).toEqual([]);
-      expect(sessions).toHaveLength(1);
-      const { input, actor } = sessions[0]!;
-      expect(actor).toBe("sail");
-      expect(input).toMatchObject({
-        harness: "claude-code",
-        mode: "work",
-        workspace: { mode: "new_worktree", baseRef: "origin/main" },
-        permissions: "default",
+  it("lets one run at a time work in a plain folder, across the runners of every board on the machine", async () => {
+    const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
+    mkdirSync(folder, { recursive: true });
+    let finish!: () => void;
+    const first = new Promise<void>((resolve) => (finish = resolve));
+    const plainFolders = new Set<string>();
+    const one = setup({
+      plainFolders,
+      agent: async () => {
+        await first;
+        return result({ result: "Done", session_id: SESSION });
+      },
+    });
+    const two = setup({ plainFolders });
+    for (const b of [one, two]) b.h.services.projects.update(b.project.id, { workspaceRoot: folder });
+    const running = one.start({ options: { runner: "headless" } });
+    try {
+      await vi.waitFor(() => expect(one.jobs).toHaveLength(1), SERVER_WAIT);
+      await expect(two.start({ options: { runner: "headless" } })).rejects.toThrow(MachineWaitError);
+      expect(two.jobs.map((job) => job.cwd)).not.toContain(folder);
+    } finally {
+      finish();
+      await running;
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("runs in a project folder that isn't a git repository itself, recording no worktree; T3 only can't", async () => {
+    const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
+    mkdirSync(folder, { recursive: true });
+    try {
+      const { h, project, task, jobs, start, patches } = setup({ t3: T3_UP });
+      h.services.projects.update(project.id, { workspaceRoot: folder });
+      // Auto would start a T3 thread, which needs a worktree: it runs headless instead.
+      const out = await start({ options: { runner: "auto" } });
+      expect(out).toEqual({ runner: "headless", sessionId: SESSION, costUsd: 0.75, result: "Done" });
+      expect(patches[0]).not.toHaveProperty("worktreePath");
+      const job = jobs[0]!;
+      expect(job.cwd).toBe(folder);
+      expect(job.prompt).toContain(`in the project's folder (${folder}), which isn't a git repository`);
+      expect(job.prompt).not.toContain("git push");
+      const session = h.services.tasks.summary(task.id).links.find((l) => l.kind === "agent_session");
+      expect(session).toMatchObject({ ref: { sessionId: SESSION, cwd: folder } });
+
+      await expect(start({ options: { runner: "t3" } })).rejects.toThrow("isn't a git repository");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("makes a worktree for a project rooted in a subfolder of a repository, which has no .git of its own", async () => {
+    const sub = join(repo.checkout, "apps", `web-${randomUUID().slice(0, 8)}`);
+    mkdirSync(sub, { recursive: true });
+    try {
+      const { h, project, jobs, start, patches } = setup();
+      h.services.projects.update(project.id, { workspaceRoot: sub });
+      const out = await start({ options: { runner: "headless" } });
+      expect(out.worktreePath).toBeTruthy();
+      expect(patches[0]).toHaveProperty("worktreePath", out.worktreePath);
+      expect(jobs[0]!.cwd).not.toBe(sub);
+      expect(jobs[0]!.prompt).not.toContain("isn't a git repository");
+      expect(jobs[0]!.prompt).toContain("git push");
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
+  it("lets one run at a time work in a folder that isn't a git repository; the next waits", async () => {
+    const folder = join(repo.worktrees, "..", `plain-${randomUUID().slice(0, 8)}`);
+    mkdirSync(folder, { recursive: true });
+    try {
+      let finish = () => {};
+      const first = new Promise<void>((resolve) => (finish = resolve));
+      const { h, project, jobs, start } = setup({
+        agent: async () => {
+          await first;
+          return result({ result: "Done", session_id: SESSION });
+        },
       });
-      expect(input.label).toContain("Start planned");
-      expect(input.prompt).toMatch(/^Do the task\n\nYou were started by .* Sail in a terminal the user can see/);
-      // The automation's unattended wording meets a session that asks for approvals: the note says both can happen.
-      expect(input.prompt).toContain("they may answer a question or an approval here, though they may be away");
-      expect(input.prompt).toContain("do what the instructions above say for when nobody is watching");
-      expect(input.prompt).toContain("linked this session to the task, so don't link it yourself");
-      expect(input.prompt).toContain("never push to `main`");
-      expect(out).toEqual({ runner: "terminal", sessionId: SESSION, result: null });
-      expect(patches).toContainEqual(
-        expect.objectContaining({
-          runner: "terminal",
-          sessionId: SESSION,
-          model: expect.objectContaining({ provider: "claude-code" }),
-        }),
-      );
-    });
+      h.services.projects.update(project.id, { workspaceRoot: folder });
+      const running = start({ options: { runner: "headless" } });
+      await vi.waitFor(() => expect(jobs).toHaveLength(1), SERVER_WAIT);
+      const second = start({ options: { runner: "headless" } });
+      await expect(second).rejects.toBeInstanceOf(MachineWaitError);
+      await expect(second).rejects.toThrow(`another of Sail's runs is working in ${folder}`);
+      finish();
+      await running;
+      // Once it ends, the folder is free again.
+      await start({ options: { runner: "headless" } });
+      expect(jobs).toHaveLength(2);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
 
-    it("works on a pull request's branch, with full access when the automation allows it", async () => {
-      const { sessions, start } = setup();
-      await start({ options: { runner: "terminal", t3Access: "full-access" }, workspace: { branch: "feature" } });
-      const { input } = sessions[0]!;
-      expect(input).toMatchObject({
-        mode: "fix",
-        workspace: { mode: "pr_branch", branch: "feature" },
-        permissions: "bypass",
-      });
-      expect(input.prompt).toContain("git push origin HEAD:feature");
-      await expect(setup().start({ options: { runner: "terminal" }, workspace: { branch: "main" } })).rejects.toThrow(
-        "default branch",
-      );
-    });
+  it("tells an agent in a repository with no remote to commit on its branch, with nothing to push", async () => {
+    git(repo.checkout, "remote", "remove", "origin");
+    // Neither main nor master: with no origin to ask, the branch the checkout is on is the one to start from.
+    git(repo.checkout, "branch", "-m", "trunk");
+    if (git(repo.checkout, "branch", "--list", "master")) git(repo.checkout, "branch", "-D", "master");
+    const { jobs, start } = setup();
+    await start({ options: { runner: "headless" } });
+    const job = jobs[0]!;
+    const branch = git(job.cwd, "rev-parse", "--abbrev-ref", "HEAD");
+    expect(job.prompt).toContain(`The repository has no remote, so there is nothing to push and no pull request`);
+    expect(job.prompt).toContain(`commit your work on \`${branch}\``);
+    expect(job.prompt).not.toContain("git push");
+    expect(job.prompt).toContain("never push to `trunk`");
+  });
 
-    it("tells a CLI that picks its own session id to link itself, and records no session", async () => {
-      const { h, sessions, start } = setup();
-      h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
-      const out = await start({ label: "Start planned", options: { runner: "terminal" } });
-      const { input } = sessions[0]!;
-      expect(input.harness).toBe("codex");
-      expect(input.prompt).toContain("link it to the task yourself first");
-      expect(input.prompt).toContain(`label: "${input.label}"`);
-      expect(out).toEqual({ runner: "terminal", result: null });
-    });
-
-    it("fails with the command to run by hand when the terminal won't open", async () => {
-      const { start, patches } = setup({ terminal: () => ({ launched: false, error: "No terminal found" }) });
-      await expect(start({ options: { runner: "terminal" } })).rejects.toThrow(
-        /No terminal found\. Run it by hand in .*: cd /,
-      );
-      // The session was linked all the same, so the run still points at it.
-      expect(patches).toContainEqual(expect.objectContaining({ runner: "terminal", sessionId: SESSION }));
-    });
-
-    it("runs headless what only a headless run can do, and where there is no terminal", async () => {
-      const first = setup();
-      const out = await first.start({ options: { runner: "terminal" }, access: "read-only" });
-      expect(first.sessions).toEqual([]);
-      expect(out.runner).toBe("headless");
-      const second = setup({ terminal: false });
-      expect((await second.start({ options: { runner: "terminal" } })).runner).toBe("headless");
-    });
+  it("runs headless an automation still set to run in a terminal: Sail opens no terminal", async () => {
+    const { jobs, launches, start } = setup({ t3: T3_UP });
+    const out = await start({ label: "Start planned", options: { runner: "terminal" } });
+    expect(out.runner).toBe("headless");
+    expect(jobs).toHaveLength(1);
+    expect(launches).toEqual([]);
   });
 
   it("runs a read-only agent with its tools and returns the structured output", async () => {
@@ -1248,13 +1257,14 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
 
     it("runs a CLI pick where its Runs says, on its model, over the automation's runner", async () => {
+      // A pick a migrated board still has set to run in a terminal runs headless: Sail opens no terminal.
       const terminal = setup({ t3: T3_UP });
       pick(terminal.h, terminal.task.id, {
-        taskRun: { model: { provider: "codex", model: "gpt-5.5", effort: "high" }, runs: "terminal" },
+        taskRun: { model: { provider: "claude-code", model: "opus", effort: "high" }, runs: "terminal" },
       });
-      await terminal.start({ options: { runner: "t3" } });
+      expect((await terminal.start({ options: { runner: "t3" } })).runner).toBe("headless");
       expect(terminal.launches).toEqual([]);
-      expect(terminal.sessions[0]?.input).toMatchObject({ harness: "codex", model: "gpt-5.5", effort: "high" });
+      expect(terminal.jobs[0]!.args.join(" ")).toContain("--model opus");
 
       const headless = setup({ t3: T3_UP });
       pick(headless.h, headless.task.id, { taskRun: { model: { tier: "deep" }, runs: "headless" } });
@@ -1263,15 +1273,13 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
 
     it("keeps the automation's runner for a pick with no Runs, and for another operation's pick", async () => {
-      const { h, task, launches, sessions, start } = setup({ t3: T3_UP });
+      const { h, task, launches, start } = setup({ t3: T3_UP });
       pick(h, task.id, { taskRun: { model: { tier: "deep" } }, prFix: { t3: NEON } });
       await start({ options: { runner: "t3" } });
       expect(launches[0]).toMatchObject({ modelChoice: { tier: "deep" } });
       const other = setup();
       pick(other.h, other.task.id, { prFix: { model: { tier: "deep" }, runs: "terminal" } });
       expect((await other.start({ options: { runner: "headless" } })).runner).toBe("headless");
-      expect(sessions).toEqual([]);
-      expect(other.sessions).toEqual([]);
     });
 
     it("runs on the automation's model what only a headless run can do, even with a CLI pick", async () => {
@@ -1712,7 +1720,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     describe("a run with no task", () => {
       it("runs headless in an empty folder of its own that is gone afterwards, with no worktree or link", async () => {
-        const { h, task, run, jobs, start, patches } = setup({ t3: T3_UP });
+        const { h, task, run, jobs, start, patches, worktrees } = setup({ t3: T3_UP });
         const out = await start({
           run: { ...run, taskId: null },
           access: "none",
@@ -1730,7 +1738,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           { costUsd: 0.75 },
         ]);
         const job = jobs[0]!;
-        expect(job.cwd).not.toContain("worktrees");
+        // Not under the worktrees folder (the temp folder's own path may say "worktrees").
+        expect(relative(worktrees, job.cwd).startsWith("..")).toBe(true);
         expect(existsSync(job.cwd)).toBe(false);
         expect(job.prompt).toBe("Do the task");
         expect(job.args[job.args.indexOf("--name") + 1]).toBe("Sail session");
@@ -1739,19 +1748,24 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(h.services.tasks.summary(task.id).links.filter((l) => l.kind === "agent_session")).toEqual([]);
       });
 
-      it("runs a no-tools digest on Codex alone, read-only in an empty folder, with the note in the run's detail", async () => {
+      it("runs a no-tools run on Codex alone, read-only in an empty folder, with the note in the run's detail", async () => {
         const { h, run, jobs, start, patches } = setup({
           t3: T3_UP,
           agent: async () =>
             [
               JSON.stringify({ type: "thread.started", thread_id: "0199a213-81c0-7800-8aa1-bbab2a035a53" }),
-              JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "Digest" } }),
+              JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "Done" } }),
               JSON.stringify({ type: "turn.completed" }),
             ].join("\n"),
         });
         h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
-        const out = await start({ run: { ...run, taskId: null }, access: "none", operation: "digest", options: {} });
-        expect(out).toMatchObject({ runner: "headless", result: "Digest" });
+        const out = await start({
+          run: { ...run, taskId: null },
+          access: "none",
+          operation: "customDetached",
+          options: {},
+        });
+        expect(out).toMatchObject({ runner: "headless", result: "Done" });
         const job = jobs[0]!;
         expect(job.command).toBe("codex");
         expect(job.cwd).toContain("-no-tools-");
@@ -1835,25 +1849,25 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         const { run, jobs, start } = setup({ t3: T3_UP });
         const detached = { ...run, taskId: null };
         await expect(
-          start({ run: detached, operation: "digest", shape: "digest", access: "read-only", options: {} }),
+          start({ run: detached, operation: "prFix", shape: "prFix", access: "read-only", options: {} }),
         ).rejects.toThrow(
-          "This request doesn't match its request shape digest in REQUEST_SHAPES: it needs nothing, and digest says noTools",
+          "This request doesn't match its request shape prFix in REQUEST_SHAPES: it needs nothing, and prFix says edit",
         );
         await expect(
-          start({ run: detached, operation: "ask", shape: "digest", access: "none", options: {} }),
-        ).rejects.toThrow("it is a ask request, and digest is digest's");
+          start({ run: detached, operation: "taskRun", shape: "prFix", access: "edit", options: {} }),
+        ).rejects.toThrow("it is a taskRun request, and prFix is prFix's");
         // A newer board's shape, on a machine that hasn't updated.
         await expect(
-          start({ run: detached, operation: "digest", shape: "newShape" as never, access: "none", options: {} }),
+          start({ run: detached, operation: "prFix", shape: "newShape" as never, access: "edit", options: {} }),
         ).rejects.toThrow(`This version doesn't know the request shape "newShape"; update it`);
         expect(jobs).toEqual([]);
-        await start({ run: detached, operation: "digest", shape: "digest", access: "none", options: {} });
+        await start({ run: detached, operation: "prFix", shape: "prFix", access: "edit", options: {} });
         expect(jobs).toHaveLength(1);
       });
 
       it("gives a read-only or no-tools run with no task no push guard: it can't push", async () => {
         const { run, jobs, start } = setup({ t3: T3_UP });
-        await start({ run: { ...run, taskId: null }, access: "none", operation: "digest", options: {} });
+        await start({ run: { ...run, taskId: null }, access: "none", operation: "customDetached", options: {} });
         await start({ run: { ...run, taskId: null }, access: "read-only", operation: "customDetached", options: {} });
         expect(jobs.map((j) => j.env?.GIT_CONFIG_PARAMETERS)).toEqual([undefined, undefined]);
       });

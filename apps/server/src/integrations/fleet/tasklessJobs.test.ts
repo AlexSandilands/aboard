@@ -69,7 +69,6 @@ async function setup() {
   const home = mkdtempSync(join(tmpdir(), "taskless-"));
   cleanups.push(() => rmSync(home, { recursive: true, force: true }));
   const pair = await createBoardAndRunner({
-    remotes: { "/work/app": "git@github.com:acme/app.git" },
     runner: {
       runnerHost: {
         operations: OPERATIONS,
@@ -120,22 +119,18 @@ describe("a job on a machine without a task", () => {
   );
 
   it("runs a project's operation in the machine's checkout of it, and refuses a project it hasn't got", async () => {
-    const { board, runner, work, machine } = await setup();
-    const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
+    const { board, runner, work, machine, setUpFor } = await setup();
+    const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
     const other = board.services.projects.create({ title: "Other" });
-    const task = board.services.tasks.create({
-      projectId: project.id,
-      title: "Ship it",
-      plan: { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] },
-    });
-    // The hand-over is what gives the machine its copy of the project.
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    const there = runner.services.workingCopies.projectFor({
+    // The user chose the project's folder on the machine (ADR 0019).
+    const copied = {
       id: project.id,
-      title: "",
-      remote: null,
-      remoteUrl: null,
-    });
+      title: "App",
+      remote: "github.com/acme/app",
+      remoteUrl: "git@github.com:acme/app.git",
+    };
+    await setUpFor(copied);
+    const there = runner.services.workingCopies.projectFor(copied);
     expect(there?.workspaceRoot).toBeTruthy();
 
     await expect(work.taskless(machine.id, { scope: "project", projectId: project.id }, WHERE, {})).resolves.toEqual({

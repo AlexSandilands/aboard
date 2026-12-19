@@ -26,25 +26,24 @@ describe("searchSettings", () => {
     // "Backup" the card is the exact title, ahead of the rows whose titles merely start with it.
     const found = ids("backup");
     expect(found[0]).toBe("board.data.backup");
-    expect(found.indexOf("board.data.backup-folder")).toBeGreaterThan(0);
-    // "Last backup" has it as a later word; "Back up to git" only has "backup" as a keyword, so it comes after.
-    expect(found.indexOf("board.data.backup-last")).toBeLessThan(found.indexOf("board.data.backup-enabled"));
-    // "git" is in no title but is a keyword of the backup rows and the description of one.
-    const git = ids("git");
-    expect(git).toContain("board.data.backup-enabled");
+    expect(found.indexOf("board.data.backup-interval")).toBeGreaterThan(0);
+    // "Last backup" has it as a later word; "Machine name" only has "backup" as a keyword, so it comes after.
+    expect(found.indexOf("board.data.backup-last")).toBeLessThan(found.indexOf("board.data.machine-name"));
+    // "git" is in no title of the project's rows, but is a keyword of its repository.
+    expect(ids("git")).toContain("project.general.repository");
   });
 
   it("ranks a title that starts with the word above one that only contains it", () => {
     const found = ids("budget");
-    expect(found.indexOf("tasks.review.budget")).toBeGreaterThanOrEqual(0);
-    expect(found.indexOf("tasks.new-tasks.import-budget")).toBeGreaterThanOrEqual(0);
+    const cap = found.indexOf("sail.limits.daily-spend-cap");
     // "Daily spend cap" mentions no budget in its title: it is found by keyword, after the titled ones.
-    expect(found.indexOf("sail.limits.daily-spend-cap")).toBeGreaterThan(found.indexOf("tasks.review.budget"));
+    for (const titled of ["sail.limits.budget", "tasks.review.budget", "tasks.new-tasks.import-budget"]) {
+      expect(found.indexOf(titled)).toBeGreaterThanOrEqual(0);
+      expect(found.indexOf(titled)).toBeLessThan(cap);
+    }
   });
 
   it("finds a setting by an alternative name", () => {
-    // The Copilot CLI isn't offered (ADR 0022), so its settings aren't found.
-    expect(ids("copilot").filter((id) => id.startsWith("agents.providers.copilot-cli"))).toEqual([]);
     expect(ids("dark mode")).toContain("board.appearance.theme");
     expect(ids("do not disturb")).toContain("board.notifications.mute-quiet-hours");
   });

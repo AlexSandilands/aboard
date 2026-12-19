@@ -16,7 +16,7 @@ const pr = (state: PrSnapshot["state"]): PrSnapshot => ({
 function setup(status: TaskStatus = "review", prNumbers: number[] = [1]) {
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const task = s.tasks.create({
     projectId: project.id,
     title: "Ship it",
@@ -241,13 +241,13 @@ describe("agent session links", () => {
     expect(s.tasks.detail(task.id).events.at(-1)).toMatchObject({ type: "link_added", actor: "sail" });
   });
 
-  it("links an Antigravity session", async () => {
+  it("links an Antigravity session its machine passes on, and none over REST, which names no machine", async () => {
     const { s, task, request } = setup("in_progress", []);
-    const res = await request(`/api/tasks/${task.id}/links`, {
-      method: "POST",
-      json: { agentSession: { harness: "antigravity", sessionId: ID, cwd: "/work" } },
-    });
-    expect(res.status).toBe(201);
+    const agentSession = { harness: "antigravity" as const, sessionId: ID, cwd: "/work" };
+    const res = await request(`/api/tasks/${task.id}/links`, { method: "POST", json: { agentSession } });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("NEEDS_RUNNER");
+    s.links.add(task.id, { agentSession }, "antigravity");
     expect(s.tasks.summary(task.id).links).toMatchObject([
       { kind: "agent_session", url: `agent-session://antigravity/${ID}` },
     ]);
@@ -324,5 +324,21 @@ describe("when a PR's head was first seen", () => {
       s.links.setSnapshot(id, head(oid));
       expect(s.links.get(id)).toMatchObject({ snapshot: { headSeenAt: seen } });
     }
+  });
+});
+
+describe("linking a T3 Code thread twice", () => {
+  it("makes it a follow-up when asked for as one, whichever link came first, and keeps one link", () => {
+    const { s, task } = setup("in_progress", []);
+    const thread = { environmentId: "env", threadId: "t-1", machine: { id: "m-1", name: "engine" } };
+    // The machine's own link of a thread it started arrived before the answer that says it is a follow-up.
+    s.links.add(task.id, { t3Thread: thread }, "user on engine");
+    s.links.add(task.id, { t3Thread: thread }, "user", { role: "followup" });
+    const threads = s.tasks.summary(task.id).links.filter((l) => l.kind === "t3_thread");
+    expect(threads).toHaveLength(1);
+    expect(threads[0]).toMatchObject({ role: "followup", ref: { threadId: "t-1", machine: { id: "m-1" } } });
+    // The other way round, a link without the role leaves it a follow-up.
+    s.links.add(task.id, { t3Thread: thread }, "user on engine");
+    expect(s.tasks.summary(task.id).links.find((l) => l.kind === "t3_thread")).toMatchObject({ role: "followup" });
   });
 });

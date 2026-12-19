@@ -6,8 +6,10 @@ import { CLONE_PROJECT_OPERATION, fleetProjectT3Path } from "@repo/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { testEnv } from "../../test/gitEnv.ts";
-import { PROCESS_WAIT } from "../../test/timeouts.ts";
-import { fakeSocket, success } from "../../test/fakeT3Socket.ts";
+import { PROCESS_WAIT, SERVER_WAIT } from "../../test/timeouts.ts";
+import { fakeMachineT3 } from "../../test/fakeT3Socket.ts";
+import type { createTestHarness } from "../../test/harness.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { AppError } from "../../errors.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 
@@ -49,6 +51,17 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
+/** A run of Sail going on the runner for its project `projectId`, as one the board sent there is recorded. */
+const runningFor = (runner: ReturnType<typeof createTestHarness>, projectId: string) => {
+  const run = runner.services.sail.record({
+    automation: "review_prs",
+    candidate: { dedupeKey: `run:${projectId}`, summary: "review", projectId },
+    dryRun: false,
+  })!;
+  runner.services.sail.start(run.id);
+  return run;
+};
+
 /** A fake clone of acme/app that makes a real repository where the board asked, as `git clone` would. */
 const fakeClone = defineOperation({
   spec: CLONE_PROJECT_OPERATION,
@@ -61,22 +74,21 @@ const fakeClone = defineOperation({
 
 async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}, clone: MachineOperation = fakeClone) {
   const pair = await createBoardAndRunner({
-    remotes: { "/work/app": "git@github.com:acme/app.git" },
     autoSetUp: false,
     runner: { runnerHost: { home: () => home, operations: [clone] } },
     ...options,
   });
   stops.push(pair.stop);
   const { board } = pair;
-  const project = board.services.projects.create({ title: "App", workspaceRoot: "/work/app" });
-  board.services.projects.create({ title: "Notes", workspaceRoot: "/work/notes" });
-  const task = board.services.tasks.create({ projectId: project.id, title: "Ship it" });
+  const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+  board.services.projects.create({ title: "Notes" });
+  const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it" }));
   const projects = board.integrations.machineProjects;
   return { ...pair, project, task, projects };
 }
 
 describe("a project's folder on a machine", () => {
-  it("is not set up until the user chooses one, and a task's hand-over uses the folder chosen", async () => {
+  it("is not set up until the user chooses one, and a task's work there uses the folder chosen", async () => {
     const { board, runner, machine, project, task, projects } = await setup();
     // Only projects with a repository are listed: one with none needs no folder.
     expect((await projects.view(machine.id)).projects).toMatchObject([
@@ -97,8 +109,10 @@ describe("a project's folder on a machine", () => {
     await projects.set(machine.id, project.id, "~/Projects/app");
     expect((await projects.view(machine.id)).projects[0]).toMatchObject({ state: "ready", path: "~/Projects/app" });
 
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    const there = runner.services.projects.get(runner.services.tasks.summary(task.id).projectId);
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    // The machine keeps no copy (ADR 0042): the task comes with its work, and is the project's there.
+    const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
+    const there = runner.services.projects.get(runner.services.workingCopies.carried(carried).projectId);
     expect(there.workspaceRoot).toBe(join(home, "Projects", "app"));
   });
 
@@ -110,8 +124,8 @@ describe("a project's folder on a machine", () => {
     );
   });
 
-  it("moves the project to another folder, never making a second one, and refuses while it holds a task of it", async () => {
-    const { board, runner, machine, project, task, projects } = await setup();
+  it("moves the project to another folder, never making a second one, and refuses while Sail runs something of it", async () => {
+    const { runner, machine, project, projects } = await setup();
     await projects.set(machine.id, project.id, "~/Projects/app");
     const first = runner.services.workingCopies.projectFor({
       id: project.id,
@@ -120,12 +134,12 @@ describe("a project's folder on a machine", () => {
       remoteUrl: null,
     })!;
 
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
+    const run = runningFor(runner, first.id);
     await expect(projects.set(machine.id, project.id, "~/Projects/app-next")).rejects.toThrow(
-      "engine holds a task of App; take it back before choosing another folder",
+      "Sail is running something for App on engine; choose another folder once it ends",
     );
 
-    await board.integrations.fleetSync.release(task.id, {}, "user");
+    runner.services.sail.finish(run.id, { status: "succeeded", summary: "done" });
     // What it was matched to in T3 Code there was the old folder's.
     runner.services.projects.setT3Project(first.id, "t3-old-folder");
     await projects.set(machine.id, project.id, "~/Projects/app-next");
@@ -144,9 +158,10 @@ describe("a project's folder on a machine", () => {
   it("clones into the folder the user names over the URL they chose, then sets it up", async () => {
     const { board, machine, project, projects } = await setup();
     const view = await projects.view(machine.id);
+    // The board's own address first, which on Cortex is the repository's over https.
     expect(view.projects[0]?.cloneUrls.map((u) => u.url)).toEqual([
+      "https://github.com/acme/app",
       "git@github.com:acme/app.git",
-      "https://github.com/acme/app.git",
     ]);
     board.events.length = 0;
     projects.clone(machine.id, project.id, { path: "~/fresh/app", url: "git@github.com:acme/app.git" });
@@ -185,8 +200,8 @@ describe("a project's folder on a machine", () => {
     expect((await projects.view(machine.id)).projects[0]).toMatchObject({ state: "ready", path: "~/finishing/app" });
   });
 
-  it("is blocked on a runner too old to set projects up, which isn't sent a hand-over either", async () => {
-    const { board, machine, project, task, projects, net } = await setup();
+  it("is blocked on a runner too old to set projects up", async () => {
+    const { board, machine, project, projects, net } = await setup();
     net.rewrite = async (path, res) => {
       if (path !== "/machine/descriptor") return res;
       const body = (await res.json()) as { capabilities: string[] };
@@ -199,7 +214,6 @@ describe("a project's folder on a machine", () => {
     );
     expect(view.projects[0]?.state).toBe("unknown");
     await expect(projects.set(machine.id, project.id, "~/Projects/app")).rejects.toThrow("update it to choose");
-    await expect(board.integrations.fleetSync.handOver(task.id, machine.id, "user")).rejects.toThrow("update it first");
   });
 
   it("takes over a project an agent made at that folder on the machine, naming it the board's", async () => {
@@ -228,23 +242,16 @@ describe("a project's folder on a machine", () => {
   });
 
   it("refuses a folder that is another of the board's projects there", async () => {
-    const { board, machine, project, projects } = await setup({
-      remotes: { "/work/app": "git@github.com:acme/app.git", "/work/fork": "git@github.com:acme/app.git" },
-    });
-    const fork = board.services.projects.create({ title: "Fork", workspaceRoot: "/work/fork" });
-    await projects.set(machine.id, fork.id, "~/Projects/app");
+    const { board, runner, machine, project, projects } = await setup();
+    // A project keyed by that folder on the machine (cortex.md#projects-by-machine-and-folder), which work on one of
+    // its tasks has made the runner's.
+    const folder = join(home, "Projects", "app");
+    const there = board.services.projects.create({ title: "There", onMachine: { machineId: machine.id, folder } });
+    const task = asOwner(() => board.services.tasks.create({ projectId: there.id, title: "Work there" }));
+    runner.services.workingCopies.carried(await board.integrations.remoteWork.carried(task.id, machine.id));
     await expect(projects.set(machine.id, project.id, "~/Projects/app")).rejects.toThrow(
       "That folder is already the checkout of another project on engine",
     );
-  });
-
-  it("asks a machine it hasn't heard from since starting before handing it a task", async () => {
-    const { board, machine, project, task, projects } = await setup();
-    await projects.set(machine.id, project.id, "~/Projects/app");
-    board.integrations.fleet.stop();
-    board.integrations.fleet.start();
-    await board.integrations.fleetSync.handOver(task.id, machine.id, "user");
-    expect(board.services.tasks.summary(task.id).hold).toMatchObject({ machineId: machine.id });
   });
 
   it("shows a clone that failed with the machine's sentence until it is dismissed", async () => {
@@ -255,11 +262,13 @@ describe("a project's folder on a machine", () => {
     });
     const { machine, project, projects } = await setup({}, failing);
     projects.clone(machine.id, project.id, { path: "~/denied/app", url: "git@github.com:acme/app.git" });
-    await vi.waitFor(async () =>
-      expect((await projects.view(machine.id)).projects[0]?.clone).toMatchObject({
-        state: "failed",
-        error: "Couldn't clone git@github.com:acme/app.git: Permission denied",
-      }),
+    await vi.waitFor(
+      async () =>
+        expect((await projects.view(machine.id)).projects[0]?.clone).toMatchObject({
+          state: "failed",
+          error: "Couldn't clone git@github.com:acme/app.git: Permission denied",
+        }),
+      SERVER_WAIT,
     );
     projects.dismissClone(machine.id, project.id);
     expect((await projects.view(machine.id)).projects[0]?.clone).toBeNull();
@@ -280,43 +289,20 @@ describe("a project's folder on a machine", () => {
     });
     const { machine, project, projects } = await setup({}, slow);
     projects.clone(machine.id, project.id, { path: "~/slow/app", url: "git@github.com:acme/app.git" });
-    await vi.waitFor(async () =>
-      expect((await projects.view(machine.id)).projects[0]?.clone).toMatchObject({
-        state: "running",
-        progress: "Receiving objects:  10% (1/10)",
-      }),
+    await vi.waitFor(
+      async () =>
+        expect((await projects.view(machine.id)).projects[0]?.clone).toMatchObject({
+          state: "running",
+          progress: "Receiving objects:  10% (1/10)",
+        }),
+      SERVER_WAIT,
     );
     expect(() =>
       projects.clone(machine.id, project.id, { path: "~/slow/again", url: "git@github.com:acme/app.git" }),
     ).toThrow("That project is being cloned there already");
     projects.dismissClone(machine.id, project.id);
-    await vi.waitFor(() => expect(stopped.value).toBe(true));
-    await vi.waitFor(async () => expect((await projects.view(machine.id)).projects[0]?.clone).toBeNull());
-  });
-
-  it("keeps two of the board's projects of one repository apart, each with its own folder", async () => {
-    const { board, runner, machine, project, task, projects } = await setup({
-      remotes: { "/work/app": "git@github.com:acme/app.git", "/work/fork": "git@github.com:acme/app.git" },
-    });
-    const fork = board.services.projects.create({ title: "Fork", workspaceRoot: "/work/fork" });
-    await projects.set(machine.id, fork.id, "~/Projects/app");
-    // App, never set up there, is not the fork's: its task isn't handed into the fork's folder.
-    await expect(board.integrations.fleetSync.handOver(task.id, machine.id, "user")).rejects.toThrow(
-      "App isn't set up on engine",
-    );
-
-    await projects.set(machine.id, project.id, "~/Projects/app-next");
-    const view = await projects.view(machine.id);
-    expect(view.projects.find((p) => p.projectId === fork.id)).toMatchObject({ path: "~/Projects/app" });
-    expect(view.projects.find((p) => p.projectId === project.id)).toMatchObject({ path: "~/Projects/app-next" });
-    expect(
-      runner.services.workingCopies.checkoutOf({
-        id: fork.id,
-        title: "Fork",
-        remote: "github.com/acme/app",
-        remoteUrl: null,
-      }),
-    ).toBe(join(home, "Projects", "app"));
+    await vi.waitFor(() => expect(stopped.value).toBe(true), SERVER_WAIT);
+    await vi.waitFor(async () => expect((await projects.view(machine.id)).projects[0]?.clone).toBeNull(), SERVER_WAIT);
   });
 
   it("makes a project of its own for a clone inside a folder another of the runner's projects is rooted at", async () => {
@@ -343,9 +329,7 @@ describe("a project's folder on a machine", () => {
 // Run on checks the machine first (docs/features/fleet.md#choosing-the-machine): a machine known not to
 // have the project's folder can't be chosen until it is set up there; one that can't say can.
 describe("choosing a machine for a project's tasks", () => {
-  const remoteOf = (root: string) =>
-    root === "/work/app" ? { remote: "github.com/acme/app", remoteUrl: "git@github.com:acme/app.git" } : null;
-  const choose = () => setup({ board: { readRemote: remoteOf } });
+  const choose = () => setup();
 
   it("refuses a machine the project isn't set up on, for a task and for the project, until it is", async () => {
     const { board, machine, project, task, projects } = await choose();
@@ -397,34 +381,94 @@ describe("choosing a machine for a project's tasks", () => {
   });
 });
 
-/** T3 Code running on the runner, with the projects it has and what `projects.mutate` made. */
-function fakeT3() {
-  const t3Home = mkdtempSync(join(tmpdir(), "machine-t3-"));
-  mkdirSync(join(t3Home, "userdata"));
-  const origin = "http://127.0.0.1:3773";
-  writeFileSync(join(t3Home, "userdata", "server-runtime.json"), JSON.stringify({ version: 1, pid: 1, origin }));
-  const projects: Array<{ id: string; title: string; workspaceRoot: string }> = [];
-  const fetch = (url: string) => {
-    if (url.endsWith("/.well-known/t3/environment"))
-      return Promise.resolve(Response.json({ environmentId: "env-engine" }));
-    if (url.endsWith("/api/auth/websocket-ticket"))
-      return Promise.resolve(Response.json({ ticket: "t", expiresAt: "x" }));
-    if (url.endsWith("/api/orchestration/shell")) return Promise.resolve(Response.json({ threads: [], projects }));
-    return Promise.resolve(Response.json({}, { status: 404 }));
+describe("the board's map of each project's folder on each machine", () => {
+  /** As after Cortex restarts with the machine away: nothing in memory of what it reported. */
+  const notHeardFrom = (pair: Awaited<ReturnType<typeof setup>>) => {
+    pair.net.up = false;
+    vi.spyOn(pair.board.integrations.fleet, "checkouts").mockReturnValue(null);
   };
-  const socket = fakeSocket((frame) => {
-    if (frame.tag !== "projects.mutate") return undefined;
-    const { projectId, title, workspaceRoot } = frame.payload as Record<string, string>;
-    const made = { id: projectId!, title: title!, workspaceRoot: workspaceRoot! };
-    projects.push(made);
-    return success(frame.id, made);
+
+  it("keeps a folder set up there, and shows it with when it was seen while the machine can't be asked", async () => {
+    const pair = await setup();
+    const { board, machine, project, task, projects } = pair;
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    expect(board.services.projectFolders.forProject(project.id)).toEqual([
+      {
+        projectId: project.id,
+        machineId: machine.id,
+        path: "~/Projects/app",
+        remote: "github.com/acme/app",
+        state: "ready",
+        seenAt: expect.any(String),
+      },
+    ]);
+
+    notHeardFrom(pair);
+    expect((await projects.view(machine.id)).projects[0]).toMatchObject({
+      state: "ready",
+      path: "~/Projects/app",
+      seenAt: expect.any(String),
+    });
+    // Placement goes by it: the machine can be chosen for the project's tasks without being asked.
+    expect(projects.state(machine.id, project.id)).toBe("ready");
+    expect(board.services.tasks.setRunOn(task.id, machine.id, "user").runOn).toBe(machine.id);
   });
-  return { t3Home, projects, socket, overrides: { fetch, openSocket: socket.open } };
-}
+
+  it("says a folder chosen there was seen only once the machine reports it", async () => {
+    const { board, machine, project } = await setup();
+    board.services.projectFolders.chosen(machine.id, project.id, "~/Projects/app", "github.com/acme/app");
+    expect(board.services.projectFolders.get(machine.id, project.id)).toMatchObject({ state: "ready", seenAt: null });
+  });
+
+  it("follows what the machine reports: a folder gone is missing, and placement goes by it while away", async () => {
+    const pair = await setup();
+    const { board, machine, project, projects } = pair;
+    const gone = repo(join(home, "Projects", "app-map"), "https://github.com/acme/app.git");
+    await projects.set(machine.id, project.id, "~/Projects/app-map");
+    rmSync(gone, { recursive: true, force: true });
+    await board.integrations.fleet.refresh(machine.id);
+    expect(board.services.projectFolders.get(machine.id, project.id)).toMatchObject({ state: "missing" });
+
+    notHeardFrom(pair);
+    expect(projects.state(machine.id, project.id)).toBe("missing");
+    expect(() => board.services.projects.update(project.id, { runOn: machine.id })).toThrow(
+      "App's folder on engine isn't there any more: set it up again first",
+    );
+  });
+
+  it("drops a folder the machine no longer has for the project", async () => {
+    const { board, runner, machine, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    runner.services.workingCopies.forgetProject(project.id);
+    await board.integrations.fleet.refresh(machine.id);
+    expect(board.services.projectFolders.forProject(project.id)).toEqual([]);
+  });
+
+  it("knows nothing of a machine that never reported the project, which stays unknown", async () => {
+    const pair = await setup();
+    notHeardFrom(pair);
+    expect(pair.projects.state(pair.machine.id, pair.project.id)).toBe("unknown");
+    expect((await pair.projects.view(pair.machine.id)).projects[0]).toMatchObject({ state: "unknown", path: null });
+  });
+
+  it("has a folder project's key as its machine's row, following a change of its folder", async () => {
+    const { board, machine } = await setup();
+    const s = board.services;
+    const notes = asOwner(() => s.projects.create({ onMachine: { machineId: machine.id, folder: "/home/me/notes" } }));
+    expect(s.projectFolders.forProject(notes.id)).toMatchObject([
+      { machineId: machine.id, path: "/home/me/notes", state: "ready", seenAt: null },
+    ]);
+    // A report that doesn't list it yet (the machine takes it up with its first job) leaves the key in place.
+    await board.integrations.fleet.refresh(machine.id);
+    expect(s.projectFolders.forProject(notes.id)).toHaveLength(1);
+    s.projects.update(notes.id, { onMachine: { machineId: machine.id, folder: "/home/me/notes-2" } });
+    expect(s.projectFolders.forProject(notes.id)).toMatchObject([{ path: "/home/me/notes-2", remote: null }]);
+  });
+});
 
 describe("a project's folder on a machine, in that machine's T3 Code", () => {
   const withT3 = async () => {
-    const t3 = fakeT3();
+    const t3 = fakeMachineT3();
     stops.push(() => rmSync(t3.t3Home, { recursive: true, force: true }));
     const pair = await setup({
       runnerT3Home: t3.t3Home,
@@ -505,5 +549,104 @@ describe("a project's folder on a machine, in that machine's T3 Code", () => {
       }),
     });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("forgetting a project's folder on a machine", () => {
+  const rootedAt = (runner: {
+    services: { projects: { list(): Array<{ id: string; workspaceRoot: string | null }> } };
+  }) => runner.services.projects.list().filter((p) => p.workspaceRoot === join(home, "Projects", "app"));
+
+  it("forgets the mapping and the machine's project, and an unknown one is nothing to forget", async () => {
+    const { machine, runner, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    expect(rootedAt(runner)).toHaveLength(1);
+
+    expect(await projects.forget(machine.id, project.id)).toBeNull();
+    expect(runner.services.workingCopies.checkouts()).toEqual([]);
+    expect(rootedAt(runner)).toEqual([]);
+    // The board's report is read again, so the project reads as not set up there.
+    expect(projects.state(machine.id, project.id)).toBe("not-set-up");
+
+    expect(await projects.forget(machine.id, project.id)).toBeNull();
+    expect(await projects.forget(machine.id, "no-such-project")).toBeNull();
+  });
+
+  it("keeps the folder while Sail runs something of the project there, and says so", async () => {
+    const { machine, runner, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    runningFor(runner, rootedAt(runner)[0]!.id);
+
+    expect(await projects.forget(machine.id, project.id)).toBe(
+      "Sail is running something for App on engine, so it keeps the project's folder for now",
+    );
+    expect(runner.services.workingCopies.checkouts()).toMatchObject([{ boardId: project.id }]);
+    expect(rootedAt(runner)).toHaveLength(1);
+  });
+
+  it("tells the user to update a machine too old to forget one, and doesn't throw", async () => {
+    const { machine, net, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    net.rewrite = (path, res) =>
+      path === `/fleet/projects/${project.id}` ? new Response("404 Not Found", { status: 404 }) : res;
+
+    expect(await projects.forget(machine.id, project.id)).toBe(
+      "engine runs a version that can't forget a project's folder, so an agent there that names only the folder may be refused as working for two boards; update it",
+    );
+  });
+
+  it("forgets it on each machine that had it once the project is deleted on the board", async () => {
+    const { board, machine, runner, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+
+    board.services.projects.delete(project.id);
+    await vi.waitFor(() => expect(rootedAt(runner)).toEqual([]), SERVER_WAIT);
+    expect(runner.services.workingCopies.checkouts()).toEqual([]);
+    expect(projects.state(machine.id, project.id)).toBe("not-set-up");
+  });
+
+  it("asks a machine it couldn't reach again on a later report, once a while has passed", async () => {
+    const { board, clock, machine, net, runner, project, projects, link } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+
+    net.up = false;
+    board.services.projects.delete(project.id);
+    // The first try fails on the way.
+    await new Promise((resolve) => setImmediate(resolve));
+    await link(true);
+    await board.integrations.fleet.refresh(machine.id);
+    // Too soon: the machine was asked a moment ago.
+    expect(rootedAt(runner)).toHaveLength(1);
+
+    clock.now = new Date(clock.now.getTime() + 11 * 60_000);
+    await board.integrations.fleet.refresh(machine.id);
+    await vi.waitFor(() => expect(rootedAt(runner)).toEqual([]), SERVER_WAIT);
+    expect(runner.services.workingCopies.checkouts()).toEqual([]);
+  });
+
+  it("keeps the machine's project without its folder while a task is still in it", async () => {
+    const { machine, runner, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    const [there] = rootedAt(runner);
+    // A task an agent made there, from before the machine kept no copies (ADR 0042).
+    const task = runner.services.tasks.create({ projectId: there!.id, title: "Made there" });
+
+    expect(await projects.forget(machine.id, project.id)).toBeNull();
+    expect(runner.services.projects.get(there!.id).workspaceRoot).toBeNull();
+    expect(runner.services.tasks.summary(task.id).projectId).toBe(there!.id);
+    expect(runner.services.workingCopies.checkouts()).toEqual([]);
+  });
+
+  it("forgets nothing when the board can't read its projects, only when it doesn't have one", async () => {
+    const { board, machine, runner, project, projects } = await setup();
+    await projects.set(machine.id, project.id, "~/Projects/app");
+    vi.spyOn(board.services.projects, "get").mockImplementation(() => {
+      throw new Error("database is closed");
+    });
+
+    await board.integrations.fleet.refresh(machine.id);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(rootedAt(runner)).toHaveLength(1);
+    expect(runner.services.workingCopies.checkouts()).toMatchObject([{ boardId: project.id }]);
   });
 });

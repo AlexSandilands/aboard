@@ -14,7 +14,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useMarkEpicMerged, useSetEpicDelivery } from "~/state/mutations";
-import { useBoard, useFollowupEpicBranch } from "~/state/queries";
+import { useBoard, useFollowupEpicBranch, useIntegrationsStatus } from "~/state/queries";
 
 type EpicLike = Pick<
   TaskSummary,
@@ -35,12 +35,24 @@ export function deliveryDescription(epic: EpicLike): string {
 }
 
 /**
+ * Whether the board can make an epic's branch: it makes it on GitHub with its GitHub App, so only once that is
+ * connected. Null while the answer is still on its way.
+ */
+function useCanMakeBranch(): boolean | null {
+  const status = useIntegrationsStatus();
+  const github = status.data?.gitHosts.find((h) => h.kind === "github");
+  return status.data ? github?.authenticated === true : null;
+}
+
+/**
  * How the epic's tasks are delivered: pull requests to main, or an integration branch of the epic's own. Switching to
- * the integration branch makes it on origin (`epic/<n>-<slug>`); going back is refused once a task has started.
+ * the integration branch makes it on GitHub (`epic/<n>-<slug>`) with the board's GitHub App; going back is refused once
+ * a task has started.
  */
 export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
   const set = useSetEpicDelivery(epic.id);
   const board = useBoard();
+  const ready = useCanMakeBranch();
   const started = startedEpicTasks((board.data?.tasks ?? []).filter((t) => t.parent?.id === epic.id));
   // Nothing is pressed until someone chooses, so choosing main is saved too (and agents stop asking).
   const value: EpicDelivery | null = epic.integrationBranch ? "integration" : epic.delivery;
@@ -58,16 +70,26 @@ export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
         }}
       >
         {OPTIONS.map((option) => (
-          <Toggle key={option.value} value={option.value}>
+          <Toggle
+            key={option.value}
+            value={option.value}
+            disabled={option.value === "integration" && value !== "integration" && ready !== true}
+          >
             {option.label}
           </Toggle>
         ))}
       </ToggleGroup>
       <p className="text-2xs text-muted-foreground">
         {set.isPending && set.variables === "integration"
-          ? `Making ${epicBranchName(epic)} on origin…`
+          ? `Making ${epicBranchName(epic)} on GitHub…`
           : deliveryDescription(epic)}
       </p>
+      {ready === false && value !== "integration" ? (
+        <p className="text-2xs text-muted-foreground">
+          An integration branch is made on GitHub with this server&apos;s GitHub App: connect GitHub in Settings, under
+          Integrations › GitHub.
+        </p>
+      ) : null}
       {locked ? (
         <p className="text-2xs text-muted-foreground">
           {started.map((t) => taskLabel(t)).join(", ")} already started from the branch, so the epic finishes through

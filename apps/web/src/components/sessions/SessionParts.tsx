@@ -1,13 +1,14 @@
-import { canFork, type AgentHarness, type TaskHold } from "@repo/contracts";
-import { CopyIcon, GitForkIcon, SquareTerminalIcon } from "lucide-react";
+import type { AgentHarness, TaskHold } from "@repo/contracts";
+import { CopyIcon, SquareTerminalIcon } from "lucide-react";
 import { Antigravity, ClaudeAI, CopilotCli, OpenAI, T3Code } from "~/components/handoff/providerIcons";
 import { MenuItem } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
-import { handoffClis, heldHandoffClis, type HandoffCli } from "~/components/handoff/handoff.logic";
+import { heldHandoffClis, type HandoffCli } from "~/components/handoff/handoff.logic";
 import { useFleet } from "~/state/fleet";
-import { useAgentClis, useSettings } from "~/state/queries";
-import { harnessAvailable, type SessionLink } from "./sessions.logic";
+import { useSettings } from "~/state/queries";
+import type { SessionLink } from "./sessions.logic";
 import { copyResumeCommand } from "./useSessionActions";
+import { useReadOnly } from "~/state/connection";
 
 /** Each harness's mark. A Record, so a new harness fails typecheck until it has its own rather than another's. */
 const HARNESS_MARKS: Record<AgentHarness, typeof ClaudeAI> = {
@@ -28,22 +29,13 @@ export function T3Icon({ className }: { className?: string }) {
   return <T3Code aria-hidden className={cn("size-3.5 shrink-0", className)} />;
 }
 
-/** Whether the harness's CLI can be started here: when it can't, a session can only be resumed by hand. */
-export function useHarnessAvailable(harness: AgentHarness): boolean {
-  return harnessAvailable(useAgentClis().data, harness);
-}
-
-/** The CLIs the hand-off menus offer a new session in (handoffClis). */
-export function useHandoffClis(): AgentHarness[] {
-  return handoffClis(useAgentClis().data, useSettings().data);
-}
-
-const ALWAYS: HandoffCli[] = [];
+const NONE: HandoffCli[] = [];
 
 /**
- * The CLIs a task's hand-off menu offers: those installed here, or for a task a machine holds (or a Backlog task handed
- * to one at launch, `hold` being that machine) those its session would run there, each with why it can't open there
- * when the machine's checks say so (heldHandoffClis). `machine` is that machine, for the menu to point at its card.
+ * The CLIs a task's hand-off menu offers: for a task a machine holds (or one handed to a machine at launch, `hold` being
+ * that machine) those its session would run there, each with why it can't open there when the machine's checks say so
+ * (heldHandoffClis). None without a machine: the server has no CLI of its own. `machine` is that machine, for the menu to
+ * point at its card.
  */
 export function useTaskHandoffClis(task: { hold?: Pick<TaskHold, "machineId" | "machineName"> | null }): {
   clis: HandoffCli[];
@@ -51,10 +43,8 @@ export function useTaskHandoffClis(task: { hold?: Pick<TaskHold, "machineId" | "
 } {
   const held = task.hold ?? null;
   const settings = useSettings().data;
-  const local = useHandoffClis();
   const machines = useFleet(held !== null).data?.machines;
-  if (!held)
-    return { clis: local.length ? local.map((harness) => ({ harness, unavailable: null })) : ALWAYS, machine: null };
+  if (!held) return { clis: NONE, machine: null };
   const machine = machines?.find((m) => m.id === held.machineId);
   return {
     clis: heldHandoffClis(settings, machine),
@@ -63,8 +53,8 @@ export function useTaskHandoffClis(task: { hold?: Pick<TaskHold, "machineId" | "
 }
 
 /**
- * Open, fork (where the harness can) and copy, shared by the card chip and the panel row. Open and fork need the CLI
- * on this machine; copying the resume command doesn't.
+ * Open and copy, shared by the card chip and the panel row. There is no terminal here: a session on a machine is opened
+ * there, in tmux, and forked by hand.
  */
 export function SessionMenuItems({
   link,
@@ -75,24 +65,19 @@ export function SessionMenuItems({
   onOpen: (mode: "resume" | "fork") => void;
   includeOpen?: boolean;
 }) {
-  const available = useHarnessAvailable(link.ref.harness);
+  const onMachine = link.ref.machine?.name ?? null;
+  const readOnly = useReadOnly();
   return (
     <>
-      {includeOpen && available ? (
-        <MenuItem onClick={() => onOpen("resume")}>
+      {includeOpen && onMachine ? (
+        <MenuItem disabled={readOnly} onClick={() => onOpen("resume")}>
           <SquareTerminalIcon />
-          Open in terminal
+          Open on {onMachine}
         </MenuItem>
       ) : null}
-      {available && canFork(link.ref.harness) ? (
-        <MenuItem onClick={() => onOpen("fork")}>
-          <GitForkIcon />
-          Fork in terminal
-        </MenuItem>
-      ) : null}
-      <MenuItem onClick={() => void copyResumeCommand(link.id)}>
+      <MenuItem disabled={readOnly} onClick={() => void copyResumeCommand(link.id)}>
         <CopyIcon />
-        Copy resume command
+        {onMachine && link.ref.tmux ? "Copy attach command" : "Copy resume command"}
       </MenuItem>
     </>
   );

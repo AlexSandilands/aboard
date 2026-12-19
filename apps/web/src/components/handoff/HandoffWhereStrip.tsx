@@ -17,7 +17,7 @@ type StripTask = Parameters<typeof RunOnStripControl>[0]["task"];
  * the task, so outlined), then the folder and the branch (this launch only, so plain). The line under the row shows
  * only for a warning or an error, or while the board checks whether a started task can move. For a session that
  * writes code on a started task, `move` makes the machine chip pick where this session runs, which moves the task
- * there at launch (#234). `info` sits behind an info button at the end of the row: how the launch opens, which
+ * there at launch. `info` sits behind an info button at the end of the row: how the launch opens, which
  * matters once and would otherwise take a line under every window.
  */
 export function HandoffWhereStrip({
@@ -33,7 +33,7 @@ export function HandoffWhereStrip({
   move?: MovePick | undefined;
   /** The folder and branch pickers in order, with a WhereStripSeparator between them. */
   children?: ReactNode;
-  /** How the launch opens (a terminal, SSH and tmux on a machine), shown on hover of an info button. */
+  /** How the launch opens (a terminal, or tmux on a machine), shown on hover of an info button. */
   info?: ReactNode;
 }) {
   const shown = useRunOnStripShown(runOnTask);
@@ -142,8 +142,9 @@ function TakeBackConfirm({
         Take {label} back without {machineName}?
       </p>
       <p className="text-muted-foreground">
-        What {machineName}&apos;s agent did since it was last reached, and hasn&apos;t sent, is lost. Commits it pushed
-        are kept. {machineName} drops its copy when it&apos;s next reached.
+        What {machineName}&apos;s agent did since it was last reached isn&apos;t applied here. Once {machineName} is
+        back, its agent is stopped, its work goes to the branch it was on, and what it did meanwhile goes in the
+        Logbook.
       </p>
       <div className="flex justify-end gap-1.5">
         <Button variant="ghost" size="xs" onClick={onCancel}>

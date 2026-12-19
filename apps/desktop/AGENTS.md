@@ -6,8 +6,9 @@ The Electron shell. How it works: [docs/features/desktop.md](../../docs/features
   belong in the server or the web app, never here.
 - It attaches to a server already answering `/api/health` with our id, otherwise it runs the esbuild
   server bundle (`apps/server/dist/server.mjs`, `pnpm --filter @repo/server bundle`) in a
-  `utilityProcess`. That process talks back over `process.parentPort` (`ready` / `shutdown`) in
-  `apps/server/src/main.ts`; keep both sides in step.
+  `utilityProcess`: this computer's Cortex with its runner inside, or the runner alone when Cortex is elsewhere
+  (`managedServer` in `src/localServer.logic.ts`). That process talks back over `process.parentPort` (`ready` and
+  `server-moved` from it, `shutdown` to it) in `apps/server/src/run.ts`; keep both sides in step.
 - The window is frameless with native controls painted over the page (T3 Code's `titleBarOverlay`). The
   web app reads `navigator.windowControlsOverlay` (`.wco` class) and reports its theme through the
   preload's `window.desktopBridge` (`DesktopBridge` in contracts).
@@ -18,11 +19,13 @@ The Electron shell. How it works: [docs/features/desktop.md](../../docs/features
   Linux AppImage, .deb, .rpm and tarball. Releases build them in CI ([releases](../../docs/features/releases.md)).
 - It runs on Windows and Linux. Anything OS-specific needs both paths, like `loginItem.ts`.
 - Scripts in `scripts/` run on plain `node` (type stripping): erasable TypeScript only.
-- Pure logic goes in `src/shell.logic.ts`, with tests beside it. Changes under `apps/desktop` need a
-  restart of `pnpm desktop`. Its dev script waits on the fixed ports :4317 / :5317, so it is for the main
-  checkout only. From a worktree try shell changes with `pnpm sandbox --desktop` (stop it with
-  `pnpm sandbox stop`).
-- The sandbox shell is told apart by `brandEnv("DESKTOP_SANDBOX")` (set by `desktopSandboxEnv` in
-  contracts). `main.ts` refuses to start when `readDesktopSandbox` finds the real data dir or the real
-  ports, and keeps its profile and lock inside the sandbox's home. Keep any new per-user state
-  (paths, ports, tokens) behind that check.
+- Pure logic goes in `src/shell.logic.ts` (or a `*.logic.ts` beside it), with tests beside it. Changes under
+  `apps/desktop` need a restart of `pnpm desktop`. Its dev script waits on the fixed ports :4319 (this computer's
+  Cortex) and :5317 (Vite), so it is for the main checkout only. From a worktree try shell changes with
+  `pnpm sandbox --desktop` (stop it with `pnpm sandbox stop`).
+- The sandbox shell is told apart by `brandEnv("DESKTOP_SANDBOX")`, set by `desktopSandboxEnv` in contracts, which also
+  sets the sandbox's `CORTEX_PORT`, `RUNNER_HOME`, `RUNNER_PORT`, `WEB_PORT` and `DEV_URL` and drops the user's
+  `TOKEN`, `HOME` and `CORTEX_HOME`. `main.ts` refuses to start when `readDesktopSandbox` finds a real data dir or a real
+  port (4317, 4318, 4319, 5317), or `sandboxPlaceProblem` (`localServer.logic.ts`) finds the Cortex or its runner left
+  to the user's defaults, and keeps its profile and lock inside the sandbox's home. Keep any new per-user state
+  (paths, ports, tokens) behind those checks.

@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { MachineRoute } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { asOwner } from "../test/signIn.ts";
+import { createCore } from "./core.ts";
+import { createFleetService } from "./fleet.ts";
 
-const routes: MachineRoute[] = [{ kind: "ssh", target: "engine", port: null, remotePort: 4318 }];
+const routes: MachineRoute[] = [{ kind: "socket" as const, deviceId: "device-1" }];
 
 const codeOf = (fn: () => unknown): string | null => {
   try {
@@ -17,6 +21,88 @@ const codeOf = (fn: () => unknown): string | null => {
 };
 
 describe("fleet", () => {
+  // code-web-astra R4: Needs attention's Choose a machine depends on how many machines there are (none or several),
+  // and adding one didn't tell open pages, so a task stayed in or out of it until they reloaded.
+  describe.each(["joins", "comes from the server's list"] as const)("when a machine %s", (how) => {
+    it("republishes the open planned cards and their detail when that changes whether there is a choice", () => {
+      const h = createTestHarness();
+      const { services } = h;
+      const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+      const plannedIn = (title: string) => {
+        const project = services.projects.create({ title, repository: `github.com/acme/${title.toLowerCase()}` });
+        const task = asOwner(() => services.tasks.create({ projectId: project.id, title, sail: true, plan }));
+        return { project, task };
+      };
+      const { task } = plannedIn("Open");
+      // r2 R3: a lane that is archived isn't on the board, so its tasks aren't published into it.
+      const retired = plannedIn("Retired");
+      services.projects.update(retired.project.id, { archived: true });
+      const published = (id: string) =>
+        h.events.filter(
+          (e) => (e.type === "task.upserted" ? e.task.id : e.type === "task.detail_changed" && e.taskId) === id,
+        );
+      const flagged = () => {
+        const last = h.events.findLast((e) => e.type === "task.upserted" && e.task.id === task.id);
+        return last?.type === "task.upserted" ? last.task.attention.some((r) => r.kind === "choose_machine") : null;
+      };
+      const join = (name: string) => {
+        h.events.length = 0;
+        const instanceId = randomUUID();
+        if (how === "joins") services.fleet.add({ instanceId, name, routes });
+        else {
+          services.fleet.mirror({
+            id: randomUUID(),
+            instanceId,
+            name,
+            routes,
+            note: null,
+            replacedAt: null,
+            createdAt: new Date().toISOString(),
+            prefix: name.slice(0, 1).toUpperCase(),
+            knownAs: randomUUID(),
+          });
+        }
+      };
+      expect(services.tasks.summary(task.id).attention.map((r) => r.kind)).toContain("choose_machine");
+      join("engine");
+      expect(flagged()).toBe(false);
+      join("studio");
+      expect(flagged()).toBe(true);
+      // r2 R4: an open panel reads its task again on task.detail_changed, so its menu offers Dismiss.
+      expect(published(task.id).map((e) => e.type)).toEqual(["task.upserted", "task.detail_changed"]);
+      expect(published(retired.task.id)).toEqual([]);
+      // What the panel reads then, whose More actions offers Dismiss warning for it.
+      expect(services.tasks.detail(task.id).attention.map((r) => r.kind)).toContain("choose_machine");
+      // A third changes nothing: there was a choice already.
+      join("nas");
+      expect(flagged()).toBeNull();
+    });
+  });
+
+  it("refuses Share session history for a machine the server can't switch before saving anything else sent with it", () => {
+    const h = createTestHarness();
+    const core = createCore({
+      db: h.db,
+      bus: h.bus,
+      repos: createRepos(h.db),
+      t3Status: () => h.integrations.t3Status(),
+    });
+    const fleet = createFleetService(core, {
+      of: () => true,
+      settable: () => false,
+      set: () => {
+        throw new AppError("CONFLICT", "not on the list");
+      },
+    });
+    const engine = fleet.add({ instanceId: randomUUID(), name: "engine", routes });
+    expect(() => fleet.update(engine.id, { name: "renamed", shareSessions: false })).toThrow(
+      "isn't on the server's list of machines",
+    );
+    expect(fleet.get(engine.id).name).toBe("engine");
+    // Without it, the rename goes through.
+    expect(fleet.update(engine.id, { name: "renamed" }).name).toBe("renamed");
+  });
+
   it("adds a machine with a prefix suggested from its name, unique among machines", () => {
     const { services } = createTestHarness();
     const engine = services.fleet.add({ instanceId: randomUUID(), name: "engine", routes });
@@ -38,7 +124,7 @@ describe("fleet", () => {
 
   it("stores no route it couldn't read back", () => {
     const { services } = createTestHarness();
-    const bad = [...routes, { kind: "direct", url: "not a url" } as MachineRoute];
+    const bad = [...routes, { kind: "ssh", target: "engine" } as unknown as MachineRoute];
     expect(codeOf(() => services.fleet.add({ instanceId: randomUUID(), name: "engine", routes: bad }))).toBe(
       "VALIDATION",
     );
@@ -51,7 +137,7 @@ describe("fleet", () => {
   it("changes the name, prefix and routes until a task carries the prefix", () => {
     const { services } = createTestHarness();
     const engine = services.fleet.add({ instanceId: randomUUID(), name: "engine", routes });
-    const direct: MachineRoute[] = [{ kind: "direct", url: "http://100.101.102.103:4318" }, ...routes];
+    const direct: MachineRoute[] = [{ kind: "socket" as const, deviceId: "device-3" }, ...routes];
     expect(services.fleet.update(engine.id, { name: "Engine room", prefix: "ER", routes: direct })).toMatchObject({
       name: "Engine room",
       prefix: "ER",

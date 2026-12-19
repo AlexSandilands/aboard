@@ -7,7 +7,7 @@ import { ModelChoice, modelChoiceKey, sameModelChoice } from "./modelProfiles.ts
 import { PROVIDERS, type ProviderId } from "./providers.ts";
 import { FINDING_SEVERITIES, FindingSeverity, type SeverityCounts } from "./reviews.ts";
 
-// Sail's PR review (docs/features/sail.md#review-prs): a read-only agent reviews a linked pull request and
+// Sail's PR review (docs/guide/sail.md#review-prs): a read-only agent reviews a linked pull request and
 // answers with its findings; the server posts them on GitHub as a comment review. The board keeps only the verdict,
 // on the run, and the fix automation reads it from there.
 
@@ -24,12 +24,11 @@ export const reviewsTaskPrs = (resolved: { source: string; config: Record<string
 
 /**
  * What a Review PRs run that stopped for the user leaves on its output (`output[key] === true`), so a retry of it grants
- * one more review round, or one more conflict resolution review. The panel reads them to say so on Retry.
+ * one more review round. The panel reads it to say so on Retry.
  */
 export const REVIEW_ROUNDS_USED_UP = "roundsUsedUp";
-export const CONFLICT_REVIEWS_USED_UP = "conflictReviewsUsedUp";
 
-/** The fix automation's key (docs/features/sail.md#fix-prs), which acts on the reviews' hand-off. */
+/** The fix automation's key (docs/guide/sail.md#fix-prs), which acts on the reviews' hand-off. */
 export const SAIL_FIX_PRS = "fix_prs";
 
 /** The start of the dedupe key of every run that records Fix PRs giving up (`fix:gave_up:<link>[:<head>|:conflicts]`). */
@@ -352,7 +351,7 @@ export const PrReviewHandoff = z.enum(["clean", "fix", "gave_up", "needs_person"
 export type PrReviewHandoff = z.infer<typeof PrReviewHandoff>;
 
 /** Why a verdict cost no round (see `PrReviewRunOutput.basis`). */
-export const PrReviewBasis = z.enum(["carried", "conflict_review"]);
+export const PrReviewBasis = z.enum(["carried"]);
 export type PrReviewBasis = z.infer<typeof PrReviewBasis>;
 
 /**
@@ -390,18 +389,13 @@ export const PrReviewRunOutput = z.object({
   /** Sail's own earlier threads this round confirmed fixed and resolved. */
   resolvedThreads: z.number().int().optional(),
   /**
-   * Set when this verdict didn't cost a round, because the head only moved by merging the PR's base branch in:
-   * `carried` copies the verdict at `carriedFrom` with no agent (git merged it on its own), `conflict_review` is a
-   * review of how hand-resolved conflicts were resolved. Unset on a counted round. `round` is then the last counted one.
+   * Set when this verdict didn't cost a round: `carried` copies the verdict at `carriedFrom` with no agent, because the
+   * head only merged the PR's base branch in, with no conflicts, and every gate the project has passed on the merged
+   * branch. Unset on a counted round. `round` is then the last counted one.
    */
   basis: PrReviewBasis.optional(),
-  /** With `basis`: the reviewed head the verdict was carried from (or whose merge was reviewed). */
+  /** With `basis`: the reviewed head the verdict was carried from. */
   carriedFrom: z.string().optional(),
-  /**
-   * A conflict review's: the earlier review whose points are still open and counted here, so the fix automation reads
-   * them there (this review's own comments are only about the merge).
-   */
-  openFrom: z.object({ reviewId: z.number().int().nullable(), reviewUrl: z.string() }).optional(),
   /** Which reviewer wrote it, and on what. Left out by reviews made before reviewers existed: those are the default's. */
   reviewer: PrReviewer.optional(),
   /**
@@ -456,8 +450,8 @@ export function prReviewOutput(run: ReviewRun): PrReviewRunOutput | null {
 
 /**
  * The newest finished review of the link, of any head, by one reviewer (`slotId`) or, left out, by any. `runs` are
- * newest first, as `runsForTask` lists them: the highest round wins, and on a tie (a verdict carried forward or a
- * conflict review keeps its round) the newer run.
+ * newest first, as `runsForTask` lists them: the highest round wins, and on a tie (a verdict carried forward keeps its
+ * round) the newer run.
  */
 export function latestPrReview(runs: readonly ReviewRun[], linkId: string, slotId?: string): PrReviewRunOutput | null {
   let latest: PrReviewRunOutput | null = null;
@@ -487,9 +481,9 @@ export function currentPrReview(
 
 type KeyedReviewRun = ReviewRun & Pick<SailRun, "dedupeKey">;
 
-/** The basis a run's output names, whatever else it holds (a failed conflict review leaves only that). */
-export const reviewBasisOf = (output: Record<string, unknown> | null | undefined): PrReviewBasis | undefined =>
-  output?.basis === "carried" || output?.basis === "conflict_review" ? output.basis : undefined;
+/** The basis a run's output names, whatever else it holds. */
+const reviewBasisOf = (output: Record<string, unknown> | null | undefined): PrReviewBasis | undefined =>
+  output?.basis === "carried" ? output.basis : undefined;
 
 /** Whether a run's key is of this reviewer's review of the link at `headOid` (any try). */
 const atHeadKey = (dedupeKey: string, linkId: string, slotId: string, headOid: string): boolean => {
@@ -499,17 +493,14 @@ const atHeadKey = (dedupeKey: string, linkId: string, slotId: string, headOid: s
 
 /** How far one reviewer is through its rounds on a link, as the check and the combined verdict count them. */
 export interface ReviewerRounds {
-  /** Counted rounds it has used: reviews that posted (not skipped), less carried verdicts and conflict reviews. */
+  /** Counted rounds it has used: reviews that posted (not skipped), less carried verdicts. */
   used: number;
   /** Its rounds plus any the user granted by retrying a "rounds used up" run at `headOid`. */
   maxRounds: number;
-  /** Conflict resolution reviews it has had, and the extra ones the user granted at `headOid`. */
-  conflictReviews: number;
-  grantedConflict: number;
 }
 
 /**
- * One reviewer's rounds on the link. A retried notice grants one more round (or conflict review) at its own head only:
+ * One reviewer's rounds on the link. A retried notice grants one more round at its own head only:
  * a notice of an older head said nothing about this one, so retrying it late banks nothing for later.
  */
 export function reviewerRounds(
@@ -519,29 +510,24 @@ export function reviewerRounds(
   headOid: string,
 ): ReviewerRounds {
   let used = 0;
-  let conflictReviews = 0;
   let granted = 0;
-  let grantedConflict = 0;
   for (const run of runs) {
     if (run.automation !== SAIL_REVIEW_PRS || run.dryRun) continue;
     if (isRetried(run.dedupeKey)) {
       if (!atHeadKey(unretiredKey(run.dedupeKey), linkId, slot.id, headOid)) continue;
       if (run.output?.[REVIEW_ROUNDS_USED_UP] === true) granted += 1;
-      if (run.output?.[CONFLICT_REVIEWS_USED_UP] === true) grantedConflict += 1;
       continue;
     }
     if (parseReviewKey(run.dedupeKey, linkId)?.slotId !== slot.id || run.status === "skipped") continue;
-    const basis = reviewBasisOf(run.output);
-    if (basis === undefined) used += 1;
-    else if (basis === "conflict_review") conflictReviews += 1;
+    if (reviewBasisOf(run.output) === undefined) used += 1;
   }
-  return { used, maxRounds: slot.rounds + granted, conflictReviews, grantedConflict };
+  return { used, maxRounds: slot.rounds + granted };
 }
 
 /**
  * Where one reviewer is at the PR's head: `done` with its verdict, `pending` (still to run, running, or tried again
- * after a failure in passing), or `stopped`: its run at this head failed, or stopped for the user (rounds or conflict
- * reviews used up). A stopped reviewer keeps the merge gate shut until its run is retried.
+ * after a failure in passing), or `stopped`: its run at this head failed, or stopped for the user (its rounds used
+ * up). A stopped reviewer keeps the merge gate shut until its run is retried.
  */
 export interface ReviewerAtHead {
   slot: ResolvedReviewer;
@@ -554,7 +540,7 @@ export interface ReviewerAtHead {
 
 /** How a stopped reviewer's newest run at the head ended. */
 export interface ReviewerStop {
-  /** Its run failed; otherwise it stopped for the user (rounds or conflict reviews used up). */
+  /** Its run failed; otherwise it stopped for the user (its rounds used up). */
   failed: boolean;
   /** What it ran on or, when it stopped before running anything, what it last reviewed on; null when neither is known. */
   reviewer: Pick<PrReviewer, "provider" | "model"> | null;
@@ -646,9 +632,7 @@ export function prReviewsAtHead(
     const stopped =
       !review &&
       newest !== undefined &&
-      (newest.status === "failed" ||
-        (newest.status === "skipped" &&
-          (newest.output?.[REVIEW_ROUNDS_USED_UP] === true || newest.output?.[CONFLICT_REVIEWS_USED_UP] === true)));
+      (newest.status === "failed" || (newest.status === "skipped" && newest.output?.[REVIEW_ROUNDS_USED_UP] === true));
     return {
       slot,
       state: review ? "done" : stopped ? "stopped" : "pending",

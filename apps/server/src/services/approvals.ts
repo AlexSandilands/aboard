@@ -1,0 +1,503 @@
+import { createHash } from "node:crypto";
+import {
+  ANY_MACHINE,
+  awaitsGo,
+  isGated,
+  notStartedYet,
+  RUN_HERE,
+  taskLabel,
+  trustRank,
+  type ApprovalHow,
+  type ApprovalTrust,
+  type CallerTrust,
+  type Requester,
+  type CameFrom,
+  type TaskDetail,
+  type TaskOrigin,
+  type ServerRole,
+} from "@repo/contracts";
+import type { Repos } from "../db/repos/index.ts";
+import type { StoredApproval, TaskRecord } from "../db/repos/tasks.ts";
+import { AppError } from "../errors.ts";
+import type { Core, Effects, WriteMarks } from "./core.ts";
+import { actsAsOwner, currentRequester, isOwner } from "./requester.ts";
+
+// The approval gate of a board in the cloud (docs/features/cortex.md#approval, ADR 0030). Agents and the connector may
+// make any task and flag it for Sail; nothing starts on it until the owner has said yes, which is recorded here with the
+// credential it came with.
+
+const fingerprint = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("base64url");
+
+/** What the owner reads before saying yes, as one fingerprint: the title, the description and the plan, without its progress. */
+export function contentOf(repos: Repos, task: TaskRecord): string {
+  const steps = repos.plans.stepsFor([task.id]);
+  const phases = repos.plans
+    .phasesFor([task.id])
+    .map((phase) => [phase.title, steps.filter((s) => s.phaseId === phase.id).map((s) => s.title)]);
+  return fingerprint([task.title, task.description ?? "", task.planContext ?? "", phases]);
+}
+
+/**
+ * The machine chosen for the task's epic, a cloud board's; null for none, and always on any other board, where an epic
+ * has no choice. `here` is a task's alone, as resolveRunOn reads it.
+ */
+const epicMachine = (repos: Repos, task: Pick<TaskRecord, "parentId">): string | null => {
+  if (!repos.inCloud || !task.parentId) return null;
+  const runOn = repos.tasks.getAny(task.parentId)?.runOn ?? null;
+  return runOn === RUN_HERE ? null : runOn;
+};
+
+/**
+ * The machine chosen for the task, or for its epic, or for its project; empty for none. Any machine is a choice (`any`):
+ * the machine the board picks when the task goes is no change of it (ADR 0039).
+ */
+const machineFor = (repos: Repos, task: TaskRecord): string =>
+  task.runOn ?? epicMachine(repos, task) ?? repos.projects.get(task.projectId)?.runOn ?? "";
+
+const placeText = (projectId: string, machine: string): string => `${projectId}\n${machine}`;
+
+/** Where the task goes when it starts: its project, and its machine. */
+const placeOn = (repos: Repos, task: TaskRecord): string => placeText(task.projectId, machineFor(repos, task));
+
+/**
+ * The owner gave a project another default machine than `before`, inside the write that did: what they approved for the
+ * old one is approved for the new one. The finished and started tasks too, which the change doesn't mark: else the
+ * next thing an agent does to one would pass for a change of machine.
+ */
+export function approveDefaultMachine(repos: Repos, projectId: string, before: string | null): void {
+  const old = placeText(projectId, before ?? "");
+  for (const task of repos.tasks.list({ projectId, includeArchived: true })) {
+    if (task.runOn !== null || epicMachine(repos, task) !== null || task.approval?.place !== old) continue;
+    repos.tasks.setApproval(task.id, { ...task.approval, place: placeOn(repos, task) });
+  }
+}
+
+/**
+ * The owner gave an epic another machine than `before`, inside the write that did: what they approved of its tasks that
+ * follow it, for the machine they went to before, is approved for the new one, as for a project's (approveDefaultMachine).
+ */
+export function approveEpicMachine(repos: Repos, epicId: string, before: string | null): void {
+  for (const task of repos.tasks.childrenOf([epicId])) {
+    if (task.runOn !== null || !task.approval) continue;
+    const old = placeText(task.projectId, before ?? repos.projects.get(task.projectId)?.runOn ?? "");
+    if (task.approval.place !== old) continue;
+    repos.tasks.setApproval(task.id, { ...task.approval, place: placeOn(repos, task) });
+  }
+}
+
+/**
+ * The owner put the install of the machine `gone` in another's place, inside the write that did: tasks approved for it
+ * are approved for that one. `gone` is nobody's id any more, so each is where its place now says.
+ */
+export function approveMachineReplaced(repos: Repos, gone: string): void {
+  for (const task of repos.tasks.list({ includeArchived: true })) {
+    if (task.approval?.place !== placeText(task.projectId, gone)) continue;
+    repos.tasks.setApproval(task.id, { ...task.approval, place: placeOn(repos, task) });
+  }
+}
+
+/**
+ * Whether the owner's yes covers nothing a start would use: there is none, or the task was moved out of Planned and
+ * rewritten with no agent ever started on what was approved. Having been on a machine doesn't count: it can wait there.
+ */
+export const isUncovered = ({ approval }: TaskRecord): boolean => !approval || (approval.drifted && !approval.begun);
+
+/** Whether nothing may start on the task yet: the owner hasn't approved it, or hasn't given a Trusted machine's the go. */
+const isHeldBack = (task: TaskRecord): boolean => isUncovered(task) || awaitsGo(task.approval);
+
+/**
+ * `TaskGate.version`: what a yes to the task would approve now. The steps' notes are in it too. They are where progress
+ * is written, so a change to them cancels no approval, but nobody should say yes to notes they haven't seen.
+ */
+export function versionOf(
+  repos: Repos,
+  task: TaskRecord,
+  phases: ReadonlyArray<{ title: string; steps: ReadonlyArray<{ title: string; notes: string | null }> }>,
+): string | null {
+  // A Trusted machine's task has one too: the owner's move into Planned sends it back, as their go.
+  if (!isHeldBack(task)) return null;
+  const plan = phases.map((phase) => [phase.title, phase.steps.map((s) => [s.title, s.notes ?? ""])]);
+  const text = [task.title, task.description ?? "", task.planContext ?? "", plan, task.projectId];
+  // Apart, so that picking a machine while reading a task doesn't take over a text changed meanwhile (approvingFrom).
+  return `${fingerprint(text).slice(0, TEXT_LENGTH)}.${fingerprint(machineFor(repos, task)).slice(0, MACHINE_LENGTH)}`;
+}
+/** Long enough that nobody writes another text with the same one, short enough for an agent to copy. */
+const TEXT_LENGTH = 16;
+/** Nobody picks a machine's id, so this only has to tell the owner's few apart. */
+const MACHINE_LENGTH = 6;
+
+/** A yes just given: what it is for is filled in as it is written. */
+const UNREAD = { content: null, place: null, drifted: false, begun: false } as const;
+const UNTRUSTED = { trust: null } as const;
+
+export interface ApprovalsService {
+  /** Whether this server has the gate: a cloud board, and a machine of one. */
+  on(): boolean;
+  /** What a task made now gets: where it came from, and an approval when the owner makes it themselves. */
+  forNew(made: { imports: string | null; cameFrom: CameFrom | undefined }): Pick<TaskRecord, "origin" | "approval">;
+  /**
+   * Records the owner's yes on a task: from the board, signed in, or passed on by the connector. Refused for
+   * every other credential, since an agent could otherwise approve what it wrote itself. `seen` is the `gate.version`
+   * they were shown: a task that has changed since throws CONFLICT.
+   */
+  approve(taskId: string, seen: string): TaskDetail;
+  /**
+   * Asked before anything starts on a task. The owner's own start approves what they were looking at (`seen`, as for
+   * `approve`). Anyone else may only send a task the owner approved to the machine it is set to run on (`machineId`):
+   * a thread's first message is written by whoever starts it, so nobody else starts one.
+   */
+  start(taskId: string, opts: { seen?: string | undefined; machineId?: string }): void;
+  /** Throws NEEDS_APPROVAL on a cloud board for anyone but the owner, who alone moves a held task to another machine. */
+  assertMayReassign(taskId: string): void;
+  /**
+   * Throws NEEDS_APPROVAL for a task the owner hasn't approved, or a Trusted machine's they haven't given the go,
+   * whatever its status. Changes nothing.
+   */
+  assertApproved(taskId: string): void;
+  /**
+   * What an approval of the task covers as it is now (`contentOf`, and its project), on any board: a start built from the
+   * task compares it before it is sent, so one built before a change goes nowhere, approved again or not. Throws
+   * NOT_FOUND.
+   */
+  contentNow(taskId: string): string;
+  /**
+   * The owner, signed in, turned Sail on for the task or moved it to Planned, inside the write that did, having seen
+   * `seen`: that approves it (ADR 0046), and gives a Trusted machine's task its go. Nothing happens for anyone else, for a task that is approved, or for one that
+   * changed since they saw it, which keeps waiting. Returns whether it approved.
+   */
+  ownerFlagged(taskId: string, how: "sail" | "planned", seen: string | undefined): boolean;
+  /**
+   * A machine's credential is now trusted only as far as `level` (`ask` once it is revoked): the approvals its trust
+   * gave beyond that are cancelled on the tasks nothing has started on. Raising it approves nothing.
+   */
+  trustWithdrawn(deviceId: string, level: CallerTrust, why: "lowered" | "revoked"): void;
+  /**
+   * Cancels every approval a machine's trust gave beyond what its credential is trusted with now. Idempotent, so a sweep
+   * that failed half-way, or a board that was archived when the level went down, is put right by the next one: after a
+   * change of trust, and when the board opens.
+   */
+  recheckTrust(): void;
+  /**
+   * The name of the Trusted machine the running code acts for, at the level it has now (ADR 0046): the owner alone moves
+   * its agents' tasks to Planned. Null for anyone else. The level is the one approval uses too (M40, R10).
+   */
+  trustedCaller(): string | null;
+  /** Fills in what was approved for tasks from before the gate: at start, and after a restore. */
+  seal(): void;
+  /** After a restore: only the owner's keeps the approvals the backup has, and a machine's trust only as it is now. */
+  restored(): void;
+}
+
+export function createApprovalsService(
+  core: Core,
+  deps: {
+    role: ServerRole;
+    detail: (taskId: string) => TaskDetail;
+    /** A machine credential's trust as it is now; null once it is gone (devices.trustOf). */
+    trustNow?: (deviceId: string) => CallerTrust | null;
+    /** The number of the last lowering of any machine's trust (devices.lastLowering). */
+    lastLowering?: () => number;
+    /** The lowest level a machine's credential was lowered to after the lowering numbered `seq`; null when it wasn't. */
+    lowestAfter?: (deviceId: string, seq: number) => CallerTrust | null;
+  },
+): ApprovalsService {
+  const { repos } = core;
+  const inCloud = deps.role === "cortex";
+  /** A machine decides neither the project nor where a task runs, and names projects by ids of its own. */
+  const placeOf = (task: TaskRecord): string | null => (inCloud ? placeOn(repos, task) : null);
+
+  const sealed = (task: TaskRecord, approval: StoredApproval): StoredApproval => ({
+    ...approval,
+    content: contentOf(repos, task),
+    place: placeOf(task),
+    drifted: false,
+  });
+
+  const refusal = (task: TaskRecord): AppError =>
+    new AppError(
+      "NEEDS_APPROVAL",
+      `${taskLabel(task)} needs approval: nothing starts on it until the user has read it and approved it, by turning ` +
+        "Sail on for it, moving it to Planned or starting it on the board, or by telling their connector. Don't start " +
+        "it another way.",
+    );
+
+  const waitsForGo = (task: TaskRecord): AppError =>
+    new AppError(
+      "NEEDS_APPROVAL",
+      `${taskLabel(task)} came from ${task.approval?.by?.name ?? "a Trusted machine"}, which is Trusted: nothing starts ` +
+        "on it until the user moves it to Planned or starts it, on the board. Don't start it another way.",
+    );
+
+  const ownersOnly = (what: string): AppError =>
+    new AppError("NEEDS_APPROVAL", `Only the user ${what}, signed in on the board`);
+
+  const assertSeen = (task: TaskRecord, seen: string | undefined): void => {
+    if (seen === deps.detail(task.id).gate?.version) return;
+    throw new AppError(
+      "CONFLICT",
+      `${taskLabel(task)} changed since it was read, so it isn't approved. ` +
+        (isOwner()
+          ? "Close this, read what it says now and start it again."
+          : "Read it again, and ask the user again."),
+    );
+  };
+
+  /**
+   * Before every write commits: a task not started yet loses its approval when what was approved changes, unless the
+   * owner made the change. One that has started keeps it, marked, so moving it back doesn't pass for the approved one.
+   */
+  const review = ({ tasks, replanned, workedOn }: WriteMarks, fx: Effects): void => {
+    const asOwner = actsAsOwner();
+    for (const task of repos.tasks.getMany(tasks)) {
+      if (!task.approval) continue;
+      // The machine whose trust approved a task may go on writing it: what it writes is what the trust was for.
+      const owner = asOwner || byItsTrustedMachine(task.approval, currentRequester());
+      const started = !notStartedYet(task.status);
+      // Agents start on machines only, and only there can one be told from a task somebody moved. On Cortex the machine
+      // keeps no copy and passes its agents' calls on as itself (ADR 0042): the one the task runs on vouches for its own
+      // agent, nobody else's credential does. One that was rewritten first has nothing approved to start on.
+      const by = currentRequester();
+      const fromItsMachine =
+        !inCloud || (by?.kind === "runner" && by.id !== null && by.id === repos.holds.get(task.id)?.machineId);
+      const begins = fromItsMachine && !task.approval.drifted && workedOn.includes(task.id);
+      const approval = { ...task.approval, begun: started && (task.approval.begun || begins) };
+      if (task.kind === "epic") continue;
+      const next = sealed(task, approval);
+      // A held task is where it was sent: its project's choice of machine is for those that haven't gone yet. Only the
+      // owner moves it from there (`assertMayReassign`), which is then where they want it. Its project is still the
+      // task's own, which anybody can change and the owner then has to approve.
+      if (inCloud && !owner && approval.place !== null && repos.holds.get(task.id))
+        next.place = placeText(task.projectId, approval.place.slice(approval.place.indexOf("\n") + 1));
+      const changed = approval.content !== next.content || approval.place !== next.place || replanned.includes(task.id);
+      if (approval.drifted ? started : !changed) {
+        if (approval.begun !== task.approval.begun) repos.tasks.setApproval(task.id, approval);
+        continue;
+      }
+      if (approval.drifted || (!owner && !started)) {
+        repos.tasks.setApproval(task.id, null);
+        if (inCloud) fx.log(task.id, currentRequester()?.name ?? "board", "approval_cancelled");
+        else fx.task(task.id);
+      } else if (owner) repos.tasks.setApproval(task.id, next);
+      else repos.tasks.setApproval(task.id, { ...approval, drifted: true });
+    }
+  };
+
+  /** A trusted machine's yes to what its own agents make: the level and the credential it is on, or null. */
+  const trustOf = (by: Requester | null): ApprovalTrust | null => {
+    if (by?.kind !== "runner" || by.id === null || !by.trust) return null;
+    const { deviceId } = by.trust;
+    // Read again at the write: a call let in before the owner lowered the level is held to the level now (M40).
+    const live = deviceId === null || !deps.trustNow ? by.trust.level : (deps.trustNow(deviceId) ?? "ask");
+    const level = trustRank(live) < trustRank(by.trust.level) ? live : by.trust.level;
+    if (level !== "trusted" && level !== "full") return null;
+    // Which lowerings it came after, by number: a clock can tie or go back (R5).
+    const after = deviceId === null ? undefined : deps.lastLowering?.();
+    return { machineId: by.id, deviceId, level, ...(after === undefined ? {} : { after }) };
+  };
+
+  /**
+   * Whether `by` is the machine whose trust approved the task, with the same credential and as trusted still: a
+   * lowered level, or a new credential, is somebody else.
+   */
+  const byItsTrustedMachine = (approval: StoredApproval, by: Requester | null): boolean => {
+    if (approval.how !== "trusted" || !approval.trust) return false;
+    const now = trustOf(by);
+    return (
+      now !== null &&
+      now.machineId === approval.trust.machineId &&
+      now.deviceId === approval.trust.deviceId &&
+      trustRank(now.level) >= trustRank(approval.trust.level)
+    );
+  };
+
+  /**
+   * Cancels the approvals a machine's trust gave on unstarted tasks where `levelNow` says that trust is lower now; null
+   * leaves one be.
+   */
+  const withdraw = (
+    levelNow: (trust: ApprovalTrust) => CallerTrust | null,
+    why: (trust: ApprovalTrust) => "lowered" | "revoked",
+  ): void => {
+    if (!inCloud) return;
+    // The Trash too: putting a task back is no approval (R4).
+    const tasks = [...repos.tasks.list({ includeArchived: true }), ...repos.tasks.trashed()];
+    const gone = tasks.flatMap((task) => {
+      const trust = task.approval?.how === "trusted" ? task.approval.trust : null;
+      if (!trust || !notStartedYet(task.status) || repos.holds.get(task.id)) return [];
+      const now = levelNow(trust);
+      return now !== null && trustRank(trust.level) > trustRank(now) ? [{ task, trust }] : [];
+    });
+    if (gone.length === 0) return;
+    core.write((fx) => {
+      for (const { task, trust } of gone) {
+        repos.tasks.setApproval(task.id, null);
+        fx.log(task.id, "user", "approval_cancelled", { reason: why(trust) === "revoked" ? "revoked" : "trust" });
+      }
+    });
+  };
+
+  const on = (): boolean => repos.gated();
+  core.beforeCommit((marks, fx) => {
+    if (on()) review(marks, fx);
+  });
+
+  const taskOf = (id: string): TaskRecord => {
+    const task = repos.tasks.get(id);
+    if (!task) throw new AppError("NOT_FOUND", `Task not found: ${id}`);
+    return task;
+  };
+
+  const record = (task: TaskRecord, how: ApprovalHow): void =>
+    core.write((fx) => {
+      const by = currentRequester();
+      const at = core.now().toISOString();
+      repos.tasks.setApproval(task.id, sealed(task, { how, by, at, ...UNTRUSTED, ...UNREAD }));
+      fx.log(task.id, how === "spoken" ? (by?.name ?? "user") : "user", "approved", { how });
+    });
+
+  const service: ApprovalsService = {
+    on,
+
+    forNew({ imports, cameFrom }) {
+      const by = currentRequester();
+      // A machine's board records where its tasks came from; here, the machine only knows nobody approved them.
+      if (!inCloud) return { origin: null, approval: null };
+      const maker = by ?? { kind: "board" as const, id: null, name: null };
+      const origin: TaskOrigin = imports
+        ? { kind: "import", id: null, name: imports, cameFrom: cameFrom ?? null }
+        : { ...maker, cameFrom: cameFrom ?? null };
+      if (cameFrom || origin.kind === "import") return { origin, approval: null };
+      const at = core.now().toISOString();
+      // What was approved is filled in before the write commits, once the plan is there.
+      if (actsAsOwner()) return { origin, approval: { how: "own", by, at, ...UNTRUSTED, ...UNREAD } };
+      const trust = trustOf(by);
+      if (!trust) return { origin, approval: null };
+      return { origin, approval: { how: "trusted", by, at, trust, ...UNREAD } };
+    },
+
+    approve(taskId, seen) {
+      const by = currentRequester();
+      if (!inCloud) throw new AppError("VALIDATION", "Only a board in the cloud has tasks to approve");
+      if (by?.kind !== "owner" && by?.kind !== "connector") {
+        throw new AppError(
+          "NEEDS_APPROVAL",
+          "Only the user approves a task, signed in on the board or through their connector. Ask them to",
+        );
+      }
+      const task = taskOf(taskId);
+      if (!isGated(task)) {
+        const why =
+          task.kind === "epic"
+            ? "is an epic: approve its tasks"
+            : task.manual
+              ? "is a manual task, which nothing starts"
+              : "is finished or archived";
+        throw new AppError("VALIDATION", `${taskLabel(task)} ${why}`);
+      }
+      // Said again, it stays as first recorded, unless the task has changed since.
+      if (isUncovered(task)) {
+        assertSeen(task, seen);
+        record(task, by.kind === "owner" ? "start" : "spoken");
+      }
+      return deps.detail(taskId);
+    },
+
+    start(taskId, { seen, machineId }) {
+      if (!on()) return;
+      const task = taskOf(taskId);
+      if (inCloud && isOwner()) {
+        // A follow-up on a finished task is a start as well. An epic, a manual task and an archived one have nothing
+        // to approve, and no machine takes them.
+        if (task.kind === "epic" || task.manual || task.archivedAt !== null || !isHeldBack(task)) return;
+        assertSeen(task, seen);
+        record(task, "start");
+        return;
+      }
+      service.assertApproved(taskId);
+      if (machineId === undefined) throw ownersOnly(`starts a thread on ${taskLabel(task)}`);
+      // Not asked of the status: anyone can finish a task, or mark it manual, and nobody read it for that.
+      if (!isGated(task)) throw ownersOnly(`hands ${taskLabel(task)} over as it is`);
+      const chosen = machineFor(repos, task);
+      // On Any machine, the board's own pick at the start is what the owner approved: no machine is anyone else's to name.
+      if (chosen === ANY_MACHINE || machineId !== chosen) {
+        throw ownersOnly(`chooses the machine ${taskLabel(task)} runs on`);
+      }
+    },
+
+    assertMayReassign(taskId) {
+      if (!inCloud || isOwner()) return;
+      throw ownersOnly(`moves ${taskLabel(taskOf(taskId))} to another machine`);
+    },
+
+    contentNow(taskId) {
+      const task = taskOf(taskId);
+      return `${contentOf(repos, task)}.${task.projectId}`;
+    },
+
+    assertApproved(taskId) {
+      if (!on()) return;
+      const task = taskOf(taskId);
+      if (task.kind === "epic") return;
+      if (isUncovered(task)) throw refusal(task);
+      if (awaitsGo(task.approval)) throw waitsForGo(task);
+    },
+
+    ownerFlagged(taskId, how, seen) {
+      if (!inCloud || !on() || !isOwner() || seen === undefined) return false;
+      const task = taskOf(taskId);
+      // A Trusted machine's task gets its go from the move into Planned, or Sail turned on once it is there.
+      const go = awaitsGo(task.approval) && (how === "planned" || task.status === "planned");
+      if (!isGated(task) || !(isUncovered(task) || go)) return false;
+      if (seen !== deps.detail(task.id).gate?.version) return false;
+      record(task, how);
+      return true;
+    },
+
+    trustWithdrawn(deviceId, level, why) {
+      withdraw(
+        (trust) => (trust.deviceId === deviceId ? level : null),
+        () => why,
+      );
+    },
+
+    trustedCaller() {
+      const by = currentRequester();
+      return trustOf(by)?.level === "trusted" ? (by?.name ?? "This machine") : null;
+    },
+
+    recheckTrust() {
+      const { trustNow } = deps;
+      if (!trustNow) return;
+      // The lowest it has been since the approval: a level raised again approves nothing after the fact (ADR 0046).
+      // An approval that recorded no lowering counts every one there has been.
+      const lowest = (deviceId: string, after: number): CallerTrust => {
+        const now = trustNow(deviceId) ?? "ask";
+        const since = deps.lowestAfter?.(deviceId, after) ?? null;
+        return since !== null && trustRank(since) < trustRank(now) ? since : now;
+      };
+      withdraw(
+        (trust) => (trust.deviceId === null ? null : lowest(trust.deviceId, trust.after ?? 0)),
+        (trust) => (trust.deviceId !== null && trustNow(trust.deviceId) === null ? "revoked" : "lowered"),
+      );
+    },
+
+    seal() {
+      // A machine's too: the tasks it held when it was updated.
+      const tasks = repos.tasks.unsealed();
+      if (tasks.length === 0) return;
+      core.write(() => {
+        for (const task of tasks) repos.tasks.setApproval(task.id, sealed(task, task.approval!));
+      });
+    },
+
+    restored() {
+      if (!inCloud) return;
+      if (!isOwner()) core.write(() => repos.tasks.clearApprovals());
+      service.seal();
+      // The backup's approvals by a machine's trust hold only as far as that trust does now, and has since (R1).
+      service.recheckTrust();
+    },
+  };
+  service.seal();
+  return service;
+}

@@ -34,6 +34,7 @@ describe("readFilters / filterParams", () => {
       sail: "on,default",
       q: "login",
       attention: true,
+      approval: true,
       pr: true,
       blocked: true,
       priority: true,

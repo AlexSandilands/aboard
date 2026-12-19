@@ -1,120 +1,71 @@
-import type {
-  ModelPricesStatus,
-  AgentHarness,
-  AgentCliStatus,
-  AgentModels,
-  AppSettings,
-  OperationId,
-  OperationSettings,
-  SailModeRow,
-  SailOverview,
-  SailActiveRun,
-  SailRun,
-  SailScopeEntry,
-  SailStatus,
-  OrchestrateState,
-  BackupStatus,
-  BoardEvent,
-  BoardSnapshot,
-  FsBrowseResult,
-  IconCandidate,
-  IntegrationsStatus,
-  PrFixInfo,
-  NotificationList,
-  SkillInfo,
-  SkillSyncStatus,
-  SocialFeed,
-  StatsPeriod,
-  StatsResponse,
-  ProviderLimitsResponse,
-  SessionLaunchOptions,
-  MoveCheck,
-  T3LaunchOptions,
-  T3ModelCatalog,
-  T3ProjectCandidate,
-  TaskDetail,
-  TaskSummary,
-  TrashedTask,
-  TerminalInfo,
-  TaskTemplate,
-  ProvidersStatus,
+import {
+  MOVED_TASKS_PATH,
+  type MovedAwayNow,
+  SESSION_PATH,
+  type SessionInfo,
+  type ModelPricesStatus,
+  type AgentHarness,
+  type AgentModels,
+  type AppSettings,
+  type OperationId,
+  type OperationSettings,
+  type SailModeRow,
+  type SailOverview,
+  type SailActiveRun,
+  type SailRun,
+  type SailScopeEntry,
+  type SailStatus,
+  type OrchestrateState,
+  type BackupStatus,
+  CLOUD_BACKUPS_PATH,
+  type CloudBackups,
+  type BoardEvent,
+  type BoardSnapshot,
+  type FsBrowseResult,
+  type ProjectIconCandidates,
+  type IntegrationsStatus,
+  type PrFixInfo,
+  type MergeWarning,
+  type NotificationList,
+  type SkillInfo,
+  type SocialFeed,
+  type StatsPeriod,
+  type StatsResponse,
+  type MachinePick,
+  type SessionLaunchOptions,
+  type MoveCheck,
+  type T3LaunchOptions,
+  type T3ModelCatalog,
+  type TaskDetail,
+  type TaskSummary,
+  type TrashedTask,
+  type TaskTemplate,
 } from "@repo/contracts";
-import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect } from "react";
+import { useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo } from "react";
 import { taskActiveRun, taskActiveRuns } from "~/components/sail/sail.logic";
 import { projectHasOrchestrateWork } from "~/components/sail/orchestrate.logic";
 import { followupEpicBranch } from "~/components/handoff/handoff.logic";
 import { deliverNotification } from "~/components/notifications/delivery";
 import { withCreated } from "~/components/notifications/notifications.logic";
-import { agentClisOf, withT3Status } from "~/components/settings/providers.logic";
 import { overridingProjects, type ProjectOverrideField } from "~/components/settings/settingsScope.logic";
-import { ApiError, api, eventsUrl } from "~/lib/api";
+import { ApiError, api, boardReady, eventsUrl } from "~/lib/api";
+import { boardKnown } from "~/lib/boardAddress";
+import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards } from "./boardReducer";
-import { SETTINGS_QUERY_KEY, withPendingSettingsWrites } from "./settingsWrites";
+import { EVENT_REFETCHES, RECONNECT_REFETCHES, followBoardReads, refetchAfterStreamClosed } from "./liveSync.logic";
+import { isOffline, useConnection } from "./connection";
+import { OFFLINE_GRACE_MS, SILENCE_MS, reconnectDelay } from "./connection.logic";
+import { withPendingSettingsWrites } from "./settingsWrites";
+import { queryKeys, type SailRunsScope } from "./queryKeys";
 
-export const queryKeys = {
-  board: ["board"] as const,
-  archivedTasks: ["archivedTasks"] as const,
-  trash: ["trash"] as const,
-  task: (id: string) => ["task", id] as const,
-  settings: SETTINGS_QUERY_KEY,
-  integrations: ["integrations"] as const,
-  backupStatus: ["backupStatus"] as const,
-  backupSetupInfo: ["backupSetupInfo"] as const,
-  skillSync: ["skillSync"] as const,
-  notifications: ["notifications"] as const,
-  socialFeed: ["socialFeed"] as const,
-  stats: (weeks: StatsPeriod, projectIds: ReadonlyArray<string>) => ["stats", weeks, projectIds.join(",")] as const,
-  /** Keyed by the providers read, so switching one on or off reads again. */
-  providerLimits: (providers: ReadonlyArray<AgentHarness>) => ["providerLimits", providers.join(",")] as const,
-  t3Projects: ["t3Projects"] as const,
-  iconCandidates: (projectId: string) => ["iconCandidates", projectId] as const,
-  fsBrowse: (path: string) => ["fsBrowse", path] as const,
-  t3LaunchOptions: (taskId: string) => ["t3LaunchOptions", taskId] as const,
-  projectT3LaunchOptions: (projectId: string) => ["projectT3LaunchOptions", projectId] as const,
-  t3Models: ["t3Models"] as const,
-  skills: (projectId: string | null) => ["skills", projectId] as const,
-  sail: ["sail"] as const,
-  /** Every scope's query, for invalidation. */
-  sailScopeAll: ["sailScope"] as const,
-  /** The board scope when `projectId` is null. */
-  sailScope: (projectId: string | null) => ["sailScope", projectId] as const,
-  /** Every switch that is set at any scope; under the scope prefix so each sail change refreshes it. */
-  sailModes: ["sailScope", "modes"] as const,
-  /** An epic's scope, under its project's. */
-  sailEpicScope: (projectId: string, epicId: string) => ["sailScope", projectId, epicId] as const,
-  /** Every runs query, for invalidation. */
-  sailRunsAll: ["sailRuns"] as const,
-  sailOrchestrateAll: ["sailOrchestrate"] as const,
-  sailOrchestrate: (projectId: string) => ["sailOrchestrate", projectId] as const,
-  sailRuns: (scope: SailRunsScope) => ["sailRuns", scope] as const,
-  terminal: ["terminal"] as const,
-  modelPrices: ["modelPrices"] as const,
-  /** The full detection; also the prefix of the CLI-only one, so invalidating it refreshes both. */
-  providers: ["providers"] as const,
-  providerClis: ["providers", "cli"] as const,
-  agentModels: ["agentModels"] as const,
-  userMcpServers: (provider: string) => ["providers", "mcpServers", provider] as const,
-  sessionLaunchOptions: (taskId: string) => ["sessionLaunchOptions", taskId] as const,
-  prFix: (linkId: string, harness: string | null) => ["prFix", linkId, harness] as const,
-  templates: ["templates"] as const,
-  /** Prefix of every project's recurring rules query. */
-  recurring: ["recurring"] as const,
-  recurringRules: (projectId: string) => ["recurring", projectId] as const,
-  customAutomations: ["customAutomations"] as const,
-  /** Every draft agents wrote, and each one (`["automationDrafts", id]`). */
-  automationDrafts: ["automationDrafts"] as const,
-  digests: ["digests"] as const,
-  suggestions: ["suggestions"] as const,
-  fleet: ["fleet"] as const,
-  hostedRunner: ["hostedRunner"] as const,
-};
+export { queryKeys };
 
 /** Marks a Where it runs save in flight, so the event stream doesn't refetch the switches between its writes. */
 export const WHERE_MUTATION_KEY = ["sailWhere"] as const;
 
-export type SailRunsScope = { taskId: string } | { projectId: string };
+export type { SailRunsScope };
 
 /** Pause, engine limits and the automation catalogue. Re-read when a settings page or popover opens. */
 export function useSailOverview(enabled = true) {
@@ -214,6 +165,24 @@ export function useSkills(projectId: string | null, enabled = true) {
   });
 }
 
+/**
+ * Whether the server let this browser in for being on its own computer (`local` sign-in, ADR 0041): there is then no
+ * sign-in to leave. Undefined until it has answered, or when it couldn't be read.
+ */
+export function useLetInLocally(): boolean | undefined {
+  // Unknown while it hasn't answered, and when reading it failed: a failure is not "signed in elsewhere".
+  return useSessionInfo().data?.local;
+}
+
+/** What the server says of this browser's credential and how its owner signs in. */
+export function useSessionInfo() {
+  return useQuery({
+    queryKey: ["session"],
+    queryFn: ({ signal }) => api<SessionInfo>(SESSION_PATH, { signal }),
+    staleTime: Infinity,
+  });
+}
+
 /** The whole board: projects, task summaries and T3 status. Kept live by useBoardEvents. */
 export function useBoard() {
   return useQuery(boardQuery);
@@ -290,6 +259,19 @@ export function useArchivedTasks(enabled: boolean) {
     queryFn: async ({ signal }) =>
       (await api<TaskSummary[]>("/api/tasks?includeArchived=true", { signal })).filter((t) => t.archivedAt),
     enabled,
+  });
+}
+
+/**
+ * The tasks that moved away from this board with their projects, and where each is now, so their old numbers still
+ * find them. A move resets the board, which refetches it.
+ */
+export function useMovedTasks(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.movedTasks,
+    queryFn: ({ signal }) => api<MovedAwayNow[]>(MOVED_TASKS_PATH, { signal }),
+    enabled,
+    staleTime: 60_000,
   });
 }
 
@@ -388,6 +370,14 @@ export function useOperationSettings(op: OperationId | null): OperationSettings 
   return useSettingsSelect(select);
 }
 
+const selectTimeZone = (settings: AppSettings) => settings.timeZone;
+
+/** The clock the board's schedules go by, and whether its zone has to be named (docs/features/cortex.md#time-zone). */
+export function useBoardClock(): BoardClock {
+  const zone = useSettingsSelect(selectTimeZone);
+  return useMemo(() => clockOf(zone), [zone]);
+}
+
 /** The attention inbox, newest first, with the unread count. Kept live by useBoardEvents. */
 export function useNotifications() {
   return useQuery({
@@ -415,49 +405,10 @@ export function useModelPrices(enabled = true) {
   });
 }
 
-/** What "Open in terminal" runs here. Read again whenever settings change it, as its preview follows the setting. */
-export function useTerminalInfo(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.terminal,
-    queryFn: ({ signal }) => api<TerminalInfo>("/api/terminal", { signal }),
-    enabled,
-  });
-}
-
 /**
- * Every provider as detected here: its CLI, MCP registration, T3 Code's status and the models scan. The one detection
- * source, shared by Settings → Agents → Providers and every menu that offers a provider. The server answers from its last
- * check, running a new one behind it after a minute; Re-check waits for a new one (and looks for T3 Code again), and
- * providers.changed (the list changed, or a check found something new) asks again.
- * T3 Code's part follows integrations.changed without a refetch.
- */
-export function useProviders(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.providers,
-    queryFn: ({ signal }) => api<ProvidersStatus>("/api/providers", { signal }),
-    staleTime: 60_000,
-    enabled,
-  });
-}
-
-/**
- * Whether the board can start each CLI here: the providers' CLI checks. The hand-off menus also leave out providers
- * the user didn't add (handoffClis). Shared by every card.
- */
-export function useAgentClis(): { data: AgentCliStatus[] | undefined } {
-  const clis = useQuery({
-    queryKey: queryKeys.providerClis,
-    // Only the CLI checks: the menus mustn't wait on `claude mcp list` or the model scans.
-    queryFn: ({ signal }) => api<ProvidersStatus>("/api/providers?parts=cli", { signal }),
-    staleTime: 60_000,
-  });
-  return { data: agentClisOf(clis.data) };
-}
-
-/**
- * The models each CLI lists, for the pickers on the Models page. The server asks the CLIs (a few seconds) and
- * keeps the answer, asking again behind it after ten minutes, so this runs only where it is `enabled`; Rescan waits
- * for a new scan.
+ * The models each CLI lists on the connected machines, for the pickers on the Models page, with the machines that list a
+ * model only some do. Cortex asks the machines (a few seconds the first time) and keeps their answers for ten minutes, so
+ * this runs only where it is `enabled`.
  */
 const agentModelsQuery = {
   queryKey: queryKeys.agentModels,
@@ -472,8 +423,8 @@ export function useAgentModels(enabled: boolean) {
 }
 
 /**
- * The MCP servers the user set up in a provider's CLI, as it lists them (`servers: null` when it can't say), for the
- * warnings that a server a ticket system or automation names isn't there. Off with no provider.
+ * The MCP servers the user set up in a provider's CLI on any connected machine, as they list them (`servers: null` when
+ * none can say), for the warnings that a server a ticket system or automation names isn't there. Off with no provider.
  */
 export function useUserMcpServers(provider: AgentHarness | null) {
   return useQuery({
@@ -503,13 +454,17 @@ export function usePrFix(linkId: string | null, harness: AgentHarness | null = n
   });
 }
 
-/** The board skill's install state per harness. Read on focus too: the user edits the files outside the board. */
-export function useSkillSync() {
+/**
+ * What is at work on a PR link's task (a hand-over, a Sail run, an agent), which the merge dialog warns about before the
+ * Merge button merges anyway. Read each time the dialog opens.
+ */
+export function useMergeWarning(linkId: string) {
   return useQuery({
-    queryKey: queryKeys.skillSync,
-    queryFn: ({ signal }) => api<SkillSyncStatus>("/api/skill-sync", { signal }),
+    queryKey: queryKeys.mergeWarning(linkId),
+    queryFn: ({ signal }) => api<MergeWarning>(`/api/links/${encodeURIComponent(linkId)}/merge`, { signal }),
     staleTime: 0,
-    refetchOnWindowFocus: true,
+    gcTime: 0,
+    retry: false,
   });
 }
 
@@ -522,24 +477,31 @@ export function useBackupStatus() {
   });
 }
 
-/** Images in the project's folder, for the icon picker's Image tab; only asked for while that tab is showing. */
-export function useIconCandidates(projectId: string | null, enabled: boolean) {
+/** How the server's bucket and GitHub backup are doing. Polled while shown. */
+export function useCloudBackups() {
   return useQuery({
-    queryKey: queryKeys.iconCandidates(projectId ?? ""),
-    queryFn: ({ signal }) =>
-      api<IconCandidate[]>(`/api/projects/${encodeURIComponent(projectId ?? "")}/icon-candidates`, { signal }),
-    enabled: enabled && !!projectId,
-    // The folder changes under the board, so a reopened picker looks again.
-    staleTime: 0,
+    queryKey: queryKeys.cloudBackups,
+    queryFn: ({ signal }) => api<CloudBackups>(CLOUD_BACKUPS_PATH, { signal }),
+    refetchInterval: 15_000,
   });
 }
 
-export function useT3ProjectCandidates(enabled: boolean) {
+/**
+ * Images in the project's folder on a machine, with their bytes, for the icon picker's Image tab; only asked for while
+ * that tab is showing and a machine is chosen.
+ */
+export function useIconCandidates(projectId: string | null, machineId: string | null, enabled: boolean) {
   return useQuery({
-    queryKey: queryKeys.t3Projects,
-    queryFn: ({ signal }) => api<T3ProjectCandidate[]>("/api/integrations/t3/projects", { signal }),
-    enabled,
+    queryKey: queryKeys.iconCandidates(projectId ?? "", machineId ?? ""),
+    queryFn: ({ signal }) =>
+      api<ProjectIconCandidates>(
+        `/api/projects/${encodeURIComponent(projectId ?? "")}/icon-candidates?machine=${encodeURIComponent(machineId ?? "")}`,
+        { signal },
+      ),
+    enabled: enabled && !!projectId && !!machineId,
+    // The folder changes under the board, so a reopened picker looks again.
     staleTime: 0,
+    retry: false,
   });
 }
 
@@ -553,7 +515,7 @@ const LAUNCH_OPTIONS_PREFETCH_STALE_MS = 15_000;
 
 /**
  * `?handoff=<id>` for the launch options of a custom hand-off's dialog, which start on its model, and `on=<machine>`
- * for a session that writes code moving a started task to another machine (#234): that machine's options.
+ * for a session that writes code moving a started task to another machine: that machine's options.
  */
 const handoffQuery = (handoffId: string | null | undefined, on?: string | null) => {
   const params = new URLSearchParams();
@@ -580,14 +542,6 @@ const t3LaunchOptionsQuery = (taskId: string, handoffId?: string | null, on?: st
   retry: false,
 });
 
-const projectT3LaunchOptionsQuery = (projectId: string) => ({
-  queryKey: queryKeys.projectT3LaunchOptions(projectId),
-  queryFn: ({ signal }: { signal: AbortSignal }) =>
-    api<T3LaunchOptions>(`/api/projects/${encodeURIComponent(projectId)}/t3-launch-options`, { signal }),
-  gcTime: LAUNCH_OPTIONS_GC_MS,
-  retry: false,
-});
-
 /**
  * Models, refs and defaults for starting a T3 Code thread. Cached briefly (see prefetchT3LaunchOptions) but always
  * refreshed when the dialog opens, since T3 can change between two opens.
@@ -596,15 +550,6 @@ export function useT3LaunchOptions(taskId: string | null, handoffId?: string | n
   return useQuery({
     ...t3LaunchOptionsQuery(taskId ?? "", handoffId, on),
     enabled: !!taskId,
-    staleTime: 0,
-  });
-}
-
-/** The same for a thread about a whole project (Suggest epics). */
-export function useProjectT3LaunchOptions(projectId: string | null) {
-  return useQuery({
-    ...projectT3LaunchOptionsQuery(projectId ?? ""),
-    enabled: !!projectId,
     staleTime: 0,
   });
 }
@@ -621,6 +566,25 @@ const sessionLaunchOptionsQuery = (taskId: string, handoffId?: string | null, on
 });
 
 /**
+ * Where a task on Any machine would go if it started now, or why no machine can take it
+ * (fleet.md#any-machine). Machines' readings come with their heartbeat, not as events, so it is read again each minute
+ * while shown.
+ */
+export function useMachinePickPreview(taskId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.machinePick(taskId),
+    queryFn: ({ signal }) =>
+      api<{ pick: MachinePick | null }>(`/api/tasks/${encodeURIComponent(taskId)}/machine-pick`, { signal }).then(
+        (r) => r.pick,
+      ),
+    enabled,
+    staleTime: 15_000,
+    refetchInterval: enabled ? 60_000 : false,
+    retry: false,
+  });
+}
+
+/**
  * CLIs, branches and the tier's models for the new-session dialog. Cached briefly like T3's (see
  * usePrefetchSessionLaunchOptions) but always refreshed when the dialog opens.
  */
@@ -629,7 +593,7 @@ export function useSessionLaunchOptions(taskId: string | null, handoffId?: strin
 }
 
 /**
- * Whether a started task can move to `to` (a machine's id, or `here`) for a session that writes code (#234), read as
+ * Whether a started task can move to `to` (a machine's id, or `here`) for a session that writes code, read as
  * the window's strip pick changes. Keyed on where the task is, so a pull-back or take-back asks again.
  */
 export function useMoveCheck(
@@ -656,10 +620,8 @@ export function useMoveCheck(
  */
 export function usePrefetchT3LaunchOptions() {
   const queryClient = useQueryClient();
-  return (target: { taskId: string } | { projectId: string }) => {
-    const staleTime = LAUNCH_OPTIONS_PREFETCH_STALE_MS;
-    if ("taskId" in target) void queryClient.prefetchQuery({ ...t3LaunchOptionsQuery(target.taskId), staleTime });
-    else void queryClient.prefetchQuery({ ...projectT3LaunchOptionsQuery(target.projectId), staleTime });
+  return (taskId: string) => {
+    void queryClient.prefetchQuery({ ...t3LaunchOptionsQuery(taskId), staleTime: LAUNCH_OPTIONS_PREFETCH_STALE_MS });
   };
 }
 
@@ -712,24 +674,27 @@ export function useT3ModelCatalog(enabled: boolean) {
   });
 }
 
-/** Directory listing for the add-project folder browser. Empty path = home directory. */
-export function useFsBrowse(path: string, enabled: boolean) {
+/** A machine's sub-folders of `path` for the folder pickers. Empty path = the home folder of the machine's user. */
+export function useMachineFsBrowse(machineId: string | null, path: string, enabled: boolean) {
   return useQuery({
-    queryKey: queryKeys.fsBrowse(path),
-    queryFn: ({ signal }) => api<FsBrowseResult>(`/api/fs/browse?path=${encodeURIComponent(path)}`, { signal }),
-    enabled,
+    queryKey: queryKeys.fsBrowse(machineId ?? "", path),
+    queryFn: ({ signal }) =>
+      api<FsBrowseResult>(
+        `/api/fleet/${encodeURIComponent(machineId ?? "")}/fs/browse?path=${encodeURIComponent(path)}`,
+        {
+          signal,
+        },
+      ),
+    enabled: enabled && machineId !== null,
     staleTime: 10_000,
     retry: false,
   });
 }
 
-/** Delay before reopening a stream the browser gave up on; doubles per failure up to the cap. */
-const RECONNECT_BASE_MS = 500;
-const RECONNECT_MAX_MS = 5000;
-
 /**
  * Subscribes to /events and patches the query cache. Mount once at the app root.
  * On (re)connect the board is refetched, so missed events are never a problem.
+ * It also says when the board has lost its server (`state/connection.ts`): see docs/features/live-sync.md#offline.
  */
 export function useBoardEvents() {
   const queryClient = useQueryClient();
@@ -737,66 +702,61 @@ export function useBoardEvents() {
     let source: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    let stopped = false;
     let connectedOnce = false;
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
+    let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+    const connection = useConnection.getState();
+    const boardReads = followBoardReads(queryClient);
 
+    const lost = () => {
+      connection.send("lost");
+      graceTimer ??= setTimeout(() => connection.send("grace-over"), OFFLINE_GRACE_MS);
+    };
+    /** Every event, pings included, puts off the moment the stream counts as dead. */
+    const heard = () => {
+      clearTimeout(silenceTimer);
+      silenceTimer = setTimeout(reopen, SILENCE_MS);
+    };
     const onReady = () => {
       failures = 0;
-      if (connectedOnce) {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.board });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.archivedTasks });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.trash });
-        void queryClient.invalidateQueries({ queryKey: ["task"] });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailRunsAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailOrchestrateAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sail });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.digests });
+      clearTimeout(graceTimer);
+      graceTimer = undefined;
+      const wasOffline = isOffline();
+      connection.send("ready");
+      heard();
+      if (wasOffline) {
+        // Away for longer than a blink: anything may have changed, the lists no event covers included.
+        boardReads.resync();
+        void queryClient.invalidateQueries();
+      } else if (connectedOnce) {
+        // Down for a blink: any event may have been missed, so everything an event keeps fresh is read again. The
+        // stream also ends when its board is archived, restored or deleted, which the boards list says.
+        boardReads.resync();
+        for (const queryKey of RECONNECT_REFETCHES) void queryClient.invalidateQueries({ queryKey });
       }
       connectedOnce = true;
     };
     const onMessage = (message: MessageEvent) => {
+      heard();
       const event = JSON.parse(message.data as string) as BoardEvent;
       const current = queryClient.getQueryData<BoardSnapshot>(queryKeys.board);
       if (current && eventMovesCards(current, event)) snapshotCardRects();
       queryClient.setQueryData<BoardSnapshot>(queryKeys.board, (board) =>
         board ? applyBoardEvent(board, event) : board,
       );
+      boardReads.heard(event);
+      for (const queryKey of EVENT_REFETCHES[event.type] ?? []) void queryClient.invalidateQueries({ queryKey });
       // The server pairs every task.upserted with a task.detail_changed, so detail only listens to the latter.
       if (event.type === "task.detail_changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.task(event.taskId) });
       }
       // Reset rather than invalidate: a failed refetch keeps stale data, and an open panel should show not found.
-      if (event.type === "task.deleted") {
-        void queryClient.resetQueries({ queryKey: queryKeys.task(event.taskId) });
-        // Its notifications went with it, read or not.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
-      }
-      // Inactive (Show archived off) queries are only marked stale, not refetched.
-      if (event.type === "task.upserted" || event.type === "task.deleted") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.archivedTasks });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.trash });
-        // A rule's "last task" line follows that task (done, archived).
-        void queryClient.invalidateQueries({ queryKey: queryKeys.recurring });
-        // Whether Orchestrate has anything to look at follows the project's tasks.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailOrchestrateAll });
-      }
-      // Also sent when a switch or config changes, so another window's edit refreshes the lanes' scopes.
-      if (event.type === "sail.changed") {
-        // Each write of a Where it runs edit publishes this; refetching the scopes between them would show the edit
-        // half done, and its config writes merge into the cached scope. The edit refetches them once every write is in.
-        if (queryClient.isMutating({ mutationKey: WHERE_MUTATION_KEY }) === 0) {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
-        }
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailRunsAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sailOrchestrateAll });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.sail });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.recurring });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.customAutomations });
-        // An agent drafted an automation, or one was imported or dismissed.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.automationDrafts });
-        // A digest is made, read or dropped.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.digests });
+      if (event.type === "task.deleted") void queryClient.resetQueries({ queryKey: queryKeys.task(event.taskId) });
+      // Each write of a Where it runs edit publishes sail.changed; refetching the scopes between them would show the
+      // edit half done, and its config writes merge into the cached scope. The edit refetches them once every write is in.
+      if (event.type === "sail.changed" && queryClient.isMutating({ mutationKey: WHERE_MUTATION_KEY }) === 0) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sailScopeAll });
       }
       if (event.type === "notification.created") {
         if (queryClient.getQueryData(queryKeys.notifications)) {
@@ -808,35 +768,18 @@ export function useBoardEvents() {
         }
         deliverNotification(event.notification, event.popup);
       }
-      // Read elsewhere (another window, the REST API), or removed with their task.
-      if (event.type === "notifications.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
-      }
-      if (event.type === "integrations.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.integrations });
-        // Patched rather than invalidated: refetching would re-run the CLI and MCP checks on every flip of T3's status.
-        queryClient.setQueryData<ProvidersStatus>(queryKeys.providers, (status) => withT3Status(status, event.t3));
-      }
-      if (event.type === "suggestions.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.suggestions });
-      }
-      // A machine was added, changed or removed, or its connection or install moved on.
-      if (event.type === "fleet.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
-        // A machine connecting or dropping changes what Sail settings say of it.
-        void queryClient.invalidateQueries({ queryKey: [...queryKeys.sail, "fleet"] });
-      }
-      if (event.type === "runner.changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.hostedRunner });
-      }
-      // Added, removed or switched elsewhere (another window, the migration's detection pass): the list follows, and
-      // detection runs again since a new CLI path or provider changes what it checks.
+      // Added, removed or switched elsewhere (another window, a board brought in): the list follows.
       if (event.type === "providers.changed") {
         queryClient.setQueryData<AppSettings>(queryKeys.settings, (settings) =>
           settings ? withPendingSettingsWrites(queryClient, { ...settings, providers: event.providers }) : settings,
         );
-        void queryClient.invalidateQueries({ queryKey: queryKeys.providers });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.agentModels });
+      }
+      // Set elsewhere, or filled in by another browser: every time on screen shows in the new zone, and the days and
+      // weeks in Stats start at another hour.
+      if (event.type === "time_zone.changed") {
+        queryClient.setQueryData<AppSettings>(queryKeys.settings, (settings) =>
+          settings ? withPendingSettingsWrites(queryClient, { ...settings, timeZone: event.timeZone }) : settings,
+        );
       }
       // Restored from a backup: every cached task, setting and list may be another board's now.
       if (event.type === "board.reset") void queryClient.invalidateQueries();
@@ -844,21 +787,58 @@ export function useBoardEvents() {
     // EventSource retries a dropped connection itself, but an error response (e.g. Vite's proxy while
     // the dev server restarts) closes it for good, leaving the board silently stale. Reopen it then.
     const onError = () => {
+      lost();
       if (source?.readyState !== EventSource.CLOSED) return;
-      const delay = Math.min(RECONNECT_BASE_MS * 2 ** failures, RECONNECT_MAX_MS);
+      // An error response doesn't say which: a request does, and goes to sign in when the session is over. The board
+      // itself may be gone (deleted, archived): the boards list says so, and the page then shows it closed.
+      void api(SESSION_PATH).catch(() => {});
+      void refetchAfterStreamClosed(queryClient);
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(connect, reconnectDelay(failures));
       failures += 1;
-      retryTimer = setTimeout(connect, delay);
     };
-    const connect = () => {
+    const reopen = () => {
+      lost();
+      clearTimeout(retryTimer);
+      connect();
+    };
+    const onOffline = () => connection.send("network-lost");
+    // Back on a network: don't wait out the browser's own delay. The stream may even have survived, and then a new one
+    // costs nothing.
+    const onOnline = () => reopen();
+    const open = () => {
+      if (stopped) return;
+      source?.close();
       source = new EventSource(eventsUrl());
+      source.addEventListener("ping", heard);
       source.addEventListener("ready", onReady);
       source.addEventListener("message", onMessage);
       source.addEventListener("error", onError);
     };
+    // The stream names the page's board, as every request does (`boardReady`): opened on the server's default, it
+    // would reconnect to another board once this one is archived. Until the server says, try again as a lost stream does.
+    const connect = () => {
+      if (boardKnown()) return open();
+      void boardReady().then(open, () => {
+        if (stopped) return;
+        lost();
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(connect, reconnectDelay(failures));
+        failures += 1;
+      });
+    };
 
     connect();
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
     return () => {
+      stopped = true;
+      boardReads.stop();
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
       clearTimeout(retryTimer);
+      clearTimeout(graceTimer);
+      clearTimeout(silenceTimer);
       source?.close();
     };
   }, [queryClient]);
@@ -874,8 +854,8 @@ export function useSocialFeed() {
 }
 
 /**
- * Weekly stats for the stats page. No event covers them, so they are read when the page opens, when the period or
- * projects change (a new key) and when the window regains focus, instead of being pushed.
+ * Weekly stats for the stats page. Only a new time zone is pushed to them, so they are read when the page opens, when
+ * the period or projects change (a new key) and when the window regains focus.
  */
 export function useStats(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) {
   return useQuery({
@@ -891,30 +871,5 @@ export function useStats(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) 
     retry: (failures, error) => !(error instanceof ApiError && error.status === 404) && failures < 1,
     // Keeps the old charts up (dimmed by the page) while another period or project loads.
     placeholderData: (previous) => previous,
-  });
-}
-
-/**
- * Every enabled provider's plan limits (docs/features/plan-limits.md), read each time the Stats page opens. The server
- * keeps each read for five minutes, so opening the page again is cheap; nothing polls in the background.
- */
-export function useProviderLimits(providers: ReadonlyArray<AgentHarness>) {
-  return useQuery({
-    queryKey: queryKeys.providerLimits(providers),
-    queryFn: ({ signal }) => api<ProviderLimitsResponse>("/api/provider-limits", { signal }),
-    enabled: providers.length > 0,
-    staleTime: 0,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
-}
-
-/** Refresh: reads every provider's CLI again (at most once a minute; the answer's `refreshAfter` says when next). */
-export function useRefreshProviderLimits(providers: ReadonlyArray<AgentHarness>) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<ProviderLimitsResponse>("/api/provider-limits?refresh=1"),
-    // Nothing on the board changes, so no event carries the answer: it goes into the cache here.
-    onSuccess: (data) => queryClient.setQueryData(queryKeys.providerLimits(providers), data),
   });
 }

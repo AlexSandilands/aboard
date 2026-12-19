@@ -1,9 +1,10 @@
-import { taskLabel, TASK_STATUSES, type TaskDetail } from "@repo/contracts";
+import { movedFromLine, movedFromText, taskLabel, TASK_STATUSES, type TaskDetail } from "@repo/contracts";
 import type { ReactNode } from "react";
 import { ArchiveIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
 
 import { SailEpicButton } from "~/components/sail/SailEpicButton";
 import { Badge } from "~/components/ui/badge";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { Kbd } from "~/components/ui/kbd";
@@ -14,7 +15,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useSetTaskExpanded } from "~/components/board/boardNavigation";
 import { useUpdateTask } from "~/state/mutations";
 import { EpicDeliveryButton, OnEpicBranchChip } from "./EpicDelivery";
-import { RunOnChip } from "./RunOn";
+import { EpicRunOnChip, RunOnChip } from "./RunOn";
 import { importPendingLabel } from "./import.logic";
 import { resolutionLabel } from "./resolution.logic";
 import type { TaskPanelLayout } from "./sections.logic";
@@ -122,6 +123,14 @@ export function TaskPanelHeader({
     <header className={inWindow ? WINDOW_TOP_BAR_CLASS : PANEL_TOP_BAR_CLASS}>
       {inWindow ? null : <ClosePanelButton onClose={onClose} />}
       <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{taskLabel(task)}</span>
+      {task.movedFrom ? (
+        <Tooltip>
+          <TooltipTrigger render={<span className="min-w-0 truncate text-xs text-muted-foreground" />}>
+            {movedFromText(task.movedFrom)}
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">{movedFromLine(task.movedFrom)}</TooltipPopup>
+        </Tooltip>
+      ) : null}
       {task.kind === "epic" ? (
         // An epic's column follows its tasks, so there is nothing to pick.
         <Tooltip>
@@ -135,28 +144,30 @@ export function TaskPanelHeader({
           </TooltipPopup>
         </Tooltip>
       ) : (
-        <Select
-          value={task.status}
-          items={STATUS_ITEMS}
-          onValueChange={(value) => {
-            if (value) setStatus(value);
-          }}
-        >
-          <SelectTrigger variant="ghost" size="xs" aria-label="Status">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup alignItemWithTrigger={false} matchTriggerWidth={false}>
-            {STATUS_ITEMS.map((status) => {
-              const gated = !hasPlan && status.value !== "backlog";
-              return (
-                <SelectItem key={status.value} value={status.value} disabled={gated}>
-                  {status.label}
-                  {gated ? <span className="text-muted-foreground"> · needs a plan</span> : null}
-                </SelectItem>
-              );
-            })}
-          </SelectPopup>
-        </Select>
+        <EditingControls>
+          <Select
+            value={task.status}
+            items={STATUS_ITEMS}
+            onValueChange={(value) => {
+              if (value) setStatus(value);
+            }}
+          >
+            <SelectTrigger variant="ghost" size="xs" aria-label="Status">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup alignItemWithTrigger={false} matchTriggerWidth={false}>
+              {STATUS_ITEMS.map((status) => {
+                const gated = !hasPlan && status.value !== "backlog";
+                return (
+                  <SelectItem key={status.value} value={status.value} disabled={gated}>
+                    {status.label}
+                    {gated ? <span className="text-muted-foreground"> · needs a plan</span> : null}
+                  </SelectItem>
+                );
+              })}
+            </SelectPopup>
+          </Select>
+        </EditingControls>
       )}
       {resolution ? (
         <Badge variant="secondary" size="sm">
@@ -164,27 +175,32 @@ export function TaskPanelHeader({
         </Badge>
       ) : null}
       <OnEpicBranchChip task={task} />
-      {task.kind === "epic" ? null : <RunOnChip task={task} />}
+      <EditingControls>
+        {task.kind === "epic" ? <EpicRunOnChip task={task} /> : <RunOnChip task={task} />}
+      </EditingControls>
       {archived ? (
         <Badge variant="warning" size="sm">
           Archived
         </Badge>
       ) : null}
       {fetching ? (
-        <span className="flex min-w-0 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <Spinner size="xs" />
-          {fetching}
+        // It names the machine, so on a phone it gives way first: the callout below says it in full.
+        <span className="flex min-w-0 shrink-[100] items-center gap-1.5 text-xs text-muted-foreground" title={fetching}>
+          <Spinner size="xs" className="shrink-0" />
+          <span className="truncate">{fetching}</span>
         </span>
       ) : null}
       <div className="ms-auto flex shrink-0 items-center gap-1.5">
-        {task.status === "done" && !archived && task.kind !== "epic" ? (
-          <Button variant="outline" size="xs" onClick={() => updateTask({ id: task.id, archived: true })}>
-            <ArchiveIcon />
-            Archive
-          </Button>
-        ) : null}
-        {task.kind === "epic" ? <EpicDeliveryButton epic={task} /> : null}
-        {task.kind === "epic" ? <SailEpicButton epic={task} /> : null}
+        <EditingControls>
+          {task.status === "done" && !archived && task.kind !== "epic" ? (
+            <Button variant="outline" size="xs" onClick={() => updateTask({ id: task.id, archived: true })}>
+              <ArchiveIcon />
+              Archive
+            </Button>
+          ) : null}
+          {task.kind === "epic" ? <EpicDeliveryButton epic={task} /> : null}
+          {task.kind === "epic" ? <SailEpicButton epic={task} /> : null}
+        </EditingControls>
         <SectionsMenu layout={layout} />
         {inWindow ? (
           <>

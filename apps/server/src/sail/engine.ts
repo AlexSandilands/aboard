@@ -1,31 +1,34 @@
 import { SAIL_ACTOR, clockTime, taskLabel, type SailEngineSettings, type SailRun, type Project } from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
-import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
 import { rateLimitOf, type RateLimitHit } from "../integrations/gitHost.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/gitHosts.ts";
 import type { HeldFreshness } from "../integrations/fleet/freshness.ts";
 import { elapsed, logInfo, messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
+import { asRequester } from "../services/requester.ts";
 import type { Services } from "../services/types.ts";
-import { agentHold } from "./limits.ts";
+import { agentHold, machineAgentHold } from "./limits.ts";
 import type { Placement } from "./placement.ts";
 import { sendReminders } from "./reminders.ts";
 import {
+  NO_BASE_MERGE_CHECK,
   NO_RUNNER,
+  MachineWaitError,
+  RunAbandonedError,
   type ActionResult,
   type Automation,
   type AutomationConfig,
+  type BaseMergeCheck,
   type Candidate,
   type Runner,
   type RunPatch,
-  type Standby,
 } from "./types.ts";
 
 export const SAIL_TICK_MS = 60_000;
 const DEFAULT_BOARD_URL = "http://127.0.0.1:5317";
 /** Board events come in bursts (a move publishes several); one pass after the burst is enough. */
 export const SAIL_DEBOUNCE_MS = 1_000;
-/** Background actions that aren't agents (shell commands, digests) going at once; the rest wait for a later pass. */
+/** Background actions that aren't agents (shell commands, scripts) going at once; the rest wait for a later pass. */
 export const SAIL_BACKGROUND_MAX = 4;
 /** How long a run deferred for a rate limit waits when the host didn't say when the limit resets. */
 export const RATE_LIMIT_FALLBACK_MS = 10 * 60_000;
@@ -59,8 +62,8 @@ export function createSailEngine(deps: {
   bus: EventBus;
   runner?: Runner;
   gitHosts?: GitHostActions;
-  /** Git for actions that read a project's repository (Review PRs classifying a head move). */
-  runGit?: RunGit;
+  /** A machine's check of how a PR's head moved, for Review PRs (`pr.baseMergeCheck`). */
+  baseMergeCheck?: BaseMergeCheck;
   /** The repository a project's folder pushes to (its `origin`), for checks that read the git host. */
   repoOf?: (project: Project) => Promise<{ host: string; repo: string } | null>;
   /** Where the user opens the board; actions put it in agent prompts. */
@@ -86,7 +89,6 @@ export function createSailEngine(deps: {
 }): SailEngine {
   const runner = deps.runner ?? NO_RUNNER;
   const gitHosts = deps.gitHosts ?? NO_GIT_HOSTS;
-  const runGit = deps.runGit ?? defaultRunGit;
   const now = deps.now ?? (() => new Date());
   const log = deps.log ?? console;
   const inFlight = new Set<Promise<void>>();
@@ -164,7 +166,8 @@ export function createSailEngine(deps: {
     run: SailRun,
     candidate: Candidate,
     config: AutomationConfig,
-    standby: Standby | null,
+    /** Whether the automation is still on where the run was recorded: asked before its agent is sent or started. */
+    stillOn: () => boolean,
   ) => {
     const s = deps.services();
     const startedAt = Date.now();
@@ -175,21 +178,29 @@ export function createSailEngine(deps: {
         self(() => s.sail.update(run.id, patch));
       };
       // The action's synchronous part counts as the engine's own write; changes it makes after an await don't.
-      const result = await self(() =>
+      const requester = { kind: "automation" as const, id: automation.key, name: automation.title };
+      const perform = () =>
         automation.act(candidate, {
           services: s,
-          runner: { start: (request) => runner.start(request, update) },
+          // Turned off, paused or put in Preview meanwhile: an agent still on its way doesn't start
+          // (fleet.md#the-dispatch-fence), whatever the automation asks itself.
+          runner: {
+            start: (request) => {
+              const stillWanted = () => stillOn() && (request.stillWanted?.() ?? true);
+              return runner.start({ ...request, stillWanted }, update);
+            },
+          },
           gitHosts,
-          runGit,
+          baseMergeCheck: deps.baseMergeCheck ?? NO_BASE_MERGE_CHECK,
           engine: s.sail.engine(),
           boardUrl: deps.boardUrl?.() ?? DEFAULT_BOARD_URL,
           config,
           run: started,
           actor: SAIL_ACTOR,
           update,
-          ...(standby ? { standby } : {}),
-        }),
-      );
+          stillWanted: stillOn,
+        });
+      const result = await self(() => asRequester(requester, perform));
       const finished = self(() => s.sail.finish(run.id, result));
       logEnded(s, finished, startedAt);
       ended(finished);
@@ -207,6 +218,32 @@ export function createSailEngine(deps: {
           log.warn(`[sail] couldn't record ${automation.key} deferring: ${messageOf(finishError)}`);
           return;
         }
+      }
+      // Stopped on purpose (fleet.md#stopping-a-running-task): nothing for anyone to look at.
+      if (error instanceof RunAbandonedError) {
+        try {
+          const summary = `Stopped: ${error.message}`;
+          const stopped = self(() => s.sail.finish(run.id, { status: "skipped", summary }));
+          logEnded(s, stopped, startedAt);
+          ended(stopped);
+        } catch (finishError) {
+          log.warn(`[sail] couldn't record ${automation.key} stopping: ${messageOf(finishError)}`);
+        }
+        return;
+      }
+      // The machine can't take it yet (another run works in the project's plain folder): nothing failed, and the key is
+      // given up so a later pass starts it.
+      if (error instanceof MachineWaitError) {
+        try {
+          const waits = self(() =>
+            s.sail.finish(run.id, { status: "skipped", release: true, summary: `Waits: ${error.message}` }),
+          );
+          logEnded(s, waits, startedAt);
+          ended(waits);
+        } catch (finishError) {
+          log.warn(`[sail] couldn't record ${automation.key} waiting: ${messageOf(finishError)}`);
+        }
+        return;
       }
       try {
         const failed = self(() =>
@@ -231,11 +268,11 @@ export function createSailEngine(deps: {
     run: SailRun,
     candidate: Candidate,
     config: AutomationConfig,
-    standby: Standby | null,
+    stillOn: () => boolean,
   ) => {
     const counted = Boolean(automation.background) && !automation.needsAgent;
     if (counted) background += 1;
-    const done = act(automation, run, candidate, config, standby).finally(() => {
+    const done = act(automation, run, candidate, config, stillOn).finally(() => {
       inFlight.delete(done);
       if (counted) background -= 1;
       // A finished agent run or background action frees a slot that held candidates are waiting for.
@@ -275,6 +312,7 @@ export function createSailEngine(deps: {
     const withEpicLive = s.sail.projectsWithEpicOn(automation, true);
     const projects = s.projects
       .list()
+      .filter((project) => deps.placement?.looksAt?.(automation, project.id) ?? true)
       .map((project) => ({ project, resolved: s.sail.resolve(automation, project.id) }))
       .flatMap(({ project, resolved }) =>
         (resolved.enabled || withEpicOn.has(project.id)) &&
@@ -307,8 +345,6 @@ export function createSailEngine(deps: {
       return resolved;
     };
 
-    // A runner standing in for its board while it is away (Orchestrate's standby): the check and its runs know it.
-    const standby = deps.placement?.standby?.(automation) ?? null;
     const candidates = await automation.check({
       services: s,
       engine: allDry && !engine.dryRun ? { ...engine, dryRun: true } : engine,
@@ -319,8 +355,17 @@ export function createSailEngine(deps: {
       wake: schedule,
       gitHosts,
       repoOf: deps.repoOf ?? (() => Promise.resolve(null)),
-      ...(standby ? { standby } : {}),
+      ...(deps.placement?.reviewsOthersIn
+        ? { reviewsOthersIn: (projectId: string) => deps.placement!.reviewsOthersIn!(projectId) }
+        : {}),
       ...(deps.placement?.handsOver ? { handsOver: (taskId: string) => deps.placement!.handsOver!(taskId) } : {}),
+      ...(deps.placement?.handsOverByRoom ? { handsOverByRoom: true } : {}),
+      ...(deps.placement?.picksFor
+        ? {
+            picksFor: (taskId: string, roomOf: (machineId: string) => number) =>
+              deps.placement!.picksFor!(taskId, roomOf),
+          }
+        : {}),
       ...(deps.placement
         ? {
             ownsTask: (taskId: string) => deps.placement!.owns({ dedupeKey: "", summary: "", taskId }, automation),
@@ -378,12 +423,24 @@ export function createSailEngine(deps: {
       // Its host's API limit ran out: unrecorded, so the first pass after the reset starts it.
       if (candidate.gitHost && held.has(candidate.gitHost.toLowerCase())) continue;
       // Held candidates aren't recorded: a later pass picks them up once there is room.
-      if (automation.needsAgent && !candidate.startsNoAgent && agentHold(s, engine, at)) continue;
+      // Sent to a machine, or going there with its task, it is that machine's: its limits and its clock hold it.
+      const sentTo = deps.placement?.sendsTo?.(candidate, automation) ?? null;
+      const ranOn = sentTo ? null : (deps.placement?.countsOn?.(candidate, automation) ?? null);
+      const agent = (automation.needsAgent && !candidate.startsNoAgent) || ranOn !== null;
+      const on = sentTo?.id ?? ranOn;
+      if (agent && (on ? machineAgentHold(s, on, at) : agentHold(s, engine, at))) continue;
       if (automation.background && !automation.needsAgent && background >= SAIL_BACKGROUND_MAX) continue;
-      const run = self(() => s.sail.record({ automation: automation.key, candidate, dryRun: false }));
+      const run = self(() => s.sail.record({ automation: automation.key, candidate, dryRun: false, sentTo, ranOn }));
       if (!run) continue;
-      const done = launch(automation, run, candidate, config, standby);
-      // Quick board changes run one after another; agent runs and slow actions (shell commands, digests) go on in
+      const stillOn = () => {
+        const current = deps.services();
+        if (current.sail.status().paused || current.sail.engine().dryRun) return false;
+        if (projectId && current.sail.isAutoPaused(automation.key, projectId)) return false;
+        const resolvedNow = current.sail.resolve(automation, projectId, epicId);
+        return resolvedNow.enabled && !resolvedNow.preview;
+      };
+      const done = launch(automation, run, candidate, config, stillOn);
+      // Quick board changes run one after another; agent runs and slow actions (shell commands, scripts) go on in
       // the background.
       if (!automation.needsAgent && !automation.background) await done;
     }

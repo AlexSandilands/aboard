@@ -1,11 +1,17 @@
 import type { SailRun } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
+import { placementTo } from "../../test/sail.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS } from "../../integrations/gitHosts.ts";
-import { RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts";
+import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Runner, type RunnerRequest } from "../types.ts";
 import { SAIL_START_PLANNED, notStartable, START_POLL_MS, startPlanned } from "./startPlanned.ts";
+import { asOwner } from "../../test/signIn.ts";
+import { machineWorkingAgents } from "../limits.ts";
+import { ownersTask, projectOnMachine } from "../../test/tasks.ts";
 
+/** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
 const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 
 const engines: SailEngine[] = [];
@@ -35,6 +41,10 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
     start: (request, update = () => {}) => {
       requests.push(request);
       const taskId = request.run.taskId!;
+      // Handed over as it starts: the machine holds the task from then on (handOverFirst).
+      if (!s.holds.get(taskId)) {
+        repos.holds.insert({ taskId, machineId: machine.id, heldAt: new Date().toISOString() });
+      }
       if (behaviour.abandon) {
         // A task started by hand while the runner waited for T3 Code.
         s.tasks.move(taskId, { status: "in_progress" }, "user");
@@ -61,10 +71,14 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
       return Promise.resolve({ ...patch, result: null });
     },
   };
+  // Placed as Cortex places it: a start hands the task to the machine its project runs on, which the test's machine
+  // can always take. The fake runner stands in for the hand-over and the start sent with it.
+  const noMachine = { machine: null, wait: { reason: "no-machine", detail: "" } } as const;
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
     runner,
+    placement: placementTo(() => h.services, noMachine),
     boardUrl: () => "http://127.0.0.1:5317",
     debounceMs: 5,
     tickMs: 1_000_000,
@@ -72,9 +86,17 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
     ...(opts.now ? { now: opts.now } : {}),
   });
   engines.push(engine);
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const repos = createRepos(h.db);
+  const machine = s.fleet.add({
+    instanceId: "engine-1",
+    name: "engine",
+    routes: [{ kind: "socket", deviceId: "d-1" }],
+  });
+  /** How many tasks the machine starts at once: Cortex starts as many as it has room for. */
+  const machineCap = (maxConcurrent: number) => s.sail.setMachineLimits(machine.id, { maxConcurrent });
+  const project = projectOnMachine(s, machine.id, "Alpha", "github.com/acme/app");
   const task = (title: string, extra: { sail?: boolean | null; blockedBy?: string[]; noPlan?: boolean } = {}) =>
-    s.tasks.create({
+    ownersTask(s, {
       projectId: project.id,
       title,
       ...(extra.noPlan ? {} : { plan }),
@@ -97,7 +119,21 @@ function setup(opts: { now?: () => Date; behaviour?: Behaviour } = {}) {
   const runs = (): SailRun[] => s.sail.runsForProject(project.id);
   const turnOn = (config?: Record<string, unknown>) =>
     s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on", ...(config ? { config } : {}) });
-  return { ...h, s, behaviour, requests, engine, project, task, pass, runs, turnOn, thread };
+  return {
+    ...h,
+    s,
+    behaviour,
+    requests,
+    engine,
+    machine,
+    project,
+    machineCap,
+    task,
+    pass,
+    runs,
+    turnOn,
+    thread,
+  };
 }
 
 describe("start planned tasks: eligibility", () => {
@@ -132,7 +168,7 @@ describe("start planned tasks: eligibility", () => {
     s.tasks.update(archived.id, { archived: true }, "user");
     const inProgress = task("In progress");
     s.tasks.move(inProgress.id, { status: "in_progress" }, "agent");
-    s.tasks.create({ projectId: project.id, title: "Epic", kind: "epic" });
+    ownersTask(s, { projectId: project.id, title: "Epic", kind: "epic" });
     turnOn();
     await pass();
     expect(runs()).toEqual([]);
@@ -152,22 +188,46 @@ describe("start planned tasks: eligibility", () => {
   it("starts a task a machine holds that is still in Planned, since its run goes to that machine", () => {
     const { s, task } = setup();
     const held = { ...s.tasks.summary(task("Held").id), sail: true };
-    const hold = { machineId: "m", machineName: "engine", since: new Date().toISOString(), waiting: 0 };
+    const hold = { machineId: "m", machineName: "engine", since: new Date().toISOString() };
     // A start that handed it over and then failed before the agent moved it: the next one goes to the machine again.
     expect(notStartable({ ...held, hold })).toBeNull();
     expect(notStartable({ ...held, hold, status: "in_progress" })).toBe("it's no longer in Planned");
   });
 
-  it("leaves a flagged task in a project with no folder, instead of failing a run for it", async () => {
+  it("starts a held Planned task on a machine with room for one: it is counted waiting there, not twice", async () => {
+    const { machineCap, machine, s, task, pass, requests, turnOn } = setup();
+    const a = task("A");
+    task("B");
+    asOwner(() => s.holds.place(a.id, machine.id, "user"));
+    turnOn();
+    machineCap(1);
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
+  });
+
+  it("starts two held Planned tasks at a cap of two, and keeps a third, unheld one waiting", async () => {
+    const { machineCap, machine, s, task, pass, requests, turnOn } = setup();
+    const a = task("A");
+    const b = task("B");
+    task("C");
+    asOwner(() => s.holds.place(a.id, machine.id, "user"));
+    asOwner(() => s.holds.place(b.id, machine.id, "user"));
+    turnOn();
+    machineCap(2);
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
+  });
+
+  it("leaves a flagged task in a project with no repository, instead of failing a run for it", async () => {
     const { s, pass, runs, requests, project } = setup();
     const general = s.projects.create({ title: "General" });
-    s.tasks.create({ projectId: general.id, title: "Update the deck", plan, sail: true });
+    ownersTask(s, { projectId: general.id, title: "Update the deck", plan, sail: true });
     s.sail.setScope("project", general.id, SAIL_START_PLANNED, { mode: "on" });
     await pass();
     expect(requests).toEqual([]);
     expect(runs()).toEqual([]);
     expect(s.sail.runsForProject(general.id)).toEqual([]);
-    expect(project.workspaceRoot).not.toBeNull();
+    expect(project.repository).not.toBeNull();
   });
 
   it("starts a task once its last blocker is Done", async () => {
@@ -183,14 +243,14 @@ describe("start planned tasks: eligibility", () => {
   });
 
   it("starts tasks in board order, as many as the cap allows", async () => {
-    const { s, task, engine, pass, requests, turnOn, thread } = setup();
+    const { machineCap, s, task, engine, pass, requests, turnOn, thread } = setup();
     const a = task("A");
     const b = task("B");
     const c = task("C");
     // Drag C to the top of Planned.
     s.tasks.move(c.id, { status: "planned", beforeId: a.id }, "user");
     turnOn();
-    s.sail.updateEngine({ maxConcurrent: 2 });
+    machineCap(2);
     await engine.pass();
     expect(requests.map((r) => r.run.taskId)).toEqual([c.id, a.id]);
     await engine.idle();
@@ -205,8 +265,8 @@ describe("start planned tasks: eligibility", () => {
 
 describe("start planned tasks: agent settings", () => {
   it("runs with the automation's settings, then the board's agent defaults, then the built-in ones", async () => {
-    const { s, task, pass, requests, turnOn, project } = setup();
-    s.sail.updateEngine({ maxConcurrent: 10 });
+    const { machineCap, s, task, pass, requests, turnOn, project } = setup();
+    machineCap(10);
     // Built-in: nothing set anywhere.
     turnOn();
     task("One");
@@ -255,14 +315,14 @@ describe("start planned tasks: preview", () => {
   });
 
   it("gives no room to a task the engine would drop: outside an epic that is on, in a project that is off", async () => {
-    const { s, task, pass, requests, project } = setup();
-    const beta = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+    const { machine, s, task, pass, requests, project } = setup();
+    const beta = projectOnMachine(s, machine.id, "Beta", "github.com/acme/beta");
     const inEpic = task("In the epic");
     const epic = s.tasks.createEpic({ projectId: project.id, title: "On" }, [inEpic.id], "user");
     // Ahead of everything, in a project that is off: it must not take the only slot.
     const outside = task("Outside the epic");
     s.tasks.update(outside.id, { priority: true }, "user");
-    const live = s.tasks.create({ projectId: beta.id, title: "Live", plan, sail: true });
+    const live = ownersTask(s, { projectId: beta.id, title: "Live", plan, sail: true });
     s.sail.setScope("epic", epic.id, SAIL_START_PLANNED, { mode: "preview" }, project.id);
     s.sail.setScope("project", beta.id, SAIL_START_PLANNED, { mode: "on" });
     await pass();
@@ -272,16 +332,16 @@ describe("start planned tasks: preview", () => {
 
 describe("start planned tasks: priority", () => {
   it("starts priority tasks first, whatever their project or position", async () => {
-    const { s, task, engine, project, requests, turnOn } = setup();
-    const beta = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
+    const { machine, machineCap, s, task, engine, project, requests, turnOn } = setup();
+    const beta = projectOnMachine(s, machine.id, "Beta", "github.com/acme/beta");
     const a = task("A");
     const b = task("B");
-    const urgent = s.tasks.create({ projectId: beta.id, title: "Urgent", plan, sail: true, priority: true });
+    const urgent = ownersTask(s, { projectId: beta.id, title: "Urgent", plan, sail: true, priority: true });
     const c = task("C");
     s.tasks.update(c.id, { priority: true }, "user");
     turnOn();
     s.sail.setScope("project", beta.id, SAIL_START_PLANNED, { mode: "on" });
-    s.sail.updateEngine({ maxConcurrent: 3 });
+    machineCap(3);
     await engine.pass();
     expect(requests.map((r) => r.run.taskId)).toEqual([c.id, urgent.id, a.id]);
     expect(requests.map((r) => r.run.taskId)).not.toContain(b.id);
@@ -343,6 +403,36 @@ describe("start planned tasks: limits", () => {
     expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
   });
 
+  it("frees a machine's slot once its task is Done, though the machine still holds it while the thread works", async () => {
+    const { machineCap, machine, s, task, pass, requests, turnOn, thread } = setup();
+    const a = task("A");
+    turnOn();
+    machineCap(1);
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
+    thread(a.id, "working");
+    s.tasks.move(a.id, { status: "done" }, "agent");
+    // The hold outlives Done while the thread works (sync.ts' stillWorking), but the slot is free.
+    expect(s.holds.get(a.id)?.machineId).toBe(machine.id);
+    expect(machineWorkingAgents(s, machine.id, new Date())).toBe(0);
+    const b = task("B");
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
+  });
+
+  it("counts a machine's working thread against its slots while the task is open", async () => {
+    const { machineCap, machine, s, task, pass, turnOn, thread } = setup();
+    const a = task("A");
+    turnOn();
+    machineCap(1);
+    await pass();
+    thread(a.id, "working");
+    for (const status of ["in_progress", "review", "planned"] as const) {
+      s.tasks.move(a.id, { status }, "agent");
+      expect(machineWorkingAgents(s, machine.id, new Date())).toBe(1);
+    }
+  });
+
   it("keeps counting a working thread whose task was turned manual", async () => {
     const { s, task, pass, requests, turnOn, thread } = setup();
     const a = task("A");
@@ -358,7 +448,7 @@ describe("start planned tasks: limits", () => {
     expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
   });
 
-  it("frees the slot when the thread is archived or settled, or the task is Done, but not while it is in Review", async () => {
+  it("frees the slot when the thread is archived or settled, but not while the task is in Review", async () => {
     const { s, task, pass, requests, turnOn, thread } = setup();
     const a = task("A");
     task("B");
@@ -379,9 +469,6 @@ describe("start planned tasks: limits", () => {
     s.tasks.move(c, { status: "review" }, "agent");
     await pass();
     expect(requests).toHaveLength(3);
-    s.tasks.move(c, { status: "done" }, "agent");
-    await pass();
-    expect(requests).toHaveLength(4);
   });
 
   it("doesn't let a failed task at the top of Planned use up the room of the tasks below it", async () => {
@@ -400,7 +487,7 @@ describe("start planned tasks: limits", () => {
 
   it("doesn't count a task still in its grace period twice", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
-    const { s, task, engine, requests, turnOn, behaviour } = setup();
+    const { machineCap, task, engine, requests, turnOn, behaviour } = setup();
     const a = task("A");
     const b = task("B");
     turnOn();
@@ -408,7 +495,7 @@ describe("start planned tasks: limits", () => {
     behaviour.onStart = () => {};
     await engine.pass();
     expect(requests.map((r) => r.run.taskId)).toEqual([a.id]);
-    s.sail.updateEngine({ maxConcurrent: 2 });
+    machineCap(2);
     await engine.pass();
     expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
   });
@@ -501,12 +588,12 @@ describe("start planned tasks: limits", () => {
   });
 
   it("counts a larger cap's working threads, and ignores the cap in a dry run", async () => {
-    const { s, task, pass, requests, runs, turnOn, thread } = setup();
+    const { machineCap, s, task, pass, requests, runs, turnOn, thread } = setup();
     const a = task("A");
     task("B");
     task("C");
     turnOn();
-    s.sail.updateEngine({ maxConcurrent: 2 });
+    machineCap(2);
     await pass();
     // Both slots go at once: the fake agents start and move their tasks within the pass.
     expect(requests).toHaveLength(2);
@@ -521,8 +608,11 @@ describe("start planned tasks: limits", () => {
 
 describe("start planned tasks: one attempt per entry into Planned", () => {
   it("doesn't start a task again once it has a run, but does when it re-enters Planned", async () => {
-    const { s, task, pass, requests, turnOn, behaviour, thread } = setup();
+    const { machineCap, s, task, pass, requests, turnOn, behaviour, thread } = setup();
     const t = task("Flagged");
+    // Room for two: back in Planned, the task its machine still holds counts as one waiting to start there
+    // (machineTaken), which takes the one slot its own start needs.
+    machineCap(2);
     behaviour.onStart = (_r, id) => {
       s.tasks.move(id, { status: "in_progress" }, "agent");
     };
@@ -538,8 +628,13 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
   });
 
   it("never retries a failed start, flags the task and notifies, until the task re-enters Planned", async () => {
-    const { s, task, pass, runs, requests, turnOn, behaviour } = setup({ behaviour: { fail: "T3 isn't connected" } });
+    const { machineCap, s, task, pass, runs, requests, turnOn, behaviour } = setup({
+      behaviour: { fail: "T3 isn't connected" },
+    });
     const t = task("Flagged");
+    // Room for two: back in Planned, the task its machine still holds counts as one waiting to start there
+    // (machineTaken), which takes the one slot its own start needs.
+    machineCap(2);
     turnOn();
     await pass();
     await pass();
@@ -697,6 +792,16 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     expect(requests[0]?.prompt).toContain('read the skill "implement" at /home/u/.claude/skills/implement/SKILL.md');
   });
 
+  it("gives the agent the text of a skill the board holds, rather than a path on the server", async () => {
+    const { s, task, pass, requests, turnOn } = setup();
+    task("Flagged");
+    s.skills.add({ name: "implement", body: "---\nname: implement\n---\nWrite the test first." });
+    turnOn({ skill: { source: "global", name: "implement", path: "~/.claude/skills/implement/SKILL.md" } });
+    await pass();
+    expect(requests[0]?.prompt).toContain('follow the skill "implement":\n\nWrite the test first.');
+    expect(requests[0]?.prompt).not.toContain("SKILL.md");
+  });
+
   it("starts a task of an integration epic from the epic's branch, whatever Start from says", async () => {
     const { s, task, pass, requests, turnOn } = setup();
     const t = task("Flagged");
@@ -710,31 +815,27 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
 });
 
 describe("start planned tasks: skipped when no longer eligible", () => {
-  it("leaves a task it would hand to a machine while its project waits for held tasks", async () => {
+  it("leaves a project with a repository and no folder alone, but on a cloud server", async () => {
     const { s, task, turnOn } = setup();
     task("Flagged");
     turnOn();
-    const waiting = {
-      action: "archive" as const,
-      taskIds: ["x"],
-      tasks: ["#9"],
-      machines: ["engine"],
-      requestedAt: "",
-    };
-    const check = (handsOver: boolean) =>
+    const check = (cloud: boolean) =>
       startPlanned.check({
         services: s,
         engine: s.sail.engine(),
         now: new Date(),
-        projects: s.projects
-          .list()
-          .map((project) => ({ project: { ...project, waiting }, config: startPlanned.defaults, dryRun: false })),
+        projects: s.projects.list().map((project) => ({
+          project: { ...project, workspaceRoot: null, t3ProjectId: null, repository: "github.com/acme/app" },
+          config: startPlanned.defaults,
+          dryRun: false,
+        })),
         board: null,
-        handsOver: () => handsOver,
+        handsOver: () => true,
+        ...(cloud ? { handsOverByRoom: true } : {}),
       });
-    expect(await check(true)).toEqual([]);
-    // Started here, nothing is handed over: the wait doesn't hold it back.
-    expect(await check(false)).toHaveLength(1);
+    expect(await check(false)).toEqual([]);
+    // The project runs on the test's machine, which has room for it.
+    expect(await check(true)).toHaveLength(1);
   });
 
   it("skips a task whose flag was switched off between the check and the action", async () => {
@@ -747,13 +848,16 @@ describe("start planned tasks: skipped when no longer eligible", () => {
       now: new Date(),
       projects: s.projects.list().map((project) => ({ project, config: startPlanned.defaults, dryRun: false })),
       board: null,
+      // As Cortex asks: the start hands the task to the machine it runs on.
+      handsOver: () => true,
+      handsOverByRoom: true,
     });
     s.tasks.update(t.id, { sail: false }, "user");
     const result = await startPlanned.act(candidate!, {
       services: s,
       runner: { start: () => Promise.reject(new Error("must not run")) },
       gitHosts: NO_GIT_HOSTS,
-      runGit: () => Promise.reject(new Error("must not run git")),
+      baseMergeCheck: NO_BASE_MERGE_CHECK,
       engine: s.sail.engine(),
       boardUrl: "http://127.0.0.1:5317",
       config: startPlanned.defaults,

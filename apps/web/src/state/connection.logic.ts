@@ -1,0 +1,74 @@
+// Whether an open board still hears from its server (docs/features/live-sync.md#offline).
+
+import type { BoardList } from "@repo/contracts";
+
+/**
+ * How long live updates may be gone before the board says so. A proxy ending a long request, or a restart during an
+ * update, is over sooner, and a banner that flashes by would only startle.
+ */
+export const OFFLINE_GRACE_MS = 4_000;
+
+/** The server pings every 25 seconds, so a stream this quiet is dead even when the browser hasn't noticed. */
+export const SILENCE_MS = 60_000;
+
+/** Delay before reopening a stream the browser gave up on; doubles per failure up to the cap. */
+const RECONNECT_BASE_MS = 500;
+const RECONNECT_MAX_MS = 5_000;
+export const reconnectDelay = (failures: number): number =>
+  Math.min(RECONNECT_BASE_MS * 2 ** failures, RECONNECT_MAX_MS);
+
+/**
+ * `opening`: the first connection hasn't been made, so there is no board to keep. `live`: updates come in. `dropped`:
+ * they stopped, and may be back in a moment. `offline`: they are gone; the board is read-only.
+ */
+export type ConnectionPhase = "opening" | "live" | "dropped" | "offline";
+
+/**
+ * `ready`: the stream is open. `lost`: it ended or went quiet. `grace-over`: it has been gone for OFFLINE_GRACE_MS.
+ * `network-lost`: the browser says it has no network, which needs no grace.
+ */
+export type ConnectionEvent = "ready" | "lost" | "grace-over" | "network-lost";
+
+export function nextPhase(phase: ConnectionPhase, event: ConnectionEvent): ConnectionPhase {
+  if (event === "ready") return "live";
+  // A page that never got its board shows its own loading and error states.
+  if (phase === "opening") return "opening";
+  switch (event) {
+    case "lost":
+      return phase === "live" ? "dropped" : phase;
+    case "grace-over":
+      return phase === "dropped" ? "offline" : phase;
+    case "network-lost":
+      return "offline";
+  }
+}
+
+/** What an edit made while offline answers: it was never sent. */
+export const OFFLINE_MESSAGE = "This board is offline, so nothing was saved. Try again once it has reconnected.";
+
+/**
+ * What `EditingControls` does with what it wraps: `hidden` only for a pure edit action (`hideWhenArchived`) on an
+ * archived board, which never takes an edit again; otherwise it stays on screen, `disabled` while the board takes no
+ * edits, so what only reads (a title, a status, a settings page) is still there.
+ */
+export function editingControlsState(
+  board: { archived: boolean; offline: boolean },
+  { ofServer = false, hideWhenArchived = false }: { ofServer?: boolean; hideWhenArchived?: boolean } = {},
+): "enabled" | "disabled" | "hidden" {
+  if (ofServer) return board.offline ? "disabled" : "enabled";
+  if (board.archived && hideWhenArchived) return "hidden";
+  return board.archived || board.offline ? "disabled" : "enabled";
+}
+
+/** Whether the board this page shows takes writes: only an open one does (an archived or failed board refuses them). */
+export function currentBoardTakesWrites(list: Pick<BoardList, "current" | "boards"> | undefined): boolean {
+  return list?.boards.find(({ id }) => id === list.current)?.state === "open";
+}
+
+/** The task whose notifications opening it answers: none until the boards list says this board is open to writes. */
+export function taskToMarkRead(
+  taskId: string | null,
+  list: Pick<BoardList, "current" | "boards"> | undefined,
+): string | null {
+  return taskId && currentBoardTakesWrites(list) ? taskId : null;
+}

@@ -6,11 +6,10 @@ import {
   PR_SETTLE_MS,
   agentAtWorkOn,
   busyLinks,
+  linkedAgents,
   leftBehind,
   implementingThread,
   prWaitsForAgent,
-  runAgentWorking,
-  terminalRunWorking,
   type PrAgentWaitInput,
 } from "./runThreads.ts";
 import type { T3ThreadSnapshot, TaskLink } from "./schemas.ts";
@@ -20,7 +19,7 @@ const NOW = Date.parse("2026-11-03T12:00:00Z");
 let n = 0;
 function thread(
   id: string,
-  extra: { role?: "followup"; snapshot?: Partial<T3ThreadSnapshot> | null; createdAt?: string } = {},
+  extra: { role?: "followup"; snapshot?: Partial<T3ThreadSnapshot> | null; createdAt?: string; syncedAt?: string } = {},
 ): TaskLink {
   n += 1;
   return {
@@ -29,7 +28,7 @@ function thread(
     kind: "t3_thread",
     url: `t3code://threads/env/${id}`,
     label: null,
-    syncedAt: null,
+    syncedAt: extra.syncedAt ?? null,
     createdAt: extra.createdAt ?? "2026-11-03T08:00:00Z",
     ref: { environmentId: "env", threadId: id },
     snapshot: extra.snapshot === null ? null : { title: id, status: "idle", ...extra.snapshot },
@@ -192,53 +191,18 @@ describe("busyLinks and agentAtWorkOn", () => {
   });
 });
 
-describe("terminalRunWorking", () => {
-  const SESSION_ID = "00000000-0000-4000-8000-000000000000";
-  /** A terminal run that ended (its session opened) at 11:00. */
-  const opened = (extra: Partial<SailRun> = {}) => run({ runner: "terminal", sessionId: SESSION_ID, ...extra });
-  /** The run's session as the board last read it. */
-  const read = (status: "busy" | "idle" | "running" | "not_running", syncedAt: string | null, id = "s"): TaskLink => {
-    const link = session(id, "idle") as Extract<TaskLink, { kind: "agent_session" }>;
-    return { ...link, snapshot: { status, inApp: false }, syncedAt };
-  };
-
-  it("follows the run's session once it was read after the run ended", () => {
-    const at = Date.parse("2026-11-03T11:30:00Z");
-    expect(terminalRunWorking({ links: [read("busy", "2026-11-03T11:20:00Z")] }, opened(), at)).toBe(true);
-    // Codex and Copilot only say whether they run: an open terminal of theirs still counts.
-    expect(terminalRunWorking({ links: [read("running", "2026-11-03T11:20:00Z")] }, opened(), at)).toBe(true);
-    expect(terminalRunWorking({ links: [read("idle", "2026-11-03T11:20:00Z")] }, opened(), at)).toBe(false);
-    expect(terminalRunWorking({ links: [read("not_running", "2026-11-03T11:20:00Z")] }, opened(), at)).toBe(false);
-    // `working` counts only an agent at work itself.
-    expect(runAgentWorking({ links: [read("running", "2026-11-03T11:20:00Z")] }, opened(), at, true)).toBe(false);
-    expect(runAgentWorking({ links: [read("busy", "2026-11-03T11:20:00Z")] }, opened(), at, true)).toBe(true);
-  });
-
-  it("counts a session not read since the run ended for ten minutes", () => {
-    // Read as the board linked it, before the CLI had started.
-    const links = [read("idle", "2026-11-03T10:59:59Z")];
-    expect(terminalRunWorking({ links }, opened(), Date.parse("2026-11-03T11:05:00Z"))).toBe(true);
-    expect(terminalRunWorking({ links }, opened(), Date.parse("2026-11-03T11:10:00Z"))).toBe(false);
-    // A CLI that links itself hasn't yet.
-    expect(terminalRunWorking({ links: [] }, opened({ sessionId: null }), Date.parse("2026-11-03T11:05:00Z"))).toBe(
-      true,
-    );
-  });
-
-  it("finds a self-linked session by when it was linked, and ignores runs that weren't in a terminal", () => {
-    const at = Date.parse("2026-11-03T11:30:00Z");
-    const before = { ...read("busy", "2026-11-03T11:20:00Z", "old"), createdAt: "2026-11-03T10:00:00Z" };
-    const after = { ...read("idle", "2026-11-03T11:20:00Z", "new"), createdAt: "2026-11-03T11:01:00Z" };
-    expect(terminalRunWorking({ links: [before, after] }, opened({ sessionId: null }), at)).toBe(false);
-    expect(
-      terminalRunWorking({ links: [before] }, opened({ sessionId: null }), Date.parse("2026-11-03T11:20:00Z")),
-    ).toBe(false);
-    expect(
-      terminalRunWorking({ links: [read("busy", "2026-11-03T11:20:00Z")] }, opened({ runner: "headless" }), at),
-    ).toBe(false);
-    expect(
-      terminalRunWorking({ links: [read("busy", "2026-11-03T11:20:00Z")] }, opened({ status: "running" }), at),
-    ).toBe(false);
+describe("linkedAgents", () => {
+  it("counts every agent that isn't done, but no thread here the poll lost sight of", () => {
+    const fresh = new Date(NOW).toISOString();
+    const links = [
+      thread("ask", { role: "followup", snapshot: { status: "working" }, syncedAt: fresh }),
+      thread("lost", { snapshot: { status: "working" }, syncedAt: "2026-11-01T00:00:00Z" }),
+      thread("done", { snapshot: { status: "done" }, syncedAt: fresh }),
+      session("a", "busy"),
+      session("b", "idle"),
+      session("c", "running"),
+    ];
+    expect(linkedAgents({ links }, NOW).map((l) => l.id)).toEqual(["link-ask", "session-a", "session-c"]);
   });
 });
 

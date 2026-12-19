@@ -49,11 +49,17 @@ describe("parseSettingsTarget", () => {
       group: "agents",
       anchor: "agents.providers.claude-code.cli-path",
     });
-    expect(redirectSettingsTarget("integrations.copilot")).toBe("agents.providers.copilot-cli");
-    expect(redirectSettingsTarget("integrations.copilot.cli")).toBe("agents.providers.copilot-cli.mcp");
-    expect(redirectSettingsTarget("integrations.copilot.cli-path")).toBe("agents.providers.copilot-cli.cli-path");
-    expect(redirectSettingsTarget("integrations.t3-code.connection")).toBe("agents.providers.t3-code.status");
-    expect(redirectSettingsTarget("integrations.codex.status")).toBe("agents.providers.codex.status");
+    // A provider the board no longer offers lands on the Providers section.
+    expect(redirectSettingsTarget("integrations.copilot")).toBe("agents.providers");
+    expect(redirectSettingsTarget("integrations.copilot.cli-path")).toBe("agents.providers");
+    // Status, MCP and pairing rows went with each machine's card, which the CLI path row opens.
+    expect(redirectSettingsTarget("integrations.t3-code.connection")).toBe("agents.providers.t3-code");
+    expect(redirectSettingsTarget("agents.providers.t3-code.pairing")).toBe("agents.providers.t3-code");
+    expect(redirectSettingsTarget("integrations.codex.status")).toBe("agents.providers.codex.cli-path");
+    expect(redirectSettingsTarget("agents.providers.claude-code.mcp")).toBe("agents.providers.claude-code.cli-path");
+    expect(redirectSettingsTarget("agents.providers.t3-code.open-links-in")).toBe(
+      "agents.providers.t3-code.open-links-in",
+    );
     // What stayed in Integrations stays put, and a lookalike prefix isn't moved.
     expect(redirectSettingsTarget("integrations.github.poll-prs")).toBe("integrations.github.poll-prs");
     expect(redirectSettingsTarget("integrations.codexes")).toBe("integrations.codexes");
@@ -90,13 +96,15 @@ describe("providers in the list", () => {
     expect(providerOfTarget(null)).toBeNull();
   });
 
-  it("shows only Providers on Agents until one is added, and every other group's sections", () => {
+  it("shows only Providers and Custom hand-offs on Agents until one is added, and every other group's sections", () => {
     const agents = settingsGroup("agents");
-    expect(visibleSections(agents, []).map((s) => s.id)).toEqual(["agents.providers"]);
+    // No provider can be added yet, but a machine starts the custom hand-offs.
+    expect(visibleSections(agents, []).map((s) => s.id)).toEqual(["agents.providers", "agents.handoffs"]);
     expect(visibleSections(agents, [{ id: "codex" }]).map((s) => s.id)).toEqual([
       "agents.providers",
       "agents.models",
       "agents.handoffs",
+      "agents.skills",
       "agents.operations",
     ]);
     expect(visibleSections(settingsGroup("tasks"), undefined)).toBe(settingsGroup("tasks").sections);
@@ -106,6 +114,27 @@ describe("providers in the list", () => {
     const board = settingsGroup("board");
     expect(visibleSections(board, undefined).map((s) => s.id)).not.toContain("board.desktop");
     expect(visibleSections(board, undefined, true).map((s) => s.id)).toContain("board.desktop");
+  });
+
+  it("shows the board's Time zone, in the nav and the palette", () => {
+    expect(visibleSections(settingsGroup("board"), undefined).map((s) => s.id)).toContain("board.time-zone");
+    expect(settingsPaletteEntries().map((e) => e.target)).toContain("board.time-zone");
+  });
+
+  it("shows Devices right below Fleet, then Boards, then Move server", () => {
+    const ids = visibleSections(settingsGroup("server"), undefined).map((s) => s.id);
+    const after = (id: string) => ids[ids.indexOf(id) + 1];
+    expect([after("server.fleet"), after("server.devices"), after("server.boards")]).toEqual([
+      "server.devices",
+      "server.boards",
+      "server.moves",
+    ]);
+    expect(settingsPaletteEntries().map((e) => e.target)).toContain("server.devices");
+  });
+
+  it("shows a project's checks, which its machines run and propose", () => {
+    expect(visibleSections(settingsGroup("project"), undefined).map((s) => s.id)).toContain("project.checks");
+    expect(settingsPaletteEntries().map((e) => e.target)).toContain("project.checks");
   });
 });
 
@@ -136,6 +165,7 @@ describe("settingsPaletteEntries", () => {
       "Settings: Agents",
       "Settings: Sail",
       "Settings: Integrations",
+      "Settings: Server",
       "Settings: Projects",
     ]);
     const review = entries.find((e) => e.target === "tasks.review");
@@ -174,7 +204,6 @@ describe("settingsPaletteEntries", () => {
 
   it("sends a board row a project overrides, in that project's scope, to the project's row", () => {
     expect(redirectSettingsTarget("tasks.planning.skill", "p1")).toBe("project.overrides.plan-skill");
-    expect(redirectSettingsTarget("tasks.review.skill", "p1")).toBe("project.overrides.review-skill");
     expect(redirectSettingsTarget("agents.operations.reviewer", "p1")).toBe("project.overrides.reviewer");
     // Through an older move too.
     expect(redirectSettingsTarget("tasks.review.model", "p1")).toBe("project.overrides.reviewer");
@@ -189,11 +218,22 @@ describe("settingsPaletteEntries", () => {
   });
 });
 
+describe("the Server group", () => {
+  it("reads targets from when its sections were in Integrations", () => {
+    expect(parseSettingsTarget("integrations.fleet")).toEqual({ group: "server", anchor: "server.fleet" });
+    expect(redirectSettingsTarget("integrations.devices.add")).toBe("server.devices.add");
+    expect(redirectSettingsTarget("integrations.boards.files")).toBe("server.boards.files");
+    expect(redirectSettingsTarget("integrations.server.move")).toBe("server.moves.move");
+    expect(redirectSettingsTarget("integrations.terminal")).toBe("integrations");
+    expect(redirectSettingsTarget("integrations.github.app")).toBe("integrations.github.app");
+  });
+});
+
 describe("the Sail tabs", () => {
   it("doesn't read targets from before the rename (ADR 0024)", () => {
     expect(redirectSettingsTarget("autopilot.limits.quiet-hours")).toBe("autopilot.limits.quiet-hours");
     expect(parseSettingsTarget("autopilot.automations")).toBeNull();
-    expect(parseSettingsTarget("integrations.fleet")).toEqual({ group: "integrations", anchor: "integrations.fleet" });
+    expect(parseSettingsTarget("server.fleet")).toEqual({ group: "server", anchor: "server.fleet" });
   });
 
   it("knows which tab a target is on", () => {

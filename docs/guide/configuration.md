@@ -4,73 +4,78 @@ The defaults work for most people; nothing here is required.
 
 ## Data
 
-Everything lives in `~/.aboard/`. Set `ABOARD_HOME` to use a different folder. The browser and the
-desktop app share it, so it's one board however you open it.
+With **This computer** chosen at the [first run](install.md), Cortex keeps everything in `~/.aboard-cortex/`, and
+this computer's runner, which runs its tasks, keeps its own in `~/.aboard-runner/`. `ABOARD_CORTEX_HOME` moves
+Cortex's folder however you start it. The runner's folder depends on what starts it:
+
+- **The app, `aboard-server --cortex` or `pnpm start`:** `ABOARD_RUNNER_HOME`. `ABOARD_HOME` there names the old
+  board server's folder, to bring boards in from.
+- **The [background service](fleet.md#a-board-on-a-machine-without-the-app):** `ABOARD_HOME`, kept from the shell that
+  installed it. If it names the old board server's folder, the runner keeps a folder of its own and Cortex reads the old
+  boards from there.
+- **A Cortex started without `--cortex`, as in the [cloud](hosting.md), or a runner started with `--runner`:** `ABOARD_HOME`.
+
+The browser and the
+desktop app open the same Cortex, so you see the same boards however you open them. If you have
+[several boards](boards.md), each has a folder of its own in there.
+
+The board server from before Cortex kept its data in `~/.aboard/`. Cortex only reads it, to
+[bring those boards in](install.md#bringing-your-old-boards-into-cortex).
 
 ## Network and ports
 
-The server only listens on `127.0.0.1`, port 4317. Set `ABOARD_PORT` to move it. All environment
-variables use the `ABOARD_` prefix. A [runner](fleet.md) on another machine listens on port 4318 by default:
-[which address agents use](connect-agents.md#on-a-machine-that-runs-tasks-for-your-board).
+Cortex on this computer listens only on `127.0.0.1`, port 4319, and its runner on port 4318. Set `ABOARD_CORTEX_PORT`
+and `ABOARD_RUNNER_PORT` to move them when the app, `--cortex` or `pnpm start` runs them; the background service's runner
+takes `ABOARD_PORT` instead. `ABOARD_PORT` and `ABOARD_BIND` are also what a Cortex started without `--cortex`, or a runner
+started with `--runner`, listens by. All environment variables
+use the `ABOARD_` prefix. With `ABOARD_CORTEX_BIND=private` Cortex also listens on your network and tailnet, only for
+[machines that connect to it](fleet.md#a-machine-that-connects-by-itself): a caller from another computer needs a
+credential of its own, and the board's page opens on this computer alone. A [runner](fleet.md) on another machine
+listens on port 4318 by default: [which address agents use](connect-agents.md).
 
 Once a day the board downloads [LiteLLM](https://github.com/BerriAI/litellm)'s model price list from GitHub, to
 estimate what agents' tokens would cost at API prices. Nothing about you or your board is sent. Turn it off in
 **Settings → Integrations → Model prices**; estimates then use the prices built into the board. The last list fetched
-is kept in `~/.aboard/model-prices.json`, so being offline still has prices.
+is kept in `~/.aboard-cortex/model-prices.json`, so being offline still has prices.
 
-## Access token
+## Who gets in
 
-Set `ABOARD_TOKEN` to require a bearer token on the API and the MCP endpoint. With a token set, open the UI at `http://127.0.0.1:4317/#token=<token>`; the page keeps it for the browser tab and strips it from the address bar. Agents send it as an `Authorization: Bearer` header.
+Cortex on this computer uses `local` sign-in: anything that calls it from this computer, you, the desktop app and your
+agents, is let in as you, with no token, and nothing from another computer is. Cortex has no shared access token:
+`ABOARD_TOKEN` is refused. A Cortex others reach signs you in another way, and gives each agent a credential of its own
+([hosting guide](hosting.md#sign-in)).
 
 ## Backup and restore
 
-The board is one SQLite file in the data dir. To keep a copy off the machine, open **Settings → Board → Data**
-and click **Set up backup**. It asks for a folder (`<data dir>/backup` unless you pick another), then where to
-push:
+Each board is one SQLite file in Cortex's data folder. Back it up under **Settings → Board → Data → Backup**, on each
+board if you have [several](boards.md#backups):
 
-- **Create a private GitHub repo**, with the [GitHub CLI](https://cli.github.com/) (`gh`) signed in as you
-  (`gh auth login`).
-- **Use an existing repo**: paste its URL and click **Check**. The board checks your git can read it and lists
-  the machines already backing up to it.
-- **Keep backups on this machine**: commits stay in the folder only.
+- **GitHub**: **Connect…** backs the board up to a private repository of yours every hour, signing in with a deploy
+  key the server makes, so it never uses your own git login or a token. The steps are in
+  [Backing up to GitHub](hosting.md#backing-up-to-github). Use a private repository: task text, notes and links end up
+  in its history for good. Several boards, and several servers, can share one repository: each writes into a folder of
+  its own.
+- **Bucket**: a copy of the whole server in S3-compatible storage, within seconds of each change. It is set where the
+  server is started ([The bucket](hosting.md#the-bucket)).
 
-It then turns backup on and takes the first backup, showing whether it was committed and pushed. The server writes
-the board as JSON into that folder (one file per task), commits when anything changed, and pushes using your
-machine's git credentials, so no token is stored. Use a private repo: task text, notes and links end
-up in its history for good. The T3 token and the backup settings are never exported.
-
-While backups have no remote, the section says **Local only: commits aren't pushed**, with a **Connect GitHub**
-button that opens the same steps. The rows below it change the folder, remote, machine name and interval later.
-
-To stop using a folder, click **Clear** beside **Change** on the Folder row: backup turns off and the board forgets
-the folder, but keeps the remote and machine name. **Reset…** at the end of the section forgets all of them (the
-machine name goes back to the host name), turns backup off and brings **Set up backup** back, so you can go
-through the steps again. Neither deletes anything: the folder, its backups and the remote stay where they are and
-the board just stops using them. Setting up the same folder again later carries on from its history.
-
-Several machines can share one backup repo: each writes into a folder of its own, named after the machine
-(the host name, kept from the first backup, unless you set **Machine name** in the same section). Give each machine a different name; a
-name another machine's folder already has is refused. Renaming a machine moves its folder on the next backup.
-A backup repo made by an earlier version, with the board at its root, is moved into this machine's folder by
-the first backup after you update, and the inbox tells you so. Update every machine that backs up to that
-repo: older versions refuse a repo laid out this way rather than write over it.
+The row says when neither is set up. Backing up to a folder on this machine only, with your own git, isn't available on
+Cortex yet.
 
 **Restore…** in the same section brings things back from any backup commit, while the board keeps running. Pick a
-machine's folder (this machine's by default) and a commit, then either:
+folder of the repository under **Machine** (this board's own by default) and a commit, then either:
 
 - **Tasks**: the tasks missing from the board or changed since that backup. Tick the ones you want back; a
   changed task is replaced by the backup's version.
 - **Whole board**: replaces the board with the backup, after you type RESTORE. The board as it was is copied
-  beside the database first (`data.sqlite.before-restore-<time>`). This machine's own setup (the backup folder,
-  the T3 token, Sail's pause) stays. Restoring another machine's folder asks whether this is the same board
-  on new hardware, in which case this machine takes that folder over and backs up into it, or a new board, which
-  keeps backing up to this machine's own folder.
+  beside the database first (`data.sqlite.before-restore-<time>`). This board's own setup (the backup's repository and key,
+  Sail's pause) stays. Restoring another folder asks whether this is the same board on a new server, in which case
+  this board takes that folder over and backs up into it, or a new board, which keeps backing up to its own folder.
 
 ### Working across machines
 
-To carry on with tasks on another machine (the desktop at home, the laptop on the road), back both machines up to
-the same repo, then on the machine you're switching to open **Settings → Board → Data → Move tasks…**. Pick the
-other machine (the list says how old its last backup is: anything done there since isn't in it). The task list
+To take tasks over from another board or server that backs up to the same repository, open **Settings → Board → Data
+→ Move tasks…** on the board they should go to, and pick the other one's folder (the list says how old its last
+backup is: anything done there since isn't in it). The task list
 starts on open work, newest first: done tasks, tasks archived there and ones that can't come over are hidden until
 you change the filters above it. Search by number (`#57`) or title, narrow it to a project or status, and use
 **Select all shown** to tick everything the filters show; tasks you ticked stay ticked when a filter hides them.
@@ -99,6 +104,7 @@ pnpm backup import <folder|file>         # restore a whole board; stop the serve
 pnpm backup import <folder|file> --force # replace an existing board (the old file is kept beside it)
 pnpm backup restore-task <folder|file> 42   # put task #42 back, with its plan and history
 pnpm backup import <repo> --machine laptop  # a backup repo with several machines: pick one
+pnpm backup export --board Personal      # with several boards: any of these on another board than the first
 ```
 
 A folder can be a backup repo, one machine's folder in it, or an older backup with the board at its root.
@@ -108,14 +114,15 @@ A backup taken by an older version restores into a newer one. See
 
 ## Desktop app
 
-The desktop app, for Windows and Linux, starts the server for you and keeps it running in the tray. Get it
-from the [releases](https://github.com/AlexSandilands/aboard/releases) or, on Arch, the board's pacman repo (see the
+The desktop app, for Windows and Linux, starts Cortex for you and keeps it running in the tray. Get it from the
+[releases](https://github.com/AlexSandilands/aboard/releases) or, on Arch, the board's pacman repo (see the
 [README](../../README.md#install)).
 
-- Closing the window hides it to the tray; agents can still reach MCP. **Quit** from the tray stops the
-  server.
-- The tray menu has **Copy MCP URL** and **Start at login** (starts hidden in the tray).
-- If a server is already running on the port, the app uses it instead of starting a second one.
+- Closing the window hides it to the tray; agents can still reach MCP. **Quit** from the tray stops the server the
+  app started. One the Linux background service runs keeps running.
+- The tray menu has **Copy MCP URL** (this computer's runner's `/mcp`, which agents here register), **Where the server runs…**, **Start at login** (starts
+  hidden in the tray) and **Restart server**.
+- If Cortex is already running on its port, the app uses it instead of starting a second one.
 - Links to PRs, tickets and T3 Code threads open in your browser or T3 Code, not inside the app.
 - Server logs are in `%APPDATA%\Aboard\logs\server.log` on Windows and `~/.config/Aboard/logs/server.log` on
   Linux.

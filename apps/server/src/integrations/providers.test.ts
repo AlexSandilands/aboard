@@ -142,7 +142,6 @@ function service(
     t3Refresh?: () => Promise<unknown>;
     models?: (harness: string, refresh: boolean) => Promise<AgentModelsStatus>;
     onChange?: () => void;
-    t3Home?: string;
     userHome?: string;
   } = {},
 ) {
@@ -170,7 +169,6 @@ function service(
     mcpUrl: () => BOARD,
     host: () => host(opts.env),
     userHome: opts.userHome ?? "/home/u",
-    ...(opts.t3Home ? { t3Home: opts.t3Home } : {}),
     t3Status: () => opts.t3 ?? T3_OFF,
     ...(opts.t3Refresh ? { t3Refresh: opts.t3Refresh } : {}),
     ...(opts.models ? { models: opts.models } : {}),
@@ -594,7 +592,8 @@ describe("providers: an expired answer", () => {
   });
 });
 
-describe("providers: checks behind served answers, on the board", () => {
+// A machine's runner checks its own agent apps; Cortex has none (cortex.ts refuses providers and agentModels).
+describe("providers: checks behind served answers, on a machine's runner", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -615,6 +614,7 @@ describe("providers: checks behind served answers, on the board", () => {
       antigravityModels: vi.fn<() => Promise<string>>(() => Promise.resolve("gemini")),
     };
     const h = createTestHarness({
+      role: "runner",
       pollers: true,
       integrations: {
         providerProbes: {
@@ -786,10 +786,12 @@ describe("providers: seeding from detection", () => {
   });
 });
 
+// As a machine's runner answers them, for the machine's own agent apps.
 describe("GET /api/providers", () => {
   it("serves the status and refreshes on request", async () => {
     const version = vi.fn<(exe: string) => Promise<string>>(() => Promise.resolve("2.0.0"));
     const h = createTestHarness({
+      role: "runner",
       integrations: {
         providerProbes: {
           resolve: (command) => `/bin/${command}`,
@@ -814,6 +816,7 @@ describe("GET /api/providers", () => {
 describe("GET /api/providers/:id/mcp-servers", () => {
   it("answers with the servers that provider's CLI lists, null when it can't say, and refuses an unknown one", async () => {
     const h = createTestHarness({
+      role: "runner",
       integrations: {
         listUserMcpServers: (provider) => Promise.resolve(provider === "codex" ? ["jira", "github"] : null),
       },
@@ -836,6 +839,7 @@ describe("GET /api/providers: T3 Code started after the board", () => {
     mkdirSync(join(t3Home, "userdata"));
     const origin = "http://127.0.0.1:3773";
     const h = createTestHarness({
+      role: "runner",
       t3Home,
       integrations: {
         providerProbes: { resolve: () => null, version: () => Promise.resolve("2.0.0"), readFile: () => null },
@@ -888,35 +892,5 @@ describe("providers: the CLI-only answer", () => {
     await svc.status();
     expect(version).toHaveBeenCalledTimes(4);
     expect(claudeMcp).toHaveBeenCalled();
-  });
-});
-
-describe("providers: T3 Code's Antigravity profiles", () => {
-  it("lists a stray file at a link path on Antigravity, in the full check only, and sees a repair at once", async () => {
-    const root = mkdtempSync(join(tmpdir(), "providers-t3-links-"));
-    try {
-      const t3Home = join(root, "t3");
-      const userHome = join(root, "home");
-      mkdirSync(join(userHome, ".gemini", "config", "skills"), { recursive: true });
-      const profile = join(t3Home, "userdata", "providers", "antigravity", "abcdef0123456789");
-      mkdirSync(join(profile, "config"), { recursive: true });
-      writeFileSync(join(profile, "config", "skills"), "IntxLNK\x01");
-      const { svc } = service({}, { t3Home, userHome });
-      expect(providerOf(await svc.status(), "antigravity").t3Links).toEqual([
-        { profile: "abcdef0123456789", path: "config/skills", kind: "placeholder" },
-      ]);
-      expect(providerOf(await svc.status(), "claude-code").t3Links).toBeUndefined();
-      expect(providerOf(await svc.status(false, "cli"), "antigravity").t3Links).toBeUndefined();
-      expect(svc.repairT3AntigravityLink({ profile: "abcdef0123456789", path: "config/skills" })).toEqual([]);
-      // Still inside the minute's cache of the other checks.
-      expect(providerOf(await svc.status(), "antigravity").t3Links).toEqual([]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it("has no check without T3 Code's home", async () => {
-    const { svc } = service({});
-    expect(providerOf(await svc.status(), "antigravity").t3Links).toBeUndefined();
   });
 });

@@ -3,6 +3,7 @@ import {
   SAIL_ORCHESTRATE,
   SAIL_TASK_SESSIONS,
   BRAND,
+  activeWorkingBranch,
   ranWhere,
   taskHandoffPrompt,
   taskLabel,
@@ -21,6 +22,7 @@ import {
 } from "../../services/taskSessions.ts";
 import {
   defineAutomation,
+  MachineWaitError,
   RunAbandonedError,
   WorktreeHeadError,
   type ActionResult,
@@ -29,6 +31,7 @@ import {
 } from "../types.ts";
 import { orchestrateDefaults, orchestrateSchema } from "./orchestrate.ts";
 import { workingAgents } from "./startPlanned.ts";
+import { roomOnMachine } from "../limits.ts";
 
 export { SAIL_TASK_SESSIONS };
 
@@ -48,12 +51,17 @@ export function sessionPr(task: Pick<TaskSummary, "links">): { link: PrLink; bra
   return null;
 }
 
-/** Where the session works: the open PR's branch at its head, else a new branch (an integration epic's, from it). */
+/**
+ * Where the session works: the open PR's branch at its head, else the branch made when the task was reassigned to
+ * another machine, else a new branch (an integration epic's, from it).
+ */
 export function sessionWorkspace(
-  task: Pick<TaskSummary, "links" | "integrationBranch">,
+  task: Pick<TaskSummary, "links" | "integrationBranch" | "workingBranch">,
 ): Pick<RunnerRequest, "workspace" | "expectHead"> {
   const pr = sessionPr(task);
   if (pr) return { workspace: { branch: pr.branch }, expectHead: pr.head };
+  const working = activeWorkingBranch(task);
+  if (working) return { workspace: { branch: working } };
   return task.integrationBranch ? { workspace: { prBase: task.integrationBranch } } : {};
 }
 
@@ -61,9 +69,12 @@ export function sessionWorkspace(
 export function taskSessionPrompt(input: { task: TaskSummary; boardUrl: string; note: string }): string {
   const { task } = input;
   const pr = sessionPr(task);
+  const working = activeWorkingBranch(task);
   const where = pr
     ? `Your work goes on the task's open pull request (${pr.link.url}): your worktree starts from its branch \`${pr.branch}\`, and the workspace note below says how to push to it. Don't open another pull request.`
-    : "Work from earlier sessions may only be on their own branches or worktrees, which you can't see: read the task's notes, steps and Logbook (get_task) first, and pick up from what they say is done.";
+    : working
+      ? `Your work goes on the task's branch \`${working}\`, which your worktree starts from; the workspace note below says how to push to it.`
+      : "Work from earlier sessions may only be on their own branches or worktrees, which you can't see: read the task's notes, steps and Logbook (get_task) first, and pick up from what they say is done.";
   return [
     taskHandoffPrompt({ task, boardUrl: input.boardUrl, mode: "work", linkedThread: true }),
     "",
@@ -104,30 +115,18 @@ const ASK_AGAIN = "ask for a new session with start_task_session if the task is 
 /**
  * Why a run of Task sessions can't be retried, or null. A skipped run did nothing (the task moved on, or got an
  * agent). A failed one is retried by running its request again, which only works while the request is open (not
- * dropped or passed to a machine, from the last TASK_SESSION_RETRY_MS) and Orchestrate is on in its project. Refused
- * otherwise, so a retry never reports success for nothing. On a task a machine whose Sail looks after it holds,
- * the retry of a run that machine made goes there (services/heldEdits.ts), which judges it by its own copy of the
- * request; a run the board made before the hand-over is refused.
+ * dropped, from the last TASK_SESSION_RETRY_MS) and Orchestrate is on in its project. Refused otherwise, so a retry
+ * never reports success for nothing.
  */
 export function retryRefusal(run: SailRun, services: Services | undefined): string | null {
   if (run.status === "skipped") return `That session was skipped, so there is nothing to retry: ${ASK_AGAIN}`;
   // Without the board's services (a test catalogue) only the run itself can be judged.
   if (!services) return null;
-  // A run that machine made is its to judge (the retry goes there, services/heldEdits.ts); one the board made before
-  // the hand-over isn't, since its request stayed here.
-  const holder = run.taskId ? services.taskSessions.holder(run.taskId) : null;
-  if (holder) {
-    return run.machine?.id === holder.id
-      ? null
-      : `The task is now held by ${holder.name}, whose own Sail looks after it: ${ASK_AGAIN}`;
-  }
   const id = requestIdOf(run.dedupeKey);
   const request = id ? services.taskSessions.get(id) : null;
   if (!request || request.droppedAt !== null) {
     return `Its request was dropped${request?.droppedReason ? ` (${request.droppedReason})` : ""}: ${ASK_AGAIN}`;
   }
-  // The machine ran it, and has the task no longer: the board never runs a request it passed on.
-  if (request.passedTo !== null) return `Its request went to the machine that held the task then: ${ASK_AGAIN}`;
   if (Date.now() - Date.parse(request.createdAt) > TASK_SESSION_RETRY_MS) {
     return `Its request is more than a day old, so its note may no longer fit: ${ASK_AGAIN}`;
   }
@@ -158,7 +157,7 @@ export const taskSessions = defineAutomation({
   fields: [],
   defaults: orchestrateDefaults,
   retryRefusal: (run, _runs, services) => retryRefusal(run, services),
-  check: ({ services, projects, engine, now }) => {
+  check: ({ services, projects, engine, now, handsOver }) => {
     const on = new Map(projects.map((scope) => [scope.project.id, scope]));
     const candidates: Array<{ candidate: Candidate; preview: boolean }> = [];
     for (const request of services.taskSessions.open()) {
@@ -174,17 +173,6 @@ export const taskSessions = defineAutomation({
         services.taskSessions.drop(request.id, "it waited too long for room to run");
         continue;
       }
-      // These hold a retried request too (its run failed, and the user or Orchestrate retried it): it would never run,
-      // and the retry said it would, so it is dropped with a note rather than left to expire unseen. Forgotten, so
-      // Orchestrate's next ask, which goes to the machine, isn't held back by the hour's rule.
-      const machine = services.taskSessions.heldElsewhere(task.id);
-      if (machine) {
-        services.taskSessions.forget(
-          request.id,
-          `${taskLabel(task)} is now held by ${machine}, whose own Sail looks after it`,
-        );
-        continue;
-      }
       const scope = on.get(task.projectId);
       if (!scope) {
         services.taskSessions.drop(request.id, "Orchestrate is off in its project");
@@ -196,6 +184,8 @@ export const taskSessions = defineAutomation({
           summary: `start a session on ${taskLabel(task)} "${task.title}"`,
           taskId: task.id,
           data: { requestId: request.id },
+          // A cloud server gives the task to its machine, which starts the session under its own limits.
+          ...(!services.sail.runsAgents() && handsOver?.(task.id) ? { startsNoAgent: true } : {}),
           preview: `Orchestrate's note for the session:\n${request.note}`,
         },
         preview: scope.dryRun,
@@ -203,8 +193,10 @@ export const taskSessions = defineAutomation({
     }
     const previewed = candidates.filter((c) => c.preview).map((c) => c.candidate);
     if (engine.dryRun) return previewed;
-    const fresh = candidates.filter((c) => !c.preview).map((c) => c.candidate);
-    if (fresh.length === 0) return previewed;
+    const actual = candidates.filter((c) => !c.preview).map((c) => c.candidate);
+    const handOvers = actual.filter((c) => c.startsNoAgent);
+    const fresh = actual.filter((c) => !c.startsNoAgent);
+    if (fresh.length === 0) return [...handOvers, ...previewed];
     // As Start planned: the engine's cap counts runs, which for T3 end once the thread starts, so leave room for the
     // threads still working.
     const agents = services.sail
@@ -212,10 +204,12 @@ export const taskSessions = defineAutomation({
       .filter((a) => a.needsAgent)
       .map((a) => a.key);
     const running = services.sail.usage(agents, new Date(0).toISOString()).active;
-    return [
-      ...fresh.slice(0, Math.max(0, engine.maxConcurrent - running - workingAgents(services, now))),
-      ...previewed,
-    ];
+    const atWork = running + workingAgents(services, now);
+    const room = Math.min(
+      engine.maxConcurrent - atWork - services.sail.agentsElsewhere(),
+      roomOnMachine(services.sail.machineShare(now), atWork),
+    );
+    return [...handOvers, ...fresh.slice(0, Math.max(0, room)), ...previewed];
   },
   act: async (candidate, { services, runner, run, config, boardUrl }): Promise<ActionResult> => {
     const { requestId } = candidate.data as { requestId: string };
@@ -229,7 +223,7 @@ export const taskSessions = defineAutomation({
       const current = services.tasks.summary(task.id);
       return sessionRefusal(
         current,
-        services.projects.get(current.projectId),
+        services.taskSessions.nowhere(current.id),
         services.sail.runsForTask(current.id, 20).filter((r) => r.id !== run.id),
         Date.now(),
       );
@@ -268,6 +262,10 @@ export const taskSessions = defineAutomation({
       };
     } catch (error) {
       if (error instanceof RunAbandonedError) return { status: "skipped", summary: `Skipped ${ref}: ${error.message}` };
+      if (error instanceof MachineWaitError) {
+        services.taskSessions.putBack(request.id);
+        return { status: "skipped", release: true, summary: `${ref} waits: ${error.message}` };
+      }
       if (error instanceof WorktreeHeadError) {
         // Nothing runs this request again (a skipped session isn't retryable), so the next Orchestrate run is told.
         services.tasks.addNote(

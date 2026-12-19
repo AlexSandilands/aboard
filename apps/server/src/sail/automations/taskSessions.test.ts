@@ -1,12 +1,15 @@
-import { SAIL_ORCHESTRATE, canRetryRun, type PlanInput, type PrSnapshot } from "@repo/contracts";
+import { SAIL_ORCHESTRATE, canRetryRun, type PlanInput, type PrSnapshot, type TaskLink } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
+import { placementTo } from "../../test/sail.ts";
 import { WorktreeHeadError, type RunnerRequest, type RunnerResult } from "../types.ts";
 import { orchestrate } from "./orchestrate.ts";
-import { SAIL_TASK_SESSIONS, taskSessions } from "./taskSessions.ts";
+import { SAIL_TASK_SESSIONS, sessionWorkspace, taskSessions } from "./taskSessions.ts";
+import { ownersTask, projectOnMachine } from "../../test/tasks.ts";
 
+/** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
 const plan: PlanInput = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
 const MINUTE = 60_000;
 const SHA = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -34,24 +37,38 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
   vi.setSystemTime(new Date(2026, 9, 17, 13, 44));
   const h = createTestHarness({ integrations: { automations: [orchestrate, taskSessions] } });
   const agentRuns: RunnerRequest[] = [];
+  const repos = createRepos(h.db);
+  // Placed as Cortex places it: a session hands the task to the machine its project runs on, which the test's machine
+  // can always take. The fake runner stands in for the hand-over and the session sent with it.
+  const noMachine = { machine: null, wait: { reason: "no-machine", detail: "" } } as const;
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
     runner: {
       start: (request) => {
         agentRuns.push(request);
+        const taskId = request.run.taskId;
+        if (taskId && !h.services.holds.get(taskId)) {
+          repos.holds.insert({ taskId, machineId: machine.id, heldAt: new Date().toISOString() });
+        }
         return opts.agent ? opts.agent(request) : Promise.resolve({ runner: "headless", result: "done" });
       },
     },
+    placement: placementTo(() => h.services, noMachine),
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
   });
   engines.push(engine);
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
-  const other = s.projects.create({ title: "Beta", workspaceRoot: "/work/beta" });
-  const task = s.tasks.create({ projectId: project.id, title: "Stalled", plan });
+  const machine = s.fleet.add({
+    instanceId: "engine-1",
+    name: "engine",
+    routes: [{ kind: "socket", deviceId: "d-1" }],
+  });
+  const project = projectOnMachine(s, machine.id, "Alpha", "github.com/acme/app");
+  const other = projectOnMachine(s, machine.id, "Beta", "github.com/acme/beta");
+  const task = ownersTask(s, { projectId: project.id, title: "Stalled", plan });
   s.tasks.move(task.id, { status: "in_progress" }, "agent");
   const ask = (taskId = task.id, note = "Answer the review threads and push.") =>
     s.taskSessions.request({ taskId, note, actor: "sail", projectId: s.tasks.summary(taskId).projectId });
@@ -68,7 +85,7 @@ function setup(opts: { agent?: (request: RunnerRequest) => Promise<RunnerResult>
     });
   const sessions = () => agentRuns.filter((r) => r.run.automation === SAIL_TASK_SESSIONS);
   const runs = () => s.sail.runsForTask(task.id).filter((r) => r.automation === SAIL_TASK_SESSIONS);
-  return { ...h, s, engine, project, other, task, ask, pass, on, sessions, runs };
+  return { ...h, s, engine, machine, project, other, task, ask, pass, on, sessions, runs };
 }
 
 describe("Task sessions", () => {
@@ -118,7 +135,7 @@ describe("Task sessions", () => {
     const { s, other, ask, pass, on, sessions } = setup();
     on();
     s.sail.setScope("project", other.id, SAIL_ORCHESTRATE, { mode: "off" });
-    const elsewhere = s.tasks.create({ projectId: other.id, title: "Elsewhere", plan });
+    const elsewhere = ownersTask(s, { projectId: other.id, title: "Elsewhere", plan });
     s.tasks.move(elsewhere.id, { status: "in_progress" }, "agent");
     const dropped = ask(elsewhere.id);
     await pass();
@@ -139,28 +156,30 @@ describe("Task sessions", () => {
   });
 
   it("is held by pause, quiet hours and the daily run cap, and starts once they lift", async () => {
-    const { s, task, ask, pass, on, sessions } = setup();
+    const { s, task, machine, ask, pass, on, sessions } = setup();
     on();
     ask();
     s.sail.setPaused(true);
     await pass();
     expect(sessions()).toEqual([]);
     s.sail.setPaused(false);
-    s.sail.updateEngine({ quietHours: { enabled: true, start: "13:00", end: "14:00" } });
+    // The session goes to the task's machine: its quiet hours and caps hold it.
+    s.sail.setMachineLimits(machine.id, { quietHours: { enabled: true, start: "13:00", end: "14:00" } });
     await pass();
     expect(sessions()).toEqual([]);
-    // One agent run today already uses up a cap of one.
-    s.sail.updateEngine({ quietHours: { enabled: false }, dailyRunCap: 1 });
+    // One agent run on the machine today already uses up a cap of one.
+    s.sail.setMachineLimits(machine.id, { quietHours: { enabled: false }, dailyRunCap: 1 });
     const used = s.sail.record({
       automation: SAIL_ORCHESTRATE,
       candidate: { dedupeKey: "used-up", summary: "look", projectId: s.tasks.summary(task.id).projectId },
       dryRun: false,
+      ranOn: machine.id,
     })!;
     s.sail.start(used.id);
     s.sail.finish(used.id, {});
     await pass();
     expect(sessions()).toEqual([]);
-    s.sail.updateEngine({ dailyRunCap: null });
+    s.sail.setMachineLimits(machine.id, { dailyRunCap: null });
     await pass();
     expect(sessions()).toHaveLength(1);
   });
@@ -185,7 +204,7 @@ describe("Task sessions", () => {
 
   it("starts an integration epic's task from the epic's branch", async () => {
     const { s, project, ask, pass, on, sessions } = setup();
-    const child = s.tasks.create({ projectId: project.id, title: "Form", plan });
+    const child = ownersTask(s, { projectId: project.id, title: "Form", plan });
     const epic = s.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [child.id], "user");
     s.tasks.setDelivery(epic.id, "integration", "epic/9-checkout", "user");
     s.tasks.move(child.id, { status: "in_progress" }, "agent");
@@ -244,24 +263,6 @@ describe("Task sessions", () => {
     await off.pass();
     off.s.sail.setScope("board", null, SAIL_ORCHESTRATE, { mode: "off" });
     expect(() => off.s.sail.retry(off.runs()[0]!.id, "orchestrator")).toThrow(/Orchestrate is off/);
-
-    // A machine whose own Sail looks after the task has taken it since: the run is the board's, and its request
-    // stayed here, so the machine couldn't run it.
-    const held = failing();
-    await held.pass();
-    const machine = held.s.fleet.add({
-      instanceId: "engine-3",
-      name: "engine",
-      routes: [{ kind: "ssh", target: "me@engine", port: null, remotePort: 4318 }],
-    });
-    createRepos(held.db).holds.insert({
-      taskId: held.task.id,
-      machineId: machine.id,
-      heldAt: new Date().toISOString(),
-      afterLogId: 0,
-    });
-    expect(() => held.s.sail.retry(held.runs()[0]!.id, "orchestrator")).toThrow(/now held by engine/);
-    expect(held.s.holds.pendingEdits(machine.id)).toEqual([]);
   });
 
   it("drops a retried request with a note when Orchestrate goes off in its project before it runs", async () => {
@@ -282,34 +283,6 @@ describe("Task sessions", () => {
     );
   });
 
-  it("drops a waiting request once a machine whose Sail looks after the task takes it", async () => {
-    const { s, db, task, ask, pass, on, sessions } = setup();
-    on();
-    s.sail.setPaused(true);
-    const request = ask();
-    const machine = s.fleet.add({
-      instanceId: "engine-2",
-      name: "engine",
-      routes: [{ kind: "ssh", target: "me@engine", port: null, remotePort: 4318 }],
-    });
-    createRepos(db).holds.insert({
-      taskId: task.id,
-      machineId: machine.id,
-      heldAt: new Date().toISOString(),
-      afterLogId: 0,
-    });
-    s.sail.setPaused(false);
-    await pass();
-    expect(sessions()).toEqual([]);
-    // Forgotten with a note, so Orchestrate's next ask goes to the machine without waiting out the hour.
-    expect(s.taskSessions.get(request.id)).toBeNull();
-    expect(s.tasks.detail(task.id).events.map((e) => e.payload.text)).toContain(
-      `Sail dropped Orchestrate's request for a new session: #${task.number} is now held by engine, whose own ` +
-        "Sail looks after it. Ask again if the task is still stalled.",
-    );
-    expect(ask()).toMatchObject({ passedTo: machine.id });
-  });
-
   it("refuses to retry a skipped session, in the service and in canRetryRun (the Retry buttons and the default pick)", async () => {
     const { s, task, ask, pass, on, runs } = setup();
     on();
@@ -325,7 +298,7 @@ describe("Task sessions", () => {
 
 describe("start_task_session's refusals", () => {
   it("refuses manual, Planned, blocked, busy and recently asked-for tasks, and other projects", () => {
-    const { s, db, project, other, task, ask } = setup();
+    const { s, db, machine, project, other, task, ask } = setup();
     const h = { db };
     const refused = (fn: () => unknown) => {
       try {
@@ -335,19 +308,19 @@ describe("start_task_session's refusals", () => {
       }
       return null;
     };
-    const planned = s.tasks.create({ projectId: project.id, title: "Planned", plan });
+    const planned = ownersTask(s, { projectId: project.id, title: "Planned", plan });
     s.tasks.move(planned.id, { status: "planned" }, "agent");
     expect(refused(() => ask(planned.id))).toMatch(/is in Planned, which Start planned starts/);
 
-    const manual = s.tasks.create({ projectId: project.id, title: "Mine", manual: true });
+    const manual = ownersTask(s, { projectId: project.id, title: "Mine", manual: true });
     s.tasks.move(manual.id, { status: "in_progress" }, "user");
     expect(refused(() => ask(manual.id))).toMatch(/manual task/);
 
-    const done = s.tasks.create({ projectId: project.id, title: "Done", plan });
+    const done = ownersTask(s, { projectId: project.id, title: "Done", plan });
     s.tasks.move(done.id, { status: "done" }, "agent");
     expect(refused(() => ask(done.id))).toMatch(/only on tasks In Progress or in Review/);
 
-    const blocked = s.tasks.create({ projectId: project.id, title: "Blocked", plan, blockedBy: [planned.id] });
+    const blocked = ownersTask(s, { projectId: project.id, title: "Blocked", plan, blockedBy: [planned.id] });
     s.tasks.move(blocked.id, { status: "in_progress" }, "agent");
     expect(refused(() => ask(blocked.id))).toMatch(/blocked by unfinished tasks/);
 
@@ -355,31 +328,35 @@ describe("start_task_session's refusals", () => {
       refused(() => s.taskSessions.request({ taskId: task.id, note: "x", actor: "sail", projectId: other.id })),
     ).toMatch(/isn't in the project this run looks after/);
 
-    const busy = s.tasks.create({ projectId: project.id, title: "Busy", plan });
+    const busy = ownersTask(s, { projectId: project.id, title: "Busy", plan });
     s.tasks.move(busy.id, { status: "in_progress" }, "agent");
     s.links.add(busy.id, { value: "t3code://threads/env/thread-1" }, "agent");
     expect(refused(() => ask(busy.id))).toMatch(/already has a T3 thread working on it/);
 
-    // A task a connected machine holds is that machine's Sail's: the request is passed to it, not refused.
-    const held = s.tasks.create({ projectId: project.id, title: "Held", plan });
+    // A task a connected machine holds isn't refused: the request stays here, and the board's own Task sessions sends
+    // its run to the machine with the task (ADR 0042).
+    const held = ownersTask(s, { projectId: project.id, title: "Held", plan });
     s.tasks.move(held.id, { status: "in_progress" }, "agent");
-    const machine = s.fleet.add({
-      instanceId: "engine-1",
-      name: "engine",
-      routes: [{ kind: "ssh", target: "me@engine", port: null, remotePort: 4318 }],
-    });
-    createRepos(h.db).holds.insert({
-      taskId: held.id,
-      machineId: machine.id,
-      heldAt: new Date().toISOString(),
-      afterLogId: 0,
-    });
-    expect(ask(held.id)).toMatchObject({ passedTo: machine.id });
-    expect(s.holds.pendingEdits(machine.id)).toMatchObject([{ op: "taskSessions.request" }]);
+    createRepos(h.db).holds.insert({ taskId: held.id, machineId: machine.id, heldAt: new Date().toISOString() });
+    const kept = ask(held.id);
+    expect(s.taskSessions.open().map((r) => r.id)).toContain(kept.id);
 
     expect(refused(() => ask())).toBeNull();
     expect(refused(() => ask())).toMatch(/already asked for .* one session per task per hour/);
     vi.setSystemTime(Date.now() + 61 * MINUTE);
     expect(refused(() => ask())).toBeNull();
+  });
+});
+
+describe("where a session works", () => {
+  it("goes on on a reassigned task's branch until its pull request has merged", () => {
+    const task = {
+      links: [] as TaskLink[],
+      integrationBranch: "epic/1-big",
+      workingBranch: { name: "feat/thing", from: "old", base: SHA, retired: ["old"] },
+    };
+    expect(sessionWorkspace(task)).toEqual({ workspace: { branch: "feat/thing" } });
+    const merged = { kind: "pr", snapshot: pr({ state: "merged" }) } as unknown as TaskLink;
+    expect(sessionWorkspace({ ...task, links: [merged] })).toEqual({ workspace: { prBase: "epic/1-big" } });
   });
 });

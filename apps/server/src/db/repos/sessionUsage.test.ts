@@ -10,7 +10,7 @@ const OTHER = "809f26ed-ce2f-4449-b7eb-3bb01f89f268";
 function setup() {
   const h = createTestHarness();
   const s = h.services;
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
   const plan = { phases: [{ title: "Do", steps: [{ title: "it" }] }] };
   const task = s.tasks.create({ projectId: project.id, title: "One", plan });
   const repo = createRepos(h.db).sessionUsage;
@@ -82,7 +82,7 @@ describe("session usage repo", () => {
       // Nobody links it (unlinked, or a task-less run's transcript): not the purge's business.
       row({ sessionId: "stray", sourceFile: "stray.jsonl" }),
       row({ sessionId: "run-1", sourceFile: "", source: "run_output", taskId: doomed.id, purpose: "review" }),
-      row({ sessionId: "run-2", sourceFile: "", source: "run_output", purpose: "digest" }),
+      row({ sessionId: "run-2", sourceFile: "", source: "run_output", purpose: "orchestrate" }),
     ]);
     repo.setCursor({ harness: "claude-code", sessionId: OTHER }, `${OTHER}.jsonl`, { offset: 1, size: 1, state: null });
 

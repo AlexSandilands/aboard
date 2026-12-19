@@ -1,32 +1,27 @@
-import {
-  EMPTY_MODEL_TIERS,
-  type ProviderSetting,
-  type ProviderStatus,
-  type ProvidersStatus,
-  type T3IntegrationStatus,
-} from "@repo/contracts";
+import { EMPTY_MODEL_TIERS, type MachineProviders, type ProviderSetting, type ProviderStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   activeHarnesses,
+  askMachine,
+  askMachines,
+  askStatus,
   addableProviders,
   mcpProviderItems,
   mcpProviderState,
   serversMissing,
-  agentClisOf,
-  askStatus,
   offeredHandoffTargets,
   cliDot,
   detectionLabel,
   patchProvider,
   providerDot,
   providerNotes,
+  providerRow,
   providerSubtitle,
   selectedProvider,
   shownProviders,
   t3Dot,
   versionOf,
   withoutProvider,
-  withT3Status,
   withProvider,
 } from "./providers.logic";
 
@@ -73,7 +68,8 @@ describe("provider dots", () => {
     expect(cliDot("Claude Code", agent())).toEqual({ tone: "success", label: "Ready" });
     expect(cliDot("Claude Code", agent({ cli: { found: false, error: "claude isn't on PATH" } }))).toEqual({
       tone: "warning",
-      label: "Claude Code CLI not working: claude isn't on PATH",
+      // Only named: the card's Not working line says why.
+      label: "Claude Code CLI not working",
     });
     expect(cliDot("Claude Code", agent({ mcp: { registered: false, connected: null } }))).toEqual({
       tone: "warning",
@@ -176,6 +172,22 @@ describe("a provider's notes", () => {
   });
 });
 
+describe("a provider's row", () => {
+  it("says in a few words that a provider in use isn't held to everything, with the notes behind its info", () => {
+    const row = providerRow("codex", true);
+    expect(row.status).toBe("Not held to every limit.");
+    expect(row.status?.length ?? 0).toBeLessThan(40);
+    for (const note of providerNotes("codex")) expect(row.info).toContain(note);
+  });
+
+  it("says nothing on the surface for one that is off or keeps every limit", () => {
+    expect(providerRow("codex", false).status).toBeNull();
+    expect(providerRow("claude-code", true).status).toBeNull();
+    // What it is for is behind the info, not a line under its name.
+    expect(providerRow("claude-code", true).info).toContain("headless Sail runs");
+  });
+});
+
 describe("a custom hand-off's targets", () => {
   it("leaves out a provider the board doesn't offer, unless it is the one saved", () => {
     expect(offeredHandoffTargets("codex")).toEqual(["t3-code", "claude-code", "codex", "antigravity"]);
@@ -186,132 +198,6 @@ describe("a custom hand-off's targets", () => {
       "copilot-cli",
       "antigravity",
     ]);
-  });
-});
-
-describe("agentClisOf", () => {
-  it("maps the providers' CLI checks to the harnesses, whether or not they are added", () => {
-    const status: ProvidersStatus = {
-      mcpUrl: "http://127.0.0.1:4317/mcp",
-      checkedAt: "",
-      providers: [t3(), agent(), { id: "codex", cli: null, mcp: null, t3: null, models: null }],
-    };
-    expect(agentClisOf(status)).toEqual([
-      { harness: "claude-code", available: true, path: "/bin/claude" },
-      { harness: "codex", available: false, path: null },
-      { harness: "copilot-cli", available: false, path: null },
-      { harness: "antigravity", available: false, path: null },
-    ]);
-    expect(agentClisOf(undefined)).toBeUndefined();
-  });
-});
-
-describe("askStatus", () => {
-  const settings = (providers: ProviderSetting[]) => ({
-    providers,
-    modelTiers: EMPTY_MODEL_TIERS,
-    modelProfiles: [],
-    operationModels: {},
-  });
-  const codexStatus = (found = true): ProviderStatus => ({ ...agent({ cli: { found } }), id: "codex" });
-  const PROVIDERS_LIST = { entryId: "agents.providers", label: "Open Providers" };
-
-  it("isn't known until the settings load", () => {
-    expect(askStatus(undefined, undefined)).toEqual({
-      unavailable: null,
-      provider: null,
-      runsOn: null,
-      warning: null,
-      setUp: PROVIDERS_LIST,
-    });
-  });
-
-  it("names Claude Code when it is the only provider, with no note", () => {
-    const status = askStatus(settings([on("claude-code")]), [agent()]);
-    expect(status).toMatchObject({ unavailable: null, provider: "Claude Code", warning: null, setUp: PROVIDERS_LIST });
-    expect(status.runsOn).toMatch(/^Claude Code/);
-    // The CLI check hasn't come back yet: shown as available.
-    expect(askStatus(settings([on("claude-code")]), undefined).unavailable).toBeNull();
-  });
-
-  it("runs on Codex alone, with its lockdown note", () => {
-    const status = askStatus(settings([on("codex")]), [codexStatus()]);
-    expect(status).toMatchObject({ unavailable: null, provider: "Codex", setUp: PROVIDERS_LIST });
-    expect(status.runsOn).toMatch(/^Codex/);
-    expect(status.warning).toBeTruthy();
-  });
-
-  it("names the model and effort the Ask operation is set to", () => {
-    const status = askStatus(
-      {
-        ...settings([on("codex")]),
-        operationModels: { ask: { provider: "codex", model: "gpt-5.5-mini", effort: "low" } },
-      },
-      [codexStatus()],
-    );
-    expect(status.runsOn).toBe("Codex · gpt-5.5-mini (low)");
-  });
-
-  it("runs on Antigravity over ACP", () => {
-    expect(askStatus(settings([on("antigravity")]), [])).toMatchObject({ unavailable: null, provider: "Antigravity" });
-  });
-
-  it("points the button at the CLI path when the provider's CLI isn't found", () => {
-    expect(
-      askStatus(settings([{ id: "claude-code", enabled: true, cliPath: "/opt/claude" }]), [
-        agent({ cli: { found: false } }),
-      ]),
-    ).toMatchObject({
-      unavailable: "The Claude Code CLI wasn't found at /opt/claude.",
-      setUp: { entryId: "agents.providers.claude-code.cli-path", label: "Set the Claude Code CLI path" },
-    });
-    expect(askStatus(settings([on("codex")]), [codexStatus(false)])).toMatchObject({
-      unavailable: "The Codex CLI (codex) wasn't found on your PATH.",
-      setUp: { entryId: "agents.providers.codex.cli-path", label: "Set the Codex CLI path" },
-    });
-  });
-
-  it("refuses, and points at Providers, when nothing added can run it", () => {
-    for (const providers of [[], [on("claude-code", false)]]) {
-      const status = askStatus(settings(providers), [agent()]);
-      expect(status.unavailable).toContain("Ask needs a provider");
-      expect(status).toMatchObject({ provider: null, runsOn: null, setUp: PROVIDERS_LIST });
-    }
-  });
-});
-
-describe("withT3Status", () => {
-  const cached = (t3Patch: Partial<NonNullable<ProviderStatus["t3"]>> = {}): ProvidersStatus => ({
-    mcpUrl: "http://127.0.0.1:4317/mcp",
-    checkedAt: "2026-11-09T00:00:00.000Z",
-    providers: [t3({ detected: false, origin: null, liveStatus: "off", ...t3Patch }), agent()],
-  });
-  const live = (patch: Partial<T3IntegrationStatus> = {}): T3IntegrationStatus => ({
-    detected: true,
-    origin: "http://127.0.0.1:3773",
-    environmentId: "env-1",
-    label: "MY-PC",
-    liveStatus: "ok",
-    error: null,
-    ...patch,
-  });
-
-  it("flips T3 Code to detected when the event says it appeared", () => {
-    const next = withT3Status(cached(), live());
-    expect(next?.providers[0]?.t3).toMatchObject({ detected: true, origin: "http://127.0.0.1:3773", liveStatus: "ok" });
-  });
-
-  it("keeps the saved-token flag from the cache, which the event doesn't carry", () => {
-    expect(withT3Status(cached({ tokenSet: true }), live())?.providers[0]?.t3?.tokenSet).toBe(true);
-    expect(withT3Status(cached({ tokenSet: false }), live())?.providers[0]?.t3?.tokenSet).toBe(false);
-  });
-
-  it("leaves the other providers and the rest of the status as they were", () => {
-    const before = cached();
-    const next = withT3Status(before, live());
-    expect(next?.providers[1]).toBe(before.providers[1]);
-    expect(next?.mcpUrl).toBe(before.mcpUrl);
-    expect(next?.checkedAt).toBe(before.checkedAt);
   });
 });
 
@@ -347,5 +233,112 @@ describe("the provider for the user's own MCP servers", () => {
     const rules = ["mcp__jira__get_issue", "mcp__jira", "mcp__linear__x", "WebFetch"];
     expect(serversMissing(rules, ["jira"])).toEqual(["linear"]);
     expect(serversMissing(rules, null)).toEqual([]);
+  });
+});
+
+describe("askStatus", () => {
+  const settings = (providers: ProviderSetting[]) => ({
+    providers,
+    modelTiers: EMPTY_MODEL_TIERS,
+    modelProfiles: [],
+    operationModels: {},
+  });
+  const PROVIDERS_LIST = { entryId: "agents.providers", label: "Open Providers" };
+  const machine = (name: string, found: boolean | null, over: Partial<MachineProviders> = {}): MachineProviders => ({
+    machine: { id: name, instanceId: `inst-${name}`, name },
+    state: "live",
+    error: null,
+    lastSeenAt: null,
+    cliPaths: {},
+    report:
+      found === null
+        ? {}
+        : {
+            providers: {
+              ok: true,
+              value: { mcpUrl: "", checkedAt: "", providers: [agent({ cli: { found } })] },
+              readAt: "2026-12-17T08:00:00.000Z",
+            },
+          },
+    ...over,
+  });
+
+  it("isn't known until the settings load", () => {
+    expect(askStatus(undefined, undefined)).toMatchObject({ unavailable: null, provider: null, setUp: PROVIDERS_LIST });
+  });
+
+  it("names the provider, its model and the machine that answers", () => {
+    const status = askStatus(
+      {
+        ...settings([on("claude-code")]),
+        operationModels: { ask: { provider: "claude-code", model: "haiku" } },
+      },
+      machine("engine", true),
+    );
+    expect(status).toMatchObject({
+      unavailable: null,
+      provider: "Claude Code",
+      runsOn: "Claude Code · haiku on engine",
+    });
+    // The machines haven't loaded, or it hasn't said: shown as available.
+    expect(askStatus(settings([on("claude-code")]), undefined).unavailable).toBeNull();
+    expect(askStatus(settings([on("claude-code")]), machine("engine", null)).unavailable).toBeNull();
+  });
+
+  it("refuses with no machine connected, and points at the Fleet", () => {
+    expect(askStatus(settings([on("claude-code")]), null)).toMatchObject({
+      unavailable: "Ask runs on one of your machines, and none is connected.",
+      setUp: { entryId: "server.fleet", label: "Open Fleet" },
+    });
+  });
+
+  it("points the button at the CLI path when the machine can't find the CLI", () => {
+    expect(
+      askStatus(
+        settings([on("claude-code")]),
+        machine("engine", false, { cliPaths: { "claude-code": "/opt/claude" } }),
+      ),
+    ).toMatchObject({
+      unavailable: "The Claude Code CLI wasn't found at /opt/claude on engine.",
+      setUp: { entryId: "agents.providers.claude-code.cli-path", label: "Set the Claude Code CLI path" },
+    });
+    expect(askStatus(settings([on("claude-code")]), machine("engine", false)).unavailable).toBe(
+      "The Claude Code CLI (claude) wasn't found on engine's PATH.",
+    );
+  });
+
+  it("opens the CLI path on the card of the machine picked, when it isn't the first", () => {
+    // engine's card comes first and carries the provider's own row; devbox, picked and without the CLI, has its own.
+    expect(askStatus(settings([on("claude-code")]), machine("devbox", false), "engine")).toMatchObject({
+      unavailable: "The Claude Code CLI (claude) wasn't found on devbox's PATH.",
+      setUp: { entryId: "agents.providers.machine-devbox.claude-code.cli-path" },
+    });
+    expect(askStatus(settings([on("claude-code")]), machine("engine", false), "engine").setUp?.entryId).toBe(
+      "agents.providers.claude-code.cli-path",
+    );
+  });
+
+  it("refuses, and points at Providers, when nothing switched on can run it", () => {
+    const status = askStatus(settings([on("claude-code", false)]), machine("engine", true));
+    expect(status.unavailable).toContain("Ask needs a provider");
+    expect(status).toMatchObject({ provider: null, runsOn: null, setUp: PROVIDERS_LIST });
+  });
+});
+
+describe("askMachine", () => {
+  const entry = (name: string, state: MachineProviders["state"]) =>
+    ({ machine: { id: name, instanceId: name, name }, state }) as MachineProviders;
+
+  it("takes the first machine that is connected and new enough", () => {
+    expect(askMachine([entry("a", "offline"), entry("b", "needsUpdate"), entry("c", "live")])?.machine.name).toBe("c");
+    expect(askMachine([entry("a", "offline")])).toBeNull();
+  });
+
+  it("takes the machine picked while it can answer, and the first that can once it can't", () => {
+    const machines = [entry("a", "live"), entry("b", "unanswered"), entry("c", "offline")];
+    expect(askMachines(machines).map((m) => m.machine.name)).toEqual(["a", "b"]);
+    expect(askMachine(machines, "b")?.machine.name).toBe("b");
+    expect(askMachine(machines, "c")?.machine.name).toBe("a");
+    expect(askMachine(machines, "gone")?.machine.name).toBe("a");
   });
 });

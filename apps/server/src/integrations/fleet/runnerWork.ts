@@ -1,18 +1,24 @@
 import { homedir } from "node:os";
 import {
+  taskLabel,
+  CarriedSkills,
   SailRun,
   MACHINE_OPERATION_KIND,
   MAX_OPERATION_TIMEOUT_MS,
-  MachineJobRequest,
   MachineOperationRequest,
+  MachineProjectJobKind,
+  MachineProjectJobRequest,
   BOARD_RESTARTED_ERROR,
   UpdateSettingsInput,
   BRAND,
   implementingThread,
-  taskLabel,
   type AppSettings,
+  type AgentSessionRef,
+  type T3ThreadRef,
+  type Project,
   type MachineJobState,
   type MachineT3Status,
+  type ProviderId,
   type ProvidersStatus,
   type TaskLink,
   type TaskSummary,
@@ -20,19 +26,22 @@ import {
 import { z } from "zod";
 import { needsHeadless } from "../../sail/runner.ts";
 import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
-import type { Runner, RunnerRequest, RunPatch } from "../../sail/types.ts";
+import { RunAbandonedError, type Runner, type RunnerRequest, type RunPatch } from "../../sail/types.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunScript, ScriptRequest } from "../scriptRunner.ts";
 import type { T3Integration } from "../t3.ts";
-import type { RunShell, ShellRequest } from "../shellCommand.ts";
+import type { RunShell } from "../shellCommand.ts";
+import type { TaskStopper } from "../stopTask.ts";
 import { redact } from "../claudeTranscript.ts";
+import type { RunToolScope } from "../../mcp/runTokens.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
+import type { CarriedLinker } from "./carriedLinks.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
 
-// What a runner does for its board on a task it holds (docs/features/fleet.md#work-on-the-machine): a
-// run with the same runner code a board uses (in this machine's own T3 Code or headless), and a custom automation's
+// What a runner does for its board (docs/features/fleet.md#work-on-the-machine): a run with the same runner code a
+// board uses (in this machine's own T3 Code or headless), with the task the board sent along, and a custom automation's
 // command or script, in this machine's own checkout and as its own user.
 
 type ThreadLinkOf = Extract<TaskLink, { kind: "t3_thread" }>;
@@ -40,7 +49,8 @@ type ThreadLinkOf = Extract<TaskLink, { kind: "t3_thread" }>;
 /**
  * The board's settings a machine works by, since its own were never set by anyone: whether a move to Review opens a
  * round, how many rounds, the board's reviewer and its budget, and which model each operation runs on. Everything
- * about the machine itself (where its CLIs are, its name, its terminal) stays its own.
+ * about the machine itself (its name, its terminal) stays its own; where its CLIs are is set for it alone (`cliPaths`),
+ * and a CLI the board never set a path for keeps the one it has.
  */
 export const MACHINE_SETTING_KEYS = [
   "autoReview",
@@ -55,11 +65,20 @@ export const MACHINE_SETTING_KEYS = [
   "ticketSystems",
 ] as const satisfies ReadonlyArray<keyof AppSettings & keyof UpdateSettingsInput>;
 
-/** What a board sends a machine of its settings. A review skill kept in a file here isn't on the machine: it keeps its own. */
+/**
+ * What a board sends a machine of its settings. Only a built-in review skill goes: every review prompt is written on
+ * Cortex with the chosen skill's text in it (`briefSkillFor` in services/reviews.ts, `heldSkillText` in Sail), so a
+ * machine reads none of its own by that setting.
+ */
 export function machineSettingsOf(settings: AppSettings): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of MACHINE_SETTING_KEYS) {
     if (key === "reviewSkill" && settings.reviewSkill.source !== "builtin") continue;
+    // Which providers are on is the board's; where each CLI is goes to each machine on its own (`cliPaths`).
+    if (key === "providers") {
+      out[key] = settings.providers.map(({ id, enabled }) => ({ id, enabled }));
+      continue;
+    }
     out[key] = settings[key];
   }
   return out;
@@ -106,12 +125,10 @@ export function createT3Blocker(deps: {
   t3: Pick<T3Integration, "test" | "projectFor">;
   /** This machine's T3 Code, as `/fleet/status` reports it. */
   status: () => MachineT3Status;
-  /** A board's own runner: it shares that board's T3 Code and has no Projects card to add a project from. */
-  hosted?: boolean;
   /**
    * Why an agent in a T3 Code thread here couldn't reach this runner's MCP server, or null when it can. The thread
    * gets only the servers the user's CLI config names, unlike a headless run, which is given this runner's; without
-   * one, it couldn't read its task. Left out on a board's own runner, whose board passes such calls on to it.
+   * one, it couldn't read its task.
    */
   agentMcp?: () => Promise<string | null>;
 }): (task: Pick<TaskSummary, "projectId">) => Promise<string | null> {
@@ -127,9 +144,7 @@ export function createT3Blocker(deps: {
       return `its T3 Code couldn't say whether it has ${project.title} (${messageOf(error)})`;
     }
     if (!found) {
-      return deps.hosted
-        ? `its T3 Code has no project for ${project.title}`
-        : `its T3 Code has no project for ${project.title}; add it under Settings › Fleet, in its Projects`;
+      return `its T3 Code has no project for ${project.title}; add it under Settings › Fleet, in its Projects`;
     }
     return deps.agentMcp ? deps.agentMcp() : null;
   };
@@ -153,8 +168,8 @@ export async function agentMcpBlocker(status: () => Promise<ProvidersStatus>): P
 /**
  * Whether a thread is in this machine's own T3 Code: one it started (or an agent linked here) names this machine,
  * which holds while its T3 Code is down (unless T3 Code now reports another environment: it was set up again); one
- * with no machine is in it when it is in the environment T3 Code reports now (a board's own runner shares that
- * board's T3 Code, whose threads name no machine).
+ * with no machine is in it when it is in the environment T3 Code reports now (a board's own runner, from before it was
+ * removed, shared that board's T3 Code, whose threads name no machine).
  */
 export const isOwnThread = (link: ThreadLinkOf, machineId: string, environmentId: string | null): boolean =>
   link.ref.machine
@@ -183,12 +198,12 @@ export function createMachineRunner(deps: {
     async start(request, update = () => {}) {
       const s = deps.services();
       const name = s.settings.get().machineName;
-      const task = request.run.taskId ? s.tasks.summary(request.run.taskId) : null;
+      // A Cortex's task comes with the run (ADR 0042); a held one is read here.
+      const task = request.carriedTask ?? (request.run.taskId ? s.tasks.summary(request.run.taskId) : null);
       const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults).runner;
       // The task's own pick for the run's operation over the board's runner, as the runner here applies it.
       const runner = effectiveRunner(configured, task, request.operation);
-      // A terminal run is the board's to open: here it runs headless, as the board sends it.
-      const wantsT3 = task !== null && runner !== "headless" && runner !== "terminal" && !needsHeadless(request);
+      const wantsT3 = task !== null && runner !== "headless" && !needsHeadless(request);
       const notes: string[] = [];
       if (request.kind === "nudge") {
         const thread = task ? implementingThread(task) : null;
@@ -239,10 +254,25 @@ const ScriptParams = z.object({
   }),
 });
 
+/** The update of a `project-run` job that carries its agent's session, for the server to link on the run's task. */
+export const SESSION_UPDATE = "agentSession";
+/** The same for the T3 Code thread a run of a carried task started here. */
+export const THREAD_UPDATE = "t3Thread";
+
+/**
+ * The tools of a run a cloud server sent, as this machine serves them: what reads or changes the board is asked of the
+ * server, and pull requests are read here, with this machine's own sign-in to the git host.
+ */
+const toolsHere = (tools: RunToolScope, projectId: string): RunToolScope => ({
+  ...tools,
+  ...(tools.board ? { board: { ...tools.board, projectId, onServer: true } } : {}),
+  ...(tools.host ? { host: { projectId, onServer: true } } : {}),
+});
+
 export interface RunnerWork {
   /**
-   * Starts a job the board sent: work on a held task, or an operation without one. Throws VALIDATION for one this
-   * version can't do (or arguments it can't take), CONFLICT for a task not held here or a project with no checkout.
+   * Starts a job Cortex sent: work in a project (a task's comes with its project), or an operation without one. Throws
+   * VALIDATION for one this version can't do (or arguments it can't take), CONFLICT for a project with no checkout.
    */
   start(request: unknown): MachineJobState;
   /**
@@ -251,8 +281,11 @@ export interface RunnerWork {
    * it never came (`started: false`).
    */
   read(id: string, after: number, wait: number): Promise<MachineJobState>;
-  /** Takes the board's settings as this machine's own, keeping where its own CLIs are. */
-  applySettings(settings: Record<string, unknown>): void;
+  /**
+   * Takes the board's settings as this machine's own. `cliPaths` says where each CLI the board set a path for is here
+   * (null: its name on PATH); every other CLI keeps the path the machine has.
+   */
+  applySettings(settings: Record<string, unknown>, cliPaths?: Partial<Record<ProviderId, string | null>>): void;
 }
 
 export function createRunnerWork(deps: {
@@ -268,6 +301,12 @@ export function createRunnerWork(deps: {
   operations: readonly MachineOperation[];
   /** Where a machine-wide operation runs: the user's home folder. */
   home?: () => string;
+  /** Links what a run of a carried task started on Cortex too, in case the update that carries it is lost. */
+  linker?: CarriedLinker;
+  /** Makes a carried task's epic integration branch on origin when it isn't there yet, before its run starts. */
+  ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
+  /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
+  stopper?: Pick<TaskStopper, "guard" | "stops">;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -277,13 +316,17 @@ export function createRunnerWork(deps: {
   /** The folder an operation runs in: home, or this machine's checkout of one of the board's projects. */
   const operationCwd = (target: MachineOperationRequest["target"]): string => {
     if (target.scope === "machine") return (deps.home ?? homedir)();
-    const project = deps.services().workingCopies.projectFor({
-      id: target.projectId,
-      // Found by the board's id alone: the copy of it this machine made when it first had one of its tasks.
-      title: "",
-      remote: null,
-      remoteUrl: null,
-    });
+    const copies = deps.services().workingCopies;
+    const project =
+      target.project?.folder && target.project.remote === null && target.project.id === target.projectId
+        ? copies.folderProject(target.project)
+        : copies.projectFor({
+            id: target.projectId,
+            // Found by the board's id alone: the copy of it this machine made when it first had one of its tasks.
+            title: "",
+            remote: null,
+            remoteUrl: null,
+          });
     if (!project) {
       throw new AppError("CONFLICT", `That project isn't set up on ${machineName()}, so nothing runs for it here`);
     }
@@ -325,6 +368,8 @@ export function createRunnerWork(deps: {
     const timeoutMs = Math.min(request.timeoutMs, spec.timeoutMs, MAX_OPERATION_TIMEOUT_MS);
     const deadline = Date.now() + timeoutMs;
     const handler: JobHandler<MachineOperationRequest> = async (_job, update, signal) => {
+      // Overtaken while it waited to start (a stop or loss of its task came first): nothing of it runs.
+      overtaken(job);
       try {
         return await operation.run({
           args: args.data,
@@ -339,7 +384,15 @@ export function createRunnerWork(deps: {
         throw new Error(redact(messageOf(error)), { cause: error });
       }
     };
-    return deps.jobs.start(request, logged(`operation ${spec.id} (job ${request.id})`, handler), {
+    // A finished job of the same id is dropped first, so this send starts afresh rather than answering its outcome.
+    if (spec.joinsRunningOnly) deps.jobs.forget(request.id);
+    // One that carries a task (a task's review) is that task's work here: a stop or give-up of the task cancels it, and
+    // its worktree isn't cleaned up under it.
+    const carried = (args.data as { carried?: { task?: { id?: unknown } } }).carried?.task?.id;
+    const job = typeof carried === "string" ? { ...request, taskId: carried } : request;
+    // Cortex sent it before a stop or loss of its task that came here first.
+    overtaken(job);
+    return deps.jobs.start(job, logged(`operation ${spec.id} (job ${request.id})`, handler), {
       timeoutMs,
       cancellable: true,
     });
@@ -347,7 +400,10 @@ export function createRunnerWork(deps: {
 
   /** A job's handler that says when the board's job came and how it ended, by its kind, id and task only. */
   const logged =
-    <R extends MachineJobRequest | MachineOperationRequest>(label: string, handler: JobHandler<R>): JobHandler<R> =>
+    <R extends MachineOperationRequest | MachineProjectJobRequest>(
+      label: string,
+      handler: JobHandler<R>,
+    ): JobHandler<R> =>
     async (job, update, signal) => {
       const startedAt = Date.now();
       logInfo(log, "fleet", `${label}: started for the board`);
@@ -362,70 +418,157 @@ export function createRunnerWork(deps: {
       }
     };
 
-  /** The folder a held task's commands run in: this machine's checkout of its project. */
-  const checkoutOf = (taskId: string): string => {
-    const s = deps.services();
-    const task = s.tasks.summary(taskId);
-    const project = s.projects.get(task.projectId);
-    if (!project.workspaceRoot) {
+  /**
+   * This machine's project for work a cloud server sent it with no held task (ADR 0032). One with a repository must be
+   * set up here first; one without works in the folder the board keys it by here, or in a project of its own with no
+   * folder, as a task of it would.
+   */
+  const sentProject = (copied: MachineProjectJobRequest["project"]): Project => {
+    const { workingCopies } = deps.services();
+    if (copied.remote === null) return workingCopies.folderProject(copied);
+    const known = workingCopies.projectFor(copied);
+    if (known?.workspaceRoot) return known;
+    throw new AppError(
+      "CONFLICT",
+      `${copied.title} isn't set up on ${machineName()}, so nothing runs for it here: choose its folder under Settings › Fleet`,
+    );
+  };
+
+  /** `work`, or the signal's reason as soon as it is aborted, whichever comes first. */
+  const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const onAbort = () => reject(signal.reason);
+      if (signal.aborted) return onAbort();
+      signal.addEventListener("abort", onAbort, { once: true });
+      work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    });
+
+  const projectHandlers = (project: Project): Record<MachineProjectJobKind, JobHandler<MachineProjectJobRequest>> => {
+    const folder = (): string => {
+      if (project.workspaceRoot) return project.workspaceRoot;
       throw new Error(`${project.title} has no repository on this machine to run that in`);
-    }
-    return project.workspaceRoot;
-  };
-
-  const run: JobHandler<MachineJobRequest> = async (job, update) => {
-    const s = deps.services();
-    const sent = RunParams.parse(job.params).request as unknown as RunnerRequest;
-    const task = s.tasks.summary(job.taskId);
-    // It works in this machine's checkout, not the board's folder the board's run named when it started there.
-    const checkoutPath = s.projects.get(task.projectId).workspaceRoot;
-    // The board's run, kept here so this machine counts it, finds its session and cleans up its worktree.
-    const adopted = s.sail.adopt({ ...sent.run, taskId: task.id, checkoutPath }, task.projectId);
-    const record = (patch: RunPatch) => {
-      try {
-        s.sail.update(adopted.id, patch);
-      } catch (error) {
-        log.warn(`[fleet] couldn't record run ${adopted.id}: ${messageOf(error)}`);
-      }
-      if (patch.sessionId) sessionId = patch.sessionId;
-      update(patch);
     };
-    let sessionId: string | null = null;
-    // The board's copy of the run says the same.
-    update({ checkoutPath });
-    const ended = () => {
-      if (sessionId) deps.runEnded?.(sessionId);
+    return {
+      "project-run": async (job, update) => {
+        const s = deps.services();
+        const sent = RunParams.parse(job.params).request as unknown as RunnerRequest;
+        // The task Cortex sent with the run, in this machine's project for it: there is no copy of it here.
+        const task = sent.carriedTask ? { ...sent.carriedTask, projectId: project.id } : null;
+        // The dispatch fence's side here (fleet.md#the-dispatch-fence): one overtaken when it came is refused by the
+        // handler (`overtaken`); nor does its agent start once the task is stopped or taken from here while it readies.
+        const stopsAtArrival = task ? (deps.stopper?.stops(task.id) ?? 0) : 0;
+        const stoppedSince = () => {
+          if (!task) return;
+          // A job with a count goes by it alone: a late stop of an older placement doesn't end it (`overtaken` does).
+          if (job.fence === undefined && (deps.stopper?.stops(task.id) ?? 0) !== stopsAtArrival) {
+            throw new RunAbandonedError(`${taskLabel(task)} was stopped before its agent started`);
+          }
+          overtaken(job);
+        };
+        const checkoutPath = project.workspaceRoot;
+        // The server's run, kept here so this machine counts it, can tell how it ended and cleans up its worktree.
+        // No copy of the task here, so no task on the row: it names the task by id instead (`adoptedForTask`), for the
+        // give-up, the code state and the cleanup to find its worktree.
+        // With the count it was sent under, which a late give-up of an earlier loss leaves alone (runnerRelease).
+        const adopted = s.sail.adopt({ ...sent.run, taskId: null, checkoutPath }, project.id, task?.id, job.fence);
+        if (adopted.status !== "running") throw new RunAbandonedError("it ran on this machine already");
+        const record = (patch: RunPatch) => {
+          try {
+            s.sail.update(adopted.id, patch);
+          } catch (error) {
+            log.warn(`[fleet] couldn't record run ${adopted.id}: ${messageOf(error)}`);
+          }
+          update(patch);
+        };
+        update({ checkoutPath });
+        try {
+          const ready = async () => {
+            if (task) await deps.ensureEpicBranch?.(task);
+            // The skill its automation names, as Cortex says this machine should have it: in place before the agent looks.
+            const skills = CarriedSkills.safeParse(sent.carriedSkills);
+            if (skills.success) s.skillSync.install(skills.data);
+          };
+          // Stoppable while it readies: fetching the task's integration branch can take a while, and takes no signal, so
+          // a stop ends the wait at once and the fetch finishes by itself.
+          if (task && deps.stopper) {
+            await deps.stopper.guard(
+              task.id,
+              sent.label ?? sent.run.automation,
+              (signal) => untilAborted(ready(), signal),
+              job.fence,
+            );
+          } else await ready();
+          const request = asRunnerRequest(
+            {
+              ...sent,
+              run: adopted,
+              ...(job.fence === undefined ? {} : { fence: job.fence }),
+              // The folder is this machine's, for a run that is told of one; the server has none.
+              ...(sent.repo === undefined ? {} : { repo: project.workspaceRoot }),
+              ...(sent.runTools ? { runTools: toolsHere(sent.runTools, project.id) } : {}),
+              ...(task
+                ? {
+                    carriedTask: task,
+                    onSession: (session: AgentSessionRef) => {
+                      update({ [SESSION_UPDATE]: session });
+                      void deps.linker?.link(task.id, { agentSession: session, label: sent.run.summary }, "sail");
+                    },
+                    onThread: (thread: T3ThreadRef) => {
+                      update({ [THREAD_UPDATE]: thread });
+                      void deps.linker?.link(task.id, { t3Thread: thread }, "sail");
+                    },
+                  }
+                : {}),
+              // With its task, the machine's runner picks T3 Code or headless as for any task (createMachineRunner).
+            },
+            task !== null,
+          );
+          // Right before the start, with nothing awaited between: a stop that came after the guard ended still counts.
+          stoppedSince();
+          const result = await deps.runner.start(request, record);
+          const { result: _text, output: _output, usage: _usage, ...patch } = result;
+          s.sail.settle(adopted.id, "succeeded", patch);
+          return result;
+        } catch (error) {
+          s.sail.settle(adopted.id, "failed", { error: messageOf(error) });
+          throw error;
+        }
+      },
+      "project-shell": (job, _update, signal) => {
+        const { request } = ShellParams.parse(job.params);
+        return deps.runShell({ ...request, cwd: folder(), signal });
+      },
+      "project-script": (job, _update, signal) => {
+        const { request } = ScriptParams.parse(job.params);
+        return deps.runScript({ ...request, cwd: folder(), signal } as ScriptRequest);
+      },
     };
-    try {
-      // The runner given is the machine's (`createMachineRunner`), which starts it as every run here starts.
-      const result = await deps.runner.start({ ...sent, run: adopted, kind: "start" }, record);
-      const { result: _text, output: _output, ...patch } = result;
-      s.sail.settle(adopted.id, "succeeded", patch);
-      sessionId = result.sessionId ?? sessionId;
-      ended();
-      return result;
-    } catch (error) {
-      s.sail.settle(adopted.id, "failed", { error: messageOf(error) });
-      ended();
-      throw error;
+  };
+
+  /**
+   * Refuses a task's job that Cortex sent before it took the task from this machine or stopped it (its fence count is
+   * below what this machine was told since), however late its request came or however often it was retried.
+   */
+  const overtaken = (job: { taskId?: string; fence?: number }): void => {
+    if (!job.taskId || job.fence === undefined || !deps.services().holds.revoked(job.taskId, job.fence)) return;
+    throw new RunAbandonedError(`its task was taken from ${machineName()} or stopped after this was sent`);
+  };
+
+  const startInProject = (raw: unknown): MachineJobState => {
+    const request = MachineProjectJobRequest.parse(raw);
+    // A run this machine already took, whose job it forgot (a restart, or one read and deleted) while the board's
+    // answer was lost: told as its record says. Starting it again would be a second agent on the same work.
+    if (request.kind === "project-run" && !deps.jobs.has(request.id) && deps.services().sail.adopted(request.id)) {
+      return fromRecord(request.id, 0);
     }
+    const project = sentProject(request.project);
+    const handler: JobHandler<MachineProjectJobRequest> = (job, update, signal) => {
+      overtaken(job);
+      return projectHandlers(project)[request.kind](job, update, signal);
+    };
+    const { title } = project;
+    return deps.jobs.start(request, logged(`${request.kind} job ${request.id} in ${title}`, handler));
   };
-
-  const shell: JobHandler<MachineJobRequest> = (job) => {
-    const { request } = ShellParams.parse(job.params);
-    return deps.runShell({ ...request, cwd: checkoutOf(job.taskId), taskId: job.taskId } satisfies ShellRequest);
-  };
-
-  const script: JobHandler<MachineJobRequest> = (job) => {
-    const { request } = ScriptParams.parse(job.params);
-    return deps.runScript({
-      ...request,
-      cwd: checkoutOf(job.taskId),
-      taskId: job.taskId,
-    } as ScriptRequest);
-  };
-
-  const handlers: Record<string, JobHandler<MachineJobRequest>> = { run, shell, script };
 
   /** A run's job as its record here tells it, for one no longer in memory. */
   const fromRecord = (id: string, after: number): MachineJobState => {
@@ -467,24 +610,11 @@ export function createRunnerWork(deps: {
 
   return {
     start(raw) {
-      // A task-less job has no task to be held: it is checked against the operations instead.
+      // A task-less job is checked against the operations.
       if ((raw as { kind?: unknown } | null)?.kind === MACHINE_OPERATION_KIND) return startOperation(raw);
-      const request = MachineJobRequest.parse(raw);
-      const handler = handlers[request.kind];
-      if (!handler) {
-        throw new AppError("VALIDATION", `This machine's version can't do "${request.kind}"; update it`);
-      }
-      const s = deps.services();
-      let label = "That task";
-      try {
-        label = taskLabel(s.tasks.summary(request.taskId));
-      } catch {
-        // Not a task this machine has at all.
-      }
-      if (s.workingCopies.role(request.taskId) !== "held") {
-        throw new AppError("CONFLICT", `${label} isn't held by this machine, so nothing runs for it here`);
-      }
-      return deps.jobs.start(request, logged(`${request.kind} job ${request.id} for ${label}`, handler));
+      if (MachineProjectJobKind.safeParse((raw as { kind?: unknown } | null)?.kind).success) return startInProject(raw);
+      // A job for a task: this machine keeps no copy of it (ADR 0042), so the job comes with its project instead.
+      throw new AppError("VALIDATION", "This machine runs work only with its project; update the board");
     },
 
     async read(id, after, wait) {
@@ -492,7 +622,7 @@ export function createRunnerWork(deps: {
       return state.state === "unknown" ? fromRecord(id, after) : state;
     },
 
-    applySettings(settings) {
+    applySettings(settings, cliPaths) {
       const s = deps.services();
       const own = s.settings.get();
       // Each key on its own: one a newer board shapes differently is left as it was, and the rest still apply.
@@ -504,11 +634,15 @@ export function createRunnerWork(deps: {
       }
       const input = patch as UpdateSettingsInput;
       if (input.providers) {
-        // Which providers are on is the board's; where each CLI is on this machine is its own.
-        input.providers = input.providers.map((p) => ({
-          ...p,
-          cliPath: own.providers.find((o) => o.id === p.id)?.cliPath ?? null,
-        }));
+        // Which providers are on is the board's; where each CLI is on this machine is as the board set it for this
+        // machine (a path, or null where it cleared one) or, for a provider it never set, as it was here.
+        input.providers = input.providers.map((p) => {
+          const set = cliPaths?.[p.id];
+          return {
+            ...p,
+            cliPath: set !== undefined ? set : (own.providers.find((o) => o.id === p.id)?.cliPath ?? null),
+          };
+        });
       }
       const changed = Object.entries(input).some(
         ([key, value]) => JSON.stringify(value) !== JSON.stringify(own[key as keyof AppSettings]),

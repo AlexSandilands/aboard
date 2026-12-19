@@ -3,7 +3,7 @@ import { renderTranscript } from "../format.ts";
 import { run, taskField, textResult, type ToolRegistrar } from "../shared.ts";
 
 /** get_session_transcript: a condensed, redacted view of a linked Claude Code session (docs/features/agent-sessions.md#transcripts). */
-export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx }) => {
+export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx, onlyMachine }) => {
   server.registerTool(
     "get_session_transcript",
     {
@@ -16,7 +16,11 @@ export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx }
         "follows, call again with the offset it names. Only sessions linked to the task can be read, and only Claude " +
         "Code sessions, not T3 Code threads or other CLIs' sessions. Without session the newest linked " +
         "session is read, and the header names the others; pass session (its id, from get_task's links) to read " +
-        "another.",
+        "another. The session is read on the machine it ran on, whichever machine you are on, so that machine must be " +
+        "connected, and it can refuse with a Share session history switch, set on the board's Fleet page or by the " +
+        "machine's owner on the machine itself: when the result says it doesn't share its session history, carry on " +
+        "without it and don't ask for it another way. A session whose link doesn't " +
+        "record the machine it ran on (an older link) can't be read anywhere.",
       inputSchema: {
         task: taskField,
         session: z
@@ -41,6 +45,7 @@ export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx }
             await ctx.integrations.sessionTranscript(services.tasks.resolveId(args.task), {
               session: args.session,
               offset: args.offset,
+              ...(onlyMachine ? { machineId: onlyMachine } : {}),
             }),
           ),
         ),

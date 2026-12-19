@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import type { AppContext } from "../app.ts";
 import { registerAttachmentRoutes } from "./routes/attachments.ts";
 import { registerSailRoutes } from "./routes/sail.ts";
+import { registerGithubAppRoutes } from "./routes/githubApp.ts";
 import { registerBackupRoutes } from "./routes/backup.ts";
 import { registerDemoRoutes } from "./routes/demo.ts";
 import { registerLabelRoutes } from "./routes/labels.ts";
@@ -30,6 +31,7 @@ export function registerApiRoutes(app: Hono, ctx: AppContext): void {
   registerLabelRoutes(app, ctx);
   registerTemplateRoutes(app, ctx);
   registerBackupRoutes(app, ctx);
+  registerGithubAppRoutes(app, ctx);
   registerSailRoutes(app, ctx);
   registerRecurringRoutes(app, ctx);
   registerCustomAutomationRoutes(app, ctx);

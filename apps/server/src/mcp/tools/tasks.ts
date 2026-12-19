@@ -12,9 +12,12 @@ import {
   type LinkInput,
   type T3ThreadRef,
 } from "@repo/contracts";
+import type { AppContext } from "../../app.ts";
+import { cameFromField, needsApprovalNote } from "./approvals.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
-import { harnessOfClient, missingScreenshotsWarning, resolutionText, socialBreakHint, statusLabel } from "../format.ts";
+import { missingScreenshotsWarning, resolutionText, socialBreakHint, statusLabel } from "../format.ts";
+import { machineField, machineHint, machineRef, setNewTaskMachine } from "../machines.ts";
 import { openRoundInstructions } from "./reviews.ts";
 import {
   actorField,
@@ -48,9 +51,12 @@ import {
   RICH_MARKDOWN_HINT,
   run,
   t3ThreadField,
+  t3ThreadFieldOnCortex,
+  directOnCortex,
   taskField,
   taskResult,
   textResult,
+  type CallerMachine,
   type ToolContext,
   type ToolRegistrar,
   type WritingProjectArgs,
@@ -69,6 +75,13 @@ const linksField = z
   .describe(
     "Ticket keys, PR URLs, URLs or a bare T3 thread id to attach. Ticket keys in the title may be linked automatically; unlink removes a wrong one.",
   );
+/** `linksField` for an agent calling Cortex itself, which can't look up a bare T3 thread id or tell which is yours. */
+const linksFieldOnCortex = z
+  .array(z.string().min(1))
+  .optional()
+  .describe(
+    "Ticket keys, PR URLs or URLs to attach. Not your own thread or session: this server can't tell which is yours. Ticket keys in the title may be linked automatically; unlink removes a wrong one.",
+  );
 
 /**
  * The links to create a task with, and what to say about the values left out. A value that can't be linked (one no
@@ -76,7 +89,7 @@ const linksField = z
  * whole create. Values go through resolveLinkInput first, as on `link`, so a bare T3 thread id works here too.
  */
 async function linkInputs(
-  { services, ctx }: Pick<ToolContext, "services" | "ctx">,
+  { services, ctx, passedOn }: Pick<ToolContext, "services" | "ctx" | "passedOn">,
   args: { links?: string[] | undefined; t3Thread?: T3ThreadRef | undefined },
 ): Promise<{ links: LinkInput[]; note: string }> {
   const ticketSystems = services.settings.get().ticketSystems;
@@ -98,7 +111,11 @@ async function linkInputs(
       notes.push(`Not linked: ${rejectedValueText(value)} (${error.message}).${retry}`);
     }
   }
-  if (args.t3Thread) links.push({ t3Thread: args.t3Thread });
+  if (args.t3Thread) {
+    // In the T3 Code of the machine that passed the call on (ADR 0042), as on `link`.
+    const machine = passedOn ? { machine: { id: passedOn.instanceId, name: passedOn.name } } : {};
+    links.push({ t3Thread: { ...args.t3Thread, ...machine } });
+  }
   const skipped = values.filter((value) => !known(value)).map(rejectedValueText);
   if (skipped.length) {
     notes.push(
@@ -116,12 +133,12 @@ async function linkInputs(
 function templateFor(
   services: Services,
   args: WritingProjectArgs & { template?: string | undefined; title?: string | undefined },
-  opts: { needsPlan?: boolean; hasPlan?: boolean } = {},
+  opts: { needsPlan?: boolean; hasPlan?: boolean; caller?: CallerMachine | undefined } = {},
 ) {
   const template = args.template
     ? services.templates.resolve(
         args.template,
-        (args.general ? services.projects.findGeneral() : findProject(services, args))?.id ?? "",
+        (args.general ? services.projects.findGeneral() : findProject(services, args, opts.caller))?.id ?? "",
       )
     : null;
   if (!args.title && !template?.titlePattern) {
@@ -141,11 +158,21 @@ function templateFor(
   return template;
 }
 
+/** The machine to set on a new task, checked before anything is made; null for none named. */
+function newTaskMachine(ctx: AppContext, args: { machine?: string | undefined; manual?: boolean | undefined }) {
+  if (!args.machine) return null;
+  if (args.manual) throw new AppError("VALIDATION", "A manual task is a person's to do, so no machine runs it.");
+  return machineRef(ctx, args.machine, { any: true });
+}
+
 /**
  * Task lifecycle tools: add_to_backlog, create_task, create_epic, move_task, close_task, update_task,
  * add_note, request_attention.
  */
-export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor, client }) => {
+export const registerTaskTools: ToolRegistrar = (server, tc) => {
+  const { services, ctx, actor, passedOn } = tc;
+  const direct = directOnCortex(tc);
+  const linksArg = direct ? linksFieldOnCortex : linksField;
   server.registerTool(
     "add_to_backlog",
     {
@@ -158,9 +185,11 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         "doesn't know the repo yet it creates a project for it, and the result starts by saying so. For work that belongs to no code project (a " +
         "document to update, something to review), pass general: true instead: it files the task in the General " +
         "project. Pass the ticket key in links if there is one, " +
-        "epic when it is part of a larger feature, blockedBy when other tasks must finish first, and, if you are " +
-        "filing work you will do in T3 Code, your thread id in links. Set sail only if the user has said whether Sail may start it, autoMerge " +
-        "only if the user has said its PR may be merged without them, and priority only if the user has asked for it. Pass " +
+        "epic when it is part of a larger feature, blockedBy when other tasks must finish first" +
+        (direct ? ". " : ", and, if you are filing work you will do in T3 Code, your thread id in links. ") +
+        "Set sail only if the user has said whether Sail may start it, autoMerge " +
+        "only if the user has said its PR may be merged without them, priority only if the user has asked for it, and machine " +
+        "only if the user has named the machine it should run on. Pass " +
         "manual: true for a to-do a person does rather than code (agents and Sail leave it alone). Pass " +
         "template (a name from list_templates, such as Bug or Spike) to start from the user's template: its " +
         "description, labels and plan are copied, and the task stays in Backlog.",
@@ -179,22 +208,25 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         epic: epicField.optional(),
         template: templateField.optional(),
         blockedBy: blockedByField.optional(),
-        links: linksField,
+        links: linksArg,
         labels: labelsField.optional(),
         sail: sailField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
         manual: manualField.optional(),
-        t3Thread: t3ThreadField.optional(),
+        machine: machineField.optional(),
+        t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
+        cameFrom: cameFromField(),
         actor: actorField,
       },
     },
     (args) =>
       run(async () => {
         requireWritingProject(args);
-        const template = templateFor(services, args);
-        const { project, created } = writingProject(services, args);
-        const { links, note } = await linkInputs({ services, ctx }, args);
+        const template = templateFor(services, args, { caller: passedOn });
+        const runOn = newTaskMachine(ctx, args);
+        const { project, created } = writingProject(services, args, passedOn);
+        const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const task = services.tasks.create({
           projectId: project.id,
           ...(args.title ? { title: args.title } : {}),
@@ -208,13 +240,16 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
           ...(args.priority ? { priority: true } : {}),
           ...(args.manual ? { manual: true } : {}),
+          ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
           actor: actor(args.actor),
         });
+        const refused = setNewTaskMachine(ctx, task.id, runOn, actor(args.actor));
+        const hint = machineHint(ctx, services.tasks.summary(task.id));
         const where = task.parent ? ` in epic ${taskLabel(task.parent)}` : "";
         const plan = task.progress.total ? ` with its ${task.progress.total}-step plan` : "";
         const from = template ? ` from template ${template.name}${plan}` : "";
         return textResult(
-          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}${from}.${note}`,
+          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}${from}.${needsApprovalNote(task)}${note}${refused}${hint ? `\n\n${hint}` : ""}`,
         );
       }),
   );
@@ -227,12 +262,16 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         "Create a task you are about to work on, with its plan, in one call. Lands in Planned. A plan is required: " +
         "either structured `phases` or a `markdown` checklist. A good plan has 1-4 phases, each with 3-8 concrete, " +
         "verifiable steps ('Add links table migration', not 'Do backend'). Optionally attach links (PR URLs, ticket " +
-        "keys, URLs; link the ticket now, not at PR time) and, when running inside T3 Code, your thread id, so the " +
-        "user can jump back to your thread. Tag it with labels for the kind of work (ui, backend, ...) and set " +
+        "keys, URLs; link the ticket now, not at PR time)" +
+        (direct
+          ? ". "
+          : " and, when running inside T3 Code, your thread id, so the user can jump back to your thread. ") +
+        "Tag it with labels for the kind of work (ui, backend, ...) and set " +
         "suggestedModel to the tier its implementation needs, epic when it is part of a larger feature, and " +
         "blockedBy when other tasks must be Done first. For work that belongs to no code project, pass general: true " +
         "instead of workspacePath. When the result asks about the Sail flag, ask the user " +
-        "before setting sail; set autoMerge and priority only if the user has asked for them. With template (a name from list_templates, such as Bug or Spike) the plan is " +
+        "before setting sail; set autoMerge and priority only if the user has asked for them, and machine only if they have " +
+        "named the one it should run on (ask when the result says the task has none). With template (a name from list_templates, such as Bug or Spike) the plan is " +
         "optional: the template's plan is copied, and a plan you give replaces it. A manual task (manual: true, a " +
         "to-do for a person rather than code) needs no plan either. " +
         "For something you are not doing now, use add_to_backlog instead.",
@@ -249,13 +288,15 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         template: templateField.optional(),
         blockedBy: blockedByField.optional(),
         ...planInputFields,
-        links: linksField,
+        links: linksArg,
         labels: labelsField.optional(),
         sail: sailField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
         manual: manualField.optional(),
-        t3Thread: t3ThreadField.optional(),
+        machine: machineField.optional(),
+        t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
+        cameFrom: cameFromField(),
         actor: actorField,
       },
     },
@@ -263,9 +304,14 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
       run(async () => {
         requireWritingProject(args);
         const plan = planFromArgs(args);
-        const template = templateFor(services, args, { needsPlan: !args.manual, hasPlan: plan !== null });
-        const { project, created } = writingProject(services, args);
-        const { links, note } = await linkInputs({ services, ctx }, args);
+        const template = templateFor(services, args, {
+          needsPlan: !args.manual,
+          hasPlan: plan !== null,
+          caller: passedOn,
+        });
+        const runOn = newTaskMachine(ctx, args);
+        const { project, created } = writingProject(services, args, passedOn);
+        const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const task = services.tasks.create({
           projectId: project.id,
           ...(args.title ? { title: args.title } : {}),
@@ -281,15 +327,15 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
           ...(args.priority ? { priority: true } : {}),
           ...(args.manual ? { manual: true } : {}),
+          ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
           actor: actor(args.actor),
         });
+        const refused = setNewTaskMachine(ctx, task.id, runOn, actor(args.actor));
         return taskResult(
-          services,
+          ctx,
           task.id,
-          `${newProjectNotice(project, created, "this task")}Created task ${taskLabel(task)} in ${project.title}.${note}`,
-          {
-            planningHints: true,
-          },
+          `${newProjectNotice(project, created, "this task")}Created task ${taskLabel(task)} in ${project.title}.${note}${refused}`,
+          { planningHints: true, passedOn },
         );
       }),
   );
@@ -303,7 +349,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         "columns its tasks are in. An epic has no plan and no column of its own: its tasks carry the plans, and its " +
         "status follows them (the furthest-back open task sets it; Done once they all are). Pass tasks to put " +
         'existing tasks in it now; add new ones later with create_task or add_to_backlog (epic: "#N"). Epics don\'t ' +
-        "nest. Link the T3 thread that will coordinate it by passing its id in links. Pass delivery only once the user has chosen " +
+        "nest. " +
+        (direct ? "" : "Link the T3 thread that will coordinate it by passing its id in links. ") +
+        "Pass delivery only once the user has chosen " +
         "how its tasks are delivered (pull requests to main, or an integration branch).",
       inputSchema: {
         title: z.string().min(1).describe("Short name for the feature."),
@@ -313,9 +361,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           .array(z.string().min(1))
           .optional()
           .describe('Existing tasks to put in the epic: "#42", "42" or uuids, all in the same project.'),
-        links: linksField,
+        links: linksArg,
         labels: labelsField.optional(),
-        t3Thread: t3ThreadField.optional(),
+        t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
         delivery: deliveryField.optional(),
         actor: actorField,
       },
@@ -323,7 +371,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
     (args) =>
       run(async () => {
         requireProjectRef(args);
-        const { project, created } = services.projects.resolveOrCreate(projectRef(args));
+        const { project, created } = services.projects.resolveOrCreate(projectRef(args, passedOn));
         // Check every task first, so a bad reference doesn't leave a half-filled epic behind.
         const children = (args.tasks ?? []).map((ref) => services.tasks.summary(services.tasks.resolveId(ref)));
         for (const child of children) {
@@ -342,7 +390,7 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
             );
           }
         }
-        const { links, note } = await linkInputs({ services, ctx }, args);
+        const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
         const epic = services.tasks.createEpic(
           {
             projectId: project.id,
@@ -362,10 +410,13 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           } catch (error) {
             // The epic exists either way; say why its delivery didn't change rather than fail the whole call.
             const why = error instanceof AppError ? error.message : String(error);
-            return taskResult(services, epic.id, `${headline} Its delivery wasn't set: ${why}`, { deliveryHint: true });
+            return taskResult(ctx, epic.id, `${headline} Its delivery wasn't set: ${why}`, {
+              deliveryHint: true,
+              passedOn,
+            });
           }
         }
-        return taskResult(services, epic.id, headline, { deliveryHint: true });
+        return taskResult(ctx, epic.id, headline, { deliveryHint: true, passedOn });
       }),
   );
 
@@ -375,7 +426,9 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
       title: "Move task to a status",
       description:
         "Change a task's status: backlog -> planned -> in_progress -> review -> done (any direction is allowed). " +
-        "Move to in_progress when you start implementing (the result says how to link your own session or thread), to review when the work is done, and to done " +
+        "Move to in_progress when you start implementing" +
+        (direct ? "" : " (the result says how to link your own session or thread)") +
+        ", to review when the work is done, and to done " +
         "when merged or verified. Mark every plan step done (or skipped) before moving on to review or done; the result lists any still open. Leaving Backlog requires a plan, except for a manual task; if you get PLAN_REQUIRED, call set_plan first. " +
         "With auto-review on, moving to review opens a local review round and the result tells you how to run " +
         "the review loop; finish it before opening the PR (a PR opened earlier is reviewed on GitHub too), then always open the PR and link it, even if findings are still open at the round limit (list them in the PR description), or push to the PR already linked. Otherwise link the PR before moving to review. " +
@@ -422,15 +475,17 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
             review && summary.links.some((l) => l.kind === "pr")
               ? "A pull request is already linked. Finish the local review loop below first, and push every fix to that PR; don't open another. Until the loop ends, Sail holds off its own review of the PR."
               : null;
-          // Only the move into Review: the capture is checked before the PR, not on every later move.
+          // Only the move into Review: the capture is checked before the PR, not on every later move. Only an agent on a
+          // machine, whose runner reads the files it attaches; one calling Cortex itself puts them in the PR.
           const screenshots =
-            summary.status === "review" && args.status === "review"
+            summary.status === "review" && args.status === "review" && passedOn
               ? missingScreenshotsWarning(services.tasks.detail(id))
               : null;
-          return taskResult(services, id, [moved, screenshots, early, review].filter(Boolean).join("\n\n"), {
+          return taskResult(ctx, id, [moved, screenshots, early, review].filter(Boolean).join("\n\n"), {
             closing: summary.kind !== "epic" && summary.status === "done" && !wasDone,
+            passedOn,
             ...(summary.status === "in_progress" && args.status === "in_progress"
-              ? { selfLink: { harness: harnessOfClient(client()), label: `Implementing ${taskLabel(summary)}` } }
+              ? { selfLink: `Implementing ${taskLabel(summary)}` }
               : {}),
           });
         },
@@ -476,9 +531,12 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           ? ` Closed its open tasks with it as won't do: ${open.map((c) => taskLabel(c)).join(", ")}.`
           : "";
         return taskResult(
-          services,
+          ctx,
           id,
           `Closed ${taskLabel(task)} as ${resolutionText(task) ?? task.resolution}.${withIt}`,
+          {
+            passedOn,
+          },
         );
       }),
   );
@@ -488,10 +546,10 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
     {
       title: "Update task fields",
       description:
-        "Edit a task's title, description, plan context, labels, suggested model, reviewer model, Sail or auto-merge flag, due date, manual flag, or archive/unarchive it. " +
+        "Edit a task's title, description, plan context, labels, suggested model, reviewer model, Sail or auto-merge flag, due date, manual flag, the machine it runs on, or archive/unarchive it. " +
         "The Sail flag lets the board start the task by itself, and the auto-merge flag lets merge_task_pr (or " +
-        "Sail's Merge ready PRs, when its Into main is on) merge its PR into the default branch, so set either only after the user has said so, and dueDate (YYYY-MM-DD, null clears it) only when the user gives a date. To move the task to a different " +
-        "project pass moveToProjectId or moveToWorkspacePath (the target project must already exist); that takes " +
+        "Sail's Merge ready PRs, when its Into main is on) merge its PR into the default branch, so set either only after the user has said so, dueDate (YYYY-MM-DD, null clears it) only when the user gives a date, and machine only when the user names one. To move the task to a different " +
+        "project pass moveToProjectId, moveToWorkspacePath or moveToRepository (the target project must already exist); that takes " +
         "it out of its epic unless you also pass an epic there. Pass epic to put the task in an epic (or move it " +
         "to another), or epic: null to take it out. Pass addBlockedBy / removeBlockedBy to set or clear the tasks " +
         "that must be Done before this one (it is blocked while any blocker isn't Done). On an epic, delivery sets how " +
@@ -510,6 +568,10 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           .string()
           .optional()
           .describe("Moves the task to the existing project for this workspace path. Omit unless you mean to move it."),
+        moveToRepository: z
+          .string()
+          .optional()
+          .describe("Moves the task to the existing project of this repository. Omit unless you mean to move it."),
         archived: z
           .boolean()
           .optional()
@@ -539,6 +601,12 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
         manual: manualField.optional(),
+        machine: machineField
+          .nullable()
+          .optional()
+          .describe(
+            `${machineField.description} null follows the epic's choice, then the project's default. Only until the task starts.`,
+          ),
         dueDate: dueDateField.nullable().optional(),
         epic: epicField.nullable().optional().describe('The epic to put it in ("#12"); null takes it out.'),
         addBlockedBy: blockedByField.optional().describe("Tasks to add as blockers of this one."),
@@ -553,9 +621,14 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
         if (args.delivery !== undefined && services.tasks.summary(id).kind !== "epic") {
           throw new AppError("VALIDATION", "delivery is set on an epic, not on a task: pass the epic.");
         }
-        const moveRef = { projectId: args.moveToProjectId, workspacePath: args.moveToWorkspacePath };
+        const runOn = args.machine == null ? args.machine : machineRef(ctx, args.machine, { any: true });
+        const moveRef = {
+          projectId: args.moveToProjectId,
+          workspacePath: args.moveToWorkspacePath,
+          repository: args.moveToRepository,
+        };
         const projectId = hasProjectRef(moveRef)
-          ? services.projects.resolve(projectRef(moveRef), { autoCreate: false }).id
+          ? services.projects.resolve(projectRef(moveRef, passedOn), { autoCreate: false }).id
           : undefined;
         const task = services.tasks.update(
           id,
@@ -588,10 +661,16 @@ export const registerTaskTools: ToolRegistrar = (server, { services, ctx, actor,
           },
           actor(args.actor),
         );
+        // After the move to another project, whose folder the machine must have. Only saved: a task goes to its machine
+        // when it starts, or when the user picks it in the panel.
+        if (runOn !== undefined) services.tasks.setRunOn(id, runOn, actor(args.actor));
         // After the other fields, so a refused switch (git, or tasks already started) leaves them saved and says why.
         if (args.delivery !== undefined) await ctx.integrations.setEpicDelivery(id, args.delivery, actor(args.actor));
         // Labels usually arrive after the plan is saved, so this is when a new ui label can ask for the capture step.
-        return taskResult(services, task.id, `Updated ${taskLabel(task)}.`, { captureHint: args.labels !== undefined });
+        return taskResult(ctx, task.id, `Updated ${taskLabel(task)}.`, {
+          passedOn,
+          captureHint: args.labels !== undefined,
+        });
       }),
   );
 

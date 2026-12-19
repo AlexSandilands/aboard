@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import {
   taskLabel,
   AGENT_HARNESSES,
+  CLOUD_MCP_NAME,
+  RUN_MCP_NAME,
   customHandoffLabel,
   customHandoffModel,
   customHandoffThreadTitle,
   handoffTargetHarness,
-  providerActive,
-  providerOfHarness,
   renderCustomHandoffPrompt,
   type AgentHarness,
   type AppSettings,
@@ -60,9 +60,8 @@ function unavailable(handoff: CustomHandoff, task: TaskSummary, settings: AppSet
   }
   const harness = handoffTargetHarness(handoff.target);
   const label = harness ? AGENT_HARNESSES[harness].label : "T3 Code";
-  if (!providerActive(settings, harness ? providerOfHarness(harness) : "t3-code")) {
-    return `${label} isn't added and switched on in Settings → Agents → Providers`;
-  }
+  // Cortex has no agent of its own to add: a thread starts in the T3 Code of the machine with the task, and a CLI
+  // session on that machine, which says when it hasn't got the CLI (inTheCloud checks there is one).
   if (!settings.handoffMenus[handoff.target]) {
     return `${label} is hidden from the hand-off menus in Settings → Agents → Providers`;
   }
@@ -135,10 +134,10 @@ export function createCustomHandoffLauncher(deps: {
     handoff: CustomHandoff,
     harness: AgentHarness,
     task: TaskSummary,
+    options: SessionLaunchOptions,
     prompt: string,
     actor: string,
   ): Promise<Started> => {
-    const options = await deps.sessionOptions(task.id);
     let workspace: SessionWorkspace = { mode: "current" };
     if (handoff.workspace !== "current" && options.isRepo) {
       const existing = handoff.workspace === "task_worktree" ? taskWorktree(options.taskBranches ?? []) : null;
@@ -191,15 +190,20 @@ export function createCustomHandoffLauncher(deps: {
       const task = deps.services().tasks.summary(taskId);
       const reason = unavailable(handoff, task, settings);
       if (reason) throw new AppError("VALIDATION", reason);
-      const prompt = renderCustomHandoffPrompt(handoff, task, input.boardUrl ?? deps.boardUrl());
       const harness = handoffTargetHarness(handoff.target);
-      const started = harness
-        ? await startCli(handoff, harness, task, prompt, actor)
-        : await startThread(handoff, task, prompt, input.commandId ?? randomUUID(), actor);
+      // A T3 Code thread runs on the user's own setup, where the board goes by CLOUD_MCP_NAME; a CLI session always
+      // starts on a machine, which gives the board's server to it under RUN_MCP_NAME
+      // (docs/features/mcp.md#connector-names).
+      const options = harness ? await deps.sessionOptions(task.id) : null;
+      const mcpName = harness ? RUN_MCP_NAME : CLOUD_MCP_NAME;
+      const prompt = renderCustomHandoffPrompt(handoff, task, input.boardUrl ?? deps.boardUrl(), mcpName);
+      const started =
+        harness && options
+          ? await startCli(handoff, harness, task, options, prompt, actor)
+          : await startThread(handoff, task, prompt, input.commandId ?? randomUUID(), actor);
       return {
         name: handoff.name,
         target: handoff.target,
-        prompt,
         ...started,
         fellBack: handoff.workspace === "task_worktree" && started.workspace === "new_worktree",
         // The hand-off's own model with nothing for this target says more than T3's reason for its default.

@@ -20,11 +20,13 @@ import {
   type TaskAttachment,
 } from "@repo/contracts";
 import { nowIso } from "../db/database.ts";
-import { AppError, notFound } from "../errors.ts";
+import { AppError, needsRunner, notFound } from "../errors.ts";
 import type { Core } from "./core.ts";
 
 /** Where an image uploaded for a task that doesn't exist yet waits. */
 const PENDING_DIR = "_pending";
+/** Images of another server's tasks this machine fetched for its agents (`keepFetched`), not of its own. */
+const FETCHED_DIR = "_fetched";
 /** How long an image no task claimed is kept, and the files of a task this runner gave back. */
 const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 /** The cleanup also runs on an upload when this long has passed since the last one. */
@@ -50,12 +52,32 @@ export interface AttachmentsService {
    */
   uploadFromPaths(taskId: string, paths: readonly string[]): TaskAttachment[];
   /**
+   * Stores images read elsewhere (a machine's agent's screenshots, sent with its call: ADR 0042) for the task, all or
+   * none, as `uploadFromPaths` does.
+   */
+  uploadFiles(taskId: string, files: ReadonlyArray<Omit<UploadInput, "taskId">>): TaskAttachment[];
+  /**
    * On a runner: keeps one of a held task's images under the board's id for it, so the paths the board's prompts name
    * resolve here. Sent again, it changes nothing.
    */
-  adopt(input: UploadInput & { id: string; taskId: string }): TaskAttachment;
+  /**
+   * Keeps an image the board sent, under its id. With no task, unclaimed: one pasted into a launch for a task of a
+   * Cortex, which keeps no copy here (ADR 0042), for the launch to read.
+   */
+  adopt(input: UploadInput & { id: string; taskId: string | null }): TaskAttachment;
+  /** The images whose files aren't on this server's disk: a board brought back from its bucket starts with none. */
+  withoutFiles(): TaskAttachment[];
+  /** Whether the image is on the board and its file isn't on disk. */
+  lacksFile(id: string): boolean;
+  /** Puts back the file of an image that has none. Refuses bytes that aren't that image's. */
+  putFile(id: string, bytes: Uint8Array): void;
   /** Deletes images and their files, for undoing an upload whose follow-up failed. */
   discard(ids: readonly string[]): void;
+  /**
+   * Keeps an image of another server's task (Cortex's, for an agent on this machine: ADR 0042) beside this server's own,
+   * and gives its path. Kept by id, so fetching it again replaces it. Refuses an id or type that can't name a file.
+   */
+  keepFetched(id: string, mime: string, bytes: Uint8Array): string;
   /** The task's images with their absolute paths on disk, for agents that can open files. */
   forTask(taskId: string): Array<TaskAttachment & { path: string }>;
   /** Gives the unclaimed images that `text` refers to to the task. */
@@ -106,7 +128,7 @@ export function sniffMime(b: Uint8Array): string | undefined {
 }
 
 /** Reads an image file for upload; refuses a path that isn't a readable image of an accepted type within the size cap. */
-function readImageFile(path: string): Omit<UploadInput, "taskId"> {
+export function readImageFile(path: string): Omit<UploadInput, "taskId"> {
   if (!isAbsolute(path)) throw new AppError("VALIDATION", `Image paths must be absolute: ${path}`);
   let size: number;
   try {
@@ -129,7 +151,14 @@ function readImageFile(path: string): Omit<UploadInput, "taskId"> {
   return { filename: basename(path), mime, bytes };
 }
 
-export function createAttachmentsService(core: Core, dir: string): AttachmentsService {
+export function createAttachmentsService(
+  core: Core,
+  dir: string,
+  deps: {
+    /** False in the cloud: an agent's files are on another computer, and the paths would name this host's. */
+    agentPaths?: boolean;
+  } = {},
+): AttachmentsService {
   const { repos } = core;
   /**
    * Where the image's file is; null when the row doesn't describe one. Rows a restored backup brought are
@@ -146,6 +175,11 @@ export function createAttachmentsService(core: Core, dir: string): AttachmentsSe
     const attachment = repos.attachments.get(id);
     if (!attachment) throw notFound("Attachment", id);
     return attachment;
+  };
+
+  const lacksFile = (attachment: TaskAttachment): boolean => {
+    const path = pathOf(attachment);
+    return path !== null && !existsSync(path);
   };
 
   /** Moves an unclaimed image's file and row to the task; one already claimed (or gone) is left alone. */
@@ -204,7 +238,7 @@ export function createAttachmentsService(core: Core, dir: string): AttachmentsSe
         throw new AppError("VALIDATION", "Not an image the board could have stored");
       }
       return core.write((fx) => {
-        if (!repos.tasks.get(taskId)) throw notFound("Task", taskId);
+        if (taskId !== null && !repos.tasks.get(taskId)) throw notFound("Task", taskId);
         const attachment: TaskAttachment = {
           id,
           taskId,
@@ -223,13 +257,17 @@ export function createAttachmentsService(core: Core, dir: string): AttachmentsSe
           rmSync(path, { force: true });
           throw error;
         }
-        fx.detail(taskId);
+        if (taskId !== null) fx.detail(taskId);
         return attachment;
       });
     },
 
     uploadFromPaths(taskId, paths) {
-      const files = paths.map(readImageFile);
+      if (deps.agentPaths === false) throw needsRunner("Attaching images by their path");
+      return this.uploadFiles(taskId, paths.map(readImageFile));
+    },
+
+    uploadFiles(taskId, files) {
       const stored: TaskAttachment[] = [];
       try {
         for (const file of files) stored.push(this.upload({ taskId, ...file }));
@@ -239,6 +277,39 @@ export function createAttachmentsService(core: Core, dir: string): AttachmentsSe
         throw error;
       }
       return stored;
+    },
+
+    withoutFiles: () => repos.attachments.all().filter(lacksFile),
+
+    lacksFile(id) {
+      const attachment = repos.attachments.get(id);
+      return attachment !== null && lacksFile(attachment);
+    },
+
+    keepFetched(id, mime, bytes) {
+      const ext = attachmentExtension(mime);
+      if (!ext || !isAttachmentPathId(id) || !matchesMime(mime, bytes)) {
+        throw new AppError("VALIDATION", `That isn't an image this machine can keep (${id})`);
+      }
+      const folder = join(dir, FETCHED_DIR);
+      mkdirSync(folder, { recursive: true });
+      const path = join(folder, `${id}.${ext}`);
+      writeFileSync(`${path}.part`, bytes);
+      renameSync(`${path}.part`, path);
+      return path;
+    },
+
+    putFile(id, bytes) {
+      // Read now: an unclaimed image may have got a task, and with it another folder, while its bytes were on the way.
+      const attachment = get(id);
+      const path = pathOf(attachment);
+      if (!path || bytes.length !== attachment.size || !matchesMime(attachment.mime, bytes)) {
+        throw new AppError("VALIDATION", `Those aren't the bytes of the image ${attachment.filename}`);
+      }
+      mkdirSync(join(path, ".."), { recursive: true });
+      // Moved into place, so nobody is served half of it.
+      writeFileSync(`${path}.part`, bytes);
+      renameSync(`${path}.part`, path);
     },
 
     discard(ids) {
@@ -333,11 +404,19 @@ export function createAttachmentsService(core: Core, dir: string): AttachmentsSe
       }
       if (!existsSync(dir)) return;
       for (const name of readdirSync(dir)) {
-        if (name === PENDING_DIR || repos.tasks.getAny(name)) continue;
+        if (name === PENDING_DIR || name === FETCHED_DIR || repos.tasks.getAny(name)) continue;
         // A task a runner gave back keeps its files a day, so the board can still copy them (`keepFilesOf`).
         const path = join(dir, name);
         if (statSync(path).mtimeMs > Date.now() - PENDING_TTL_MS) continue;
         rmSync(path, { recursive: true, force: true });
+      }
+      // Another server's images kept for agents here: fetched again whenever they are needed, so a day is plenty.
+      const fetched = join(dir, FETCHED_DIR);
+      if (existsSync(fetched)) {
+        for (const name of readdirSync(fetched)) {
+          const path = join(fetched, name);
+          if (statSync(path).mtimeMs <= Date.now() - PENDING_TTL_MS) rmSync(path, { force: true });
+        }
       }
       // Files waiting for a task whose row is gone: a whole-board restore swaps the database, and a crash between
       // writing a file and its row leaves one too. Old enough that an upload still being recorded isn't caught.

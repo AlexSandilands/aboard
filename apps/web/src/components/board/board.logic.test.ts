@@ -1,6 +1,7 @@
 import type { AttentionReason, BoardSnapshot, Project, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  attentionDetail,
   attentionItems,
   attentionLabel,
   buildLanes,
@@ -24,6 +25,7 @@ function project(id: string): Project {
     title: id,
     workspaceRoot: null,
     workspaceKey: null,
+    repository: null,
     icon: null,
     t3ProjectId: null,
     reviewSkill: null,
@@ -665,7 +667,7 @@ describe("buildLanes: in progress only", () => {
 describe("buildLanes: task filters", () => {
   const ids = (lanes: ReturnType<typeof buildLanes>) =>
     lanes.flatMap((l) => STATUS_ALL.flatMap((s) => l.cells[s].map((t) => t.id)));
-  const own: TaskOwnFilters = { statuses: [], tiers: [], sail: [], blocked: false, priority: false };
+  const own: TaskOwnFilters = { statuses: [], tiers: [], sail: [], approval: false, blocked: false, priority: false };
 
   it("filters by status, tier, Sail flag and blocked", () => {
     const tasks = [
@@ -681,6 +683,23 @@ describe("buildLanes: task filters", () => {
     expect(run({ tiers: ["none"] })).toEqual(["c", "b"]);
     expect(run({ sail: ["on"] })).toEqual(["a"]);
     expect(run({ statuses: ["review"], blocked: true })).toEqual(["a"]);
+  });
+
+  it("filters to tasks that need approval, and leaves no epic band without one", () => {
+    const origin = { kind: "client", id: "d1", name: "laptop", cameFrom: null } as const;
+    const approved = { how: "start", by: null, at: "2026-01-01T00:00:00.000Z", trust: null } as const;
+    const lanes = buildLanes(
+      board([
+        task("e", { kind: "epic" }),
+        task("a", { gate: { origin, approval: null, needed: true, version: "v1" } }),
+        task("b", { gate: { origin, approval: approved, needed: false, version: null } }),
+        // A task from before the gate has none.
+        task("c"),
+      ]),
+      { ...noFilters, taskFilters: { ...own, approval: true } },
+    );
+    expect(ids(lanes)).toEqual(["a"]);
+    expect(lanes.flatMap((l) => l.bands)).toEqual([]);
   });
 
   it("filters to priority tasks, which stay in the priority lane", () => {
@@ -752,5 +771,27 @@ describe("buildLanes: column sorts", () => {
     const [lane] = buildLanes(board(tasks), { ...noFilters, priorityLane: true }, [], sorts);
     expect(lane!.priority).toBe(true);
     expect(lane!.cells.backlog.map((t) => t.id)).toEqual(["p-new", "p-old", "q-new"]);
+  });
+});
+
+describe("attentionDetail", () => {
+  // U1: the sidebar row's subtitle repeated its own badge ("Choose a machine" over "Choose a machine: Sail can't…").
+  it("drops the words the badge already says", () => {
+    expect(attentionDetail({ kind: "blocked_step", message: "Blocked: agree limits" })).toBe("Agree limits");
+  });
+
+  // code-web-astra R5: the badge is the whole prompt; the card says it too.
+  it("says nothing under Choose a machine", () => {
+    expect(
+      attentionDetail({ kind: "choose_machine", message: "Choose a machine: Sail can't start this without one" }),
+    ).toBeNull();
+  });
+
+  it("says nothing when the message is the badge", () => {
+    expect(attentionDetail({ kind: "import_failed", message: "Import failed" })).toBeNull();
+  });
+
+  it("keeps a message that adds something", () => {
+    expect(attentionDetail({ kind: "pr_checks_failing", message: "#87 checks failing" })).toBe("#87 checks failing");
   });
 });

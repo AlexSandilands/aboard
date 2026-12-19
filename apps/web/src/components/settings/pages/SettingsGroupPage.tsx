@@ -3,20 +3,24 @@ import { useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { SailAutomationsTab } from "~/components/sail/SailPage";
 import { DesktopAppSection } from "~/components/desktop/DesktopAppSection";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { NotificationsSection } from "~/components/notifications/NotificationsSection";
 import { VersionAndSocial } from "~/components/social/SocialSettings";
 import { desktopBridge } from "~/lib/desktopBridge";
-import { useIntegrationsStatus, useSettings } from "~/state/queries";
+import { useSettings } from "~/state/queries";
 import { AgentsPage } from "../agents/AgentsPage";
 import { AppearanceSection } from "../AppearanceSection";
 import { ArchivedProjectsSection } from "../ArchivedProjectsSection";
 import { RecentlyDeletedSection } from "../RecentlyDeletedSection";
-import { BackupSection } from "../BackupSection";
-import { GitHostsSection } from "../IntegrationsSections";
+import { CloudBackupSection } from "../CloudBackupSection";
+import { GithubAppSection } from "../IntegrationsSections";
 import { IssueImportSection } from "../IssueImportSection";
 import { KeybindingsSection } from "../KeybindingsSection";
-import { HostedRunnerSection } from "../fleet/HostedRunnerSection";
+import { BoardsSection } from "../boards/BoardsSection";
+import { BoardFilesSection } from "../boards/BoardFilesSection";
+import { DevicesSection } from "../devices/DevicesSection";
 import { FleetSection } from "../fleet/FleetSection";
+import { MoveServerSection } from "../serverMove/MoveServerSection";
 import { PlanSkillSection } from "../PlanSkillSection";
 import { ReviewSettingsSection } from "../ReviewSettingsSection";
 import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
@@ -25,8 +29,8 @@ import { SuggestionsSection } from "../SuggestionsSection";
 import { isSettingsGroup, type SettingsGroupId } from "../settingsNav.logic";
 import { TemplatesSection } from "../TemplatesSection";
 import { ModelPricesSection } from "../ModelPricesSection";
-import { TerminalSection } from "../TerminalSection";
 import { TicketSystemsSection } from "../TicketSystemsSection";
+import { TimeZoneSection } from "../TimeZoneSection";
 import { ProjectSettingsPage } from "./ProjectSettingsPage";
 
 /** Route component for `/settings/$group`: the group's sections in one scrolling page. */
@@ -44,13 +48,28 @@ function GroupPage({ group }: { group: SettingsGroupId }) {
     <>
       <SettingsTopBar group={group} />
       <SettingsScroller>
-        <GroupContent group={group} />
+        {group === "sail" ? (
+          // Mostly for reading: its parts switch off their own controls.
+          <SailAutomationsTab />
+        ) : group === "integrations" ? (
+          <IntegrationsContent />
+        ) : group === "server" ? (
+          <ServerContent />
+        ) : (
+          <EditingControls className="space-y-8">
+            <GroupContent group={group} />
+          </EditingControls>
+        )}
       </SettingsScroller>
     </>
   );
 }
 
-function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project"> }) {
+function BoardBackupSection() {
+  return <WithSettings>{(settings) => <CloudBackupSection settings={settings} />}</WithSettings>;
+}
+
+function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project" | "sail" | "integrations" | "server"> }) {
   switch (group) {
     case "board":
       return (
@@ -61,13 +80,16 @@ function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project"> })
           <SettingsSubsection id="board.notifications">
             <WithSettings>{(settings) => <NotificationsSection settings={settings} />}</WithSettings>
           </SettingsSubsection>
+          <SettingsSubsection id="board.time-zone">
+            <WithSettings>{(settings) => <TimeZoneSection settings={settings} />}</WithSettings>
+          </SettingsSubsection>
           {desktopBridge() ? (
             <SettingsSubsection id="board.desktop">
               <DesktopAppSection />
             </SettingsSubsection>
           ) : null}
           <SettingsSubsection id="board.data">
-            <WithSettings>{(settings) => <BackupSection settings={settings} />}</WithSettings>
+            <BoardBackupSection />
             <ArchivedProjectsSection />
             <WithSettings>{(settings) => <RecentlyDeletedSection settings={settings} />}</WithSettings>
           </SettingsSubsection>
@@ -80,10 +102,6 @@ function GroupContent({ group }: { group: Exclude<SettingsGroupId, "project"> })
       return <TasksContent />;
     case "agents":
       return <AgentsContent />;
-    case "sail":
-      return <SailAutomationsTab />;
-    case "integrations":
-      return <IntegrationsContent />;
   }
 }
 
@@ -112,28 +130,45 @@ function AgentsContent() {
 }
 
 function IntegrationsContent() {
-  const integrations = useIntegrationsStatus();
   return (
-    <>
-      <SettingsSubsection id="integrations.github">
-        <WithSettings>
-          {(settings) => <GitHostsSection settings={settings} statuses={integrations.data?.gitHosts} />}
-        </WithSettings>
-      </SettingsSubsection>
-      <SettingsSubsection id="integrations.tickets">
-        <WithSettings>{(settings) => <TicketSystemsSection settings={settings} />}</WithSettings>
-      </SettingsSubsection>
-      <SettingsSubsection id="integrations.terminal">
-        <WithSettings>{(settings) => <TerminalSection settings={settings} />}</WithSettings>
-      </SettingsSubsection>
-      <SettingsSubsection id="integrations.fleet">
-        <FleetSection />
-        <HostedRunnerSection />
-      </SettingsSubsection>
-      <SettingsSubsection id="integrations.model-prices">
-        <WithSettings>{(settings) => <ModelPricesSection settings={settings} />}</WithSettings>
-      </SettingsSubsection>
-    </>
+    <div className="space-y-8">
+      <EditingControls className="space-y-8">
+        <SettingsSubsection id="integrations.github">
+          <WithSettings>{(settings) => <GithubAppSection settings={settings} />}</WithSettings>
+        </SettingsSubsection>
+        <SettingsSubsection id="integrations.tickets">
+          <WithSettings>{(settings) => <TicketSystemsSection settings={settings} />}</WithSettings>
+        </SettingsSubsection>
+        <SettingsSubsection id="integrations.model-prices">
+          <WithSettings>{(settings) => <ModelPricesSection settings={settings} />}</WithSettings>
+        </SettingsSubsection>
+      </EditingControls>
+    </div>
+  );
+}
+
+function ServerContent() {
+  return (
+    <div className="space-y-8">
+      <EditingControls className="space-y-8">
+        <SettingsSubsection id="server.fleet">
+          <FleetSection />
+        </SettingsSubsection>
+      </EditingControls>
+      {/* The server's, so they work on an archived board too: it is restored here. */}
+      <EditingControls ofServer className="space-y-8">
+        <SettingsSubsection id="server.devices">
+          <DevicesSection />
+        </SettingsSubsection>
+        <SettingsSubsection id="server.boards">
+          <BoardsSection />
+          <BoardFilesSection />
+        </SettingsSubsection>
+        <SettingsSubsection id="server.moves">
+          <MoveServerSection />
+        </SettingsSubsection>
+      </EditingControls>
+    </div>
   );
 }
 

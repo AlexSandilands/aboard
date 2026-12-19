@@ -2,18 +2,15 @@ import {
   CreateProjectInput,
   SetProjectChecklistInput,
   type ProjectChecklistView,
-  StartPlanningSessionInput,
-  StartPlanningThreadInput,
-  StartT3ThreadInput,
+  type ProjectIconCandidates,
   UpdateProjectInput,
 } from "@repo/contracts";
 import type { Hono } from "hono";
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
-import { AppError } from "../../errors.ts";
-import { findIconCandidatesCached, resolveIconFile } from "../../projectIcons.ts";
-import { actorOf, handle, noContent, parseBody, parseQuery, queryFlag, idParam } from "../respond.ts";
+import { ownerAtBrowser } from "../caller.ts";
+import { forbidden } from "../guard.ts";
+import { handle, noContent, parseBody, parseQuery, queryFlag, idParam } from "../respond.ts";
 
 /** /api/projects */
 export function registerProjectRoutes(app: Hono, { services, integrations }: AppContext): void {
@@ -26,7 +23,15 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
   );
   app.post(
     "/api/projects",
-    handle(async (c) => c.json(services.projects.create(await parseBody(c, CreateProjectInput)), 201)),
+    handle(async (c) => {
+      const input = await parseBody(c, CreateProjectInput);
+      // Which machine's folder a project is decides where its work runs, as every other change to a project does
+      // (OWNERS_WRITES): only the owner says so here. An agent's folder is named through its own machine's runner.
+      if (input.onMachine && !ownerAtBrowser(c)) {
+        return forbidden(c, "Only the owner can make a project of a folder on a machine, signed in with a browser");
+      }
+      return c.json(services.projects.create(input), 201);
+    }),
   );
   // The lane for work with no code project; brought back if it was archived or deleted.
   app.post(
@@ -43,27 +48,14 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
   );
   app.patch(
     "/api/projects/:id",
-    handle(async (c) =>
-      c.json(services.projects.update(idParam(c), await parseBody(c, UpdateProjectInput), actorOf(c))),
-    ),
+    handle(async (c) => c.json(services.projects.update(idParam(c), await parseBody(c, UpdateProjectInput)))),
   );
   // A project with tasks a machine holds is deleted once they are back: 202 with the project, saying what it waits for.
   app.delete(
     "/api/projects/:id",
     handle((c) => {
-      const id = idParam(c);
-      services.projects.delete(id, actorOf(c));
-      const waiting = services.projects.list({ includeArchived: true }).find((p) => p.id === id);
-      return waiting ? c.json(waiting, 202) : noContent(c);
-    }),
-  );
-  // Takes back the project's archive or delete waiting for its held tasks.
-  app.delete(
-    "/api/projects/:id/waiting",
-    handle((c) => {
-      const id = idParam(c);
-      services.heldIntents.cancelProject(id, null, actorOf(c));
-      return c.json(services.projects.get(id));
+      services.projects.delete(idParam(c));
+      return noContent(c);
     }),
   );
   // The project's checklist on each machine (docs/features/fleet.md#a-projects-checklist). Only these
@@ -98,58 +90,15 @@ export function registerProjectRoutes(app: Hono, { services, integrations }: App
       return c.json(integrations.projectChecks.view(id) satisfies ProjectChecklistView);
     }),
   );
-  // Images in the project's folder for the icon picker; none for a project with no folder or one that is gone.
+  // Images in the project's folder on a machine for the icon picker, with their bytes: the one chosen is stored with
+  // the project (as an image icon), so it shows while every machine is offline. The owner's, as is setting the icon.
   app.get(
     "/api/projects/:id/icon-candidates",
     handle(async (c) => {
-      const { workspaceRoot } = services.projects.get(idParam(c));
-      return c.json(workspaceRoot ? await findIconCandidatesCached(workspaceRoot) : []);
-    }),
-  );
-  app.get(
-    "/api/projects/:id/icon-candidates/file",
-    handle(async (c) => {
-      const { workspaceRoot } = services.projects.get(idParam(c));
-      const { path } = parseQuery(c, z.object({ path: z.string().min(1).max(1000) }));
-      const file = workspaceRoot ? await resolveIconFile(workspaceRoot, path) : null;
-      if (!file) throw new AppError("NOT_FOUND", "That image isn't in the project folder");
-      const bytes = new Uint8Array(await readFile(file.absolutePath));
-      return c.body(bytes, 200, {
-        "content-type": file.contentType,
-        // An SVG here is only ever shown as an <img>; these stop it running if it is opened on its own.
-        "x-content-type-options": "nosniff",
-        "content-security-policy": "sandbox",
-        "cache-control": "private, no-cache",
-      });
-    }),
-  );
-  app.get(
-    "/api/projects/:id/t3-launch-options",
-    handle(async (c) => c.json(await integrations.t3ProjectLaunchOptions(services.projects.get(idParam(c)).id))),
-  );
-  // Suggest epics; a planning thread has its own route, as it is linked to the tasks it plans.
-  app.post(
-    "/api/projects/:id/t3-thread",
-    handle(async (c) => {
-      const project = services.projects.get(idParam(c));
-      const input = await parseBody(c, StartT3ThreadInput);
-      return c.json(await integrations.startT3ProjectThread(project.id, input, `Suggest epics: ${project.title}`), 201);
-    }),
-  );
-  app.post(
-    "/api/projects/:id/plan-thread",
-    handle(async (c) => {
-      const project = services.projects.get(idParam(c));
-      const input = await parseBody(c, StartPlanningThreadInput);
-      return c.json(await integrations.startT3PlanningThread(project.id, input, actorOf(c)), 201);
-    }),
-  );
-  app.post(
-    "/api/projects/:id/plan-session",
-    handle(async (c) => {
-      const project = services.projects.get(idParam(c));
-      const input = await parseBody(c, StartPlanningSessionInput);
-      return c.json(await integrations.startPlanningSession(project.id, input, actorOf(c)), 201);
+      if (!ownerAtBrowser(c)) return forbidden(c, "Only the owner can pick a project's icon, signed in with a browser");
+      const { machine } = parseQuery(c, z.object({ machine: z.string().min(1).max(200).optional() }));
+      const found = await integrations.machineProjects.icons(idParam(c), machine ?? null);
+      return c.json(found satisfies ProjectIconCandidates);
     }),
   );
 }

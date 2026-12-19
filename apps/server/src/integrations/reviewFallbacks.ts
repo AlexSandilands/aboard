@@ -1,15 +1,18 @@
 import { existsSync } from "node:fs";
-import { dirname } from "node:path";
 import {
   taskNumberValue,
   taskLabel,
   BOARD_REVIEWER,
   implementingThread,
+  isUnapproved,
   REVIEW_DONE_NEXT,
   reviewFixInstructions,
   reviewIsDone,
   reviewLoopInstructions,
-  harnessCliSetting,
+  MACHINE_IMAGE_PREFIX,
+  REVIEW_IMAGES_MAX_BYTES,
+  type CliEffort,
+  type ReviewImage,
   type TaskSummary,
 } from "@repo/contracts";
 import type { ReviewRecord } from "../db/repos/reviews.ts";
@@ -17,8 +20,7 @@ import { AppError } from "../errors.ts";
 import { renderTaskDetail } from "../mcp/format.ts";
 import type { Services } from "../services/types.ts";
 import { messageOf } from "./util.ts";
-import type { HeadlessExecutor } from "./headlessExecutor.ts";
-import { createHeadlessReviewer, headlessPrompt, runHeadlessReview, type RunHeadless } from "./headlessReview.ts";
+import { headlessPrompt, type HeadlessJob, type HeadlessReview } from "./headlessReview.ts";
 import type { T3Integration, ThreadLink } from "./t3.ts";
 import type { Logger } from "./util.ts";
 
@@ -50,6 +52,11 @@ export function machineWorktreeOf(
   );
 }
 
+/** What a board review runs with, wherever it runs: the folder and the CLI are where it runs. */
+export type MachineReviewJob = Required<Pick<HeadlessJob, "provider" | "budgetUsd" | "model" | "prompt">> & {
+  effort: CliEffort | null;
+};
+
 export interface ReviewFallbacks {
   /** One pass over pending rounds; resolves when any nudge is sent (not when a headless review ends). */
   tick(): Promise<void>;
@@ -59,38 +66,81 @@ export interface ReviewFallbacks {
   stop(): void;
 }
 
+type ListedImage = { id: string; filename: string; size: number; path: string };
+
+/**
+ * The task's images that go to its machine with a review, in order, up to `REVIEW_IMAGES_MAX_BYTES`: `listed` names
+ * each as the machine will (`<MACHINE_IMAGE_PREFIX><id>`), and `leftOut` the ones there was no room for.
+ */
+function imagesToSend(
+  s: Services,
+  own: readonly ListedImage[],
+  maxBytes: number,
+): { images: ReviewImage[]; listed: ListedImage[]; leftOut: string[] } {
+  const images: ReviewImage[] = [];
+  const listed: ListedImage[] = [];
+  const leftOut: string[] = [];
+  let total = 0;
+  for (const image of own) {
+    let read: ReturnType<Services["attachments"]["read"]>;
+    try {
+      read = s.attachments.read(image.id);
+    } catch {
+      // Its file is gone: nothing to show.
+      continue;
+    }
+    if (total + read.bytes.length > maxBytes) {
+      leftOut.push(image.filename);
+      continue;
+    }
+    total += read.bytes.length;
+    images.push({
+      id: image.id,
+      filename: image.filename,
+      mime: read.attachment.mime,
+      data: read.bytes.toString("base64"),
+    });
+    listed.push({ ...image, path: `${MACHINE_IMAGE_PREFIX}${image.id}` });
+  }
+  return { images, listed, leftOut };
+}
+
+/** Said in the task text of a review on a machine whose images didn't all fit in what is sent there. */
+const leftOutLine = (names: readonly string[]): string =>
+  `Left out of this review, as the task's images together are too large to send to the machine it runs on: ${names.join(", ")}. Review without them.`;
+
 /**
  * Picks up review rounds no agent ran: first asks the task's T3 thread to run the loop, then (if enabled)
- * reviews with the board's own headless reviewer, else marks the round stalled so the card asks for help.
- * Rounds the user opened (a card dragged to Review, Run review) skip the first wait.
+ * reviews with the board's own headless reviewer on the task's machine, else marks the round stalled so the card asks
+ * for help. Rounds the user opened (a card dragged to Review, Run review) skip the first wait.
  */
 export function createReviewFallbacks(deps: {
   services: () => Services;
-  t3: Pick<T3Integration, "sendToThread" | "threadWorkspace">;
-  executor?: HeadlessExecutor;
-  runHeadless?: RunHeadless;
+  t3: Pick<T3Integration, "sendToThread">;
   /**
-   * On a runner: the folder a task's change is in, which is the worktree its last session ran in. The project's own
-   * folder there is a clone nobody works in, so with this set a task with no such worktree is not reviewed: the
-   * round fails with the reason.
+   * Runs the board review of a task on the machine that holds it, in its worktree there (ADR 0042), with its images.
+   * The prompt and model are Cortex's; the machine's own CLI runs it.
    */
-  worktreeOf?: (task: TaskSummary) => string | null;
-  /**
-   * On a board: whether the machine holding a task reviews it there. A runner from before review rounds travelled
-   * doesn't, so its tasks keep the board's own watchdog. Unset, every machine does.
-   */
-  reviewsThere?: (machineId: string) => boolean;
+  reviewOn: (
+    machineId: string,
+    task: TaskSummary,
+    job: MachineReviewJob,
+    round: { id: string; images: ReviewImage[] },
+  ) => Promise<HeadlessReview>;
+  /** The most of a task's images, in bytes, sent with a review on a machine (`REVIEW_IMAGES_MAX_BYTES`). */
+  imagesMaxBytes?: number;
   now?: () => number;
   graceMs?: number;
   agentGraceMs?: number;
   log?: Logger;
 }): ReviewFallbacks {
-  const runHeadless = deps.runHeadless ?? (deps.executor ? createHeadlessReviewer(deps.executor) : runHeadlessReview);
   const now = deps.now ?? Date.now;
   const grace = deps.graceMs ?? REVIEW_GRACE_MS;
   const agentGrace = deps.agentGraceMs ?? AGENT_REVIEW_GRACE_MS;
   const log = deps.log ?? console;
   let headless: Promise<void> | null = null;
+  /** Rounds a restart put back to pending from running: a board review of each was under way. */
+  const resumed = new Set<string>();
   let ticking: Promise<void> | null = null;
   let timer: NodeJS.Timeout | null = null;
 
@@ -108,7 +158,7 @@ export function createReviewFallbacks(deps: {
       round: round.round,
       cycleRound: task.review?.round ?? 1,
       maxRounds: s.settings.get().reviewMaxRounds,
-      skill: s.reviews.skillFor(task.id),
+      skill: s.reviews.briefSkillFor(task.id),
       modelLine: s.reviews.modelLineFor(task.id),
     });
     try {
@@ -128,44 +178,41 @@ export function createReviewFallbacks(deps: {
     if (!s.reviews.setRoundStatus(round.id, "running", { actor: BOARD_REVIEWER, from: ["pending"] })) return;
     try {
       const project = s.projects.get(task.projectId);
-      const workspace = thread ? await deps.t3.threadWorkspace(thread) : null;
-      // On a runner the project's own folder is a clone nobody works in, on the default branch: a reviewer there
-      // would find no change and pass the round unread. Without the task's worktree the round fails, saying so.
-      const cwd = workspace?.worktreePath ?? (deps.worktreeOf ? deps.worktreeOf(task) : project.workspaceRoot);
-      if (!cwd) {
-        throw new Error(
-          deps.worktreeOf
-            ? `${taskLabel(task)} has no worktree on this machine to review in: its work was done elsewhere, or its worktree was cleaned up`
-            : `${project.title} has no workspace folder to review in`,
-        );
-      }
       const settings = s.settings.get();
       const resolved = s.reviews.boardReviewerModel(task.id);
       // No provider that can run it: the round stalls with the reason, rather than running something else.
       if (!resolved.ok) throw new Error(resolved.reason);
-      // The task's screenshots live in the data dir, outside the checkout: the reviewer may read that folder.
-      const images = s.attachments.forTask(task.id);
-      const result = await runHeadless({
+      // The change is in the task's worktree on the machine that holds it: Cortex has no folder to review in.
+      const there = task.hold?.machineId;
+      // Unreachable: Cortex opens no round for a task on no machine (needsRunner).
+      if (!there) throw new Error(`${taskLabel(task)} isn't on a machine to review it in`);
+      // The task's screenshots (pasted into its text, or attached to its steps' notes) are in Cortex's data dir, which
+      // the machine can't read: they go with the review, named in the prompt as the machine then names them.
+      const sent = imagesToSend(s, s.attachments.forTask(task.id), deps.imagesMaxBytes ?? REVIEW_IMAGES_MAX_BYTES);
+      const images = sent.listed;
+      const taskText = renderTaskDetail(s.tasks.detail(task.id), project, {
+        logbook: 0,
+        ticketSystems: settings.ticketSystems,
+        images,
+      });
+      const job: MachineReviewJob = {
         provider: resolved.provider,
-        cli: harnessCliSetting(settings, resolved.provider),
-        cwd,
         budgetUsd: settings.headlessReviewBudgetUsd,
         model: resolved.model,
-        effort: resolved.effort,
-        ...(images.length ? { addDirs: [...new Set(images.map((i) => dirname(i.path)))] } : {}),
+        effort: resolved.effort ?? null,
         prompt: headlessPrompt({
           taskNumber: taskNumberValue(task),
           round: round.round,
-          taskText: renderTaskDetail(s.tasks.detail(task.id), project, {
-            logbook: 0,
-            ticketSystems: s.settings.get().ticketSystems,
-            images,
-          }),
-          skill: s.reviews.skillFor(task.id),
+          taskText: sent.leftOut.length
+            ? `${taskText}
+${leftOutLine(sent.leftOut)}`
+            : taskText,
+          skill: s.reviews.briefSkillFor(task.id),
           baseRef: null,
           hasImages: images.length > 0,
         }),
-      });
+      };
+      const result = await deps.reviewOn(there, task, job, { id: round.id, images: sent.images });
       // The reviewer keeps no session, so its own output is the only record of what it used.
       await s.usage.recordRun({
         harness: resolved.provider,
@@ -227,9 +274,20 @@ export function createReviewFallbacks(deps: {
     const task = s.tasks.summary(round.taskId);
     // A task turned manual while a round was pending has no change, and no agent, to chase.
     if (task.status !== "review" || task.archivedAt || task.manual) return;
-    // A task a machine holds is reviewed there, where its change is: its rounds arrive with the machine's log.
-    if (task.hold && (deps.reviewsThere?.(task.hold.machineId) ?? true)) return;
+    // No agent is started on it, or sent back to it, before the owner has approved it: the round waits for that.
+    if (isUnapproved(task)) return;
     const thread = implementingThread(task);
+    // A board review a restart cut short goes again at once: a machine may still be running it, and a resend it gets
+    // while the review is going joins it, where one after the grace would pay for a second (local-review.md).
+    if (resumed.has(round.id) && s.settings.get().headlessReviewEnabled) {
+      // One board review at a time: it stays first in line for the next tick.
+      if (headless) return;
+      resumed.delete(round.id);
+      headless = reviewHeadless(round, task, thread).finally(() => {
+        headless = null;
+      });
+      return;
+    }
     if (thread?.snapshot && BUSY.has(thread.snapshot.status)) return;
     const userAsked = round.openedBy === "user" && !round.nudgedAt;
     if (!userAsked) {
@@ -278,9 +336,7 @@ export function createReviewFallbacks(deps: {
       // A board review interrupted by a restart left its round running; let the chain pick it up again.
       const s = deps.services();
       for (const round of s.reviews.roundsWithStatus("running")) {
-        // A held task's round is running on its machine, which is the one to say otherwise.
-        const hold = s.holds.get(round.taskId);
-        if (hold && (deps.reviewsThere?.(hold.machineId) ?? true)) continue;
+        resumed.add(round.id);
         s.reviews.setRoundStatus(round.id, "pending", {
           actor: BOARD_REVIEWER,
           error: "The board restarted mid-review",

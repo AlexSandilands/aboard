@@ -18,11 +18,9 @@ interface SuggestionRow {
   outcome: string | null;
 }
 
-const toSuggestion = (r: SuggestionRow): Suggestion => ({
+const fields = (r: SuggestionRow): Omit<Suggestion, "target"> => ({
   id: r.id,
   targetKey: r.target_key,
-  // Written from a parsed target, so it parses; a hand-edited row that doesn't is a corrupt database.
-  target: parseEditableTargetKey(r.target_key)!,
   title: r.title,
   baseText: r.base_text,
   baseHash: r.base_hash,
@@ -36,6 +34,18 @@ const toSuggestion = (r: SuggestionRow): Suggestion => ({
   resolvedBy: r.resolved_by,
   outcome: r.outcome,
 });
+
+/**
+ * The suggestion a row holds, or null for one whose target this version has no kind for: an old board's suggestion to
+ * a built-in skill by its retired `builtin:` key, which a restore or an imported board can bring. Nothing could apply
+ * it, so it is left out, as if it weren't there.
+ */
+const toSuggestion = (r: SuggestionRow): Suggestion | null => {
+  const target = parseEditableTargetKey(r.target_key);
+  return target ? { ...fields(r), target } : null;
+};
+
+const known = (rows: SuggestionRow[]): Suggestion[] => rows.flatMap((r) => toSuggestion(r) ?? []);
 
 const toRow = (s: Suggestion) => ({
   id: s.id,
@@ -71,13 +81,13 @@ export function createSuggestionsRepo(sql: Sql) {
     },
     /** A target's suggestions, newest first, whatever their status. */
     forTarget(targetKey: string, limit: number): Suggestion[] {
-      return sql
-        .all<SuggestionRow>(
+      return known(
+        sql.all<SuggestionRow>(
           "SELECT * FROM suggestions WHERE target_key = ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
           targetKey,
           limit,
-        )
-        .map(toSuggestion);
+        ),
+      );
     },
     /** Open ones first (oldest first), then the newest `decidedLimit` decided ones. */
     list(decidedLimit: number): Suggestion[] {
@@ -86,10 +96,10 @@ export function createSuggestionsRepo(sql: Sql) {
         "SELECT * FROM suggestions WHERE status <> 'open' ORDER BY coalesce(resolved_at, created_at) DESC, rowid DESC LIMIT ?",
         decidedLimit,
       );
-      return [...open, ...decided].map(toSuggestion);
+      return known([...open, ...decided]);
     },
     openCount(): number {
-      return sql.get<{ n: number }>("SELECT count(*) AS n FROM suggestions WHERE status = 'open'")?.n ?? 0;
+      return known(sql.all<SuggestionRow>("SELECT * FROM suggestions WHERE status = 'open'")).length;
     },
     insert(suggestion: Suggestion): void {
       sql.insert("suggestions", toRow(suggestion));

@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import {
   taskLabel,
   REVIEW_POLL_FAILED_KEY_PREFIX,
   SAIL_REVIEW_PRS,
-  SAIL_ACTOR,
   BRAND,
   BUILTIN_REVIEW_SKILL_BODY,
   DEFAULT_SENSITIVE_PATHS,
@@ -25,14 +23,13 @@ import {
   type RepoPrMode,
   type RepoPrOutcome,
   type RepoPrReviewRunOutput,
-  type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
 import { StaleReviewError, isTransientHostError, rateLimitOf, type RepoPr } from "../../integrations/gitHost.ts";
 import type { GitHostActions } from "../../integrations/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
-import { readyNoticeKey, type RepoPrReviewState } from "../../services/repoPrReviews.ts";
+import { readyNoticeKey } from "../../services/repoPrReviews.ts";
 import type { Services } from "../../services/types.ts";
 import {
   WorktreeHeadError,
@@ -51,6 +48,7 @@ import {
   type OtherPrsSettings,
   type RepoPrPlan,
 } from "./repoPrAssess.ts";
+import { heldSkillText, readSkillLine } from "./skillText.ts";
 
 // Review PRs' second source: other people's PRs (docs/features/sail.md#other-peoples-prs). Open PRs by the authors
 // the user lists, in the project's repository, that no task links to. A read-only agent reviews one and answers with
@@ -211,17 +209,22 @@ interface ProjectPoll {
   done: Promise<void>;
 }
 
-/** Each project's latest read, kept between passes (a restart reads again; run keys keep it from acting twice). */
-const polls = new Map<string, ProjectPoll>();
+/**
+ * Each project's latest read, kept between passes (a restart reads again; run keys keep it from acting twice). By board:
+ * several share this process, and a copied one has the same project ids.
+ */
+let pollsOf = new WeakMap<Services, Map<string, ProjectPoll>>();
+/** The reads under way, on any board. */
+const reading = new Set<Promise<void>>();
 
 /** Forgets every read, so the next pass reads again (tests). */
 export function resetOtherPrsPolls(): void {
-  polls.clear();
+  pollsOf = new WeakMap();
 }
 
 /** Settles once every read under way has ended (tests). */
 export async function otherPrsPolled(): Promise<void> {
-  await Promise.all([...polls.values()].map((p) => p.done));
+  await Promise.all(reading);
 }
 
 /** Numbers of the repository's PRs a task works on: those are the task source's (and Fix PRs'). */
@@ -286,7 +289,7 @@ async function pollProject(
         if (gate.length > 0 || !settings.approve) {
           const why = gate.length > 0 ? gate.join("; ") : APPROVE_OFF;
           if (why !== state.reasonDetail) {
-            services.repoPrReviews.record({ ...state, reasonDetail: why, updatedAt: new Date().toISOString() });
+            services.repoPrReviews.rewait(state, why);
           }
           continue;
         }
@@ -365,9 +368,12 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
   if (!ctx.gitHosts || !ctx.repoOf) return [];
   const nowMs = ctx.now.getTime();
   const candidates: Candidate[] = [];
+  const polls = pollsOf.get(ctx.services) ?? new Map<string, ProjectPoll>();
+  pollsOf.set(ctx.services, polls);
   for (const { project, config } of ctx.projects) {
-    // A project with no folder has no repository to read (General): that is its nature, not a failed read.
-    if (config.otherPrs !== true || !project.workspaceRoot) continue;
+    // A project with no folder or address has no repository to read (General): that is its nature, not a failed read.
+    if (config.otherPrs !== true || (!project.workspaceRoot && !project.repository)) continue;
+    if (ctx.reviewsOthersIn?.(project.id) === false) continue;
     const settings = otherPrsSettings(config);
     if (settings.authors.size === 0) continue;
     const fingerprint = JSON.stringify({ ...settings, authors: [...settings.authors].sort() });
@@ -397,6 +403,9 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
           next.running = false;
           return ctx.wake?.();
         });
+      const { done } = next;
+      reading.add(done);
+      void done.finally(() => reading.delete(done)).catch(() => {});
     }
     if (poll.error && !poll.running) {
       candidates.push({
@@ -694,87 +703,6 @@ export function settleDecision(
   return { outcome: "approved", reason: null, why: "", checklist: [] };
 }
 
-// ── Board writes ─────────────────────────────────────────────────────────
-
-const isOpenTask = (t: TaskSummary) => t.archivedAt === null && t.status !== "done";
-
-/** The open manual task for the PR: the one remembered, else one linking it, else one titled after it. */
-function findTask(services: Services, item: RepoPrData, state: RepoPrReviewState | null): TaskSummary | null {
-  if (state?.taskId) {
-    try {
-      const task = services.tasks.summary(state.taskId);
-      if (isOpenTask(task)) return task;
-    } catch {
-      // Deleted since.
-    }
-  }
-  const tasks = services.tasks.summaries({ projectId: item.projectId }).filter(isOpenTask);
-  return (
-    tasks.find((t) =>
-      t.links.some(
-        (l) =>
-          l.kind === "pr" &&
-          ((l.ref &&
-            l.ref.host === item.host &&
-            l.ref.repo.toLowerCase() === item.repo &&
-            l.ref.number === item.number) ||
-            l.url === item.url),
-      ),
-    ) ??
-    tasks.find((t) => t.title.startsWith(`Review PR #${item.number}:`)) ??
-    null
-  );
-}
-
-/** Closes the PR's hand-off task: Sail approved it after all, or the user resumed it. */
-function closeTask(services: Services, item: RepoPrData, state: RepoPrReviewState | null, note: string): string | null {
-  const task = findTask(services, item, state);
-  if (!task) return null;
-  services.tasks.addNote(task.id, note, SAIL_ACTOR);
-  if (task.attentionRequest) services.attention.clear(task.id, SAIL_ACTOR);
-  services.tasks.move(task.id, { status: "done" }, SAIL_ACTOR);
-  services.repoPrReviews.clearTask(item.host, item.repo, item.number);
-  return task.id;
-}
-
-/** Finds or makes the manual task for a real escalation; asks for attention only when it is new or the reason changed. */
-function escalateTask(
-  services: Services,
-  item: RepoPrData,
-  state: RepoPrReviewState | null,
-  input: { reason: EscalationReason; why: string; checklist: readonly string[]; summary: string; commentUrl: string },
-): string {
-  const text = [
-    `**Why:** ${ESCALATION_REASON_TEXT[input.reason]}: ${input.why}`,
-    "",
-    `**What it does:** ${input.summary.trim()}`,
-    "",
-    "**To look at:**",
-    ...(input.checklist.length > 0 ? input.checklist.map((c) => `- [ ] ${c}`) : ["- [ ] The PR as a whole"]),
-    "",
-    `[Sail's comment](${input.commentUrl}) · [the PR](${item.url}). Reply on the PR with \`/sail resume\` to hand it back to Sail, or \`/sail stop\` to keep it off this PR.`,
-  ].join("\n");
-  const existing = findTask(services, item, state);
-  if (existing) {
-    services.tasks.addNote(existing.id, `Sail handed PR #${item.number} over again.\n\n${text}`, SAIL_ACTOR);
-    if (state?.reason !== input.reason) {
-      services.attention.request(existing.id, `PR #${item.number}: ${input.why}`, SAIL_ACTOR);
-    }
-    return existing.id;
-  }
-  const created = services.tasks.create({
-    projectId: item.projectId,
-    title: `Review PR #${item.number}: ${item.title}`.slice(0, 200),
-    description: text,
-    manual: true,
-    labels: ["review"],
-    links: [{ value: item.url }],
-    actor: SAIL_ACTOR,
-  });
-  services.attention.request(created.id, `PR #${item.number}: ${input.why}`, SAIL_ACTOR);
-  return created.id;
-}
-
 // ── The action ───────────────────────────────────────────────────────────
 
 /** Resolves Sail's own threads the review says are fixed or whose dispute it accepted; replies where it says why. */
@@ -791,7 +719,11 @@ async function settleThreads(
     if (d.outcome === "accepted") resolve.add(d.commentId);
     if (d.reply?.trim() && d.outcome !== "unsure") {
       await gitHosts
-        .replyOnThread(item.host, thread.threadId, `📋 ${BRAND.name} Sail · ${d.outcome}\n\n${d.reply.trim()}`)
+        .replyOnThread(
+          { host: item.host, repo: item.repo },
+          thread.threadId,
+          `📋 ${BRAND.name} Sail · ${d.outcome}\n\n${d.reply.trim()}`,
+        )
         .catch(() => null);
     }
   }
@@ -800,7 +732,7 @@ async function settleThreads(
     const thread = byRoot.get(id)!;
     if (!thread.canResolve) continue;
     try {
-      await gitHosts.resolveReviewThread(item.host, thread.threadId);
+      await gitHosts.resolveReviewThread({ host: item.host, repo: item.repo }, thread.threadId);
       resolved += 1;
     } catch {
       // Left open: the next round sees it again.
@@ -863,7 +795,7 @@ export async function actRepoPr(
     const result = await runner.start({
       run,
       label: `Review PRs · ${item.repo}#${item.number} round ${item.plan.round}`,
-      prompt: repoPrPrompt(item, skillText(config)),
+      prompt: repoPrPrompt(item, skillText(services, config, run.sentTo?.id)),
       operation: "prReview",
       shape: "repoPrReview",
       options: config,
@@ -872,8 +804,9 @@ export async function actRepoPr(
       untrustedInput: true,
       outputSchema: REPO_PR_REVIEW_OUTPUT_SCHEMA,
       repo: project.workspaceRoot,
-      // A fork's branch isn't on origin: that review reads through the tools alone.
-      ...(project.workspaceRoot && !item.crossRepository
+      // A fork's branch isn't on origin: that review reads through the tools alone. Sent to a machine, it checks the
+      // branch out in that machine's checkout.
+      ...((project.workspaceRoot || run.sentTo) && !item.crossRepository
         ? { checkout: { branch: item.headRef, tag: `pr${item.number}` }, expectHead: item.headOid }
         : {}),
     });
@@ -957,7 +890,7 @@ export async function actRepoPr(
       const last = item.plan.lastHandoff;
       const posted =
         last && last.latest && last.reason === settled.reason
-          ? await gitHosts.editComment(item.host, last.nodeId, body)
+          ? await gitHosts.editComment({ host: item.host, repo: item.repo }, last.nodeId, body)
           : await gitHosts.postComment(ref, body);
       url = posted.url;
       handoffComment = { nodeId: posted.nodeId, url: posted.url };
@@ -969,48 +902,37 @@ export async function actRepoPr(
 
   const resolvedThreads = await settleThreads(gitHosts, item, verdict);
   const at = new Date().toISOString();
-  let taskId: string | null = state?.taskId ?? null;
-  if (settled.outcome === "approved") {
-    closeTask(
-      services,
-      item,
-      state,
-      `Sail approved PR #${item.number} at \`${shortSha(item.headOid)}\`: ${verdict.summary.trim()}`,
-    );
-    taskId = null;
-  } else if (item.plan.resumed) {
-    closeTask(services, item, state, `You resumed Sail on PR #${item.number}; it is reviewing it again.`);
-    taskId = null;
-  }
-  if (settled.outcome === "escalated") {
-    taskId = escalateTask(services, item, state, {
-      reason: settled.reason!,
-      why: settled.why,
-      checklist: settled.checklist,
-      summary: verdict.summary,
-      commentUrl: url,
-    });
-  }
   const readySince =
     settled.outcome === "ready" ? (state?.readySince && state.headOid === item.headOid ? state.readySince : at) : null;
-  services.repoPrReviews.record({
-    host: item.host,
-    repo: item.repo,
-    number: item.number,
-    projectId: item.projectId,
-    url: item.url,
-    title: item.title,
-    author: item.author,
-    headOid: item.headOid,
-    round: counted ? round : item.plan.roundsUsed,
-    outcome: settled.outcome,
-    reason: settled.reason,
-    reasonDetail: settled.reason ? settled.why : null,
-    handoffCommentId: handoffComment?.nodeId ?? state?.handoffCommentId ?? null,
-    handoffCommentUrl: handoffComment?.url ?? state?.handoffCommentUrl ?? null,
-    taskId,
-    readySince,
-    updatedAt: at,
+  const { taskId } = services.repoPrReviews.reviewed({
+    closes:
+      settled.outcome === "approved"
+        ? `Sail approved PR #${item.number} at \`${shortSha(item.headOid)}\`: ${verdict.summary.trim()}`
+        : item.plan.resumed
+          ? `You resumed Sail on PR #${item.number}; it is reviewing it again.`
+          : null,
+    handoff:
+      settled.outcome === "escalated"
+        ? { why: settled.why, checklist: settled.checklist, summary: verdict.summary, commentUrl: url }
+        : null,
+    state: {
+      host: item.host,
+      repo: item.repo,
+      number: item.number,
+      projectId: item.projectId,
+      url: item.url,
+      title: item.title,
+      author: item.author,
+      headOid: item.headOid,
+      round: counted ? round : item.plan.roundsUsed,
+      outcome: settled.outcome,
+      reason: settled.reason,
+      reasonDetail: settled.reason ? settled.why : null,
+      handoffCommentId: handoffComment?.nodeId ?? state?.handoffCommentId ?? null,
+      handoffCommentUrl: handoffComment?.url ?? state?.handoffCommentUrl ?? null,
+      readySince,
+      updatedAt: at,
+    },
   });
   if (settled.outcome !== "ready") services.repoPrReviews.clearReady(item.host, item.repo, item.number);
   else {
@@ -1056,16 +978,12 @@ export async function actRepoPr(
   };
 }
 
-/** The review skill's text for the prompt, inlined so the agent needs no file outside its checkout. */
-function skillText(config: Record<string, unknown>): string {
+/**
+ * The review skill's text for the prompt, inlined so the agent needs no file outside its checkout: the board's skill as
+ * the machine the run was sent to has it, or, for one of that machine's own, where it is installed there.
+ */
+function skillText(services: Services, config: Record<string, unknown>, machineId: string | undefined): string {
   const parsed = ReviewSkillRef.safeParse(config.skill);
   if (!parsed.success || parsed.data.source === "builtin") return BUILTIN_REVIEW_SKILL_BODY.trim();
-  const skill = parsed.data;
-  try {
-    return readFileSync(skill.path, "utf8")
-      .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "")
-      .trim();
-  } catch {
-    return BUILTIN_REVIEW_SKILL_BODY.trim();
-  }
+  return heldSkillText(services, parsed.data, machineId) ?? readSkillLine(parsed.data);
 }

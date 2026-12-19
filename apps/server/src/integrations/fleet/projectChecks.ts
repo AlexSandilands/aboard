@@ -3,6 +3,7 @@ import {
   PROJECT_CHECKS_INTERVAL_MS,
   PROJECT_CHECKS_OPERATION,
   ProjectChecksResult,
+  listedChecklist,
   runnableChecks,
   sameCheck,
   type MachineProjectChecks,
@@ -14,15 +15,15 @@ import {
 import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
 import type { ChecklistGenerator } from "../projectChecklist.ts";
-import { stackFingerprint } from "../stackFingerprint.ts";
 import { messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
+import { folderTarget } from "./repositoryOf.ts";
 
 // The board's side of each project's checklist (docs/features/fleet.md#a-projects-checklist): it runs the
 // accepted checks on every machine the project is set up on (every 10 minutes, and on demand), as the task-less
-// `project.checks` job, keeps what each run showed in memory, and judges it against the checklist as it is now. It
-// also says when the stack in the board's checkout has changed since the checklist was made from it.
+// `project.checks` job, keeps what each run showed in memory, and judges it against the checklist as it is now. Each run
+// also says what stack the machine's checkout has, which tells when the checklist may be out of date.
 
 /** How often the schedule looks for checks that are due. */
 const TICK_MS = 60_000;
@@ -32,7 +33,7 @@ export interface ProjectChecks {
   view(projectId: string): ProjectChecklistView;
   /** The project's checks on one machine; null while there is nothing to show (off, empty, not set up there). */
   forMachine(machineId: string, projectId: string): MachineProjectChecks | null;
-  /** Has an agent read the repository again (Regenerate). Throws for a project with no folder here. */
+  /** Has an agent read the repository again on a machine with its checkout (Propose). Throws when none can. */
   generate(projectId: string): void;
   /** Runs the project's checks now on each machine it is set up on, or only on `machineId`. */
   runNow(projectId: string, machineId?: string): void;
@@ -60,6 +61,8 @@ interface Entry {
   /** When a run was last started, done or not, so a failing machine isn't asked every tick. */
   triedAt: number;
   ran: Map<string, Ran>;
+  /** The stack in the checkout there as the last run found it (stackFingerprint); null before one did. */
+  fingerprint: string | null;
   error: string | null;
   running: Promise<void> | null;
   /** Asked for again while running (a save, Check now): the run sent what was accepted then, so another follows. */
@@ -68,7 +71,7 @@ interface Entry {
 
 export function createProjectChecks(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "list" | "can" | "checkouts" | "updatesWithApp">;
+  fleet: Pick<FleetIntegration, "list" | "can" | "checkouts" | "clonesProjects">;
   work: Pick<RemoteWork, "taskless">;
   generator: ChecklistGenerator;
   bus: EventBus;
@@ -86,25 +89,35 @@ export function createProjectChecks(deps: {
     const k = key(machineId, projectId);
     let entry = entries.get(k);
     if (!entry) {
-      entry = { checkedAt: null, triedAt: 0, ran: new Map(), error: null, running: null, again: false };
+      entry = {
+        checkedAt: null,
+        triedAt: 0,
+        ran: new Map(),
+        fingerprint: null,
+        error: null,
+        running: null,
+        again: false,
+      };
       entries.set(k, entry);
     }
     return entry;
   };
 
+  /**
+   * Whether the project has a folder on the machine: a checkout it reported ready, or the folder a project with no
+   * repository is keyed by there, which the machine adopts with the first job that carries it (`folderTarget`).
+   */
+  const hasFolderOn = (machineId: string, project: Project) =>
+    project.onMachine?.machineId === machineId ||
+    deps.fleet.checkouts(machineId)?.some((c) => c.projectId === project.id && c.state === "ready") === true;
+
   /** Machines the project's folder is set up on, as each last reported; a board's own runner has none to check. */
-  const setUpOn = (projectId: string) =>
-    deps.fleet
-      .list()
-      .machines.filter(
-        (m) =>
-          !deps.fleet.updatesWithApp(m.id) &&
-          deps.fleet.checkouts(m.id)?.some((c) => c.projectId === projectId && c.state === "ready"),
-      );
+  const setUpOn = (project: Project) =>
+    deps.fleet.list().machines.filter((m) => !deps.fleet.clonesProjects(m.id) && hasFolderOn(m.id, project));
 
   /** Of those, the ones a run can reach now. */
-  const reachable = (projectId: string) =>
-    setUpOn(projectId).filter((m) => m.connection === "connected" && deps.fleet.can(m.id, "tasklessJobs") !== false);
+  const reachable = (project: Project) =>
+    setUpOn(project).filter((m) => m.connection === "connected" && deps.fleet.can(m.id, "tasklessJobs") !== false);
 
   const run = (machineId: string, project: Project): Promise<void> => {
     const entry = entryOf(machineId, project.id);
@@ -116,12 +129,14 @@ export function createProjectChecks(deps: {
     if (checks.length === 0) return Promise.resolve();
     entry.triedAt = now();
     const sent = checks.map((c) => ({ id: c.id, program: c.program, args: c.args }));
-    const machineName = deps.services().fleet.get(machineId).name;
     entry.running = (async () => {
+      // Read inside: a machine removed while a run waited to go again is no reason to throw where nobody catches.
+      let machineName = machineId;
       try {
+        machineName = deps.services().fleet.get(machineId).name;
         const raw = await deps.work.taskless(
           machineId,
-          { scope: "project", projectId: project.id },
+          { scope: "project", projectId: project.id, ...folderTarget(project, machineId) },
           PROJECT_CHECKS_OPERATION,
           { checks: sent },
         );
@@ -133,6 +148,7 @@ export function createProjectChecks(deps: {
             return o ? [[c.id, { program: c.program, args: c.args, observed: o }] as const] : [];
           }),
         );
+        entry.fingerprint = result.fingerprint;
         entry.checkedAt = new Date(now()).toISOString();
         entry.error = null;
       } catch (error) {
@@ -144,11 +160,17 @@ export function createProjectChecks(deps: {
       }
       if (entry.again) {
         entry.again = false;
-        // The checklist as it is now: the one this run was sent may have changed since (or the project gone).
-        const current = deps
-          .services()
-          .projects.list()
-          .find((p) => p.id === project.id);
+        // The checklist as it is now: the one this run was sent may have changed since (or the project gone, or the
+        // board closed, which ends the run quietly too: nobody waits on it to catch).
+        let current: Project | undefined;
+        try {
+          current = deps
+            .services()
+            .projects.list()
+            .find((p) => p.id === project.id);
+        } catch (error) {
+          log.warn(`[checklist] ${project.title}: didn't run the checks again: ${messageOf(error)}`);
+        }
         if (current) await run(machineId, current);
       }
     })();
@@ -187,21 +209,29 @@ export function createProjectChecks(deps: {
   };
 
   /**
-   * The stack in the board's checkout differs from the one the checklist was proposed from. Only the board's: that is
-   * what Regenerate reads, so it is the one difference it can clear.
+   * The stack a machine's checkout reported differs from the one the checklist was proposed from. The machine the agent
+   * read wins while it has reported since; else any machine the project is set up on, so a checkout on another branch
+   * reads as a change too. A run from before the proposal says nothing of the list as it is now.
    */
   const staleOf = (project: Project): boolean => {
-    const made = project.checklist?.fingerprint;
-    if (!made || !project.workspaceRoot) return false;
-    const here = stackFingerprint(project.workspaceRoot);
-    return here !== null && here !== made;
+    const list = project.checklist;
+    if (!list?.fingerprint) return false;
+    const since = list.generatedAt ? Date.parse(list.generatedAt) : 0;
+    const seen = setUpOn(project).flatMap((m) => {
+      const entry = entries.get(key(m.id, project.id));
+      return entry?.fingerprint && entry.checkedAt && Date.parse(entry.checkedAt) >= since
+        ? [{ machineId: m.id, fingerprint: entry.fingerprint }]
+        : [];
+    });
+    const proposer = seen.find((s) => s.machineId === list.proposedOn?.machineId);
+    return (proposer ? [proposer] : seen).some((s) => s.fingerprint !== list.fingerprint);
   };
 
   const tick = () => {
     const at = now();
     for (const project of deps.services().projects.list()) {
       if (runnableChecks(project.checklist).length === 0) continue;
-      for (const machine of reachable(project.id)) {
+      for (const machine of reachable(project)) {
         const entry = entries.get(key(machine.id, project.id));
         if (entry?.running || (entry && at - entry.triedAt < PROJECT_CHECKS_INTERVAL_MS)) continue;
         void run(machine.id, project);
@@ -219,7 +249,7 @@ export function createProjectChecks(deps: {
         generation: deps.generator.state(projectId),
         stale: staleOf(project),
         machines: runs
-          ? setUpOn(projectId).map((m) => ({ machineId: m.id, name: m.name, checks: checksOn(project, m.id, m.name) }))
+          ? setUpOn(project).map((m) => ({ machineId: m.id, name: m.name, checks: checksOn(project, m.id, m.name) }))
           : [],
       };
     },
@@ -227,7 +257,7 @@ export function createProjectChecks(deps: {
     forMachine(machineId, projectId) {
       const project = deps.services().projects.get(projectId);
       if (runnableChecks(project.checklist).length === 0) return null;
-      if (!deps.fleet.checkouts(machineId)?.some((c) => c.projectId === projectId && c.state === "ready")) return null;
+      if (!hasFolderOn(machineId, project)) return null;
       return checksOn(project, machineId, deps.services().fleet.get(machineId).name);
     },
 
@@ -237,7 +267,7 @@ export function createProjectChecks(deps: {
 
     runNow(projectId, machineId) {
       const project = deps.services().projects.get(projectId);
-      for (const machine of reachable(projectId)) {
+      for (const machine of reachable(project)) {
         if (!machineId || machine.id === machineId) void run(machine.id, project);
       }
     },
@@ -245,20 +275,22 @@ export function createProjectChecks(deps: {
     runOn(machineId) {
       for (const project of deps.services().projects.list()) {
         if (runnableChecks(project.checklist).length === 0) continue;
-        if (reachable(project.id).some((m) => m.id === machineId)) void run(machineId, project);
+        if (reachable(project).some((m) => m.id === machineId)) void run(machineId, project);
       }
     },
 
     checkoutSet(machineId, projectId) {
       const project = deps.services().projects.get(projectId);
-      if (!project.checklist && deps.generator.state(projectId).state !== "running") {
+      // The generator runs one proposal per project at a time: a second folder set meanwhile sends none. A checklist
+      // that holds only a verify run is none yet.
+      if (!listedChecklist(project.checklist) && deps.generator.state(projectId).state !== "running") {
         try {
-          deps.generator.start(projectId);
+          deps.generator.start(projectId, machineId);
         } catch (error) {
           log.warn(`[checklist] ${project.title}: ${messageOf(error)}`);
         }
       }
-      if (reachable(projectId).some((m) => m.id === machineId)) void run(machineId, project);
+      if (reachable(project).some((m) => m.id === machineId)) void run(machineId, project);
     },
 
     start() {

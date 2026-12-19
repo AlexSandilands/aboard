@@ -23,6 +23,8 @@ import { Row } from "./SailFlags";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { TaskSection } from "./TaskSection";
 import { useReadsLarge } from "./taskLayout";
+import { EditingControls } from "~/components/layout/OfflineBanner";
+import { useReadOnly } from "~/state/connection";
 
 /** The task's prose: what and why (description), then how (plan context). */
 export function DetailsSection({ task }: { task: TaskDetail }) {
@@ -30,9 +32,11 @@ export function DetailsSection({ task }: { task: TaskDetail }) {
   return (
     <TaskSection title="Details">
       <div className="flex flex-col gap-3">
-        <SuggestedModelField task={task} />
-        {task.kind === "epic" ? null : <DueDateField task={task} />}
-        {task.kind === "epic" ? null : <TaskSwitches task={task} />}
+        <EditingControls>
+          <SuggestedModelField task={task} />
+          {task.kind === "epic" ? null : <DueDateField task={task} />}
+          {task.kind === "epic" ? null : <TaskSwitches task={task} />}
+        </EditingControls>
         <MarkdownField
           taskId={task.id}
           title="Description"
@@ -195,6 +199,7 @@ function MarkdownField({
   placeholder: string;
   onSave: (next: string | null) => void;
 }) {
+  const readOnly = useReadOnly();
   const [editing, setEditing] = useState(false);
   const taskLinks = usePanelTaskLinks();
   // The task window reads it as a document (larger type, pasted images in place rather than thumbnails below),
@@ -207,6 +212,7 @@ function MarkdownField({
         <h4 className="text-2xs text-muted-foreground/80 select-none">{title}</h4>
         {text && !editing ? (
           <Button
+            disabled={readOnly}
             variant="ghost-muted"
             size="xs"
             aria-label={`Edit ${title.toLowerCase()}`}
@@ -218,18 +224,20 @@ function MarkdownField({
         ) : null}
       </div>
       {editing ? (
-        <MarkdownEditor
-          taskId={taskId}
-          ariaLabel={title}
-          tall={large}
-          value={text ?? ""}
-          placeholder={placeholder}
-          onSave={(next) => {
-            setEditing(false);
-            if (next !== text) onSave(next);
-          }}
-          onCancel={() => setEditing(false)}
-        />
+        <EditingControls>
+          <MarkdownEditor
+            taskId={taskId}
+            ariaLabel={title}
+            tall={large}
+            value={text ?? ""}
+            placeholder={placeholder}
+            onSave={(next) => {
+              setEditing(false);
+              if (next !== text) onSave(next);
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        </EditingControls>
       ) : text ? (
         <>
           <Markdown taskLinks={taskLinks} size={large ? "md" : "sm"}>
@@ -240,6 +248,7 @@ function MarkdownField({
       ) : (
         <button
           type="button"
+          disabled={readOnly}
           onClick={() => setEditing(true)}
           className="w-full cursor-text rounded-md py-1 text-left text-[13px] text-muted-foreground/70 outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring"
         >

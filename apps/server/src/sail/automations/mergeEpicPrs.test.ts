@@ -9,17 +9,19 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EpicMergeInput, EpicPrInput } from "../../integrations/gitHost.ts";
-import { checkSailMergeTarget, MergeTargetError } from "../../integrations/prMerge.ts";
+import { AlreadyMergedError, checkSailMergeTarget, MergeTargetError } from "../../integrations/prMerge.ts";
 import { AppError } from "../../errors.ts";
+import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
 import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
-import { NO_RUNNER } from "../types.ts";
+import { NO_BASE_MERGE_CHECK, NO_RUNNER } from "../types.ts";
 
 import { epicPrBody, epicPrTitle, MERGE_ATTEMPTS, mergeEpicPrs, parseConventionalHeader } from "./mergeEpicPrs.ts";
-import { fakeHeadMoveGit } from "../../test/fakeHeadMoveGit.ts";
 import { reviewPrs } from "./reviewPrs.ts";
+import { ownersTask } from "../../test/tasks.ts";
 
+/** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
 const plan = { phases: [{ title: "Do", steps: [{ title: "it", status: "done" as const }] }] };
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const SHA_B = "b2c3d4e5f60718293a4b5c6d7e8f9012345678a1";
@@ -77,24 +79,21 @@ function setup() {
       bodies.push({ number: ref.number, body });
     },
   };
-  const headGit = fakeHeadMoveGit();
-  let clockOffset = 0;
   const engine = createSailEngine({
     services: () => h.services,
     bus: h.bus,
     runner: NO_RUNNER,
     gitHosts,
-    runGit: headGit.runGit,
+    // A Cortex has no folder to run git in (withoutComputer).
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
-    now: () => new Date(Date.now() + clockOffset),
   });
   engines.push(engine);
-  const project = s.projects.create({ title: "Alpha", workspaceRoot: "/work/alpha" });
+  const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/app" });
   const epic = s.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [], "user");
   s.tasks.setDelivery(epic.id, "integration", BRANCH, "user");
-  const task = s.tasks.create({
+  const task = ownersTask(s, {
     projectId: project.id,
     title: "Add the thing",
     plan,
@@ -102,6 +101,15 @@ function setup() {
     links: [{ value: "https://github.com/acme/app/pull/7" }],
   });
   s.tasks.update(task.id, { autoReview: false }, "user");
+  /** Hands the task to a connected machine: a local review runs there, Cortex keeping no folder of its own. */
+  const onMachine = () => {
+    const machine = s.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d-1" }],
+    });
+    createRepos(h.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+  };
   const linkId = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
   const setPr = (over: Partial<PrSnapshot> = {}) => s.links.setSnapshot(linkId(), snapshot(over));
   const toReview = () => s.tasks.move(task.id, { status: "review" }, "agent");
@@ -145,10 +153,9 @@ function setup() {
     ...h,
     s,
     project,
-    /** How far ahead of the board's clock the engine's runs. */
-    setClockOffset: (ms: number) => (clockOffset = ms),
     epic,
     task,
+    onMachine,
     linkId,
     setPr,
     toReview,
@@ -159,7 +166,6 @@ function setup() {
     merges,
     opened,
     bodies,
-    moveHead: headGit.move,
     failMerge: (e: Error | null) => (mergeError = e),
     failOpen: (e: Error | null) => (openError = e),
   };
@@ -260,7 +266,8 @@ describe("merge into epic branch", () => {
   });
 
   it("waits for the local review loop and for its blocking or major findings", async () => {
-    const { s, task, setPr, toReview, pass, turnOn, merges } = setup();
+    const { onMachine, s, task, setPr, toReview, pass, turnOn, merges } = setup();
+    onMachine();
     turnOn();
     s.tasks.update(task.id, { autoReview: true }, "user");
     toReview();
@@ -288,30 +295,6 @@ describe("merge into epic branch", () => {
     reviewed({ round: 3 });
     await pass();
     expect(merges).toHaveLength(1);
-  });
-
-  it("merges a PR whose head only merged the epic's branch in after its last clean round, with no one stepping in", async () => {
-    const { s, task, setPr, toReview, pass, turnOn, merges, reviewed, moveHead, linkId, setClockOffset } = setup();
-    turnOn();
-    turnOn(SAIL_REVIEW_PRS);
-    toReview();
-    // Every round used; the last one, at SHA_A, was clean. Then other PRs merged into the epic's branch.
-    reviewed({ round: 1, headOid: "c".repeat(40), actionable: 1, handoff: "fix" });
-    reviewed({ round: 2, headOid: "d".repeat(40), actionable: 1, handoff: "fix" });
-    reviewed({ round: 3 });
-    setPr({ mergeable: "conflicting" });
-    await pass();
-    expect(merges).toHaveLength(0);
-    // The session merged the epic's branch into the PR, and git merged it on its own.
-    moveHead(SHA_A, SHA_B, "clean");
-    setPr({ headOid: SHA_B });
-    // Review PRs leaves a head that just moved to settle first.
-    setClockOffset(3 * 60_000);
-    await pass();
-    await pass();
-    const carried = s.sail.runsForTask(task.id).find((r) => r.automation === SAIL_REVIEW_PRS)!;
-    expect(carried.output).toMatchObject({ basis: "carried", carriedFrom: SHA_A, headOid: SHA_B, round: 3 });
-    expect(merges).toEqual([{ linkId: linkId(), input: expect.objectContaining({ headOid: SHA_B }) }]);
   });
 
   it("doesn't wait for a review where Your PRs is off, since none will come", async () => {
@@ -473,7 +456,7 @@ describe("merge into epic branch", () => {
         services: s,
         runner: NO_RUNNER,
         gitHosts: NO_GIT_HOSTS,
-        runGit: () => Promise.reject(new Error("must not run git")),
+        baseMergeCheck: NO_BASE_MERGE_CHECK,
         engine: s.sail.engine(),
         boardUrl: "http://x",
         config: {},
@@ -515,7 +498,7 @@ describe("merge into epic branch", () => {
     await pass();
     expect(bodies).toHaveLength(0);
     s.links.setSnapshot(epicPr().id, snapshot({ state: "draft", headRef: BRANCH, baseRef: "main" }));
-    s.tasks.create({ projectId: s.tasks.summary(epic.id).projectId, title: "Next", epicId: epic.id });
+    ownersTask(s, { projectId: s.tasks.summary(epic.id).projectId, title: "Next", epicId: epic.id });
     await pass();
     expect(bodies).toHaveLength(1);
     expect(bodies[0]!.body).toContain("#3 Next");
@@ -609,7 +592,7 @@ describe("the epic's PR when opening it fails", () => {
     await pass();
     expect(opened).toHaveLength(1);
     failOpen(null);
-    const next = s.tasks.create({
+    const next = ownersTask(s, {
       projectId: project.id,
       title: "Next",
       plan,
@@ -665,6 +648,19 @@ describe("the default-branch guard", () => {
     await pass();
     expect(runs()[0]).toMatchObject({ status: "failed", needsAttention: true });
     expect(runs()[0]!.error).toMatch(/never merges into the default branch/);
+  });
+});
+
+describe("a PR merged from elsewhere", () => {
+  it("ends the run as done, not failed or tried again, when the PR was merged meanwhile", async () => {
+    const { setPr, toReview, pass, turnOn, runs, failMerge } = setup();
+    turnOn();
+    failMerge(new AlreadyMergedError(7));
+    toReview();
+    setPr();
+    await pass();
+    expect(runs()[0]).toMatchObject({ status: "succeeded", summary: "PR #7 was merged already" });
+    expect(runs()[0]!.needsAttention).toBe(false);
   });
 });
 

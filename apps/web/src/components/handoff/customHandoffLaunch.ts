@@ -7,6 +7,7 @@ import {
   type T3IntegrationStatus,
   type TaskSummary,
 } from "@repo/contracts";
+import { boardUrl } from "~/lib/boardAddress";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { openHref, t3LinkTargets } from "~/lib/t3Links";
@@ -27,7 +28,7 @@ export function openCustomHandoffDialog(task: Pick<TaskSummary, "id">, handoff: 
  * hook: the menu that starts it has unmounted by the time the launch answers.
  */
 export function runCustomHandoff(
-  task: Pick<TaskSummary, "id" | "number">,
+  task: Pick<TaskSummary, "id" | "number" | "gate">,
   handoff: CustomHandoff,
   context: LaunchContext,
 ): void {
@@ -41,9 +42,18 @@ interface LaunchContext {
   settings: Pick<AppSettings, "t3LinkTarget"> | undefined;
 }
 
-async function startNow(task: Pick<TaskSummary, "id" | "number">, handoff: CustomHandoff, context: LaunchContext) {
+async function startNow(
+  task: Pick<TaskSummary, "id" | "number" | "gate">,
+  handoff: CustomHandoff,
+  context: LaunchContext,
+) {
   const pending = toastManager.add({ type: "loading", title: `Starting “${handoff.name}”…`, timeout: 0 });
-  const body: StartCustomHandoffInput = { boardUrl: window.location.origin, commandId: crypto.randomUUID() };
+  const body: StartCustomHandoffInput = {
+    boardUrl: boardUrl(),
+    commandId: crypto.randomUUID(),
+    // The start approves the task as the user has it here (cortex.md#approval).
+    ...(task.gate?.version ? { approving: task.gate.version } : {}),
+  };
   let result: StartCustomHandoffResult;
   try {
     result = await api<StartCustomHandoffResult>(
@@ -72,7 +82,6 @@ async function startNow(task: Pick<TaskSummary, "id" | "number">, handoff: Custo
   if (harness && result.session) {
     announceSession(result.session, {
       harness,
-      prompt: result.prompt,
       taskNumbers: [task.number],
       existingWorktree: result.workspace === "task_worktree",
       title: startedHandoffTitle(result),

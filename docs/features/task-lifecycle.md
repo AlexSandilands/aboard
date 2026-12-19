@@ -38,7 +38,7 @@ can't be archived while any of its tasks is open. See [epics.md](epics.md).
   Editing the title links only the keys it adds, so a link someone removed isn't brought back by an edit that leaves
   its key alone, and removes the `auto` links whose key left the title. Links added on request are never removed
   automatically; agents take a wrong one off with `unlink`.
-- MCP tools find the project by `projectId` or by `workspacePath`: the project whose folder contains the
+- MCP tools find the project by `projectId`, by `repository` ([cortex.md](cortex.md#projects-by-repository)) or by `workspacePath`: the project whose folder contains the
   path, deepest first. For a path inside a linked git worktree (T3 Code's, Claude Code's, `git worktree
   add`) the same path in the main checkout is matched instead, so `<worktree>/apps/web` finds a project at
   `<main>/apps/web` or `<main>`. A project bound to the worktree itself (or a folder in it) still wins; any
@@ -58,7 +58,7 @@ can't be archived while any of its tasks is open. See [epics.md](epics.md).
   `projects.general()` does: it returns the stored project, unarchiving it, or makes it again when it was
   deleted. It is what `POST /api/projects/general` (the "New general task" button and palette action) and the
   `general: true` argument of `add_to_backlog` and `create_task` call. `general: true` is refused together with
-  `workspacePath` or `projectId`, and leaving all three out still fails, so work in a repo never lands there by
+  `workspacePath`, `repository` or `projectId`, and leaving them all out still fails, so work in a repo never lands there by
   accident. A new project is placed before General while General is the last lane, so it stays last until the
   user moves it. A task moves out of General like between any two projects (below). General has no folder, so
   hand-off to a T3 thread or terminal and Sail runs that need a checkout refuse with a clear message.
@@ -180,8 +180,10 @@ Tasks get a global, increasing `number`, shown as `#42`. It comes from the `coun
 counter is a high-water mark: numbers of deleted tasks are never reused, and a task in the trash keeps its number. Anywhere a task is referenced
 (REST `:id`, MCP `task`, `byTask`), a uuid, `#42` or `42` is accepted.
 
-A task made on a [connected machine](fleet.md#numbers-given-by-a-machine) while the board couldn't be
-reached is numbered by that machine: its prefix and its own counter, `#E7`, for good. The prefix is a second
+A task an older version made on a connected machine while the board couldn't be reached was numbered by that
+machine: its prefix and its own counter, `#E7`, for good. Machines make no tasks of their own now: an agent's call on
+one goes to the board, which numbers the task ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)),
+so only older data has such numbers. The prefix is a second
 column (`number_prefix`, empty for the board's own numbers), unique together with `number`, so `#7` and `#E7` are
 two tasks and sorting stays numeric (`compareTaskNumbers`: the board's own first, then each prefix's). Such a task
 is referenced as `#E7`, `E7` or `e7`. Code never builds `#${task.number}` itself: `taskLabel(task)` prints a
@@ -193,12 +195,20 @@ A board link can name its task by number too, `/?task=378` or `/?task=E7`, which
 app compares `?task=` with uuids, so the board route looks a number up before the board reads it and replaces it in the
 address with the uuid (`resolveTaskNumber` in `apps/web/src/components/board/taskNumberLink.logic.ts`). An unknown number
 stays, and the panel says the task wasn't found. Links with a uuid work as before and need no lookup. Numbers belong to
-one board, so a link by number doesn't follow a task that moves to another board; hand-off prompts keep the uuid.
+one board, so a link by number follows a task to another board only when its project moved there: the board it left
+keeps a pointer per task and sends old numbers and links on ([Moving a project](project-moves.md)). Hand-off prompts
+keep the uuid.
 
-Archiving, deleting or moving to another project a task a connected machine holds ([held
-tasks](fleet.md#held-tasks)) waits until the machine gives it back, and is then done
-([archiving, deleting and moving a held task](fleet.md#archiving-deleting-and-moving-a-held-task)). It
-can't be made an epic until it is taken back, and Sail doesn't start it.
+A task that moved with its project keeps its number where it is free on the other board: no task or pointer has it there, and it is past the numbers
+that board has handed out. One whose number is taken there
+gets the next one and keeps the old in `moved_from_json` (`movedFrom`), shown as **was #12 on Main**. The old board
+doesn't give the number to another task: its pointer holds it. A task a machine numbered (`#E7`) gets the board's next
+number when its board [migrates into Cortex](board-moves.md#migrating-into-cortex), shown as **was #E7**, and `#E7` still
+finds it there (`sameBoard`).
+
+Archiving, deleting or moving to another project a task that runs on a connected machine happens at once, as for any
+task: the machine keeps no copy of it ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). A task that is archived or
+finished is let go there, and the machine cleans up its worktrees.
 
 ### Ordering and moving between projects
 
@@ -216,6 +226,7 @@ agent's request, which is stored on the task. A task needs attention when it has
 - an open or draft PR with failing checks, changes requested, or conflicts;
 - an agent session waiting for input or approval, or failed (see [Sessions](#sessions-any-provider));
 - a local review that stalled, got stuck, failed, or was reviewed by the board with nobody fixing it;
+- a machine holding it that the board has lost contact with, until it is Done ([Fleet](fleet.md#disconnected-machines));
 - a standing request from an agent (`request_attention`, see [notifications](notifications.md#agent-requests)).
 
 These drive the card's ring and the sidebar's **Needs attention** list. Every task keeps its own reasons (and its

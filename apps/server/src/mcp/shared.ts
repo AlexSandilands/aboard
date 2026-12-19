@@ -3,11 +3,16 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   SAIL_START_PLANNED,
+  AGENT_HARNESSES,
+  agentAtWorkOn,
+  type HandoffMode,
+  taskLabel,
   deliveryHintApplies,
   DueDate,
   activeProviderIds,
   AgentHarness,
   type AppSettings,
+  type CallToolReply,
   ExplicitModel,
   INHERIT,
   MAX_PR_REVIEWERS,
@@ -19,7 +24,6 @@ import {
   ModelTier,
   PlanInput,
   parsePlanMarkdown,
-  providerActive,
   selfLinkLookups,
   SUGGESTED_MODEL_REASON_MAX,
   type Project,
@@ -28,12 +32,14 @@ import {
   type TaskSummary,
   unmergedEpicBranch,
 } from "@repo/contracts";
-import { deliveryHint, renderTaskShort, type ChildLogbook, type SelfLinkAsk } from "./format.ts";
+import { currentRequester } from "../services/requester.ts";
+import { machineLine } from "./machines.ts";
+import { deliveryHint, harnessOfClient, renderTaskShort, type ChildLogbook } from "./format.ts";
 import { fixPrsTrustedBots } from "../sail/automations/fixPrs.ts";
 import type { AppContext } from "../app.ts";
 import { boardUrlOf } from "../config.ts";
 import { AppError } from "../errors.ts";
-import type { Services } from "../services/types.ts";
+import type { ProjectRef, Services } from "../services/types.ts";
 
 /** What every tool module gets: the service layer plus actor resolution for this request. */
 export interface ToolContext {
@@ -43,6 +49,59 @@ export interface ToolContext {
   actor: (explicit?: string) => string;
   /** The MCP client's name (from initialize, else the User-Agent), to tailor hints to the harness. */
   client: () => string | undefined;
+  /** The machine whose agent made the call, when a runner passed it on (createMachineToolCaller). */
+  forMachine?: string;
+  /**
+   * On a Cortex, the machine whose agent made the call, which keeps no copies and passes every call on (ADR 0042): what
+   * it says of its own files and sessions is its, and the image files the call names by path came with it.
+   */
+  passedOn?: PassedOnCall;
+  /**
+   * A run held to one machine's Sail runs and sessions (by its id on the board): board_logbook lists only the Sail runs
+   * on it, its PR review rounds and its usage, and no stalls; get_task, list_tasks, board_overview and epic_overview
+   * leave other machines' Sail runs out of Logbooks and needs-attention flags (`machineScoped`); and
+   * get_session_transcript reads only sessions that ran there (`BoardSlice.machineId`). Nothing else is limited: notes,
+   * finished tasks, local review rounds, a task's usage line, attention requests and session links still show.
+   */
+  onlyMachine?: string;
+  /**
+   * A Sail run's board slice (runTools.ts): its agent works for an automation the user turned on, so it needs no opt-in
+   * of its own to start or message threads (agentT3Threads).
+   */
+  fromRun?: boolean;
+}
+
+/** A call a runner of a Cortex passed on from one of its agents. */
+export interface PassedOnCall {
+  /** The machine's id on this board, its instance id and its name. */
+  machineId: string;
+  instanceId: string;
+  name: string;
+  /** The image files the call names by path on the machine, as the machine read them. */
+  files: ReadonlyArray<{ path: string; filename: string; mime: string; bytes: Uint8Array }>;
+  /** For `link`: the terminal the machine found for the session, which the agent's arguments can't say. */
+  tmux?: string;
+  /** The git remote the machine read for each folder the arguments name, by folder; not the agent's `repository`. */
+  origins?: Readonly<Record<string, string>>;
+  /**
+   * The agent's MCP client name, as the machine read it. The call reaches Cortex as the machine's, so `client()` names
+   * no agent here: this says which harness to ask to link its session (harnessOfClient).
+   */
+  client?: string;
+}
+
+/** The machine a call was passed on from, and what it read of the folders it names. */
+export type CallerMachine = Pick<PassedOnCall, "machineId" | "origins">;
+
+/**
+ * "Board: …" for a reply about a task: which board it is on, seen from the agent reading it
+ * (docs/features/mcp.md#connector-names): Cortex, with the board's name when the server has several. An agent on a
+ * machine that passes its calls on (ADR 0042) is told where they go.
+ */
+export function boardWhere(tc: Pick<ToolContext, "ctx" | "forMachine">): string {
+  const { ctx } = tc;
+  const named = ctx.server?.boards.several() ? `, "${ctx.server.name()}"` : "";
+  return tc.forMachine ? `Board: Cortex${named}, which ${tc.forMachine} passes your calls to` : `Board: Cortex${named}`;
 }
 
 export type ToolRegistrar = (server: McpServer, tc: ToolContext) => void;
@@ -50,13 +109,26 @@ export type ToolRegistrar = (server: McpServer, tc: ToolContext) => void;
 // ── Shared input fields ──────────────────────────────────────────────────
 
 export const projectFields = {
-  projectId: z.string().optional().describe("Project id. Usually omit and pass workspacePath instead."),
+  projectId: z
+    .string()
+    .optional()
+    .describe("Project id. Usually omit it and pass workspacePath or repository, as the server's instructions say."),
   workspacePath: z
     .string()
     .optional()
     .describe(
-      "Absolute path of the repo/workspace you are working in (your cwd). Identifies the project. A path inside " +
-        "a git worktree finds the main checkout's project.",
+      "Absolute path of the repo/workspace you are working in (your cwd). Identifies the project when you call through " +
+        "the runner on your machine. A path inside a git worktree finds the main checkout's project. Cortex itself reads " +
+        "no folders and refuses it alone: pass repository there.",
+    ),
+  repository: z
+    .string()
+    .optional()
+    .describe(
+      "The project's repository: its git remote (git remote get-url origin) or host/owner/repo. Identifies the " +
+        "project when you call Cortex directly, which reads no folders; there a folder with no git remote is named by " +
+        "workspacePath through the runner on the machine it is on, or by projectId. Through a runner, workspacePath is " +
+        "enough: the runner reads the folder's remote for you.",
     ),
 };
 
@@ -65,13 +137,15 @@ export const generalField = z
   .optional()
   .describe(
     "File the task in the General project instead: for work that belongs to no code project (a document to " +
-      "update, something to review). Use it instead of workspacePath and projectId, never with them.",
+      "update, something to review). Use it instead of workspacePath, repository and projectId, never with them.",
   );
 
 export const taskField = z
   .string()
   .min(1)
-  .describe('Task reference: "#42", "42", or the task uuid. A task numbered by a connected machine is "#E7" or "E7".');
+  .describe(
+    'Task reference: "#42", "42", or the task uuid. An older task may have a machine\'s prefix, "#E7": pass it as written.',
+  );
 
 export const epicField = z
   .string()
@@ -200,7 +274,7 @@ export const operationModelsField = z
   .describe(
     "The model Sail runs this task's work on, per operation: each a tier (light, standard or deep), the id of " +
       "one of the user's custom models, or provider:model. Operations left out stay as they are; null for the whole " +
-      "field clears them all. Setting one replaces a T3 Code or terminal pick made in the task panel with this model on " +
+      "field clears them all. Setting one replaces a T3 Code pick made in the task panel with this model on " +
       "Sail's own runner. Set it only when the user has asked for it; never on your own.",
   );
 
@@ -280,6 +354,16 @@ export const t3ThreadField = z
       "id, which needs no environmentId and which the board checks.",
   );
 
+/** `t3ThreadField` for an agent calling Cortex itself, which can't tell its thread or look up a bare id: another thread. */
+export const t3ThreadFieldOnCortex = z
+  .object({
+    environmentId: z.string().min(1).describe("The T3 Code environment the thread is in."),
+    threadId: z.string().min(1).describe("The thread's id."),
+  })
+  .describe(
+    "A T3 Code thread to link, by its environment and id. Not your own: this server can't tell which is yours.",
+  );
+
 export const planPhasesField = z
   .array(
     z.object({
@@ -338,35 +422,71 @@ export async function run(
 export interface ProjectRefArgs {
   projectId?: string | undefined;
   workspacePath?: string | undefined;
+  repository?: string | undefined;
 }
 
-/** What a tool that adds a task takes to name its project: a path or id, or `general`. */
+/** What a tool that adds a task takes to name its project: a path, repository or id, or `general`. */
 export interface WritingProjectArgs extends ProjectRefArgs {
   general?: boolean | undefined;
 }
 
 export function hasProjectRef(args: ProjectRefArgs): boolean {
-  return Boolean(args.projectId || args.workspacePath);
+  return Boolean(args.projectId || args.workspacePath || args.repository);
 }
 
-export function projectRef(args: ProjectRefArgs): { projectId?: string; workspacePath?: string } {
+/**
+ * The project the arguments name. `caller` is the machine a passed-on call came from (ToolContext's `passedOn`): on a
+ * board in the cloud it and the folder name a project with no repository (cortex.md#projects-by-machine-and-folder).
+ */
+export function projectRef(args: ProjectRefArgs, caller?: CallerMachine): ProjectRef {
+  const origin = args.workspacePath ? caller?.origins?.[args.workspacePath] : undefined;
   return {
     ...(args.projectId ? { projectId: args.projectId } : {}),
     ...(args.workspacePath ? { workspacePath: args.workspacePath } : {}),
+    ...(args.repository ? { repository: args.repository } : {}),
+    ...(args.workspacePath && caller ? { machineId: caller.machineId } : {}),
+    ...(args.workspacePath && caller && origin ? { origin } : {}),
   };
 }
 
+/** The machine a call was passed on from, which says where its folders are. */
+export const callerMachine = (tc: Pick<ToolContext, "passedOn">): CallerMachine | undefined => tc.passedOn;
+
+/**
+ * Whether the agent reading a tool's text calls Cortex itself, not through its machine's runner (which lists its own
+ * tools) or a Sail run's slice. Cortex reads no files and can't tell which session is the caller's, so text that tells
+ * an agent to pass a path or link itself says what to do instead there.
+ */
+export const directOnCortex = (tc: Pick<ToolContext, "ctx" | "fromRun">): boolean =>
+  tc.ctx.config.role === "cortex" && !tc.fromRun;
+
+/** What a tool's text says in place of linking the agent's own session or thread, for an agent calling Cortex itself. */
+export const NO_SELF_LINK_ON_CORTEX =
+  "Don't link your own session or T3 thread here: this server can't tell which one is yours. Link it through the " +
+  "runner on your machine, if you have one.";
+
+/** What a tool's text says in place of attaching screenshots by path, for an agent calling Cortex itself. */
+export const NO_IMAGE_PATHS_ON_CORTEX =
+  "This server reads no files, so `images` answers NEEDS_RUNNER here: put screenshots in the PR's description instead.";
+
+/** What the caller named the project by, for a result that says there is none. */
+export const projectRefText = (args: ProjectRefArgs): string =>
+  args.projectId ?? args.workspacePath ?? args.repository ?? "";
+
 export function requireProjectRef(args: ProjectRefArgs): void {
   if (!hasProjectRef(args)) {
-    throw new AppError("VALIDATION", "Pass workspacePath (your cwd) or projectId to identify the project.");
+    throw new AppError("VALIDATION", "Pass workspacePath (your cwd), repository or projectId to identify the project.");
   }
 }
 
-/** For the tools that take `general`: a path or id, or `general: true`, never both and never neither. */
+/** For the tools that take `general`: a path, repository or id, or `general: true`, never both and never neither. */
 export function requireWritingProject(args: WritingProjectArgs): void {
   if (args.general) {
     if (hasProjectRef(args)) {
-      throw new AppError("VALIDATION", "Pass general: true instead of workspacePath or projectId, not with them.");
+      throw new AppError(
+        "VALIDATION",
+        "Pass general: true instead of workspacePath, repository or projectId, not with them.",
+      );
     }
     return;
   }
@@ -374,21 +494,31 @@ export function requireWritingProject(args: WritingProjectArgs): void {
   if (!hasProjectRef(args)) {
     throw new AppError(
       "VALIDATION",
-      "Pass workspacePath (your cwd) or projectId to identify the project, or general: true for work that " +
+      "Pass workspacePath (your cwd), repository or projectId to identify the project, or general: true for work that " +
         "belongs to no code project.",
     );
   }
 }
 
 /**
- * The project a new task goes to: General, or the one the path or id names, made if the board doesn't know it.
+ * The project a new task goes to: General, or the one the path, repository or id names, made if the board doesn't know it.
  * `created` says it was just made, so the result can say so (see `newProjectNotice`).
  */
-export function writingProject(services: Services, args: WritingProjectArgs): { project: Project; created: boolean } {
+export function writingProject(
+  services: Services,
+  args: WritingProjectArgs,
+  caller?: CallerMachine,
+): { project: Project; created: boolean } {
   return args.general
     ? { project: services.projects.general(), created: false }
-    : services.projects.resolveOrCreate(projectRef(args));
+    : services.projects.resolveOrCreate(projectRef(args, caller));
 }
+
+/** Where a project is, as a result names it: its folder, its repository, or its folder on a machine. */
+export const projectPlace = (project: Project): string =>
+  project.workspaceRoot ??
+  project.repository ??
+  (project.onMachine ? `${project.onMachine.folder} on its machine` : "no folder");
 
 /**
  * Leads a result whose call made a new project. A success that quietly filed tasks into a stray lane (a copy of a
@@ -397,53 +527,167 @@ export function writingProject(services: Services, args: WritingProjectArgs): { 
 export function newProjectNotice(project: Project, created: boolean, what: string): string {
   if (!created) return "";
   return (
-    `Created a NEW project ${project.title} at ${project.workspaceRoot ?? "no folder"}. If ${what} belongs to a ` +
+    `Created a NEW project ${project.title} at ${projectPlace(project)}. If ${what} belongs to a ` +
     "project the board already has, move it with update_task(moveToProjectId) and tell the user the new project " +
     "can be deleted.\n\n"
   );
 }
 
 /** Read-only lookup: an unknown project is "no tasks yet", not an error. */
-export function findProject(services: Services, args: ProjectRefArgs) {
+export function findProject(services: Services, args: ProjectRefArgs, caller?: CallerMachine) {
   try {
-    return services.projects.resolve(projectRef(args), { autoCreate: false });
+    return services.projects.resolve(projectRef(args, caller), { autoCreate: false });
   } catch (error) {
     if (error instanceof AppError && error.code === "NOT_FOUND") return null;
     throw error;
   }
 }
 
-/** Each child's newest Logbook entry, for an epic's overview. */
-export function childLogbook(services: Services, epic: TaskDetail): ChildLogbook {
+/**
+ * The tasks as a run limited to one machine's runs (`onlyMachine`) may see them: without other machines' Sail runs,
+ * neither their Logbook entries (a `sail_run` entry names its run) nor their needs-attention flag, which falls back to
+ * the latest flagged run on its own machine, if any. An epic's tasks are limited the same way. Unchanged without
+ * `machineId`.
+ */
+export function machineScoped<T extends TaskSummary>(
+  services: Services,
+  tasks: readonly T[],
+  machineId: string | undefined,
+): T[] {
+  if (!machineId || tasks.length === 0) return [...tasks];
+  const scope = services.sail.onMachine(machineId);
+  const details: TaskDetail[] = tasks.flatMap((t) => (isDetail(t) ? [t] : []));
+  const all: TaskSummary[] = [...tasks, ...details.flatMap((t) => t.children)];
+  const flagged = all.some((t) => t.attention.some((a) => a.kind === "sail"))
+    ? scope.attention(all.map((t) => t.id))
+    : new Map<string, string>();
+  const own = scope.runs(details.flatMap((t) => t.events.flatMap((e) => sailRunOf(e) ?? [])));
+  const limitFlag = <S extends TaskSummary>(task: S): S => {
+    const message = flagged.get(task.id);
+    const attention = task.attention.flatMap((a) =>
+      a.kind !== "sail" ? [a] : message ? [{ ...a, message, fingerprint: message }] : [],
+    );
+    return { ...task, attention };
+  };
+  return tasks.map((task) => {
+    const limited = limitFlag(task);
+    if (!isDetail(limited)) return limited;
+    limited.events = limited.events.filter((e) => {
+      const runId = sailRunOf(e);
+      return e.type !== "sail_run" || (runId !== null && own.has(runId));
+    });
+    limited.children = limited.children.map(limitFlag);
+    return limited;
+  });
+}
+
+const isDetail = (task: TaskSummary): task is TaskDetail => "events" in task && "children" in task;
+
+/** The run a `sail_run` Logbook entry is about; null for any other entry, or one that doesn't say. */
+const sailRunOf = (entry: LogbookEntry): string | null =>
+  entry.type === "sail_run" && typeof entry.payload.runId === "string" ? entry.payload.runId : null;
+
+/** Each child's newest Logbook entry, for an epic's overview; limited to one machine's Sail runs with `machineId`. */
+export function childLogbook(services: Services, epic: TaskDetail, machineId?: string): ChildLogbook {
   const entries = new Map<string, LogbookEntry>();
   for (const child of epic.children) {
-    const newest = services.tasks
-      .detail(child.id)
-      .events.reduce<LogbookEntry | null>((latest, e) => (!latest || e.id > latest.id ? e : latest), null);
+    const [detail] = machineScoped(services, [services.tasks.detail(child.id)], machineId);
+    const newest = detail!.events.reduce<LogbookEntry | null>(
+      (latest, e) => (!latest || e.id > latest.id ? e : latest),
+      null,
+    );
     if (newest) entries.set(child.id, newest);
   }
   return entries;
 }
+
+/** Whether the caller's credential is the user's connector: the one that may pass on their approval. */
+export const isConnector = (): boolean => currentRequester()?.kind === "connector";
 
 /** Where the user opens the board: this server when it serves the built web app, else the Vite dev server. */
 export function boardUrl(ctx: AppContext): string {
   return boardUrlOf(ctx.config);
 }
 
+/** The user's opt-in to start_task_thread and message_task_thread (agentT3Threads), which a Sail run doesn't need. */
+export const NOT_LET =
+  "The user hasn't let agents start or message T3 Code threads and sessions (Settings, Agents, Providers: Let agents " +
+  "start threads)";
+
+/** Whether this caller may start or message a task's agent (start_task_thread, message_task_thread). */
+export const agentsMayStart = (tc: Pick<ToolContext, "services" | "fromRun">): boolean =>
+  Boolean(tc.fromRun) || tc.services.settings.get().agentT3Threads;
+
 /**
- * Why an agent can't start T3 threads for a project's tasks, or null when it may: the board's canStartT3Thread,
- * plus the user's opt-in, since nobody sees the model or access before the agent starts.
+ * Why the caller may not start or message a thread on `machine` from a Cortex, or null (M3, ADR 0030: only the owner
+ * starts a thread). The owner may, as may a Sail run's agent (`fromRun`), an agent of this
+ * computer's runner under `local` sign-in, and an agent of a Trusted or Full machine in that same machine's T3 Code
+ * or tmux. An app's credential made by hand (`client`), and an agent of a machine at Ask or of another machine, may not.
+ * A connected app (`connector`) is never given either tool (LEFT_OUT_OF_CONNECTOR).
  */
-export function t3LaunchBlocker(ctx: AppContext, project: Project): string | null {
-  if (!ctx.integrations.t3Status().detected) return "T3 Code isn't running";
-  const settings = ctx.services.settings.get();
-  if (!providerActive(settings, "t3-code")) return "T3 Code isn't added as a provider (Settings, Providers)";
-  if (!settings.t3TokenSet) return "No T3 Code token is set (Settings, Providers, T3 Code)";
-  if (!settings.agentT3Threads) {
-    return "The user hasn't let agents start T3 threads (Settings, Providers, T3 Code, Let agents start threads)";
+export function threadCallerRefusal(
+  fromRun: boolean | undefined,
+  machine: { id: string; name: string } | null,
+): string | null {
+  const by = currentRequester();
+  if (fromRun || !by || by.kind === "owner" || by.kind === "connector" || by.kind === "board") return null;
+  if (by.kind === "client") {
+    return "Only the user and agents on machines they trust start or message threads, not an app added by hand";
   }
-  if (!project.t3ProjectId && !project.workspaceRoot) return `${project.title} has no folder for T3 Code to use`;
+  const level = by.trust?.level ?? "ask";
+  if (level === "self") return null;
+  if (level === "ask") {
+    return `${by.name ?? "This machine"} is at Ask: only the user, or an agent on a machine they trust, starts or messages threads`;
+  }
+  if (machine?.id !== by.id) {
+    return `That thread is on ${machine?.name ?? "no machine"}, not ${by.name ?? "this machine"}: an agent starts or messages threads on its own machine only`;
+  }
   return null;
+}
+
+/**
+ * Why start_task_thread refuses a task in this mode before looking for a machine, or null: it isn't approved, it waits
+ * on blockers, or an agent is at work on it. epic_overview asks the same, so it never offers a start the tool refuses.
+ */
+export function startRefusal(
+  services: Services,
+  task: TaskSummary,
+  mode: HandoffMode,
+): { code: "NEEDS_APPROVAL" | "CONFLICT"; message: string } | null {
+  try {
+    services.approvals.assertApproved(task.id);
+  } catch (error) {
+    if (error instanceof AppError) return { code: "NEEDS_APPROVAL", message: error.message };
+    throw error;
+  }
+  // Like Start planned: a task waiting on unfinished blockers would build on work that isn't there yet.
+  if (task.blocked && mode === "work") {
+    const by = task.blockedBy
+      .filter((b) => b.status !== "done")
+      .map((b) => taskLabel(b))
+      .join(", ");
+    return {
+      code: "CONFLICT",
+      message: `${taskLabel(task)} is blocked by ${by}, which aren't Done yet. Start it once they are.`,
+    };
+  }
+  // A follow-up only asks about finished work, so it may run beside the agent that did it.
+  const busy = mode === "followup" ? null : agentAtWorkOn(task);
+  if (!busy) return null;
+  const state = busy.snapshot
+    ? busy.kind === "t3_thread"
+      ? `${busy.snapshot.title} (${busy.snapshot.status})`
+      : `a ${AGENT_HARNESSES[busy.ref.harness].label} session (${busy.snapshot.status})`
+    : "just started";
+  const ref = `"${taskLabel(task)}"`;
+  return {
+    code: "CONFLICT",
+    message:
+      `${taskLabel(task)} already has an agent at work on it: ${state}. ` +
+      (busy.kind === "t3_thread"
+        ? `Send it a message with message_task_thread(${ref}, ...) instead.`
+        : `Leave it an add_note on the task instead, which it reads on its next get_task.`),
+  };
 }
 
 export function safeProject(services: Services, id: string): Project | undefined {
@@ -462,10 +706,12 @@ function startPlannedOn(services: Services, projectId: string, epicId: string | 
 
 /**
  * The question to put to the user about an epic's delivery (deliveryHint), when deliveryHintApplies to it: nobody chose
- * one yet and its tasks look like they build on each other. Null otherwise, and for a task with no epic.
+ * one yet and its tasks look like they build on each other. Null otherwise, for a task with no epic, and until GitHub
+ * is connected to the server, since it makes the integration branch the question offers with its app.
  */
-export function epicDeliveryHint(services: Services, epicId: string | null): string | null {
-  if (!epicId) return null;
+export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string | null {
+  if (!epicId || ctx.integrations.githubApp?.connected() !== "ok") return null;
+  const { services } = ctx;
   const epic = services.tasks.summary(epicId);
   if (epic.kind !== "epic") return null;
   const children = services.tasks.summaries({ projectId: epic.projectId }).filter((t) => t.parent?.id === epic.id);
@@ -474,24 +720,31 @@ export function epicDeliveryHint(services: Services, epicId: string | null): str
 
 /**
  * Mutating tools answer with a one-line confirmation plus the task's new state. `planningHints` adds the
- * "Missing labels", "Suggested model", "Missing screen capture step" and (when Start planned tasks is on) "Sail flag" nudges; only the planning
- * moments (set_plan, create_task) ask for them, so they aren't noise elsewhere. Every result carries the "Plan progress"
- * nudges; `closing` (the move to Done) adds the open-steps one, which get_task never shows for a task that is already
- * Done.
+ * "Missing labels", "Suggested model", "Missing screen capture step" and (when Start planned tasks is on) "Sail flag"
+ * nudges; only the planning moments (set_plan, create_task) ask for them, so they aren't noise elsewhere. Every result
+ * carries the "Plan progress" nudges; `closing` (the move to Done) adds the open-steps one, which get_task never shows
+ * for a task that is already Done.
+ *
+ * What concerns the agent's own session, thread and files (Missing links' self-link hints, "Link your work", the screen
+ * capture step) is only for a call a runner passed on (`passedOn`): its agent is on a machine, where the board opens a
+ * linked session or thread and the runner reads the screenshots it names. An agent calling Cortex itself has neither.
  */
 export function taskResult(
-  services: Services,
+  ctx: AppContext,
   taskId: string,
   headline: string,
   opts: {
     planningHints?: boolean;
     closing?: boolean;
     deliveryHint?: boolean;
+    /** The call a runner passed on, when it was one (ToolContext's `passedOn`). */
+    passedOn?: PassedOnCall | undefined;
     captureHint?: boolean;
-    /** The caller is starting work: the result says how to link its own session or thread. */
-    selfLink?: SelfLinkAsk;
+    /** The caller is starting work: the result says how to link its own session or thread, by this label. */
+    selfLink?: string;
   } = {},
 ): CallToolResult {
+  const { services } = ctx;
   const task = services.tasks.detail(taskId);
   const project = safeProject(services, task.projectId);
   const progress = { now: Date.now(), ...(opts.closing ? { closing: true } : {}) };
@@ -501,15 +754,21 @@ export function taskResult(
   // Planning one of an epic's tasks is when its shape shows, so set_plan and create_task ask about the epic too.
   const delivery =
     opts.deliveryHint || opts.planningHints
-      ? epicDeliveryHint(services, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
+      ? epicDeliveryHint(ctx, task.kind === "epic" ? task.id : (task.parent?.id ?? null))
       : null;
-  const selfLink = opts.selfLink ? { selfLink: opts.selfLink } : {};
+  const { passedOn } = opts;
+  const own = passedOn
+    ? opts.selfLink
+      ? { selfLink: { harness: harnessOfClient(passedOn.client), label: opts.selfLink } }
+      : {}
+    : { selfLinkHints: false };
+  const shared = { ...own, machineLine: machineLine(ctx, task), canApprove: isConnector() };
   const body = opts.planningHints
     ? renderTaskShort(task, project, {
-        ...selfLink,
+        ...shared,
         labelsInUse: services.labels.usage(),
         modelHint: true,
-        captureHint: true,
+        captureHint: Boolean(passedOn),
         sailHint: startPlannedOn(services, task.projectId, task.parent?.id ?? null),
         deliveryHint: delivery,
         progress,
@@ -518,13 +777,13 @@ export function taskResult(
         trustedBots,
       })
     : renderTaskShort(task, project, {
-        ...selfLink,
+        ...shared,
         progress,
         autoReview,
         deliveryHint: delivery,
         ticketSystems,
         trustedBots,
-        ...(opts.captureHint ? { captureHint: true } : {}),
+        ...(opts.captureHint && passedOn ? { captureHint: true } : {}),
       });
   return textResult(`${headline}\n\n${body}`);
 }
@@ -587,4 +846,16 @@ export function epicBranchOf(services: Services, task: TaskSummary): string | nu
   } catch {
     return null;
   }
+}
+
+/** What a tool called through one of this server's MCP endpoints answered, as a machine is sent it. */
+export async function toolReply(res: Response): Promise<CallToolReply> {
+  const body = (await res.json().catch(() => null)) as {
+    result?: { content?: Array<{ type: string; text?: string }>; isError?: boolean };
+    error?: { message?: string };
+  } | null;
+  if (!body?.result)
+    return { text: `INTERNAL: ${body?.error?.message ?? `the board answered ${res.status}`}`, isError: true };
+  const text = (body.result.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join("\n");
+  return { text, isError: body.result.isError === true };
 }

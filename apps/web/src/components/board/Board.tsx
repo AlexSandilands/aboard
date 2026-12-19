@@ -18,6 +18,7 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
+import { pagePath } from "~/lib/boardAddress";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import {
   taskLabel,
@@ -56,6 +57,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { finishSlides } from "~/lib/slide";
 import { cn } from "~/lib/utils";
 import { taskPanelOpen } from "~/lib/windowZoom";
+import { isReadOnly, useReadOnly } from "~/state/connection";
 import { isPlanRequired, useMoveTask, useUpdateProject, useUpdateTask } from "~/state/mutations";
 import { queryKeys, useArchivedTasks, useBoard, useSettings } from "~/state/queries";
 import { anyDialogOpen, useBoardPick, useBoardView, useDialogs, usePalette, usePanel, useReveal } from "~/state/ui";
@@ -116,6 +118,7 @@ import { advanceReveal, revealHiddenMessage, revealProgressFor, type RevealProgr
 import { revealCard } from "./revealCard";
 import { isAppModalPath } from "~/components/layout/appModal.logic";
 import { TaskCardOverlay } from "./TaskCard";
+import { moveUpdate } from "~/components/task/automation.logic";
 
 const STATUS_LABEL = Object.fromEntries(TASK_STATUSES.map((s) => [s.value, s.label])) as Record<TaskStatus, string>;
 
@@ -221,7 +224,7 @@ export function Board() {
     if (!hasPick) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || anyDialogOpen(useDialogs.getState())) return;
-      if (isAppModalPath(window.location.pathname)) return;
+      if (isAppModalPath(pagePath())) return;
       useBoardPick.getState().clearPicked();
     };
     window.addEventListener("keydown", onKeyDown);
@@ -694,7 +697,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       setSettlingFrom(board);
     }
     moveTask.mutate(
-      { id: task.id, status: result.status, beforeId: result.beforeId, afterId: result.afterId },
+      { id: task.id, ...moveUpdate(found, result.status), beforeId: result.beforeId, afterId: result.afterId },
       {
         onSuccess: () => {
           if (result.clearPriority) clearPriority();
@@ -741,6 +744,8 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
           ? { ...current, projects: current.projects.map((p) => (p.id === project.id ? { ...p, collapsed } : p)) }
           : current,
       );
+      // While offline the lane still opens and closes here; reconnecting brings back the server's.
+      if (isReadOnly()) return;
       updateProject.mutate(
         { id: project.id, collapsed },
         { onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.board }) },
@@ -801,24 +806,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     }
   }, [reveal, lanes, collapsedEpics, selectedTaskId, handleToggleCollapsed, tasksById]);
 
-  if (board.projects.length === 0) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <LayoutGridIcon />
-          </EmptyMedia>
-          <EmptyTitle>No projects yet</EmptyTitle>
-          <EmptyDescription>Add a project to start tracking tasks.</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button size="sm" onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}>
-            Add a project
-          </Button>
-        </EmptyContent>
-      </Empty>
-    );
-  }
+  if (board.projects.length === 0) return <NoProjects />;
 
   return (
     <BoardContext value={context}>
@@ -955,5 +943,29 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         </div>
       </div>
     </BoardContext>
+  );
+}
+
+function NoProjects() {
+  const readOnly = useReadOnly();
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <LayoutGridIcon />
+        </EmptyMedia>
+        <EmptyTitle>No projects yet</EmptyTitle>
+        <EmptyDescription>Add a project to start tracking tasks.</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button
+          size="sm"
+          disabled={readOnly}
+          onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
+        >
+          Add a project
+        </Button>
+      </EmptyContent>
+    </Empty>
   );
 }

@@ -4,15 +4,25 @@ import {
   BACKUP_FORMAT_VERSION,
   BRAND,
   LEGACY_TABLES,
+  MIGRATION_TABLES,
   renamedSettingKey,
   TASK_BUNDLE_TABLES,
+  TaskOrigin,
   type BackupRow,
   type BoardDump,
+  type MigrationExtras,
+  type TaskBundle,
+  type TaskLink,
 } from "@repo/contracts";
 import { migrate, migrationNames, openDatabase, transaction, type Db } from "../../db/database.ts";
+import { createHoldsRepo, mergeStopLinks } from "../../db/repos/holds.ts";
+import { toLink, type LinkRow } from "../../db/repos/links.ts";
+import { createSql } from "../../db/repos/sql.ts";
 import { AppError } from "../../errors.ts";
-import { EXPORTED_SETTINGS, RETIRED_EXPORTED_SETTINGS } from "../settings.ts";
-import { dumpBoard } from "./dump.ts";
+import { currentRequester } from "../requester.ts";
+import { EXPORTED_SETTINGS, RETIRED_EXPORTED_SETTINGS, SERVER_COPY_KEY } from "../settings.ts";
+import { THIS_COMPUTERS } from "../../boards/copySettings.ts";
+import { dumpBoard, dumpMigrationExtras } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
 
 /** Restore order: parents before children (foreign keys are deferred anyway, but this reads as the schema does). */
@@ -30,9 +40,12 @@ const TABLES = [
   "sail_recurring",
   // After sail_settings, so clearing it (whose trigger deletes its switches) comes first.
   "sail_custom",
+  "skills",
   "suggestions",
   "task_transfers",
   "applied_transfers",
+  "project_moves",
+  "moved_tasks",
   ...TASK_BUNDLE_TABLES,
   "logbook_entries",
   // After tasks: a board run's row names its task.
@@ -55,9 +68,12 @@ const rowsByTable = (dump: BoardDump): Record<Table, BackupRow[]> => ({
   sail_settings: dump.sail_settings,
   sail_recurring: dump.sail_recurring,
   sail_custom: dump.sail_custom,
+  skills: dump.skills,
   suggestions: dump.suggestions,
   task_transfers: dump.task_transfers,
   applied_transfers: dump.applied_transfers,
+  project_moves: dump.project_moves,
+  moved_tasks: dump.moved_tasks,
   plan_phases: dump.tasks.flatMap((b) => b.plan_phases),
   plan_steps: dump.tasks.flatMap((b) => b.plan_steps),
   task_links: dump.tasks.flatMap((b) => b.task_links),
@@ -89,6 +105,37 @@ export function checkManifest(dump: BoardDump): void {
       `This backup is at schema ${manifest.schemaVersion}, which this version doesn't know. Update ${BRAND.name} (backup taken by ${manifest.appVersion}).`,
     );
   }
+}
+
+/**
+ * Refuses a task whose rows aren't all its own. A dump can come from whoever calls the restore, and a step filed under
+ * another task would change that one's plan with nothing said of it, an approved one's included.
+ */
+export function assertOwnRows(bundle: TaskBundle): void {
+  const phases = new Set(bundle.plan_phases.map((p) => p.id));
+  const reviews = new Set(bundle.task_reviews.map((r) => r.id));
+  const stray =
+    TASK_BUNDLE_TABLES.find((table) => bundle[table].some((row) => row.task_id !== bundle.task.id)) ??
+    (bundle.plan_steps.some((s) => !phases.has(s.phase_id)) ? "plan_steps" : undefined) ??
+    (bundle.review_findings.some((f) => !reviews.has(f.review_id)) ? "review_findings" : undefined);
+  if (stray) {
+    throw new AppError("VALIDATION", `The backup of "${bundle.task.title}" has ${stray} that belong to another task`);
+  }
+}
+
+/**
+ * The origin of a task this board didn't have: whoever brings it, as any other they make. The dump's own word only counts
+ * for what it says the task was made from, which can make it wait and never let it start.
+ */
+export function broughtBy(bundle: TaskBundle): TaskOrigin {
+  let said: unknown = null;
+  try {
+    said = JSON.parse(String(bundle.task.origin_json ?? "null"));
+  } catch {
+    // Not a board's own dump: it says nothing.
+  }
+  const by = currentRequester() ?? { kind: "board" as const, id: null, name: null };
+  return { ...by, cameFrom: TaskOrigin.safeParse(said).data?.cameFrom ?? null };
 }
 
 /** Inserts `row` into `table`, checking its keys against the table's columns (they go into the SQL). */
@@ -134,7 +181,12 @@ function sweepOrphans(db: Db, restored: ReadonlySet<string>): void {
  * doesn't hold: a task that comes back keeps its notifications and Sail runs, and only rows left pointing at
  * nothing are removed, as the cascade would have.
  */
-export function loadDump(db: Db, dump: BoardDump, keep: readonly BackupRow[] = []): void {
+export function loadDump(
+  db: Db,
+  dump: BoardDump,
+  keep: readonly BackupRow[] = [],
+  extras: MigrationExtras | null = null,
+): void {
   const rows = rowsByTable(dump);
   // An older schema lacks later tables (label_colors before 005); a dump taken at it has no rows for them.
   const existing = new Set(
@@ -151,12 +203,25 @@ export function loadDump(db: Db, dump: BoardDump, keep: readonly BackupRow[] = [
     return false;
   });
   const restored = new Set<string>(tables.map(nameHere));
+  // A migration's rows of the tables a dump leaves out, checked as strictly as the dump's own.
+  const extraTables = extras
+    ? MIGRATION_TABLES.filter((table) => {
+        if (existing.has(table)) return true;
+        if ((extras.tables[table] ?? []).length > 0) {
+          throw new AppError("VALIDATION", `The migration has ${table} rows, but its schema has no ${table}`);
+        }
+        return false;
+      })
+    : [];
+  for (const table of extraTables) restored.add(table);
   transaction(db, () => {
     // Rows reference each other in both directions (tasks closed against tasks); check them all at COMMIT.
     db.exec("PRAGMA defer_foreign_keys = ON");
     // A fresh database isn't quite empty: migrations seed some rows (the task number counter).
+    for (const table of [...extraTables].reverse()) db.exec(`DELETE FROM ${table}`);
     for (const table of [...tables].reverse()) db.exec(`DELETE FROM ${nameHere(table)}`);
     for (const table of tables) insertRows(db, nameHere(table), rows[table]);
+    for (const table of extraTables) insertRows(db, table, extras?.tables[table] ?? []);
 
     sweepOrphans(db, restored);
     const broken = db.prepare("PRAGMA foreign_key_check").all();
@@ -170,8 +235,44 @@ export function loadDump(db: Db, dump: BoardDump, keep: readonly BackupRow[] = [
         throw new AppError("VALIDATION", `Restored ${n} ${table} row(s) but the backup's manifest lists ${expected}`);
       }
     }
+    for (const table of extraTables) {
+      const expected = extras?.tables[table]?.length ?? 0;
+      const { n } = db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number };
+      if (n !== expected) {
+        throw new AppError("VALIDATION", `Restored ${n} ${table} row(s) but the migration has ${expected}`);
+      }
+    }
     insertRows(db, "settings", keep);
+    if (extras) insertRows(db, "settings", migratedSettings(extras));
   });
+}
+
+/**
+ * The settings of a migration's that a board takes: this computer's own (`THIS_COMPUTERS`), and nothing else whatever
+ * the migration says, as they go in beside the board's checked ones.
+ */
+const migratedSettings = (extras: MigrationExtras): BackupRow[] => {
+  const allowed = new Set<string>(THIS_COMPUTERS);
+  return extras.settings
+    .filter((row) => allowed.has(String(row.key)))
+    .map((row) => ({ key: String(row.key), value_json: String(row.value_json) }));
+};
+
+/** A migration's dump and extras at this server's schema, upgraded together as `upgradeDump` upgrades a dump. */
+export function upgradeMigration(
+  dump: BoardDump,
+  extras: MigrationExtras,
+): { dump: BoardDump; extras: MigrationExtras } {
+  checkManifest(dump);
+  if (dump.manifest.schemaVersion === migrationNames().at(-1)) return { dump, extras };
+  const db = openDatabase(":memory:", { migrateTo: dump.manifest.schemaVersion });
+  try {
+    loadDump(db, dump, [], { tables: extras.tables, settings: [] });
+    migrate(db);
+    return { dump: dumpBoard(db), extras: { ...dumpMigrationExtras(db, []), settings: extras.settings } };
+  } finally {
+    db.close();
+  }
 }
 
 /** The dump at this server's schema: an older dump is loaded into a scratch database, migrated and dumped again. */
@@ -214,9 +315,29 @@ function machineSettings(path: string): BackupRow[] {
   try {
     db = new DatabaseSync(path, { readOnly: true });
     // They go into a database at the current schema, whatever schema this one is at.
-    return (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[])
-      .map((r) => ({ ...r, key: renamedSettingKey(String(r.key)) }))
-      .filter((r) => !EXPORTED_SETTINGS.has(r.key));
+    return (
+      (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[])
+        .map((r) => ({ ...r, key: renamedSettingKey(String(r.key)) }))
+        // The copy of the server's devices goes with the file this replaces, so the note of what it held does too.
+        .filter((r) => !EXPORTED_SETTINGS.has(r.key) && r.key !== SERVER_COPY_KEY)
+    );
+  } catch {
+    return [];
+  } finally {
+    db?.close();
+  }
+}
+
+/**
+ * The fence counts of the board being replaced (fleet.md#the-dispatch-fence), for every task it counted, in the dump
+ * or not: a machine keeps the counts it was told to refuse below, so the new file must not count from 0 again. None
+ * from a board from before them (migration 104).
+ */
+function fenceCounts(path: string): BackupRow[] {
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(path, { readOnly: true });
+    return db.prepare("SELECT task_id, seq, stopped_seq FROM task_fences ORDER BY task_id").all() as BackupRow[];
   } catch {
     return [];
   } finally {
@@ -241,6 +362,8 @@ export interface RestoreResult {
 
 export interface RestoreOptions {
   force?: boolean;
+  /** A migration's rows beside the dump, at the dump's schema version. */
+  extras?: MigrationExtras | null;
   /** The backup folder the dump was read from, and the data dir's attachments folder to copy its images into. */
   attachments?: { from: string | null; to: string };
 }
@@ -258,6 +381,7 @@ export function restoreBoard(dbPath: string, dump: BoardDump, options: RestoreOp
     throw new AppError("CONFLICT", `${dbPath} already holds a board. Restore with --force to replace it.`);
   }
   const kept = exists ? machineSettings(dbPath) : [];
+  const fences = exists ? fenceCounts(dbPath) : [];
 
   const tmpPath = `${dbPath}.restoring`;
   const removeTmp = () => {
@@ -266,9 +390,12 @@ export function restoreBoard(dbPath: string, dump: BoardDump, options: RestoreOp
   removeTmp();
   const db = openDatabase(tmpPath, { migrateTo: dump.manifest.schemaVersion });
   try {
-    loadDump(db, dump);
+    loadDump(db, dump, [], options.extras ?? null);
     migrate(db);
-    transaction(db, () => insertRows(db, "settings", kept));
+    transaction(db, () => {
+      insertRows(db, "settings", kept);
+      insertRows(db, "task_fences", fences);
+    });
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   } catch (error) {
     db.close();
@@ -319,16 +446,96 @@ export function restoreBoardLive(db: Db, dump: BoardDump, now: Date = new Date()
   const kept = (db.prepare("SELECT key, value_json FROM settings ORDER BY key").all() as BackupRow[]).filter(
     (r) => !EXPORTED_SETTINGS.has(String(r.key)) && !RETIRED_EXPORTED_SETTINGS.has(String(r.key)),
   );
+  // What machines had of the board being replaced, read before loadDump wipes the tables it fills, with the links of
+  // each such task as they are now: the backup's copy may lack a session that still runs there, which is stopped too.
+  // And what an earlier restore saved for a machine not told yet: this one replaces that record, not what it names.
+  const had = db
+    .prepare(
+      `SELECT task_id, machine_id FROM task_holds UNION SELECT task_id, machine_id FROM lost_holds
+       UNION SELECT task_id, machine_id FROM gone_holds`,
+    )
+    .all() as Array<{ task_id: string; machine_id: string }>;
+  const before = createHoldsRepo(createSql(db));
+  const linksNow = new Map(
+    [...new Set(had.map((h) => h.task_id))].map((taskId) => [
+      taskId,
+      (db.prepare("SELECT * FROM task_links WHERE task_id = ?").all(taskId) as unknown as LinkRow[]).map(toLink),
+    ]),
+  );
+  const linksBefore = new Map(
+    had.map(({ task_id: taskId, machine_id: machineId }) => [
+      `${taskId}:${machineId}`,
+      mergeStopLinks(linksNow.get(taskId) ?? [], before.loss(taskId, machineId)?.links ?? []),
+    ]),
+  );
   // Off outside the transaction (SQLite ignores it inside one): see loadDump.
   db.exec("PRAGMA foreign_keys = OFF");
   try {
-    loadDump(db, current, kept);
-    // Which machine held what, and the edits and actions waiting for one, were about the board that was replaced: the queued
-    // edits name Logbook entries by id, and those ids are other entries now. The restored tasks are the board's
-    // own; a machine that still has one is told to drop it on its next read.
-    db.exec("DELETE FROM held_intents; DELETE FROM held_edits; DELETE FROM task_holds");
+    // One transaction, the board and what its machines are to be told alike: never the one without the other.
+    transaction(db, () => replaceLive(db, current, kept, had, linksBefore, now));
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
   }
   return { counts: current.manifest.counts, safetyCopy };
+}
+
+function replaceLive(
+  db: Db,
+  current: BoardDump,
+  kept: BackupRow[],
+  had: ReadonlyArray<{ task_id: string; machine_id: string }>,
+  linksBefore: ReadonlyMap<string, TaskLink[]>,
+  now: Date,
+): void {
+  loadDump(db, current, kept);
+  // The restored tasks are the board's own, so no machine holds one any more. A machine that held or was still to
+  // give up one the backup has is told to stop and push it, as for a task taken back (the next hand-back pass reads
+  // lost_holds). One the backup lacks is gone, as if deleted: there is nothing on the board for its work to go to.
+  db.exec("DELETE FROM task_holds; DELETE FROM lost_holds; DELETE FROM gone_holds; DELETE FROM machine_picks");
+  // The map of folders isn't in a backup (the machines report it again), but it must fit the restored projects: with
+  // foreign keys off nothing cascaded, and a restored folder project's key is its machine's row whatever was there.
+  db.exec(`DELETE FROM project_folders WHERE project_id NOT IN (SELECT id FROM projects);
+      INSERT INTO project_folders (project_id, machine_id, path, remote, state, seen_at)
+      SELECT p.id, p.machine_id, p.machine_folder, p.machine_folder_remote, 'ready', NULL
+      FROM projects p JOIN fleet f ON f.id = p.machine_id
+      WHERE p.machine_folder IS NOT NULL
+      ON CONFLICT (project_id, machine_id) DO UPDATE SET path = excluded.path, remote = excluded.remote,
+        state = CASE WHEN path = excluded.path THEN state ELSE 'ready' END,
+        seen_at = CASE WHEN path = excluded.path THEN seen_at ELSE NULL END`);
+  // Session usage comes back as the backup has it, so how far each machine's activity was read means nothing now:
+  // the next read starts from the beginning (usage replaces, commits dedupe by hash). Commits aren't in a backup, as
+  // the machines' reflogs say them again; a project's go with it.
+  db.exec(`DELETE FROM activity_watermarks;
+      DELETE FROM machine_commits WHERE project_id NOT IN (SELECT id FROM projects)`);
+  // Each under a fence count of its own (task_fences, which no restore touches): what was sent there before is refused.
+  const holds = createHoldsRepo(createSql(db));
+  const exists = db.prepare(
+    "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?) AS task, EXISTS (SELECT 1 FROM fleet WHERE id = ?) AS machine",
+  );
+  const at = now.toISOString();
+  for (const { task_id: taskId, machine_id: machineId } of had) {
+    const found = exists.get(taskId, machineId) as { task: number; machine: number };
+    if (!found.machine) continue;
+    const links = linksBefore.get(`${taskId}:${machineId}`) ?? [];
+    if (found.task) holds.setLost({ taskId, machineId, lostAt: at }, links);
+    else holds.setGone(taskId, machineId, links);
+  }
+}
+
+/**
+ * Refuses a dump a cloud server can't hold (docs/features/cortex.md#projects-by-repository): projects with folders, which
+ * it would then not find by repository, or two projects of one repository. Its own dumps have neither.
+ */
+export function assertCloudDump(dump: BoardDump): void {
+  const repositories = dump.projects.flatMap((p) => (p.repository ? [String(p.repository)] : []));
+  const shared = repositories.find((address, i) => repositories.indexOf(address) !== i);
+  const withFolder = dump.projects.find((p) => p.workspace_root);
+  if (!withFolder && !shared) return;
+  const why = withFolder
+    ? `its project ${String(withFolder.title)} has a folder there`
+    : `several of its projects are of ${shared}`;
+  throw new AppError(
+    "VALIDATION",
+    `This is the backup of a board on a computer (${why}). A board in the cloud restores only its own backups.`,
+  );
 }

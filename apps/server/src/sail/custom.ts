@@ -1,4 +1,5 @@
 import {
+  awaitsFirstYes,
   taskLabel,
   capHandover,
   CHECK_FAILED_KEY_PREFIX,
@@ -16,6 +17,7 @@ import {
   describeMissingVariables,
   effectiveVariables,
   missingVariables,
+  isUnapproved,
   variablesNamedBy,
   customValues,
   prLinksOf,
@@ -41,6 +43,7 @@ import {
   type CustomValues,
   type PrChanges,
   type Project,
+  type RunMachine,
   type ScheduledAgentRunOutput,
   type TaskSummary,
 } from "@repo/contracts";
@@ -178,12 +181,26 @@ export type CheckRuns = Map<string, CheckRun>;
 
 export const createCheckRuns = (): CheckRuns => new Map();
 
+/**
+ * The start of a scheduled run's key: `schedule:<project id>:<its slot, as an instant>`. Not the local time, which a
+ * change of time zone gives to another slot (ADR 0044). Keys from before, by local time, are still guarded by the last
+ * run's time (`lastSlotRunAt`).
+ */
+const SCHEDULE_KEY_PREFIX = "schedule:";
+
 export interface CustomAutomationDeps {
   runShell: RunShell;
   runScript: RunScript;
   checkRuns: CheckRuns;
   /** Each project folder's repository URL, cached. */
   repoUrl: RepoUrls;
+  /** A connected machine's folder for a project, as it last said: what a run sent to it is told of. */
+  folderOn?: (machineId: string, projectId: string) => string | null;
+  /**
+   * A cloud server's: the machine a scheduled automation's check script runs on in a project now, named or picked on
+   * Any machine (ADR 0044); null while none can take it, so the check waits. Unset, it runs here.
+   */
+  checkOn?: (automation: string, projectId: string) => RunMachine | null;
   /** The board's variables, which a project's own override. */
   boardVariables: () => readonly AutomationVariable[];
 }
@@ -201,7 +218,16 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
   const varsOf = (project: Project) => effectiveVariables(deps.boardVariables(), project);
   const lacking = (project: Project): string[] => (named.length > 0 ? missingVariables(action, varsOf(project)) : []);
   const scopeOf = async (project: Project | null): Promise<CustomScope> =>
-    project ? { vars: varsOf(project), repoUrl: await deps.repoUrl(project.workspaceRoot) } : {};
+    project
+      ? {
+          vars: varsOf(project),
+          // In the cloud a project has no folder to read it from, only its address.
+          repoUrl:
+            !project.workspaceRoot && project.repository
+              ? `https://${project.repository}`
+              : await deps.repoUrl(project.workspaceRoot),
+        }
+      : {};
 
   const preview = (values: CustomValues, task: TaskSummary | null, services: Services, handover?: string | null) => {
     if (action.kind === "shell") return describeShellRun(action.command, values);
@@ -221,8 +247,23 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
   const handoverIn = (services: Services, projectId: string) =>
     services.sail.lastHandover(customAutomationKey(custom.id), projectId);
 
+  /**
+   * The slot of the latest run for one of its schedule's slots in the project, in ms; 0 for none. Retried ones aside.
+   * Its slot, not when it was recorded: a run held past the next slot's start (by quiet hours, say) doesn't take that
+   * slot too. A key from before, by local time, gives no instant, so when it was recorded stands in.
+   */
+  const lastSlotRunAt = (services: Services, projectId: string, dryRun: boolean): number => {
+    const prefix = `${SCHEDULE_KEY_PREFIX}${projectId}:`;
+    const last = services.sail
+      .automationRunsForProject(customAutomationKey(custom.id), projectId, 20)
+      .find((run) => run.dryRun === dryRun && run.dedupeKey.startsWith(prefix));
+    if (!last) return 0;
+    const slot = last.dedupeKey.slice(prefix.length);
+    return slot.endsWith("Z") ? Date.parse(slot) : Date.parse(last.createdAt);
+  };
+
   // A required tool slot nobody filled: the agent would start without what it needs.
-  const blocked = customBlockedReason(action);
+  const blocked = customBlockedReason(action, awaitsFirstYes(custom));
   const tools = customAllowedTools(action);
   // Its runs' entry in REQUEST_SHAPES, the one its form's provider check reads too (customAgentNeeds).
   const shape = action.kind === "agent" ? customAgentShape(trigger.kind, action) : undefined;
@@ -230,7 +271,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
   const checkScript = action.kind === "agent" ? action.check : null;
 
   /** Runs the check script and reads what it printed. Never throws: a failure is a state of its own. */
-  const runCheck = async (project: Project, values: CustomValues): Promise<CheckState> => {
+  const runCheck = async (project: Project, values: CustomValues, on: RunMachine | null): Promise<CheckState> => {
     const failed = (
       what: string,
       error: string,
@@ -246,14 +287,16 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       },
     });
     if (!checkScript) return { kind: "done", items: [], dropped: 0 };
-    if (!project.workspaceRoot) {
+    if (!project.workspaceRoot && !on) {
       return failed("couldn't start", `${project.title} has no workspace folder to run the check in`);
     }
     try {
       const ran = await deps.runScript({
         language: checkScript.language,
         body: checkScript.body,
-        cwd: project.workspaceRoot,
+        cwd: project.workspaceRoot ?? "",
+        // In the cloud it runs in the machine's checkout, as that machine's user.
+        ...(on ? { sentTo: { machineId: on.id, projectId: project.id } } : {}),
         env: customShellEnv(values),
         context: customScriptContext(values),
         timeoutMs: checkScript.timeoutSeconds * 1000,
@@ -319,6 +362,10 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       // Scripts aren't agent runs, so the agent caps don't bound them: this does, across automations and projects.
       const running = [...deps.checkRuns.values()].filter((r) => r.state.kind === "running").length;
       if (running >= SAIL_BACKGROUND_MAX) return [];
+      // In the cloud it runs on a machine: none can take it now, so the slot waits, as an agent's run would.
+      const on = deps.checkOn ? deps.checkOn(automationKey, project.id) : null;
+      if (deps.checkOn && !on) return [];
+      const there = on ? { ...project, workspaceRoot: deps.folderOn?.(on.id, project.id) ?? null } : project;
       const run: CheckRun = {
         slot: stamp,
         version: custom.updatedAt,
@@ -327,7 +374,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
         finishedSlot: null,
       };
       deps.checkRuns.set(runKey, run);
-      void runCheck(project, customValues(custom, project, null, {}, scope)).then((state) => {
+      void runCheck(project, customValues(custom, there, null, {}, scope), on).then((state) => {
         run.state = state;
         // When it ended, not when it began: a check that runs for several intervals is still acted on.
         run.finishedSlot = slotStampAt(ctx.clock?.() ?? new Date());
@@ -429,6 +476,9 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
               : latestDue(s, at, localStamp(new Date(armedAt)));
         const slot = slotAt(now);
         if (!slot || slot.getTime() <= Date.parse(armedAt)) return [];
+        // A slot at or before the last run here is done, whatever its local time says: after a change of the board's
+        // time zone, or from a machine that ran it by its own clock before ADR 0044, it never runs again.
+        if (!checkScript && slot.getTime() <= lastSlotRunAt(services, project.id, dryRun)) return [];
         const stamp = localStamp(slot);
         // Each item gets an agent of its own, so one going doesn't hold back the next slot.
         if (checkScript) {
@@ -449,7 +499,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
         if (busy.has(project.id)) return [];
         return [
           {
-            dedupeKey: `schedule:${project.id}:${stamp}`,
+            dedupeKey: `${SCHEDULE_KEY_PREFIX}${project.id}:${slot.toISOString()}`,
             summary: `run "${custom.name}" in ${project.title} (${stamp.replace("T", " ").slice(0, 16)})`,
             projectId: project.id,
             data: {} satisfies CustomData,
@@ -477,7 +527,10 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
           : projectPreview);
       const tasks = services.tasks.summaries({ projectId: project.id });
       const byId = new Map(tasks.map((t) => [t.id, t]));
-      const eligible = tasks.filter((task) => customTaskMatches(filters, task, ownEpics));
+      // An agent on an unapproved task would read and act on what nobody vouched for; the event waits for the approval.
+      const eligible = tasks.filter(
+        (task) => customTaskMatches(filters, task, ownEpics) && !(isAgent && isUnapproved(task)),
+      );
       const scopeChanged = services.customAutomations.scopeChangedAt([
         ...eligible.map((t) => t.id),
         ...new Set(eligible.flatMap((t) => (t.parent ? [t.parent.id] : []))),
@@ -557,7 +610,11 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       const task = candidate.taskId ? services.tasks.summary(candidate.taskId) : null;
       const projectId = task?.projectId ?? candidate.projectId;
       const project = projectId ? services.projects.get(projectId) : null;
-      const values = customValues(custom, project, task, data, await scopeOf(project));
+      // Sent to a machine for a task none holds: its folder is the machine's, and what runs there says where.
+      const { sentTo } = ctx.run;
+      const there =
+        sentTo && project ? { ...project, workspaceRoot: deps.folderOn?.(sentTo.id, project.id) ?? null } : project;
+      const values = customValues(custom, there, task, data, await scopeOf(project));
 
       if (action.kind === "agent") {
         if (data.checkFailure) {
@@ -585,6 +642,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             ...(action.mcpProvider ? { mcpProvider: action.mcpProvider } : {}),
             options: { ...ctx.config, runner: "headless" },
             repo: project?.workspaceRoot ?? null,
+            ...(action.skill ? { skill: action.skill } : {}),
             // An item often carries text anyone can write: read-only and locked down, served only a few board tools.
             ...(action.untrustedItems
               ? {
@@ -615,6 +673,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             ...(action.mcpProvider ? { mcpProvider: action.mcpProvider } : {}),
             options: { ...ctx.config, runner: "headless" },
             ...(tools.length > 0 ? { tools } : {}),
+            ...(action.skill ? { skill: action.skill } : {}),
             repo: project?.workspaceRoot ?? null,
             // Its answer is the handover the next run of this agent in this project gets.
             outputSchema: SCHEDULED_AGENT_OUTPUT_SCHEMA,
@@ -637,6 +696,9 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
               : {}),
           };
         }
+        if (isUnapproved(task)) {
+          return { status: "skipped", release: true, summary: `Skipped ${taskLabel(task)}: it needs approval` };
+        }
         const prompt = customAgentPrompt(custom, values, task, services.tasks.detail(task.id).description);
         const branch = action.onPrBranch ? (prOfTask(task, data.prLinkId)?.snapshot?.headRef ?? null) : null;
         const result = await ctx.runner.start({
@@ -645,6 +707,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
           prompt,
           operation: "customTask",
           shape,
+          ...(action.skill ? { skill: action.skill } : {}),
           // The action's model is its author's choice, so a task label doesn't override it; the Model setting does.
           modelChoice: action.model,
           ...(action.mcpProvider ? { mcpProvider: action.mcpProvider } : {}),
@@ -659,13 +722,15 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
         return { ...patch, summary: `Started an agent on ${taskLabel(task)} for "${custom.name}"` };
       }
 
-      if (!project?.workspaceRoot) {
+      // What runs on a machine runs in the folder that machine has, which it says when it has none.
+      const elsewhere = sentTo ?? task?.hold ?? null;
+      if (!project || (!project.workspaceRoot && !elsewhere)) {
         throw new Error(`${project?.title ?? "The project"} has no workspace folder to run "${custom.name}" in`);
       }
       // A script's interpreter may be missing: that fails the run with a plain message, like a command that fails.
       const noun = action.kind === "script" ? "script" : "command";
       // A task a connected machine holds runs there, as that machine's user: the run says so.
-      const on = task?.hold ? ` on ${task.hold.machineName}` : "";
+      const on = sentTo ? ` on ${sentTo.name}` : task?.hold ? ` on ${task.hold.machineName}` : "";
       const where = task ? ` for ${taskLabel(task)}${on}` : ` in ${project.title}`;
       const failed = (summary: string, error: string, base: { detail: string | null; exitCode: number | null }) => ({
         ...base,
@@ -674,6 +739,13 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
         error,
         needsAttention: task !== null,
       });
+      const runsIn = {
+        cwd: project.workspaceRoot ?? "",
+        taskId: task?.id ?? null,
+        ...(sentTo ? { sentTo: { machineId: sentTo.id, projectId: project.id } } : {}),
+        // Sent to a machine and tried again while it is away: not once the automation is off, paused or in Preview.
+        ...(ctx.stillWanted ? { stillWanted: ctx.stillWanted } : {}),
+      };
       let ran: Pick<ShellResult, "exitCode" | "output" | "timedOut">;
       try {
         ran =
@@ -681,16 +753,14 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
             ? await deps.runScript({
                 language: action.language,
                 body: action.body,
-                cwd: project.workspaceRoot,
-                taskId: task?.id ?? null,
+                ...runsIn,
                 env: customShellEnv(values),
                 context: customScriptContext(values),
                 timeoutMs: action.timeoutSeconds * 1000,
               })
             : await deps.runShell({
                 command: action.command,
-                cwd: project.workspaceRoot,
-                taskId: task?.id ?? null,
+                ...runsIn,
                 env: customShellEnv(values),
                 timeoutMs: action.timeoutSeconds * 1000,
               });

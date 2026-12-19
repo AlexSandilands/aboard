@@ -3,6 +3,7 @@ import { SortableContext, verticalListSortingStrategy, type SortingStrategy } fr
 import type { TaskStatus, TaskSummary } from "@repo/contracts";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon, PlusIcon } from "lucide-react";
 import { memo, useMemo } from "react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
 import { useBoardView, usePalette } from "~/state/ui";
 import { cn } from "~/lib/utils";
@@ -121,15 +122,17 @@ export const BoardCell = memo(function BoardCell({
       </SortableContext>
       {/* Under epic bands (gridRow is set) the header's + covers it, as in BoardLane. */}
       {status === "backlog" && tasks.length === 0 && !gridRow && projectId ? (
-        <Button
-          variant="ghost-muted"
-          size="xs"
-          className="justify-start"
-          onClick={() => usePalette.getState().openPalette({ kind: "new-task", projectId, epicId })}
-        >
-          <PlusIcon />
-          Add task
-        </Button>
+        <EditingControls hideWhenArchived>
+          <Button
+            variant="ghost-muted"
+            size="xs"
+            className="justify-start"
+            onClick={() => usePalette.getState().openPalette({ kind: "new-task", projectId, epicId })}
+          >
+            <PlusIcon />
+            Add task
+          </Button>
+        </EditingControls>
       ) : null}
       {hiddenCount > 0 ? (
         <Button
