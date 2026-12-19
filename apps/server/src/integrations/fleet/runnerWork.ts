@@ -11,6 +11,7 @@ import {
   BOARD_RESTARTED_ERROR,
   UpdateSettingsInput,
   BRAND,
+  customEnvName,
   implementingThread,
   type AppSettings,
   type AgentSessionRef,
@@ -536,13 +537,34 @@ export function createRunnerWork(deps: {
       },
       "project-shell": (job, _update, signal) => {
         const { request } = ShellParams.parse(job.params);
-        return deps.runShell({ ...request, cwd: folder(), signal });
+        const cwd = folder();
+        return deps.runShell({ ...request, env: envIn(request.env, cwd), cwd, signal });
       },
       "project-script": (job, _update, signal) => {
         const { request } = ScriptParams.parse(job.params);
-        return deps.runScript({ ...request, cwd: folder(), signal } as ScriptRequest);
+        const cwd = folder();
+        return deps.runScript({
+          ...request,
+          env: envIn(request.env, cwd),
+          context: contextIn(request.context, cwd),
+          cwd,
+          signal,
+        } as ScriptRequest);
       },
     };
+  };
+
+  /**
+   * What a command or script is told of its project's folder: the one it runs in here. Cortex has none for a folder
+   * project (no checkout it knows of) and only a `~` path for one under the home folder.
+   */
+  const projectPath = customEnvName("PROJECT_PATH");
+  const envIn = (env: Record<string, string>, cwd: string): Record<string, string> =>
+    projectPath in env ? { ...env, [projectPath]: cwd } : env;
+  const contextIn = (context: unknown, cwd: string): unknown => {
+    if (!context || typeof context !== "object" || !("project" in context)) return context;
+    const { project } = context;
+    return project && typeof project === "object" ? { ...context, project: { ...project, path: cwd } } : context;
   };
 
   /**

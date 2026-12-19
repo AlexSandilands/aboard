@@ -200,7 +200,7 @@ export interface CustomAutomationDeps {
    * A cloud server's: the machine a scheduled automation's check script runs on in a project now, named or picked on
    * Any machine (ADR 0044); null while none can take it, so the check waits. Unset, it runs here.
    */
-  checkOn?: (automation: string, projectId: string) => RunMachine | null;
+  checkOn?: (automation: string, projectId: string, needsAgent: boolean) => RunMachine | null;
   /** The board's variables, which a project's own override. */
   boardVariables: () => readonly AutomationVariable[];
 }
@@ -358,7 +358,8 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       // that run is retried, which retires its key.
       if (services.sail.hasRun(automationKey, failedKey(stamp), dryRun)) return [];
       // In the cloud it runs on a machine: none can take it now, so the slot waits, as an agent's run would.
-      const on = deps.checkOn ? deps.checkOn(automationKey, project.id) : null;
+      // Picked as its items' agents would be (a live check starts them), so Any machine passes over one held back.
+      const on = deps.checkOn ? deps.checkOn(automationKey, project.id, !dryRun) : null;
       if (deps.checkOn && !on) return [];
       // No agent could start now, so the items would only wait: run the script once one can. A dry run starts none.
       // Its items' agents run where the check does, so that machine's quiet hours and caps decide, as for its runs.

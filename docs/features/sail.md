@@ -150,7 +150,10 @@ they go to. A machine has its own max concurrent, daily caps and quiet hours (`S
 Settings › Server › Fleet; until set it goes by the board's, in Settings → Sail → Limits & safety. The engine asks `machineAgentHold`
 (`sail/limits.ts`) for the machine a run counts on, by that machine's clock, and a run counts toward the machine it ran
 on (`sail_runs.ran_on_id`). A scheduled custom automation's check goes by the machine it runs on too, so a check
-script isn't run in the machine's quiet hours because the board's allow it. See [Fleet](fleet.md#tasks-on-a-machine-of-cortex).
+script isn't run in the machine's quiet hours because the board's allow it; on Any machine it is picked as its items'
+agents would be (`checkOn` with `needsAgent`), so a machine in its quiet hours is passed over for one that isn't. A
+command or script sent to a machine is told the folder it runs in there (`PROJECT_PATH`, the context's `project.path`),
+which the machine sets: Cortex knows none for a folder project, and only a `~` path for one under the home folder. See [Fleet](fleet.md#tasks-on-a-machine-of-cortex).
 
 Quiet hours and the caps only hold back automations with `needsAgent`; board-only actions (archiving a card)
 go ahead.

@@ -1,4 +1,11 @@
-import { CustomAction, customAutomationKey, SAIL_START_PLANNED, type CustomTrigger } from "@repo/contracts";
+import {
+  ANY_MACHINE,
+  CustomAction,
+  customAutomationKey,
+  customEnvName,
+  SAIL_START_PLANNED,
+  type CustomTrigger,
+} from "@repo/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -218,6 +225,49 @@ describe("a custom automation on a machine", () => {
     expect(did.scripts).toHaveLength(1);
   });
 
+  it("runs a check on Any machine where its items' agents could start, passing over one in its quiet hours", async () => {
+    const { s, machine, project, did, printed, automation, later, passes, addRunner, board } = await setup();
+    const spareScripts: ScriptRequest[] = [];
+    const spare = await addRunner("spare", {
+      integrations: {
+        runnerHost: {
+          logins: {
+            find: (command: string) => `/usr/bin/${command}`,
+            run: () => Promise.resolve({ code: 0, stdout: '{"loggedIn":true}', stderr: "" }),
+          },
+        },
+        runScript: (request: ScriptRequest) => {
+          spareScripts.push(request);
+          return Promise.resolve({
+            exitCode: 0,
+            output: "",
+            stdout: "",
+            stderr: "",
+            stdoutTruncated: false,
+            timedOut: false,
+          });
+        },
+      },
+    });
+    const root = temp("any-check-");
+    spare.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
+    spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
+    await board.integrations.fleet.check(spare.machine.id);
+    // The first machine is in its quiet hours all day; the spare one has none.
+    const quiet = { enabled: true, start: "00:00", end: "23:59" };
+    asOwner(() =>
+      s.sail.setMachineLimits(machine.id, { ...s.sail.machineLimits(machine.id).limits, quietHours: quiet }),
+    );
+    asOwner(() => s.projects.update(project.id, { runOn: ANY_MACHINE }));
+    automation("Tickets", HOURLY, TICKETS);
+    printed.stdout = "";
+    later(61);
+    await passes();
+    await board.integrations.fleet.check(spare.machine.id);
+    await board.integrations.sailSettled();
+    expect([did.scripts.length, spareScripts.length]).toEqual([0, 1]);
+  });
+
   it("gives a held task's script the task's real folder", async () => {
     const { s, machine, did, automation, later, task, passes, board } = await setup();
     automation(
@@ -243,6 +293,22 @@ describe("a custom automation on a machine", () => {
       s.customAutomations.testScript({ projectId: notes.id, script: CHECK, role: "action", name: "Draft" } as never),
     );
     expect(answer.exitCode).toBe(0);
-    expect(did.scripts[0]?.cwd).toBe(folder);
+    const script = did.scripts[0]!;
+    expect(script.cwd).toBe(folder);
+    // What it is told of its folder is the folder it runs in, not the null Cortex has for a project with no checkout.
+    expect((script.context as { project: { path: string | null } }).project.path).toBe(folder);
+    expect(script.env[customEnvName("PROJECT_PATH")]).toBe(folder);
+  });
+
+  it("tells a scheduled script in a folder project the folder it runs in", async () => {
+    const { s, machine, did, automation, later, passes } = await setup();
+    const folder = temp("folder-project-");
+    asOwner(() => s.projects.create({ onMachine: { machineId: machine.id, folder } }));
+    automation("Draft", HOURLY, CustomAction.parse({ kind: "script", ...CHECK }));
+    later(61);
+    await passes();
+    const script = did.scripts.find((r) => r.cwd === folder);
+    expect(script).toBeDefined();
+    expect((script!.context as { project: { path: string | null } }).project.path).toBe(folder);
   });
 });

@@ -378,8 +378,8 @@ export function createServices(deps: ServiceDeps): Services {
         // In the cloud a check script runs on the machine its slot goes to, and waits while none can take it.
         ...(inCloud && deps.heldWork
           ? {
-              checkOn: (automation: string, projectId: string) =>
-                deps.heldWork!.runsOn({ automation, projectId, taskId: null }, false).machine,
+              checkOn: (automation: string, projectId: string, needsAgent: boolean) =>
+                deps.heldWork!.runsOn({ automation, projectId, taskId: null }, needsAgent).machine,
             }
           : {}),
       }),
