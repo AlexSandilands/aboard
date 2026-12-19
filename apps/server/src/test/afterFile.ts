@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, expect, inject } from "vitest";
 import { removeGitTemplate } from "./gitRepo.ts";
@@ -8,11 +8,13 @@ import { removeGitTemplate } from "./gitRepo.ts";
 afterAll(removeGitTemplate);
 
 // A repository in the temp folder itself makes every temp folder of the run look like a checkout, which fails
-// unrelated tests that need a plain folder. Fail the test that made it, by name. Only the run's own folder, from the
-// global setup, is looked at and cleared: `tmpdir()` follows whatever a test set TMPDIR to, which may be anywhere.
+// unrelated tests that need a plain folder. Fail the test that made it, by name, once: the run's teardown fails too and
+// removes the folder with everything in it. Only the run's own folder, from the global setup, is looked at, and nothing
+// is deleted here: `tmpdir()` follows whatever a test set TMPDIR to, which may be anywhere.
 const stray = join(inject("tempRoot"), ".git");
+let told = false;
 afterEach(() => {
-  if (!existsSync(stray)) return;
-  rmSync(stray, { recursive: true, force: true });
+  if (told || !existsSync(stray)) return;
+  told = true;
   expect.fail(`${expect.getState().currentTestName ?? "This test"} left a repository at ${stray}`);
 });
