@@ -59,7 +59,9 @@ describe("what an agent is told about linking itself and screenshots", () => {
     expect(cortex.property("link", "value")).not.toContain("the board adds the environment");
     expect(cortex.property("link", "t3Thread")).not.toContain("bare thread id");
     expect(cortex.property("link", "t3Thread")).toContain("Not your own");
-    for (const name of ["add_to_backlog", "create_task"]) {
+    expect(cortex.tool("create_epic").description).not.toContain("Link the T3 thread");
+    expect(cortex.tool("move_task").description).not.toContain("how to link your own session");
+    for (const name of ["add_to_backlog", "create_task", "create_epic"]) {
       expect(cortex.tool(name).description).not.toContain("your thread id");
       expect(cortex.property(name, "links")).not.toContain("T3 thread id");
       expect(cortex.property(name, "t3Thread")).not.toContain("bare thread id");
@@ -90,6 +92,8 @@ describe("what an agent is told about linking itself and screenshots", () => {
     expect(runner.tool("add_to_backlog").description).toContain("your thread id");
     expect(runner.property("create_task", "links")).toContain("T3 thread id");
     expect(runner.tool("get_task").description).toContain("absolute file paths");
+    expect(runner.tool("create_epic").description).toContain("Link the T3 thread");
+    expect(runner.tool("move_task").description).toContain("how to link your own session");
     // Every harness's session id variable is named, and none is left unfilled.
     expect(runner.text).toContain("$ANTIGRAVITY_CONVERSATION_ID");
     expect(runner.text).not.toContain("$null");

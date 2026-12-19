@@ -349,7 +349,9 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         "columns its tasks are in. An epic has no plan and no column of its own: its tasks carry the plans, and its " +
         "status follows them (the furthest-back open task sets it; Done once they all are). Pass tasks to put " +
         'existing tasks in it now; add new ones later with create_task or add_to_backlog (epic: "#N"). Epics don\'t ' +
-        "nest. Link the T3 thread that will coordinate it by passing its id in links. Pass delivery only once the user has chosen " +
+        "nest. " +
+        (direct ? "" : "Link the T3 thread that will coordinate it by passing its id in links. ") +
+        "Pass delivery only once the user has chosen " +
         "how its tasks are delivered (pull requests to main, or an integration branch).",
       inputSchema: {
         title: z.string().min(1).describe("Short name for the feature."),
@@ -424,7 +426,9 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
       title: "Move task to a status",
       description:
         "Change a task's status: backlog -> planned -> in_progress -> review -> done (any direction is allowed). " +
-        "Move to in_progress when you start implementing (the result says how to link your own session or thread), to review when the work is done, and to done " +
+        "Move to in_progress when you start implementing" +
+        (direct ? "" : " (the result says how to link your own session or thread)") +
+        ", to review when the work is done, and to done " +
         "when merged or verified. Mark every plan step done (or skipped) before moving on to review or done; the result lists any still open. Leaving Backlog requires a plan, except for a manual task; if you get PLAN_REQUIRED, call set_plan first. " +
         "With auto-review on, moving to review opens a local review round and the result tells you how to run " +
         "the review loop; finish it before opening the PR (a PR opened earlier is reviewed on GitHub too), then always open the PR and link it, even if findings are still open at the round limit (list them in the PR description), or push to the PR already linked. Otherwise link the PR before moving to review. " +
