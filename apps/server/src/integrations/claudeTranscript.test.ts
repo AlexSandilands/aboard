@@ -98,6 +98,10 @@ describe("redact", () => {
     expect(redact(config)).toBe(config);
     const deep = ["C:", "Users", "Dev", "Projects", "MyApp2", "src", "Components3", "Header.tsx"].join("/");
     expect(redact(deep)).toBe(deep);
+    // A temp folder under a long dashed one (an agent's scratch folder), with mkdtemp's mixed-case ends.
+    const temp = ["", "tmp", "claude-1000", "-home-dev--t3-worktrees-app-t3-0ec7b6ab-cd51369208ce2dc9"].join("/");
+    const scratch = `${temp}/${["3dc7ac29", "06c7", "4e11", "8849", "fa0cab53f8cb"].join("-")}/folders-QZ7xKp/nope-AB9cDe`;
+    expect(redact(`Folder not found: ${scratch}`)).toBe(`Folder not found: ${scratch}`);
     expect(redact("the token expired, so we pass the secret along")).toBe(
       "the token expired, so we pass the secret along",
     );

@@ -108,7 +108,10 @@ function looksLikeKey(run: string): boolean {
   if (parts.length === 1) return looksRandom(run);
   if (parts.some((part) => part.length >= 32 && looksRandom(part))) return true;
   const dense = countOf(run, /\d/g) >= 3 && countOf(run, /[A-Z]/g) >= 3 && countOf(run, /[a-z]/g) >= 3;
-  return dense && (run.includes("+") || run.endsWith("=") || parts.some((part) => part.length >= 20));
+  // A long part counts only in base64's own letters: a path's long folder names have dashes, dots or underscores
+  // (`-home-dev--t3-worktrees-…`), and a temp folder's mixed-case ends would make it dense.
+  const longKeyPart = parts.some((part) => part.length >= 20 && /^[A-Za-z0-9]+$/.test(part));
+  return dense && (run.includes("+") || run.endsWith("=") || longKeyPart);
 }
 
 /** Secrets by their shape. A transcript holds whatever the agent read, and a gateway may kill a session that echoes one. */
