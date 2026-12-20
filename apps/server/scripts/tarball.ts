@@ -19,7 +19,7 @@ import {
   runnerInstallScript,
   serverReleaseName,
   type ServerPlatform,
-} from "../../../packages/contracts/src/runnerInstall.ts";
+} from "../../../packages/contracts/src/fleet/runnerInstall.ts";
 
 /** The Node release every tarball carries. Bump it with the checksums below, from its SHASUMS256.txt. */
 export const NODE_VERSION = "24.22.3";

@@ -1,4 +1,4 @@
-import type { AgentHarness } from "./agentSessions.ts";
+import type { AgentHarness } from "./providers/agentSessions.ts";
 import { type OperationId, type OperationNeed, runNeeds, type RunShape } from "./operations.ts";
 
 // Every request the board makes of a headless provider, as data: what each automation and integration asks (access,

@@ -1,0 +1,83 @@
+import { z } from "zod";
+import { BRAND, BRAND_REPOSITORY, brandEnv } from "../brand.ts";
+
+// A machine's background service (docs/features/fleet.md#the-service): one process holding the runner and this
+// computer's Cortex, each switched on or off in a file in the runner's data dir. The desktop app reads it too, to use the
+// service's server rather than start its own.
+
+/** The systemd user unit's name. */
+export const SYSTEMD_UNIT = `${BRAND.id}-runner.service`;
+
+/**
+ * What the service's command ends with. A service file from before it held more than the runner ends with `--runner`,
+ * which runs the runner alone.
+ */
+export const SERVICE_FLAG = "--service";
+
+/** In the runner's data dir. Missing: the defaults below. */
+export const SERVICE_SWITCHES_FILE = "service.json";
+
+/**
+ * In the runner's data dir: the service's Cortex stopped because the whole server moved to `url` (ADR 0043). The
+ * desktop app, which may be attached to that Cortex or closed at the time, follows it there and then removes the file.
+ */
+export const SERVER_MOVED_FILE = "server-moved.json";
+
+export const ServiceMovedNotice = z.object({ url: z.url().max(300), at: z.string() });
+export type ServiceMovedNotice = z.infer<typeof ServiceMovedNotice>;
+
+export const ServicePart = z.enum(["runner", "cortex"]);
+export type ServicePart = z.infer<typeof ServicePart>;
+
+// A file from before the board server was gone may still name its part, `server`: the switch is dropped with the other
+// unknown keys, and its part from `now` here. Its boards are read by this computer's Cortex, which it doesn't
+// switch on: that is the user's choice, and the runner it ran beside goes on as it was.
+const knownParts = (parts: string[]): ServicePart[] =>
+  parts.filter((part): part is ServicePart => ServicePart.safeParse(part).success);
+
+export const ServiceSwitches = z.object({
+  runner: z.boolean().default(true),
+  /**
+   * This computer's Cortex, with `local` sign-in and this computer's runner inside it (ADR 0041). While it is on, the
+   * `runner` switch is moot: the runner runs in Cortex's process, so the service starts no other on its data dir.
+   */
+  cortex: z.boolean().default(false),
+  /** Those switched off that end their runs rather than wait for them. */
+  now: z.array(z.string()).transform(knownParts).default([]),
+});
+export type ServiceSwitches = z.infer<typeof ServiceSwitches>;
+
+/** Whether the service runs the runner by itself: switched on, and not inside the local Cortex. */
+export const standaloneRunner = (switches: Pick<ServiceSwitches, "runner" | "cortex">): boolean =>
+  switches.runner && !switches.cortex;
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * The environment this computer's Cortex starts with, from the one given: the cortex role, `local` sign-in, its own
+ * `CORTEX_*` data dir, port and bind, and this computer's runner on `runner`'s data dir and port. Whatever starts the
+ * local Cortex uses it (the service, `<id>-server --cortex`, the desktop app), so none of them leaves sign-in to a
+ * default, which is WorkOS (ADR 0041). The data dir `HOME` named, the board server's before Cortex, becomes `BOARD_HOME`,
+ * where the Cortex looks for boards to bring in. A proxy or a token set in it still refuses to start: `local` can't see past one.
+ */
+export function localCortexEnv(env: Env, runner: { home: string; port: number }): Env {
+  const named = (name: string) => env[brandEnv(`CORTEX_${name}`)];
+  return {
+    ...env,
+    [brandEnv("ROLE")]: "cortex",
+    [brandEnv("SIGN_IN")]: "local",
+    [brandEnv("LOCAL_RUNNER")]: "on",
+    [brandEnv("HOME")]: named("HOME"),
+    [brandEnv("PORT")]: named("PORT"),
+    [brandEnv("BIND")]: named("BIND"),
+    [brandEnv("RUNNER_HOME")]: runner.home,
+    [brandEnv("RUNNER_PORT")]: String(runner.port),
+    // The old board server's data dir, which the Cortex reads to bring its boards in: where `HOME` put it.
+    [brandEnv("BOARD_HOME")]: env[brandEnv("BOARD_HOME")] || env[brandEnv("HOME")],
+  };
+}
+
+/** The guide to hosting Cortex in the cloud, which the first run points to; null when the product isn't on GitHub. */
+export const HOSTING_GUIDE_URL: string | null = BRAND_REPOSITORY
+  ? `https://github.com/${BRAND_REPOSITORY.owner}/${BRAND_REPOSITORY.repo}/blob/main/docs/guide/hosting.md`
+  : null;

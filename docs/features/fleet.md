@@ -86,7 +86,7 @@ three checksums from that release's `SHASUMS256.txt`.
 
 `install-runner.sh` puts a runner on a machine as a background service; the machine then joins with a code
 ([below](#joining-with-a-code)). Each release carries its own, written by `runnerInstallScript(version)`
-(`packages/contracts/src/runnerInstall.ts`), so the names in it come from the brand and the version from the release.
+(`packages/contracts/src/fleet/runnerInstall.ts`), so the names in it come from the brand and the version from the release.
 The Add machine window shows the command (`runnerInstallCommand`):
 
 ```sh
@@ -263,7 +263,7 @@ and nothing else identifies a runner: not its address, which moves, and not its 
 What Cortex says to a runner is under `/fleet/`, apart from Cortex's own API. The descriptor and the update request
 stay under `/machine/`, where they were before the feature was called Fleet: they are what two servers with different
 protocol versions still say to each other, so that the older one can be updated
-([ADR 0024](../decisions/0024-sail-fleet-logbook.md)). Schemas and paths are in `packages/contracts/src/fleet.ts`,
+([ADR 0024](../decisions/0024-sail-fleet-logbook.md)). Schemas and paths are in `packages/contracts/src/fleet/fleet.ts`,
 `workingCopies.ts`, `machineJobs.ts`, `machineProjects.ts` and `machineSail.ts`.
 
 Every call but the descriptor comes over the connection the runner opened ([below](#a-machine-that-connects-by-itself)):
@@ -299,7 +299,7 @@ Every call but the descriptor comes over the connection the runner opened ([belo
 | `DELETE /fleet/stores/:boardId` | A board the server deleted: its store there goes ([several boards](#a-machine-for-several-boards))                        |
 | `POST /fleet/server-moved`      | Cortex moved to another address ([below](#when-the-server-moves))                                                         |
 
-Every call about a task carries it (`CarriedTask`, `packages/contracts/src/carriedTask.ts`: the task's summary and its
+Every call about a task carries it (`CarriedTask`, `packages/contracts/src/fleet/carriedTask.ts`: the task's summary and its
 project as the machine finds its folder), since the machine keeps no copy
 ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)).
 
@@ -468,7 +468,7 @@ the computer can read.
 **Addresses**: https to anywhere, plain http only to loopback or the tailnet (`addressKind`, `http/addresses.ts`). A
 Cortex at a LAN address therefore needs https in front of it.
 
-**On the wire** (`packages/contracts/src/fleetConnection.ts`, `fleet/shared/socket.ts`). `GET /fleet/connect`
+**On the wire** (`packages/contracts/src/fleet/fleetConnection.ts`, `fleet/shared/socket.ts`). `GET /fleet/connect`
 upgraded to a WebSocket, with the credential in `Authorization: Bearer`. A message is a head in JSON, its length
 before it, and the raw body after it. A body over 128 MiB is refused and the call fails; the largest there are, a
 session's transcript and a pasted image, stay far below it.
@@ -772,7 +772,7 @@ Agents page is one verdict too, with what the machine found (path, version, MCP,
 | T3 Code threads | The machine's T3 Code connected, with a token that allows starting threads          |
 | CLI sessions    | `tmux`, and each CLI on a login shell's PATH                                        |
 
-`machineReadiness` (`packages/contracts/src/machineReadiness.ts`) builds the groups from what the machine reported.
+`machineReadiness` (`packages/contracts/src/fleet/machineReadiness.ts`) builds the groups from what the machine reported.
 A group is `ready`, `partial` (one provider's login or one CLI missing), `unavailable` (nothing of that kind can run:
 no provider logged in; no tmux) or `unknown` (an older runner, or not read yet).
 
@@ -800,7 +800,7 @@ only where T3 Code has an Antigravity profile, `failing` while a stray file bloc
 status rather than once a minute (`liveItems`: a few `lstat`s), so a repair shows at once. A failing one makes the T3
 Code threads group partial. On Windows nothing runs: tmux reads as missing, since sessions there can't hold one.
 
-**Fix commands** come from one table, `installFix` (`packages/contracts/src/machineFixes.ts`): `sudo pacman -S tmux`,
+**Fix commands** come from one table, `installFix` (`packages/contracts/src/fleet/machineFixes.ts`): `sudo pacman -S tmux`,
 `sudo apt install tmux`, `sudo dnf install tmux`, `sudo zypper install tmux`, `sudo apk add tmux`, `brew install tmux`
 (gh is `github-cli` on pacman and apk), and npm for the CLIs (`npm install -g @openai/codex`). Antigravity's `agy` isn't
 on npm, so its fix is the installer Google documents (`INSTALL_SCRIPTS`:
@@ -1057,7 +1057,7 @@ After each read that left nothing more to read, the loop runs the hand-back pass
 
 ### The log's format
 
-Every entry carries the format it was written in (`CHANGE_LOG_FORMAT`, `packages/contracts/src/workingCopies.ts`;
+Every entry carries the format it was written in (`CHANGE_LOG_FORMAT`, `packages/contracts/src/fleet/workingCopies.ts`;
 format 3 is the one with the Sail and Logbook names). A runner can hold days of entries while Cortex updates itself, so
 **Cortex reads every format ever written**:
 
@@ -1087,7 +1087,7 @@ stays stuck there until a fix. The wait is usually one poll, a few seconds.
 
 ### Choosing the machine
 
-Where a task runs is a property of the task (`packages/contracts/src/runOn.ts`): its own `runOn` (a machine's id,
+Where a task runs is a property of the task (`packages/contracts/src/fleet/runOn.ts`): its own `runOn` (a machine's id,
 `any`, `here` for no machine, or null to follow), then its epic's, then its project's, then no machine. A machine the
 board no longer has counts as no choice. The server reads it in one place, `services/runOn.ts` `taskRunsOn`; the web
 app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
@@ -1218,7 +1218,7 @@ task goes, instead of the user naming one
   the user starts a session or thread on it from the board (`launchOn.around`, which picks once and hands over to that
   machine). Start planned counts the picks already made in the same pass (`picksFor` in `sail/placement.ts`), so two
   tasks don't both take a machine's last slot (`withinRoom`).
-- **What it picks** (`pickMachine` in `packages/contracts/src/machinePick.ts`). The candidates are the board's machines
+- **What it picks** (`pickMachine` in `packages/contracts/src/fleet/machinePick.ts`). The candidates are the board's machines
   that could take a pinned task now: ready by [`machineWait`](#waiting-for-a-machine), with the project set up, and a
   free slot by `machineRoom` and by what the machine said of itself. For Sail's start, a machine in its quiet hours or
   past its daily run or spend cap (`machineAgentHold`, by its clock and its runs Cortex counts toward it) is passed over
@@ -2568,10 +2568,10 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/osService/cli.ts`                                                            | `service install`, `uninstall`, `status`, `runner` and `cortex` `on` and `off`                                                                     |
 | `apps/server/src/osService/supervisor.ts`, `switches.ts`                                      | The service's parts, and the file that switches them                                                                                               |
 | `apps/server/src/osService/definitions.ts`                                                    | The systemd unit and launchd plist                                                                                                                 |
-| `packages/contracts/src/machineService.ts`                                                  | The service's unit name, flag and switches, and `localCortexEnv`, which the desktop app reads too                                                  |
-| `packages/contracts/src/runnerInstall.ts`                                                   | The release's file names and URL, the install command and script                                                                                   |
-| `packages/contracts/src/fleetConnection.ts`                                                 | The connection a machine opens: its path, messages and what it may ask for                                                                         |
-| `packages/contracts/src/fleetJoin.ts`, `apps/server/src/http/routes/fleetJoin.ts`           | Join codes and `/fleet/join`                                                                                                                       |
+| `packages/contracts/src/fleet/machineService.ts`                                                  | The service's unit name, flag and switches, and `localCortexEnv`, which the desktop app reads too                                                  |
+| `packages/contracts/src/fleet/runnerInstall.ts`                                                   | The release's file names and URL, the install command and script                                                                                   |
+| `packages/contracts/src/fleet/fleetConnection.ts`                                                 | The connection a machine opens: its path, messages and what it may ask for                                                                         |
+| `packages/contracts/src/fleet/fleetJoin.ts`, `apps/server/src/http/routes/fleetJoin.ts`           | Join codes and `/fleet/join`                                                                                                                       |
 | `apps/server/src/services/joinCodes.ts`                                                     | The codes, in memory                                                                                                                               |
 | `apps/server/src/connectCli.ts`                                                             | `connect <url> [code]`, `connect status`, `connect stop`                                                                                           |
 | `apps/server/src/fleet/runner/join.ts`                                                | `joinBoard`: the machine's side of joining, for code to call                                                                                       |
@@ -2581,7 +2581,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/runner/carriedLinks.ts`                                        | The machine linking on Cortex what it started for a carried task, in case the answer that carried it was lost                                      |
 | `apps/server/src/fleet/cortex/connections.ts`, `http/routes/fleetConnect.ts`          | Cortex's end: the machines connected now, and the path they connect at                                                                             |
 | `apps/server/src/fleet/shared/socket.ts`                                              | Messages to bytes and back, and the pings                                                                                                          |
-| `packages/contracts/src/fleet.ts`                                                           | The machine API's schemas and paths, `Machine`, `MachineRoute`, prefixes, `MACHINE_PROTOCOL_VERSION`                                               |
+| `packages/contracts/src/fleet/fleet.ts`                                                           | The machine API's schemas and paths, `Machine`, `MachineRoute`, prefixes, `MACHINE_PROTOCOL_VERSION`                                               |
 | `apps/server/src/http/routes/fleetApi.ts`                                                   | The runner's machine API and its capabilities                                                                                                      |
 | `apps/server/src/http/guard.ts`                                                             | The runner's guard: the machine API only over the connection                                                                                       |
 | `apps/server/src/http/addresses.ts`                                                         | Loopback, tailnet, private or public; which connections a server listening beyond loopback takes; the join address                                 |
@@ -2593,8 +2593,8 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/cortex/link.ts`, `tunnel.ts`                                   | The link's state, its waits and checks; opening the route                                                                                          |
 | `apps/server/src/services/replacements.ts`                                                  | A new install in the place of a lost machine                                                                                                       |
 | `apps/server/src/fleet/runner/logins.ts`                                              | The runner's login and push checks                                                                                                                 |
-| `packages/contracts/src/machineReadiness.ts`                                                | `configuredProviders`, the card's groups, `cliSessionAvailability`, `fixOffer`                                                                     |
-| `packages/contracts/src/machineFixes.ts`                                                    | The fix table (`installFix`, `fixPlan`), fix ids, the `fix-command` and `fix-with-agent` specs, Cortex's API                                       |
+| `packages/contracts/src/fleet/machineReadiness.ts`                                                | `configuredProviders`, the card's groups, `cliSessionAvailability`, `fixOffer`                                                                     |
+| `packages/contracts/src/fleet/machineFixes.ts`                                                    | The fix table (`installFix`, `fixPlan`), fix ids, the `fix-command` and `fix-with-agent` specs, Cortex's API                                       |
 | `apps/server/src/fleet/runner/fixOperations.ts`                                       | On a runner: running a fix's command, Claude Code's fix, their deny rules and prompt                                                               |
 | `apps/server/src/fleet/cortex/fixes.ts`                                               | On Cortex: starting fixes, following them, checking they are offered                                                                               |
 | `apps/server/src/fleet/runner/checkScript.ts`, `readiness.ts`                         | The one check script and its reading; the runner's check of tmux, the CLIs in use, the OS and sudo                                                 |
@@ -2603,8 +2603,8 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/runner/settingsAskOperation.ts`                                | On a runner: the settings Ask as a task-less operation                                                                                             |
 | `apps/server/src/fleet/runner/selfUpdate.ts`                                          | The runner updating itself                                                                                                                         |
 | `apps/server/src/http/routes/fleet.ts`                                                      | `/api/fleet`                                                                                                                                       |
-| `packages/contracts/src/carriedTask.ts`                                                     | `CarriedTask`: the task as a call to its machine carries it                                                                                        |
-| `packages/contracts/src/workingCopies.ts`                                                   | The log entry formats, `readChangeLogEntry`, give-up, clean-up and code-state requests                                                             |
+| `packages/contracts/src/fleet/carriedTask.ts`                                                     | `CarriedTask`: the task as a call to its machine carries it                                                                                        |
+| `packages/contracts/src/fleet/workingCopies.ts`                                                   | The log entry formats, `readChangeLogEntry`, give-up, clean-up and code-state requests                                                             |
 | `packages/contracts/src/taskNumbers.ts`                                                     | `taskLabel`, `parseTaskNumberRef`: a number with a machine's prefix                                                                                |
 | `apps/server/src/services/workingCopies.ts`                                                 | A runner's mapping of the board's projects, its change log, and the settings revision it took                                                      |
 | `apps/server/src/services/holds.ts`                                                         | Cortex's holds: placing and ending one, the machines still to tell, a replaced machine's tasks, applying log entries                               |
@@ -2620,12 +2620,12 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/cortex/projects.ts`                                            | On Cortex: each machine's Projects view, Set up and clones, browsing a machine's folders, a project's images                                       |
 | `apps/server/src/services/projectFolders.ts`, `db/repos/projectFolders.ts`                  | On Cortex: the board's map of each project's folder on each machine                                                                                |
 | `apps/server/src/fleet/runner/folderOperations.ts`                                    | On a runner: `fs.browse` and `project.icons`                                                                                                       |
-| `packages/contracts/src/machineProjects.ts`                                                 | Checkouts on a machine: states, `/fleet/projects`, `project.clone`, Cortex's API                                                                   |
+| `packages/contracts/src/fleet/machineProjects.ts`                                                 | Checkouts on a machine: states, `/fleet/projects`, `project.clone`, Cortex's API                                                                   |
 | `packages/contracts/src/projectChecks.ts`                                                   | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the view                                                     |
 | `apps/server/src/integrations/projectChecklist.ts`                                          | Cortex's side of a checklist proposal: the machine, the prompt, reading the rows                                                                   |
 | `apps/server/src/fleet/runner/checklistOperation.ts`                                  | `project.checklist` on the machine: the agent reading the checkout, the verify file                                                                |
 | `packages/contracts/src/repoVerify.ts`                                                      | The repository's verify step: `RepoVerifyStep`, reading and writing the file                                                                       |
-| `packages/contracts/src/baseMergeCheck.ts`                                                  | `pr.baseMergeCheck`: how a PR's head moved, and its merged head's checks, for Review PRs                                                           |
+| `packages/contracts/src/reviews/baseMergeCheck.ts`                                                  | `pr.baseMergeCheck`: how a PR's head moved, and its merged head's checks, for Review PRs                                                           |
 | `apps/server/src/fleet/runner/baseMergeOperation.ts`                                  | `pr.baseMergeCheck` on the machine: a worktree of the merged head, the checks, the verify step                                                     |
 | `apps/server/src/fleet/cortex/projectChecks.ts`                                       | On Cortex: running each project's checks on its machines, the schedule, judging, `stale`                                                           |
 | `apps/server/src/integrations/stackFingerprint.ts`                                          | What a checklist was made from: lockfiles, version files, CI workflows                                                                             |
@@ -2633,7 +2633,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/web/src/components/settings/fleet/MachineProjectsPart.tsx`                            | A machine's Projects part and the Set up dialog (`SetUpCheckoutDialog.tsx`); each checkout's T3 Code line (`CheckoutT3Line.tsx`)                   |
 | `apps/web/src/components/handoff/machineT3.logic.ts`, `useHeldT3Entry.ts`                   | The hand-off's T3 Code entry for a task on a machine: on, or off with why                                                                          |
 | `apps/server/src/mcp/runnerTools.ts`                                                        | The tools on a runner: every call passed on to Cortex, what is refused, `PASS_THROUGH_INSTRUCTIONS`                                                |
-| `packages/contracts/src/machineJobs.ts`, `machineProjectJobs.ts`, `machineOperations.ts`    | Jobs, task-less operations, the settings and transcript requests                                                                                   |
+| `packages/contracts/src/fleet/machineJobs.ts`, `machineProjectJobs.ts`, `machineOperations.ts`    | Jobs, task-less operations, the settings and transcript requests                                                                                   |
 | `apps/server/src/fleet/cortex/remoteWork.ts`                                          | Cortex's side: sending runs, commands, scripts and operations, reading a run's job again, settings, launch images, code state, transcripts         |
 | `apps/server/src/fleet/runner/runnerWork.ts`                                          | The runner's side: what each job kind does, answering a job gone from memory from its record; `createMachineRunner` and `createT3Blocker`          |
 | `apps/server/src/fleet/cortex/silence.ts`                                             | Awake-time silence, and the catch-up before a job is judged                                                                                        |
@@ -2645,18 +2645,18 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/runner/jobs.ts`                                                | A runner's jobs in memory, their timeout and cancel, and the errors that travel                                                                    |
 | `apps/server/src/fleet/runner/operations.ts`                                          | The operations a task-less job may name, and the `exec` they run programs with                                                                     |
 | `apps/server/src/fleet/runner/reviewOperation.ts`                                     | The board reviewer's run for a task's round, on its machine                                                                                        |
-| `packages/contracts/src/machineSail.ts`                                                     | What Cortex sends a machine of its Sail, limits, the settings page's view of each machine                                                          |
+| `packages/contracts/src/fleet/machineSail.ts`                                                     | What Cortex sends a machine of its Sail, limits, the settings page's view of each machine                                                          |
 | `apps/server/src/sail/placement.ts`                                                         | Which runs Cortex starts, where it sends each that needs a machine, and that a runner's engine (never started) acts on nothing                    |
 | `apps/server/src/fleet/cortex/sailSync.ts`                                            | Cortex sending its Sail settings to each machine, and what each has taken                                                                          |
 | `apps/server/src/services/runnerSail.ts`                                                    | A runner taking Cortex's Sail settings                                                                                                             |
 | `apps/server/src/http/routes/tasks.ts`                                                      | `POST` and `DELETE /api/tasks/:id/hold`, `POST …/pull-back`, `POST …/reassign`, `PUT …/run-on`                                                     |
-| `packages/contracts/src/runOn.ts`                                                           | `RUN_HERE`, `ANY_MACHINE`, `resolveRunOn`, `runOnLocked`, `handsOverAtLaunch`, `needsMachine`                                                      |
-| `packages/contracts/src/machineWait.ts`                                                     | Why a machine can't take a project's task now                                                                                                      |
+| `packages/contracts/src/fleet/runOn.ts`                                                           | `RUN_HERE`, `ANY_MACHINE`, `resolveRunOn`, `runOnLocked`, `handsOverAtLaunch`, `needsMachine`                                                      |
+| `packages/contracts/src/fleet/machineWait.ts`                                                     | Why a machine can't take a project's task now                                                                                                      |
 | `apps/server/src/services/runOn.ts`                                                         | `taskRunsOn`: where a task runs, read on the server                                                                                                |
 | `apps/server/src/fleet/cortex/startOn.ts`                                             | Handing a task to its machine when Start planned starts it                                                                                         |
 | `apps/server/src/fleet/cortex/launchOn.ts`                                            | Handing a task to its machine when a session starts on it, and a session on another machine (ADR 0020)                                             |
 | `apps/server/src/fleet/cortex/workWait.ts`                                            | Where each run of work without a task goes                                                                                                         |
-| `packages/contracts/src/machinePick.ts`                                                     | Any machine: the pick's rule and reason, the readings, always on (ADR 0039)                                                                        |
+| `packages/contracts/src/fleet/machinePick.ts`                                                     | Any machine: the pick's rule and reason, the readings, always on (ADR 0039)                                                                        |
 | `apps/server/src/fleet/cortex/picking.ts`                                             | The board's machines as candidates for a pick, and the pick for a task                                                                             |
 | `apps/server/src/services/machinePicks.ts`, `db/repos/machinePicks.ts`                      | The picks made, and one that no longer stands                                                                                                      |
 | `apps/server/src/fleet/runner/load.ts`                                                            | A runner's processor and memory reading, sent with its heartbeat                                                                                   |

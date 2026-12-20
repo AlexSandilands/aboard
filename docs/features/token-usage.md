@@ -113,7 +113,7 @@ running a known model is priced the same way). Prices come from, in order:
 1. The user's `modelPriceOverrides` setting (`PATCH /api/settings`; exported in backups). The settings page has no
    field for it yet. An override wins outright.
 2. LiteLLM's price list, fetched once a day (below), unless the `modelPriceFetch` setting is off.
-3. The built-in table in `packages/contracts/src/modelPricing.ts` (`MODEL_PRICES`), the offline fallback: the
+3. The built-in table in `packages/contracts/src/providers/modelPricing.ts` (`MODEL_PRICES`), the offline fallback: the
    standard-tier list prices from Anthropic's, OpenAI's and Google's pricing pages on `MODEL_PRICES_AS_OF`. Update the
    entries and that date together.
 

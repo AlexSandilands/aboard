@@ -2,8 +2,8 @@ import { z } from "zod";
 import { AUTOMATIONS_SKILL_DESCRIPTION, BOARD_SKILL_DESCRIPTION, SHIPPED_SKILLS } from "./boardSkill.ts";
 import { BRAND } from "./brand.ts";
 import { BUILTIN_PLAN_SKILL_BODY } from "./planPrompt.ts";
-import { PROVIDERS, ProviderId, providerActive, type ProviderSetting } from "./providers.ts";
-import { BUILTIN_REVIEW_SKILL_BODY } from "./reviewPrompt.ts";
+import { PROVIDERS, ProviderId, providerActive, type ProviderSetting } from "./providers/providers.ts";
+import { BUILTIN_REVIEW_SKILL_BODY } from "./reviews/reviewPrompt.ts";
 import {
   ReportedSkill,
   SkillBody,

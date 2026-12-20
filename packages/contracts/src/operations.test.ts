@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ModelProfile, type ModelChoice } from "./modelProfiles.ts";
-import { EMPTY_MODEL_TIERS, type ModelTiers } from "./modelTiers.ts";
+import { ModelProfile, type ModelChoice } from "./providers/modelProfiles.ts";
+import { EMPTY_MODEL_TIERS, type ModelTiers } from "./providers/modelTiers.ts";
 import {
   type OperationNeed,
   checkNeeds,
@@ -30,7 +30,7 @@ import {
   TaskOperationId,
 } from "./operations.ts";
 import { BRAND } from "./brand.ts";
-import type { ProviderSetting } from "./providers.ts";
+import type { ProviderSetting } from "./providers/providers.ts";
 
 const CODEX_NOTE =
   "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.";

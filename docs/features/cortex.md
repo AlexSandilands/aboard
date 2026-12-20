@@ -263,7 +263,7 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 - **Revoking asks first** and says what it does. For this browser it is the sidebar's sign-out.
 - **Sign out others…** signs out every other browser and leaves agents and machines alone.
 - **Add agent** shows the credential once, in a command or config lines for each offered agent app (`mcpWithCredential` in
-  `packages/contracts/src/providers.ts`, each tried against a real server) under the name `cortex` (`CLOUD_MCP_NAME`). The window counts down, says **Connected** at
+  `packages/contracts/src/providers/providers.ts`, each tried against a real server) under the name `cortex` (`CLOUD_MCP_NAME`). The window counts down, says **Connected** at
   the first use, and offers a new one when the time is up. A machine joins with the Fleet's [code window](fleet.md#joining-with-a-code),
   which links to making a credential by hand for a script.
 - **The credential is in that window's state and nowhere else**: `makeCredential` (`state/devices.ts`) goes round TanStack Query's
@@ -1223,7 +1223,7 @@ so its Folder row and placement read it as they read any project's folder there.
 | `.github/scripts/cortex-image-test.sh`                                                      | Runs the image with a volume and a bucket                                              |
 | `apps/server/src/run.ts`                                                                    | `runServer`: what every entrypoint runs                                                |
 | `apps/server/src/config.ts`                                                                 | The role's port, data dir and `cloudHomes`; `loadLocalRunner`, `localRunnerConfig`     |
-| `packages/contracts/src/machineService.ts`                                                  | `localCortexEnv`: this computer's Cortex, with `local` sign-in and its runner          |
+| `packages/contracts/src/fleet/machineService.ts`                                                  | `localCortexEnv`: this computer's Cortex, with `local` sign-in and its runner          |
 | `apps/server/src/signInConfig.ts`                                                           | The sign-in variables and what is refused                                              |
 | `apps/server/src/http/publicGuard.ts`                                                       | The guard, `ownerOnly`, `asInternal`                                                   |
 | `apps/server/src/http/caller.ts`                                                            | `deviceOf`: whose credential a request came with                                       |
@@ -1255,13 +1255,13 @@ so its Folder row and placement read it as they read any project's folder there.
 | `packages/contracts/src/timeZone.ts`, `apps/server/src/services/timeZone.ts`                | Time zone names, and switching the process to one                                      |
 | `apps/web/src/lib/boardClock.logic.ts`                                                      | Which zone times show in, and when it is named                                         |
 | `apps/server/src/services/devices.ts`, `services/credentials.ts`                            | Issuing, checking and revoking credentials                                             |
-| `packages/contracts/src/devices.ts`                                                         | Devices, the session and their paths                                                   |
+| `packages/contracts/src/access/devices.ts`                                                         | Devices, the session and their paths                                                   |
 | `apps/server/src/services/approvals.ts`, `services/requester.ts`                            | The approval gate, and who a change is made for                                        |
-| `packages/contracts/src/approvals.ts`                                                       | Origins, approvals and how both are worded                                             |
+| `packages/contracts/src/access/approvals.ts`                                                       | Origins, approvals and how both are worded                                             |
 | `apps/web/src/components/sail/gate.logic.ts`                                                | What the Sail section says of them                                                     |
 | `apps/server/src/integrations/cortex.ts`                                                    | `CLOUD_STANDS`, `inTheCloud`, `withoutComputer`                                        |
 | `apps/server/src/mcp/cortexTools.ts`                                                        | `CORTEX_INSTRUCTIONS` and the tools that refuse                                        |
-| `packages/contracts/src/workPlace.ts`, `apps/server/src/services/workPlaces.ts`             | Where work without a task runs, and which machine has it                               |
+| `packages/contracts/src/fleet/workPlace.ts`, `apps/server/src/services/workPlaces.ts`             | Where work without a task runs, and which machine has it                               |
 | `apps/server/src/fleet/cortex/workWait.ts`                                            | Why it doesn't run now, and `GET /api/sail/places`                                     |
 | `apps/server/src/fleet/cortex/remoteWork.ts`, `runnerWork.ts`                         | Runs sent to a machine: the server's side and the machine's                            |
 | `apps/server/src/mcp/sentRunTools.ts`                                                       | The board tools of a run on a machine                                                  |

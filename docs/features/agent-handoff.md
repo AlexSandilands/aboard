@@ -357,7 +357,7 @@ link (stored in `ref_json` next to the ref, like an agent session's `window`, so
 board sets it: `start_task_thread`, Fix PRs sessions, planning threads, threads started earlier in the task's life
 and threads an agent links itself have no role, and agents can't pass one.
 
-`implementingThread(task)` (`packages/contracts/src/runThreads.ts`) picks the target for every sender. It ignores
+`implementingThread(task)` (`packages/contracts/src/sail/runThreads.ts`) picks the target for every sender. It ignores
 archived threads and follow-ups, then takes the newest busy thread, else the newest on an open PR's branch, else
 the newest. It returns null when none is left: `message_task_thread` refuses and points at `start_task_thread`, which
 a follow-up never blocks, and Fix PRs starts its own session. The role can't be changed in the UI yet.
@@ -586,9 +586,9 @@ Epics add the writes an agent can trigger, `start_task_thread` and `message_task
 | `apps/server/src/integrations/customHandoff.ts` | Starting a custom hand-off without its dialog, on the T3 or the CLI path (tested) |
 | `packages/contracts/src/planPrompt.ts` | Plan tasks: the built-in planning skill, `planTasksPrompt`, which tasks can be planned |
 | `apps/server/src/services/planning.ts` | Checks a planning session's tasks (`tasksToPlan`) and resolves the project's planning skill |
-| `packages/contracts/src/modelTiers.ts` | Model tiers, the task's `suggestedModel` and the tier settings |
-| `packages/contracts/src/modelProfiles.ts` | Custom models, `ModelChoice` and `resolveTaskModel`, a task's own model; `operations.ts` resolves an operation's (tested) |
-| `packages/contracts/src/t3Launch.ts` | Launch options and launch input schemas, runtime modes and clamping, the default base ref |
+| `packages/contracts/src/providers/modelTiers.ts` | Model tiers, the task's `suggestedModel` and the tier settings |
+| `packages/contracts/src/providers/modelProfiles.ts` | Custom models, `ModelChoice` and `resolveTaskModel`, a task's own model; `operations.ts` resolves an operation's (tested) |
+| `packages/contracts/src/providers/t3Launch.ts` | Launch options and launch input schemas, runtime modes and clamping, the default base ref |
 | `apps/server/src/integrations/t3Rpc.ts` | Minimal Effect-RPC client: ticket, socket, request/Exit frames, error mapping |
 | `apps/server/src/integrations/t3Launch.ts` | Lenient schemas for T3's responses, defaults, the suggested tier's model (`resolveSuggestion`), workspace → `workspaceStrategy`, a launch without the dialog (`autoLaunchSettings`) |
 | `apps/server/src/integrations/t3.ts` | `launchOptions`, `startThread` and `launchTaskThread`, and linking the new thread to the task; `startProjectThread` for a project's Suggest epics |

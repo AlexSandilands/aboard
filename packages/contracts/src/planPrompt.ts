@@ -1,8 +1,8 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { BRAND } from "./brand.ts";
-import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
-import type { PlanSkillRef } from "./reviews.ts";
+import { onBoardServer, RUN_MCP_NAME } from "./access/connectors.ts";
+import type { PlanSkillRef } from "./reviews/reviews.ts";
 import type { Project, TaskSummary } from "./schemas.ts";
 import { SELF_LINK_RULES, sessionLinkLine, t3ThreadLinkLine } from "./selfLink.ts";
 

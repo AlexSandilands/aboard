@@ -35,7 +35,7 @@ at every scope. Projects and epics offer Inherit / Off / Preview / On.
 | On      | Preview | Inherit | Preview (project) |
 | Preview | Inherit | On      | On (epic)         |
 
-**Where it runs** is the same rows read as one sentence and edited as one table. `describeWhere` (`packages/contracts/src/sailWhere.ts`)
+**Where it runs** is the same rows read as one sentence and edited as one table. `describeWhere` (`packages/contracts/src/sail/sailWhere.ts`)
 turns an automation's modes at every scope into a reach and its exceptions: **Everywhere** is the board On;
 **Only in…** is the board off with some projects On; **nowhere** is neither. An exception is a project or epic whose own
 setting differs from what it would follow: a project Off under Everywhere, an epic set against its project (an epic
@@ -66,7 +66,7 @@ epic button's state ignores it, the epic's scope entries don't list it, `PUT` of
 Each automation also has config (a skill, a budget, a number of days). Config keys merge the same way, board
 first, then project, then epic, over the automation's defaults (with the board's [agent defaults](#agent-defaults)
 laid over them), whatever the modes: a project can tune an
-automation the board switches on, and an epic can tune one for its tasks. `resolveSail` in `packages/contracts/src/sail.ts` is the rule, and
+automation the board switches on, and an epic can tune one for its tasks. `resolveSail` in `packages/contracts/src/sail/sail.ts` is the rule, and
 `describeInherited` gives the UI its "Inherit (On from board)" (or "Preview from board") label.
 
 Rows live in `sail_settings`, keyed by scope and automation. The board scope has an empty `scope_id`. The
@@ -331,7 +331,7 @@ automation's editor link to its own. It is for reading what scheduled agents did
   section places them the same way: Retry on the run's first line, the thread link and session on the line under it.
 
 - **The list.** `GET /api/sail/runs/history` (`ListSailRunsQuery`, `SailRunPage` in
-  `packages/contracts/src/sailRunHistory.ts`) takes `automation` (a key or `all`) and optionally `projectId`,
+  `packages/contracts/src/sail/sailRunHistory.ts`) takes `automation` (a key or `all`) and optionally `projectId`,
   `since` (included) and `until` (excluded) as ISO times on `created_at`, `q`, `cursor` and `limit` (default 50,
   at most 100). `q` is a case-insensitive text search over the run id, its project's title, its summary, the
   summary and handover of a scheduled agent's answer and, for a query that is just `#N`, the task with that number
@@ -374,7 +374,7 @@ automation's editor link to its own. It is for reading what scheduled agents did
 How each automation is doing, on its detail in Settings → Sail and in Needs you.
 
 - **This week.** `GET /api/sail/automations/:automation/week` (`AutomationWeek` in
-  `packages/contracts/src/sailHealth.ts`, `SailService.week`) covers today and the six local days before it:
+  `packages/contracts/src/sail/sailHealth.ts`, `SailService.week`) covers today and the six local days before it:
   real runs that acted (`runs`, skipped ones did nothing), `failed`, `deferred`, `spendUsd`, `wouldRun` (dry-run
   records), `gaveUp` (distinct PRs Fix PRs gave up on, by attempt budget: `review` or `comments`, read from its
   `fix:gave_up:` dedupe keys), a bar per day, and its last five real finished runs. 404 for an automation the board
@@ -556,7 +556,7 @@ effectively off, and dropped its settings rows.
   carry the Sail flag (On), and an enabled switch. The schedule is `weekly` (weekdays and a time) or `every`
   (N days from a start date, at a time), in the board's
   [time zone](cortex.md#time-zone) (`nextDue` and `latestDue` in
-  `packages/contracts/src/recurring.ts`). Slots are found by calendar day, so a DST change never shifts them: a
+  `packages/contracts/src/sail/recurring.ts`). Slots are found by calendar day, so a DST change never shifts them: a
   time the clock skips runs an hour later, a repeated one runs the first time.
 - `check` returns, per enabled rule, the latest slot after the rule's cursor `last_due_at` that is due. Only the
   latest: after downtime of the board there is one catch-up task, not one per missed slot. The dedupe key is
@@ -598,7 +598,7 @@ REST only, like the rest of Sail:
 
 Every change publishes `sail.changed`, which the web app uses to refetch the rules.
 
-**Review PRs** (`review_prs`, #95; `automations/reviewPrs.ts`, contract in `packages/contracts/src/prReview.ts`).
+**Review PRs** (`review_prs`, #95; `automations/reviewPrs.ts`, contract in `packages/contracts/src/reviews/prReview.ts`).
 Needs an agent and is off until switched on. Reviews a pull request linked to a task and posts the review on GitHub,
 as comments only (task PRs only where `ownPrs` is on). With [Other people's PRs](#other-peoples-prs) on, it also reviews other people's open PRs and
 approves, asks for changes or hands them to the user.
@@ -815,7 +815,7 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
 Review PRs can run several independent reviewers on each task PR head, each on its own model. One model reviewing its
 own kind of code misses what another catches, and two that agree are worth more than one; so each reviewer works
 alone, posts its own review and keeps its own rounds, and what they add up to is read once all have finished. The
-reviewers are slots (`PrReviewerSlot`, `packages/contracts/src/prReview.ts`); the rest of Review PRs is unchanged and
+reviewers are slots (`PrReviewerSlot`, `packages/contracts/src/reviews/prReview.ts`); the rest of Review PRs is unchanged and
 applies to each.
 
 - **Settings.** **Reviewers** (`reviewers`, field kind `reviewers`): an ordered list of up to `MAX_PR_REVIEWERS` (5)
@@ -937,7 +937,7 @@ no task works on. It replaces the custom "Autopilot PR review" automation the ow
 PRs** example. The difference that matters: the agent only reads and answers; the **server** finds the PRs, works
 out the mode and the approval gate from the PR's history, and posts. The gate is code, not a line in a prompt.
 `automations/repoPrs.ts` (poll, prompt, posting), `repoPrAssess.ts` (which PRs and how), `services/repoPrReviews.ts` (the rows,
-the hand-off tasks and the notifications), contract in `packages/contracts/src/repoPrReview.ts`. The
+the hand-off tasks and the notifications), contract in `packages/contracts/src/reviews/repoPrReview.ts`. The
 server does it all with its GitHub App, and only the reviewing agent runs on a machine ([Cortex](cortex.md#other-peoples-pull-requests)).
 
 - **Settings.** In the table (`inWhereTable`, so the settings draw no row): **Others'** (`otherPrs`), **People**
@@ -1120,7 +1120,7 @@ to fix a pull request linked to a task.
   MEMBER or COLLABORATOR, `TRUSTED` in `githubSnapshot.ts`) or a login in **Trusted bot reviewers** (`trustedBots`,
   comma separated, default empty). GitHub often marks a review bot installed as an app NONE, so without the list its
   points never start a fix. The list is opt-in per login: nobody marked NONE is trusted otherwise, since some bots post
-  comments that need no answer. Logins are compared with `normalizeLogin` (`packages/contracts/src/repoPrReview.ts`):
+  comments that need no answer. Logins are compared with `normalizeLogin` (`packages/contracts/src/reviews/repoPrReview.ts`):
   lower-cased, without a leading `@` or the `[bot]` suffix GitHub's REST API adds and GraphQL leaves off. The snapshot
   doesn't carry whether an author is a Bot, so a listed login matches any account with that name, a machine user's
   too (an app's own name can't be taken by a user, but a login without an app behind it can). A listed bot's
@@ -1133,7 +1133,7 @@ to fix a pull request linked to a task.
   (`parseFixKey`), so a failed attempt, which leaves no output, still counts what it was given; a skipped one didn't
   act and counts nothing. Triggers still holding from an earlier attempt are listed in the prompt for context. While
   a fix or a review of the PR is queued or running, the PR waits. So it does while an attempt
-  handed to a T3 thread (a nudge, or a new thread) is still working on it (`t3RunWorking` in `packages/contracts/src/runThreads.ts`,
+  handed to a T3 thread (a nudge, or a new thread) is still working on it (`t3RunWorking` in `packages/contracts/src/sail/runThreads.ts`,
   shared with Start planned): those runs end as soon as the message is sent, so without this, comments arriving
   while the agent works would use up the attempts and give up before it pushed.
 - **Action.** When the task's [implementing thread](agent-handoff.md#follow-up-threads) (never a follow-up the user
@@ -2051,7 +2051,7 @@ row, no event.
 
 ### Sharing automations
 
-An automation is shared as a versioned JSON file, an `AutomationBundle` (`packages/contracts/src/automationBundle.ts`,
+An automation is shared as a versioned JSON file, an `AutomationBundle` (`packages/contracts/src/sail/automationBundle.ts`,
 `format: "<brand id>.automation"`, `version: 1`, `2` for a file that carries a script (`SCRIPT_BUNDLE_VERSION`), or `3`
 (`AUTOMATION_BUNDLE_VERSION`) for one whose action reads a [variable](#variables-and-the-repository-url) or is a command
 or script with inputs, so a board from before those says the file is newer instead of refusing it as invalid; a file
@@ -2984,7 +2984,7 @@ matched by name alone. Each deleted leftover branch is logged once.
 
 ### Models
 
-Every operation that runs a model has one model choice, `ModelChoice` (`packages/contracts/src/modelProfiles.ts`):
+Every operation that runs a model has one model choice, `ModelChoice` (`packages/contracts/src/providers/modelProfiles.ts`):
 `"inherit"`, a tier (`{tier}`), a custom model (`{profile}`), or a model typed for one provider
 (`{provider, model, effort?}`). The operations are the `OPERATIONS` registry (`packages/contracts/src/operations.ts`),
 each with what it needs from the provider and a default that is a tier or inherit, never a provider's model:
@@ -3177,7 +3177,7 @@ task panel's Sail section) is in [board-layout.md](board-layout.md#sail-on-the-b
 
 - **Automations** (`/settings/sail`, section `sail.automations`, `SailAutomationsTab`):
   - **The status strip**: Running, Paused or Nothing is on; today's agent runs and spend (`overview.today`,
-    `todaySummary`) and the limits in one line (`limitsSummary`, both in `packages/contracts/src/sailSentence.ts`);
+    `todaySummary`) and the limits in one line (`limitsSummary`, both in `packages/contracts/src/sail/sailSentence.ts`);
     **Pause Sail** (`sail.automations.pause-sail`) and a link to Limits & safety.
   - **Needs you** (`sail.automations.needs-you`, hidden when empty), from `overview.needsYou` (`SailNeed`,
     built by the service's `overview()`): failed runs whose flag still stands on their task (one per task, the latest;
@@ -3299,7 +3299,7 @@ There is no chat box. `AskAgentMenu` (`handoff/HandoffActions.tsx`) hands a prom
 prompt**: a thread starts in a machine's T3 Code for a task that runs there, and these prompts have none. It sits
 beside **Add automation** (`createAutomationPrompt`), as **Ask an agent to change this** in each automation's detail
 header (`changeAutomationPrompt`) and as **Ask an agent to fix** on a failed run in Needs you and the Runs tab
-(`fixRunPrompt`), all in `packages/contracts/src/automationPrompts.ts`.
+(`fixRunPrompt`), all in `packages/contracts/src/sail/automationPrompts.ts`.
 
 The prompts name the `aboard-automations` skill and `draft_automation`. A custom automation's prompt carries its id and
 definition (as a shared-file bundle, cut at 6,000 characters), and the agent drafts a replacement for the user to
@@ -3371,7 +3371,7 @@ while the key is set at that scope) removes the key so it inherits.
 
 | File                                                                                                                                    | What it does                                                                                                                                                                                             |
 | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts/src/sail.ts`                                                                                                        | Modes, scopes, runs, engine settings, field descriptors, `resolveSail`, `inQuietHours`                                                                                                                   |
+| `packages/contracts/src/sail/sail.ts`                                                                                                        | Modes, scopes, runs, engine settings, field descriptors, `resolveSail`, `inQuietHours`                                                                                                                   |
 | `apps/server/src/db/migrations/010_autopilot.sql`                                                                                       | `sail_settings`, `sail_runs`, the scope clean-up triggers                                                                                                                                                |
 | `apps/server/src/db/migrations/013_task_autopilot.sql`                                                                                  | `tasks.sail`, the per-task flag                                                                                                                                                                          |
 | `apps/server/src/db/migrations/016_autopilot_recurring.sql`                                                                             | `sail_recurring`, the recurring-task rules                                                                                                                                                               |
@@ -3419,43 +3419,43 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/server/src/fleet/cortex/baseMergeChecks.ts`                                                                                 | Sending `pr.baseMergeCheck` from Cortex to a machine with the checkout, and keeping its answer a while                                                                                                   |
 | `apps/server/src/sail/automations/repoPrs.ts`, `repoPrAssess.ts`                                                                        | Review PRs' other people's PRs: settings, the poll, which PRs and their mode and gate, the prompt, posting and hand-offs                                                                                 |
 | `apps/server/src/integrations/githubRepoPrs.ts`                                                                                         | GitHub's reads and writes for other people's PRs: the open PRs, one PR in full, `unchangedSince`, comments                                                                                               |
-| `packages/contracts/src/repoPrReview.ts`                                                                                                | The other-people's-PR verdict, run output, markers, `/sail` commands and sensitive paths                                                                                                                 |
+| `packages/contracts/src/reviews/repoPrReview.ts`                                                                                                | The other-people's-PR verdict, run output, markers, `/sail` commands and sensitive paths                                                                                                                 |
 | `apps/server/src/sail/automations/fixPrs.ts`                                                                                            | Fix PRs: the triggers, batching, the limits and the fix prompt                                                                                                                                           |
 | `apps/server/src/sail/automations/mergeEpicPrs.ts`                                                                                      | Merge ready PRs: Into epic branches (the merge, the epic's draft PR and `epicPrBody`) and the dispatch to Into main                                                                                      |
 | `apps/server/src/sail/automations/mergeIntoMain.ts`                                                                                     | Merge ready PRs' Into main: candidates one per repository, the hold notice and the merge through `mergeAutoMergeTask`                                                                                    |
 | `apps/server/src/sail/epicBranch.ts`                                                                                                    | `ensureEpicBranch`: making an epic's integration branch on origin                                                                                                                                        |
-| `packages/contracts/src/runThreads.ts`                                                                                                  | `t3RunWorking`: whether a T3 thread a run handed work to is still working on it, for Start planned, Fix PRs and the PR row                                                                               |
+| `packages/contracts/src/sail/runThreads.ts`                                                                                                  | `t3RunWorking`: whether a T3 thread a run handed work to is still working on it, for Start planned, Fix PRs and the PR row                                                                               |
 | `apps/server/src/sail/threads.ts`                                                                                                       | `threadSeen`: whether the live poll has seen a thread lately                                                                                                                                             |
-| `packages/contracts/src/prReview.ts`                                                                                                    | The review verdict, `PrReviewRunOutput`, `currentPrReview`, the threshold rules, the header; reviewer slots, `resolvePrReviewers`, `prReviewsAtHead` and the combined verdict                            |
+| `packages/contracts/src/reviews/prReview.ts`                                                                                                    | The review verdict, `PrReviewRunOutput`, `currentPrReview`, the threshold rules, the header; reviewer slots, `resolvePrReviewers`, `prReviewsAtHead` and the combined verdict                            |
 | `apps/server/src/integrations/githubHost.ts`                                                                                            | GitHub's `postReview` (the comment review, with its head check and inline fallback), `ensurePr`, `setPrBody`, review threads and `agentHints` (the fix prompt's `gh` commands)                           |
 | `apps/server/src/integrations/prMerge.ts`                                                                                               | `mergeIntoEpicBranch`, `checkSailMergeTarget`, `epicMergeMethods`                                                                                                                                        |
 | `apps/server/src/sail/automations/recurring.ts`, `services/recurring.ts`                                                                | Recurring tasks: the automation, and the rules' service                                                                                                                                                  |
-| `packages/contracts/src/recurring.ts`                                                                                                   | Rule and schedule schemas, `nextDue`, `latestDue`                                                                                                                                                        |
-| `packages/contracts/src/customAutomations.ts`                                                                                           | Custom triggers, filters and actions, placeholders, the shell environment, the definition check                                                                                                          |
+| `packages/contracts/src/sail/recurring.ts`                                                                                                   | Rule and schedule schemas, `nextDue`, `latestDue`                                                                                                                                                        |
+| `packages/contracts/src/sail/customAutomations.ts`                                                                                           | Custom triggers, filters and actions, placeholders, the shell environment, the definition check                                                                                                          |
 | `apps/server/src/sail/custom.ts`, `services/customAutomations.ts`                                                                       | Custom automations as catalogue entries, and their service                                                                                                                                               |
 | `apps/server/src/integrations/shellCommand.ts`, `scriptRunner.ts`, `captureProcess.ts`                                                  | Running a shell or script action, and the spawn they share                                                                                                                                               |
 | `packages/contracts/src/quickSetup.ts`                                                                                                  | Quick setup's presets and `quickSetupChanges`                                                                                                                                                            |
-| `packages/contracts/src/automationPrompts.ts`                                                                                           | The Ask an agent prompts: create, change this, fix this run                                                                                                                                              |
+| `packages/contracts/src/sail/automationPrompts.ts`                                                                                           | The Ask an agent prompts: create, change this, fix this run                                                                                                                                              |
 | `apps/web/src/components/sail/AddAutomationDialog.tsx`, `QuickSetup.tsx`, `AskAgentButtons.tsx`                                         | The Add gallery, the Quick setup card, and the change and fix menus                                                                                                                                      |
-| `packages/contracts/src/automationVariables.ts`                                                                                         | Variables: the schema and `effectiveVariables`                                                                                                                                                           |
-| `packages/contracts/src/automationSdk.ts`                                                                                               | What a script can read, and the snippets the editor's panel shows                                                                                                                                        |
+| `packages/contracts/src/sail/automationVariables.ts`                                                                                         | Variables: the schema and `effectiveVariables`                                                                                                                                                           |
+| `packages/contracts/src/sail/automationSdk.ts`                                                                                               | What a script can read, and the snippets the editor's panel shows                                                                                                                                        |
 | `apps/server/src/integrations/gitRemote.ts`                                                                                             | `remoteRepo`, `repoWebUrl` and the cached repository URL per folder                                                                                                                                      |
 | `apps/server/src/db/migrations/036_project_variables.sql`                                                                               | `projects.variables_json`, a project's variable overrides                                                                                                                                                |
 | `apps/web/src/components/sail/VariablesEditor.tsx`, `VariablesSection.tsx`, `variables.logic.ts`, `SdkStatusBar.tsx`, `InsertChips.tsx` | The variables editors, the "Variables it reads" list, the insert chips and the status line                                                                                                               |
 | `apps/web/src/components/sail/CustomAutomation*.tsx`                                                                                    | The custom automation editor and import page                                                                                                                                                             |
 | `apps/web/src/components/sail/ScriptField.tsx`, `ScriptEditor*.tsx`, `scripts.logic.ts`                                                 | The script editor (CodeMirror, lazy), language notes, starters, the test run panel                                                                                                                       |
 | `apps/server/src/services/testScript.ts`                                                                                                | Running a draft script once for the editor's test run                                                                                                                                                    |
-| `packages/contracts/src/automationBundle.ts`, `automationExamples.ts`                                                                   | The shareable file (version 2 with a script), and the recipes                                                                                                                                            |
-| `packages/contracts/src/automationExamples.test.ts`                                                                                     | Every recipe is a valid bundle                                                                                                                                                                           |
-| `packages/contracts/src/automationDrafts.ts`, `apps/server/src/services/automationRequests.ts`                                          | Agents' drafts: the input, the check, the caps, and saving them switched off until the owner's yes                                                                                                       |
+| `packages/contracts/src/sail/automationBundle.ts`, `automationExamples.ts`                                                                   | The shareable file (version 2 with a script), and the recipes                                                                                                                                            |
+| `packages/contracts/src/sail/automationExamples.test.ts`                                                                                     | Every recipe is a valid bundle                                                                                                                                                                           |
+| `packages/contracts/src/sail/automationDrafts.ts`, `apps/server/src/services/automationRequests.ts`                                          | Agents' drafts: the input, the check, the caps, and saving them switched off until the owner's yes                                                                                                       |
 | `apps/web/src/components/recurring/`                                                                                                    | The rule rows in Settings → Sail (with their project picker), editor and examples                                                                                                                        |
 | `apps/server/src/http/routes/sail.ts`                                                                                                   | The REST routes                                                                                                                                                                                          |
-| `packages/contracts/src/sailRunHistory.ts`                                                                                              | The run history's filter, query and page, and the delete's input, result and kept reasons                                                                                                                |
+| `packages/contracts/src/sail/sailRunHistory.ts`                                                                                              | The run history's filter, query and page, and the delete's input, result and kept reasons                                                                                                                |
 | `apps/server/src/db/migrations/034_autopilot_runs_automation_index.sql`                                                                 | The index the history page's filter and paging read                                                                                                                                                      |
 | `apps/web/src/components/sail/RunHistory.tsx`, `RunHistoryRow.tsx`, `runHistory.logic.ts`                                               | The run history page, a run's row, and the URL-to-filter logic                                                                                                                                           |
 | `apps/web/src/components/sail/SailPage.tsx`                                                                                             | Settings → Sail's tabs, the status strip and Needs you                                                                                                                                                   |
 | `apps/web/src/components/sail/AutomationsSplit.tsx`, `automationList.logic.ts`                                                          | The list and detail: groups, rows, dimming, the Advanced section, its override pattern and change count                                                                                                  |
 | `apps/web/src/components/sail/SailSettingsSection.tsx`                                                                                  | The Limits & safety tab, and a project's read-only Sail list                                                                                                                                             |
-| `packages/contracts/src/sailSentence.ts`                                                                                                | `automationSentence`, `limitsSummary`, `todaySummary`                                                                                                                                                    |
+| `packages/contracts/src/sail/sailSentence.ts`                                                                                                | `automationSentence`, `limitsSummary`, `todaySummary`                                                                                                                                                    |
 | `apps/web/src/state/sailRunHistory.ts`                                                                                                  | The history's infinite query, the delete preview and the delete                                                                                                                                          |
 | `apps/web/src/components/sail/`                                                                                                         | The pill, epic button, their shared popover (`ScopePopover`), badge, panel section and settings (`sail.logic.ts` holds the tested logic, `activity.logic.ts` the words for what Sail is doing)           |

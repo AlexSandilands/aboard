@@ -222,7 +222,7 @@ the three; a dismissed one comes back when the PR's head commit changes.
 
 ### Merging
 
-`prMergeAction(taskStatus, snapshot)` in `packages/contracts/src/merge.ts` picks the control, the same
+`prMergeAction(taskStatus, snapshot)` in `packages/contracts/src/reviews/merge.ts` picks the control, the same
 order as T3 Code's PR panel. Only a task in **Review** whose PR the account can merge gets one:
 
 1. merged, closed or draft: none;
@@ -345,7 +345,7 @@ below are `autoMergeVerdict`, which both share.
 
 ### Fixing a PR by hand
 
-Board task: #78. The PR row has one action slot (`prRowSlot` in `packages/contracts/src/prFix.ts`), in the panel and on
+Board task: #78. The PR row has one action slot (`prRowSlot` in `packages/contracts/src/reviews/prFix.ts`), in the panel and on
 the card. `prProblems(snapshot)` says what is wrong: failing checks, a conflict, changes requested; and only for an open
 or draft PR in the base repository (`isCrossRepository` is false) with a `headRef` and `headOid`, as Fix PRs does.
 
@@ -361,7 +361,7 @@ repository and number. **Fix PRs on for the task** is its resolution at the task
 (`useSailScope`, `useSailEpicScope`), read only while the PR has a problem. **Running** is a `fix_prs` run for
 this link (`fixRunKeyPrefix`, from the task's runs) that is queued or running, or that handed the fix to a T3 thread, a
 new one or a nudge into the task's own, which is still working: those runs end at once, so `t3RunWorking` (shared with
-Fix PRs, in `packages/contracts/src/runThreads.ts`) reads the thread. **Gave up** is the task's Needs attention reason `fixGaveUpPrefix(n)`. The board can't tell
+Fix PRs, in `packages/contracts/src/sail/runThreads.ts`) reads the thread. **Gave up** is the task's Needs attention reason `fixGaveUpPrefix(n)`. The board can't tell
 "Sail is about to fix it" from "Sail has done all it will" without redoing the automation's check in the
 browser, so in those states Fix in → stays the primary action.
 
@@ -426,7 +426,7 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/integrations/githubCi.ts`               | GitHub's CI for run tools: a head's checks, a workflow run's jobs, a job's log, rerunning failed jobs |
 | `apps/server/src/integrations/githubSnapshot.ts`         | `pollQuery`, `mapPrSnapshot`, each check's newest run           |
 | `apps/server/src/integrations/githubNoCi.ts`             | `noCiQuery`, `hasNoCi`: whether a repository has no CI          |
-| `packages/contracts/src/checksWait.ts`                   | `checksWait`, `shownChecksWait`: how long "no checks" isn't passing yet |
+| `packages/contracts/src/reviews/checksWait.ts`                   | `checksWait`, `shownChecksWait`: how long "no checks" isn't passing yet |
 | `apps/server/src/integrations/githubStatus.ts`           | `gh --version` and `gh auth status`, a rate-limited login confirmed with `gh api rate_limit`, the 30 s re-read while a host is unreachable |
 | `apps/server/src/integrations/githubRateLimits.ts`       | The rate-limit headers per host and resource, the board's share, the low-water mark |
 | `packages/contracts/src/gitHosts.ts`                     | Host kind definitions (`GITHUB_HOST`) and `GitHostStatus`       |
@@ -441,11 +441,11 @@ still unknown, one merge mustn't finish a task whose other PR is open.
 | `apps/server/src/db/codeMigrations.ts`                   | Re-classifying stored PR links                                  |
 | `apps/server/src/test/fakeGithub.ts`                     | Fake `gh` and GraphQL API, and `createGithubStack`, for tests   |
 | `packages/contracts/src/links.ts`                        | URL and key classification                                      |
-| `packages/contracts/src/merge.ts`                        | `prMergeAction`, `pickMergeMethod`, `MergePrInput`              |
+| `packages/contracts/src/reviews/merge.ts`                        | `prMergeAction`, `pickMergeMethod`, `MergePrInput`              |
 | `packages/contracts/src/derive.ts`                       | `deriveAttention`                                               |
 | `apps/web/src/components/board/CardLinks.tsx`, `task/LinksSection.tsx` | PR chips and merge controls on the card and in the panel |
 | `apps/web/src/components/merge/MergePrDialog.tsx`        | The merge dialog                                                |
-| `packages/contracts/src/prFix.ts`                        | `prProblems`, `prRowSlot`, `PrFixInfo`                          |
+| `packages/contracts/src/reviews/prFix.ts`                        | `prProblems`, `prRowSlot`, `PrFixInfo`                          |
 | `apps/web/src/components/handoff/FixPrMenu.tsx`          | The slot hook (`usePrSlot`) and the Fix in → menu items         |
 | `apps/web/src/components/handoff/fixPr.logic.ts`         | `prSailState`: Fix PRs' state for the slot                 |
 | `apps/server/src/sail/automations/fixPrs.ts`        | `manualFix` and `fixPrompt`, which Fix PRs and Fix in → share   |

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AGENT_HARNESSES, AgentHarness } from "./agentSessions.ts";
+import { AGENT_HARNESSES, AgentHarness } from "./providers/agentSessions.ts";
 import {
   customProfile,
   describeChoice,
@@ -16,7 +16,7 @@ import {
   type RunModelSource,
   type RunProfile,
   tierProfile,
-} from "./modelProfiles.ts";
+} from "./providers/modelProfiles.ts";
 import {
   type CliEffort,
   cliEffortFor,
@@ -24,11 +24,11 @@ import {
   modelNamesItsEffort,
   modelTierLabel,
   type SuggestedModel,
-} from "./modelTiers.ts";
+} from "./providers/modelTiers.ts";
 import { BRAND } from "./brand.ts";
-import { OFFERED_HARNESSES, type ProviderId, type ProviderSetting } from "./providers.ts";
+import { OFFERED_HARNESSES, type ProviderId, type ProviderSetting } from "./providers/providers.ts";
 import { userMcpServers } from "./toolRules.ts";
-import { T3ModelBinding } from "./t3Launch.ts";
+import { T3ModelBinding } from "./providers/t3Launch.ts";
 
 // Every operation that runs a model, what each needs from the provider that runs it, and the one resolver that picks
 // the model and the provider (docs/features/sail.md#models, ADR 0012). No provider or model is a default anywhere:

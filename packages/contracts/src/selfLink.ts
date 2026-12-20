@@ -1,5 +1,5 @@
-import { AGENT_HARNESSES, type AgentHarness } from "./agentSessions.ts";
-import { OFFERED_HARNESSES } from "./providers.ts";
+import { AGENT_HARNESSES, type AgentHarness } from "./providers/agentSessions.ts";
+import { OFFERED_HARNESSES } from "./providers/providers.ts";
 
 // How an agent links the session or thread it runs in to a task, on every host. Everything code-built that tells agents
 // this comes from here, and skills.test.ts ties the static skill files to it. See docs/features/agent-sessions.md.

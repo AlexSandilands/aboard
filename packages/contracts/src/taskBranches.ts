@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AGENT_HARNESSES } from "./agentSessions.ts";
+import { AGENT_HARNESSES } from "./providers/agentSessions.ts";
 import type { TaskLink, WorkingBranch } from "./schemas.ts";
 
 // The branches a task's work is on, pinned at the top of the hand-off dialogs' branch pickers. They come from the

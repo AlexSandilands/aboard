@@ -1,0 +1,264 @@
+import { SAIL_START_PLANNED, SAIL_TASK_SESSIONS, type SailRun } from "./sail.ts";
+import { customAutomationId } from "./customAutomations.ts";
+import { SAIL_FIX_PRS } from "../reviews/prReview.ts";
+import { prWaitsForLocalReview } from "../reviews/reviews.ts";
+import type { TaskLink, TaskSummary } from "../schemas.ts";
+
+// What the board can tell about a T3 thread or terminal session a Sail run handed work to. Such a run ends once
+// its thread has started, its nudge was sent or its terminal opened, long before the agent is done, so automations
+// (and the PR row's "Sail is fixing") read the thread's or session's snapshot instead.
+
+/** T3 thread statuses that mean an agent is at work: `waiting` is idle with subagents or monitors still going. */
+const BUSY_THREAD: ReadonlySet<string> = new Set(["working", "waiting", "input", "approval"]);
+
+/** The one T3 status that means the agent itself is working, rather than waiting on subagents, monitors or the user. */
+const WORKING_THREAD: ReadonlySet<string> = new Set(["working"]);
+
+/**
+ * How long a thread counts as working without a snapshot (just started, T3's poll hasn't seen it) or with one the poll
+ * hasn't refreshed (T3 is gone, or the thread was deleted). Every live poll refreshes the snapshots of the threads it
+ * sees, so a stale one means the board can't see the thread any more.
+ */
+export const UNSEEN_MS = 10 * 60_000;
+
+type ThreadLink = Extract<TaskLink, { kind: "t3_thread" }>;
+
+/**
+ * Whether the T3 thread a finished run began (or nudged) is still working on it: busy, and not settled or archived. A
+ * snapshot only counts as evidence when the live poll took it after the run ended: the launch-time poll sees a thread
+ * that hasn't run yet ("idle"). Without one, or when the poll stopped refreshing it, the thread counts for ten minutes
+ * from the run's end or the snapshot. `busy` narrows the statuses that count (Review PRs counts only `working`).
+ */
+export function t3RunWorking(
+  task: Pick<TaskSummary, "links">,
+  run: SailRun,
+  at: number,
+  busy: ReadonlySet<string> = BUSY_THREAD,
+): boolean {
+  if (run.status === "running" || run.runner !== "t3" || !run.threadUrl) return false;
+  const thread = task.links.find((l): l is ThreadLink => l.kind === "t3_thread" && l.url === run.threadUrl);
+  if (!thread) return false;
+  const { snapshot } = thread;
+  if (snapshot?.archived || snapshot?.settled) return false;
+  const endedAt = run.finishedAt ?? run.updatedAt;
+  const reported = snapshot && thread.syncedAt !== null && Date.parse(thread.syncedAt) >= Date.parse(endedAt);
+  const seenAt = reported ? thread.syncedAt! : endedAt;
+  if (at - Date.parse(seenAt) >= UNSEEN_MS) return false;
+  return reported ? busy.has(snapshot.status) : true;
+}
+
+/**
+ * Session statuses that mean an agent is at work. Codex and Copilot CLI only say whether they're running, so a terminal
+ * of theirs counts until it is closed.
+ */
+const BUSY_SESSION: ReadonlySet<string> = new Set(["busy", "input", "approval", "running"]);
+
+/**
+ * Whether the agent a finished run handed the work to is still at it: its T3 thread (`t3RunWorking`). `working` counts
+ * only an agent that is itself working, not one waiting on subagents, monitors or the user.
+ */
+export const runAgentWorking = (task: Pick<TaskSummary, "links">, run: SailRun, at: number, working = false): boolean =>
+  t3RunWorking(task, run, at, working ? WORKING_THREAD : BUSY_THREAD);
+
+/** Session statuses that say its agent is done: anything else (idle, unknown, unreadable) may still be at work. */
+const ENDED_SESSION: ReadonlySet<string> = new Set(["not_running", "finished", "failed"]);
+
+/** A run that launched or messaged a thread, and when it ended: a word on the thread from before then is the launch's. */
+export interface ThreadHandoff {
+  threadUrl: string;
+  endedAt: string;
+}
+
+/**
+ * The agents linked to the task that may still be at work on it: the one rule for whether a new agent may start
+ * beside them (Start planned's, docs/features/sail.md (Start planned tasks)). Every T3 thread and agent session linked
+ * to it counts, however old and whoever started it, unless its latest word says it is done: a thread archived or
+ * settled, or read idle (or anything but busy) after the last run that launched or messaged it ended, and a session
+ * read as ended (`ENDED_SESSION`); an idle, unknown or unreadable session counts. A thread with no word since then is
+ * unknown, and counts: the poll at a launch reads a thread that hasn't started yet as idle, and a machine reports a
+ * thread only when it changes, so its last word stands however long ago it came. There is no window after which an
+ * unknown agent stops counting; settling, archiving or unlinking it does.
+ */
+export function liveAgentLinks(task: Pick<TaskSummary, "links">, handoffs: readonly ThreadHandoff[]): BusyLink[] {
+  const lastHandoff = new Map<string, number>();
+  for (const h of handoffs) {
+    const at = Date.parse(h.endedAt);
+    if (at > (lastHandoff.get(h.threadUrl) ?? -Infinity)) lastHandoff.set(h.threadUrl, at);
+  }
+  return task.links.filter((l): l is BusyLink => {
+    if (l.kind === "agent_session") return !l.snapshot || !ENDED_SESSION.has(l.snapshot.status);
+    if (l.kind !== "t3_thread") return false;
+    const { snapshot } = l;
+    if (snapshot?.archived || snapshot?.settled) return false;
+    const since = Math.max(Date.parse(l.createdAt), lastHandoff.get(l.url) ?? -Infinity);
+    const heard = snapshot && l.syncedAt !== null && Date.parse(l.syncedAt) >= since;
+    return heard ? BUSY_THREAD.has(snapshot.status) : true;
+  });
+}
+
+/** How long a just-linked thread counts as busy before the live poll has read its status. */
+const JUST_STARTED_MS = 2 * 60_000;
+
+/**
+ * The T3 thread the board sends a task's messages to (review nudges, Fix PRs, Unstick, message_task_thread): the one
+ * that did the work. Archived threads and follow-ups (what the user opened to ask about finished work) never count,
+ * so a question asked in one isn't interrupted. Of the rest it takes the newest that is busy (a thread started since
+ * then is the one working), else the newest on an open PR's branch, else the newest. Null when there is none: start
+ * a new thread.
+ */
+export function implementingThread(task: Pick<TaskSummary, "links">, now = Date.now()): ThreadLink | null {
+  const threads = task.links.filter(
+    (l): l is ThreadLink => l.kind === "t3_thread" && !l.snapshot?.archived && l.role !== "followup",
+  );
+  const branches = new Set<string>();
+  for (const l of task.links) {
+    if (l.kind === "pr" && (l.snapshot?.state === "open" || l.snapshot?.state === "draft") && l.snapshot.headRef) {
+      branches.add(l.snapshot.headRef);
+    }
+  }
+  const busy = (l: ThreadLink) =>
+    l.snapshot
+      ? !l.snapshot.settled && BUSY_THREAD.has(l.snapshot.status)
+      : now - Date.parse(l.createdAt) < JUST_STARTED_MS;
+  return (
+    threads.findLast(busy) ??
+    threads.findLast((l) => l.snapshot?.branch && branches.has(l.snapshot.branch)) ??
+    threads.at(-1) ??
+    null
+  );
+}
+
+type BusyLink = Extract<TaskLink, { kind: "t3_thread" | "agent_session" }>;
+
+/**
+ * Whether a link is an agent at work on the task: a T3 thread that is busy (or linked too recently for the poll to have
+ * read it), or an agent session the board reads as `busy`. A follow-up thread (the user asking about finished work) and
+ * an archived or settled thread don't count; nor does an agent session's health, which reads an idle session as working.
+ */
+const isBusyLink = (l: TaskLink, now: number): l is BusyLink =>
+  (l.kind === "t3_thread" &&
+    l.role !== "followup" &&
+    (l.snapshot
+      ? !l.snapshot.settled && !l.snapshot.archived && BUSY_THREAD.has(l.snapshot.status)
+      : now - Date.parse(l.createdAt) < JUST_STARTED_MS)) ||
+  (l.kind === "agent_session" && l.snapshot?.status === "busy");
+
+/** Every link on the task that is an agent at work on it (`isBusyLink`), oldest first. */
+export const busyLinks = (task: Pick<TaskSummary, "links">, now = Date.now()): BusyLink[] =>
+  task.links.filter((l): l is BusyLink => isBusyLink(l, now));
+
+/**
+ * Every link on the task whose agent isn't done, whoever started it and whatever for: what archiving a board would leave
+ * without one. Beside `busyLinks`, follow-ups and sessions that wait on the user or only say they run count. A thread
+ * here that the poll stopped refreshing doesn't: the board can't see it any more. A machine's is its latest word.
+ */
+export const linkedAgents = (task: Pick<TaskSummary, "links">, now = Date.now()): BusyLink[] =>
+  task.links.filter((l): l is BusyLink => {
+    if (l.kind !== "t3_thread" && l.kind !== "agent_session") return false;
+    if (!l.snapshot) return now - Date.parse(l.createdAt) < JUST_STARTED_MS;
+    if (l.kind === "agent_session") return BUSY_SESSION.has(l.snapshot.status);
+    if (l.snapshot.settled || l.snapshot.archived || !BUSY_THREAD.has(l.snapshot.status)) return false;
+    return Boolean(l.ref.machine) || (l.syncedAt !== null && now - Date.parse(l.syncedAt) < UNSEEN_MS);
+  });
+
+/**
+ * The links that say the task's agent is about to change its code: a `busyLinks` entry whose T3 thread is `working`
+ * (or just linked, unread) on a snapshot the live poll still refreshes. An agent waiting on subagents, a monitor (CI,
+ * say) or the user isn't, and may well be waiting on the PR's review itself; a snapshot the poll stopped refreshing
+ * means the board can't see the thread any more.
+ */
+const workingLinks = (task: Pick<TaskSummary, "links">, now: number): BusyLink[] =>
+  busyLinks(task, now).filter(
+    (l) =>
+      l.kind !== "t3_thread" ||
+      !l.snapshot ||
+      (WORKING_THREAD.has(l.snapshot.status) && l.syncedAt !== null && now - Date.parse(l.syncedAt) < UNSEEN_MS),
+  );
+
+/**
+ * What is at work on the task now, so a new session shouldn't start: its newest busy T3 thread (or one linked too
+ * recently for the poll to have read it), or a linked agent session that is busy. A follow-up thread (the user asking
+ * about finished work) and an archived or settled thread don't count. Null when nothing is.
+ */
+export function agentAtWorkOn(
+  task: Pick<TaskSummary, "links">,
+  now = Date.now(),
+  /**
+   * Only links on this machine (an instance id, or null for the board's own): where the task's code is. A session left
+   * on a machine the task has moved from isn't its agent any more, and nothing refreshes its status.
+   */
+  at?: string | null,
+): BusyLink | null {
+  return (
+    task.links.findLast((l): l is BusyLink => isBusyLink(l, now) && (at === undefined || linkMachineOf(l) === at)) ??
+    null
+  );
+}
+
+/** The machine a session or thread link lives on (its instance id), or null for the board's own. */
+export function linkMachineOf(link: TaskLink): string | null {
+  return link.kind === "agent_session" || link.kind === "t3_thread" ? (link.ref.machine?.id ?? null) : null;
+}
+
+/**
+ * Whether a started task's session or thread is linked on another machine than the one with the task's code now
+ * (`codeAt`: an instance id, null for the board's own): the task moved since, so resuming it there would write
+ * code where the task no longer is. Before a task starts, planning sessions run where the user starts them; once it
+ * is finished, its sessions only answer questions.
+ */
+export function leftBehind(
+  task: Pick<TaskSummary, "status"> & Partial<Pick<TaskSummary, "archivedAt">>,
+  link: TaskLink,
+  codeAt: string | null,
+): boolean {
+  if (task.status === "backlog" || task.status === "planned") return false;
+  // A finished task's sessions are for asking about the work, which writes no code: they open where they ran.
+  if (task.status === "done" || task.archivedAt) return false;
+  if (link.kind !== "agent_session" && link.kind !== "t3_thread") return false;
+  return linkMachineOf(link) !== codeAt;
+}
+
+/** How long Review PRs leaves a PR after its head moved, so a run of pushes settles before it is reviewed. */
+export const PR_SETTLE_MS = 2 * 60_000;
+
+/**
+ * How long the task's agent being at work holds Review PRs back, from the later of the latest local round's submission
+ * and the PR's head move: a session left busy (or a thread the board can't read) doesn't block reviews for ever.
+ */
+export const AGENT_WAIT_CEILING_MS = 45 * 60_000;
+
+/** The automations whose runs put an agent to work on the task's code. Custom automations' runs count too. */
+const AGENT_RUNS: ReadonlySet<string> = new Set([SAIL_START_PLANNED, SAIL_FIX_PRS, SAIL_TASK_SESSIONS]);
+
+const isAgentRun = (run: SailRun) =>
+  !run.dryRun && (AGENT_RUNS.has(run.automation) || customAutomationId(run.automation) !== null);
+
+export interface PrAgentWaitInput {
+  task: Pick<TaskSummary, "links" | "status" | "review">;
+  autoReview: boolean;
+  /** The task's runs, any automation (the newest few hundred are plenty). */
+  runs: readonly SailRun[];
+  /** When the board first saw the PR at its current head (`headSeenSince`), ms since the epoch. */
+  headSince: number;
+  now: number;
+}
+
+/**
+ * Whether Review PRs holds off on a task's PR because its head is about to move: the local loop is still going
+ * (`prWaitsForLocalReview`), the head moved under two minutes ago, or the task's agent is at work on it (a T3 thread
+ * of the task's `working`, an agent session `busy`, or a Start planned, Fix PRs, Task sessions or custom automation
+ * run that is queued, running or whose T3 thread is still `working` or terminal session `busy`). A thread waiting on CI or the user doesn't hold
+ * it: it may be waiting on this very review. A submitted round with minors left open counts as an ended loop, but the
+ * agent is told to fix them, so it is the agent being at work that holds the PR, with auto-review on or off. That stops
+ * holding 45 minutes after the later of the round's submission and the head move.
+ */
+export function prWaitsForAgent({ task, autoReview, runs, headSince, now }: PrAgentWaitInput): boolean {
+  if (prWaitsForLocalReview(task.status, task.review, autoReview)) return true;
+  if (now - headSince < PR_SETTLE_MS) return true;
+  const submitted = task.review?.completedAt ? Date.parse(task.review.completedAt) : Number.NEGATIVE_INFINITY;
+  if (now - Math.max(headSince, submitted) >= AGENT_WAIT_CEILING_MS) return false;
+  if (workingLinks(task, now).length > 0) return true;
+  return runs.some(
+    (r) => isAgentRun(r) && (r.status === "queued" || r.status === "running" || runAgentWorking(task, r, now, true)),
+  );
+}

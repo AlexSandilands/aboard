@@ -115,7 +115,7 @@ project overrides apply to both reviewers.
 
 The reviewer follows a skill:
 
-- **aboard-review** (built in, the default). Its text ships in `packages/contracts/src/reviewPrompt.ts` and
+- **aboard-review** (built in, the default). Its text ships in `packages/contracts/src/reviews/reviewPrompt.ts` and
   is included in the brief, so it works from the packaged app with nothing installed.
   `skills/aboard-review/SKILL.md` is the same text as an installable skill; a test keeps the two identical.
   Besides code, it covers acceptance criteria (each judged on the evidence, a tick being a claim to check; one
@@ -321,8 +321,8 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
 
 | File | What it does |
 |---|---|
-| `packages/contracts/src/reviews.ts` | Schemas, `deriveReviewSummary` (the badge), severities, inputs |
-| `packages/contracts/src/reviewPrompt.ts` | The built-in skill, reviewer brief, loop and fix instructions |
+| `packages/contracts/src/reviews/reviews.ts` | Schemas, `deriveReviewSummary` (the badge), severities, inputs |
+| `packages/contracts/src/reviews/reviewPrompt.ts` | The built-in skill, reviewer brief, loop and fix instructions |
 | `packages/contracts/src/operations.ts` | `reviewerModelLine`, `claudeAgentAlias` (the model line of the loop) |
 | `apps/server/src/db/migrations/039_review_model.sql` | `review_model_json` on projects and tasks; renames the settings key |
 | `apps/server/src/db/migrations/004_local_review.sql` | `task_reviews`, `review_findings`, overrides |

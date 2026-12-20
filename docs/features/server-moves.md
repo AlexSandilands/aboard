@@ -217,7 +217,7 @@ See [ADR 0043](../decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-st
 
 | File                                                                                                                                         | What it does                                                                     |
 | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [packages/contracts/src/serverMoves.ts](../../packages/contracts/src/serverMoves.ts)                                                         | Paths, limits, the manifest, the sign-in, the move as the section shows it       |
+| [packages/contracts/src/moves/serverMoves.ts](../../packages/contracts/src/moves/serverMoves.ts)                                                         | Paths, limits, the manifest, the sign-in, the move as the section shows it       |
 | [apps/server/src/serverMoves/sender.ts](../../apps/server/src/serverMoves/sender.ts)                                                         | The old Cortex: preview, start, each step, retry, cancel, finish, roll back      |
 | [apps/server/src/serverMoves/receiver.ts](../../apps/server/src/serverMoves/receiver.ts)                                                     | The new Cortex: the key, the files, build, switch, confirm, roll back            |
 | [apps/server/src/serverMoves/snapshot.ts](../../apps/server/src/serverMoves/snapshot.ts)                                                     | The copy: files, hashes, parts                                                   |

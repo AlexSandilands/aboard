@@ -271,7 +271,7 @@ sessions, [ADR 0010](../decisions/0010-board-starts-new-sessions.md).
 
 ### Providers and detection
 
-A provider (T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity: `PROVIDERS` in `packages/contracts/src/providers.ts`) is
+A provider (T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity: `PROVIDERS` in `packages/contracts/src/providers/providers.ts`) is
 opt-in, and the `providers` setting keeps `{ id, enabled, cliPath }` for each one added. **Settings → Agents →
 Providers** is a switch per offered provider (`CloudProvidersSection`): the agents the machines use for the board's
 tasks. Each CLI, its path and its login are the machine's own: **On each machine**, under the switches, has a card per
@@ -702,18 +702,18 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 
 | File                                                                                  | What it does                                                                                                                              |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts/src/agentSessions.ts`                                             | `AgentSessionRef`, snapshot, `AGENT_HARNESSES` and resume commands, `startedSessionLine` / `selfLinkLine`, `TerminalSetting`, REST shapes |
+| `packages/contracts/src/providers/agentSessions.ts`                                             | `AgentSessionRef`, snapshot, `AGENT_HARNESSES` and resume commands, `startedSessionLine` / `selfLinkLine`, `TerminalSetting`, REST shapes |
 | `apps/server/src/integrations/agentSessions.ts`                                       | The status reader, process probe, poller (and the run-based state of Sail sessions), resume and terminal info                        |
 | `apps/server/src/integrations/remoteTerminal.ts`                                      | A session on a machine: its tmux name, login-shell quoting, the runner's MCP on the CLI's command line (tested)                           |
 | `apps/server/src/fleet/runner/detachedSessions.ts`, `runnerInteractive.ts`      | On the machine: finding tmux and the CLIs, the detached script, starting and reopening a session, launch tokens (`terminalFor`)           |
 | `apps/server/src/integrations/cortex.ts`                                              | `inTheCloud`: sessions start and open on the task's machine; what Cortex refuses with `NEEDS_RUNNER` (`CLOUD_STANDS`)                     |
 | `apps/server/src/integrations/terminal.ts`                                            | Quoting, Windows Terminal detection, the launch for each terminal and shell, named windows, spawning                                     |
-| `packages/contracts/src/sessionLaunch.ts`                                             | `CliModel`, launch options, input and result, `SessionPermissions` and `bypassFlags`, `newSessionArgv`, `sessionLabel`                     |
-| `packages/contracts/src/agentModels.ts`, `modelTiers.ts`                              | The scan's shape (`AgentModels`); `CliEffort`, `CLI_EFFORTS` and `cliEffort` on a tier                                                    |
+| `packages/contracts/src/providers/sessionLaunch.ts`                                             | `CliModel`, launch options, input and result, `SessionPermissions` and `bypassFlags`, `newSessionArgv`, `sessionLabel`                     |
+| `packages/contracts/src/providers/agentModels.ts`, `modelTiers.ts`                              | The scan's shape (`AgentModels`); `CliEffort`, `CLI_EFFORTS` and `cliEffort` on a tier                                                    |
 | `apps/server/src/integrations/agentModels.ts`                                         | The model scans, their parsers and the cache (tested on recorded output)                                                                  |
 | `apps/server/src/integrations/codexAppServer.ts`                                      | Codex's `model/list` over `codex app-server` (tested against a stand-in server)                                                           |
 | `apps/server/src/integrations/sessionLaunch.ts`                                       | The launch options, starting a session on its machine (`startDetachedOnMachine`), and the refusal for a task no machine holds            |
-| `packages/contracts/src/providers.ts`                                                 | `ProviderId`, `PROVIDERS`, the `providers` setting, `ProvidersStatus`, `harnessCliSetting`, `providerActive`                              |
+| `packages/contracts/src/providers/providers.ts`                                                 | `ProviderId`, `PROVIDERS`, the `providers` setting, `ProvidersStatus`, `harnessCliSetting`, `providerActive`                              |
 | `apps/server/src/integrations/providers.ts`                                           | `GET /api/providers`: CLI, MCP, T3 and models checks, their cache, and the seed from detection (tested)                                   |
 | `apps/server/src/integrations/t3AntigravityLinks.ts`                                  | Stray files at T3 Code's Antigravity skill links, and their repair (tested)                                                               |
 | `apps/server/src/db/codeMigrations.ts`                                                | `040_providers_settings`: seeds the list and moves the CLI paths (tested in `database.test.ts`)                                           |

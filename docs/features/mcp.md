@@ -31,7 +31,7 @@ thread id, `move_task` doesn't promise a result that says how,
 
 ### Connector names
 
-Each board server has a name of its own, from one place (`packages/contracts/src/connectors.ts`):
+Each board server has a name of its own, from one place (`packages/contracts/src/access/connectors.ts`):
 
 | Server | Name | Constant |
 | ------ | ---- | -------- |
@@ -523,7 +523,7 @@ automation well before it calls `draft_automation`: triggers and actions, placeh
 slots, the script contract, structure and per-language limits, check scripts, testing, and handing the draft over.
 Two parts of it are copied from the editor's own text, and a test keeps them from drifting: the table of values an
 action is given and the per-language snippets come from `AUTOMATION_SDK_SCOPE` and `AUTOMATION_SDK_SNIPPETS`
-(`packages/contracts/src/automationSdk.ts`), and `skills.test.ts` fails when the skill stops quoting them. Its worked
+(`packages/contracts/src/sail/automationSdk.ts`), and `skills.test.ts` fails when the skill stops quoting them. Its worked
 examples are drafts, and the same test runs each through `checkAutomationDraft`, so an example the board would refuse
 fails the build. When `draft_automation`, the automation file's shape or what a script can read changes, update this
 skill too. The board skill, the snippet and `instructionsFor` only point at it: they must not repeat its content.
@@ -534,7 +534,7 @@ is added, and `SHIPPED_SKILLS` is what the rest of the app iterates), and `apps/
 either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 
 `skills/aboard-review/SKILL.md` is different: it must match `BUILTIN_REVIEW_SKILL_BODY` in
-`packages/contracts/src/reviewPrompt.ts`, the review skill the server hands out, and
+`packages/contracts/src/reviews/reviewPrompt.ts`, the review skill the server hands out, and
 `apps/server/src/skills.test.ts` enforces it. Change both together.
 
 ### The board's skills

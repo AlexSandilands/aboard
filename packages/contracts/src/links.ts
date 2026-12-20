@@ -1,4 +1,4 @@
-import type { AgentSessionRef } from "./agentSessions.ts";
+import type { AgentSessionRef } from "./providers/agentSessions.ts";
 import { LinkKind, type IssueRef, type PrRef, type T3ThreadRef } from "./schemas.ts";
 import { matchTicketKey, matchTicketUrl, type TicketRef, type TicketSystem } from "./ticketSystems.ts";
 

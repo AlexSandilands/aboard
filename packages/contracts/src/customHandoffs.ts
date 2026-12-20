@@ -1,8 +1,8 @@
 import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
-import { ApprovingVersion } from "./approvals.ts";
-import { AGENT_HARNESSES, startedSessionLine, type AgentHarness } from "./agentSessions.ts";
-import { onBoardServer, RUN_MCP_NAME } from "./connectors.ts";
+import { ApprovingVersion } from "./access/approvals.ts";
+import { AGENT_HARNESSES, startedSessionLine, type AgentHarness } from "./providers/agentSessions.ts";
+import { onBoardServer, RUN_MCP_NAME } from "./access/connectors.ts";
 import { taskBoardUrl } from "./handoff.ts";
 import {
   describeChoice,
@@ -11,12 +11,12 @@ import {
   profileCliModel,
   type ModelSettings,
   type RunModel,
-} from "./modelProfiles.ts";
-import type { CliEffort } from "./modelTiers.ts";
-import { cliEffortFor } from "./modelTiers.ts";
+} from "./providers/modelProfiles.ts";
+import type { CliEffort } from "./providers/modelTiers.ts";
+import { cliEffortFor } from "./providers/modelTiers.ts";
 import { resolveOperationChoice, type OperationModels } from "./operations.ts";
 import { CustomHandoffWorkspace, HandoffTarget, TaskLink, type CustomHandoff, type TaskSummary } from "./schemas.ts";
-import { StartSessionResult } from "./sessionLaunch.ts";
+import { StartSessionResult } from "./providers/sessionLaunch.ts";
 import { linkBranches } from "./taskBranches.ts";
 
 // Custom hand-offs: the user's saved prompts in a task's hand-off menu (Settings → Agents → Custom hand-offs). Each

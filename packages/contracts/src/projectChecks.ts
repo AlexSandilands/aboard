@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { AgentHarness } from "./agentSessions.ts";
-import { defineMachineOperation } from "./machineOperations.ts";
-import { CliEffort } from "./modelTiers.ts";
+import { AgentHarness } from "./providers/agentSessions.ts";
+import { defineMachineOperation } from "./fleet/machineOperations.ts";
+import { CliEffort } from "./providers/modelTiers.ts";
 import { RepoVerifyStep, VERIFY_ERROR_MAX, VERIFY_PATH_MAX, VerifyRun } from "./repoVerify.ts";
 import { TokenUsage } from "./usage.ts";
 
