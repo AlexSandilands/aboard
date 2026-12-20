@@ -64,7 +64,9 @@ it arrives (so a later move waits for it) and again right before the T3 Code cal
 is under way the task isn't cleaned up there, as while a job runs. Removing a machine
 revokes its credential at once; its grants outlive it and hold its tasks back the same way, even at the count now
 (its runs end without moving the count of a task nobody held). Cortex's monotonic reading of each grant is kept for
-the whole server, so a grant that moves to another board with its project keeps it.
+the whole server, so a grant that moves to another board with its project keeps it. Such a grant was asked of the
+other board's store on the machine, so nothing the machine tells the board it went to ends it early: it holds until
+it runs out (`carried`).
 
 ### Start planned's rule at the moment of launch
 
@@ -109,6 +111,9 @@ the whole server, so a grant that moves to another board with its project keeps 
   it: the wall clock alone lets a partial backward jump lengthen a grant.
 - **A persisted sequence number for reads and run ends.** Rejected for the ask's time on Cortex's one clock with a
   strict comparison: a read can't be asked before Cortex sent the request, so stamping the ask orders it against a run
-  end, and a tie counts as before. A backward step of Cortex's clock can only make the rule more cautious.
+  end, and a tie counts as before. That clock never goes back within the process (`Core.stamp`): a plain wall clock
+  stepped back between an ask and a run's end would stamp the end before the ask. Held at the latest time it gave
+  until the clock passes it, stamps tie meanwhile, which only makes the rule more cautious. Across a restart with the
+  clock set back the wall clock is all there is.
 - **Reading the rule again when an abandoned start is heard of.** Rejected: the agent may be idle by then, or an
   unrelated link live, so the entry was spent or kept for the wrong reason.

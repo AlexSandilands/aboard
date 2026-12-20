@@ -441,7 +441,7 @@ function openCopy(path: string): DatabaseSync {
 // ── Integration ──────────────────────────────────────────────────────────
 
 export interface T3Services {
-  links: Pick<LinksService, "listByKind" | "setSnapshot" | "add">;
+  links: Pick<LinksService, "listByKind" | "setSnapshot" | "add" | "readStamp">;
   settings: Pick<SettingsService, "get" | "t3Token" | "update" | "t3Access" | "setT3Access">;
   projects: Pick<ProjectsService, "list" | "create" | "get">;
   tasks: Pick<TasksService, "summary">;
@@ -706,7 +706,8 @@ export function createT3Integration(deps: {
       return { shell: null, unreachable: false };
     }
     try {
-      const askedAt = new Date().toISOString();
+      // On the clock runs end by, which never goes back (`links.readStamp`).
+      const askedAt = deps.services().links.readStamp();
       const shell = await fetchShell(discovery.origin, bearer, fetchFn);
       askedAtOf.set(shell, askedAt);
       commit({ live: { liveStatus: "ok", error: null } });

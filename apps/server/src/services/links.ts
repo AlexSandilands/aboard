@@ -18,7 +18,7 @@ import {
   type TicketRef,
   type TicketSystem,
 } from "@repo/contracts";
-import { nowIso, parseJson } from "../db/database.ts";
+import { parseJson } from "../db/database.ts";
 import { toLink, type LinkRow } from "../db/repos/links.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, notFound } from "../errors.ts";
@@ -380,7 +380,7 @@ export function createLinksService(
           ref_json: refJson(classified, opts.window, opts.role),
           snapshot_json: null,
           synced_at: null,
-          created_at: nowIso(),
+          created_at: core.stamp(),
           auto: opts.auto ? 1 : 0,
         };
         repos.links.insert(row);
@@ -450,12 +450,14 @@ export function createLinksService(
       });
     },
 
+    readStamp: () => core.stamp(),
+
     setSnapshot(linkId, snapshot, opts = {}) {
       core.write((fx) => {
         const row = rowOrThrow(linkId);
         // A read asked before the one stored already is older news, however late it came back.
         if (opts.readAt && row.synced_at && Date.parse(opts.readAt) < Date.parse(row.synced_at)) return;
-        const at = opts.readAt ?? nowIso();
+        const at = opts.readAt ?? core.stamp();
         const stored = row.kind === "pr" && snapshot ? withHeadSeenAt(row, snapshot as PrSnapshot, at) : snapshot;
         const json = stored ? JSON.stringify(stored) : null;
         repos.links.setSnapshot(linkId, json, at);

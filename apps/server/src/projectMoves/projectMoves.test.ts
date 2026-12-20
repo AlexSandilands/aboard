@@ -938,6 +938,37 @@ describe("a moved task's start grants", () => {
     TIMEOUT.timeout,
   );
   it(
+    "hold until they run out, whatever the machine answers the board they went to",
+    async () => {
+      let wall = Date.parse("2026-01-05T10:00:00.000Z");
+      const s = await cortexHere({ ...quiet, now: () => new Date(wall) });
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const { project, task } = seed(A);
+      const engine = A.services.fleet.add({
+        instanceId: "engine-1",
+        name: "engine",
+        routes: [{ kind: "socket", deviceId: "d-1" }],
+      });
+      // engine asked this of Main's store there; its stop is owed there still.
+      expect(A.services.holds.grantStart(task.id, engine.id, A.services.holds.fence(task.id))).toEqual({
+        granted: true,
+      });
+      A.services.holds.stopped(task.id);
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      // What engine's store for Personal keeps says nothing of the job in Main's.
+      B.services.holds.acknowledged(task.id, engine.id, B.services.holds.fence(task.id) + 1);
+      B.services.holds.cleanedUp(task.id, engine.id, B.services.holds.grantedAt(task.id, engine.id));
+      expect(B.services.holds.movingTo(task.id, "laptop-id")).not.toBeNull();
+      wall += START_GRANT_MS + START_GRANT_SLACK_MS;
+      expect(B.services.holds.movingTo(task.id, "laptop-id")).toBeNull();
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
     "keep the monotonic clock's reading they were given at, so the wall clock jumping there ends none early",
     async () => {
       let wall = Date.parse("2026-01-05T10:00:00.000Z");

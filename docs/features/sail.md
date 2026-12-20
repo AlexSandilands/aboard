@@ -1575,7 +1575,10 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   - A snapshot is as of when Cortex asked for it, not when the answer came back (`SnapshotRead`): a machine's answer to
     `/fleet/links/status` and T3's shell are stamped with the ask, an answer asked before one stored already is
     dropped, and only a word asked strictly after the run's end counts (a tie in the same millisecond may be from
-    before it).
+    before it). The ask and the run's end are stamped on one clock that never goes back (`Core.stamp`,
+    `links.readStamp`): after Cortex's clock steps back, what happens is stamped at the latest time it gave until the
+    clock passes it, so a read asked before an end is never stamped after it, and one asked since ties and counts as
+    before, which only keeps a thread counted as busy that much longer.
   - A link nobody has heard from counts. No limit on how many starts are read, no time after which a quiet one stops
     counting: settling, archiving or unlinking it says it is done. A machine's snapshot taken while the run that
     launched it was still going (the idle of a thread just started) never ends it.

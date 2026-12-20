@@ -1986,6 +1986,8 @@ earlier.
   monotonic clock too, and counts it running until it has run out on both, so its wall clock jumping forward doesn't
   end one early while the machine's own clocks count it young. That reading is kept for the whole server, so a grant
   that went to another board with its project keeps it; one given before a restart has only the wall clock to go by.
+  A grant that came with a project from another board is carried (`start_grants.carried`): the machine asked it of
+  that board's store, so what it answers this board (a give-up, a stop, a clean-up) doesn't end it; it runs out.
   Renewal at the old count is refused.
   Meanwhile the task's card and panel say so in one line (`TaskSummary.moving`, `MovingLine`): "Moving to laptop when
   engine answers, or at 10:42", or "Waiting for engine to let it go, or until 10:42" when no machine holds it. The

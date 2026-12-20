@@ -313,6 +313,8 @@ export function createHoldsRepo(sql: Sql) {
         `INSERT INTO start_grants (task_id, machine_id, machine_name, fence, granted_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (task_id, machine_id) DO UPDATE SET machine_name = excluded.machine_name, fence = excluded.fence,
            granted_at = excluded.granted_at`,
+        // A carried row stays carried (`carried` is left as it was): its grant may still be used in the other board's
+        // store there, and the newer time only makes it last longer.
         grant.taskId,
         grant.machineId,
         grant.machineName,
@@ -372,9 +374,17 @@ export function createHoldsRepo(sql: Sql) {
         ]),
       );
     },
-    /** The machine said it keeps the task's count at `below` or more: its grants under it are over. */
+    /**
+     * The machine said it keeps the task's count at `below` or more: its grants under it are over. Not one carried from
+     * another board, which the machine asked of that board's store, not this one's.
+     */
     dropGrants(taskId: string, machineId: string, below: number): void {
-      sql.run("DELETE FROM start_grants WHERE task_id = ? AND machine_id = ? AND fence < ?", taskId, machineId, below);
+      sql.run(
+        "DELETE FROM start_grants WHERE task_id = ? AND machine_id = ? AND fence < ? AND carried = 0",
+        taskId,
+        machineId,
+        below,
+      );
     },
     /** When the machine's grant of the task was given; null when it has none. */
     grantedAt(taskId: string, machineId: string): string | null {
@@ -386,10 +396,13 @@ export function createHoldsRepo(sql: Sql) {
         )?.granted_at ?? null
       );
     },
-    /** Drops the machine's grant of the task if it is still the one given at `grantedAt`. */
-    dropGrantGivenAt(taskId: string, machineId: string, grantedAt: string): void {
+    /**
+     * Drops the machine's grant of the task if it is still the one given at `grantedAt`: one carried from another board
+     * only with `carried` (it ran out), as what the machine says here is of this board's store.
+     */
+    dropGrantGivenAt(taskId: string, machineId: string, grantedAt: string, opts: { carried?: boolean } = {}): void {
       sql.run(
-        "DELETE FROM start_grants WHERE task_id = ? AND machine_id = ? AND granted_at = ?",
+        `DELETE FROM start_grants WHERE task_id = ? AND machine_id = ? AND granted_at = ?${opts.carried ? "" : " AND carried = 0"}`,
         taskId,
         machineId,
         grantedAt,

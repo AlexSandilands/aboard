@@ -380,7 +380,9 @@ export function createHoldsService(
   /** Drops the grants that have run out on both clocks. */
   const pruneGrants = (now: number) => {
     for (const grant of holds.grantsBefore(new Date(now - GRANT_LASTS_MS).toISOString())) {
-      if (leftOf(grant, now) <= 0) holds.dropGrantGivenAt(grant.taskId, grant.machineId, grant.grantedAt);
+      if (leftOf(grant, now) <= 0) {
+        holds.dropGrantGivenAt(grant.taskId, grant.machineId, grant.grantedAt, { carried: true });
+      }
     }
     const at = mono();
     for (const [key, given] of issuedGrants) if (given + GRANT_LASTS_MS <= at) issuedGrants.delete(key);

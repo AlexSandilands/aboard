@@ -271,6 +271,7 @@ function fakeServices(
     links: {
       listByKind: (kind) => (opts.links ?? []).filter((l) => l.kind === kind),
       setSnapshot: (id, snapshot) => void snapshots.set(id, snapshot),
+      readStamp: () => new Date().toISOString(),
       add: (taskId, input, actor, linkOpts) => {
         added.push({ taskId, input, actor, ...(linkOpts?.role ? { role: linkOpts.role } : {}) });
         return threadLink("l-new", input.t3Thread!.threadId, input.t3Thread!.environmentId);

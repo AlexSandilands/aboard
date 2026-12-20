@@ -177,12 +177,15 @@ export function loadInto(
   }
   // A machine's start grant for a task (ADR 0048): one this board kept from before the project last left it is older
   // than one given where it went, so the newer of the two stays, or a move back would end the wait for that machine
-  // early.
+  // early. Either way it is carried: the machine asked it of the other board's store, so nothing this board hears from
+  // its store ends it early; it holds until it runs out.
   const grants = db.prepare(
-    `INSERT INTO start_grants (task_id, machine_id, machine_name, fence, granted_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (task_id, machine_id) DO UPDATE SET machine_name = excluded.machine_name, fence = excluded.fence,
-       granted_at = excluded.granted_at
-     WHERE excluded.granted_at > start_grants.granted_at`,
+    `INSERT INTO start_grants (task_id, machine_id, machine_name, fence, granted_at, carried) VALUES (?, ?, ?, ?, ?, 1)
+     ON CONFLICT (task_id, machine_id) DO UPDATE SET carried = 1,
+       machine_name = CASE WHEN excluded.granted_at > start_grants.granted_at
+         THEN excluded.machine_name ELSE start_grants.machine_name END,
+       fence = CASE WHEN excluded.granted_at > start_grants.granted_at THEN excluded.fence ELSE start_grants.fence END,
+       granted_at = max(start_grants.granted_at, excluded.granted_at)`,
   );
   for (const g of shaped.start_grants) {
     grants.run(String(g.task_id), String(g.machine_id), String(g.machine_name), Number(g.fence), String(g.granted_at));

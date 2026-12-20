@@ -481,6 +481,11 @@ export interface LinksService {
    *   completes the task instead when it later enters Review.
    */
   setSnapshot(linkId: string, snapshot: LinkSnapshot | null, opts?: SnapshotRead): void;
+  /**
+   * The time to stamp a read of links' state with as it is asked (`SnapshotRead.readAt`): on the clock runs end by
+   * (`Core.stamp`), which never goes back, so a read asked before a run ended is never stamped after it.
+   */
+  readStamp(): string;
   /** Records or forgets the named window a board-started session runs in (see AddLinkOptions). */
   setWindow(linkId: string, window: string | null): void;
   /** When each pull request fact began on these links (see nextPrChanges); links with none are left out. */

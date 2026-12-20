@@ -676,7 +676,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         };
         const body: LinkStatusRequest = { sessions: page.sessions.map((l) => l.ref), threads: page.threads };
         // What it answers is as of this ask, not of when it comes back: a run that ended meanwhile ended after it.
-        const read = { readAt: new Date().toISOString() };
+        const read = { readAt: s.links.readStamp() };
         const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
         if (!res.ok) throw new Error(await refusal(res, name));
         const reply = LinkStatusReply.parse(await res.json());
