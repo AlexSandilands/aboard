@@ -57,9 +57,7 @@ function setup(
   const requests: RunnerRequest[] = [];
   let threads = 0;
   const behaviour: Behaviour = opts.behaviour ?? {};
-  const h = createTestHarness({
-    integrations: { automations: [startPlanned, ...(opts.alsoBuiltIn ?? [])] },
-  });
+  const h = createTestHarness({ integrations: { automations: [startPlanned, ...(opts.alsoBuiltIn ?? [])] } });
   const s = h.services;
   const runner: Runner = {
     start: (request, update = () => {}) => {
@@ -94,11 +92,7 @@ function setup(
           : Promise.reject(new Error("stillWanted should say no once the task moved"));
       }
       const patch = behaviour.headless
-        ? ({
-            runner: "headless",
-            worktreePath: "/wt/1",
-            sessionId: "s-1",
-          } as const)
+        ? ({ runner: "headless", worktreePath: "/wt/1", sessionId: "s-1" } as const)
         : behaviour.fail
           ? ({ runner: "t3" } as const)
           : ({
@@ -119,18 +113,12 @@ function setup(
       if (behaviour.onStart) behaviour.onStart(request, taskId);
       else if (!behaviour.fail || behaviour.headless) s.tasks.move(taskId, { status: "in_progress" }, "agent");
       if (behaviour.fail) return Promise.reject(new Error(behaviour.fail));
-      return (behaviour.working ?? Promise.resolve()).then(() => ({
-        ...patch,
-        result: null,
-      }));
+      return (behaviour.working ?? Promise.resolve()).then(() => ({ ...patch, result: null }));
     },
   };
   // Placed as Cortex places it: a start hands the task to the machine its project runs on, which the test's machine
   // can always take. The fake runner stands in for the hand-over and the start sent with it.
-  const noMachine = {
-    machine: null,
-    wait: { reason: "no-machine", detail: "" },
-  } as const;
+  const noMachine = { machine: null, wait: { reason: "no-machine", detail: "" } } as const;
   let workGoes: WorkMachine = noMachine;
   const engine = createSailEngine({
     services: () => h.services,
@@ -158,14 +146,7 @@ function setup(
   /** How many tasks the machine starts at once: Cortex starts as many as it has room for. */
   const machineCap = (maxConcurrent: number) => s.sail.setMachineLimits(machine.id, { maxConcurrent });
   const project = projectOnMachine(s, machine.id, "Alpha", "github.com/acme/app");
-  const task = (
-    title: string,
-    extra: {
-      sail?: boolean | null;
-      blockedBy?: string[];
-      noPlan?: boolean;
-    } = {},
-  ) =>
+  const task = (title: string, extra: { sail?: boolean | null; blockedBy?: string[]; noPlan?: boolean } = {}) =>
     ownersTask(s, {
       projectId: project.id,
       title,
@@ -184,19 +165,11 @@ function setup(
     flags: { archived?: boolean; settled?: boolean } = {},
   ) => {
     const link = s.tasks.detail(taskId).links.find((l) => l.kind === "t3_thread")!;
-    s.links.setSnapshot(link.id, {
-      title: "T",
-      status,
-      ...flags,
-      lastActivityAt: new Date().toISOString(),
-    });
+    s.links.setSnapshot(link.id, { title: "T", status, ...flags, lastActivityAt: new Date().toISOString() });
   };
   const runs = (): SailRun[] => s.sail.runsForProject(project.id);
   const turnOn = (config?: Record<string, unknown>) =>
-    s.sail.setScope("project", project.id, SAIL_START_PLANNED, {
-      mode: "on",
-      ...(config ? { config } : {}),
-    });
+    s.sail.setScope("project", project.id, SAIL_START_PLANNED, { mode: "on", ...(config ? { config } : {}) });
   return {
     ...h,
     s,
@@ -231,12 +204,7 @@ describe("start planned tasks: eligibility", () => {
     expect(request.prompt).toContain("nobody is watching");
     expect(request.workspace).toBeUndefined();
     expect(runs()).toMatchObject([
-      {
-        taskId: t.id,
-        status: "succeeded",
-        needsAttention: false,
-        summary: `Started #${t.number} in T3 Code`,
-      },
+      { taskId: t.id, status: "succeeded", needsAttention: false, summary: `Started #${t.number} in T3 Code` },
     ]);
   });
 
@@ -271,11 +239,7 @@ describe("start planned tasks: eligibility", () => {
   it("starts a task a machine holds that is still in Planned, since its run goes to that machine", () => {
     const { s, task } = setup();
     const held = { ...s.tasks.summary(task("Held").id), sail: true };
-    const hold = {
-      machineId: "m",
-      machineName: "engine",
-      since: new Date().toISOString(),
-    };
+    const hold = { machineId: "m", machineName: "engine", since: new Date().toISOString() };
     // A start that handed it over and then failed before the agent moved it: the next one goes to the machine again.
     expect(notStartable({ ...held, hold })).toBeNull();
     expect(notStartable({ ...held, hold, status: "in_progress" })).toBe("it's no longer in Planned");
@@ -308,12 +272,7 @@ describe("start planned tasks: eligibility", () => {
   it("leaves a flagged task in a project with no repository, instead of failing a run for it", async () => {
     const { s, pass, runs, requests, project } = setup();
     const general = s.projects.create({ title: "General" });
-    ownersTask(s, {
-      projectId: general.id,
-      title: "Update the deck",
-      plan,
-      sail: true,
-    });
+    ownersTask(s, { projectId: general.id, title: "Update the deck", plan, sail: true });
     s.sail.setScope("project", general.id, SAIL_START_PLANNED, { mode: "on" });
     await pass();
     expect(requests).toEqual([]);
@@ -371,43 +330,23 @@ describe("start planned tasks: agent settings", () => {
     });
 
     // The board's defaults, from Limits & safety.
-    s.sail.updateEngine({
-      agentDefaults: { runner: "headless", budgetUsd: 2 },
-    });
+    s.sail.updateEngine({ agentDefaults: { runner: "headless", budgetUsd: 2 } });
     task("Two");
     await pass();
-    expect(requests[1]!.options).toMatchObject({
-      runner: "headless",
-      budgetUsd: 2,
-      timeoutMinutes: 60,
-    });
+    expect(requests[1]!.options).toMatchObject({ runner: "headless", budgetUsd: 2, timeoutMinutes: 60 });
 
     // The automation's own: the board scope, then the project's, over the board's defaults.
-    s.sail.setScope("board", null, SAIL_START_PLANNED, {
-      config: { timeoutMinutes: 30 },
-    });
+    s.sail.setScope("board", null, SAIL_START_PLANNED, { config: { timeoutMinutes: 30 } });
     turnOn({ budgetUsd: 7 });
     task("Three");
     await pass();
-    expect(requests[2]!.options).toMatchObject({
-      runner: "headless",
-      budgetUsd: 7,
-      timeoutMinutes: 30,
-    });
+    expect(requests[2]!.options).toMatchObject({ runner: "headless", budgetUsd: 7, timeoutMinutes: 30 });
 
     // What the settings page shows: the board's defaults as the defaults, and the merged config as effective.
     const overview = s.sail.overview().automations.find((a) => a.key === SAIL_START_PLANNED)!;
-    expect(overview.defaults).toMatchObject({
-      runner: "headless",
-      budgetUsd: 2,
-      timeoutMinutes: 60,
-    });
+    expect(overview.defaults).toMatchObject({ runner: "headless", budgetUsd: 2, timeoutMinutes: 60 });
     const entry = s.sail.scope("project", project.id).find((e) => e.automation === SAIL_START_PLANNED)!;
-    expect(entry.effectiveConfig).toMatchObject({
-      runner: "headless",
-      budgetUsd: 7,
-      timeoutMinutes: 30,
-    });
+    expect(entry.effectiveConfig).toMatchObject({ runner: "headless", budgetUsd: 7, timeoutMinutes: 30 });
   });
 });
 
@@ -423,10 +362,7 @@ describe("start planned tasks: preview", () => {
     s.sail.setScope("epic", epic.id, SAIL_START_PLANNED, { mode: "preview" }, epic.projectId);
     await pass();
     expect(requests.map((r) => r.run.taskId)).toEqual([live.id]);
-    expect(runs().find((r) => r.taskId === previewed.id)).toMatchObject({
-      dryRun: true,
-      status: "skipped",
-    });
+    expect(runs().find((r) => r.taskId === previewed.id)).toMatchObject({ dryRun: true, status: "skipped" });
   });
 
   it("gives no room to a task the engine would drop: outside an epic that is on, in a project that is off", async () => {
@@ -437,12 +373,7 @@ describe("start planned tasks: preview", () => {
     // Ahead of everything, in a project that is off: it must not take the only slot.
     const outside = task("Outside the epic");
     s.tasks.update(outside.id, { priority: true }, "user");
-    const live = ownersTask(s, {
-      projectId: beta.id,
-      title: "Live",
-      plan,
-      sail: true,
-    });
+    const live = ownersTask(s, { projectId: beta.id, title: "Live", plan, sail: true });
     s.sail.setScope("epic", epic.id, SAIL_START_PLANNED, { mode: "preview" }, project.id);
     s.sail.setScope("project", beta.id, SAIL_START_PLANNED, { mode: "on" });
     await pass();
@@ -456,13 +387,7 @@ describe("start planned tasks: priority", () => {
     const beta = projectOnMachine(s, machine.id, "Beta", "github.com/acme/beta");
     const a = task("A");
     const b = task("B");
-    const urgent = ownersTask(s, {
-      projectId: beta.id,
-      title: "Urgent",
-      plan,
-      sail: true,
-      priority: true,
-    });
+    const urgent = ownersTask(s, { projectId: beta.id, title: "Urgent", plan, sail: true, priority: true });
     const c = task("C");
     s.tasks.update(c.id, { priority: true }, "user");
     turnOn();
@@ -598,9 +523,7 @@ describe("start planned tasks: limits", () => {
   });
 
   it("doesn't let a failed task at the top of Planned use up the room of the tasks below it", async () => {
-    const { s, task, pass, requests, runs, turnOn, behaviour } = setup({
-      behaviour: { fail: "T3 isn't connected" },
-    });
+    const { s, task, pass, requests, runs, turnOn, behaviour } = setup({ behaviour: { fail: "T3 isn't connected" } });
     const a = task("A");
     const b = task("B");
     turnOn();
@@ -654,11 +577,7 @@ describe("start planned tasks: limits", () => {
     // T3's poll right after the launch finds a thread that hasn't run yet, before the agent has moved the task.
     behaviour.onStart = (_request, id) => {
       const link = s.tasks.detail(id).links.findLast((l) => l.kind === "t3_thread")!;
-      s.links.setSnapshot(link.id, {
-        title: "T",
-        status: "idle",
-        lastActivityAt: new Date().toISOString(),
-      });
+      s.links.setSnapshot(link.id, { title: "T", status: "idle", lastActivityAt: new Date().toISOString() });
       // The agent takes a moment: the run ends after the snapshot was taken.
       for (const start = Date.now(); Date.now() - start < 5;);
       s.tasks.move(id, { status: "in_progress" }, "agent");
@@ -691,9 +610,7 @@ describe("start planned tasks: limits", () => {
 
   it("stops counting a thread whose snapshot T3 stopped refreshing", async () => {
     let later = 0;
-    const { task, pass, requests, turnOn, thread } = setup({
-      now: () => new Date(Date.now() + later),
-    });
+    const { task, pass, requests, turnOn, thread } = setup({ now: () => new Date(Date.now() + later) });
     const a = task("A");
     task("B");
     turnOn();
@@ -709,9 +626,7 @@ describe("start planned tasks: limits", () => {
 
   it("stops counting a thread T3 never reported on after ten minutes", async () => {
     let later = 0;
-    const { task, pass, requests, turnOn } = setup({
-      now: () => new Date(Date.now() + later),
-    });
+    const { task, pass, requests, turnOn } = setup({ now: () => new Date(Date.now() + later) });
     task("A");
     task("B");
     turnOn();
@@ -809,9 +724,7 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
 
   it("counts a machine's thread busy past ten minutes as at work: the machine reports only changes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    const { machineCap, s, task, pass, requests, turnOn, thread } = setup({
-      behaviour: { remote: true },
-    });
+    const { machineCap, s, task, pass, requests, turnOn, thread } = setup({ behaviour: { remote: true } });
     const t = task("Flagged");
     machineCap(3);
     turnOn();
@@ -854,11 +767,7 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     // An earlier entry's start, its headless agent still at work.
     const going = s.sail.record({
       automation: SAIL_START_PLANNED,
-      candidate: {
-        dedupeKey: `start:${t.id}:earlier`,
-        summary: "Start",
-        taskId: t.id,
-      },
+      candidate: { dedupeKey: `start:${t.id}:earlier`, summary: "Start", taskId: t.id },
       dryRun: false,
     })!;
     s.sail.start(going.id);
@@ -866,11 +775,7 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     for (let i = 0; i < 25; i++) {
       s.sail.record({
         automation: SAIL_START_PLANNED,
-        candidate: {
-          dedupeKey: `start:${t.id}:dry-${i}`,
-          summary: "Start",
-          taskId: t.id,
-        },
+        candidate: { dedupeKey: `start:${t.id}:dry-${i}`, summary: "Start", taskId: t.id },
         dryRun: true,
       });
     }
@@ -918,9 +823,7 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
   });
 
   it("keeps what the runner recorded on a failed start", async () => {
-    const { task, pass, runs, turnOn } = setup({
-      behaviour: { fail: "no worktree today", headless: true },
-    });
+    const { task, pass, runs, turnOn } = setup({ behaviour: { fail: "no worktree today", headless: true } });
     // The agent moves the task before it stops, as a headless run that hit its budget does.
     task("Flagged");
     turnOn();
@@ -939,28 +842,18 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
 
   it("says it couldn't start a task whose agent never began", async () => {
     const { task, pass, runs, turnOn } = setup({
-      behaviour: {
-        fail: "no worktree today",
-        headless: true,
-        onStart: () => {},
-      },
+      behaviour: { fail: "no worktree today", headless: true, onStart: () => {} },
     });
     task("Flagged");
     turnOn();
     await pass();
     expect(runs()).toMatchObject([
-      {
-        status: "failed",
-        worktreePath: "/wt/1",
-        error: "Sail couldn't start this task: no worktree today",
-      },
+      { status: "failed", worktreePath: "/wt/1", error: "Sail couldn't start this task: no worktree today" },
     ]);
   });
 
   it("fails a headless run that ended with the task still in Planned without waiting out the grace period", async () => {
-    const { task, pass, runs, turnOn } = setup({
-      behaviour: { headless: true, onStart: () => {} },
-    });
+    const { task, pass, runs, turnOn } = setup({ behaviour: { headless: true, onStart: () => {} } });
     const t = task("Flagged");
     turnOn();
     // No fake timers: the run ends at once, or the test times out waiting.
@@ -1049,11 +942,7 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     task("Flagged");
     turnOn({
       baseRef: "feat/sail",
-      skill: {
-        source: "global",
-        name: "implement",
-        path: "/home/u/.claude/skills/implement/SKILL.md",
-      },
+      skill: { source: "global", name: "implement", path: "/home/u/.claude/skills/implement/SKILL.md" },
     });
     await pass();
     expect(requests[0]?.workspace).toEqual({ baseRef: "feat/sail" });
@@ -1063,17 +952,8 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
   it("gives the agent the text of a skill the board holds, rather than a path on the server", async () => {
     const { s, task, pass, requests, turnOn } = setup();
     task("Flagged");
-    s.skills.add({
-      name: "implement",
-      body: "---\nname: implement\n---\nWrite the test first.",
-    });
-    turnOn({
-      skill: {
-        source: "global",
-        name: "implement",
-        path: "~/.claude/skills/implement/SKILL.md",
-      },
-    });
+    s.skills.add({ name: "implement", body: "---\nname: implement\n---\nWrite the test first." });
+    turnOn({ skill: { source: "global", name: "implement", path: "~/.claude/skills/implement/SKILL.md" } });
     await pass();
     expect(requests[0]?.prompt).toContain('follow the skill "implement":\n\nWrite the test first.');
     expect(requests[0]?.prompt).not.toContain("SKILL.md");
@@ -1102,12 +982,7 @@ describe("start planned tasks: skipped when no longer eligible", () => {
         engine: s.sail.engine(),
         now: new Date(),
         projects: s.projects.list().map((project) => ({
-          project: {
-            ...project,
-            workspaceRoot: null,
-            t3ProjectId: null,
-            repository: "github.com/acme/app",
-          },
+          project: { ...project, workspaceRoot: null, t3ProjectId: null, repository: "github.com/acme/app" },
           config: startPlanned.defaults,
           dryRun: false,
         })),
@@ -1128,11 +1003,7 @@ describe("start planned tasks: skipped when no longer eligible", () => {
       services: s,
       engine: s.sail.engine(),
       now: new Date(),
-      projects: s.projects.list().map((project) => ({
-        project,
-        config: startPlanned.defaults,
-        dryRun: false,
-      })),
+      projects: s.projects.list().map((project) => ({ project, config: startPlanned.defaults, dryRun: false })),
       board: null,
       // As Cortex asks: the start hands the task to the machine it runs on.
       handsOver: () => true,
@@ -1162,10 +1033,7 @@ describe("start planned tasks: another agent run of the task", () => {
     const shell = asOwner(() =>
       s.customAutomations.create({
         name: "Was an agent",
-        trigger: {
-          kind: "schedule",
-          schedule: { kind: "hourly", everyHours: 1 },
-        },
+        trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 1 } },
         filters: { labels: [], excludeLabels: [] },
         action: CustomAction.parse({ kind: "shell", command: "echo hello" }),
       } as never),
@@ -1176,12 +1044,7 @@ describe("start planned tasks: another agent run of the task", () => {
       const run = s.sail.start(
         s.sail.record({
           automation,
-          candidate: {
-            dedupeKey: `kept:${++n}`,
-            summary: "Kept",
-            taskId: t.id,
-            projectId: t.projectId,
-          },
+          candidate: { dedupeKey: `kept:${++n}`, summary: "Kept", taskId: t.id, projectId: t.projectId },
           dryRun: false,
         })!.id,
       );
@@ -1210,11 +1073,7 @@ describe("start planned tasks: another agent run of the task", () => {
     const { s, task, engine, requests, turnOn, machineCap } = setup({
       alsoBuiltIn: [waiting],
       sendsWork: true,
-      behaviour: {
-        headless: true,
-        onStart: () => {},
-        working: new Promise((resolve) => (finish = resolve)),
-      },
+      behaviour: { headless: true, onStart: () => {}, working: new Promise((resolve) => (finish = resolve)) },
     });
     const look = asOwner(() =>
       s.customAutomations.create({
@@ -1234,9 +1093,7 @@ describe("start planned tasks: another agent run of the task", () => {
     try {
       // Turned into a shell command while the pass waits, which still launches the agent it read at its start.
       asOwner(() =>
-        s.customAutomations.update(look.id, {
-          action: CustomAction.parse({ kind: "shell", command: "echo hello" }),
-        }),
+        s.customAutomations.update(look.id, { action: CustomAction.parse({ kind: "shell", command: "echo hello" }) }),
       );
       go();
       await vi.waitFor(() => expect(requests.map((r) => r.run.automation)).toEqual([key]));

@@ -113,13 +113,7 @@ const ShellProject = z.object({
 export type T3ShellProject = Pick<z.infer<typeof ShellProject>, "id" | "title" | "workspaceRoot">;
 
 /** Subset of T3's `projects.mutate` result: the project as it now is. */
-const WireMutatedProject = z
-  .object({
-    id: z.string().min(1),
-    title: z.string(),
-    workspaceRoot: z.string(),
-  })
-  .loose();
+const WireMutatedProject = z.object({ id: z.string().min(1), title: z.string(), workspaceRoot: z.string() }).loose();
 
 export const ShellSnapshot = z.object({
   threads: z.array(ShellThread),
@@ -202,11 +196,7 @@ export function parseT3Icon(raw: unknown): ProjectIcon | null {
     }
   }
   if (value && typeof value === "object" && "kind" in value && value.kind === "lucide") {
-    const legacy = value as {
-      monogramText?: unknown;
-      monogram?: unknown;
-      color?: unknown;
-    };
+    const legacy = value as { monogramText?: unknown; monogram?: unknown; color?: unknown };
     const text = legacy.monogramText ?? legacy.monogram;
     if (typeof text === "string") value = { kind: "monogram", text, color: legacy.color };
   }
@@ -223,12 +213,7 @@ export interface Discovery {
   label: string | null;
 }
 
-const NOT_DETECTED: Discovery = {
-  detected: false,
-  origin: null,
-  environmentId: null,
-  label: null,
-};
+const NOT_DETECTED: Discovery = { detected: false, origin: null, environmentId: null, label: null };
 
 /** Reads `<t3Home>/userdata/server-runtime.json` and probes the unauthenticated environment descriptor. */
 export async function discoverT3(t3Home: string, fetchFn: FetchFn): Promise<Discovery> {
@@ -302,11 +287,7 @@ export async function fetchShell(origin: string, token: string, fetchFn: FetchFn
   let response: Response;
   try {
     response = await fetchFn(`${origin}/api/orchestration/shell`, {
-      headers: {
-        authorization: `Bearer ${token}`,
-        "x-t3-orchestration-protocol": "2",
-        accept: "application/json",
-      },
+      headers: { authorization: `Bearer ${token}`, "x-t3-orchestration-protocol": "2", accept: "application/json" },
       signal: AbortSignal.timeout(SHELL_TIMEOUT_MS),
     });
   } catch (error) {
@@ -328,10 +309,7 @@ const PAIRING_CODE = /^[2-9A-HJ-NP-Z]{12}$/;
 /** What the board needs: read threads for live status, operate to start them. */
 const TOKEN_SCOPES = "orchestration:read orchestration:operate";
 
-const TokenResult = z.object({
-  access_token: z.string().min(1),
-  scope: z.string().optional(),
-});
+const TokenResult = z.object({ access_token: z.string().min(1), scope: z.string().optional() });
 
 /**
  * The one-time code in a T3 pairing link (`t3code://app/pair#token=…` or `<origin>/pair#token=…`) or a bare
@@ -360,10 +338,7 @@ export async function exchangePairingCode(
   try {
     response = await fetchFn(`${origin}/oauth/token`, {
       method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        accept: "application/json",
-      },
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
       body: new URLSearchParams({
         grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
         subject_token: code,
@@ -391,10 +366,7 @@ export async function exchangePairingCode(
   if (!response.ok) throw new AppError("VALIDATION", `T3 Code returned HTTP ${response.status}`);
   const result = parseWire(TokenResult, body, "token response");
   // RFC 6749 lets the server omit `scope` when it granted exactly what was asked.
-  return {
-    token: result.access_token,
-    scopes: result.scope?.split(" ") ?? null,
-  };
+  return { token: result.access_token, scopes: result.scope?.split(" ") ?? null };
 }
 
 export interface T3SqliteProject {
@@ -422,11 +394,7 @@ export function readT3ProjectsFromSqlite(t3Home: string, tempRoot: string = tmpd
     const db = openCopy(copy);
     try {
       const columns = new Set(
-        (
-          db.prepare("PRAGMA table_info(projection_projects)").all() as Array<{
-            name: string;
-          }>
-        ).map((c) => c.name),
+        (db.prepare("PRAGMA table_info(projection_projects)").all() as Array<{ name: string }>).map((c) => c.name),
       );
       if (columns.size === 0) return [];
       const iconColumn = columns.has("project_icon_json") ? "project_icon_json" : "NULL";
@@ -452,12 +420,7 @@ export function readT3ProjectsFromSqlite(t3Home: string, tempRoot: string = tmpd
     }
   } finally {
     // Windows can briefly hold SQLite file handles after close; retry instead of failing.
-    rmSync(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: 5,
-      retryDelay: 100,
-    });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 
@@ -662,10 +625,7 @@ export function createT3Integration(deps: {
   const log = deps.log ?? console;
   const boardRef = () => deps.boardRef?.() ?? null;
   let discovery: Discovery = NOT_DETECTED;
-  let live: {
-    liveStatus: T3IntegrationStatus["liveStatus"];
-    error: string | null;
-  } = {
+  let live: { liveStatus: T3IntegrationStatus["liveStatus"]; error: string | null } = {
     liveStatus: "off",
     error: null,
   };
@@ -722,10 +682,7 @@ export function createT3Integration(deps: {
   const askedAtOf = new WeakMap<ShellSnapshot, string>();
 
   /** Fetches the shell, recording live status. `unreachable`: T3 gave no answer at all, as opposed to a refusal. */
-  const fetchLive = async (): Promise<{
-    shell: ShellSnapshot | null;
-    unreachable: boolean;
-  }> => {
+  const fetchLive = async (): Promise<{ shell: ShellSnapshot | null; unreachable: boolean }> => {
     const bearer = token();
     if (!bearer || !discovery.detected || !discovery.origin) {
       commit({});
@@ -741,10 +698,7 @@ export function createT3Integration(deps: {
       const message = messageOf(error);
       if (live.error !== message) log.warn(`[t3] live status: ${message}`);
       commit({ live: { liveStatus: "error", error: message } });
-      return {
-        shell: null,
-        unreachable: error instanceof ShellError && error.unreachable,
-      };
+      return { shell: null, unreachable: error instanceof ShellError && error.unreachable };
     }
   };
 
@@ -889,11 +843,7 @@ export function createT3Integration(deps: {
   const loadLaunchOptions = async (
     target: LaunchTarget,
     choice?: ModelChoice,
-  ): Promise<{
-    options: T3LaunchOptions;
-    refsListed: boolean;
-    refsUnreachable: boolean;
-  }> => {
+  ): Promise<{ options: T3LaunchOptions; refsListed: boolean; refsUnreachable: boolean }> => {
     const started = performance.now();
     const stages: string[] = [];
     const timed = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
@@ -952,10 +902,7 @@ export function createT3Integration(deps: {
         let refsUnreachable = false;
         const refsLoad = timed("refs", () =>
           session
-            .request("vcs.listRefs", {
-              cwd: ctx.t3Project.workspaceRoot,
-              limit: 100,
-            })
+            .request("vcs.listRefs", { cwd: ctx.t3Project.workspaceRoot, limit: 100 })
             .then((value) => WireRefs.safeParse(value).data ?? null)
             .catch((error: unknown) => {
               refsUnreachable = error instanceof T3RpcError && error.kind === "unreachable";
@@ -973,10 +920,7 @@ export function createT3Integration(deps: {
             ? resolveOperationChoice(
                 "launch",
                 {
-                  task: {
-                    labels: ctx.modelFrom.labels,
-                    suggestedModel: ctx.modelFrom.suggestedModel,
-                  },
+                  task: { labels: ctx.modelFrom.labels, suggestedModel: ctx.modelFrom.suggestedModel },
                   automation: choice ? [choice] : [],
                 },
                 deps.services().settings.get(),
@@ -1004,10 +948,7 @@ export function createT3Integration(deps: {
     if (!bearer) throw new AppError("VALIDATION", "No T3 Code token configured");
     return withRpc(origin, bearer, async (rpc) => {
       const config = await readConfig(rpc);
-      return {
-        providers: mapProviders(config),
-        favorites: mapFavorites(config),
-      };
+      return { providers: mapProviders(config), favorites: mapFavorites(config) };
     });
   };
 
@@ -1021,17 +962,10 @@ export function createT3Integration(deps: {
     image: { filename: string; mime: string; path: string },
   ) => {
     const bytes = readFileSync(image.path);
-    const meta = {
-      name: image.filename,
-      mimeType: image.mime,
-      sizeBytes: bytes.length,
-    };
+    const meta = { name: image.filename, mimeType: image.mime, sizeBytes: bytes.length };
     const url = parseWire(
       WireUploadUrl,
-      await rpc.request("attachments.createUploadUrl", {
-        type: "image",
-        ...meta,
-      }),
+      await rpc.request("attachments.createUploadUrl", { type: "image", ...meta }),
       "upload URL",
     );
     // The bytes go to T3 itself only, whatever the answer says.
@@ -1096,10 +1030,7 @@ export function createT3Integration(deps: {
         // have no visible way out. "Plan with me" is carried by the prompt instead.
         interactionMode: "default",
         workspaceStrategy: toWorkspaceStrategy(input.workspace),
-        initialMessage: {
-          text: withBoardNote(input.prompt, boardRef()),
-          attachments,
-        },
+        initialMessage: { text: withBoardNote(input.prompt, boardRef()), attachments },
       });
       // The command was sent, so T3 may have accepted it; tag the failure so a retry keeps the commandId.
       const parsed = WireLaunchResult.safeParse(raw);
@@ -1321,17 +1252,11 @@ export function createT3Integration(deps: {
     const ref = discovery.detected ? parseT3ThreadInput(value, discovery) : null;
     if (!ref) return null;
     if (!token()) {
-      return {
-        ref,
-        warning: "Linked without checking the thread exists: no T3 Code token is configured",
-      };
+      return { ref, warning: "Linked without checking the thread exists: no T3 Code token is configured" };
     }
     const shell = await loadShell();
     if (!shell) {
-      return {
-        ref,
-        warning: `Linked without checking the thread exists: ${live.error ?? "T3 Code is unavailable"}`,
-      };
+      return { ref, warning: `Linked without checking the thread exists: ${live.error ?? "T3 Code is unavailable"}` };
     }
     const known = [...shell.threads, ...(shell.archivedThreads ?? [])].some((t) => t.id === ref.threadId);
     if (!known) throw new AppError("VALIDATION", `No T3 Code thread with ID ${ref.threadId}`);
@@ -1340,11 +1265,7 @@ export function createT3Integration(deps: {
 
   /** The live shell's projects, or why T3 Code can't be asked, as a sentence. */
   const liveProjects = async (): Promise<T3ShellProject[]> =>
-    (await liveShell()).shell.projects.map(({ id, title, workspaceRoot }) => ({
-      id,
-      title,
-      workspaceRoot,
-    }));
+    (await liveShell()).shell.projects.map(({ id, title, workspaceRoot }) => ({ id, title, workspaceRoot }));
 
   const projectFor = async (projectId: string): Promise<T3ShellProject | null> => {
     const { shell } = await liveShell();
@@ -1367,16 +1288,8 @@ export function createT3Integration(deps: {
     // Older T3 servers answer nothing useful; the id is the one asked for either way.
     const made = WireMutatedProject.safeParse(raw);
     return made.success
-      ? {
-          id: made.data.id,
-          title: made.data.title,
-          workspaceRoot: made.data.workspaceRoot,
-        }
-      : {
-          id: projectId,
-          title: input.title,
-          workspaceRoot: input.workspaceRoot,
-        };
+      ? { id: made.data.id, title: made.data.title, workspaceRoot: made.data.workspaceRoot }
+      : { id: projectId, title: input.title, workspaceRoot: input.workspaceRoot };
   };
 
   const listProjects = async (): Promise<T3ProjectCandidate[]> => {
