@@ -280,6 +280,26 @@ describe("projects", () => {
       expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
     });
 
+    it("takes a backslash in a folder's name off Windows for part of the name, `..` and all", () => {
+      const { s, engine } = cloud();
+      s.fleet.observe(engine, { version: "1.0.0", protocolVersion: 1, platform: "linux-x64" });
+      const odd = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo\\..\\notes" } });
+      expect(s.projects.resolve({ workspacePath: "/srv/repo\\..\\notes/apps", machineId: engine }).id).toBe(odd.id);
+    });
+
+    it("tells a Windows folder from one whose name ends in another character, such as a no-break space", () => {
+      const { s, bridge } = cloud();
+      s.fleet.observe(bridge, { version: "1.0.0", protocolVersion: 1, platform: "win32-x64" });
+      const repo = s.projects.create({ onMachine: { machineId: bridge, folder: "C:\\repo" } });
+      s.projects.update(repo.id, { archived: true });
+      expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: "C:\\repo\u00a0", machineId: bridge }))).toBe(
+        "CONFLICT",
+      );
+      expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
+      // Case and slashes still name the same folder there.
+      expect(s.projects.resolveOrCreate({ workspacePath: "c:/REPO/apps", machineId: bridge }).project.id).toBe(repo.id);
+    });
+
     it("brings an archived one back for an agent's folder only where its machine reads the folder as inside it", () => {
       const { s, engine } = cloud();
       const inside = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside" } });
@@ -1047,6 +1067,17 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       s.projects.create({ workspaceRoot: main });
       const bound = s.projects.create({ workspaceRoot: worktree });
       expect(s.projects.resolve({ workspacePath: join(worktree, "apps") }).id).toBe(bound.id);
+    });
+  });
+
+  it("keeps a worktree's own project for a path through it with `.` in it", () => {
+    withWorktree(({ main, worktree }) => {
+      const { services: s } = machineServer();
+      const ofMain = s.projects.create({ workspaceRoot: main });
+      const bound = s.projects.create({ workspaceRoot: worktree });
+      s.projects.update(ofMain.id, { archived: true });
+      expect(s.projects.resolveOrCreate({ workspacePath: `${worktree}/./apps` }).project.id).toBe(bound.id);
+      expect(s.projects.get(ofMain.id).archivedAt).not.toBeNull();
     });
   });
 

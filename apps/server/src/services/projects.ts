@@ -117,7 +117,7 @@ export function repositoryRootOf(path: string): string {
 }
 
 /** A folder in no checkout, as a project is keyed by: as named, unless a `.` or `..` in it says only where it leads. */
-const plainFolderAt = (path: string): string => (hasDotSegment(path) ? canonicalPath(path) : path);
+const plainFolderAt = (path: string): string => (hasDotSegment(path, process.platform) ? canonicalPath(path) : path);
 
 /**
  * Whether `path` is an existing folder git finds no repository for: none in it or any folder above it. A project rooted
@@ -202,8 +202,15 @@ const thisComputerFor = (path: string): { platform: string } => ({
  */
 const spelledPath = (path: string | undefined): string | undefined => (path?.trim() ? path : undefined);
 
-/** Whether `path` has a `.` or `..` segment, which only the file system it is on can say where it leads. */
-const hasDotSegment = (path: string): boolean => path.split(/[\\/]/).some((part) => part === "." || part === "..");
+/**
+ * Whether `path` has a `.` or `..` segment, which only the file system it is on can say where it leads. Split as its
+ * machine splits paths: off Windows a backslash is part of a name (`repo\..\notes` is one folder's name), on Windows
+ * either slash separates, and a machine that can't say (removed, or not reported yet) is read both ways, the strict way.
+ */
+const hasDotSegment = (path: string, platform: string | null): boolean =>
+  path
+    .split(platform === null || platform.startsWith("win32") ? /[\\/]/ : /\//)
+    .some((part) => part === "." || part === "..");
 
 /** The settings key holding the id of the General project (see `ProjectsService.general`). */
 export const GENERAL_PROJECT_KEY = "generalProjectId";
@@ -372,7 +379,13 @@ export function createProjectsService(
    * are read the strict way, as written.
    */
   const spelledOn = (machine: { platform: string | null } | null, path: string): string => {
-    if (machine?.platform?.startsWith("win32")) return normalizeWorkspaceKey(path);
+    if (machine?.platform?.startsWith("win32")) {
+      // Either slash and any case, as Windows reads them, but nothing trimmed (the key trims): a name may end in a
+      // character such as a no-break space, which makes another folder.
+      const slashed = path.replace(/\\/g, "/").replace(/(?<!^)\/{2,}/g, "/");
+      const bare = slashed.length > 1 && !/^[a-zA-Z]:\/$/.test(slashed) ? slashed.replace(/\/+$/, "") : slashed;
+      return bare.toLowerCase();
+    }
     const head = /^\/\/(?!\/)/.test(path) ? "/" : "";
     const body = path.slice(head.length).replace(/\/{2,}/g, "/");
     return head + (body.length > 1 ? body.replace(/\/$/, "") : body);
@@ -380,12 +393,14 @@ export function createProjectsService(
 
   /** Whether two spellings name one folder on `machine` (see `spelledOn`). */
   const sameFolderOn = (machine: { platform: string | null } | null, a: string, b: string): boolean =>
-    !hasDotSegment(a) && !hasDotSegment(b) && spelledOn(machine, a) === spelledOn(machine, b);
+    !hasDotSegment(a, machine?.platform ?? null) &&
+    !hasDotSegment(b, machine?.platform ?? null) &&
+    spelledOn(machine, a) === spelledOn(machine, b);
 
   /** Whether `path` is `folder` or lies inside it on `machine` (see `spelledOn`). */
   const insideFolderOn = (machine: { platform: string | null } | null, folder: string, path: string): boolean =>
-    !hasDotSegment(folder) &&
-    !hasDotSegment(path) &&
+    !hasDotSegment(folder, machine?.platform ?? null) &&
+    !hasDotSegment(path, machine?.platform ?? null) &&
     isWithinWorkspace(spelledOn(machine, path), spelledOn(machine, folder));
 
   /**
@@ -568,7 +583,10 @@ export function createProjectsService(
    * (`holderHere`): the key's looser reading (`repo ` as `repo`, `a\b` as `a/b` off Windows) would hand it a
    * lookalike's project, and bring that back from the archive.
    */
-  function matchPath(path: string): Project | undefined {
+  function matchPath(named: string): Project | undefined {
+    // `.` and `..` say only where they lead, so a path with one is matched there: `<worktree>/./apps` is the worktree's.
+    const path =
+      hasDotSegment(named, thisComputerFor(named).platform) && existsSync(named) ? canonicalPath(named) : named;
     const literal = holderHere(path);
     const location = mainCheckoutOf(path);
     const boundToWorktree =
@@ -669,7 +687,7 @@ export function createProjectsService(
               `${JSON.stringify(onMachine.folder)} isn't a folder's full path on its machine`,
             );
           }
-          if (hasDotSegment(onMachine.folder)) {
+          if (hasDotSegment(onMachine.folder, repos.fleet.get(onMachine.machineId)?.platform ?? null)) {
             throw new AppError(
               "VALIDATION",
               `${onMachine.folder} has a . or .. in it: name the folder it leads to on its machine`,
