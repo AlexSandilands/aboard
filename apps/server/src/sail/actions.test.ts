@@ -45,7 +45,7 @@ const BOARD_TOKEN = ["board", "test", "value"].join("-");
 const RUN_TOKEN = ["run", "test", "value"].join("-");
 import { GUARD_HOOK_NAME, GUARD_REPLACED_NOTE, type ProbeHooks } from "./pushGuard.ts";
 import { createMachineRunner } from "../fleet/runner/runnerWork.ts";
-import { createSailRunner, headlessRun } from "./actions.ts";
+import { createSailRunner, headlessRun, runCommandId } from "./actions.ts";
 import { folderKey } from "./worktrees.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
 import { MachineWaitError, RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
@@ -122,6 +122,8 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       userMcpServers?: (provider: AgentHarness, cwd: string) => Promise<string[] | null>;
       /** Runs headless jobs instead of `agent` (a conversation driver's, on a fake agent). */
       executor?: HeadlessExecutor;
+      /** Collects what the runner warns about. */
+      warnings?: string[];
     } = {},
   ) {
     const h = createTestHarness({ role: "runner" });
@@ -198,7 +200,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       ...(opts.probeHooks ? { probeHooks: opts.probeHooks } : {}),
       ...(opts.userMcpServers ? { userMcpServers: opts.userMcpServers } : {}),
       ...(opts.executor ? { executor: opts.executor } : {}),
-      log: { warn: () => {} },
+      log: { warn: (line: string) => void opts.warnings?.push(line) },
     });
     // Each setup makes its own run, so worktrees from two setups in one test don't collide.
     const run: SailRun = {
@@ -1906,6 +1908,27 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(done.runner).toBe("t3");
         // The first try only, before the launch and as its last word.
         expect(leased).toBe(2);
+      });
+
+      it("asks again before re-sending a launch whose answer was lost, and says so when it is refused", async () => {
+        const warnings: string[] = [];
+        const { t3, start, run } = setup({ t3: T3_UP, holdMs: 10_000, warnings });
+        let calls = 0;
+        // The first call passes its last word and goes, then T3 Code drops it before answering.
+        t3.launchTaskThread = async (_taskId, input) => {
+          calls++;
+          await input.beforeLaunch?.();
+          throw t3Unavailable("T3 Code unreachable: the connection closed");
+        };
+        let leased = 0;
+        const refused = new RunAbandonedError("moved to laptop");
+        const stillAllowed = async () => {
+          if (++leased > 2) throw refused;
+        };
+        await expect(start({ options: { runner: "t3" }, stillAllowed })).rejects.toBe(refused);
+        // Before T3 loads what the launch needs and as its last word; then the retry's first ask is refused.
+        expect([calls, leased]).toEqual([1, 3]);
+        expect(warnings.join("\n")).toContain(`launch ${runCommandId(run.id)}, whose answer was lost`);
       });
 
       it("shares one wait between looking for T3 and launching", async () => {

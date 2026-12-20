@@ -542,13 +542,32 @@ export function createSailRunner(deps: {
     // answered with a thread. A retry after that re-sends the same command (`runCommandId`), which starts nothing new,
     // and the run is running from then on ("started counts as running"): refusing it would report the run ended while
     // its thread works.
+    // Set once a launch call passed its last word: T3 Code may have the thread from then on, answered or not.
+    let sent = false;
     const askFirst = async () => {
       if (launched) return;
-      await request.beforeLaunch?.();
-      await request.stillAllowed?.();
+      try {
+        await request.beforeLaunch?.();
+        await request.stillAllowed?.();
+      } catch (error) {
+        // A launch call went and its answer was lost: T3 Code may have started the thread, which nothing links. Said
+        // where the user can find it by its command (ADR 0048: the one window a lease can't close).
+        if (sent) {
+          log.warn(
+            `[sail] ${taskLabel(task)}: a T3 Code thread may have started from launch ${runCommandId(request.run.id)}, whose answer was lost, and the run was refused after: ${messageOf(error)}`,
+          );
+        }
+        throw error;
+      }
     };
     // The last word before T3 Code starts the thread, after its options, branches and images.
-    const lastWord = request.beforeLaunch || request.stillAllowed ? askFirst : undefined;
+    const lastWord =
+      request.beforeLaunch || request.stillAllowed
+        ? async () => {
+            await askFirst();
+            sent = true;
+          }
+        : undefined;
     // A Cortex's task is linked there, not on a copy here: the thread goes back with the run (ADR 0042).
     const launchThread = async (): Promise<{
       url: string;
