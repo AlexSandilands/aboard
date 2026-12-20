@@ -46,16 +46,18 @@ the wrong reason.
 
 ### Revocations before renewal
 
-After the welcome, Cortex sends the machine every loss it is owed and grants nothing over that connection until the
-machine has answered. A machine that comes back can't renew a grant for a task it lost while away.
+After the welcome, Cortex sends the machine every loss it is owed, and the count of the last stop of each task it
+holds or runs, and grants nothing over that connection until the machine has answered. A machine that comes back can't
+renew a grant for a task it lost while away, nor start work sent before a stop that didn't reach it.
 
 ### A move waits for the machine it left
 
 A move still places the task at once (the board, picks and the old machine's give-up go on as before), but no start of
 it elsewhere is granted while the machine it left has a grant at an older count that hasn't run out. That ends when
 the old machine answers its give-up or a stop, or when its last grant runs out (plus 10 seconds of slack). The task
-says so on its card: "Moving to laptop when engine answers, or at 10:42". Removing a machine revokes its credential at
-once; its grants outlive it and hold its tasks back the same way.
+says so on its card: "Moving to laptop when engine answers, or at 10:42". What the user starts on the new machine asks
+no grant (a T3 Code thread, a message, a terminal session), so Cortex refuses it itself for as long. Removing a machine
+revokes its credential at once; its grants outlive it and hold its tasks back the same way.
 
 ### Start planned's rule at the moment of launch
 

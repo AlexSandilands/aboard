@@ -579,6 +579,27 @@ describe("a no-tools request", () => {
     expect(spawned).toBe(0);
   });
 
+  it("starts no process when the run is stopped while what it asks before it starts is asked", async () => {
+    let spawned = 0;
+    const executor = createHeadlessExecutor({
+      runAgent: async () => {
+        spawned++;
+        return "";
+      },
+    });
+    const stopping = new AbortController();
+    const stopped = new Error("the review timed out");
+    const { runTools: _runTools, ...job } = noTools;
+    await expect(
+      executor.run(claudeDriver, {
+        ...job,
+        signal: stopping.signal,
+        beforeStart: async () => stopping.abort(stopped),
+      }),
+    ).rejects.toBe(stopped);
+    expect(spawned).toBe(0);
+  });
+
   it("removes its folder when the run fails", async () => {
     let cwd = "";
     const executor = createHeadlessExecutor({

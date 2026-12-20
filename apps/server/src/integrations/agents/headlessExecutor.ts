@@ -269,6 +269,9 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
       const runWithArgs = async (args: string[]) => {
         // Nothing is awaited between this and the process: the agent starts only under what it allows.
         await job.beforeStart?.();
+        // Stopped while that was asked: nothing starts.
+        if (job.signal?.aborted)
+          throw job.signal.reason instanceof Error ? job.signal.reason : new Error("The run was stopped");
         return runAgent({
           cli: job.cli,
           command: driver.command,

@@ -345,6 +345,9 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
         }
       };
       await job.beforeSpawn?.();
+      // Stopped while that was asked (a start lease's renewal can take a while): the abort listener comes only after
+      // the spawn, so it would miss it.
+      if (signal?.aborted) throw abortReason(signal);
       conn = startAcp(exe, profile.args(configDir, access), {
         cwd,
         env: childEnvironment({

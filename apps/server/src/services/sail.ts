@@ -364,6 +364,8 @@ export interface SailService {
    * there (`ranOn`). What a removed or replaced machine can't be left with.
    */
   hasRunsOn(machineId: string): boolean;
+  /** The tasks of the runs going on the machine (as `hasRunsOn` counts them). */
+  taskIdsRunningOn(machineId: string): string[];
   /** Says Sail changed without changing anything here: what a connected machine has of it did. */
   touch(): void;
   /** A connected machine's Sail limits: its own once set, else the board's (`own: false`). */
@@ -1708,6 +1710,14 @@ export function createSailService(
     },
     machineLimits: (machineId) => machineLimitsOf(machineId),
     hasRunsOn: (machineId) => repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).some((r) => runsOn(r, machineId)),
+    taskIdsRunningOn: (machineId) => [
+      ...new Set(
+        repos.sailRuns
+          .withStatus(SAIL_ACTIVE_STATUSES)
+          .filter((r) => r.taskId !== null && runsOn(r, machineId))
+          .map((r) => r.taskId!),
+      ),
+    ],
     touch: () => core.write((fx) => fx.sail()),
     endMachineRuns(machineId, error, taskId) {
       const stranded = repos.sailRuns

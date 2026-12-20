@@ -160,6 +160,11 @@ export interface HoldsService {
    * written down, and holds on the machine for `START_GRANT_MS` from its ask.
    */
   grantStart(taskId: string, machineId: string, fence: number): StartGrantReply;
+  /**
+   * The machine the task moved from that may still start it, while it may (`grantStart`'s wait), for a start on
+   * `machineId` that asks no grant: one the user starts in that machine's T3 Code or terminal. Null once it can't.
+   */
+  movingTo(taskId: string, machineId: string): { fromName: string; until: string } | null;
   /** The machine has kept the task's count at `below` (its give-up or a stop answered): its grants below are over. */
   acknowledged(taskId: string, machineId: string, below: number): void;
   /** When the machine's grant of the task was given (null: none), read before asking it to clean the task up. */
@@ -367,6 +372,10 @@ export function createHoldsService(
         holds.putGrant({ taskId, machineId, machineName: machine.name, fence, grantedAt: now.toISOString() });
         return { granted: true };
       }),
+    movingTo: (taskId, machineId) => {
+      const moving = movingFrom(taskId, machineId);
+      return moving ? { fromName: moving.fromName, until: moving.until } : null;
+    },
     acknowledged: (taskId, machineId, below) =>
       core.write((fx) => {
         holds.dropGrants(taskId, machineId, below);

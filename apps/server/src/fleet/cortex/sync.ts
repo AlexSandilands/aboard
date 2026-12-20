@@ -212,7 +212,10 @@ export interface FleetSync {
    * connection it came on, which a start grant is bound to (ADR 0048).
    */
   ask(machineId: string, method: string, params: unknown, over?: AskedOver): Promise<unknown>;
-  /** Each loss the machine is owed, by its count: sent as its connection opens, before any start grant (ADR 0048). */
+  /**
+   * Each loss the machine is owed, by its count, and each stop's count of a task it holds or runs: sent as its
+   * connection opens, before any start grant (ADR 0048).
+   */
   owed(machineId: string): FenceFloors["fences"];
   /** How a machine's tool calls are run; set once the app that serves them exists. */
   setToolCaller(call: CallTool): void;
@@ -1018,13 +1021,24 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
     ask: (machineId, method, params, over) => answer(machineId, method, params, over),
 
-    owed: (machineId) =>
-      services()
-        .holds.toGiveUp(machineId)
-        .flatMap((taskId) => {
-          const loss = services().holds.loss(taskId, machineId);
-          return loss ? [{ taskId, below: loss.seq }] : [];
-        }),
+    owed: (machineId) => {
+      const s = services();
+      const losses = s.holds.toGiveUp(machineId).flatMap((taskId) => {
+        const loss = s.holds.loss(taskId, machineId);
+        return loss ? [{ taskId, below: loss.seq }] : [];
+      });
+      // And every stop's count of a task it holds or runs a Sail run of: a stop that didn't reach it (it was away) is
+      // kept by nothing else, and the machine keeps the highest count it is told, so one it had already is no harm.
+      const near = new Set([
+        ...s.holds.forMachine(machineId).map((h) => h.taskId),
+        ...s.sail.taskIdsRunningOn(machineId),
+      ]);
+      const stops = [...near].flatMap((taskId) => {
+        const below = s.holds.stoppedFence(taskId);
+        return below > 0 ? [{ taskId, below }] : [];
+      });
+      return [...losses, ...stops];
+    },
 
     setToolCaller(call) {
       callTool = call;

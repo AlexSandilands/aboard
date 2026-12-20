@@ -1956,7 +1956,8 @@ earlier.
   before an operation runs and before each program it runs (`operationExec`), before a command runs, and before a
   script runs and again once its file is written. A refusal before the process or thread starts removes the worktree
   it made, as does any failure of the last checks at the process. An operation's refusal comes back as a stopped run,
-  not a failed one. A grant older than half its time is asked again at each check; with Cortex out of reach the one it
+  not a failed one. A job cancelled while its grant is asked (a stop, an operation's timeout) starts nothing, though
+  the answer grants it. A grant older than half its time is asked again at each check; with Cortex out of reach the one it
   has goes on until it runs out, unless a loss or stop of the task came while it asked.
 - **With Start planned's last word.** Where Start planned asks Cortex once more (`startCheck`, or `startRefusalOf` on a
   board starting its own), the lease is asked first, since it may renew or wait out a move, then the rule, then the
@@ -1968,7 +1969,8 @@ earlier.
 - **A refusal for now.** Cortex answers a move still waiting (below) with `retryAt`: the runner asks again then, at
   most every 15 seconds, for up to 10 minutes. Any other refusal ends the run as stopped, with Cortex's reason.
 - **Revocations before renewal.** After the welcome, Cortex sends the machine every loss it is owed
-  (`fleetSync.owed`: each give-up still to tell, with its count) as `POST /fleet/fences`, and grants nothing over that
+  (`fleetSync.owed`: each give-up still to tell, with its count, and the count of the last stop of each task it holds or
+  runs a Sail run of, so a stop that didn't reach it while it was away is kept too) as `POST /fleet/fences`, and grants nothing over that
   connection until the machine has answered it (`revoked`, tried again every 10 seconds). The machine refuses each task
   below its count at once, before its give-up is sent with the sync pass. Whether the connection is still the live one is
   asked of `MachineConnections` per device, which every board on the server shares, at each grant.
@@ -1981,7 +1983,10 @@ earlier.
   (`START_GRANT_MS` plus 10 seconds of slack from when Cortex answered it). Renewal at the old count is refused.
   Meanwhile the task's card and panel say so in one line (`TaskSummary.moving`, `MovingLine`): "Moving to laptop when
   engine answers, or at 10:42", or "Waiting for engine to let it go, or until 10:42" when no machine holds it. The
-  board drops it when the old machine answers; the browser's own clock, when the time passes.
+  board drops it when the old machine answers; the browser's own clock, when the time passes. What the user starts on
+  the new machine asks no grant (a T3 Code thread from the dialog or a hand-off, a message into a thread, a terminal
+  session), so Cortex refuses it meanwhile itself, saying for how long (`holds.movingTo`, `notMoving` in
+  `remoteWork.ts`).
 - **Removing a machine** revokes its credential at once. Its grants have no tie to the machine's row, so they outlive
   it and hold its tasks' new placements back until they run out.
 - **Unheld tasks.** A job of a task no machine holds (Any machine, a project that runs on a machine) is granted by the

@@ -171,6 +171,40 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     expect(again).toMatchObject({ granted: false, retryAt: null });
   });
 
+  it("tells a machine that comes back of a stop that didn't reach it, though it still holds the task", async () => {
+    const { board, runner, task, fence, link } = await setup();
+    const sent = fence();
+    await link(false);
+    // The stop can't reach engine, which holds the task still.
+    await board.integrations.stopTask(task.id, "the user stopped it").catch(() => null);
+    const stopped = board.services.holds.stoppedFence(task.id);
+    expect(stopped).toBeGreaterThan(sent);
+    expect(runner.services.holds.revoked(task.id, sent)).toBe(false);
+
+    // Its count comes with what engine is owed as it connects, before anything is granted over that connection.
+    await link(true);
+    await expect.poll(() => runner.services.holds.revoked(task.id, sent)).toBe(true);
+    // What Cortex sends it after the stop isn't refused.
+    expect(runner.services.holds.revoked(task.id, stopped)).toBe(false);
+  });
+
+  it("holds a start the user asks for on the machine a task moved to, as a grant would, while the old one may start", async () => {
+    const { board, runner, laptop, task, ask, fence, link, later, clock } = await setup();
+    expect(await ask(runner, fence())).toEqual({ granted: true });
+    const grantedAt = clock.now.getTime();
+    await link(false);
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    // A message into a thread there, which starts a turn, asks no grant: Cortex holds it back instead.
+    const message = { op: "message", taskId: task.id, linkId: "link-1", text: "Go on", commandId: "c-1" } as const;
+    await expect(board.integrations.remoteWork.t3(task.id, message)).rejects.toThrow(
+      "is moving to laptop once engine has let it go",
+    );
+    // Once engine's grant has run out, it goes on to laptop (which has no such thread to answer with).
+    later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
+    const after = await board.integrations.remoteWork.t3(task.id, message)!.catch((error: unknown) => error);
+    expect(String(after)).not.toContain("is moving");
+  });
+
   it("answers nothing over a connection that isn't the machine's live one, or that hasn't been told its losses yet", async () => {
     const { board, machine, task, fence } = await setup();
     const params: StartGrantParams = { taskId: task.id, fence: fence(), jobId: "job-1" };

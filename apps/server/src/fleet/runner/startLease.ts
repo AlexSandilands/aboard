@@ -137,6 +137,7 @@ export function startLeaseFor(deps: StartLeaseDeps, job: LeasedJob, signal?: Abo
 
   return {
     holds() {
+      if (signal?.aborted) throw signal.reason;
       notRevoked();
       if (!current()) refuse(`its leave from the board to start ran out, or ${deps.machineName()} lost its connection`);
     },
@@ -162,7 +163,8 @@ export function startLeaseFor(deps: StartLeaseDeps, job: LeasedJob, signal?: Abo
           throw error;
         }
         if (reply.granted) {
-          // Kept or stopped while the answer came: what it says now counts.
+          // Kept or stopped while the answer came, or the job cancelled (a stop, its timeout): what it says now counts.
+          if (signal?.aborted) throw signal.reason;
           notRevoked();
           if (current()) return;
           // The answer came after the grant it gave had run out, or over a connection gone since: asked again, a few times.

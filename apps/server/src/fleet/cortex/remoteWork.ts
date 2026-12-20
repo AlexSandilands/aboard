@@ -1227,6 +1227,22 @@ export function createRemoteWork(deps: {
     return sentCommand<T>(kind, { machineId: machine.id, projectId }, rest, taskId, signal, true, stillWanted);
   };
 
+  /**
+   * A start the user asks for on the machine holding a task (a T3 Code thread, a message into one, a terminal session)
+   * asks no start grant, so it waits here as a job's grant would: while the machine the task moved from may still start
+   * it (ADR 0048, `holds.movingTo`).
+   */
+  const notMoving = (taskId: string, machine: { id: string; name: string }): void => {
+    const moving = services().holds.movingTo(taskId, machine.id);
+    if (!moving) return;
+    const minutes = Math.max(1, Math.ceil((Date.parse(moving.until) - now()) / 60_000));
+    throw new AppError(
+      "CONFLICT",
+      `${taskLabel(services().tasks.summary(taskId))} is moving to ${machine.name} once ${moving.fromName} has let it go: ` +
+        `nothing starts there until then, at most ${minutes} minute${minutes === 1 ? "" : "s"}`,
+    );
+  };
+
   return {
     holder: holderOf,
     can: (machineId, capability) => deps.fleet.can(machineId, capability),
@@ -1235,6 +1251,7 @@ export function createRemoteWork(deps: {
       const machine = holderOf(taskId);
       if (!machine) return null;
       return (async () => {
+        if (request.op === "start" || request.op === "launch" || request.op === "message") notMoving(taskId, machine);
         // A machine keeps no copy (ADR 0042): the task goes with the request, and a thread started is linked here.
         const images = request.op === "start" ? (request.input.attachmentIds ?? []) : [];
         await sendLaunchImages(machine, taskId, images);
@@ -1277,6 +1294,7 @@ export function createRemoteWork(deps: {
       const machine = holderOf(taskId);
       if (!machine) return null;
       return (async () => {
+        notMoving(taskId, machine);
         const carried = await carriedOf(machine, taskId);
         const answer = await askNow(
           machine,

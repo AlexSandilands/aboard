@@ -7,7 +7,10 @@ import { startLeaseFor, type StartLeaseDeps } from "./startLease.ts";
 // The runner's side of the start lease (ADR 0048): a grant holds over the connection it was asked on, for less than
 // START_GRANT_MS from when it was asked, on the wall clock and the monotonic one both.
 
-function setup(answer: () => StartGrantReply | Promise<StartGrantReply> = () => ({ granted: true })) {
+function setup(
+  answer: () => StartGrantReply | Promise<StartGrantReply> = () => ({ granted: true }),
+  signal?: AbortSignal,
+) {
   const clock = { wall: Date.parse("2026-12-20T10:00:00Z"), mono: 1_000 };
   let epoch: number | null = 7;
   let revokedBelow = 0;
@@ -32,7 +35,7 @@ function setup(answer: () => StartGrantReply | Promise<StartGrantReply> = () => 
       return Promise.resolve();
     },
   };
-  const lease = startLeaseFor(deps, { id: "job-1", taskId: "task-1", fence: 3, runId: "run-1" });
+  const lease = startLeaseFor(deps, { id: "job-1", taskId: "task-1", fence: 3, runId: "run-1" }, signal);
   return {
     lease,
     asks,
@@ -187,6 +190,18 @@ describe("a start grant", () => {
       { id: "j", taskId: "t", fence: 1 },
     );
     expect(await refusal(() => lease.check())).toContain("isn't connected");
+  });
+
+  it("lets nothing start once the job was cancelled while its grant was asked, though the answer grants it", async () => {
+    const job = new AbortController();
+    const cancelled = new Error("the review timed out");
+    const { lease } = setup(() => {
+      // Cancelled (a stop, its timeout) while the ask is out; the task's count didn't move, so Cortex grants it.
+      job.abort(cancelled);
+      return { granted: true };
+    }, job.signal);
+    await expect(lease.check()).rejects.toBe(cancelled);
+    expect(() => lease.holds()).toThrow(cancelled);
   });
 
   it("doesn't fall back on the grant it has once a stop or loss came while it asked again", async () => {
