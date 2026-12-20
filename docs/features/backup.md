@@ -131,7 +131,7 @@ is put on the list only once it is checked, and never into a board that is there
 
 The CLI's data dir is `CORTEX_HOME`'s when it is set, as the launcher reads it, else `HOME`'s, as a cloud host sets it,
 else Cortex's default. It is never a `HOME` that holds the board server's data from before Cortex (opening that would
-upgrade it, and only a [bring](board-moves.md) reads it) or a runner's (`folderKind`, `offline` in `backupCli.ts`). A
+upgrade it, and only a [bring](board-moves.md) reads it) or a runner's (`folderKind`, `offline` in `cli/backup.ts`). A
 board database alone with no runner's mark, beside a Cortex at its default place, may be either: the CLI asks for
 `CORTEX_HOME` rather than guess, and one it can't tell at all is refused the same way. For an old board's or a runner's
 `HOME` it uses Cortex's default only when a Cortex is there; otherwise it refuses, naming what is missing, rather than
@@ -158,7 +158,7 @@ Sail, Fleet and the Logbook had their names has its tables and stored values ren
 [ADR 0024](../decisions/0024-sail-fleet-logbook.md)). The CLI writes the database directly, so it refuses while
 the server runs on the data dir, and the server has no route that takes a dump file. Stop the server first, or
 restore the task from Settings (below). The CLI reads only where the data is from the server's env: it needs none of
-its sign-in variables (`offline` in `backupCli.ts`).
+its sign-in variables (`offline` in `cli/backup.ts`).
 
 Pasted images are copied next to the JSON and copied back by a restore; see [attachments.md](attachments.md).
 
@@ -305,7 +305,7 @@ Boards can share one repo, and the setup offers a new board the one another boar
 - **An archived board** isn't backed up again until it is restored. Its folder in the repo stays as it was, and so does
   a deleted board's: only the user deletes that.
 - **The CLI** is about the first board, whether or not the server runs, unless `--board <name or id>` names another
-  (`targetOf` in `backupCli.ts`). Importing to an archived board or restoring a task there is refused; exporting isn't.
+  (`targetOf` in `cli/backup.ts`). Importing to an archived board or restoring a task there is refused; exporting isn't.
 - **Move tasks…** lists the other boards' folders among the machines, so tasks can go from one board to another through
   a repo they share.
 

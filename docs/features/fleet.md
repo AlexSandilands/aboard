@@ -448,7 +448,7 @@ calls back through it. It is the only way a machine is reached.
 **Joining** takes [a code from the board](#joining-with-a-code). The credential the machine gets for it is an ordinary
 [device](cortex.md#devices) of the kind `runner`.
 
-`connect` (`connectCli.ts`) asks the board who it is, refuses when the machine already works for another, and writes
+`connect` (`cli/connect.ts`) asks the board who it is, refuses when the machine already works for another, and writes
 `connection.json` (address, credential, the board's id and name) in the runner's data dir, readable by the user only
 (`privateFile.ts`: mode 0600; on Windows a protected DACL with one entry, Full control for the SID of the user the
 process runs as, taken from its token rather than looked up by name, set in one update by Windows PowerShell and read
@@ -1014,7 +1014,7 @@ While a machine holds a task, Cortex still has the task and does everything to i
   or sent (`sail.ranOn`, for a machine picked on Any machine) and kept when the task leaves the machine.
 - **Review.** Cortex keeps a task's [review rounds](local-review.md#a-task-a-machine-holds): its watchdog nudges the
   task's T3 thread on the machine (`withMachineThreads` sends the message as a job), then runs the board reviewer there
-  through the task-less operation `review.task` (`contracts/reviewJobs.ts`, `fleet/runner/reviewOperation.ts`),
+  through the task-less operation `review.task` (`contracts/reviews/reviewJobs.ts`, `fleet/runner/reviewOperation.ts`),
   with the task's images and under the round's own job id, so a round sent again while it runs there joins it.
 - **Its sessions' and threads' status is read from the machine.** Nothing on the machine links them, so after each read
   of its log Cortex asks for the status of the sessions and T3 threads linked to its tasks there
@@ -2095,7 +2095,7 @@ default, and a read is refused while either is off:
   from them. A machine that isn't on the server's list of machines (a second board's row for one that works for the
   first) can't be switched: `PATCH /api/fleet/:id` answers `CONFLICT` rather than leaving it sharing.
 - **The machine's own**, which only its owner sets, on the machine: `<id>-server share-sessions on|off`
-  (`shareSessionsCli.ts`; with no argument it prints both switches). It is a private file in the runner's data dir,
+  (`cli/shareSessions.ts`; with no argument it prints both switches). It is a private file in the runner's data dir,
   `share-sessions.json` (`fleet/runner/sessionSharing.ts`), one for the machine and not per board, as
   `connection.json` is. No route, settings push or Fleet call writes it: the stores read it through
   `RunnerScope.sessionSharing`, which can only read. The runner reads it at every ask, so a change applies without a
