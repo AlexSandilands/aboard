@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { RunGit } from "../integrations/backup.ts";
+import type { RunGit } from "../integrations/backup/backup.ts";
 import { defaultBranchOf } from "./worktrees.ts";
 
 // An epic's integration branch (docs/features/epics.md#delivery): made on origin from origin's default branch when the

@@ -48,7 +48,7 @@ import {
   WrenchIcon,
 } from "lucide-react";
 import { useState } from "react";
-import { SettingsLink, SettingsNote, SettingsRow, StatusDot } from "~/components/settings/settingsLayout";
+import { SettingsLink, SettingsNote, SettingsRow, StatusDot } from "~/components/settings/shell/settingsLayout";
 import {
   DetailBody,
   DetailHeader,
@@ -60,7 +60,7 @@ import {
   SplitListGroup,
   SplitListItem,
 } from "~/components/settings/agents/SplitCard";
-import { FROM_SETTINGS_LIST } from "~/components/settings/settingsNavigation";
+import { FROM_SETTINGS_LIST } from "~/components/settings/shell/settingsNavigation";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { AskAgentMenu } from "~/components/handoff/HandoffActions";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";

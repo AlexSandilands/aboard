@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, CLOUD_MCP_NAME, LOCAL_MCP_NAME, RUN_MCP_NAME } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentArgs, claudeDriver, type AgentArgsInput } from "./headlessAgent.ts";
-import { codexArgs, codexDriver } from "./headlessDrivers.ts";
+import { agentArgs, claudeDriver, type AgentArgsInput } from "./agents/headlessAgent.ts";
+import { codexArgs, codexDriver } from "./agents/headlessDrivers.ts";
 import { ownMcpArgs } from "./remoteTerminal.ts";
-import { otherBoardNames, otherBoardsIn } from "./userMcp.ts";
+import { otherBoardNames, otherBoardsIn } from "./agents/userMcp.ts";
 
 // A run or session the board starts has exactly one board: its own server under RUN_MCP_NAME, with the user's other
 // entries for a board switched off (docs/features/mcp.md#connector-names). Antigravity's is in acp/driver.test.ts.

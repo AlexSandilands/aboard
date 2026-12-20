@@ -1,7 +1,7 @@
 import type { AgentHarness } from "@repo/contracts";
 import { useEffect } from "react";
 import { HarnessIcon } from "~/components/sessions/SessionParts";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { MenuItem } from "~/components/ui/menu";
 import { api } from "~/lib/api";
 import { useMachineFocus } from "~/state/fleet";

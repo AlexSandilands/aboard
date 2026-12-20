@@ -5,7 +5,7 @@ import { dirname, win32 } from "node:path";
 import { messageOf } from "./integrations/util.ts";
 
 // JSON files in the data dir that hold a credential, readable by the user only: connection.json
-// (fleet/connectionFile.ts) and a local Cortex's cookie-secret.json (signInConfig.ts).
+// (fleet/runner/connectionFile.ts) and a local Cortex's cookie-secret.json (signInConfig.ts).
 
 /** The files whose Windows ACL this process has made the user's alone, by writing them or as it read them. */
 const restricted = new Set<string>();

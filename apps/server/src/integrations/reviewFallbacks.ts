@@ -20,8 +20,8 @@ import { AppError } from "../errors.ts";
 import { renderTaskDetail } from "../mcp/format.ts";
 import type { Services } from "../services/types.ts";
 import { messageOf } from "./util.ts";
-import { headlessPrompt, type HeadlessJob, type HeadlessReview } from "./headlessReview.ts";
-import type { T3Integration, ThreadLink } from "./t3.ts";
+import { headlessPrompt, type HeadlessJob, type HeadlessReview } from "./agents/headlessReview.ts";
+import type { T3Integration, ThreadLink } from "./t3/t3.ts";
 import type { Logger } from "./util.ts";
 
 /** How long a nudged thread (or a round the user opened and a thread then took) gets before the next fallback. */

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { InfoHover } from "~/components/settings/settingsLayout";
+import { InfoHover } from "~/components/settings/shell/settingsLayout";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 
 /** A labelled form row with an optional one-line hint under it and the rest behind an info button by the label. */

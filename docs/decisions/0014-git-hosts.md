@@ -19,7 +19,7 @@ head), the merge gate and early-PR logic, which read only the `PrSnapshot`.
 - **A definition per host kind** in `packages/contracts/src/gitHosts.ts`: its name, its main site, what it calls a pull
   request, the CLI it borrows a sign-in from (name, label, login command), and `claimsHost()`, which hosts are its own
   by name. Pure, so the server and the web app share it. Only `github` exists.
-- **A `GitHost` per kind on the server** (`apps/server/src/integrations/gitHost.ts`): its status, which hosts it
+- **A `GitHost` per kind on the server** (`apps/server/src/integrations/git/gitHost.ts`): its status, which hosts it
   serves and reaches, the reads, `readSnapshots`, merges (`merge`, `mergeTarget`, `mergeAt`), reviews and threads,
   `ensurePr`, `setPrBody`, sub-issues, `createRepo`, `agentHints` (the CLI commands a fix prompt gives an agent) and
   its CI (`GitHostCi`: a pull request's checks, a CI run with its jobs, a job's log and rerunning a run's failed jobs,
@@ -36,8 +36,8 @@ head), the merge gate and early-PR logic, which read only the `PrSnapshot`.
   what callers branch on.
 - **A host's snapshot judges each check by its newest run**, as GitHub's merge box does, and only required checks
   decide `checks` when any is required. `readSnapshots`'s doc says so for the next host.
-- **Only `integrations/github*.ts` touch GitHub**: nothing else imports `gh.ts`, `githubApi.ts` or the GraphQL code.
-  `apps/server/src/integrations/gitHostBoundary.test.ts` fails otherwise.
+- **Only `integrations/git/github*.ts` touch GitHub**: nothing else imports `gh.ts`, `githubApi.ts` or the GraphQL code.
+  `apps/server/src/integrations/git/gitHostBoundary.test.ts` fails otherwise.
 
 ## Consequences
 

@@ -3,7 +3,7 @@
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";

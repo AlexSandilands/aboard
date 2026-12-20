@@ -137,7 +137,7 @@ the return key
 ([ADR 0026](decisions/0026-cortex-sign-in-and-devices.md), [ADR 0035](decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md),
 [Cortex](features/cortex.md#the-guard)). Host must be the server's own address, and so must an Origin, when there is one.
 With Tailscale sign-in, a request that came in on `serve/tailscale.sock` is checked by its `X-Forwarded-Host` instead,
-which serve always sets there; only on that socket is serve's login header believed (`http/serveSocket.ts`,
+which serve always sets there; only on that socket is serve's login header believed (`integrations/signIn/serveSocket.ts`,
 [Tailscale](features/cortex.md#tailscale)).
 
 - **`local` sign-in:** a caller on this computer needs no credential and is the owner. Its checks are the localhost
@@ -325,14 +325,14 @@ runner: Cortex hands it to the task's machine or answers `NEEDS_RUNNER`
 ([what needs a runner](features/cortex.md#what-needs-a-runner)).
 
 - **Git hosts (GitHub):** every call to a git host goes through a `GitHost`, picked for a host name by the
-  `GitHosts` registry (`integrations/gitHost.ts`, `gitHosts.ts`; [ADR 0014](decisions/0014-git-hosts.md)). The
+  `GitHosts` registry (`integrations/git/gitHost.ts`, `gitHosts.ts`; [ADR 0014](decisions/0014-git-hosts.md)). The
   host-neutral PR poller (`prPoller.ts`) reads PR links in batches (every 20 seconds for PRs that are changing, down to
   every 30 minutes for finished ones), and `prMerge.ts` merges on request with the board's own guards. GitHub's host
   (`githubHost.ts`) uses GraphQL and REST. On Cortex its token comes from the server's own GitHub App
   (`githubApp.ts`, [ADR 0034](decisions/0034-cortex-reaches-github-through-its-own-app.md),
   [Cortex](features/cortex.md#github)); on a runner, from `gh` ([ADR 0006](decisions/0006-github-graphql-via-gh-token.md)). See [github-prs.md](features/github-prs.md). What
   headless runs read goes through the same `GitHost`, served to the run as its
-  [run tools](features/sail.md#run-tools). Nothing outside `integrations/github*.ts` imports `gh.ts`,
+  [run tools](features/sail.md#run-tools). Nothing outside `integrations/git/github*.ts` imports `gh.ts`,
   `githubApi.ts` or the GraphQL code.
 - **T3 Code:** on a runner, discovery every 60 seconds from `~/.t3/userdata/server-runtime.json`, live thread status
   every 20 seconds while a token is set (a runner polls whether or not a browser is open; Cortex asks the machines for
@@ -343,7 +343,7 @@ runner: Cortex hands it to the task's machine or answers `NEEDS_RUNNER`
   outbound call that isn't to a git host or T3 Code. See [token-usage.md](features/token-usage.md#litellms-price-list).
 - **Issue import:** not a timer. A task created with a `sourceUrl` starts a background job: Cortex reads a GitHub issue
   through its git host and makes the task from it. Only the optional summary needs a machine: a connected one runs it on
-  the import's provider (`headlessImport.ts`, `fleet/importOperations.ts`), and with summaries off, no model for them or
+  the import's provider (`headlessImport.ts`, `fleet/runner/importOperations.ts`), and with summaries off, no model for them or
   no machine to take one, the task keeps the issue as written (`issueImport.ts`); imports left pending by a restart resume at startup. See
   [issue-import.md](features/issue-import.md).
 - **Agent sessions:** on a runner, every 20 seconds while a session is linked (whether or not a browser is open), the status

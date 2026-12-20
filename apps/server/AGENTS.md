@@ -12,6 +12,29 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   `db/database.ts`.
 - `integrations/*` talks to the outside world (`gh`, T3 Code, `claude -p`). Inject process and network
   calls so tests can fake them (see `test/fakeT3Socket.ts`).
+- A feature that spans layers and has its own lifecycle (a move, a board's runtime, Fleet) gets a top-level folder;
+  its business logic is still a service's, and its routes and tools stay in `http/` and `mcp/`.
+
+### The folders of `src/`
+
+| Folder                                        | What is in it                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/`                                   | Business logic, one service per area; `access/` is sign-in, devices and secrets, `machines/` the machines' records, `backup/` backups                                                                                                                                                                                                                                       |
+| `db/`                                         | `database.ts` (transactions, migrations), `repos/` (each table's SQL), `migrations/`                                                                                                                                                                                                                                                                                        |
+| `http/`                                       | The Hono app's routes (`routes/`), the two guards, and the server's own pages (`pages.ts`)                                                                                                                                                                                                                                                                                  |
+| `mcp/`                                        | The MCP server, its tools (`tools/`) and their text                                                                                                                                                                                                                                                                                                                         |
+| `integrations/`                               | The outside world: `git/` (gh, GitHub, PR polling and merges), `t3/`, `agents/` (headless drivers, providers, sessions), `acp/`, `usage/`, `backup/`, `bucket/`, `signIn/` (sign-in providers, the Tailscale serve socket); `index.ts` wires them all                                                                                                                       |
+| `fleet/`                                      | Machines ([fleet.md](../../docs/features/fleet.md)): `cortex/` is Cortex's side (the connections, the client, sync, sending work), `runner/` a runner's (its connection out, jobs, operations, its per-board stores and call routing), `shared/` what both ends use. Tests of a Cortex and a runner together are in `fleet/` itself. Nothing in `runner/` imports `cortex/` |
+| `sail/`                                       | Sail's engine, its automations (`automations/`), its agent actions (`actions.ts`) and room counts (`capacity.ts`)                                                                                                                                                                                                                                                           |
+| `boards/`                                     | The boards of a server and their runtimes: the host, each board's store, machines shared between boards ([boards.md](../../docs/features/boards.md))                                                                                                                                                                                                                        |
+| `serverMoves/`, `projectMoves/`, `oldBoards/` | The three moves: the whole server to another host ([server-moves.md](../../docs/features/server-moves.md)), a project to another board ([project-moves.md](../../docs/features/project-moves.md)), and bringing the old board server's boards in ([board-moves.md](../../docs/features/board-moves.md))                                                                     |
+| `osService/`                                  | The OS background service that runs this computer's Cortex or runner (systemd, launchd, Windows)                                                                                                                                                                                                                                                                            |
+| `cli/`                                        | The command-line entry points: `connect`, `sign-in` and `share-sessions`, which `main.ts` dispatches to, and `backup`, a script of its own (`pnpm backup`); `oldBoards/cli.ts` and `osService/cli.ts` are their features' own                                                                                                                                               |
+| `dev/`                                        | Seed data for the sandbox and demos                                                                                                                                                                                                                                                                                                                                         |
+| `test/`                                       | The harness and fakes tests share                                                                                                                                                                                                                                                                                                                                           |
+
+The root holds the boot path (`main.ts`, `run.ts`, `server.ts`, `app.ts`, `context.ts`, `config.ts`) and small
+modules everything uses (`errors.ts`, `bus.ts`, `sse.ts`, `logging.ts`, `privateFile.ts`).
 
 ## Rules
 
@@ -35,16 +58,19 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
 - Machines reach Cortex at two paths: `/fleet/join`, where one swaps a short code for a `runner` device's credential
   ([ADR 0031](../../docs/decisions/0031-a-machine-joins-with-a-short-code.md)), and `GET /fleet/connect`, where it
   opens its connection with that credential ([ADR 0027](../../docs/decisions/0027-runners-connect-outward.md)). A
-  runner's credential opens nothing else of the board. Cortex's calls go back through that connection into the runner's
-  own app, so a new Fleet call needs nothing for it. The only thing a machine asks over it is `ask` frames, its agents'
-  MCP calls passed through ([ADR 0042](../../docs/decisions/0042-runners-pass-every-call-through-to-cortex.md)):
-  answer one only through `fleetSync.ask`, for a board that lists the machine, never by acting on what the frame says
-  itself.
+  runner's credential opens nothing else of the board but `GET /api/session`, which says who it is (`isRunnerPath`).
+  Cortex's calls go back through that connection into the runner's own app, so a new Fleet call needs nothing for it.
+  What a machine asks over it is `ask` frames
+  ([ADR 0042](../../docs/decisions/0042-runners-pass-every-call-through-to-cortex.md)): its agents' MCP calls passed
+  through (`callTool`), and a task's image, a task found by its number, a start's last check, a task's links and a run's
+  tools (`attachment`, `findTask`, `startCheck`, `taskLinks`, `callRunTool`, `findRunPr`). Answer one only through
+  `fleetSync.ask` (`answer` in `fleet/cortex/sync.ts`), for a board that lists the machine, never by acting on what
+  the frame says itself.
 - The runner's side is its machine API, `/fleet/*`, with its descriptor and update routes kept under `/machine/*`, so
   two versions can still tell each other to update ([ADR 0024](../../docs/decisions/0024-sail-fleet-logbook.md)). Its
   listener answers only the descriptor; every other call comes over the connection the runner opened, which is the
   credential (`machinePairingOf(c)` says which board sent it). Register its routes in `http/routes/fleetApi.ts`.
-  Cortex's side is `integrations/fleet/` and `integrations/fleetClient.ts`: talk to a connected machine through
+  Its code is `fleet/runner/`. Cortex's side is `fleet/cortex/`: talk to a connected machine through
   `integrations.fleet.request`, which refuses a machine that isn't connected.
 - Cortex has no folders, terminals or agents ([Cortex](../../docs/features/cortex.md)), and `project.workspaceRoot`
   is null. Code that uses the user's computer answers `needsRunner(…)` there and runs on a runner: a new method of
@@ -57,7 +83,7 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
   than the request it runs in says who with `asRequester`.
 - Work that belongs to no task is decided by Cortex, run by run, and sent to a machine as a job
   ([ADR 0044](../../docs/decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)). Ask `workMachine` /
-  `taskWorkMachine` (`integrations/fleet/workWait.ts`) where a run goes, `services.workPlaces` what was chosen, never
+  `taskWorkMachine` (`fleet/cortex/workWait.ts`) where a run goes, `services.workPlaces` what was chosen, never
   `project.runOn`, and settle a run's machine as it is recorded (`sentTo`). An automation is switched on for anyone but the
   signed-in owner only through `services.automationRequests`.
 - Print a task's number with `taskLabel`, never `#${task.number}`: a task a machine numbered while the board couldn't

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BundleSkill } from "./automationBundle.ts";
+import { BundleSkill } from "./sail/automationBundle.ts";
 import { SkillFiles, SkillName } from "./skillSync.ts";
 
 // A skill is written on every machine the board has, Windows ones too, where some names can't be a file or folder.

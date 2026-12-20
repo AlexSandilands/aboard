@@ -20,18 +20,18 @@ import {
 import type { Context, MiddlewareHandler } from "hono";
 import type { Config } from "../config.ts";
 import { scrub } from "../logging.ts";
-import type { DevicesService } from "../services/devices.ts";
+import type { DevicesService } from "../services/access/devices.ts";
 import { publicOrigin, type SignInConfig } from "../signInConfig.ts";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
 import { addressKind } from "./addresses.ts";
 import { readSessionCookie } from "./authCookies.ts";
 import { LOCAL_OWNER, fromPage, ownerAtBrowser, setCaller } from "./caller.ts";
 import { forbidden, peerAddress, unauthorized } from "./guard.ts";
-import { cameThroughServe } from "./serveSocket.ts";
+import { cameThroughServe } from "../integrations/signIn/serveSocket.ts";
 import { readForwarding } from "./proxy.ts";
 import { isConnectPath, resourceMetadataPath, resourceOpens } from "./connectPaths.ts";
 import { isMoveApiPath } from "./movePaths.ts";
-import type { ConnectorAccess } from "../services/connectorAccess.ts";
+import type { ConnectorAccess } from "../services/access/connectorAccess.ts";
 
 export const SIGNED_OUT_PATH = "/auth/signed-out";
 
@@ -213,7 +213,7 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     const hosts = local ? localHosts(config.port, config.webPort) : new Set([host]);
     // On the socket `tailscale serve` reaches (Tailscale sign-in), serve sends `Host: localhost` and the address the
     // browser asked for in X-Forwarded-Host, which it always sets: connecting there is the proof it is serve, so that is
-    // the address to check, and it has to be there (http/serveSocket.ts).
+    // the address to check, and it has to be there (integrations/signIn/serveSocket.ts).
     const askedFor = cameThroughServe(c) ? c.req.header("x-forwarded-host") : c.req.header("host");
     if (!otherComputer && !hosts.has(askedFor?.toLowerCase() ?? "")) {
       logRefusal("host", `it asked for another host than ${host}`);

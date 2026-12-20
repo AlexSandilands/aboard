@@ -9,13 +9,13 @@ import {
   type NewJoinCode,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { JOIN_CODE_TTL_MS } from "../services/joinCodes.ts";
+import { JOIN_CODE_TTL_MS } from "../services/machines/joinCodes.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 
 // Joining with a short code over http (ADR 0031). What follows once the machine connects is in
-// integrations/fleet/join.test.ts.
+// fleet/runner/join.test.ts.
 
 const LAN = "192.168.1.30";
 /** A Cortex for this computer (ADR 0041), where the owner on it makes codes for machines on their network. */

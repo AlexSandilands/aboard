@@ -40,7 +40,7 @@ The outline was decided with the owner on #345 (2026-12-14).
 - **The return needs the state the server sent the browser out with**, once, within ten minutes, from the signed-in
   owner. A forged, reused or late state is refused, and so is a code GitHub won't trade.
 - **One connection per server, not per board.** It is in `server.sqlite`'s `secrets` table, sealed with the cookie secret
-  as #388's secrets are (`services/secrets.ts`), so it outlives a board, a new board has it at once, and connecting or
+  as #388's secrets are (`services/access/secrets.ts`), so it outlives a board, a new board has it at once, and connecting or
   disconnecting applies to every board. A restore from the bucket brings it back; a new cookie secret makes it unreadable,
   and the owner connects again.
 - **The private key never leaves the server**: no API answer, log, dump or the browser has it. What the web app sees is

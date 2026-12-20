@@ -11,7 +11,7 @@ import {
   type MachinePick,
   type RunMachine,
 } from "@repo/contracts";
-import { taskRunsOn } from "../services/runOn.ts";
+import { taskRunsOn } from "../services/machines/runOn.ts";
 import type { Services } from "../services/types.ts";
 import { improveMachineOf } from "./automations/improveAutomations.ts";
 import type { Automation, Candidate } from "./types.ts";
@@ -94,7 +94,7 @@ const CLOUD_MACHINE_AUTOMATIONS: ReadonlySet<string> = new Set([
   SAIL_IMPROVE,
 ]);
 
-/** These start a task's agent through the hand-over (`handOverFirst`, integrations/fleet/startOn.ts), not as a run sent here. */
+/** These start a task's agent through the hand-over (`handOverFirst`, fleet/cortex/startOn.ts), not as a run sent here. */
 const HANDS_OVER: ReadonlySet<string> = new Set([SAIL_START_PLANNED, SAIL_TASK_SESSIONS]);
 
 /** Whether an automation can be switched on at Cortex: it runs there, or Cortex sends its runs to machines. */
@@ -113,7 +113,7 @@ const customOf = (s: Services, key: string): CustomAutomation | null => {
   }
 };
 
-/** Where a run goes now, or why none can take it (integrations/fleet/workWait.ts). */
+/** Where a run goes now, or why none can take it (fleet/cortex/workWait.ts). */
 type WorkMachine = { machine: RunMachine; wait: null } | { machine: null; wait: unknown };
 
 /**
@@ -138,7 +138,7 @@ export function cloudPlacement(
     taskWorkMachine: (taskId: string, needsAgent: boolean) => WorkMachine;
     /** Whether a run of work in a project can go to this machine now: Improve automations' run for its own runs. */
     onMachine?: (machineId: string, projectId: string, needsAgent: boolean) => WorkMachine;
-    /** The machine for a task on Any machine now (integrations/fleet/picking.ts). */
+    /** The machine for a task on Any machine now (fleet/cortex/picking.ts). */
     pick?: (taskId: string, roomOf?: (machineId: string) => number) => MachinePick;
   },
 ): Placement {

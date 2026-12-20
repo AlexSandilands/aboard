@@ -3,22 +3,17 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   FLEET_SERVER_MOVE_PATH,
-  FLEET_SERVER_MOVE_RELAY_PATH,
   SERVER_LAUNCHER_NAME,
   SERVER_MOVE_ALLOW_PATH,
   SERVER_MOVE_ARRIVE_MS,
   SERVER_MOVE_BACK_PATH,
   SERVER_MOVE_HELLO_PATH,
   SERVER_MOVE_KEEP_MS,
-  SERVER_MOVE_KEY_HEADER,
   SERVER_MOVE_KEY_PATH,
-  SERVER_MOVE_PROTOCOL,
-  SERVER_MOVES_PATH,
   ServerMoveHello,
   ServerMoveHostInfo,
   ServerMoveKey,
   ServerMoveMissing,
-  ServerMoveReceiverStatus,
   isServerMoveOver,
   type ArrivedServerView,
   type BoardMoveRefusal,
@@ -27,11 +22,11 @@ import {
   type ServerMoveManifest,
   type ServerMoveMachine,
   type ServerMovePreview,
-  type ServerMoveRunnerView,
   type ServerMoveSecrets,
   type ServerMoveSignIn,
   type ServerMoveStage,
   type ServerMoveTarget,
+  type ServerMoveReceiverStatus,
   type ServerMoveView,
   type StartedServerMove,
 } from "@repo/contracts";
@@ -42,91 +37,19 @@ import type { ServerMoveRecord } from "../db/repos/serverMoves.ts";
 import type { ServerMachineRecord } from "../db/repos/serverMachines.ts";
 import { SERVER_SCHEMA_VERSION } from "../db/serverDatabase.ts";
 import { AppError } from "../errors.ts";
-import type { SecretsService } from "../services/secrets.ts";
+import type { SecretsService } from "../services/access/secrets.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { moveRefusals } from "./checks.ts";
 import { publicOrigin } from "../signInConfig.ts";
-import { RETURN_KEY_SECRET, keyHashOf, moveOrigin, newServerMoveId, type ReceiverData } from "./receiver.ts";
+import { RETURN_KEY_SECRET, keyHashOf, moveOrigin, newServerMoveId } from "./receiver.ts";
+import { receiverDataOf, senderDataOf, type SenderData } from "./journal.ts";
 import { deviceOfMachine, machinesOf, repointMachines, requestMachine } from "./runners.ts";
+import { Unreachable, createNewCortexCalls, forgotMove, viaRunner } from "./senderCalls.ts";
 import { makeSnapshot, readPart, serverMoveDir, sourceOf, type SnapshotBoard } from "./snapshot.ts";
 
 // The old Cortex's side of a server move (ADR 0043, docs/features/server-moves.md). It makes every call: to a Cortex
 // the owner installed, at its address, or to the one a joined machine's runner starts for the move, over that runner's
 // connection. Every step can be taken again after a lost answer or a restart.
-
-/** What the old Cortex keeps of a move beside the columns. */
-export interface SenderData {
-  stage: ServerMoveStage;
-  targetKind: ServerMoveTarget["kind"];
-  /** Where it goes, in words. */
-  to: string;
-  machineId?: string | null;
-  /** Moving to a machine: how its Cortex signs in, without a provider's secrets, which stay in memory (`providerSecrets`). */
-  signIn?: ServerMoveSignIn | null;
-  /** The new Cortex's address. */
-  address: string | null;
-  /** Moving to an installed Cortex: the owner's yes in the browser. */
-  secret?: string;
-  state?: string;
-  key?: string;
-  /** The move's id on the new Cortex (the same as here, but for an installed one). */
-  remoteId?: string;
-  /** Moving back: the move that brought the server here. */
-  backFrom?: string | null;
-  /**
-   * After the switch the new Cortex is reached only through its machine's runner: a Move back to a machine's Cortex
-   * at no https address of its own. That runner then stays here until Finish, as the way to it. Unset on moves
-   * started before it was recorded, which went by the sign-in (`local`).
-   */
-  viaRunner?: boolean;
-  error: string | null;
-  /**
-   * A device or passkey was revoked here while rolling back: only this host has the revoke, so the move doesn't go on
-   * at the new one, and the roll back carries on until it lets it.
-   */
-  revokedHere?: boolean;
-  refusals: BoardMoveRefusal[];
-  /** The boards this move archived, which it turns back on if it doesn't go ahead. */
-  archived?: string[];
-  manifest?: ServerMoveManifest;
-  progress: { done: number; total: number } | null;
-  /** Commit was asked for: the new Cortex may run on the copy from then on. */
-  commitSent?: boolean;
-  switchedAt?: string;
-  /** Confirm was asked for: the new Cortex may run its boards from then on, so this one never turns its own back on. */
-  confirmSent?: boolean;
-  confirmed?: boolean;
-  setupLink?: string | null;
-  runners: ServerMoveRunnerView[];
-  ownerSignedIn: boolean;
-  connectCommand?: string | null;
-  keptUntil?: string | null;
-  /** Why the move is to be ended, once the new Cortex can be told. */
-  aborting?: string;
-  dismissed?: boolean;
-}
-
-/** The new Cortex can't be reached, or failed for a while: the step is tried again later. */
-class Unreachable extends Error {}
-/** The new Cortex refused a call, with the status it answered. */
-class Refused extends AppError {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super("CONFLICT", message);
-  }
-}
-/**
- * The new Cortex knows neither this move nor its credential (401, 404): rebuilt empty, say. While rolling back, that is
- * as good as gone, so the owner can end it here.
- */
-const forgotMove = (error: unknown): boolean =>
-  error instanceof Refused && (error.status === 401 || error.status === 404);
-
-/** Whether the calls to the new Cortex go through its machine's runner after the switch too. */
-const viaRunner = (data: SenderData): boolean =>
-  data.targetKind === "machine" && (data.viaRunner ?? data.signIn?.kind === "local");
 
 /** The owner cancelled the move while a step was under way. */
 class Aborted extends Error {
@@ -140,7 +63,6 @@ const BRINGING = "Boards are being brought in. Wait for that to end, then move t
 const ALLOW_MS = 10 * 60_000;
 /** Where a move ends: nothing is sent to the new Cortex with its key after these. */
 const ENDED = new Set<ServerMoveStage>(["failed", "cancelled", "rolled-back", "done"]);
-const CALL_TIMEOUT_MS = 60_000;
 const TRIES = 3;
 const RETRY_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
 /** How often the new Cortex is asked how the runners and the owner's sign-in are doing, while the owner checks. */
@@ -225,7 +147,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   let verifyTimer: NodeJS.Timeout | null = null;
   let closed = false;
 
-  const dataOf = (move: ServerMoveRecord) => move.data as unknown as SenderData;
+  const dataOf = senderDataOf;
   const recordOf = (id: string): ServerMoveRecord => {
     const move = store.serverMoves.get(id);
     if (!move || move.side !== "from") throw new AppError("NOT_FOUND", "No such move");
@@ -273,111 +195,10 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
 
   // --- Talking to the new Cortex ---
 
-  const machineOf = (id: string | null | undefined): ServerMachineRecord => {
-    const machine = machinesOf(host).find((m) => m.id === id);
-    if (!machine) throw new AppError("NOT_FOUND", "That machine isn't one of this server's any more");
-    return machine;
-  };
-
-  /** A call to the new Cortex's move API: over the machine's connection until the switch, then at its address. */
-  async function call(
-    move: ServerMoveRecord,
-    method: string,
-    path: string,
-    { json: payload, bytes, direct = false }: { json?: unknown; bytes?: Uint8Array; direct?: boolean } = {},
-  ): Promise<Response> {
-    const data = dataOf(move);
-    const headers: Record<string, string> = { authorization: `Bearer ${data.key}` };
-    let body: RequestInit["body"];
-    if (payload !== undefined) {
-      headers["content-type"] = "application/json";
-      body = JSON.stringify(payload);
-    } else if (bytes) {
-      headers["content-type"] = "application/octet-stream";
-      body = new Uint8Array(bytes);
-    }
-    let res: Response;
-    try {
-      // Over the machine's connection until the switch; after it at the new address, unless only its runner reaches it.
-      if (data.targetKind === "machine" && (!direct || viaRunner(data))) {
-        const { authorization: _key, ...rest } = headers;
-        res = await requestMachine(
-          host,
-          machineOf(data.machineId),
-          `${FLEET_SERVER_MOVE_RELAY_PATH}${path}`,
-          {
-            method,
-            headers: { ...rest, [SERVER_MOVE_KEY_HEADER]: data.key! },
-            ...(body === undefined ? {} : { body }),
-          },
-          CALL_TIMEOUT_MS,
-        );
-      } else {
-        res = await doFetch(`${data.address}${path}`, {
-          method,
-          headers,
-          ...(body === undefined ? {} : { body }),
-          redirect: "manual",
-          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-        });
-      }
-    } catch (error) {
-      throw new Unreachable(`The new Cortex doesn't answer: ${messageOf(error)}`);
-    }
-    if (res.status >= 500 && res.status !== 501) {
-      throw new Unreachable(`The new Cortex answered ${res.status}: ${await errorText(res)}`);
-    }
-    return res;
-  }
-
-  async function errorText(res: Response): Promise<string> {
-    const body = (await res.json().catch(() => null)) as { error?: { message?: string } | string } | null;
-    const error = body?.error;
-    return typeof error === "string" ? error : (error?.message ?? `it answered ${res.status}`);
-  }
-
-  async function json(
-    move: ServerMoveRecord,
-    method: string,
-    path: string,
-    init?: { json?: unknown; bytes?: Uint8Array; direct?: boolean },
-  ): Promise<unknown> {
-    const res = await call(move, method, path, init);
-    if (!res.ok) throw new Refused(res.status, await errorText(res));
-    return res.status === 204 ? null : await res.json();
-  }
-
-  const remotePath = (move: ServerMoveRecord, rest = "") =>
-    `${SERVER_MOVES_PATH}/${dataOf(move).remoteId ?? move.id}${rest}`;
-
-  async function hello(move: ServerMoveRecord): Promise<void> {
-    const res = await call(move, "GET", SERVER_MOVE_HELLO_PATH);
-    if (!res.ok)
-      throw new AppError("CONFLICT", "That address doesn't take a server move: is it a Cortex, and up to date?");
-    const parsed = ServerMoveHello.safeParse(await res.json().catch(() => null));
-    if (!parsed.success) throw new AppError("CONFLICT", "That address doesn't answer as a Cortex");
-    checkHello(parsed.data);
-  }
-
-  function checkHello(answer: ServerMoveHello): void {
-    if (answer.protocol !== SERVER_MOVE_PROTOCOL) {
-      throw new AppError(
-        "CONFLICT",
-        `The new Cortex moves servers another way (protocol ${answer.protocol}, this one ${SERVER_MOVE_PROTOCOL}): update the older one`,
-      );
-    }
-    const ours = migrationNames().at(-1)!;
-    if (
-      answer.serverSchema < SERVER_SCHEMA_VERSION ||
-      Number.parseInt(answer.boardSchema, 10) < Number.parseInt(ours, 10)
-    ) {
-      throw new AppError("CONFLICT", "The new Cortex is older than this one and can't read its data: update it first");
-    }
-  }
-
-  async function receiverStatus(move: ServerMoveRecord, direct = false): Promise<ServerMoveReceiverStatus> {
-    return ServerMoveReceiverStatus.parse(await json(move, "GET", remotePath(move), { direct }));
-  }
+  const { machineOf, errorText, json, remotePath, hello, checkHello, receiverStatus } = createNewCortexCalls({
+    host,
+    fetch: doFetch,
+  });
 
   // --- Checks ---
 
@@ -924,7 +745,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   function arrivedView(): ArrivedServerView | null {
     const move = store.serverMoves.all("to").find((m) => m.state === "on");
     if (!move) return null;
-    const data = move.data as unknown as ReceiverData;
+    const data = receiverDataOf(move);
     const at = data.confirmedAt ?? move.updatedAt;
     const until = new Date(Date.parse(at) + SERVER_MOVE_KEEP_MS);
     const within = until.getTime() > now().getTime();
@@ -1093,7 +914,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     const arrived = arrivedView();
     const move = arrived ? store.serverMoves.get(arrived.moveId) : null;
     if (!arrived || !move || !arrived.canMoveBack) throw new AppError("CONFLICT", "There is nothing to move back to");
-    const data = move.data as unknown as ReceiverData;
+    const data = receiverDataOf(move);
     const [first] = host.readable();
     const secret = first?.ctx.services.serverSecrets.get(RETURN_KEY_SECRET);
     if (secret?.state !== "ok") throw new AppError("CONFLICT", "The key that moves the server back is gone");
@@ -1315,7 +1136,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         throw new AppError("CONFLICT", "The old copy can be deleted once its week is over");
       }
       const move = store.serverMoves.get(moveId)!;
-      const data = move.data as unknown as ReceiverData;
+      const data = receiverDataOf(move);
       const machine = machineOf(data.fromMachine!.id);
       const res = await requestMachine(host, machine, `${FLEET_SERVER_MOVE_PATH}/old`, {
         method: "DELETE",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_HARNESSES } from "./agentSessions.ts";
-import { OFFERED_HARNESSES } from "./providers.ts";
+import { AGENT_HARNESSES } from "./providers/agentSessions.ts";
+import { OFFERED_HARNESSES } from "./providers/providers.ts";
 import { BRAND } from "./brand.ts";
 import {
   customHandoffWritesCode,
@@ -16,7 +16,7 @@ import {
   workingBranchLine,
 } from "./handoff.ts";
 import type { TaskLink } from "./schemas.ts";
-import { EMPTY_MODEL_TIERS, type SuggestedModel } from "./modelTiers.ts";
+import { EMPTY_MODEL_TIERS, type SuggestedModel } from "./providers/modelTiers.ts";
 
 const task = { id: "abc-123", number: 9, title: "Hand tasks to agents" };
 

@@ -1,5 +1,5 @@
-import type { TaskReviewSummary } from "./reviews.ts";
-import { sessionHealth } from "./sessionHealth.ts";
+import type { TaskReviewSummary } from "./reviews/reviews.ts";
+import { sessionHealth } from "./providers/sessionHealth.ts";
 import {
   TaskStatus,
   type AttentionDismissal,

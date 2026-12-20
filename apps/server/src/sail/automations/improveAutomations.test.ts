@@ -12,7 +12,7 @@ import {
 import { startPlanned } from "./startPlanned.ts";
 
 // Improve automations on Cortex sends a run to each machine that ran an opted-in automation
-// (integrations/fleet/improveOnMachine.test.ts has it end to end); here, what each run is told and may keep.
+// (fleet/improveOnMachine.test.ts has it end to end); here, what each run is told and may keep.
 
 describe("Improve automations", () => {
   it("is told its machine and automations, and keeps prompt suggestions to those automations only", () => {

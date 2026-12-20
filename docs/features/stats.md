@@ -128,7 +128,7 @@ project with no repository (a folder on a machine) has commits too. Each commit 
 
 **Reading it.** The task-less operation `activity.read` (`ACTIVITY_READ_OPERATION` in
 `packages/contracts/src/activity.ts`, scope `project`, behind the `activityReports` capability;
-`integrations/fleet/activityOperation.ts`) runs in the machine's checkout with:
+`fleet/runner/activityOperation.ts`) runs in the machine's checkout with:
 
 - `since`: where the last read of that machine and project stopped, by the machine's own clock (`readTo`), so two
   clocks are never compared; null reads everything the reflogs hold (git keeps 90 days by default).
@@ -147,7 +147,7 @@ its own and the sessions behind it that the board doesn't place on another machi
 or another machine's Sail run's, `sessionsElsewhere`). The report's arrays are bounded (`ACTIVITY_COMMITS_MAX`,
 `ACTIVITY_LINKS_MAX`, `ACTIVITY_ROWS_MAX`).
 
-**When.** Cortex reads (`integrations/fleet/activityReports.ts`) each connected machine that says `tasklessJobs` and
+**When.** Cortex reads (`fleet/cortex/activityReports.ts`) each connected machine that says `tasklessJobs` and
 `activityReports`, for each project it reported a ready checkout of or that is keyed by its folder:
 
 - hourly;
@@ -181,7 +181,7 @@ for it. It shares the series' scope: `projectIds` limits every column.
   out), so a held task is matched to a machine by name. One known limit follows: a machine renamed since gets
   its earlier tasks in a row under its old name (and two machines with one name share a row). Removing a machine
   first releases each task it holds by force (a `released` event with `forced: true`, actor `user`), so a task
-  finished on this board afterwards counts on this board (`integrations/fleet/removal.test.ts`).
+  finished on this board afterwards counts on this board (`fleet/removal.test.ts`).
 - **Estimated cost** sums the priced cost of token usage (as `cost_usd.estimated`) by `session_usage.machine_id`, the
   machine that read it; null is this board.
 - **Sail runs** and **failed runs** are the runs `sail.runs` counts, by `sail_runs.machine_id`.
@@ -430,8 +430,8 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/server/src/services/stats.ts` | Week and day boundaries, the series, the previous-period split; gathers each finished task's phases for the model comparison |
 | `apps/server/src/services/modelComparison.ts` | The phase rules (`runPhase`, `statusPhase`, `statusAt`), which model built or planned a task, the groups (`compareModels`; tested) |
 | `packages/contracts/src/activity.ts` | `ACTIVITY_READ_OPERATION`, `ActivityReport`: what a machine is asked and answers |
-| `apps/server/src/integrations/fleet/activityOperation.ts` | The machine's side: the reflogs, patch ids, the squash guard, the usage it read |
-| `apps/server/src/integrations/fleet/activityReports.ts` | When Cortex reads each machine (hourly, on connect, on Stats open) |
+| `apps/server/src/fleet/runner/activityOperation.ts` | The machine's side: the reflogs, patch ids, the squash guard, the usage it read |
+| `apps/server/src/fleet/cortex/activityReports.ts` | When Cortex reads each machine (hourly, on connect, on Stats open) |
 | `apps/server/src/services/activity.ts`, `db/repos/activity.ts` | What a read is sent, and storing what it brought (`machine_commits`, `activity_watermarks`) |
 | `apps/server/src/db/repos/links.ts` | `prsMergedBetween` (with the link and its creation), `agentSessionsStartedBetween`, `sessionsStartedBetween` |
 | `apps/server/src/services/logbook.ts` | `statusStays`, shared with the Logbook report; `stallKind`, `wasRestarted`: the stall and restart definitions the friction series share with `board_logbook` |

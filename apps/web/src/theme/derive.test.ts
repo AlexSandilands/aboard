@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getThemeEditorColorFamily, THEME_EDITOR_ROLE_GROUPS } from "~/components/settings/themeEditor.logic";
+import { getThemeEditorColorFamily, THEME_EDITOR_ROLE_GROUPS } from "~/components/settings/theme/themeEditor.logic";
 import { getStandardThemeColors, themeColorToHex, toCanonicalThemeColor } from "./color";
 import { createVividThemeColors, updateThemeColorFamily } from "./derive";
 import { THEME_COLOR_ROLES, type ThemeColorRole } from "./palettes";

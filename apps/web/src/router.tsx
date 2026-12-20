@@ -32,13 +32,13 @@ import {
   TemplateEditorPage,
 } from "./components/settings/pages/EditorPages.tsx";
 import { SettingsGroupPage } from "./components/settings/pages/SettingsGroupPage.tsx";
-import { SettingsShell } from "./components/settings/SettingsShell.tsx";
+import { SettingsShell } from "./components/settings/shell/SettingsShell.tsx";
 import {
   automationOfTarget,
   isSettingsGroup,
   providerOfTarget,
   redirectSettingsTarget,
-} from "./components/settings/settingsNav.logic.ts";
+} from "./components/settings/shell/settingsNav.logic.ts";
 import { SocialFeedPage } from "./components/social/SocialFeedPage.tsx";
 import { StatsPage } from "./components/stats/StatsPage.tsx";
 import { parseStatsPeriod } from "./components/stats/stats.logic.ts";

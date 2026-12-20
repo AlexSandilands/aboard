@@ -109,7 +109,7 @@ credential that doesn't verify reaches only the paths open to anyone.
 #### Passkeys
 
 `SIGN_IN=passkey` needs no outside service: Cortex keeps the public key of each of the owner's passkeys
-(`passkeys` in `server.sqlite`, `services/passkeys.ts` with `@simplewebauthn/server`), and the browser and the device do
+(`passkeys` in `server.sqlite`, `services/access/passkeys.ts` with `@simplewebauthn/server`), and the browser and the device do
 the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
 
 - **Signing in.** `/auth/sign-in` sets the signing-in cookie with a fresh challenge and sends the browser to
@@ -149,7 +149,7 @@ the server also listens on `<data dir>/serve/tailscale.sock`, in a folder only t
 user's program can't. A program running as the server's own user can, and the socket can't tell it from serve: it is
 the owner then, as it already is by reading `server.sqlite` or the sign-in secret beside it. So the guide and the
 wizard say not to run agents as that user, and point to a passkey where they do. The login header is believed only on a request that came in on that socket
-(`http/serveSocket.ts`, `integrations/signIn/tailscale.ts`); over loopback or the network it names nobody. To a
+(`integrations/signIn/serveSocket.ts`, `integrations/signIn/tailscale.ts`); over loopback or the network it names nobody. To a
 socket serve sends `Host: localhost` and the address the browser asked for in `X-Forwarded-Host`, so on the socket the
 guard checks that one, which has to be there. Machines connect through the socket too: it upgrades `/fleet/connect`
 as the port does. The request
@@ -234,13 +234,13 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 `/api/devices` is for a signed-in browser only. A program's credential gets a 403, a connected app's included, and no
 MCP tool reaches it: an agent could otherwise be talked into adding a device by something it read.
 
-**An unused credential ends after 10 minutes** (`UNUSED_CREDENTIAL_MS` in `services/devices.ts`), so one that was copied
+**An unused credential ends after 10 minutes** (`UNUSED_CREDENTIAL_MS` in `services/access/devices.ts`), so one that was copied
 somewhere and forgotten opens nothing. Until then `expires_at` is set; `keep` clears it, and from then on the credential
 lasts until it is revoked. A browser's 90 days are separate and stay.
 
 - A `client` or a `connector` has used it at the first request that isn't refused. One that gets a 403 doesn't count, whether the guard
   refuses it (a write that is the owner's) or the route does (`/api/devices`, or `connect` given an agent's credential).
-- A `runner` has used it once the machine has joined (`joined` in `integrations/fleet/index.ts`), not when the credential was
+- A `runner` has used it once the machine has joined (`joined` in `fleet/cortex/index.ts`), not when the credential was
   checked: the board may still refuse the machine after that. A connection that opens in time but hasn't joined when the time is up is refused.
 - Credentials from before the limit have no `expires_at` and keep working, used or not.
 - An app [connected by signing in](#connecting-an-app) has none: its device is made once the owner said Allow and the app
@@ -263,7 +263,7 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 - **Revoking asks first** and says what it does. For this browser it is the sidebar's sign-out.
 - **Sign out others…** signs out every other browser and leaves agents and machines alone.
 - **Add agent** shows the credential once, in a command or config lines for each offered agent app (`mcpWithCredential` in
-  `packages/contracts/src/providers.ts`, each tried against a real server) under the name `cortex` (`CLOUD_MCP_NAME`). The window counts down, says **Connected** at
+  `packages/contracts/src/providers/providers.ts`, each tried against a real server) under the name `cortex` (`CLOUD_MCP_NAME`). The window counts down, says **Connected** at
   the first use, and offers a new one when the time is up. A machine joins with the Fleet's [code window](fleet.md#joining-with-a-code),
   which links to making a credential by hand for a script.
 - **The credential is in that window's state and nowhere else**: `makeCredential` (`state/devices.ts`) goes round TanStack Query's
@@ -292,7 +292,7 @@ WorkOS only says who is at the browser. Why, and what each app needs, is in
    resource's metadata (`/.well-known/oauth-protected-resource`, RFC 9728) names this server as its authorization server,
    whose metadata (`/.well-known/oauth-authorization-server`, RFC 8414) offers PKCE S256, public clients only, client ID
    metadata documents, registration, and `iss` on every answer (RFC 9207). It names no scopes: an app asks for all of them.
-2. **The app says who it is**, by the address of its client metadata document (`integrations/clientMetadata.ts`: https only,
+2. **The app says who it is**, by the address of its client metadata document (`integrations/signIn/clientMetadata.ts`: https only,
    no private or local address in any form, IPv4-mapped IPv6 included, no redirect, 8 KB, 5 s, cached 5 minutes, and one
    answer for every way the fetch fails), or by registering (`POST /oauth/register`, RFC 7591: up to 1,000 are kept. One
    no connection uses goes a day after it was made or last allowed, and when the list is full the one idle longest makes
@@ -368,7 +368,7 @@ approve tasks and change what only the owner changes
 | Route                                         | What it does                                                                                                                                                                                                                       |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /auth/app?challenge&port&state&computer` | Sends a browser that isn't signed in to sign in, then asks **Let the desktop app on this computer sign in?**, also when it was signed in already                                                                                   |
-| `POST /auth/app`                              | The owner's yes or no. Yes makes a code (`services/appSignIn.ts`), good for a minute and once, bound to the challenge, and sends the browser to `http://127.0.0.1:<port>/` with it and the state; no sends `error=cancelled` there |
+| `POST /auth/app`                              | The owner's yes or no. Yes makes a code (`services/access/appSignIn.ts`), good for a minute and once, bound to the challenge, and sends the browser to `http://127.0.0.1:<port>/` with it and the state; no sends `error=cancelled` there |
 | `POST /auth/app/token` `{code, secret}`       | Trades a code and the secret whose hash was the challenge for the session cookie, as the server would have set it, for the app to set in its own window                                                                            |
 
 - **Only a loopback address** is ever sent to: the port is all the request may choose, and the page's
@@ -547,7 +547,7 @@ from the bucket on an empty volume is then still the same board, and goes on in 
 ### Secrets
 
 A credential the server has to keep is in the `secrets` table, encrypted with AES-256-GCM under a key derived from the
-cookie secret (`services/secrets.ts`). The table comes back with the database from the bucket, and a copy of the database
+cookie secret (`services/access/secrets.ts`). The table comes back with the database from the bucket, and a copy of the database
 alone opens nothing. A secret isn't in a [backup](backup.md), an API answer or the log, which masks private keys. After the
 cookie secret changes it can't be read: Settings says so and offers a new key. A Cortex on this computer keeps the secret it
 made in `cookie-secret.json` (`keepCookieSecret` in `signInConfig.ts`), so what it sealed outlasts a restart.
@@ -595,7 +595,7 @@ nothing works on the task there Cortex has the machine clean its worktrees.
   second is refused, naming the first. A hand-over is refused while a merge is claimed, when it starts and again when it is
   confirmed, and a machine refuses to give up a task its own Sail is merging. After a restart there is no claim, and
   GitHub's head check (`expectedHeadOid`) still merges a head once.
-- **What else is at work** (`integrations/mergeBusy.ts`): a hand-over, a Sail run on any machine, or an agent at work on the task where its code is now, other than `merge_task_pr`'s caller (every id it passes as `self`). The Merge button waits for that answer,
+- **What else is at work** (`integrations/git/mergeBusy.ts`): a hand-over, a Sail run on any machine, or an agent at work on the task where its code is now, other than `merge_task_pr`'s caller (every id it passes as `self`). The Merge button waits for that answer,
   then warns and offers **Merge anyway**, since the owner may be merging from a phone because the machine is away;
   `merge_task_pr` refuses and says which.
 - **Workflow files:** the app doesn't ask for the Workflows permission
@@ -890,7 +890,7 @@ The owner sets it on the machine's row in Settings › Server › Fleet (`PUT /a
 | Full trust | Approved as they are made, and land where they would. Sail starts one once it is flagged; nothing turns the flag on for them |
 | This computer's (`self`) | With `local` sign-in, this computer's runner is the owner: its calls count as the owner's, and its level can't be set. Known by its credential, the one its `connection.json` names, together with its instance id (`ownRunner()`): the instance id alone is no secret. With any other sign-in it is a machine like the rest |
 
-`services/machineTrust.ts` reads the level for a machine (through its socket route's credential) and gives the
+`services/machines/machineTrust.ts` reads the level for a machine (through its socket route's credential) and gives the
 requester of a call the machine passes on (`machineTrust.requester`). Joining again makes a new credential, which starts
 at Ask. Lowering the level, or revoking the credential, cancels the trust approvals of that machine's tasks that haven't
 started (`approvals.trustWithdrawn`, an `approval_cancelled` entry with the reason `trust` or `revoked`), on every board,
@@ -938,7 +938,7 @@ requests belong to no task, so no machine holds them. The server decides every r
 | A custom automation set off by a task | The task's Run on, else the machine it ran on, else the project's |
 | Other people's pull requests          | The project's                                                     |
 
-Any of those choices can be **Any machine**. `services/workPlaces.ts` says what was chosen; `integrations/fleet/workWait.ts`
+Any of those choices can be **Any machine**. `services/machines/workPlaces.ts` says what was chosen; `fleet/cortex/workWait.ts`
 (`workMachine`, `taskWorkMachine`) says where a run goes now. Nothing picks a machine for the owner: without a choice nothing runs, no
 run is recorded and the Sail page says **Choose a machine**. A project with neither a repository address nor
 [a folder on a machine](#projects-by-machine-and-folder), such as General, has none to choose, as no machine can clone it; a
@@ -970,7 +970,7 @@ that ran some by itself before ADR 0044 keeps a row until a read of its log ends
 current revision, and no taskless run of that work is still queued or running there (`workPlaces.release`, called by `sailSync.ts`).
 Until then that work waits, so a slot never runs twice. Removing a machine frees what it had. Nothing writes a row any more.
 
-**A run sent to a machine** (`integrations/fleet/remoteWork.ts`) is fixed to one machine as it is recorded (`sail_runs.sent_to_id`),
+**A run sent to a machine** (`fleet/cortex/remoteWork.ts`) is fixed to one machine as it is recorded (`sail_runs.sent_to_id`),
 which the run's row on the Sail page names. An agent goes there as a job the machine builds itself from the run's id (`runnerWork.ts`),
 behind the `projectWork` capability: a runner without it is asked to update. A shell command or script goes as a command with the
 run's id. The machine's limits, quiet hours and caps apply, by its clock, and both servers find a run that outlived a restart of
@@ -1223,7 +1223,7 @@ so its Folder row and placement read it as they read any project's folder there.
 | `.github/scripts/cortex-image-test.sh`                                                      | Runs the image with a volume and a bucket                                              |
 | `apps/server/src/run.ts`                                                                    | `runServer`: what every entrypoint runs                                                |
 | `apps/server/src/config.ts`                                                                 | The role's port, data dir and `cloudHomes`; `loadLocalRunner`, `localRunnerConfig`     |
-| `packages/contracts/src/machineService.ts`                                                  | `localCortexEnv`: this computer's Cortex, with `local` sign-in and its runner          |
+| `packages/contracts/src/fleet/machineService.ts`                                                  | `localCortexEnv`: this computer's Cortex, with `local` sign-in and its runner          |
 | `apps/server/src/signInConfig.ts`                                                           | The sign-in variables and what is refused                                              |
 | `apps/server/src/http/publicGuard.ts`                                                       | The guard, `ownerOnly`, `asInternal`                                                   |
 | `apps/server/src/http/caller.ts`                                                            | `deviceOf`: whose credential a request came with                                       |
@@ -1232,38 +1232,38 @@ so its Folder row and placement read it as they read any project's folder there.
 | `apps/server/src/boards/onDisk.ts`                                                          | Where a server's databases are, for the image and the server                           |
 | `apps/server/src/boards/bucketCopies.ts`                                                    | How far the list's copy is, and deleting the copies of deleted boards                  |
 | `apps/server/src/integrations/bucket/`                                                      | The S3 client, the images' copies and how far the database's is                        |
-| `apps/server/src/integrations/cloudBackup.ts`, `deployKey.ts`                               | The backup's keys, its git, and setting it up                                          |
-| `apps/server/src/services/secrets.ts`                                                       | The encrypted store                                                                    |
-| `apps/server/src/integrations/githubApp.ts`, `http/routes/githubApp.ts`                     | The GitHub App: the manifest flow, tokens, status                                      |
-| `apps/server/src/services/mergeClaims.ts`, `integrations/mergeBusy.ts`                      | One merge per task, and what else is at work on it                                     |
+| `apps/server/src/integrations/backup/cloudBackup.ts`, `deployKey.ts`                               | The backup's keys, its git, and setting it up                                          |
+| `apps/server/src/services/access/secrets.ts`                                                       | The encrypted store                                                                    |
+| `apps/server/src/integrations/git/githubApp.ts`, `http/routes/githubApp.ts`                     | The GitHub App: the manifest flow, tokens, status                                      |
+| `apps/server/src/services/mergeClaims.ts`, `integrations/git/mergeBusy.ts`                      | One merge per task, and what else is at work on it                                     |
 | `apps/web/src/components/settings/IntegrationsSections.tsx`, `githubApp.logic.ts`           | GitHub in Settings (`GithubAppSection`)                                                |
-| `apps/web/src/components/settings/CloudBackupSection.tsx`, `CloudBackupDialog.tsx`          | Both backups in Settings; the wording is in `cloudBackup.logic.ts`                     |
+| `apps/web/src/components/settings/backup/CloudBackupSection.tsx`, `CloudBackupDialog.tsx`          | Both backups in Settings; the wording is in `cloudBackup.logic.ts`                     |
 | `apps/server/src/http/proxy.ts`                                                             | Which forwarding headers are believed                                                  |
 | `apps/server/src/http/routes/auth.ts`, `http/authCookies.ts`                                | Signing in and out, its pages and the two cookies                                      |
 | `apps/server/src/http/routes/devices.ts`                                                    | `/api/session` and `/api/devices`                                                      |
 | `apps/server/src/http/routes/connect.ts`, `http/connectPaths.ts`                            | Connecting an app: metadata, authorize, confirm, token, register                       |
-| `apps/server/src/services/connectorAccess.ts`, `db/repos/connectorAccess.ts`                | Its codes, keys, renewals and registrations                                            |
-| `apps/server/src/integrations/clientMetadata.ts`                                            | Reading an app's client metadata document, and checking callbacks                      |
+| `apps/server/src/services/access/connectorAccess.ts`, `db/repos/connectorAccess.ts`                | Its codes, keys, renewals and registrations                                            |
+| `apps/server/src/integrations/signIn/clientMetadata.ts`                                            | Reading an app's client metadata document, and checking callbacks                      |
 | `apps/server/src/mcp/connectorTools.ts`, `mcp/tools/stop.ts`                                | What the app is offered, and `stop_task`                                               |
 | `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts`                | The Devices page (what it says is `devices.logic.ts`, tested)                          |
 | `apps/server/src/integrations/signIn/`                                                      | `SignInProvider`: WorkOS, OpenID Connect, Tailscale, passkey, `local` and the stand-in |
 | `apps/server/src/http/routes/passkey.ts`, `http/passkeyScript.ts`                           | The passkey pages and their one script                                                 |
-| `apps/server/src/services/passkeys.ts`, `db/repos/passkeys.ts`                              | The owner's passkeys and the setup code                                                |
-| `apps/server/src/signInCli.ts`                                                              | `<id>-server sign-in setup`: the setup link                                            |
+| `apps/server/src/services/access/passkeys.ts`, `db/repos/passkeys.ts`                              | The owner's passkeys and the setup code                                                |
+| `apps/server/src/cli/signIn.ts`                                                              | `<id>-server sign-in setup`: the setup link                                            |
 | `apps/web/src/components/settings/devices/SignInPart.tsx`, `apps/web/src/state/passkeys.ts` | The sign-in line and the passkeys on the Devices page                                  |
 | `apps/server/src/localRunner.ts`                                                            | [This computer's runner](#this-computers-runner): starting it and joining it to Cortex |
 | `packages/contracts/src/timeZone.ts`, `apps/server/src/services/timeZone.ts`                | Time zone names, and switching the process to one                                      |
 | `apps/web/src/lib/boardClock.logic.ts`                                                      | Which zone times show in, and when it is named                                         |
-| `apps/server/src/services/devices.ts`, `services/credentials.ts`                            | Issuing, checking and revoking credentials                                             |
-| `packages/contracts/src/devices.ts`                                                         | Devices, the session and their paths                                                   |
+| `apps/server/src/services/access/devices.ts`, `services/access/credentials.ts`                            | Issuing, checking and revoking credentials                                             |
+| `packages/contracts/src/access/devices.ts`                                                         | Devices, the session and their paths                                                   |
 | `apps/server/src/services/approvals.ts`, `services/requester.ts`                            | The approval gate, and who a change is made for                                        |
-| `packages/contracts/src/approvals.ts`                                                       | Origins, approvals and how both are worded                                             |
+| `packages/contracts/src/access/approvals.ts`                                                       | Origins, approvals and how both are worded                                             |
 | `apps/web/src/components/sail/gate.logic.ts`                                                | What the Sail section says of them                                                     |
 | `apps/server/src/integrations/cortex.ts`                                                    | `CLOUD_STANDS`, `inTheCloud`, `withoutComputer`                                        |
 | `apps/server/src/mcp/cortexTools.ts`                                                        | `CORTEX_INSTRUCTIONS` and the tools that refuse                                        |
-| `packages/contracts/src/workPlace.ts`, `apps/server/src/services/workPlaces.ts`             | Where work without a task runs, and which machine has it                               |
-| `apps/server/src/integrations/fleet/workWait.ts`                                            | Why it doesn't run now, and `GET /api/sail/places`                                     |
-| `apps/server/src/integrations/fleet/remoteWork.ts`, `runnerWork.ts`                         | Runs sent to a machine: the server's side and the machine's                            |
+| `packages/contracts/src/fleet/workPlace.ts`, `apps/server/src/services/machines/workPlaces.ts`             | Where work without a task runs, and which machine has it                               |
+| `apps/server/src/fleet/cortex/workWait.ts`                                            | Why it doesn't run now, and `GET /api/sail/places`                                     |
+| `apps/server/src/fleet/cortex/remoteWork.ts`, `fleet/runner/runnerWork.ts`             | Runs sent to a machine: the server's side and the machine's                            |
 | `apps/server/src/mcp/sentRunTools.ts`                                                       | The board tools of a run on a machine                                                  |
 | `apps/server/src/services/automationRequests.ts`, `mcp/tools/automations.ts`                | What agents write, and the owner's yes                                                 |
 | `apps/server/src/services/repoPrReviews.ts`                                                 | Other people's pull requests, reviewed here or by a machine                            |

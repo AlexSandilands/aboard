@@ -15,7 +15,7 @@ import {
   installedOnText,
 } from "./githubApp.logic";
 import { type IntegrationDot } from "./integrations.logic";
-import { SettingsNote, SettingsRow, SettingsSection, StatusDot } from "./settingsLayout";
+import { SettingsNote, SettingsRow, SettingsSection, StatusDot } from "./shell/settingsLayout";
 
 const Dot = ({ dot }: { dot: IntegrationDot }) => <StatusDot tone={dot.tone} label={dot.label} />;
 

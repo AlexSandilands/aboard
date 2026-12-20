@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BRAND, SERVICE_SWITCHES_FILE } from "@repo/contracts";
-import { CONNECTION_FILE } from "../integrations/fleet/connectionFile.ts";
+import { CONNECTION_FILE } from "../fleet/runner/connectionFile.ts";
 import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE } from "./onDisk.ts";
 
 // What a data dir holds (docs/features/board-moves.md): an old board server's, from before Cortex, is the folder a runner

@@ -61,6 +61,6 @@ export interface NoSignIn {
 
 /**
  * The way the owner signs in (ADR 0026, ADR 0041). It only says who is at the browser; the credential the browser gets
- * is this server's own (services/devices.ts), whichever it is.
+ * is this server's own (services/access/devices.ts), whichever it is.
  */
 export type SignInProvider = RedirectSignIn | HeaderSignIn | CeremonySignIn | NoSignIn;

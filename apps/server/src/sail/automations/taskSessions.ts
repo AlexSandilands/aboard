@@ -30,7 +30,7 @@ import {
   type RunnerRequest,
 } from "../types.ts";
 import { orchestrateDefaults, orchestrateSchema } from "./orchestrate.ts";
-import { workingAgents } from "./startPlanned.ts";
+import { workingAgents } from "../capacity.ts";
 import { roomOnMachine } from "../limits.ts";
 
 export { SAIL_TASK_SESSIONS };

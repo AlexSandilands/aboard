@@ -3,7 +3,7 @@ import { TriangleAlertIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { MoveStripControl, RunOnStripControl, useRunOnStripShown, type MovePick } from "~/components/task/RunOn";
 import type { LaunchStatus } from "~/components/task/runOn.logic";
-import { InfoHover } from "~/components/settings/settingsLayout";
+import { InfoHover } from "~/components/settings/shell/settingsLayout";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";

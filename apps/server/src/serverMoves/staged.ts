@@ -7,8 +7,8 @@ import { openServerStore } from "../boards/store.ts";
 import { openDatabase } from "../db/database.ts";
 import type { ServerMoveRecord } from "../db/repos/serverMoves.ts";
 import { AppError } from "../errors.ts";
-import { BOARD_SECRETS_SALT, SERVER_SECRETS_SALT, sealSecret } from "../services/secrets.ts";
-import { createPasskeysService } from "../services/passkeys.ts";
+import { BOARD_SECRETS_SALT, SERVER_SECRETS_SALT, sealSecret } from "../services/access/secrets.ts";
+import { createPasskeysService } from "../services/access/passkeys.ts";
 import { SERVER_DATA_ITEMS, serverMoveDir } from "./snapshot.ts";
 
 // The new Cortex's copy, from whole files to the data it runs on (ADR 0043): checked in a folder apart, made this

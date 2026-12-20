@@ -156,7 +156,7 @@ export function loadSignIn(
     );
   }
   if (known === "tailscale" && platform === "win32") {
-    // The login is believed only on a Unix socket `tailscale serve` connects to (http/serveSocket.ts), which serve
+    // The login is believed only on a Unix socket `tailscale serve` connects to (integrations/signIn/serveSocket.ts), which serve
     // offers on Linux, macOS and BSD alone.
     throw new Error(
       `${variable}=tailscale needs \`tailscale serve\` to reach the server on a Unix socket, which it can't on Windows. ` +

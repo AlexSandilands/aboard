@@ -46,8 +46,8 @@ import {
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import { shQuote } from "../../integrations/terminal.ts";
-import { rateLimitOf, type PrAgentHints } from "../../integrations/gitHost.ts";
-import type { GitHostActions } from "../../integrations/gitHosts.ts";
+import { rateLimitOf, type PrAgentHints } from "../../integrations/git/gitHost.ts";
+import type { GitHostActions } from "../../integrations/git/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { taskPrReviewsAtHead } from "../prReviewers.ts";
 import type { Services } from "../../services/types.ts";

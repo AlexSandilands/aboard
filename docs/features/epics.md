@@ -286,7 +286,7 @@ the task runs on: the one holding it, else its Run on (task, epic or project), e
 (the default) starts a T3 Code thread there through `launchT3TaskThread`, the unattended launch custom hand-offs use;
 `via: "session"` starts a CLI session in tmux there (`harness`, default Claude Code), with the dialog's own defaults
 for model, effort and worktree (`initialModel`, `initialEffort`, `initialWhere` in contracts `sessionLaunch.ts`). Both
-build their input in `integrations/taskLaunch.ts`, and the thread's `commandId` is fixed per task and per thread linked
+build their input in `integrations/agents/taskLaunch.ts`, and the thread's `commandId` is fixed per task and per thread linked
 so far, so a retry after a lost answer gets the same thread from T3 Code instead of a second one.
 
 It checks, in order: the mode; that the user turned on **Let agents start threads** (`agentT3Threads`; a Sail run's
@@ -351,7 +351,7 @@ The prompt (`suggestEpicsPrompt` in `packages/contracts/src/handoff.ts`) has the
 
 It doesn't plan, start or move anything. Starting an epic's tasks is the epic's own hand-off.
 
-On the server, a launch is for a task or a project (`launchContext` in `integrations/t3.ts`). A project
+On the server, a launch is for a task or a project (`launchContext` in `integrations/t3/t3.ts`). A project
 launch has no suggested model and returns the thread instead of a link.
 
 ## Decisions
@@ -416,9 +416,9 @@ launch has no suggested model and returns the thread instead of a link.
 | `packages/contracts/src/handoff.ts`                     | The orchestrating prompt and the subagent work prompt                 |
 | `apps/web/src/components/handoff/HandoffActions.tsx`, `T3LaunchDialog.tsx` | Suggest epics in the lane header; the dialog launching for a task or a project |
 | `apps/server/src/mcp/tools/threads.ts`                  | `start_task_thread`, `message_task_thread`                            |
-| `apps/server/src/integrations/t3Launch.ts`              | `autoLaunchSettings`: a launch without the dialog                      |
+| `apps/server/src/integrations/t3/t3Launch.ts`              | `autoLaunchSettings`: a launch without the dialog                      |
 | `apps/server/src/mcp/format.ts`                        | `renderEpicChildren`, epic lines and events, `deliveryLine`, `deliveryHint` |
 | `packages/contracts/src/delivery.ts`                   | `epicBranchName`, `startedEpicTasks`, `deliveryHintApplies`, `epicBranchMerge`, `awaitingBranchMerge` |
 | `apps/server/src/sail/epicBranch.ts`              | Making the integration branch on origin                               |
-| `apps/server/src/integrations/githubHost.ts`       | `ensureBranch`: making it on GitHub                                   |
+| `apps/server/src/integrations/git/githubHost.ts`       | `ensureBranch`: making it on GitHub                                   |
 | `apps/web/src/components/task/EpicDelivery.tsx`        | The Delivery control and the panel's branch button                    |

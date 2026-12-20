@@ -1,5 +1,5 @@
 import { parseGitHubRepository, type GitHubRepository } from "./brand.ts";
-import { MovedAway } from "./projectMoves.ts";
+import { MovedAway } from "./moves/projectMoves.ts";
 import { z } from "zod";
 
 // A backup is the board's tables written out as JSON, one file per task, so it diffs well in git. Rows keep the

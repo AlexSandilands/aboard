@@ -19,9 +19,9 @@ import { useUpdateSettings } from "~/state/mutations";
 import { useFleet } from "~/state/fleet";
 import { useUserMcpServers } from "~/state/queries";
 import { mcpProviderItems, serversMissing } from "./providers.logic";
-import { BlurInput } from "./BlurInput";
+import { BlurInput } from "./shell/BlurInput";
 import { parseToolList } from "./issueImport.logic";
-import { SettingsNote, SettingsRow, SettingsSection, StatusDot } from "./settingsLayout";
+import { SettingsNote, SettingsRow, SettingsSection, StatusDot } from "./shell/settingsLayout";
 import {
   addTicketSystem,
   importMachineText,

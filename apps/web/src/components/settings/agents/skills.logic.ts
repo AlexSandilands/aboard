@@ -5,7 +5,7 @@ import {
   type MachineSkillSync,
   type SkillSource,
 } from "@repo/contracts";
-import type { StatusTone } from "../settingsLayout";
+import type { StatusTone } from "../shell/settingsLayout";
 
 // Settings › Agents › Skills (docs/features/mcp.md#the-boards-skills): the board's skills in groups, and how each
 // machine stands with them.

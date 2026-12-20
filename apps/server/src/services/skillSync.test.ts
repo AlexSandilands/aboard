@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { skillOperations } from "../integrations/fleet/skillOperations.ts";
+import { skillOperations } from "../fleet/runner/skillOperations.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { harnessHomesFrom } from "./skillSync.ts";
 

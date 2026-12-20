@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { BRAND, brandEnv, type PrRef } from "@repo/contracts";
-import type { CallShape, RunPolicy } from "../integrations/runPolicy.ts";
+import type { CallShape, RunPolicy } from "../integrations/agents/runPolicy.ts";
 
 // The credentials of board-served run tools (docs/decisions/0013-board-served-run-tools.md). A headless run gets a
 // random token bound to the run and its slices; `/mcp/run`, called with it, serves those slices' tools, each bound to its

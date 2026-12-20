@@ -6,7 +6,7 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useRefreshModelPrices, useUpdateSettings } from "~/state/mutations";
 import { queryKeys, useModelPrices } from "~/state/queries";
 import { modelPricesDot, modelPricesLine } from "./integrations.logic";
-import { SettingsRow, SettingsSection, StatusDot } from "./settingsLayout";
+import { SettingsRow, SettingsSection, StatusDot } from "./shell/settingsLayout";
 
 /** Where usage estimates' prices come from: LiteLLM's list, fetched daily, or the built-in table (token-usage.md). */
 export function ModelPricesSection({ settings }: { settings: AppSettings }) {

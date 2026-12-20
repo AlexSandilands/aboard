@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { BRAND, FLEET_DESCRIPTOR_PATH, type Machine, type MachineDescriptor } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "./config.ts";
-import { createConnectionFile } from "./integrations/fleet/connectionFile.ts";
-import { boardAddress } from "./integrations/fleetClient.ts";
-import type { IntegrationOverrides } from "./integrations/index.ts";
+import { createConnectionFile } from "./fleet/runner/connectionFile.ts";
+import { boardAddress } from "./fleet/shared/addresses.ts";
+import type { IntegrationOverrides } from "./integrations/deps.ts";
 import { createLocalRunner } from "./localRunner.ts";
 import { startServer, type RunningServer } from "./server.ts";
-import type { JoinCodesService } from "./services/joinCodes.ts";
+import type { JoinCodesService } from "./services/machines/joinCodes.ts";
 import { withoutProcesses } from "./test/harness.ts";
 import { localCortexConfig, serverConfig } from "./test/serverConfig.ts";
 

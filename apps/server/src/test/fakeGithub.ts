@@ -1,11 +1,11 @@
-import type { RunGh } from "../integrations/gh.ts";
-import { createGitHosts, gitHostActions, gitHostIssues } from "../integrations/gitHosts.ts";
-import { createGithubHost } from "../integrations/githubHost.ts";
-import type { GraphqlPr, GraphqlRepo } from "../integrations/githubSnapshot.ts";
-import { createPrMerges } from "../integrations/prMerge.ts";
+import type { RunGh } from "../integrations/git/gh.ts";
+import { createGitHosts, gitHostActions, gitHostIssues } from "../integrations/git/gitHosts.ts";
+import { createGithubHost } from "../integrations/git/githubHost.ts";
+import type { GraphqlPr, GraphqlRepo } from "../integrations/git/githubSnapshot.ts";
+import { createPrMerges } from "../integrations/git/prMerge.ts";
 import { createMergeClaims, type MergeClaims } from "../services/mergeClaims.ts";
-import { createPrPoller, type PollLogger, type PrPollerServices } from "../integrations/prPoller.ts";
-import type { FetchFn } from "../integrations/t3.ts";
+import { createPrPoller, type PollLogger, type PrPollerServices } from "../integrations/git/prPoller.ts";
+import type { FetchFn } from "../integrations/t3/t3.ts";
 import type { TasksService } from "../services/types.ts";
 
 export interface FakePr extends GraphqlPr {

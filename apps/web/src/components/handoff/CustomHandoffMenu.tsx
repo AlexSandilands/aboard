@@ -8,7 +8,7 @@ import {
 import { ChevronDownIcon, SettingsIcon, StarIcon, ZapIcon } from "lucide-react";
 import { useState, type ComponentProps } from "react";
 import { HarnessIcon, T3Icon } from "~/components/sessions/SessionParts";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { MenuItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger } from "~/components/ui/menu";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";

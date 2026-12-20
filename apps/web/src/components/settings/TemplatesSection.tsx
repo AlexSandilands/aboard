@@ -8,8 +8,8 @@ import { Button } from "~/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useDeleteTemplate, useDuplicateTemplate } from "~/state/mutations";
 import { useBoard, useTemplates } from "~/state/queries";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { FROM_SETTINGS_LIST } from "./settingsNavigation";
+import { SettingsRow, SettingsSection } from "./shell/settingsLayout";
+import { FROM_SETTINGS_LIST } from "./shell/settingsNavigation";
 
 function IconAction({
   label,

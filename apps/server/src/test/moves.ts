@@ -2,7 +2,7 @@ import { createServer } from "node:net";
 import { SIGN_IN_PATH } from "@repo/contracts";
 import { expect } from "vitest";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
-import type { IntegrationOverrides } from "../integrations/index.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { boardsServer, type BoardsServer } from "./boards.ts";
 
 // Real Cortex servers on free ports, and the owner's browser on one: for tests of bringing the old board server's boards

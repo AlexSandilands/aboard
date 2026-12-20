@@ -1,8 +1,8 @@
 import { SAIL_ACTOR, clockTime, taskLabel, type SailEngineSettings, type SailRun, type Project } from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
-import { rateLimitOf, type RateLimitHit } from "../integrations/gitHost.ts";
-import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/gitHosts.ts";
-import type { HeldFreshness } from "../integrations/fleet/freshness.ts";
+import { rateLimitOf, type RateLimitHit } from "../integrations/git/gitHost.ts";
+import { NO_GIT_HOSTS, type GitHostActions } from "../integrations/git/gitHosts.ts";
+import type { HeldFreshness } from "../fleet/cortex/freshness.ts";
 import { elapsed, logInfo, messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
 import { asRequester } from "../services/requester.ts";
@@ -78,7 +78,7 @@ export function createSailEngine(deps: {
   /** Whether this server sends the quiet-task and waiting-thread reminders: a board does, a runner leaves them to it. */
   reminders?: boolean;
   /**
-   * Whether the board's copy of each machine's held tasks is current (integrations/fleet/freshness.ts): told when
+   * Whether the board's copy of each machine's held tasks is current (fleet/cortex/freshness.ts): told when
    * the engine's ticks show the board slept, asked before anything judges a held task. Everything is current unset.
    */
   freshness?: HeldFreshness;

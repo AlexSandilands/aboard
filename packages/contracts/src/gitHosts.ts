@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // The git hosts the board talks to for pull requests, issues and the backup repo. Each kind has a pure definition
 // here (what to call things, which CLI signs in, which hosts are its own) that the server and the web app share; the
-// server's GitHost (apps/server/src/integrations/gitHost.ts) carries the behaviour. Only GitHub exists today
+// server's GitHost (apps/server/src/integrations/git/gitHost.ts) carries the behaviour. Only GitHub exists today
 // (docs/decisions/0014-git-hosts.md).
 
 export const GitHostKind = z.enum(["github"]);

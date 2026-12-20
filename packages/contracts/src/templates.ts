@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ModelTier } from "./modelTiers.ts";
+import { ModelTier } from "./providers/modelTiers.ts";
 
 // A template is the starting point for a task: a title pattern, a description, labels and, optionally, a plan.
 // Creating a task copies these fields, so later edits to a template leave existing tasks alone.

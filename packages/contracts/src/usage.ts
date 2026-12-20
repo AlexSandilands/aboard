@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PriceSource } from "./modelPricing.ts";
+import { PriceSource } from "./providers/modelPricing.ts";
 
 // Tokens agents spent on a task's sessions, threads and board runs, with an API-equivalent cost worked out from
 // modelPricing.ts when read. See docs/features/token-usage.md.

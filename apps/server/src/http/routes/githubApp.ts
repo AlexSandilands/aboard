@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
 import { publicOrigin } from "../../signInConfig.ts";
-import { EXPIRED } from "../../integrations/githubApp.ts";
+import { EXPIRED } from "../../integrations/git/githubApp.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { deviceOf } from "../caller.ts";
 import { forbidden } from "../guard.ts";

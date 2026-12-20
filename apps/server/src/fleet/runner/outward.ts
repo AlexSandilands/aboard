@@ -1,0 +1,451 @@
+import { WebSocket } from "ws";
+import {
+  SERVER_LAUNCHER_NAME,
+  BoardFrame,
+  FLEET_CONNECT_PATH,
+  FLEET_DESCRIPTOR_PATH,
+  HEARTBEAT_EVERY_MS,
+  MACHINE_PROTOCOL_VERSION,
+  MAX_FLEET_BODY_BYTES,
+  MAX_FLEET_FRAME_BYTES,
+  machineProtocolCompatible,
+  servedOverConnection,
+  type ApiErrorBody,
+  type MachineFrame,
+  type MachineLoad,
+  type OutwardStatus,
+  type PairedBoard,
+} from "@repo/contracts";
+import { safeBoardAddresses } from "../shared/addresses.ts";
+import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
+import { credentialId, type ConnectionFile, type StoredConnection } from "./connectionFile.ts";
+import { CortexUnreachableError } from "./cortexLink.ts";
+import { retryDelayMs } from "../shared/retry.ts";
+import { PING_EVERY_MS, bytesOf, decodeFrame, encodeFrame, keepAlive } from "../shared/socket.ts";
+
+// The runner's end of the connection it opens to its board (docs/features/fleet.md#a-machine-that-connects-by-itself,
+// ADR 0027): opened with the machine's credential, kept open, and opened again when it drops. The board's calls come in
+// over it and are answered by the runner's own app. To a Cortex, the runner asks over it too (ADR 0042): its agents'
+// calls and what its work needs of a task, which it keeps no copy of.
+
+/** The pairing a call over the connection counts as. There is no token behind it: the connection is the credential. */
+export const CONNECTION_PAIRING_ID = "connection";
+
+/** The board a call over the connection came from (guard.ts), and since when this machine has worked for it. */
+export interface MachinePairing {
+  tokenId: string;
+  board: PairedBoard;
+  pairedAt: string;
+  lastUsedAt: string | null;
+}
+
+/** How often the file is looked at, so that `connect` and `connect stop` need no restart. */
+const FILE_CHECK_MS = 2_000;
+const HANDSHAKE_TIMEOUT_MS = 10_000;
+/** A connection that lasted this long counts as one that worked: the next one isn't kept waiting for earlier failures. */
+const STABLE_AFTER_MS = 60_000;
+
+export interface Outward {
+  status(): OutwardStatus;
+  /** The board this machine connects to, whether or not it is connected now; null when there is none. */
+  board(): PairedBoard | null;
+  /**
+   * The Cortex this machine works for, as the server last said in its welcome; null when it connects to none, or to a
+   * board on a computer, whose tasks it still holds copies of. With since when the connection has been down.
+   */
+  cortex(): { url: string; board: PairedBoard; downSince: Date | null } | null;
+  /**
+   * Asks the server for `board` (null: the board it knows the server by), waiting up to `timeoutMs`. Rejects with
+   * `CortexUnreachableError` while there is no connection to a server that takes asks, or it drops or doesn't answer in
+   * time, and with the server's own refusal otherwise.
+   */
+  ask(board: string | null, method: string, params: unknown, timeoutMs: number): Promise<unknown>;
+  /** The board ended it: connects to no board from here on. */
+  forget(): void;
+  /** Ended on this machine: forgets the board and hangs up at once. */
+  disconnect(): void;
+  start(): void;
+  close(): void;
+}
+
+export interface OutwardDeps {
+  file: ConnectionFile;
+  /** Answers a call of the board's as the runner's own app does, marked as coming from `pairing` (guard.ts). */
+  serve: (request: Request, pairing: MachinePairing) => Promise<Response>;
+  resolve?: (hostname: string) => Promise<string[]>;
+  retryDelay?: (failures: number) => number;
+  fileCheckMs?: number;
+  pingEveryMs?: number;
+  heartbeatEveryMs?: number;
+  /** How busy this machine is, sent with each heartbeat (fleet/runner/load.ts); null when it can't say. */
+  load?: () => MachineLoad | null;
+  log?: Logger;
+}
+
+interface Waiting {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+/** The credential itself was turned down, which trying again soon won't change. */
+class RefusedError extends Error {}
+
+const errorAnswer = (status: number, code: ApiErrorBody["error"]["code"], message: string): Response =>
+  Response.json({ error: { code, message } } satisfies ApiErrorBody, { status });
+
+const pairingWith = (board: PairedBoard): MachinePairing => ({
+  tokenId: CONNECTION_PAIRING_ID,
+  board,
+  pairedAt: new Date().toISOString(),
+  lastUsedAt: null,
+});
+
+export function createOutward(deps: OutwardDeps): Outward {
+  const log = deps.log ?? console;
+  const retryDelay = deps.retryDelay ?? retryDelayMs;
+  let target: StoredConnection | null = null;
+  let socket: WebSocket | null = null;
+  let state: OutwardStatus["state"] = "off";
+  let error: string | null = null;
+  let retryAt: number | null = null;
+  let since: string | null = null;
+  let failures = 0;
+  let retryTimer: NodeJS.Timeout | null = null;
+  let fileTimer: NodeJS.Timeout | null = null;
+  let closed = false;
+  /** Raised with every change of what to connect to, so a try for an earlier one knows it is over. */
+  let generation = 0;
+  let forgotten = false;
+  let saidError: string | null = null;
+  /** Since when no connection has been open: this runner's start, until its first one. */
+  let downSince: Date | null = new Date();
+  /** The open connection's asks, while it is to a server that takes them. */
+  let asker: { ws: WebSocket; lastId: number; waiting: Map<number, Waiting> } | null = null;
+  /** The socket of a server on another protocol, which nothing is asked of until one of the two is updated. */
+  let otherProtocol: WebSocket | null = null;
+
+  const read = (): StoredConnection | null => {
+    try {
+      return deps.file.read();
+    } catch (cause) {
+      const why = `Its connection file can't be read: ${messageOf(cause)}`;
+      if (error !== why) log.warn(`[fleet] ${why}`);
+      error = why;
+      return target;
+    }
+  };
+
+  const fail = (cause: unknown) => {
+    const refused = cause instanceof RefusedError;
+    failures += 1;
+    error = messageOf(cause);
+    since = null;
+    state = "waiting";
+    const delay = refused ? Math.max(retryDelay(failures), retryDelay(Infinity)) : retryDelay(failures);
+    retryAt = Date.now() + delay;
+    // Said once per reason: a board that is off for the night isn't news every five minutes.
+    if (saidError !== error) log.warn(`[fleet] not connected to ${target?.url ?? "a board"}: ${error}`);
+    saidError = error;
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => void connect(), delay).unref();
+  };
+
+  /** Answers one call. `pairing` is null until the board has said who it is; till then it may only ask who this is. */
+  async function answer(
+    ws: WebSocket,
+    frame: Extract<BoardFrame, { type: "request" }>,
+    body: Uint8Array,
+    to: StoredConnection,
+    pairing: MachinePairing | null,
+  ): Promise<void> {
+    const { pathname, search, host } = new URL(frame.path, "http://machine.invalid");
+    let res: Response;
+    const allowed = pairing ? servedOverConnection(pathname) : pathname === FLEET_DESCRIPTOR_PATH;
+    if (host !== "machine.invalid" || !allowed) {
+      res = errorAnswer(404, "NOT_FOUND", `A machine doesn't answer ${frame.path} over its connection`);
+    } else {
+      const bodyless = frame.method === "GET" || body.length === 0;
+      const request = new Request(`http://127.0.0.1${pathname}${search}`, {
+        method: frame.method,
+        headers: frame.headers,
+        // A copy, as the body is a view of the socket's buffer.
+        ...(bodyless ? {} : { body: new Uint8Array(body) }),
+      });
+      try {
+        res = await deps.serve(request, pairing ?? pairingWith(to.board));
+      } catch (cause) {
+        log.warn(`[fleet] ${frame.method} ${pathname} failed: ${messageOf(cause)}`);
+        res = errorAnswer(500, "INTERNAL", "The machine failed to answer");
+      }
+    }
+    let bytes = new Uint8Array(await res.arrayBuffer());
+    let { status } = res;
+    if (bytes.length > MAX_FLEET_BODY_BYTES) {
+      status = 500;
+      bytes = new Uint8Array(
+        await errorAnswer(status, "INTERNAL", "The answer is too large to send over the connection").arrayBuffer(),
+      );
+    }
+    if (ws.readyState !== ws.OPEN) return;
+    const head: MachineFrame = { type: "response", id: frame.id, status, headers: Object.fromEntries(res.headers) };
+    ws.send(encodeFrame(head, bytes));
+  }
+
+  /** One socket to `origin`, from opening it to its end. Resolves once it has closed after the board let it in. */
+  function session(origin: string, to: StoredConnection, mine: number): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const ws = new WebSocket(`${origin.replace(/^http/, "ws")}${FLEET_CONNECT_PATH}`, {
+        headers: { authorization: `Bearer ${to.token}` },
+        handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
+        maxPayload: MAX_FLEET_FRAME_BYTES,
+        perMessageDeflate: false,
+      });
+      socket = ws;
+      let pairing: MachinePairing | null = null;
+      let refusal: string | null = null;
+      let failure: Error | null = null;
+      keepAlive(ws, deps.pingEveryMs ?? PING_EVERY_MS);
+      ws.on("unexpected-response", (request, response) => {
+        const { statusCode } = response;
+        failure =
+          statusCode === 401
+            ? new RefusedError(
+                `The board doesn't accept this machine's credential any more. Choose Add machine there and run the ${SERVER_LAUNCHER_NAME} connect command it shows.`,
+              )
+            : new Error(`${origin} answered ${statusCode ?? "nothing"} instead of opening a connection`);
+        // Listening for it leaves ending the request to us; `ws` then reports the socket closed.
+        request.destroy();
+        ws.terminate();
+      });
+      ws.on("error", (cause) => {
+        failure ??= new Error(`Nothing answers at ${origin}: ${messageOf(cause)}`);
+      });
+      ws.on("message", (data) => {
+        const frame = decodeFrame(BoardFrame, bytesOf(data));
+        if (!frame) return ws.terminate();
+        const { head, body } = frame;
+        if (head.type === "refused") {
+          refusal = head.message;
+        } else if (head.type === "answer") {
+          settleAsk(ws, head, body);
+        } else if (head.type === "welcome") {
+          if (mine !== generation) return ws.terminate();
+          // `connect stop` (or a new credential) since this was opened, before the next look at the file: the welcome
+          // is the old connection's, and taking it would write back the file that was just removed.
+          const now = read();
+          if (now?.url !== to.url || now?.token !== to.token) {
+            ws.terminate();
+            return checkFile();
+          }
+          pairing = pairingWith(head.board);
+          const compatible = machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, head.protocolVersion);
+          // A server of another protocol may not say what it is the way this one reads it: what the machine knew of it
+          // stands, never forgotten until its update.
+          welcomed(to, head.board, head.protocolVersion, head.asks === true || (!compatible && to.cortex === true));
+          // A server of another protocol is only there to be updated (or to update this machine): nothing is asked of it.
+          otherProtocol = compatible ? null : ws;
+          if (head.asks === true && compatible) {
+            asker = { ws, lastId: 0, waiting: new Map() };
+          }
+          beat(ws);
+        } else {
+          answer(ws, head, body, to, pairing)
+            // The board may have just ended it, which the answer to that had to go out before.
+            .then(() => (forgotten ? checkFile() : undefined))
+            .catch(() => ws.terminate());
+        }
+      });
+      ws.once("close", () => {
+        if (socket === ws) socket = null;
+        if (otherProtocol === ws) otherProtocol = null;
+        if (pairing) downSince = new Date();
+        if (asker?.ws === ws) {
+          const waiting = [...asker.waiting.values()];
+          asker = null;
+          for (const ask of waiting) {
+            clearTimeout(ask.timer);
+            ask.reject(new CortexUnreachableError(`the connection to ${to.url} closed before it answered`, true));
+          }
+        }
+        if (refusal !== null) reject(new RefusedError(refusal));
+        else if (pairing) resolve();
+        else reject(failure ?? new Error(`${origin} closed the connection before letting this machine in`));
+      });
+    });
+  }
+
+  /**
+   * Says once a minute that this machine is online and ready for work, for as long as `ws` is open. A ping only shows the
+   * socket is; this comes from the server itself, so one that hangs goes quiet (docs/features/fleet.md#disconnected-machines).
+   */
+  function beat(ws: WebSocket): void {
+    const say = () => {
+      if (ws.readyState !== ws.OPEN) return;
+      const load = deps.load?.() ?? null;
+      ws.send(encodeFrame({ type: "heartbeat", status: "ready", ...(load ? { load } : {}) } satisfies MachineFrame));
+    };
+    say();
+    const timer = setInterval(say, deps.heartbeatEveryMs ?? HEARTBEAT_EVERY_MS).unref();
+    ws.once("close", () => clearInterval(timer));
+  }
+
+  /** The server's answer to one of this machine's asks. One nobody waits for any more is dropped. */
+  function settleAsk(ws: WebSocket, head: Extract<BoardFrame, { type: "answer" }>, body: Uint8Array): void {
+    if (asker?.ws !== ws) return;
+    const ask = asker.waiting.get(head.id);
+    if (!ask) return;
+    asker.waiting.delete(head.id);
+    clearTimeout(ask.timer);
+    if (!head.ok) return ask.reject(new Error(head.error ?? "The server refused"));
+    try {
+      ask.resolve(body.length === 0 ? null : JSON.parse(new TextDecoder().decode(body)));
+    } catch {
+      ask.reject(new Error("The server's answer couldn't be read"));
+    }
+  }
+
+  function welcomed(to: StoredConnection, board: PairedBoard, protocolVersion: number, cortex: boolean): void {
+    state = "connected";
+    error = null;
+    saidError = null;
+    retryAt = null;
+    since = new Date().toISOString();
+    downSince = null;
+    if (board.instanceId !== to.board.instanceId || board.name !== to.board.name || (to.cortex ?? false) !== cortex) {
+      // Renamed, or a Cortex restored into a new home: the credential it accepted says it is the same one.
+      target = { ...to, board, cortex };
+      // Kept in memory if the file can't take it (Windows couldn't make it private, say): a throw here would end the
+      // process from inside the socket's callback, and the same file would end the next one too.
+      try {
+        deps.file.write(target);
+      } catch (cause) {
+        log.warn(
+          `[fleet] couldn't save what ${board.name} said about itself, so it lasts until a restart: ${messageOf(cause)}`,
+        );
+      }
+    }
+    logInfo(log, "fleet", `connected to ${board.name} at ${to.url}`);
+    if (!machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, protocolVersion)) {
+      log.warn(
+        `[fleet] ${board.name} speaks machine protocol ${protocolVersion} and this machine ${MACHINE_PROTOCOL_VERSION}; the older one needs an update`,
+      );
+    }
+  }
+
+  async function connect(): Promise<void> {
+    const to = target;
+    if (closed || !to) return;
+    const mine = ++generation;
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = null;
+    state = "connecting";
+    retryAt = null;
+    const startedAt = Date.now();
+    try {
+      const origins = await safeBoardAddresses(to.url, deps.resolve);
+      for (const [i, origin] of origins.entries()) {
+        if (mine !== generation) return;
+        try {
+          await session(origin, to, mine);
+          break;
+        } catch (cause) {
+          if (i === origins.length - 1 || cause instanceof RefusedError) throw cause;
+        }
+      }
+      if (mine !== generation) return;
+      if (Date.now() - startedAt > STABLE_AFTER_MS) failures = 0;
+      fail(new Error("The connection closed"));
+    } catch (cause) {
+      if (mine === generation) fail(cause);
+    }
+  }
+
+  /** Follows the file: connects to a board it names now, and lets go of one it no longer does. */
+  function checkFile(): void {
+    if (closed) return;
+    const next = read();
+    if (next?.url === target?.url && next?.token === target?.token) return;
+    target = next;
+    forgotten = false;
+    generation += 1;
+    failures = 0;
+    error = null;
+    saidError = null;
+    retryAt = null;
+    since = null;
+    downSince = new Date();
+    state = "off";
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = null;
+    socket?.close(1000);
+    socket = null;
+    if (next) void connect();
+    else logInfo(log, "fleet", "connects to no board any more");
+  }
+
+  return {
+    status: () => ({
+      state,
+      url: target?.url ?? null,
+      credential: target ? credentialId(target.token) : null,
+      board: target?.board ?? null,
+      error,
+      retryAt: retryAt === null ? null : new Date(retryAt).toISOString(),
+      since,
+    }),
+    board: () => target?.board ?? null,
+    cortex: () => (target?.cortex ? { url: target.url, board: target.board, downSince } : null),
+    ask(board, method, params, timeoutMs) {
+      const open = asker;
+      if (!open && otherProtocol && otherProtocol === socket && socket.readyState === socket.OPEN) {
+        return Promise.reject(
+          new CortexUnreachableError(
+            `${target?.board.name ?? "The server"} speaks another machine protocol: this machine or it needs an update first`,
+          ),
+        );
+      }
+      if (!open || open.ws.readyState !== open.ws.OPEN) {
+        return Promise.reject(new CortexUnreachableError(`${target?.url ?? "The server"} can't be reached right now`));
+      }
+      const body = new TextEncoder().encode(JSON.stringify(params ?? null));
+      if (body.length > MAX_FLEET_BODY_BYTES)
+        return Promise.reject(new Error("That is too large to send to the server"));
+      const id = ++open.lastId;
+      return new Promise<unknown>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          open.waiting.delete(id);
+          reject(
+            new CortexUnreachableError(
+              `${target?.url ?? "the server"} didn't answer within ${Math.round(timeoutMs / 1000)} seconds`,
+              true,
+            ),
+          );
+        }, timeoutMs);
+        timer.unref();
+        open.waiting.set(id, { resolve, reject, timer });
+        open.ws.send(encodeFrame({ type: "ask", id, board, method } satisfies MachineFrame, body));
+      });
+    },
+    forget() {
+      deps.file.remove();
+      forgotten = true;
+    },
+    disconnect() {
+      deps.file.remove();
+      checkFile();
+    },
+    start() {
+      checkFile();
+      fileTimer = setInterval(checkFile, deps.fileCheckMs ?? FILE_CHECK_MS).unref();
+    },
+    close() {
+      closed = true;
+      generation += 1;
+      if (fileTimer) clearInterval(fileTimer);
+      if (retryTimer) clearTimeout(retryTimer);
+      socket?.terminate();
+      socket = null;
+    },
+  };
+}

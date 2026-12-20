@@ -2,7 +2,7 @@
 // example behind its info button, and what "ready" means. What an integration branch is sits behind the heading's
 // info button (https://claude.ai/artifact/A4spyfjoiAbSSCExN16Tzy, tab 3).
 import type { SailAutomation, SailScopeEntry } from "@repo/contracts";
-import { SettingsRow } from "~/components/settings/settingsLayout";
+import { SettingsRow } from "~/components/settings/shell/settingsLayout";
 import { DetailSection } from "~/components/settings/agents/SplitCard";
 import { Badge } from "~/components/ui/badge";
 import { useBoard } from "~/state/queries";

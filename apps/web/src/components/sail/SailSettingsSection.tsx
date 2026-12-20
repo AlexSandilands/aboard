@@ -17,7 +17,7 @@ import {
   SettingsRow,
   SettingsSection,
   UnitInput,
-} from "~/components/settings/settingsLayout";
+} from "~/components/settings/shell/settingsLayout";
 import { useUpdateSailEngine } from "~/state/mutations";
 import { useSailOverview } from "~/state/queries";
 import { parseLimit } from "./sail.logic";

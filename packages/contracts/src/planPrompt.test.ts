@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_HARNESSES } from "./agentSessions.ts";
-import { OFFERED_HARNESSES } from "./providers.ts";
+import { AGENT_HARNESSES } from "./providers/agentSessions.ts";
+import { OFFERED_HARNESSES } from "./providers/providers.ts";
 import { BRAND } from "./brand.ts";
 import { BUILTIN_PLAN_SKILL_BODY, planningSessionLabel, planTasksPrompt, taskNumberList } from "./planPrompt.ts";
 

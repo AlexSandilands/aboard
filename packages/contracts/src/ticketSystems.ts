@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AgentHarness } from "./agentSessions.ts";
+import { AgentHarness } from "./providers/agentSessions.ts";
 import { CustomToolRule } from "./toolRules.ts";
 
 // Ticket systems: the issue trackers the user configured (docs/features/ticket-systems.md). The board knows none

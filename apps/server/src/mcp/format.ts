@@ -72,8 +72,8 @@ const modelChoiceText = (choice: ModelChoice): string =>
       : "profile" in choice
         ? choice.profile
         : `${choice.provider}:${choice.model}`;
-import { redact } from "../integrations/claudeTranscript.ts";
-import type { SessionTranscript } from "../integrations/sessionTranscript.ts";
+import { redact } from "../integrations/agents/claudeTranscript.ts";
+import type { SessionTranscript } from "../integrations/agents/sessionTranscript.ts";
 
 /** Plaintext renderings for agents. Compact, stable, no JSON dumps. */
 
@@ -1020,7 +1020,7 @@ export function renderTaskDetail(
     modelSettings?: ModelSettings;
     /** For a Done task: its epic's branch while its code is only there (epicBranchOf), so it isn't read as on main. */
     epicBranch?: string | null;
-    /** The line that says where the task runs, when no machine holds it (mcp/machines.ts). */
+    /** The line that says where the task runs, when no machine holds it (mcp/machineNames.ts). */
     machineLine?: string | null;
     /** Which board the task is on (boardWhere), under its project. */
     boardLine?: string | null;

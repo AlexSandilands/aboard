@@ -1,6 +1,6 @@
 import { prReviewHeader, reviewMarker } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import type { RepoPr } from "../../integrations/gitHost.ts";
+import type { RepoPr } from "../../integrations/git/gitHost.ts";
 import { approvalGate, assessRepoPr, otherPrsSettings, postedSince, type Assessment } from "./repoPrAssess.ts";
 
 const ME = "owner";

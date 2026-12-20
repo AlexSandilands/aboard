@@ -16,7 +16,7 @@ import {
   useRescanMachineProviders,
   useSetMachineCliPath,
 } from "~/state/fleet";
-import { BlurInput } from "../BlurInput";
+import { BlurInput } from "../shell/BlurInput";
 import { useThisComputerInstanceId } from "../fleet/ThisComputerRow";
 import { cliPathRowId, versionOf } from "../providers.logic";
 import {
@@ -28,7 +28,7 @@ import {
   SETTINGS_TEXT_WIDTH,
   StatusDot,
   StatusLine,
-} from "../settingsLayout";
+} from "../shell/settingsLayout";
 import {
   machineCardState,
   machineProviderRows,

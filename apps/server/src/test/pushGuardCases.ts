@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultRunGit } from "../integrations/backup.ts";
+import { defaultRunGit } from "../integrations/backup/backup.ts";
 import { childEnvironment } from "../integrations/childEnv.ts";
 import { createGitFixture, git } from "./gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "./timeouts.ts";

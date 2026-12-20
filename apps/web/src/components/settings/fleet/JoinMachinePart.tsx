@@ -6,7 +6,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { useNow } from "~/hooks/useNow";
 import { boardBase } from "~/lib/boardAddress";
 import type { JoinCode } from "~/state/joinCodes";
-import { CommandSnippet, CopyButton, InfoHover, StatusDot } from "../settingsLayout";
+import { CommandSnippet, CopyButton, InfoHover, StatusDot } from "../shell/settingsLayout";
 import {
   canJoinAt,
   countdown,

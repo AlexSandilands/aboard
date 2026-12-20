@@ -1,7 +1,7 @@
 import { awaitsFirstYes, type CustomAutomation } from "@repo/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { BotIcon } from "lucide-react";
-import { FROM_SETTINGS_LIST } from "~/components/settings/settingsNavigation";
+import { FROM_SETTINGS_LIST } from "~/components/settings/shell/settingsNavigation";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";

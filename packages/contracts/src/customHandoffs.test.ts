@@ -8,7 +8,7 @@ import {
   NO_TASK_BRANCH,
   renderCustomHandoffPrompt,
 } from "./customHandoffs.ts";
-import { EMPTY_MODEL_TIERS } from "./modelTiers.ts";
+import { EMPTY_MODEL_TIERS } from "./providers/modelTiers.ts";
 import { CustomHandoff, CustomHandoffs, type TaskLink } from "./schemas.ts";
 
 const task = { id: "abc-123", number: 164, title: "Add custom hand-offs" };

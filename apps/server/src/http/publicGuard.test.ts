@@ -21,7 +21,7 @@ import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import type { RedirectSignIn } from "../integrations/signIn/types.ts";
 import { signInBrowser, testBrowser } from "../test/signIn.ts";
-import { UNUSED_CREDENTIAL_MS } from "../services/devices.ts";
+import { UNUSED_CREDENTIAL_MS } from "../services/access/devices.ts";
 import type { SignInConfig } from "../signInConfig.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { asRequester } from "../services/requester.ts";

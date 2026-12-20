@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { BRAND } from "@repo/contracts";
-import type { RunGit } from "../integrations/backup.ts";
+import type { RunGit } from "../integrations/backup/backup.ts";
 import { childEnvironment } from "../integrations/childEnv.ts";
 
 // A pre-push hook for the worktrees Sail's headless agents work in. Codex, the Copilot CLI and agy can't be given

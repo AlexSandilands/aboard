@@ -168,7 +168,7 @@ machines the same way ([Fleet](fleet.md#projects-on-a-machine)).
 
 | File                                                                             | What it does                                                                     |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `packages/contracts/src/projectMoves.ts`                                         | Inputs, preview, result, refusals, `MovedAway(Now)`, the texts about moved tasks |
+| `packages/contracts/src/moves/projectMoves.ts`                                         | Inputs, preview, result, refusals, `MovedAway(Now)`, the texts about moved tasks |
 | `apps/server/src/projectMoves/index.ts`                                          | `preview`, `move`, `recover`, `whereIs`, `movedAway`, refusals, `carryFolders`   |
 | `apps/server/src/projectMoves/plan.ts`                                           | What a move would do: numbers, lost links, Sail flags, a project already there   |
 | `apps/server/src/projectMoves/collect.ts`, `tables.ts`                           | The project's rows, and which tables move                                        |
@@ -177,5 +177,5 @@ machines the same way ([Fleet](fleet.md#projects-on-a-machine)).
 | `apps/server/src/http/routes/projectMoves.ts`                                    | The owner's preview and move; `GET /api/moved-tasks`                             |
 | `apps/server/src/boards/front.ts`                                                | Redirects from old task addresses                                                |
 | `apps/server/src/mcp/boardRouting.ts`                                            | Old numbers in agents' calls                                                     |
-| `apps/web/src/components/settings/MoveProjectDialog.tsx`, `moveProject.logic.ts` | The dialog                                                                       |
+| `apps/web/src/components/settings/projects/MoveProjectDialog.tsx`, `moveProject.logic.ts` | The dialog                                                                       |
 | `apps/web/src/components/task/TaskPanel.tsx`                                     | The moved notice                                                                 |

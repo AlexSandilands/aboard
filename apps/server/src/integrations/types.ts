@@ -1,6 +1,6 @@
-import type { ModelPriceService } from "./modelPrices.ts";
-import type { GithubApp } from "./githubApp.ts";
-import type { T3ThreadUsage } from "./t3Usage.ts";
+import type { ModelPriceService } from "./usage/modelPrices.ts";
+import type { GithubApp } from "./git/githubApp.ts";
+import type { T3ThreadUsage } from "./usage/t3Usage.ts";
 import type { RepoGate } from "../sail/repoGate.ts";
 import type {
   AgentHarness,
@@ -59,35 +59,40 @@ import type {
 } from "@repo/contracts";
 import type { SailRecovery } from "../services/sail.ts";
 import type { RunToolsContext } from "../mcp/runTools.ts";
-import type { PrAgentHints } from "./gitHost.ts";
-import type { FleetIntegration } from "./fleet/index.ts";
-import type { BridgeChannel } from "./fleet/bridgeChannel.ts";
-import type { FolderRules } from "./fleet/projectFolders.ts";
-import type { Checkouts } from "./fleet/checkouts.ts";
-import type { MachineJobs } from "./fleet/jobs.ts";
-import type { LoginDetector } from "./fleet/logins.ts";
-import type { MachineFixes } from "./fleet/fixes.ts";
-import type { MachineProjects } from "./fleet/projects.ts";
-import type { ProjectChecks } from "./fleet/projectChecks.ts";
-import type { SkillSyncs } from "./fleet/skillSyncs.ts";
-import type { ActivityReports } from "./fleet/activityReports.ts";
-import type { ReadinessDetector } from "./fleet/readiness.ts";
-import type { RunnerT3Projects } from "./fleet/t3Projects.ts";
-import type { RemoteWork } from "./fleet/remoteWork.ts";
-import type { MachineProvidersIntegration } from "./fleet/machineProviders.ts";
-import type { RunnerWork } from "./fleet/runnerWork.ts";
-import type { SailSync } from "./fleet/sailSync.ts";
-import type { RunnerInteractive } from "./fleet/runnerInteractive.ts";
-import type { RunnerRelease } from "./fleet/runnerRelease.ts";
-import type { TaskStopper } from "./stopTask.ts";
-import type { HeldFreshness } from "./fleet/freshness.ts";
-import type { FleetSync } from "./fleet/sync.ts";
-import type { SelfUpdater } from "./fleet/selfUpdate.ts";
-import type { MergeTaskPrResult } from "./mergeTaskPr.ts";
-import type { SessionTranscript, SessionTranscriptReader, TranscriptRead, TranscriptRef } from "./sessionTranscript.ts";
-import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3.ts";
-import type { TaskLaunchInput, TaskLaunched } from "./taskLaunch.ts";
-import type { SeenAgents } from "../runner/share.ts";
+import type { PrAgentHints } from "./git/gitHost.ts";
+import type { FleetIntegration } from "../fleet/cortex/index.ts";
+import type { BridgeChannel } from "../fleet/runner/bridgeChannel.ts";
+import type { FolderRules } from "../fleet/runner/projectFolders.ts";
+import type { Checkouts } from "../fleet/runner/checkouts.ts";
+import type { MachineJobs } from "../fleet/runner/jobs.ts";
+import type { LoginDetector } from "../fleet/runner/logins.ts";
+import type { MachineFixes } from "../fleet/cortex/fixes.ts";
+import type { MachineProjects } from "../fleet/cortex/projects.ts";
+import type { ProjectChecks } from "../fleet/cortex/projectChecks.ts";
+import type { SkillSyncs } from "../fleet/cortex/skillSyncs.ts";
+import type { ActivityReports } from "../fleet/cortex/activityReports.ts";
+import type { ReadinessDetector } from "../fleet/runner/readiness.ts";
+import type { RunnerT3Projects } from "../fleet/runner/t3Projects.ts";
+import type { RemoteWork } from "../fleet/cortex/remoteWork.ts";
+import type { MachineProvidersIntegration } from "../fleet/cortex/machineProviders.ts";
+import type { RunnerWork } from "../fleet/runner/runnerWork.ts";
+import type { SailSync } from "../fleet/cortex/sailSync.ts";
+import type { RunnerInteractive } from "../fleet/runner/runnerInteractive.ts";
+import type { RunnerRelease } from "../fleet/runner/runnerRelease.ts";
+import type { TaskStopper } from "./agents/stopTask.ts";
+import type { HeldFreshness } from "../fleet/cortex/freshness.ts";
+import type { FleetSync } from "../fleet/cortex/sync.ts";
+import type { SelfUpdater } from "../fleet/runner/selfUpdate.ts";
+import type { MergeTaskPrResult } from "./git/mergeTaskPr.ts";
+import type {
+  SessionTranscript,
+  SessionTranscriptReader,
+  TranscriptRead,
+  TranscriptRef,
+} from "./agents/sessionTranscript.ts";
+import type { TaskThreadInput, TaskThreadLaunch, ThreadLink } from "./t3/t3.ts";
+import type { TaskLaunchInput, TaskLaunched } from "./agents/taskLaunch.ts";
+import type { SeenAgents } from "../fleet/runner/share.ts";
 
 /** A runner's own state, for the machine API (docs/features/fleet.md#status-and-logins). */
 export interface RunnerHost {
@@ -151,7 +156,7 @@ export interface Integrations {
    * this computer. The task itself stays as it is. Answers what was stopped and what wasn't, as short phrases.
    */
   stopTask(taskId: string, reason: string): Promise<StoppedWork>;
-  /** Whether Cortex has read each machine's log since a wake, so its held tasks can be judged (fleet/freshness.ts). */
+  /** Whether Cortex has read each machine's log since a wake, so its held tasks can be judged (fleet/cortex/freshness.ts). */
   readonly heldFreshness: HeldFreshness;
   /** The board's Sail sent to the machines that run their own, and what each has of it. */
   readonly sailSync: SailSync;

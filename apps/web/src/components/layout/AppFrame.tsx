@@ -9,7 +9,7 @@ import { useBoards, useThisBoard } from "~/state/boards";
 import { useProjectIds } from "~/state/queries";
 import { useProjectScope } from "~/state/ui";
 import { useCloseTask, useProjectFilter, useSelectedTaskId, useTaskExpanded } from "~/components/board/boardNavigation";
-import { useSettingsBack } from "~/components/settings/SettingsShell";
+import { useSettingsBack } from "~/components/settings/shell/SettingsShell";
 import { useInSocial, useLeaveSocial } from "~/components/social/useSocialNavigation";
 import { useSidebar } from "~/components/ui/sidebar";
 import { AppLayout } from "./AppLayout";

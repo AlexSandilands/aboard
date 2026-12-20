@@ -17,7 +17,7 @@ import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import { skillOnPage } from "../../services/automationRequests.ts";
 import type { Services } from "../../services/types.ts";
-import { machineRef } from "../machines.ts";
+import { machineRef } from "../machineNames.ts";
 import {
   boardUrl,
   findProject,

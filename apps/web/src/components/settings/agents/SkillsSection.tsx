@@ -48,7 +48,7 @@ import {
   SettingsSectionHeader,
   SettingsSubsection,
   StatusDot,
-} from "../settingsLayout";
+} from "../shell/settingsLayout";
 import {
   DetailBody,
   DetailHeader,

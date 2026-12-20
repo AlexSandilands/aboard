@@ -29,9 +29,9 @@ import {
   SettingsSection,
   SettingsSubsection,
   StatusDot,
-} from "~/components/settings/settingsLayout";
-import { FROM_SETTINGS_LIST, useOpenSettings } from "~/components/settings/settingsNavigation";
-import { SettingsScroller, SettingsTopBar } from "~/components/settings/SettingsShell";
+} from "~/components/settings/shell/settingsLayout";
+import { FROM_SETTINGS_LIST, useOpenSettings } from "~/components/settings/shell/settingsNavigation";
+import { SettingsScroller, SettingsTopBar } from "~/components/settings/shell/SettingsShell";
 import { Button } from "~/components/ui/button";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";

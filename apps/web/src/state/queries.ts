@@ -48,7 +48,7 @@ import { projectHasOrchestrateWork } from "~/components/sail/orchestrate.logic";
 import { followupEpicBranch } from "~/components/handoff/handoff.logic";
 import { deliverNotification } from "~/components/notifications/delivery";
 import { withCreated } from "~/components/notifications/notifications.logic";
-import { overridingProjects, type ProjectOverrideField } from "~/components/settings/settingsScope.logic";
+import { overridingProjects, type ProjectOverrideField } from "~/components/settings/shell/settingsScope.logic";
 import { ApiError, api, boardReady, eventsUrl } from "~/lib/api";
 import { boardKnown } from "~/lib/boardAddress";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";

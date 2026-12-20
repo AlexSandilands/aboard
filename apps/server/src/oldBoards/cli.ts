@@ -15,7 +15,7 @@ import {
   type OldFolderReport,
 } from "@repo/contracts";
 import { defaultHomeDir } from "../config.ts";
-import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
+import { defaultRunGit, type RunGit } from "../integrations/backup/backup.ts";
 import { readInstanceId } from "../instance.ts";
 import { writeBoardFile } from "./file.ts";
 import { hasOldData, oldDataDirOf, readOldFolder } from "./folder.ts";

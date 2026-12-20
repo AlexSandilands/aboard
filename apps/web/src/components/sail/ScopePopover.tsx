@@ -5,7 +5,7 @@ import { Button } from "~/components/ui/button";
 import { PopoverClose } from "~/components/ui/popover";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { useSetSailPaused } from "~/state/mutations";
 import { useSailOverview, useSailStatus } from "~/state/queries";
 import { epicActiveRuns, projectActiveRuns, scopeAutomations } from "./sail.logic";

@@ -187,7 +187,7 @@ again on the old copy (`backFrom`).
   up in the week is sent back with them.
 - **Moving back to a machine's own Cortex, its runner stays until Finish.** That Cortex answers at no https address of
   its own, so verify and Roll back reach it only through its runner, which the move re-points only at Finish
-  (`viaRunner` in `sender.ts`). The machine finds the copy it keeps by the return key, not the move's id, which differs
+  (`viaRunner` in `senderCalls.ts`). The machine finds the copy it keeps by the return key, not the move's id, which differs
   when the server had gone to a Cortex at an address.
 - **The copy keeps no passkey of another host name.** A passkey belongs to its host name (the RP ID), so the old
   host's can't sign in at a new one. Left in the copy, they would count as keys: the sign-in page would show no setup
@@ -217,8 +217,10 @@ See [ADR 0043](../decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-st
 
 | File                                                                                                                                         | What it does                                                                     |
 | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [packages/contracts/src/serverMoves.ts](../../packages/contracts/src/serverMoves.ts)                                                         | Paths, limits, the manifest, the sign-in, the move as the section shows it       |
+| [packages/contracts/src/moves/serverMoves.ts](../../packages/contracts/src/moves/serverMoves.ts)                                                         | Paths, limits, the manifest, the sign-in, the move as the section shows it       |
 | [apps/server/src/serverMoves/sender.ts](../../apps/server/src/serverMoves/sender.ts)                                                         | The old Cortex: preview, start, each step, retry, cancel, finish, roll back      |
+| [apps/server/src/serverMoves/senderCalls.ts](../../apps/server/src/serverMoves/senderCalls.ts) | The old Cortex's calls to the new host, direct or through the machine's runner |
+| [apps/server/src/serverMoves/journal.ts](../../apps/server/src/serverMoves/journal.ts) | What each side keeps in its `server_moves` row as the move goes |
 | [apps/server/src/serverMoves/receiver.ts](../../apps/server/src/serverMoves/receiver.ts)                                                     | The new Cortex: the key, the files, build, switch, confirm, roll back            |
 | [apps/server/src/serverMoves/snapshot.ts](../../apps/server/src/serverMoves/snapshot.ts)                                                     | The copy: files, hashes, parts                                                   |
 | [apps/server/src/serverMoves/hosting.ts](../../apps/server/src/serverMoves/hosting.ts)                                                       | A joined machine's runner: hosting the new Cortex, the relay, following the move |

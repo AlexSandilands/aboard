@@ -1,8 +1,8 @@
 import type { AppSettings } from "@repo/contracts";
 import { Switch } from "~/components/ui/switch";
 import { useUpdateSettings } from "~/state/mutations";
-import { BlurInput } from "./BlurInput";
-import { SettingsLink, SettingsRow } from "./settingsLayout";
+import { BlurInput } from "./shell/BlurInput";
+import { SettingsLink, SettingsRow } from "./shell/settingsLayout";
 
 /**
  * The board's own reviewer: a fallback for rounds no agent picks up (a card dragged to Review by hand, or an agent
