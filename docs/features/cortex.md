@@ -1109,8 +1109,9 @@ A machine that was removed can't say what it runs, so its archived projects come
 agent's call from a folder brings an archived project back only when its machine reads the folder as inside the
 project's (`insideFolderOn`); otherwise the folder gets its own project, or is refused as a lookalike. A call that names
 a repository too, and the remote it notices, go to the folder's project only by the same rule (`ownFolderOn`). A folder
-an agent names keeps a space that ends it (`/srv/repo ` is not `/srv/repo` off Windows), and a project's folder
-key, which is trimmed, can't bring its sibling's archived project back.
+an agent names is taken exactly as named: a space or line break ending it is part of it off Windows (`/srv/repo ` is not
+`/srv/repo`), the project holding it is chosen by its machine's reading of folders rather than the trimmed key, and a
+folder that isn't a full path or has a `.` or `..` in it is refused (a runner names a plain folder by where `..` leads).
 A project has a repository or a folder on a machine, never both; General has neither. The key is also the project's row on that machine in the board's map of
 folders (`project_folders`, [Projects on a machine](fleet.md#projects-on-a-machine)), kept in step whenever it changes,
 so its Folder row and placement read it as they read any project's folder there.

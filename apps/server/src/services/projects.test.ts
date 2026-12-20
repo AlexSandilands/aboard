@@ -261,9 +261,23 @@ describe("projects", () => {
       expect(made.project.id).not.toBe(repo.id);
       expect(s.projects.get(repo.id)).toMatchObject({ archivedAt: expect.any(String) });
       expect(s.projects.get(repo.id).onMachine?.remote ?? null).toBeNull();
-      // A line ending or leading space, which no folder starts or ends with, is still taken off.
-      s.projects.update(repo.id, { archived: false });
-      expect(s.projects.resolve({ workspacePath: "  /srv/repo/apps\n", machineId: engine }).id).toBe(repo.id);
+      // Nothing is trimmed: off Windows a line break ending a name is part of it, so a folder named so is no sibling's.
+      for (const folder of ["/srv/repo\n", "/srv/repo\r"]) {
+        expect({
+          folder,
+          code: codeOf(() => s.projects.resolveOrCreate({ workspacePath: folder, machineId: engine })),
+        }).toEqual({ folder, code: "CONFLICT" });
+      }
+      // A spelling with spaces before it is no full path: refused, never trimmed into one.
+      expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: "  /srv/repo/apps\n", machineId: engine }))).toBe(
+        "VALIDATION",
+      );
+      expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
+      // `..` says where it leads only on its machine: never taken for inside the folder it names first.
+      expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: "/srv/repo/../other", machineId: engine }))).toBe(
+        "VALIDATION",
+      );
+      expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
     });
 
     it("brings an archived one back for an agent's folder only where its machine reads the folder as inside it", () => {
@@ -712,6 +726,34 @@ describe("repositoryRootOf", () => {
       expect(s.projects.get(sibling.id).archivedAt).not.toBeNull();
     },
   );
+
+  // A space or line break ending a folder's name is part of it off Windows.
+  it.skipIf(process.platform === "win32").each(["repo ", "repo\r", "repo\n"])(
+    "finds a checkout named %j again from its subfolder",
+    (name) => {
+      const root = tempFolder();
+      git(root, "init", "-q", join(root, name));
+      mkdirSync(join(root, name, "apps"));
+      const apps = join(root, name, "apps");
+      expect(repositoryRootOf(apps)).toBe(join(root, name));
+      const s = machineServer().services;
+      const made = s.projects.resolveOrCreate({ workspacePath: apps });
+      expect(made).toMatchObject({ created: true, project: { workspaceRoot: join(root, name) } });
+      expect(s.projects.resolveOrCreate({ workspacePath: apps })).toEqual({ project: made.project, created: false });
+    },
+  );
+
+  it.skipIf(process.platform === "win32")("brings back no archived folder for `..` that leads out of it", () => {
+    const root = tempFolder();
+    mkdirSync(join(root, "repo"));
+    mkdirSync(join(root, "other"));
+    const s = machineServer().services;
+    const repo = s.projects.create({ workspaceRoot: join(root, "repo") });
+    s.projects.update(repo.id, { archived: true });
+    const made = s.projects.resolveOrCreate({ workspacePath: `${join(root, "repo")}/../other` });
+    expect(made).toMatchObject({ created: true, project: { workspaceRoot: join(root, "other") } });
+    expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
+  });
 
   // A backslash is part of a name off Windows.
   it.skipIf(process.platform === "win32")(
