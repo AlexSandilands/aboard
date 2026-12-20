@@ -1,5 +1,5 @@
 import { pickMachine, READING_STALE_AFTER_MS, type MachinePick, type PickCandidate } from "@repo/contracts";
-import { machineRoomOf } from "../../sail/automations/startPlanned.ts";
+import { machineRoomOf } from "../../sail/capacity.ts";
 import { machineAgentHold } from "../../sail/limits.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";

@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { MachineCheckoutCheck } from "@repo/contracts";
 import type { RunGit } from "../backup.ts";
 import { canonicalPath } from "../../sail/worktrees.ts";
-import { remoteIdentity } from "./checkouts.ts";
+import { remoteIdentity } from "./repositoryOf.ts";
 
 // The folders a runner checks before one becomes a project's checkout there (ADR 0019,
 // docs/features/fleet.md#projects-on-a-machine): what the user typed, a clone's destination, and the clones

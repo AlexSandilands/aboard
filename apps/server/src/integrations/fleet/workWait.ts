@@ -17,7 +17,7 @@ import {
   type SailWork,
   type WorkWait,
 } from "@repo/contracts";
-import { machineRoomOf } from "../../sail/automations/startPlanned.ts";
+import { machineRoomOf } from "../../sail/capacity.ts";
 import { machineAgentHold, type AgentHold } from "../../sail/limits.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";

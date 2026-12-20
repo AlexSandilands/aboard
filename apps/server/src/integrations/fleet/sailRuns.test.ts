@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
-import { wouldStart } from "../../sail/automations/startPlanned.ts";
+import { wouldStart } from "../../sail/capacity.ts";
 import type { Runner, RunnerRequest } from "../../sail/types.ts";
 import type { ScriptRequest } from "../scriptRunner.ts";
 import type { ShellRequest } from "../shellCommand.ts";

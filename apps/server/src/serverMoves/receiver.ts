@@ -32,6 +32,7 @@ import { assemble, removeIncoming, serverMoveDir, stillMissing, writePart } from
 import { checkStaged, prepareStaged, requestSwitch, setupLinkOf, stagedDir, type CopiedCredentials } from "./staged.ts";
 import { createDevicesService } from "../services/devices.ts";
 import type { ServerMoveTiming } from "./sender.ts";
+import { receiverDataOf, type ReceiverData } from "./journal.ts";
 
 // The new Cortex's side of a server move (ADR 0043, docs/features/server-moves.md). It answers the old Cortex, which
 // makes every call with the key of this one move: it takes the copy in, builds and checks it apart, and switches to it
@@ -40,34 +41,6 @@ import type { ServerMoveTiming } from "./sender.ts";
 
 /** Where the secret Move back takes is kept, sealed, on the Cortex the server moved to. */
 export const RETURN_KEY_SECRET = "server-move-return-key";
-
-/** What the new Cortex keeps of a move beside the columns. */
-export interface ReceiverData {
-  /** The old Cortex's address. */
-  from: string;
-  by: Requester | null;
-  copyUntil: string;
-  finishBy: string;
-  manifest?: ServerMoveManifest;
-  why?: string;
-  /** Moving to passkey sign-in: the link that adds the owner's passkey here, for 30 minutes. */
-  setupLink?: string | null;
-  switchedAt?: string;
-  arrivedAt?: string;
-  confirmedAt?: string;
-  /** The machine the old copy stays on, when the old Cortex ran on one of the server's machines. */
-  fromMachine?: { id: string; name: string } | null;
-  /** The old Cortex stops once it let go (this computer's, in a service or the app): Move back goes to its machine. */
-  fromStops?: boolean;
-  /** Moving back: the move the copy here left by. */
-  backFrom?: string | null;
-  /** The old copy was deleted, after the week. */
-  oldDeleted?: boolean;
-  /** When the owner rolled back: for a week after, a machine that turns up here is sent back to `from`. */
-  rolledBackAt?: string;
-  /** The credentials that came with the copy, which a roll back shuts out of it. */
-  copied?: CopiedCredentials;
-}
 
 interface PendingCode {
   challenge: string;
@@ -186,7 +159,7 @@ export function createServerMoveReceiver({ host, relaunch, timing, log, now }: R
   const codes = new Map<string, PendingCode>();
   let sendBackTimer: NodeJS.Timeout | undefined;
   let closed = false;
-  const dataOf = (move: ServerMoveRecord) => move.data as unknown as ReceiverData;
+  const dataOf = receiverDataOf;
   /** Sends every machine connected here back to the old Cortex of a move that rolled back within the week. */
   const sendBackNow = async (): Promise<Repointed[]> => {
     const move = receiver.sendingBack();

@@ -31,7 +31,7 @@ import { readSessionCookie } from "../authCookies.ts";
 import { clientAddressOf, deviceOf, fromPage, isLocalOwner } from "../caller.ts";
 import { ownerOnlyTo } from "../publicGuard.ts";
 import { errorResponse, handle, idParam, noContent, parseBody } from "../respond.ts";
-import { escapeHtml, page } from "./auth.ts";
+import { escapeHtml, page } from "../pages.ts";
 
 // Moving the whole Cortex to another host (ADR 0043, docs/features/server-moves.md). Every Cortex has both sides: the
 // owner's screen under /api/server-moves, where the old one drives the move, and the new one's question under

@@ -1,6 +1,11 @@
-import type { CarriedTask, CopiedProject, Project, TaskSummary } from "@repo/contracts";
+import { remoteRepo, type CarriedTask, type CopiedProject, type Project, type TaskSummary } from "@repo/contracts";
 import type { RunGit } from "../backup.ts";
-import { remoteIdentity } from "./checkouts.ts";
+
+/** `host/owner/repo`, lower case: what makes two checkouts the same project. Null for a URL that names none. */
+export function remoteIdentity(url: string): string | null {
+  const repo = remoteRepo(url.trim());
+  return repo ? `${repo.host}/${repo.repo}` : null;
+}
 
 /**
  * The repository a machine knows a project by: what its folder's `origin` names, or in the cloud, where a project has no

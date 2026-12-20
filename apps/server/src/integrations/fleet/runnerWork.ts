@@ -41,50 +41,13 @@ import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { CarriedLinker } from "./carriedLinks.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
+import { MACHINE_SETTING_KEYS, SESSION_UPDATE, THREAD_UPDATE } from "./work.ts";
 
 // What a runner does for its board (docs/features/fleet.md#work-on-the-machine): a run with the same runner code a
 // board uses (in this machine's own T3 Code or headless), with the task the board sent along, and a custom automation's
 // command or script, in this machine's own checkout and as its own user.
 
 type ThreadLinkOf = Extract<TaskLink, { kind: "t3_thread" }>;
-
-/**
- * The board's settings a machine works by, since its own were never set by anyone: whether a move to Review opens a
- * round, how many rounds, the board's reviewer and its budget, and which model each operation runs on. Everything
- * about the machine itself (its name, its terminal) stays its own; where its CLIs are is set for it alone (`cliPaths`),
- * and a CLI the board never set a path for keeps the one it has.
- */
-export const MACHINE_SETTING_KEYS = [
-  "autoReview",
-  "reviewMaxRounds",
-  "headlessReviewEnabled",
-  "headlessReviewBudgetUsd",
-  "reviewSkill",
-  "operationModels",
-  "modelTiers",
-  "modelProfiles",
-  "providers",
-  "ticketSystems",
-] as const satisfies ReadonlyArray<keyof AppSettings & keyof UpdateSettingsInput>;
-
-/**
- * What a board sends a machine of its settings. Only a built-in review skill goes: every review prompt is written on
- * Cortex with the chosen skill's text in it (`briefSkillFor` in services/reviews.ts, `heldSkillText` in Sail), so a
- * machine reads none of its own by that setting.
- */
-export function machineSettingsOf(settings: AppSettings): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const key of MACHINE_SETTING_KEYS) {
-    if (key === "reviewSkill" && settings.reviewSkill.source !== "builtin") continue;
-    // Which providers are on is the board's; where each CLI is goes to each machine on its own (`cliPaths`).
-    if (key === "providers") {
-      out[key] = settings.providers.map(({ id, enabled }) => ({ id, enabled }));
-      continue;
-    }
-    out[key] = settings[key];
-  }
-  return out;
-}
 
 /**
  * A run as a runner starts it, whoever asked: from origin's copy of its base, since only what was pushed is here, and
@@ -255,11 +218,6 @@ const ScriptParams = z.object({
     timeoutMs: z.number().positive(),
   }),
 });
-
-/** The update of a `project-run` job that carries its agent's session, for the server to link on the run's task. */
-export const SESSION_UPDATE = "agentSession";
-/** The same for the T3 Code thread a run of a carried task started here. */
-export const THREAD_UPDATE = "t3Thread";
 
 /**
  * The tools of a run a cloud server sent, as this machine serves them: what reads or changes the board is asked of the

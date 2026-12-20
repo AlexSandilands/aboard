@@ -11,7 +11,7 @@ import { startServer, type RunningServer } from "../server.ts";
 import { git } from "../test/gitRepo.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
-import { machineRoom } from "../sail/automations/startPlanned.ts";
+import { machineRoom } from "../sail/capacity.ts";
 import { dailyCapHold, machineAgentHold } from "../sail/limits.ts";
 import { asOwner } from "../test/signIn.ts";
 import { asRequester } from "../services/requester.ts";

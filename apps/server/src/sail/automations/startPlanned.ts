@@ -4,19 +4,17 @@ import {
   SAIL_START_PLANNED,
   ReviewSkillRef,
   activeWorkingBranch,
-  isUnapproved,
-  runAgentWorking,
   ranWhere,
   taskHandoffPrompt,
   type SailField,
-  type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
 import { messageOf } from "../../integrations/util.ts";
 import { taskRunsOn } from "../../services/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
-import { machineWorkingAgents, roomOnMachine, STARTS_AGENTS } from "../limits.ts";
+import { roomOnMachine } from "../limits.ts";
+import { agentKeys, machineRoomOf, notStartable, startKey, workingAgents } from "../capacity.ts";
 import { liveAgent } from "../liveAgent.ts";
 import {
   defineAutomation,
@@ -85,22 +83,6 @@ const FIELDS: SailField[] = [
   },
 ];
 
-/** Why a task can't be started, or null when it can. The same rules decide the candidates and re-check them. */
-export function notStartable(task: TaskSummary): string | null {
-  if (task.kind === "epic") return "it's an epic";
-  if (task.manual) return "it's a manual task";
-  if (task.archivedAt !== null) return "it's archived";
-  if (task.status !== "planned") return "it's no longer in Planned";
-  if (task.sail !== true) return "its Sail flag isn't On";
-  // A machine holding a task that is still in Planned took it when a start went there and then didn't get going (the
-  // run failed, or the agent never moved it). Starting it again sends the run to that machine (remoteWork.runner), so it
-  // is startable like any other; once the agent has moved it, it is no longer in Planned.
-  if (task.progress.total === 0) return "it has no plan";
-  if (task.blocked) return "it's blocked by unfinished tasks";
-  if (isUnapproved(task)) return "it needs approval";
-  return null;
-}
-
 /** Appended to the work prompt: nobody is there to answer, and where the agent's own skill comes from. */
 function unattendedNote(skill: ReviewSkillRef, text: string | null): string {
   const lines = [
@@ -119,37 +101,6 @@ function unattendedNote(skill: ReviewSkillRef, text: string | null): string {
   }
   return lines.join("\n");
 }
-
-/**
- * How many agents Start planned and Task sessions started are still working. A headless run is a running run, which the engine counts
- * itself. A T3 or terminal run ends once its thread or terminal has started, so this counts the tasks (In Progress, In Review where the agent
- * runs its review loop, or still Planned when the thread hasn't moved them yet) whose latest such run began a
- * T3 thread or terminal session that is still busy: working, waiting on subagents, or waiting on the user, and not
- * settled or archived (`runAgentWorking`). A
- * snapshot only counts as evidence when the live poll took it after the run ended: the launch-time poll sees a thread
- * that hasn't run yet ("idle"). Without one, or when the poll stopped refreshing it, the thread counts for ten minutes
- * from the run's end or the snapshot. The slot frees when the thread idles, finishes, fails, settles or is archived, or
- * the task is Done, archived or back in Backlog. A run that failed at the grace period still counts: its thread may yet move
- * the task.
- */
-export function workingAgents(services: Services, now: Date): number {
-  const at = now.getTime();
-  const open = (["planned", "in_progress", "review"] as const).flatMap((status) =>
-    services.tasks.summaries({ status }),
-  );
-  return open.filter((task) => {
-    // A task turned manual mid-run still counts: nothing stops its agent, so its slot is taken while the thread works.
-    if (task.kind === "epic" || task.archivedAt !== null) return false;
-    const run = services.sail
-      .runsForTask(task.id, 20)
-      .find((r) => STARTS_AGENTS.has(r.automation) && !r.dryRun && r.status !== "queued");
-    // A run a machine's Sail made takes that machine's room, not this server's.
-    return run && !run.machine ? runAgentWorking(task, run, at) : false;
-  }).length;
-}
-
-/** One per entry into Planned, so moving a task out and back in is another try. */
-const startKey = (task: TaskSummary) => `start:${task.id}:${task.statusChangedAt}`;
 
 /**
  * Asked by the machine right before it launches a start Cortex sent it, after every wait there (T3 Code coming up, the
@@ -172,103 +123,6 @@ export function startRefusal(services: Services, runId: string): string | null {
     return "its task is gone";
   }
   return notStartable(task) ?? liveAgent(services, task.id, run.id);
-}
-
-/** The agent automations, whose runs take room. */
-const agentKeys = (services: Services) =>
-  services.sail
-    .automations()
-    .filter((a) => a.needsAgent)
-    .map((a) => a.key);
-
-/** Every agent Sail has at work on this server for a board: its runs, and the threads they started that still work. */
-export const agentsAtWork = (services: Services, now: Date): number =>
-  services.sail.usage(agentKeys(services), new Date(0).toISOString()).active + workingAgents(services, now);
-
-/**
- * Whether Start planned would start `task` once there is room: it can be started, its attempt isn't spent, and the
- * automation is on for it, not in preview and not paused there.
- */
-export function wouldStart(services: Services, task: TaskSummary): boolean {
-  const { sail } = services;
-  if (
-    notStartable(task) !== null ||
-    sail.hasRun(SAIL_START_PLANNED, startKey(task), false) ||
-    liveAgent(services, task.id) !== null
-  ) {
-    return false;
-  }
-  const self = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
-  const resolved = self && sail.resolve(self, task.projectId, task.parent?.id ?? null);
-  return resolved?.enabled === true && !resolved.preview && !sail.isAutoPaused(SAIL_START_PLANNED, task.projectId);
-}
-
-/**
- * What the board has taken of a machine, as far as it knows: its runs and agents at work there, the tasks it handed it
- * that haven't started, and those on their way to it. `wanting` says whether it has more of its tasks to start there.
- * `starting` are tasks this pass is deciding on: a held one among them isn't counted as waiting, or its own start would
- * need a second slot.
- */
-export function machineTaken(
-  services: Services,
-  machineId: string,
-  now: Date,
-  starting: ReadonlySet<string> = new Set(),
-): { taken: number; wanting: boolean; pending: number } {
-  const { sail, tasks, holds } = services;
-  const planned = tasks.summaries({ status: "planned" });
-  // One that won't start there (its attempt spent, the automation off or paused for it) would take the room for ever.
-  const held = planned.filter((task) => holds.get(task.id)?.machineId === machineId && wouldStart(services, task));
-  const waiting = held.filter((task) => !starting.has(task.id));
-  // Cortex's own start of a task set to run on the machine is one too, until the hand-over that comes with it. Once the
-  // machine holds the task, the start counts as its active run (`sail.usage`, ADR 0042), in Planned or out of it.
-  const onTheWay = planned.filter(
-    (task) =>
-      !holds.get(task.id) &&
-      taskRunsOn(services, task.id).machineId === machineId &&
-      sail
-        .runsForTask(task.id, 20)
-        .some(
-          (r) =>
-            r.automation === SAIL_START_PLANNED && !r.machine && !r.dryRun && SAIL_ACTIVE_STATUSES.includes(r.status),
-        ),
-  );
-  const { active } = sail.usage(agentKeys(services), new Date(0).toISOString(), machineId);
-  const taken = active + machineWorkingAgents(services, machineId, now) + waiting.length + onTheWay.length;
-  // Only a task Start planned would start takes a turn: one that is blocked, say, would hold the other boards back.
-  const wanting =
-    held.length > 0 ||
-    planned.some(
-      (task) =>
-        !holds.get(task.id) && taskRunsOn(services, task.id).machineId === machineId && wouldStart(services, task),
-    );
-  return { taken, wanting, pending: waiting.length + onTheWay.length };
-}
-
-/**
- * How many more tasks a machine can start now, as far as the board knows: its limit, less what the board has taken of
- * it (machineTaken). On a machine that works for several boards, also the machine's limit for all of them, less what
- * the others have taken, with boards taking turns (roomOnMachine). Quiet hours and the daily caps are left to the
- * machine, which goes by its own clock: it then keeps at most this many waiting there.
- */
-export function machineRoom(services: Services, machineId: string, now: Date): number {
-  return machineRoomOf(services, machineId, now).room;
-}
-
-/**
- * machineRoom, with how many of the tasks it counts the machine holds or is being handed without having started them
- * (`pending`): what the machine's own count of its free slots doesn't know of yet (picking.ts).
- */
-export function machineRoomOf(
-  services: Services,
-  machineId: string,
-  now: Date,
-  starting?: ReadonlySet<string>,
-): { room: number; pending: number } {
-  const { taken, pending } = machineTaken(services, machineId, now, starting);
-  const own = services.sail.machineLimits(machineId).here.maxConcurrent - taken;
-  const room = Math.max(0, Math.min(own, roomOnMachine(services.sail.machineShareOn(machineId, now), taken)));
-  return { room, pending };
 }
 
 /**

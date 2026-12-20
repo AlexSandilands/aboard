@@ -28,7 +28,8 @@ import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts
 import { registerOldBoardRoutes } from "./http/routes/oldBoards.ts";
 import { registerServerMoveRoutes } from "./http/routes/serverMoves.ts";
 import { registerProjectMoveRoutes } from "./http/routes/projectMoves.ts";
-import { machinesOf, registerDeviceRoutes } from "./http/routes/devices.ts";
+import { registerDeviceRoutes } from "./http/routes/devices.ts";
+import { machinesByDevice } from "./integrations/fleet/deviceMachines.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
 import type { SignInProvider } from "./integrations/signIn/types.ts";
 import { registerFleetConnectRoute } from "./http/routes/fleetConnect.ts";
@@ -193,7 +194,7 @@ export function createApp(ctx: AppContext): Hono {
     registerDeviceRoutes(app, {
       config: ctx.config,
       devices,
-      machines: () => ctx.server?.boards.machines() ?? machinesOf(ctx.integrations),
+      machines: () => ctx.server?.boards.machines() ?? machinesByDevice(ctx.integrations),
       credentialRevoked: (id) => {
         if (ctx.server) return ctx.server.boards.credentialRevoked(id);
         ctx.integrations.fleet.credentialRevoked(id);

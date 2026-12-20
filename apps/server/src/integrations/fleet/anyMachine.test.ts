@@ -17,7 +17,7 @@ import { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { createSailEngine } from "../../sail/engine.ts";
 import { cloudPlacement } from "../../sail/placement.ts";
-import { machineRoom } from "../../sail/automations/startPlanned.ts";
+import { machineRoom } from "../../sail/capacity.ts";
 import { pickFor, type PickFleet } from "./picking.ts";
 import { canTakeNow, handOverAtStart, handOverFirst } from "./startOn.ts";
 

@@ -12,7 +12,8 @@ import { readSigningInCookie, setSigningInCookie, takeSigningInCookie } from "..
 import { browserName } from "../browserName.ts";
 import { clientAddressOf } from "../caller.ts";
 import { PASSKEY_SCRIPT } from "../passkeyScript.ts";
-import { escapeHtml, page, safeReturnTo, signInAgain, type SignInFlow } from "./auth.ts";
+import { safeReturnTo, signInAgain, type SignInFlow } from "./auth.ts";
+import { escapeHtml, page } from "../pages.ts";
 import type { DevicesChange } from "../../serverMoves/index.ts";
 
 /**

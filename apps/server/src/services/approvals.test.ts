@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isUnapproved, type TaskDetail, type TaskGate } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { migrate } from "../db/database.ts";
-import { notStartable } from "../sail/automations/startPlanned.ts";
+import { notStartable } from "../sail/capacity.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner, signInBrowser } from "../test/signIn.ts";
 import { machineRequester } from "./holds.ts";

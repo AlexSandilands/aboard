@@ -70,10 +70,9 @@ import type { CarriedThreadLaunch, TaskThreadLaunch } from "../t3.ts";
 import type { SentWork, ShellRequest, ShellResult } from "../shellCommand.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../util.ts";
 import type { FleetIntegration } from "./index.ts";
-import { reviveJobError } from "./jobs.ts";
 import { providersInUse } from "./providersInUse.ts";
 import { carriedTask, copiedProject, folderTarget } from "./repositoryOf.ts";
-import { machineSettingsOf, SESSION_UPDATE, THREAD_UPDATE } from "./runnerWork.ts";
+import { machineSettingsOf, reviveJobError, SESSION_UPDATE, THREAD_UPDATE } from "./work.ts";
 import { createSilence } from "./silence.ts";
 
 // A board's side of work on a connected machine (docs/features/fleet.md#work-on-the-machine): a run, a

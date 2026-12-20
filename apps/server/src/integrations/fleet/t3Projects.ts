@@ -11,7 +11,7 @@ import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../backup.ts";
 import type { T3Integration, T3ShellProject } from "../t3.ts";
 import { messageOf } from "../util.ts";
-import { remoteIdentity } from "./checkouts.ts";
+import { remoteIdentity } from "./repositoryOf.ts";
 import { shortenHome } from "./projectFolders.ts";
 
 // A project's checkout on this runner as a project in this machine's own T3 Code

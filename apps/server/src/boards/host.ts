@@ -22,14 +22,14 @@ import { createContext } from "../context.ts";
 import { openDatabase, type Db } from "../db/database.ts";
 import type { BoardRecord, DeletedBoard } from "../db/repos/boards.ts";
 import { AppError, notFound } from "../errors.ts";
-import { machinesOf, serverMachines } from "../http/routes/devices.ts";
+import { machinesByDevice, serverMachines } from "../integrations/fleet/deviceMachines.ts";
 import { CLOUD_MACHINE_NAME } from "../integrations/cloudBackup.ts";
 import { defaultRunGit } from "../integrations/backup.ts";
 import type { IntegrationOverrides } from "../integrations/index.ts";
 import { newPriceList } from "../integrations/modelPrices.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
-import { agentsAtWork } from "../sail/automations/startPlanned.ts";
+import { agentsAtWork } from "../sail/capacity.ts";
 import { otherBoardsOn } from "./machineShare.ts";
 import { removeWorktree, uncommittedWork, worktreesUnder } from "../sail/worktrees.ts";
 import { moveRefusals, refusalText } from "../serverMoves/checks.ts";
@@ -906,7 +906,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       return serverMachines(
         [...live, ...rest].map(
           ({ id, ctx }) =>
-            new Map([...machinesOf(ctx.integrations)].map(([device, machine]) => [device, { ...machine, board: id }])),
+            new Map(
+              [...machinesByDevice(ctx.integrations)].map(([device, machine]) => [device, { ...machine, board: id }]),
+            ),
         ),
         (device) => machines.connections.connected(device),
       );

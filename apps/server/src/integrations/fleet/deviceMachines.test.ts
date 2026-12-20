@@ -1,6 +1,6 @@
 import type { DeviceMachine } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { serverMachines } from "./devices.ts";
+import { serverMachines } from "./deviceMachines.ts";
 
 const row = (online: boolean, lastSeenAt: string | null, name = "engine"): Map<string, DeviceMachine> =>
   new Map([["dev-1", { id: "m-1", name, online, lastSeenAt }]]);

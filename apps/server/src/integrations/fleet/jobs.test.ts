@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MachineWaitError, WorktreeHeadError } from "../../sail/types.ts";
-import { createMachineJobs, jobError, reviveJobError, type JobHandler } from "./jobs.ts";
+import { createMachineJobs, type JobHandler } from "./jobs.ts";
+import { jobError, reviveJobError } from "./work.ts";
 
 const request = (id: string, kind = "run") => ({ id, kind, taskId: "task-1", params: {} });
 

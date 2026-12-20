@@ -1,6 +1,5 @@
 import type { MachineJobError, MachineJobState } from "@repo/contracts";
-import { MachineWaitError, RunAbandonedError, WorktreeHeadError } from "../../sail/types.ts";
-import { messageOf } from "../util.ts";
+import { jobError } from "./work.ts";
 
 // A runner's jobs (docs/features/fleet.md#work-on-the-machine): work its board asked for on a task held
 // here, such as a headless run or a custom automation's script. A job runs in the background while the board reads
@@ -96,26 +95,6 @@ const durationOf = (ms: number): string =>
     : ms >= 1000
       ? `${Number((ms / 1000).toFixed(1))} s`
       : `${ms} ms`;
-
-/** An error as it travels: the ones a board's automations branch on keep what they carry. */
-export function jobError(error: unknown): MachineJobError {
-  if (error instanceof WorktreeHeadError) {
-    return { message: error.message, name: error.name, head: error.head, moved: error.moved };
-  }
-  return { message: messageOf(error), ...(error instanceof Error ? { name: error.name } : {}) };
-}
-
-/** The error a job failed with, as the board's code throws it. */
-export function reviveJobError(error: MachineJobError | undefined): Error {
-  if (error?.name === "WorktreeHeadError" && error.head !== undefined) {
-    return new WorktreeHeadError(error.message, error.head, error.moved ?? false);
-  }
-  // The run was stopped there on purpose (fleet.md#stopping-a-running-task): not a failure.
-  if (error?.name === "RunAbandonedError") return new RunAbandonedError(error.message);
-  // Waiting for the machine (another run busy in a project's plain folder): the task waits for a later pass.
-  if (error?.name === "MachineWaitError") return new MachineWaitError(error.message);
-  return new Error(error?.message ?? "The machine's job failed");
-}
 
 export function createMachineJobs(deps: { now?: () => number } = {}): MachineJobs {
   const now = deps.now ?? Date.now;

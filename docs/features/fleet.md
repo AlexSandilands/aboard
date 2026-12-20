@@ -1197,7 +1197,7 @@ and to agents. Start planned checks before it hands over (`canTakeNow` in `start
 with no failed run.
 
 **Only as many as it has room for.** Start planned hands a machine no more flagged tasks than it can start
-(`handsOverByRoom`, `machineRoom` in `startPlanned.ts`): its limit, less its runs and agents at work, the tasks it was
+(`handsOverByRoom` in `startPlanned.ts`, `machineRoom` in `sail/capacity.ts`): its limit, less its runs and agents at work, the tasks it was
 handed and hasn't started, and those on their way. The rest stay unheld, where they can be set to another machine, and
 go as room frees. Quiet hours and the daily caps aren't counted here: the run's own `machineAgentHold` holds it to them.
 

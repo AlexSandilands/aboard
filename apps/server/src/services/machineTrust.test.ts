@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isUnapproved, type CallerTrust, type MachineTrust, type Requester, type TaskGate } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { notStartable } from "../sail/automations/startPlanned.ts";
+import { notStartable } from "../sail/capacity.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner, signInBrowser } from "../test/signIn.ts";
 import { asRequester } from "./requester.ts";

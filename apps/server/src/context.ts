@@ -12,7 +12,7 @@ import type { RunnerScope } from "./runner/types.ts";
 import { othersOnMachine } from "./runner/share.ts";
 import { withoutComputer } from "./integrations/cortex.ts";
 import { createIntegrations, type IntegrationOverrides } from "./integrations/index.ts";
-import { remoteIdentity } from "./integrations/fleet/checkouts.ts";
+import { remoteIdentity } from "./integrations/fleet/repositoryOf.ts";
 import { machineWorkWait, taskWorkMachine, workMachine } from "./integrations/fleet/workWait.ts";
 import { createServices } from "./services/index.ts";
 import { applyTimeZone, storedTimeZone } from "./services/timeZone.ts";

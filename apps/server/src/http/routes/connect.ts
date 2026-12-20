@@ -31,7 +31,8 @@ import {
   type Connecting,
 } from "../authCookies.ts";
 import { clientAddressOf } from "../caller.ts";
-import { escapeHtml, page, type StartSignIn } from "./auth.ts";
+import type { StartSignIn } from "./auth.ts";
+import { escapeHtml, page } from "../pages.ts";
 import { RESOURCE_PATH } from "../connectPaths.ts";
 
 // How an assistant app connects to a cloud server by signing in (docs/features/cortex.md#connecting-an-app, ADR 0035).

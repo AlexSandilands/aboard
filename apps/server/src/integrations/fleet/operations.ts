@@ -16,7 +16,7 @@ import { redact } from "../claudeTranscript.ts";
 import { childEnvironment } from "../childEnv.ts";
 import { AppError } from "../../errors.ts";
 import { stackFingerprint } from "../stackFingerprint.ts";
-import { remoteIdentity } from "./checkouts.ts";
+import { remoteIdentity } from "./repositoryOf.ts";
 import type { JobUpdate } from "./jobs.ts";
 import { checkCloneTarget, shortenHome, type FolderRules } from "./projectFolders.ts";
 
