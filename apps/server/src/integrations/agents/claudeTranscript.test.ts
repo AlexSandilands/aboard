@@ -104,12 +104,13 @@ describe("redact", () => {
     );
   });
 
-  it("redacts tokens in links and bare keys, whatever their length or what comes before them", () => {
+  it("redacts the five keys that path exemptions let through in PR #318", () => {
     const key = (seed: string, bytes: number, encoding: "base64" | "base64url") =>
       createHash("sha256").update(seed).digest().subarray(0, bytes).toString(encoding);
     const reset = createHash("sha256").update("fixture23").digest("base64url");
     const hook = glue("aB3cD4eF5gH6", "_iJ7kL8mN9oP0", "-qR1sT2uV3wX4");
-    // A bare key with a slash of its own, a short reset token, one after a numeric id, and longer ones.
+    // A bare 24-byte base64 key with a slash of its own, 16-byte reset tokens with and without a numeric id before
+    // them, a 32-byte reset token and a webhook path. `redactSweep.test.ts` covers the shapes beyond these.
     const cases: Array<[string, (k: string) => string]> = [
       [key("fixture598", 24, "base64"), (k) => k],
       [key("fixture4976", 16, "base64url"), (k) => `https://example.test/reset/${k}`],
@@ -120,7 +121,7 @@ describe("redact", () => {
     for (const [secret, within] of cases) expect(redact(within(secret)).includes(secret)).toBe(false);
   });
 
-  it("keeps a path shaped like the test run's own temp folder: lower-case hex, no key", () => {
+  it("keeps an all lower-case temp path: /tmp/t-0a1b2c3d/folder-ops-x1y2z3/nope", () => {
     const root = ["", "tmp", "t-0a1b2c3d", "folder-ops-x1y2z3", "nope"].join("/");
     expect(redact(`Folder not found: ${root}`)).toBe(`Folder not found: ${root}`);
   });
