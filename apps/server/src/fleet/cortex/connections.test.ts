@@ -189,21 +189,6 @@ describe("the number Cortex gives each connection (ADR 0048)", () => {
     await accepted;
     expect(socket.frames.find((f) => f.type === "welcome")).toMatchObject({ epoch: 4 });
   });
-
-  it("stamps since when the machine has been away as its live connection closes, and clears it as one joins", async () => {
-    const { open, connections, device } = setup();
-    expect(connections.awaySince(device.id)).toBeNull();
-    const first = open();
-    first.socket.answer();
-    await first.accepted;
-    expect(connections.awaySince(device.id)).toBeNull();
-    first.socket.terminate();
-    await vi.waitFor(() => expect(connections.awaySince(device.id)).toBeInstanceOf(Date));
-    const second = open();
-    second.socket.answer();
-    await second.accepted;
-    expect(connections.awaySince(device.id)).toBeNull();
-  });
 });
 
 describe("the losses a machine is owed, told as it connects (ADR 0048)", () => {

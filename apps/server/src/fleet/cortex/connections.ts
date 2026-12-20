@@ -68,11 +68,6 @@ export interface MachineConnections {
   open(deviceId: string): RouteHandle;
   /** Closes the device's connection, telling the machine why. */
   drop(deviceId: string, why: string): void;
-  /**
-   * Since when the device has had no connection here: stamped as its live one closes, cleared as one joins (ADR 0048).
-   * Null while it is connected, and for one not connected since this server started. One per device, for every board.
-   */
-  awaySince(deviceId: string): Date | null;
   close(): void;
 }
 
@@ -250,8 +245,6 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
   const log = deps.log ?? console;
   const nextEpoch = deps.nextEpoch ?? clockEpochs();
   const connected = new Map<string, Connection>();
-  /** Per device, since when it has had no connection: stamped as its live one closes, cleared as one joins. */
-  const away = new Map<string, Date>();
   /** Every open socket, so closing the server ends one that is still saying who it is too. */
   const sockets = new Set<WebSocket>();
   const REVOKED = "Its credential was revoked.";
@@ -260,7 +253,6 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
   const drop = (deviceId: string, why: string) => {
     const connection = connected.get(deviceId);
     connected.delete(deviceId);
-    if (connection) away.set(deviceId, new Date());
     connection?.end(why);
   };
   const current = (deviceId: string): Connection => {
@@ -385,7 +377,6 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
       );
       const earlier = connected.get(device.id);
       connected.set(device.id, connection);
-      away.delete(device.id);
       instanceId = descriptor.instanceId;
       // The machine lost the earlier one before the board did: its own end is closed already.
       earlier?.end(null);
@@ -393,7 +384,6 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
         await connection.ended;
         if (connected.get(device.id) !== connection) return;
         connected.delete(device.id);
-        away.set(device.id, new Date());
         logInfo(log, "fleet", `${descriptor.name} disconnected`);
       })();
       logInfo(log, "fleet", `${descriptor.name} connected`);
@@ -419,8 +409,6 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
     },
 
     drop,
-
-    awaySince: (deviceId) => (connected.has(deviceId) ? null : (away.get(deviceId) ?? null)),
 
     close() {
       connected.clear();
