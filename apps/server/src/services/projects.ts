@@ -14,11 +14,13 @@ import {
   type ProjectOnMachine,
 } from "@repo/contracts";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { nowIso } from "../db/database.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
+import { GIT_LOCATION_VARS } from "../integrations/childEnv.ts";
 import { canonicalPath } from "../sail/worktrees.ts";
 import { approveDefaultMachine } from "./approvals.ts";
 import type { Core } from "./core.ts";
@@ -32,70 +34,122 @@ export function isWithinWorkspace(key: string, root: string): boolean {
 }
 
 /**
- * The folder above `dir` to look in next for a repository, or null at the root of the disk or at one of
- * GIT_CEILING_DIRECTORIES, which git itself never looks in from below. The test suite sets it to its temp folder, so a
- * `.git` above that can't make a test's plain folder a checkout.
+ * The checkout git itself finds from `folder`: its top folder (a linked worktree's own, not its main checkout's), null
+ * where git says it is in no repository, or undefined where git can't answer (no git, a repository git refuses to
+ * read for its owner, inside a `.git` folder). Asking git rather than walking up by hand keeps every rule of its search
+ * (GIT_CEILING_DIRECTORIES, links, `..`, file systems) git's by definition. Variables that would point it at another
+ * repository are left out, and its messages are read in English.
  */
-function parentToSearch(dir: string): string | null {
-  const parent = dirname(dir);
-  if (parent === dir) return null;
-  const real = canonicalPath(parent);
-  // Windows paths ignore case (`c:\users` is `C:\Users`), and git there compares them so.
+function gitTopLevel(path: string): string | null | undefined {
+  const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: "C" };
+  for (const key of GIT_LOCATION_VARS) delete env[key];
+  // Asked from where the path leads: Git for Windows walks up the working folder as spelled, and a junction into the
+  // middle of a checkout spelled through would hide the checkout's `.git` from it.
+  const folder = canonicalPath(path);
+  try {
+    const top = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd: folder,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: GIT_TOP_LEVEL_TIMEOUT_MS,
+      windowsHide: true,
+    })
+      // Only git's line ending: a space, or even a carriage return, ending a folder's name is part of it off Windows.
+      .replace(process.platform === "win32" ? /\r?\n$/ : /\n$/, "");
+    // Git for Windows answers with forward slashes.
+    return top ? resolve(top) : undefined;
+  } catch (error) {
+    // No git here at all: the `.git` folders and files git would look for are all there is to go by.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return dotGitAbove(folder);
+    // Only git's search coming up empty. `not a git repository: <gitdir>` is a `.git` file pointing at a gitdir that
+    // is gone (a broken linked worktree): a checkout git can't read, not a plain folder.
+    const stderr = (error as { stderr?: string }).stderr ?? "";
+    return GIT_FOUND_NONE.test(stderr) ? null : undefined;
+  }
+}
+
+/** Git's answer where its search up from the folder finds no repository, to the root or to a ceiling or mount point. */
+const GIT_FOUND_NONE = /^fatal: not a git repository \(or any (of the )?parent/m;
+
+/**
+ * Where git isn't installed: the nearest folder from `folder` up holding a `.git`, or null. Rough (no ceilings), but no
+ * worktree can be made there anyway, so it only has to keep a checkout from being taken for a plain folder.
+ */
+function dotGitAbove(folder: string): string | null {
+  for (let dir = folder; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return null;
+  }
+}
+
+const GIT_TOP_LEVEL_TIMEOUT_MS = 10_000;
+
+/**
+ * The checkout git finds for `path`, spelled as the caller reached it: git names it by its real path, links resolved,
+ * while projects are keyed by the folder as written, so an agent working through a link (`~/code` leading to
+ * `/mnt/data/code`) keeps the key it was given. The nearest folder above `path` that leads to git's answer is it; when
+ * none does (a link into the middle of a checkout), git's own path. Null or undefined as `gitTopLevel` says.
+ */
+function checkoutOf(path: string): string | null | undefined {
+  const top = gitTopLevel(path);
+  if (!top) return top;
+  const real = canonicalPath(top);
+  // Windows paths ignore case (`c:\users` is `C:\Users`).
   const same =
     process.platform === "win32"
       ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
       : (a: string, b: string) => a === b;
-  return gitCeilings().some((ceiling) => same(ceiling, real)) ? null : parent;
-}
-
-/**
- * GIT_CEILING_DIRECTORIES as git reads it (`setup.c`): a relative entry is skipped; an absolute one is its real path,
- * so a ceiling named through a link stops the walk where it leads, and is skipped when that can't be read (a link
- * gone, `gone/..`). Entries after an empty one are taken as written, unresolved, `..` and all, less a trailing slash.
- */
-function gitCeilings(): string[] {
-  const trailingSlash = process.platform === "win32" ? /[\\/]$/ : /\/$/;
-  let asWritten = false;
-  const ceilings: string[] = [];
-  for (const entry of (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter)) {
-    if (!entry) asWritten = true;
-    else if (!isAbsolute(entry)) continue;
-    else if (asWritten) ceilings.push(entry.length > 1 && trailingSlash.test(entry) ? entry.slice(0, -1) : entry);
-    else {
-      try {
-        ceilings.push(realpathSync.native(entry));
-      } catch {
-        // Unreadable: git skips it.
-      }
-    }
+  for (let dir = resolve(path); ; dir = dirname(dir)) {
+    if (same(canonicalPath(dir), real)) return dir;
+    if (dirname(dir) === dir) return top;
   }
-  return ceilings;
 }
 
 /**
- * The enclosing git repository root of `path` (nearest ancestor containing `.git`), or `path`
- * itself when it isn't inside a repository or doesn't exist on this machine. Agents often work
- * in a subfolder; auto-created projects should be the whole repo.
+ * The enclosing git repository root of `path` as git finds it (a linked worktree's own root), or `path` itself when it
+ * isn't inside a repository, doesn't exist on this machine or git can't say. Agents often work in a subfolder;
+ * auto-created projects should be the whole repo.
  */
 export function repositoryRootOf(path: string): string {
-  let dir = resolve(path);
-  if (!existsSync(dir)) return path;
-  for (;;) {
-    if (existsSync(resolve(dir, ".git"))) return dir;
-    const parent = parentToSearch(dir);
-    if (parent === null) return path;
-    dir = parent;
+  if (!existsSync(path)) return path;
+  return checkoutOf(path) ?? plainFolderAt(path);
+}
+
+/** A folder in no checkout, as a project is keyed by: as named, unless a `.` or `..` in it says only where it leads. */
+const plainFolderAt = (path: string): string => withoutDotSegments(path);
+
+/**
+ * `path` with its `.` and `..` segments taken out as this computer reads it, kept as spelled (a link stays a link) when
+ * that leads to the same folder, else where it leads: `..` after a link names the link target's parent, which only the
+ * file system knows. A path with none, or that isn't here, is returned as it is.
+ */
+function withoutDotSegments(path: string): string {
+  const platform = thisComputerFor(path).platform;
+  if (!hasDotSegment(path, platform) || !existsSync(path)) return path;
+  const separator = platform === "win32" ? /[\\/]/ : /\//;
+  const joiner = platform === "win32" && !path.includes("/") ? "\\" : "/";
+  const kept: string[] = [];
+  for (const part of path.split(separator)) {
+    if (part === ".") continue;
+    // Never above the root, or past a leading `..` of a relative path.
+    if (part === ".." && kept.length > 1 && kept.at(-1) !== "..") kept.pop();
+    else if (part !== "..") kept.push(part);
   }
+  const spelled = kept.join(joiner) || joiner;
+  const real = canonicalPath(path);
+  return existsSync(spelled) && canonicalPath(spelled) === real ? spelled : real;
 }
 
 /**
- * Whether `path` is an existing folder outside any git repository: none in it or any folder above it. A project rooted
+ * Whether `path` is an existing folder git finds no repository for: none in it or any folder above it. A project rooted
  * in a subfolder of a checkout (`<repo>/apps/web`) is in one, so Sail and sessions make worktrees of that repository.
- * Judged where the path leads, not by its spelling: a link into a checkout, or `alias/..` that leads to one, is in it.
+ * Judged where the path leads, as git sees it from there: a link into a checkout, or `alias/..` that leads to one, is
+ * in it. Where git can't answer, the folder isn't called plain: a run then asks git for a worktree, which says why.
  */
 export function isPlainFolder(path: string): boolean {
   if (!existsSync(path)) return false;
-  return !existsSync(resolve(repositoryRootOf(canonicalPath(path)), ".git"));
+  return gitTopLevel(path) === null;
 }
 
 /** Where a path inside a linked git worktree sits: the worktree's root, the main checkout's, and the same path there. */
@@ -107,39 +161,84 @@ export interface WorktreeLocation {
 
 /**
  * When `path` lies inside a linked git worktree (`git worktree add`, T3 Code, Claude Code), where it is and the
- * same relative path in the repository's main checkout; otherwise null. Reads git's files rather than running
- * git, so it stays synchronous and needs no git on PATH. Submodules (no `commondir`), worktrees of bare
- * repositories and anything unreadable are not mapped.
+ * same relative path in the repository's main checkout; otherwise null. Git finds the checkout; its files say whether
+ * that is a linked worktree. Submodules (no `commondir`), worktrees of bare repositories and anything unreadable are
+ * not mapped.
  */
 export function mainCheckoutOf(path: string): WorktreeLocation | null {
+  if (!existsSync(path)) return null;
+  const root = checkoutOf(path);
+  return root ? worktreeAt(path, root) : null;
+}
+
+/**
+ * The folder a path's project is keyed by: a linked worktree's main checkout, else the checkout git finds, else the
+ * path itself (see `mainCheckoutOf`, `repositoryRootOf`). One git call where those two would make two.
+ */
+export function checkoutRootOf(path: string): string {
+  if (!existsSync(path)) return path;
+  const root = checkoutOf(path);
+  if (!root) return plainFolderAt(path);
+  return worktreeAt(path, root)?.main ?? root;
+}
+
+/**
+ * `mainCheckoutOf` for `path` in the checkout git found at `root` (spelled as `path` reached it, or git's real path), by
+ * reading that checkout's `.git`.
+ */
+function worktreeAt(path: string, root: string): WorktreeLocation | null {
   try {
-    const start = resolve(path);
-    if (!existsSync(start)) return null;
-    let root = start;
-    for (;;) {
-      const dotGit = resolve(root, ".git");
-      if (existsSync(dotGit)) {
-        // A directory is a main checkout (or a plain repo): nothing to map.
-        if (!statSync(dotGit).isFile()) return null;
-        const gitdir = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1];
-        if (!gitdir) return null;
-        const adminDir = resolve(root, gitdir);
-        const commondirFile = resolve(adminDir, "commondir");
-        if (!existsSync(commondirFile)) return null;
-        const commonDir = resolve(adminDir, readFileSync(commondirFile, "utf8").trim());
-        if (basename(commonDir) !== ".git") return null;
-        const main = dirname(commonDir);
-        if (main === root || !existsSync(main)) return null;
-        return { worktree: root, main, path: join(main, relative(root, start)) };
-      }
-      const parent = parentToSearch(root);
-      if (parent === null) return null;
-      root = parent;
-    }
+    // Read by where they lead: a relative `gitdir` is the real worktree's, and a link into the middle of the worktree
+    // has a spelling that doesn't descend from `root`.
+    const realRoot = canonicalPath(root);
+    const dotGit = resolve(realRoot, ".git");
+    // A directory is a main checkout (or a plain repo): nothing to map.
+    if (!existsSync(dotGit) || !statSync(dotGit).isFile()) return null;
+    const gitdir = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1];
+    if (!gitdir) return null;
+    const adminDir = resolve(realRoot, gitdir);
+    const commondirFile = resolve(adminDir, "commondir");
+    if (!existsSync(commondirFile)) return null;
+    const commonDir = resolve(adminDir, readFileSync(commondirFile, "utf8").trim());
+    if (basename(commonDir) !== ".git") return null;
+    const main = dirname(commonDir);
+    if (main === realRoot || !existsSync(main)) return null;
+    return { worktree: root, main, path: join(main, relative(realRoot, canonicalPath(path))) };
   } catch {
     return null;
   }
 }
+
+/**
+ * This computer as `sameFolderOn` and `insideFolderOn` take a machine, for reading `path` by its shape, as its key is
+ * read (`normalizeWorkspaceKey`): a drive-letter or `\\server` path the Windows way wherever it is named, a path in
+ * backslashes the Windows way on Windows, and a `/`-path as written (by case too), even on Windows, so the two never
+ * disagree about which folder it is.
+ */
+const thisComputerFor = (path: string): { platform: string } => ({
+  platform:
+    /^([a-zA-Z]:([\\/]|$)|\\\\)/.test(path) ||
+    (process.platform === "win32" && (path.startsWith("//") || path.includes("\\")))
+      ? "win32"
+      : "posix",
+});
+
+/**
+ * A folder an agent names, exactly as named, or undefined for none. Nothing is trimmed: off Windows a space or a line
+ * break ending a name is part of it (`/srv/repo ` is not `/srv/repo`), and a sloppy spelling is refused further on
+ * rather than taken for its sibling.
+ */
+const spelledPath = (path: string | undefined): string | undefined => (path?.trim() ? path : undefined);
+
+/**
+ * Whether `path` has a `.` or `..` segment, which only the file system it is on can say where it leads. Split as its
+ * machine splits paths: off Windows a backslash is part of a name (`repo\..\notes` is one folder's name), on Windows
+ * either slash separates, and a machine that can't say (removed, or not reported yet) is read both ways, the strict way.
+ */
+const hasDotSegment = (path: string, platform: string | null): boolean =>
+  path
+    .split(platform === null || platform.startsWith("win32") ? /[\\/]/ : /\//)
+    .some((part) => part === "." || part === "..");
 
 /** The settings key holding the id of the General project (see `ProjectsService.general`). */
 export const GENERAL_PROJECT_KEY = "generalProjectId";
@@ -302,18 +401,85 @@ export function createProjectsService(
   };
 
   /**
-   * Whether two spellings name one folder on `machine`: on Windows whatever their case and slashes, as its file system
-   * reads them; elsewhere only as written, but for doubled and trailing slashes, since a backslash or a space is part of
-   * a name. A leading `//` is kept: POSIX leaves what it names to the system.
+   * A folder's spelling as `machine`'s file system reads it: on Windows whatever its case and slashes; elsewhere only as
+   * written, but for doubled and trailing slashes, since a backslash or a space is part of a name. A leading `//` is
+   * kept: POSIX leaves what it names to the system. A machine that was removed can't say what it runs, so its folders
+   * are read the strict way, as written.
    */
-  const sameFolderOn = (machine: { platform: string | null }, a: string, b: string): boolean => {
-    if (machine.platform?.startsWith("win32")) return normalizeWorkspaceKey(a) === normalizeWorkspaceKey(b);
-    const tidy = (path: string) => {
-      const head = /^\/\/(?!\/)/.test(path) ? "/" : "";
-      const body = path.slice(head.length).replace(/\/{2,}/g, "/");
-      return head + (body.length > 1 ? body.replace(/\/$/, "") : body);
-    };
-    return tidy(a) === tidy(b);
+  const spelledOn = (machine: { platform: string | null } | null, path: string): string => {
+    if (machine?.platform?.startsWith("win32")) {
+      // Either slash and any case, as Windows reads them, but nothing trimmed (the key trims): a name may end in a
+      // character such as a no-break space, which makes another folder.
+      const slashed = path.replace(/\\/g, "/").replace(/(?<!^)\/{2,}/g, "/");
+      const bare = slashed.length > 1 && !/^[a-zA-Z]:\/$/.test(slashed) ? slashed.replace(/\/+$/, "") : slashed;
+      return bare.toLowerCase();
+    }
+    const head = /^\/\/(?!\/)/.test(path) ? "/" : "";
+    const body = path.slice(head.length).replace(/\/{2,}/g, "/");
+    return head + (body.length > 1 ? body.replace(/\/$/, "") : body);
+  };
+
+  /** Whether two spellings name one folder on `machine` (see `spelledOn`). */
+  const sameFolderOn = (machine: { platform: string | null } | null, a: string, b: string): boolean =>
+    !hasDotSegment(a, machine?.platform ?? null) &&
+    !hasDotSegment(b, machine?.platform ?? null) &&
+    spelledOn(machine, a) === spelledOn(machine, b);
+
+  /** Whether `path` is `folder` or lies inside it on `machine` (see `spelledOn`). */
+  const insideFolderOn = (machine: { platform: string | null } | null, folder: string, path: string): boolean =>
+    !hasDotSegment(folder, machine?.platform ?? null) &&
+    !hasDotSegment(path, machine?.platform ?? null) &&
+    isWithinWorkspace(spelledOn(machine, path), spelledOn(machine, folder));
+
+  /**
+   * The project keyed by a folder on `machineId` that holds `path` as that machine reads folders (the deepest), archived
+   * ones too. Chosen by the machine's spelling, not the trimmed key: `/srv/repo /apps` is in `/srv/repo ` and not in
+   * `/srv/repo`, and `/srv/repo\inside` in neither off Windows.
+   */
+  const holderOnMachine = (machineId: string, path: string): Project | undefined => {
+    const machine = repos.fleet.get(machineId) ?? null;
+    return repos.projects
+      .onMachine(machineId)
+      .filter((p) => insideFolderOn(machine, p.onMachine!.folder, path))
+      .sort(
+        (a, b) => spelledOn(machine, b.onMachine!.folder).length - spelledOn(machine, a.onMachine!.folder).length,
+      )[0];
+  };
+
+  /** `holderOnMachine` for a folder on this computer: the project whose folder holds `path`, the deepest. */
+  const holderHere = (path: string): Project | undefined => {
+    const here = thisComputerFor(path);
+    return repos.projects
+      .withWorkspace()
+      .filter((p) => insideFolderOn(here, p.workspaceRoot!, path))
+      .sort((a, b) => spelledOn(here, b.workspaceRoot!).length - spelledOn(here, a.workspaceRoot!).length)[0];
+  };
+
+  /**
+   * The project keyed by `path` itself on `machineId`, archived ones too, only where the machine reads its folder as
+   * that path: the looser key alone (`a\b` as `a/b`) would bring back or change a lookalike's project.
+   */
+  const ownFolderOn = (machineId: string, path: string): Project | undefined => {
+    const project = matchOnMachine(machineId, path, true);
+    const machine = repos.fleet.get(machineId) ?? null;
+    return project && sameFolderOn(machine, project.onMachine!.folder, path) ? project : undefined;
+  };
+
+  /**
+   * Refuses a folder a project can't be keyed by on its machine: one that isn't a full path as either kind of machine
+   * writes one (`/srv/app`, `C:\app`, `\\server\share`), or has a `.` or `..` in it, which only its machine can say where
+   * it leads and which the folder comparisons never take for any folder.
+   */
+  const assertMachineFolder = (onMachine: ProjectOnMachine) => {
+    if (!/^(\/|[a-zA-Z]:[\\/]|\\\\)/.test(onMachine.folder)) {
+      throw new AppError("VALIDATION", `${JSON.stringify(onMachine.folder)} isn't a folder's full path on its machine`);
+    }
+    if (hasDotSegment(onMachine.folder, repos.fleet.get(onMachine.machineId)?.platform ?? null)) {
+      throw new AppError(
+        "VALIDATION",
+        `${onMachine.folder} has a . or .. in it: name the folder it leads to on its machine`,
+      );
+    }
   };
 
   /** Checks a machine and folder a project is to be keyed by: a machine of this board's, and no other project's. */
@@ -351,14 +517,6 @@ export function createProjectsService(
     return generateKeyBetween(last, null);
   };
 
-  const matchWorkspace = (path: string): Project | undefined => {
-    const key = normalizeWorkspaceKey(path);
-    return repos.projects
-      .withWorkspace()
-      .filter((p) => isWithinWorkspace(key, p.workspaceKey!))
-      .sort((a, b) => b.workspaceKey!.length - a.workspaceKey!.length)[0];
-  };
-
   /**
    * The project `ref` names, or null for an unknown path when `writing` (the caller creates it); a read throws
    * NOT_FOUND instead. Inside a linked worktree the same path in the main checkout is matched, unless a project is
@@ -369,7 +527,7 @@ export function createProjectsService(
   function find(ref: ProjectRef, writing: true): Project | null;
   function find(ref: ProjectRef, writing: false): Project;
   function find(ref: ProjectRef, writing: boolean): Project | null {
-    const path = ref.workspacePath?.trim();
+    const path = spelledPath(ref.workspacePath);
     if (ref.projectId) {
       const project = get(ref.projectId);
       // A folder a machine maps to the project, sent with the remote it has gained.
@@ -383,7 +541,9 @@ export function createProjectsService(
     if (hooks.byRepository && !repository) {
       // A folder is a project's key here only with the machine it is on, which only that machine's runner can say.
       if (path && ref.machineId) {
-        const match = matchOnMachine(ref.machineId, path);
+        // Only a project whose folder holds the path as its machine reads it: otherwise `create` makes the folder's own
+        // project, or refuses one it can't tell apart.
+        const match = holderOnMachine(ref.machineId, path);
         if (match) return writing && match.archivedAt ? service.update(match.id, { archived: false }) : match;
         if (!writing) throw notFound("Project for folder", path);
         return null;
@@ -403,7 +563,7 @@ export function createProjectsService(
     const match =
       (path && !hooks.byRepository ? matchPath(path) : null) ??
       (repository ? matchRepository(addressOf(repository)) : null) ??
-      (hooks.byRepository && path && ref.machineId ? matchOnMachine(ref.machineId, path, true) : null);
+      (hooks.byRepository && path && ref.machineId ? ownFolderOn(ref.machineId, path) : null);
     if (match) {
       // Writing tools bring an archived lane back rather than silently filing into a hidden one.
       if (writing && match.archivedAt) return service.update(match.id, { archived: false });
@@ -447,7 +607,7 @@ export function createProjectsService(
    */
   function noticeRemote(machineId: string, path: string, repository: string) {
     const address = repositoryAddressOf(repository);
-    const project = address ? matchOnMachine(machineId, path, true) : undefined;
+    const project = address ? ownFolderOn(machineId, path) : undefined;
     if (!address || !project?.onMachine || project.onMachine.remote === address || locked.has(project.id)) return;
     const onMachine = { ...project.onMachine, remote: address };
     try {
@@ -463,12 +623,24 @@ export function createProjectsService(
     }
   }
 
-  function matchPath(path: string): Project | undefined {
-    const literal = matchWorkspace(path);
+  /**
+   * The project for a folder on this computer. Only one whose folder holds the path as this computer reads folders
+   * (`holderHere`): the key's looser reading (`repo ` as `repo`, `a\b` as `a/b` off Windows) would hand it a
+   * lookalike's project, and bring that back from the archive.
+   */
+  function matchPath(named: string): Project | undefined {
+    // `.` and `..` are taken out where that names the same folder, else the path is matched where it leads:
+    // `<worktree>/./apps` is the worktree's, and `<link>/./apps` its link's project.
+    const path = withoutDotSegments(named);
+    const literal = holderHere(path);
     const location = mainCheckoutOf(path);
     const boundToWorktree =
       literal && location && isWithinWorkspace(literal.workspaceKey!, normalizeWorkspaceKey(location.worktree));
-    return location && !boundToWorktree ? (matchWorkspace(location.path) ?? literal) : literal;
+    const found = location && !boundToWorktree ? (holderHere(location.path) ?? literal) : literal;
+    if (found || location || !existsSync(path)) return found;
+    // A link into the middle of a checkout has no folder in its spelling that the project made for it is keyed by
+    // (`checkoutOf` falls back to git's real path), nor has `..` after a link: where it leads is looked up too.
+    return holderHere(canonicalPath(path));
   }
 
   const service: ProjectsService = {
@@ -505,9 +677,9 @@ export function createProjectsService(
     knows(ref) {
       const { projectId, workspacePath, repository } = ref;
       if (projectId) return repos.projects.get(projectId) !== null;
-      const path = workspacePath?.trim();
+      const path = spelledPath(workspacePath);
       if (path && !hooks.byRepository && matchPath(path)) return true;
-      if (path && hooks.byRepository && ref.machineId && matchOnMachine(ref.machineId, path)) return true;
+      if (path && hooks.byRepository && ref.machineId && holderOnMachine(ref.machineId, path)) return true;
       const address = repository?.trim() ? repositoryAddressOf(repository.trim()) : null;
       return address !== null && repos.projects.byRepository(address).length > 0;
     },
@@ -520,7 +692,7 @@ export function createProjectsService(
       const found = find(ref, true);
       if (found) return { project: found, created: false };
       const repository = ref.repository?.trim() ? { repository: ref.repository } : {};
-      const path = ref.workspacePath?.trim();
+      const path = spelledPath(ref.workspacePath);
       if (hooks.byRepository && path && ref.machineId && !ref.repository?.trim()) {
         return { project: service.create({ onMachine: { machineId: ref.machineId, folder: path } }), created: true };
       }
@@ -528,7 +700,7 @@ export function createProjectsService(
       // Never a lane named after a worktree: the project is the main repo's, however the agent got here.
       // The main checkout's root, not the mapped path: a folder that exists only on the worktree's branch isn't there.
       const project = service.create({
-        workspaceRoot: mainCheckoutOf(path)?.main ?? repositoryRootOf(path),
+        workspaceRoot: checkoutRootOf(path),
         ...repository,
       });
       return { project, created: true };
@@ -553,14 +725,16 @@ export function createProjectsService(
               "A project is keyed by its repository or by a machine and folder, not both",
             );
           }
+          assertMachineFolder(onMachine);
           const archived = matchOnMachine(onMachine.machineId, onMachine.folder, true);
           if (archived?.archivedAt) {
             // Found by the looser key (`a\b` as `a/b`), so brought back only when its machine names the same folder.
-            const machine = repos.fleet.get(onMachine.machineId);
-            if (machine && !sameFolderOn(machine, archived.onMachine!.folder, onMachine.folder)) {
+            // A machine removed since is read the strict way: its folder is brought back only as it was written.
+            const machine = repos.fleet.get(onMachine.machineId) ?? null;
+            if (!sameFolderOn(machine, archived.onMachine!.folder, onMachine.folder)) {
               throw new AppError(
                 "CONFLICT",
-                `${onMachine.folder} can't be told apart from ${archived.onMachine!.folder} on ${machine.name}: choose another folder`,
+                `${onMachine.folder} can't be told apart from ${archived.onMachine!.folder} on ${onMachineName(repos, onMachine)}: choose another folder`,
               );
             }
             return service.update(archived.id, { archived: false });
@@ -580,7 +754,19 @@ export function createProjectsService(
         const workspaceKey = workspaceRoot ? normalizeWorkspaceKey(workspaceRoot) : null;
         // Re-adding an archived project's folder brings that project back instead of conflicting.
         const archived = workspaceKey ? repos.projects.byKey(workspaceKey) : null;
-        if (archived?.archivedAt) return service.update(archived.id, { archived: false });
+        if (archived?.archivedAt) {
+          // Found by the looser key (`repo ` as `repo`, `a\b` as `a/b` off Windows): only the same folder comes back.
+          if (
+            archived.workspaceRoot &&
+            !sameFolderOn(thisComputerFor(workspaceRoot!), archived.workspaceRoot, workspaceRoot!)
+          ) {
+            throw new AppError(
+              "CONFLICT",
+              `${workspaceRoot} can't be told apart from ${archived.workspaceRoot}: choose another folder`,
+            );
+          }
+          return service.update(archived.id, { archived: false });
+        }
         assertKeyFree(workspaceKey);
         const ofRepository = hooks.byRepository && repository ? matchRepository(repository) : null;
         if (ofRepository?.archivedAt) return service.update(ofRepository.id, { archived: false });
@@ -651,6 +837,7 @@ export function createProjectsService(
           if (id === storedGeneralId()) {
             throw new AppError("VALIDATION", "The General project belongs to no folder");
           }
+          assertMachineFolder(input.onMachine);
           assertOnMachineFree(input.onMachine, id);
           // A remote seen in the folder it had is the old folder's, unless the folder stays.
           const same =

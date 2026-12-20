@@ -13,7 +13,7 @@ import {
 } from "../fleet/runner/cortexLink.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../services/attachments.ts";
-import { mainCheckoutOf, repositoryRootOf } from "../services/projects.ts";
+import { checkoutRootOf } from "../services/projects.ts";
 import { errorResult, findProject, textResult, type ToolContext } from "./shared.ts";
 
 // The tools on a runner (docs/features/fleet.md#tools-on-a-machine). Agents there call 127.0.0.1, and the tools are
@@ -113,7 +113,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink)
     const origin = await defaultRunGit(["remote", "get-url", "origin"], path).catch(() => null);
     const repository = origin?.code === 0 ? origin.stdout.trim() : "";
     // A checkout's root: a worktree's main checkout, or the folder itself when it isn't in a repository.
-    const root = mainCheckoutOf(path)?.main ?? repositoryRootOf(path);
+    const root = checkoutRootOf(path);
     if (repository) origins[root] = repository;
     const project = findProject(services, { workspacePath: path });
     const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;
