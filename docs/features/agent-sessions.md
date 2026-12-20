@@ -585,7 +585,7 @@ values with spaces in full, flags named for a secret and their value (`--passwor
 included, become `[redacted]`. Code beside a secret name is kept: a type, a call, another name, a number or a path
 (`password: string`, `PWD=/home/dev`), and so are long runs made of words (an identifier with a digit, a Claude
 project folder) and paths in a temp folder (`/tmp`, macOS's `/var/folders/…/T`, Windows' `AppData/Local/Temp`
-written with `/`) whose folder names are words, numbers or hex, or words then mkdtemp's few random characters
+written with `/`) whose folder names are words, short numbers or short hex, or words then mkdtemp's few random characters
 (`/tmp/aboard-folder-ops-Xy7Pq2`). `redactSweep.test.ts` holds that to letting through no generated key the rule
 redacted before it kept such paths. A camelCase or dotted word is kept only beside a name written as code: after a flag, a name in
 capitals (`API_TOKEN=…`) or a shell assignment with no spaces (`token=…`) it is redacted, since a short passphrase
