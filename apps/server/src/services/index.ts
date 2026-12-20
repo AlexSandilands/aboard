@@ -128,6 +128,8 @@ export interface ServiceDeps {
   attachmentsDir: string;
   /** The clock for notifications (retention, quiet hours); tests swap in their own. */
   now?: () => Date;
+  /** The monotonic clock start grants are also timed on (milliseconds); tests swap in their own. */
+  mono?: () => number;
   /** The user's home folder, where global skills live; tests use a temp folder. */
   userHome: string;
   /** The server's own folders (its data dir, its worktrees), which no project may use as its folder. */
@@ -529,6 +531,7 @@ export function createServices(deps: ServiceDeps): Services {
       notify: (input) => void notifications.notify(input),
       resolve: (match) => void notifications.resolve(match),
       endMachineRuns: (machineId, error, taskId) => void all!.sail.endMachineRuns(machineId, error, taskId),
+      ...(deps.mono ? { mono: deps.mono } : {}),
     }),
     approvals,
     disconnects: createDisconnectsService(core, {

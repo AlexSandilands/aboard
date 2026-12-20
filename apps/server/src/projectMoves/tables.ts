@@ -43,6 +43,9 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   // other board counts on from them and never sends a machine a fence it was already told to refuse. They are merged by
   // the higher of each count (write.ts), and the board the task left keeps its row as a floor.
   task_fences: "moves",
+  // The start grants machines were given for the project's tasks (ADR 0048): the other board still waits out one that
+  // hasn't expired before it lets another machine start the task, as this one would have.
+  start_grants: "moves",
   // Usage of the sessions and threads only the project's tasks link, and of its runs.
   session_usage: "moves",
   session_usage_cursor: "moves",
@@ -58,6 +61,8 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   // A runner's: a board has none.
   change_log: "stays",
   revoked_fences: "stays",
+  // Owed to a machine for work this board sent it, which is in this board's store there: told from here.
+  owed_stops: "stays",
   // Tasks a restore took off the board, so of no project: the machine that had one is told here, where it was lost.
   gone_holds: "stays",
   copied_projects: "stays",

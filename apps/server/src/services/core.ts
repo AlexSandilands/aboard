@@ -123,6 +123,14 @@ export interface Core {
   /** The clock, swapped in by tests. */
   now: () => Date;
   /**
+   * When something happened, for ordering what was asked against what ended (a thread's read against the end of the
+   * run that launched it, ADR 0048): the wall clock as an ISO string, but never before a time it gave already, so a
+   * step back of the clock can't put a later event before an earlier one. Until the clock is back past that time,
+   * what happens ties with it, and a tie counts as before: the rule is only more cautious meanwhile. Within this
+   * process.
+   */
+  stamp(): string;
+  /**
    * Runs `fn` in a transaction and publishes the collected BoardEvents after it commits.
    * Nested calls join the outer write; nothing is published if the transaction throws.
    */
@@ -155,6 +163,7 @@ export function createCore(deps: {
 }): Core {
   const { db, repos, bus } = deps;
   const now = deps.now ?? (() => new Date());
+  let lastStamp = 0;
   let pending: Pending | null = null;
   const beforeCommitHooks: Array<(marks: WriteMarks, fx: Effects) => void> = [];
   const afterCommitHooks: Array<() => void> = [];
@@ -381,6 +390,10 @@ export function createCore(deps: {
     bus,
     t3Status: deps.t3Status,
     now,
+    stamp() {
+      lastStamp = Math.max(Date.now(), lastStamp);
+      return new Date(lastStamp).toISOString();
+    },
     write,
     newId() {
       const id = supplied?.shift() ?? randomUUID();

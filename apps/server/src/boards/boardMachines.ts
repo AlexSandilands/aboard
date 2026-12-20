@@ -1,9 +1,16 @@
-import type { MachineBoardState, PairedBoard, SailLimits, SailLimitsOverride } from "@repo/contracts";
+import {
+  FLEET_FENCES_PATH,
+  type FenceFloors,
+  type MachineBoardState,
+  type PairedBoard,
+  type SailLimits,
+  type SailLimitsOverride,
+} from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { AppError } from "../errors.ts";
 import { sharedFieldsOf, type ServerMachineRecord, type SharedMachineFields } from "../db/repos/serverMachines.ts";
-import { createMachineConnections, type MachineConnections } from "../fleet/cortex/connections.ts";
+import { createMachineConnections, storedEpochs, type MachineConnections } from "../fleet/cortex/connections.ts";
 import { readDescriptor } from "../fleet/cortex/fleetClient.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import type { ServerStore } from "./store.ts";
@@ -183,7 +190,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     },
     ...(deps.asks
       ? {
-          ask: async ({ device, instanceId }, boardId, method, params) => {
+          ask: async ({ device, instanceId, connection }, boardId, method, params) => {
             const board = askedBoard(deps.running(), {
               boardId,
               knownAs: repo.byInstance(instanceId)?.knownAs ?? null,
@@ -209,10 +216,35 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
             }
             const machine = board.ctx.services.fleet.byInstance(instanceId);
             if (!machine) throw new Error(`${deps.nameOf(board.id)} doesn't have ${device.name} as a machine`);
-            return board.ctx.integrations.fleetSync.ask(machine.id, method, params);
+            return board.ctx.integrations.fleetSync.ask(machine.id, method, params, connection);
+          },
+          // Each board's losses, in that board's store on the machine (ADR 0048).
+          revoke: async (_device, descriptor, send) => {
+            for (const board of deps.running()) {
+              const machine = board.ctx.services.fleet.byInstance(descriptor.instanceId);
+              if (!machine) continue;
+              const fences = board.ctx.integrations.fleetSync.owed(machine.id);
+              if (fences.length === 0) continue;
+              const knownAs = repo.byInstance(descriptor.instanceId)?.knownAs;
+              const prefix = knownAs === undefined || knownAs === board.ctx.instanceId ? "" : `/b/${board.id}`;
+              const path = `${prefix}${FLEET_FENCES_PATH}`;
+              const res = await send(
+                path,
+                {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ fences } satisfies FenceFloors),
+                },
+                30_000,
+              );
+              if (!res.ok) throw new Error(`${descriptor.name} answered ${res.status} to the losses it is owed`);
+              // Kept there now: the stops among them are told.
+              board.ctx.services.holds.kept(machine.id, fences);
+            }
           },
         }
       : {}),
+    nextEpoch: storedEpochs(store.settings, (run) => store.write(run)),
     log,
   });
 

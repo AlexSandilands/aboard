@@ -1963,6 +1963,34 @@ const handback: Scenario = (s) => {
 };
 
 /**
+ * Tasks moving off a machine that may still start them (ADR 0048), for the card's and panel's moving line: one
+ * reassigned from Engine to Laptop, one taken back from Engine. Neither machine connects, so the lines stay until the
+ * grants Engine had run out, a little over two minutes after the seed: look at them straight away.
+ */
+const moving: Scenario = (s) => {
+  const project = s.projects.create({ title: "Shop", repository: acme("shop") });
+  const addMachine = (n: number, name: string) =>
+    s.fleet.add({
+      instanceId: `00000000-0000-4000-8000-00000000e10${n}`,
+      name,
+      prefix: name[0]!,
+      routes: [{ kind: "socket", deviceId: `seed-${name.toLowerCase()}` }],
+    });
+  const engine = addMachine(1, "Engine");
+  const laptop = addMachine(2, "Laptop");
+  /** Held by Engine, which was let start work on it just now. */
+  const grantedOnEngine = (title: string) => {
+    const taskId = addTask(s, project.id, { title, status: "in_progress", labels: ["web"] });
+    s.holds.place(taskId, engine.id, "user");
+    s.holds.grantStart(taskId, engine.id, s.holds.fence(taskId));
+    return taskId;
+  };
+  s.holds.place(grantedOnEngine("Split the checkout into steps"), laptop.id, "user", { from: engine.id });
+  s.holds.unplace(grantedOnEngine("Retry failed card payments"), "user", { forced: true });
+  addTask(s, project.id, { title: "Show stock on the product page", status: "review", labels: ["web"] });
+};
+
+/**
  * Pull requests ready to merge in each way the server's Merge treats them (ADR 0034): a plain one, one an agent is at
  * work on (the dialog warns), and one stuck on a conflict and a failing check, which a cloud board offers to hand to a
  * machine.
@@ -2036,6 +2064,7 @@ const personal: Scenario = (s) => {
 export const SCENARIOS = {
   personal,
   handback,
+  moving,
   merging,
   machine,
   branches,

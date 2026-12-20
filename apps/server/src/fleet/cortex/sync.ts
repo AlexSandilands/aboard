@@ -25,11 +25,14 @@ import {
   FindTaskParams,
   StartCheckParams,
   type StartCheckReply,
+  StartGrantParams,
+  type StartGrantReply,
   TaskLinksParams,
   type AttachmentReply,
   type FoundTaskReply,
   type TaskLinksReply,
   StoppedWork,
+  type FenceFloors,
   taskLabel,
   type CallToolReply,
   type HandBackReason,
@@ -38,7 +41,7 @@ import {
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import { mergedHeadsOf } from "../../sail/worktrees.ts";
-import { startRefusal } from "../../sail/automations/startPlanned.ts";
+import { startRefusalOf } from "../../sail/automations/startPlanned.ts";
 import { AppError } from "../../errors.ts";
 import type { ApplyResult } from "../../services/machines/holds.ts";
 import type { Services } from "../../services/types.ts";
@@ -49,6 +52,7 @@ import type { MachineContact } from "./contact.ts";
 import type { HeldFreshness } from "./freshness.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
+import type { AskedOver } from "./connections.ts";
 
 // A board's side of tasks on its machines, live (docs/features/fleet.md#held-tasks): handing a task to a machine and
 // taking it back, reading the machine's change log and applying it, and answering what the machine asks. A machine keeps
@@ -91,6 +95,19 @@ function handBackReason(task: TaskSummary): HandBackReason | null {
   if (task.archivedAt !== null) return "archived";
   if (task.status !== "done") return null;
   return task.resolution === "wont_do" ? "wont_do" : "done";
+}
+
+/**
+ * Why a start Cortex sent `machineId` mustn't launch there because its task moved since (startCheck): held by another
+ * machine now, or taken from this one with its give-up still owed. Null while it is still this machine's to start.
+ */
+function movedFrom(s: Services, runId: string, machineId: string): string | null {
+  const taskId = s.sail.run(runId).taskId;
+  if (!taskId) return null;
+  const hold = s.holds.get(taskId);
+  if (hold && hold.machineId !== machineId) return `its task was moved to ${s.fleet.get(hold.machineId).name}`;
+  if (s.holds.loss(taskId, machineId)) return "its task was taken from this machine";
+  return null;
 }
 
 const STOP_TIMEOUT_MS = 60_000;
@@ -190,8 +207,16 @@ export interface FleetSync {
    * asked. Throws when the machine can't be reached.
    */
   pump(machineId: string, opts?: { wait?: number }): Promise<ApplyResult>;
-  /** Answers what a machine asked over its connection (ADR 0042): the result, or a throw with why not. */
-  ask(machineId: string, method: string, params: unknown): Promise<unknown>;
+  /**
+   * Answers what a machine asked over its connection (ADR 0042): the result, or a throw with why not. `over`: the
+   * connection it came on, which a start grant is bound to (ADR 0048).
+   */
+  ask(machineId: string, method: string, params: unknown, over?: AskedOver): Promise<unknown>;
+  /**
+   * Each loss the machine is owed, by its count, each stop sent to it it hasn't kept, and each stop's count of a task
+   * it holds or runs: sent as its connection opens, before any start grant (ADR 0048).
+   */
+  owed(machineId: string): FenceFloors["fences"];
   /** How a machine's tool calls are run; set once the app that serves them exists. */
   setToolCaller(call: CallTool): void;
   /** How what a run sent to a machine asks is answered, on a cloud server; set as `setToolCaller`. */
@@ -234,7 +259,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   };
 
   /** The answer to what a Cortex runner asked over its connection (ADR 0042); throws the refusal. */
-  async function answer(machineId: string, method: string, params: unknown): Promise<unknown> {
+  async function answer(machineId: string, method: string, params: unknown, over?: AskedOver): Promise<unknown> {
     if (method === "callTool") {
       if (!callTool) throw new Error("This board can't run tools for a machine yet");
       return callTool(CallToolParams.parse(params), machineId);
@@ -262,7 +287,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       return found;
     }
     if (method === "startCheck") {
-      // A start Cortex sent this machine, about to launch there: the same rule as Start planned's own (startRefusal).
+      // A start Cortex sent this machine, about to launch there: the same rule as Start planned's own (startRefusalOf).
       const { runId } = StartCheckParams.parse(params);
       const s = services();
       let sentHere = false;
@@ -273,9 +298,46 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       } catch {
         // No such run: refused below.
       }
-      return {
-        refusal: sentHere ? startRefusal(s, runId) : "Sail's start of it wasn't sent to this machine",
-      } satisfies StartCheckReply;
+      if (!sentHere) return { refusal: "Sail's start of it wasn't sent to this machine" } satisfies StartCheckReply;
+      // Sent here, but the task was moved or taken from here since (a reassign or a pull-back doesn't clear `ranOn`).
+      const moved = movedFrom(s, runId, machineId);
+      if (moved) return { refusal: moved } satisfies StartCheckReply;
+      const refused = startRefusalOf(s, runId);
+      return (
+        refused ? { refusal: refused.why, ...(refused.liveAgent ? { liveAgent: true } : {}) } : { refusal: null }
+      ) satisfies StartCheckReply;
+    }
+    if (method === "startGrant") {
+      // Leave to start a task's work, bound to the connection it was asked over (ADR 0048).
+      const { taskId, fence, runId } = StartGrantParams.parse(params);
+      const refuse = (why: string, retryAt: string | null = null): StartGrantReply => ({
+        granted: false,
+        refusal: why,
+        retryAt,
+      });
+      if (!over?.live()) return refuse("it was asked over a connection that isn't this machine's any more");
+      // What the machine lost while it was away reaches it first: until then nothing it had may start.
+      if (!over.revoked()) {
+        return refuse(
+          "the board is still telling this machine what it lost",
+          new Date(now().getTime() + 2_000).toISOString(),
+        );
+      }
+      if (runId !== undefined) {
+        // A run Cortex keeps goes only where it sent it, or to the machine holding its task. One it doesn't keep (an
+        // agent run outside Sail's record) is judged by the task's count and hold alone, below.
+        const s = services();
+        let elsewhere = false;
+        try {
+          const run = s.sail.run(runId);
+          elsewhere =
+            run.taskId !== taskId || (s.sail.ranOnOf(run) !== machineId && s.sail.workedOn(run) !== machineId);
+        } catch {
+          // Not a run Cortex keeps.
+        }
+        if (elsewhere) return refuse("Sail's run of it wasn't sent to this machine");
+      }
+      return services().holds.grantStart(taskId, machineId, fence);
     }
     if (method === "taskLinks") {
       // A machine stopping what works on a task it was carried: the threads linked since the task was sent too.
@@ -613,6 +675,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           threads: threadIds.slice(at, at + LINK_STATUS_PAGE),
         };
         const body: LinkStatusRequest = { sessions: page.sessions.map((l) => l.ref), threads: page.threads };
+        // What it answers is as of this ask, not of when it comes back: a run that ended meanwhile ended after it.
+        const read = { readAt: s.links.readStamp() };
         const res = await deps.fleet.request(machineId, fleetLinkStatusPath, json(body));
         if (!res.ok) throw new Error(await refusal(res, name));
         const reply = LinkStatusReply.parse(await res.json());
@@ -620,13 +684,13 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         const threadStatus = new Map(reply.threads.map((r) => [r.threadId, r.snapshot]));
         for (const link of page.sessions) {
           const snapshot = sessionStatus.get(link.ref.sessionId.toLowerCase());
-          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot);
+          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot, read);
         }
         const inPage = new Set(page.threads);
         for (const link of threads) {
           if (!inPage.has(link.ref.threadId)) continue;
           const snapshot = threadStatus.get(link.ref.threadId);
-          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot);
+          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot, read);
         }
       }
       return asked;
@@ -678,6 +742,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (!hold) throw new AppError("VALIDATION", `${taskLabel(task)} isn't held by a machine`);
     const machine = services().fleet.get(hold.machineId);
     const generation = services().holds.generation(taskId);
+    // Read before the machine is asked: a grant given since may be for a job that came after its answer.
+    const granted = services().holds.grantedAt(taskId, machine.id);
     const kept = opts.handBack ? await cleanThere(task, machine.id) : null;
     // While the machine cleaned up, the task may have been reopened, taken back or moved: its answer releases nothing
     // then. Checked with nothing awaited before the release, and the hold again inside its write.
@@ -694,6 +760,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       generation,
     );
     if (!released) throw new HandBackSuperseded(`${taskLabel(task)} changed hands while its machine answered`);
+    // It let the task go itself: nothing waits for it to (ADR 0048).
+    if (opts.handBack) services().holds.cleanedUp(taskId, machine.id, granted);
     logInfo(log, "fleet", `${taskLabel(task)} no longer runs on ${machine.name}`);
     if (!opts.handBack) void giveUpThere(machine.id, taskId);
     return onBoard(taskId) ? services().tasks.detail(taskId) : null;
@@ -888,6 +956,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     try {
       // The machine has no copy of the task: it goes with the stop (ADR 0042). With the stop's fence count, so what was
       // sent before it and comes after is refused there.
+      // Owed until it is kept: one that doesn't arrive goes with what the machine is told as it next connects.
+      if (fence !== undefined) services().holds.stopOwed(taskId, machine.id, fence);
       const body: StopTaskBody = {
         carried: await carriedTo(taskId, machine.id),
         ...(fence !== undefined ? { fence } : {}),
@@ -897,7 +967,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       throw new AppError("CONFLICT", `${machine.name} can't be reached, so nothing was stopped: ${messageOf(error)}`);
     }
     if (!res.ok) throw new AppError("CONFLICT", await refusal(res, machine.name));
-    return StoppedWork.parse(await res.json());
+    const stopped = StoppedWork.parse(await res.json());
+    // It keeps the stop's count: what it was granted before the stop starts nothing there any more (ADR 0048).
+    if (fence !== undefined) services().holds.acknowledged(taskId, machine.id, fence);
+    return stopped;
   }
 
   return {
@@ -948,7 +1021,31 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
     pump,
 
-    ask: (machineId, method, params) => answer(machineId, method, params),
+    ask: (machineId, method, params, over) => answer(machineId, method, params, over),
+
+    owed: (machineId) => {
+      const s = services();
+      const losses = s.holds.toGiveUp(machineId).flatMap((taskId) => {
+        const loss = s.holds.loss(taskId, machineId);
+        return loss ? [{ taskId, below: loss.seq }] : [];
+      });
+      // And every stop sent to it that it hasn't kept (it was away, or the answer was lost), whatever became of the
+      // task's hold or runs since; and the last stop's count of a task it holds or runs a Sail run of, should one have
+      // been sent before stops were written down. The machine keeps the highest count it is told, so one it had already
+      // is no harm.
+      const near = new Set([
+        ...s.holds.forMachine(machineId).map((h) => h.taskId),
+        ...s.sail.taskIdsRunningOn(machineId),
+      ]);
+      const stops = [
+        ...s.holds.owedStops(machineId),
+        ...[...near].flatMap((taskId) => {
+          const below = s.holds.stoppedFence(taskId);
+          return below > 0 ? [{ taskId, below }] : [];
+        }),
+      ];
+      return [...losses, ...stops];
+    },
 
     setToolCaller(call) {
       callTool = call;

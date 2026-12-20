@@ -52,6 +52,15 @@ export function mergeStopLinks(...lists: ReadonlyArray<readonly TaskLink[]>): Ta
   return out;
 }
 
+/** A leave Cortex gave a machine to start a task's work (ADR 0048): at which fence count, and when it answered. */
+export interface StartGrantRecord {
+  taskId: string;
+  machineId: string;
+  machineName: string;
+  fence: number;
+  grantedAt: string;
+}
+
 /** How far Cortex has applied a machine's change log. */
 export interface FleetSyncRecord {
   machineId: string;
@@ -296,6 +305,146 @@ export function createHoldsRepo(sql: Sql) {
       return sql
         .all<{ task_id: string }>("SELECT task_id FROM lost_holds WHERE machine_id = ?", machineId)
         .map((r) => r.task_id);
+    },
+
+    /** Writes down a start grant, the machine's last one of the task replacing any earlier. */
+    putGrant(grant: StartGrantRecord): void {
+      sql.run(
+        `INSERT INTO start_grants (task_id, machine_id, machine_name, fence, granted_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (task_id, machine_id) DO UPDATE SET machine_name = excluded.machine_name, fence = excluded.fence,
+           granted_at = excluded.granted_at`,
+        // A carried row stays carried (`carried` is left as it was): its grant may still be used in the other board's
+        // store there, and the newer time only makes it last longer.
+        grant.taskId,
+        grant.machineId,
+        grant.machineName,
+        grant.fence,
+        grant.grantedAt,
+      );
+    },
+    /** The task's start grants, by machine, that were given after `since`. */
+    grantsOf(taskId: string, since: string): StartGrantRecord[] {
+      return sql
+        .all<{ machine_id: string; machine_name: string; fence: number; granted_at: string }>(
+          `SELECT machine_id, machine_name, fence, granted_at FROM start_grants
+           WHERE task_id = ? AND granted_at > ? ORDER BY granted_at`,
+          taskId,
+          since,
+        )
+        .map((r) => ({
+          taskId,
+          machineId: r.machine_id,
+          machineName: r.machine_name,
+          fence: r.fence,
+          grantedAt: r.granted_at,
+        }));
+    },
+    /**
+     * Per task, the latest grant given below its count now (before it was placed, taken or stopped since), or to a
+     * machine removed since, to a machine other than the one holding it: one that may still start it until that grant
+     * runs out.
+     */
+    movingFor(taskIds: readonly string[]): Map<string, StartGrantRecord> {
+      const rows = sql.all<{
+        task_id: string;
+        machine_id: string;
+        machine_name: string;
+        fence: number;
+        granted_at: string;
+      }>(
+        `SELECT g.task_id, g.machine_id, g.machine_name, g.fence, g.granted_at FROM start_grants g
+         LEFT JOIN task_fences f ON f.task_id = g.task_id
+         LEFT JOIN task_holds h ON h.task_id = g.task_id
+         WHERE g.task_id IN (SELECT value FROM json_each(?))
+           AND (g.fence < coalesce(f.seq, 0) OR NOT EXISTS (SELECT 1 FROM fleet m WHERE m.id = g.machine_id))
+           AND g.machine_id IS NOT h.machine_id
+         ORDER BY g.granted_at`,
+        jsonList(taskIds),
+      );
+      return new Map(
+        rows.map((r) => [
+          r.task_id,
+          {
+            taskId: r.task_id,
+            machineId: r.machine_id,
+            machineName: r.machine_name,
+            fence: r.fence,
+            grantedAt: r.granted_at,
+          },
+        ]),
+      );
+    },
+    /**
+     * The machine said it keeps the task's count at `below` or more: its grants under it are over. Not one carried from
+     * another board, which the machine asked of that board's store, not this one's.
+     */
+    dropGrants(taskId: string, machineId: string, below: number): void {
+      sql.run(
+        "DELETE FROM start_grants WHERE task_id = ? AND machine_id = ? AND fence < ? AND carried = 0",
+        taskId,
+        machineId,
+        below,
+      );
+    },
+    /** When the machine's grant of the task was given; null when it has none. */
+    grantedAt(taskId: string, machineId: string): string | null {
+      return (
+        sql.get<{ granted_at: string }>(
+          "SELECT granted_at FROM start_grants WHERE task_id = ? AND machine_id = ?",
+          taskId,
+          machineId,
+        )?.granted_at ?? null
+      );
+    },
+    /**
+     * Drops the machine's grant of the task if it is still the one given at `grantedAt`: one carried from another board
+     * only with `carried` (it ran out), as what the machine says here is of this board's store.
+     */
+    dropGrantGivenAt(taskId: string, machineId: string, grantedAt: string, opts: { carried?: boolean } = {}): void {
+      sql.run(
+        `DELETE FROM start_grants WHERE task_id = ? AND machine_id = ? AND granted_at = ?${opts.carried ? "" : " AND carried = 0"}`,
+        taskId,
+        machineId,
+        grantedAt,
+      );
+    },
+    /** A stop sent to the machine at `below`, owed until it has kept it; the higher of two stays. */
+    putOwedStop(taskId: string, machineId: string, below: number): void {
+      sql.run(
+        `INSERT INTO owed_stops (task_id, machine_id, below) VALUES (?, ?, ?)
+         ON CONFLICT (task_id, machine_id) DO UPDATE SET below = max(below, excluded.below)`,
+        taskId,
+        machineId,
+        below,
+      );
+    },
+    /** The stops the machine is still owed. */
+    owedStops(machineId: string): { taskId: string; below: number }[] {
+      return sql
+        .all<{ task_id: string; below: number }>(
+          "SELECT task_id, below FROM owed_stops WHERE machine_id = ? ORDER BY task_id",
+          machineId,
+        )
+        .map((r) => ({ taskId: r.task_id, below: r.below }));
+    },
+    /** The machine keeps the task's count at `below` or more: the stops it was owed at or under it are told. */
+    dropOwedStops(taskId: string, machineId: string, below: number): void {
+      sql.run("DELETE FROM owed_stops WHERE task_id = ? AND machine_id = ? AND below <= ?", taskId, machineId, below);
+    },
+    /** Grants given before `before`, over by the wall clock. */
+    grantsBefore(before: string): StartGrantRecord[] {
+      return sql
+        .all<{ task_id: string; machine_id: string; machine_name: string; fence: number; granted_at: string }>(
+          "SELECT task_id, machine_id, machine_name, fence, granted_at FROM start_grants WHERE granted_at < ?",
+          before,
+        )
+        .map((r) => ({
+          taskId: r.task_id,
+          machineId: r.machine_id,
+          machineName: r.machine_name,
+          fence: r.fence,
+          grantedAt: r.granted_at,
+        }));
     },
 
     sync(machineId: string): FleetSyncRecord {

@@ -15,7 +15,8 @@ import { PrRef, T3ThreadSnapshot, TaskLink } from "../schemas.ts";
 export const FLEET_TASKS_PATH = "/fleet/tasks";
 /**
  * `GET`: each task's fence count the machine refuses below (fleet.md#the-dispatch-fence), a `FenceFloors`. A board
- * reads it before it first sends a start there, and raises its own counts to them.
+ * reads it before it first sends a start there, and raises its own counts to them. `POST` a `FenceFloors`: the losses
+ * Cortex owes the machine, sent as each connection opens, before any start grant on it (ADR 0048).
  */
 export const FLEET_FENCES_PATH = "/fleet/fences";
 export const FLEET_CHANGES_PATH = "/fleet/changes";
@@ -224,6 +225,7 @@ export const BridgeRequestMethod = z.enum([
   "findTask",
   "taskLinks",
   "startCheck",
+  "startGrant",
 ]);
 export type BridgeRequestMethod = z.infer<typeof BridgeRequestMethod>;
 
@@ -304,8 +306,41 @@ export type TaskLinksReply = z.infer<typeof TaskLinksReply>;
  */
 export const StartCheckParams = z.object({ runId: z.string() });
 export type StartCheckParams = z.infer<typeof StartCheckParams>;
-export const StartCheckReply = z.object({ refusal: z.string().nullable() });
+export const StartCheckReply = z.object({
+  refusal: z.string().nullable(),
+  /** Refused because an agent of the task's may still be at work: Start planned then gives its entry back. */
+  liveAgent: z.boolean().optional(),
+});
 export type StartCheckReply = z.infer<typeof StartCheckReply>;
+
+/**
+ * How long a start grant holds on the machine (ADR 0048), from when the machine *sent* its ask: a late answer never
+ * stretches it. Cortex counts it from when it answered, with `START_GRANT_SLACK_MS` on top for the two clocks' drift,
+ * before it takes a grant it gave as over.
+ */
+export const START_GRANT_MS = 2 * 60_000;
+export const START_GRANT_SLACK_MS = 10_000;
+
+/**
+ * `startGrant`: a machine asking Cortex, before each step that starts a task's work (a worktree, a process, a thread),
+ * for leave to start job `jobId` of task `taskId`, which Cortex sent at fence count `fence` (ADR 0048). `runId` for a run.
+ */
+export const StartGrantParams = z.object({
+  taskId: z.string(),
+  fence: z.number().int().nonnegative(),
+  jobId: z.string(),
+  runId: z.string().optional(),
+});
+export type StartGrantParams = z.infer<typeof StartGrantParams>;
+/**
+ * Granted, or refused with why. `retryAt`: the refusal is for now only (the task is moving to this machine and the one it
+ * leaves hasn't answered yet, or Cortex is still telling this connection what the machine lost): ask again then.
+ */
+export const StartGrantReply = z.discriminatedUnion("granted", [
+  z.object({ granted: z.literal(true) }),
+  z.object({ granted: z.literal(false), refusal: z.string(), retryAt: z.string().nullable() }),
+]);
+export type StartGrantReply = z.infer<typeof StartGrantReply>;
 
 export const FoundTaskReply = z.object({ id: z.string(), title: z.string(), label: z.string() }).nullable();
 export type FoundTaskReply = z.infer<typeof FoundTaskReply>;
@@ -408,7 +443,10 @@ export const FENCE_LIMIT = 2 ** 31;
  */
 export const FENCE_COUNT_MAX = Number.MAX_SAFE_INTEGER - 1;
 
-/** `FLEET_FENCES_PATH`'s answer. */
+/**
+ * `FLEET_FENCES_PATH`'s answer, and what Cortex `POST`s there as a connection opens (ADR 0048): each loss the machine is
+ * owed, by its count, which it keeps before it answers, as it does a give-up's.
+ */
 export const FenceFloors = z.object({
   fences: z.array(z.object({ taskId: z.string(), below: z.number().int().nonnegative() })),
 });

@@ -561,6 +561,45 @@ describe("a no-tools request", () => {
     expect(seen[0]!.input.outputSchema).toEqual({ type: "object", properties: {} });
   });
 
+  it("asks what the job asks right before its process, on the fallback too, and starts nothing when it refuses", async () => {
+    let spawned = 0;
+    const executor = createHeadlessExecutor({
+      runAgent: async () => {
+        spawned++;
+        return "";
+      },
+    });
+    const refused = new Error("its leave from the board to start ran out");
+    await expect(
+      executor.run(codexDriver, {
+        ...noTools,
+        beforeStart: () => Promise.reject(refused),
+      }),
+    ).rejects.toBe(refused);
+    expect(spawned).toBe(0);
+  });
+
+  it("starts no process when the run is stopped while what it asks before it starts is asked", async () => {
+    let spawned = 0;
+    const executor = createHeadlessExecutor({
+      runAgent: async () => {
+        spawned++;
+        return "";
+      },
+    });
+    const stopping = new AbortController();
+    const stopped = new Error("the review timed out");
+    const { runTools: _runTools, ...job } = noTools;
+    await expect(
+      executor.run(claudeDriver, {
+        ...job,
+        signal: stopping.signal,
+        beforeStart: async () => stopping.abort(stopped),
+      }),
+    ).rejects.toBe(stopped);
+    expect(spawned).toBe(0);
+  });
+
   it("removes its folder when the run fails", async () => {
     let cwd = "";
     const executor = createHeadlessExecutor({

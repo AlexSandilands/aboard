@@ -1,5 +1,14 @@
 import { brandEnv } from "@repo/contracts";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -136,6 +145,25 @@ describe("runScript with node", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(result.stdout).toMatch(/script\.js$/);
       expect(existsSync(dirname(result.stdout))).toBe(false);
     }
+  });
+
+  it("asks beforeStart once the file is written, and starts nothing when it refuses", async () => {
+    const marker = join(tempDir(), "ran");
+    let written: string[] = [];
+    const refused = new Error("its lease ran out");
+    await expect(
+      run({
+        language: "node",
+        body: `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "yes")`,
+        beforeStart: async () => {
+          // The script's own temp folder is there by now, with its file in it.
+          written = readdirSync(tmpdir()).filter((name) => name.includes("-script-"));
+          throw refused;
+        },
+      }),
+    ).rejects.toBe(refused);
+    expect(written.length).toBeGreaterThan(0);
+    expect(existsSync(marker)).toBe(false);
   });
 });
 

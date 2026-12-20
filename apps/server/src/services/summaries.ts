@@ -10,10 +10,13 @@ import {
   deriveEpicRollup,
   deriveProgress,
   epicBranchMerge,
+  START_GRANT_MS,
+  START_GRANT_SLACK_MS,
   type PlanPhase,
   type PlanStep,
   type TaskGate,
   type TaskHold,
+  type TaskMoving,
   type TaskRef,
   type TaskImport,
   type TaskRelation,
@@ -21,6 +24,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import type { Repos } from "../db/repos/index.ts";
+import type { StartGrantRecord } from "../db/repos/holds.ts";
 import { toLink } from "../db/repos/links.ts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { MachinePickRecord } from "../db/repos/machinePicks.ts";
@@ -70,6 +74,14 @@ export function toTaskImport(record: ImportRecord | undefined): TaskImport | nul
         ...(record.status === "pending" ? { machine: record.machineName, waiting: record.waiting } : {}),
       }
     : null;
+}
+
+/** How long after Cortex answered a start grant it may still hold on its machine (ADR 0048). */
+const GRANT_LASTS_MS = START_GRANT_MS + START_GRANT_SLACK_MS;
+
+function movingOf(grant: StartGrantRecord | undefined): TaskMoving | null {
+  if (!grant) return null;
+  return { fromName: grant.machineName, until: new Date(Date.parse(grant.grantedAt) + GRANT_LASTS_MS).toISOString() };
 }
 
 export function taskRef(task: TaskRecord | undefined): TaskRef | null {
@@ -135,6 +147,8 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
   const cleanPrReviewByTask = repos.sailRuns.cleanPrReviewTimes(ids);
   const { reviewMaxRounds } = loadSettings(repos);
   const holds = repos.holds.forTasks(ids);
+  // Each task's latest grant to a machine it left (fleet.md#the-start-lease): the web hides it once it has run out.
+  const moving = repos.holds.movingFor(ids);
   const machines = new Map(holds.size > 0 ? repos.fleet.all().map((m) => [m.id, m]) : []);
   // A cloud board's Any machine picks and the epics' own Run on, read once for every task (ADR 0039).
   const picks = repos.inCloud ? repos.machinePicks.forTasks(ids) : new Map<string, MachinePickRecord>();
@@ -237,6 +251,7 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
       number: record.number,
       numberPrefix: record.numberPrefix,
       hold,
+      moving: movingOf(moving.get(record.id)),
       runOn: record.runOn,
       ...(repos.inCloud ? cloudPlace(record) : {}),
       ranOn: record.ranOn

@@ -37,6 +37,8 @@ export interface MachinePairing {
   board: PairedBoard;
   pairedAt: string;
   lastUsedAt: string | null;
+  /** The number Cortex gave the connection the call came over (ADR 0048); missing before the welcome said one. */
+  epoch?: number;
 }
 
 /** How often the file is looked at, so that `connect` and `connect stop` need no restart. */
@@ -60,6 +62,11 @@ export interface Outward {
    * time, and with the server's own refusal otherwise.
    */
   ask(board: string | null, method: string, params: unknown, timeoutMs: number): Promise<unknown>;
+  /**
+   * The number Cortex gave the connection that is open and let in now (ADR 0048); null while there is none, or the
+   * server gave none. A start grant asked over one holds only while it is still this.
+   */
+  epoch(): number | null;
   /** The board ended it: connects to no board from here on. */
   forget(): void;
   /** Ended on this machine: forgets the board and hangs up at once. */
@@ -94,11 +101,12 @@ class RefusedError extends Error {}
 const errorAnswer = (status: number, code: ApiErrorBody["error"]["code"], message: string): Response =>
   Response.json({ error: { code, message } } satisfies ApiErrorBody, { status });
 
-const pairingWith = (board: PairedBoard): MachinePairing => ({
+const pairingWith = (board: PairedBoard, epoch?: number): MachinePairing => ({
   tokenId: CONNECTION_PAIRING_ID,
   board,
   pairedAt: new Date().toISOString(),
   lastUsedAt: null,
+  ...(epoch === undefined ? {} : { epoch }),
 });
 
 export function createOutward(deps: OutwardDeps): Outward {
@@ -124,6 +132,8 @@ export function createOutward(deps: OutwardDeps): Outward {
   let asker: { ws: WebSocket; lastId: number; waiting: Map<number, Waiting> } | null = null;
   /** The socket of a server on another protocol, which nothing is asked of until one of the two is updated. */
   let otherProtocol: WebSocket | null = null;
+  /** The socket let in now, with the number its welcome gave it. */
+  let live: { ws: WebSocket; epoch: number | null } | null = null;
 
   const read = (): StoredConnection | null => {
     try {
@@ -238,7 +248,8 @@ export function createOutward(deps: OutwardDeps): Outward {
             ws.terminate();
             return checkFile();
           }
-          pairing = pairingWith(head.board);
+          pairing = pairingWith(head.board, head.epoch);
+          live = { ws, epoch: head.epoch ?? null };
           const compatible = machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, head.protocolVersion);
           // A server of another protocol may not say what it is the way this one reads it: what the machine knew of it
           // stands, never forgotten until its update.
@@ -259,6 +270,7 @@ export function createOutward(deps: OutwardDeps): Outward {
       ws.once("close", () => {
         if (socket === ws) socket = null;
         if (otherProtocol === ws) otherProtocol = null;
+        if (live?.ws === ws) live = null;
         if (pairing) downSince = new Date();
         if (asker?.ws === ws) {
           const waiting = [...asker.waiting.values()];
@@ -427,6 +439,7 @@ export function createOutward(deps: OutwardDeps): Outward {
         open.ws.send(encodeFrame({ type: "ask", id, board, method } satisfies MachineFrame, body));
       });
     },
+    epoch: () => (live && live.ws.readyState === live.ws.OPEN && live.ws === socket ? live.epoch : null),
     forget() {
       deps.file.remove();
       forgotten = true;

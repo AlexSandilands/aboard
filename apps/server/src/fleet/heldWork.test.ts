@@ -6,6 +6,7 @@ import { reviewJobId, SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contract
 import { createReviewFallbacks, machineWorktreeOf } from "../integrations/reviewFallbacks.ts";
 import { InterpreterMissingError } from "../integrations/scriptRunner.ts";
 import { createRemoteWork } from "./cortex/remoteWork.ts";
+import { liveAgent } from "../sail/liveAgent.ts";
 import { copiedProject } from "./shared/repositoryOf.ts";
 import { reviewOnMachine } from "./cortex/reviewOnMachine.ts";
 import type { RunHeadless } from "../integrations/agents/headlessReview.ts";
@@ -291,6 +292,61 @@ describe("what the board shows of work on a machine", async () => {
     });
     await askThere();
     expect(link()).toMatchObject({ snapshot: { status: "finished" } });
+  });
+
+  it("orders a thread's word by when it was asked for: an answer asked before a run ended is from before it", async () => {
+    const { board, runner, machine, task } = await setup();
+    const thread = board.services.links.add(
+      task.id,
+      {
+        t3Thread: {
+          environmentId: "env-engine",
+          threadId: "older",
+          machine: { id: runner.instanceId, name: "engine" },
+        },
+      },
+      "sail",
+    );
+    const run = board.services.sail.start(
+      board.services.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: {
+          dedupeKey: `start:${task.id}`,
+          summary: "Start planned",
+          taskId: task.id,
+          projectId: task.projectId,
+        },
+        dryRun: false,
+      })!.id,
+    );
+    board.services.sail.update(run.id, { runner: "t3", threadUrl: thread.url });
+    const idle = {
+      sessions: [],
+      threads: [{ threadId: "older", snapshot: { title: "Older", status: "idle" as const, lastActivityAt: null } }],
+    };
+    // The machine's answer is held on its way while the run that launched the thread ends.
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    const read = vi.spyOn(runner.integrations, "linkStatus").mockImplementation(async () => {
+      await held;
+      return idle;
+    });
+    const asking = board.integrations.fleetSync.handBackFinished(machine.id);
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    board.services.sail.finish(run.id, { status: "succeeded", summary: "Started" });
+    answer();
+    await asking;
+    // Stored after the end, but asked before it: the thread's launch may not have run yet, so it still counts.
+    expect(board.services.tasks.summary(task.id).links.find((l) => l.id === thread.id)).toMatchObject({
+      snapshot: { status: "idle" },
+    });
+    expect(liveAgent(board.services, task.id)).toContain("may still be at work");
+    // A word asked after the end frees it.
+    read.mockResolvedValue(idle);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(liveAgent(board.services, task.id)).toBeNull();
   });
 
   it("sends its settings again to a machine that was updated since", async () => {
