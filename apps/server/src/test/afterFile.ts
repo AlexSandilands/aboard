@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, expect, inject } from "vitest";
 import { removeGitTemplate } from "./gitRepo.ts";
@@ -8,19 +8,37 @@ import { removeGitTemplate } from "./gitRepo.ts";
 afterAll(removeGitTemplate);
 
 // Each worker makes its temp folders in a folder of its own under the run's (`tempRoot.ts`), so what one test leaves
-// there is seen by the next test of that worker only, never by a test running beside it in another.
-const workerTemp = join(inject("tempRoot"), `w${process.env.VITEST_POOL_ID ?? "0"}`);
-mkdirSync(workerTemp, { recursive: true });
-// tmpdir() reads TMPDIR on POSIX and TEMP or TMP on Windows.
-process.env.TMPDIR = process.env.TEMP = process.env.TMP = workerTemp;
+// there is seen by the next test of that worker only, never by a test running beside it in another. The folder is
+// kept on `globalThis` because this file runs again for each test file of the worker, and a later file must go on in
+// the folder the earlier one moved to.
+const root = inject("tempRoot");
+const worker = `w${process.env.VITEST_POOL_ID ?? "0"}`;
+const STATE = Symbol.for("test.afterFile");
+const scope = globalThis as typeof globalThis & { [STATE]?: { folder: string } };
+const state = (scope[STATE] ??= { folder: join(root, worker) });
+
+function settleIn(folder: string): void {
+  mkdirSync(folder, { recursive: true });
+  state.folder = folder;
+  // tmpdir() reads TMPDIR on POSIX and TEMP or TMP on Windows.
+  process.env.TMPDIR = process.env.TEMP = process.env.TMP = folder;
+}
+
+/** A new folder beside the worker's, for the tests after a stray repository. The old one stays for the teardown. */
+const moveOn = () => settleIn(mkdtempSync(join(root, `${worker}-`)));
 
 // A repository in the worker's temp folder makes every temp folder after it look like a checkout, which fails
-// unrelated tests that need a plain folder. Fail the test that made it, by name, once; the run's teardown fails too and
-// removes the run's folder with it. Nothing is deleted here: `tmpdir()` follows whatever a test set TMPDIR to.
-const stray = join(workerTemp, ".git");
-let told = false;
+// unrelated tests that need a plain folder. Fail the test that made it, by name, and move the worker to a fresh folder,
+// so no later test (of this file or a later one) sees it or is blamed for it. The run's teardown fails too and removes
+// the run's folder with the stray. Nothing is deleted here: `tmpdir()` follows whatever a test set TMPDIR to.
+// One left after the last test of a file (by an afterAll) has no test to blame: the next file moves on, and the
+// teardown reports it.
+if (existsSync(join(state.folder, ".git"))) moveOn();
+else settleIn(state.folder);
+
 afterEach(() => {
-  if (told || !existsSync(stray)) return;
-  told = true;
+  const stray = join(state.folder, ".git");
+  if (!existsSync(stray)) return;
+  moveOn();
   expect.fail(`${expect.getState().currentTestName ?? "This test"} left a repository at ${stray}`);
 });

@@ -3,6 +3,9 @@
   "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {},
+    "apps/server": {
+      "entry": ["src/test/afterFile/*.case.ts"]
+    },
     "apps/cortex": {
       "entry": ["src/entrypoint.ts"]
     },
