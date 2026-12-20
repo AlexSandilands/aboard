@@ -124,15 +124,22 @@ const LONGEST_PATH = 1024;
 /** What a path written beside a run can hold: the run's own characters and `.`, `~` and a drive's `:`. */
 const PATH_CHAR = /[\w.~+/:-]/;
 /**
- * A temp folder's name as mkdtemp and mktemp make it: lower-case words (`aboard-folder-ops-`, `tmp.`), then a few
- * random characters, which have capitals.
+ * A word in a temp folder's name: up to 3 letters (`t`, `ops`, `pr`), or a longer one that reads as a word, with a
+ * vowel and no 5 consonants in a row (`aboard`, `scratchpad`), then at most 4 digits (`w10`, `pr318`). Random
+ * lower-case letters, which a key's pieces can be, rarely read as one.
  */
-const MADE_TEMP_NAME = /^(?:[a-z]+\d*[-._])+[A-Za-z\d]{6,10}$/;
+const WORD = String.raw`(?:[a-z]{1,3}|(?=[a-z]*[aeiouy])(?![a-z]*[b-df-hj-np-tv-xz]{5})[a-z]+)\d{0,4}`;
+/**
+ * A temp folder's name as Node's mkdtemp makes it, words then `-` and exactly 6 random characters
+ * (`aboard-folder-ops-Xy7Pq2`), or as mktemp does, `tmp.` and 8 to 10 (`tmp.Ab3dEf9GhK`).
+ */
+const MADE_TEMP_NAME = new RegExp(String.raw`^(?:(?:${WORD}-)+[A-Za-z\d]{6}|tmp\.[A-Za-z\d]{8,10})$`);
 /**
  * A name with no capitals, in pieces that are words, numbers or hex: `aboard-t3-8d4efc7d`, a uuid, `w10`. A number
  * or hex piece is at most 16 characters: a longer one may be a hex key.
  */
-const PLAIN_NAME = /^(?:[a-z]+\d*|[\da-f]{1,16})?(?:[-._~](?:[a-z]+\d*|[\da-f]{1,16})?)*$/;
+const PLAIN_PIECE = String.raw`(?:${WORD}|[\da-f]{1,16})`;
+const PLAIN_NAME = new RegExp(String.raw`^${PLAIN_PIECE}?(?:[-._~]${PLAIN_PIECE}?)*$`);
 
 /**
  * Whether a long run is part of a path in a temp folder whose names hold nothing like a key: the key check would take

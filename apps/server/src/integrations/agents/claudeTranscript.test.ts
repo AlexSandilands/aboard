@@ -129,7 +129,8 @@ describe("redact", () => {
   it("keeps temp paths whose folders end in mkdtemp's random capitals, on Linux, macOS and Windows", () => {
     const paths = [
       "/tmp/aboard-folder-ops-Xy7Pq2/nope",
-      "/tmp/pr318.Ab3dEf9G/aboard-folder-ops-Xy7Pq2/nope",
+      "/tmp/pr318-Ab3dE9/aboard-folder-ops-Xy7Pq2/nope",
+      "/tmp/tmp.Ab3dEf9GhK/notes.txt",
       "/tmp/t-Si34Ql/w10-Ab12Cd/s-w1kevB/serve/tailscale.sock",
       "/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v2x1y0z9/T/aboard-runner-AbC123/work",
       "/private/var/folders/9r/7wq3k2l1m0nbvcxz8765jhgf4321/T/aboard-folder-ops-Qw3Er5/nope",
@@ -153,6 +154,19 @@ describe("redact", () => {
       `token=/tmp/${key}`,
     ];
     for (const line of within) expect(redact(line).includes(key)).toBe(false);
+  });
+
+  it("still redacts keys past the sweep's 50,000 that look like a temp folder's name: fixture 180609, 126924, 985899", () => {
+    const key = (i: number, encoding: "base64url" | "hex") =>
+      createHash("sha256").update(`fixture${i}`).digest().subarray(0, 16).toString(encoding);
+    const mac = (k: string) => `/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v2x1y0z9/T/${k}/work`;
+    // Words then random characters (`twygvrxgzwc_5p3WEuBgzg`), and hex that starts with letters (`cfbaab5006…`).
+    const cases: Array<[string, string]> = [
+      [key(180609, "base64url"), mac(key(180609, "base64url"))],
+      [key(126924, "base64url"), mac(key(126924, "base64url"))],
+      [key(985899, "hex"), `C:/Users/RUNNER~1/AppData/Local/Temp/${key(985899, "hex")}`],
+    ];
+    for (const [secret, line] of cases) expect(redact(line).includes(secret)).toBe(false);
   });
 
   it("keeps code and config beside a secret name: types, calls, other names, numbers, paths", () => {
