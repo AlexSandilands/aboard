@@ -500,7 +500,7 @@ export function createRunnerWork(deps: {
                 : {}),
               // With its task, the machine's runner picks T3 Code or headless as for any task (createMachineRunner).
               // A start of it asks Cortex once more right before its agent launches, after every wait here: an agent
-              // linked to the task may have gone back to work meanwhile (startRefusal).
+              // linked to the task may have gone back to work meanwhile (startRefusalOf).
               ...(task && sent.run.automation === SAIL_START_PLANNED && deps.startCheck
                 ? {
                     beforeLaunch: async () => {

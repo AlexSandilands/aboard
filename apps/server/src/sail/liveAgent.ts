@@ -7,7 +7,7 @@ import type { Services } from "../services/types.ts";
  * start an agent (`except`, the run asking, aside), or any thread or session linked to it whose latest word isn't that
  * it is done (`liveAgentLinks`).
  * Asked where an agent is about to launch: by Start planned's check and action on Cortex, and by the machine right
- * before its launch, after every wait (`startRefusal`).
+ * before its launch, after every wait (`startRefusalOf`).
  */
 export function liveAgent(services: Services, taskId: string, except?: string): string | null {
   const runs = services.sail.agentRunsForTask(taskId).filter((r) => r.id !== except);

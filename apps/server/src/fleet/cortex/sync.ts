@@ -284,7 +284,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       return found;
     }
     if (method === "startCheck") {
-      // A start Cortex sent this machine, about to launch there: the same rule as Start planned's own (startRefusal).
+      // A start Cortex sent this machine, about to launch there: the same rule as Start planned's own (startRefusalOf).
       const { runId } = StartCheckParams.parse(params);
       const s = services();
       let sentHere = false;

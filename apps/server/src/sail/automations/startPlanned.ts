@@ -140,11 +140,6 @@ export function startRefusalOf(services: Services, runId: string): StartRefusal 
   return live ? { why: live, liveAgent: true } : null;
 }
 
-/** The same, as the reason alone. */
-export function startRefusal(services: Services, runId: string): string | null {
-  return startRefusalOf(services, runId)?.why ?? null;
-}
-
 /** Why Start planned may not start the task now by its switches: Sail paused, in Preview, or the automation off for it. */
 function switchedOff(services: Services, task: TaskSummary): string | null {
   const sail = services.sail;
@@ -359,7 +354,7 @@ export const startPlanned = defineAutomation({
         label: "Start planned",
         prompt,
         // A wait for T3 can take minutes: the task may have been started by hand, moved or archived meanwhile, or an
-        // agent linked to it gone back to work. A machine asks the same right before its launch (`startRefusal`).
+        // agent linked to it gone back to work. A machine asks the same right before its launch (`startRefusalOf`).
         stillWanted: () => {
           const refused = startRefusalOf(services, run.id);
           if (refused) lastRefusal.at = refused;
