@@ -6,8 +6,8 @@ import { useUpdateProject, useUpdateSettings } from "~/state/mutations";
 import { useOverridingProjects, useSkills } from "~/state/queries";
 import { HeadlessReviewerRows } from "./HeadlessReviewerRows";
 import { OperationModelLink } from "./OperationModelLink";
-import { OverriddenInProjects } from "./SettingsScope";
-import { SettingsLink, SettingsRow, SettingsSection } from "./settingsLayout";
+import { OverriddenInProjects } from "./shell/SettingsScope";
+import { SettingsLink, SettingsRow, SettingsSection } from "./shell/settingsLayout";
 
 const ROUND_LIMITS = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `${n} round${n === 1 ? "" : "s"}` }));
 

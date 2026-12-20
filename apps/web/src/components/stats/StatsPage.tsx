@@ -13,7 +13,7 @@ import {
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { APP_WINDOW_HEADER_CLASS, AppRouteModal, AppRouteModalClose } from "~/components/layout/AppRouteModal";
-import { useLeaveWindow } from "~/components/settings/settingsNavigation";
+import { useLeaveWindow } from "~/components/settings/shell/settingsNavigation";
 import { useScrollSpyJump } from "~/hooks/useScrollSpy";
 import { ChevronDownIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";

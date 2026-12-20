@@ -19,13 +19,13 @@ import {
   verifyFilePath,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { StaleReviewError, type PostReviewInput, type ReviewThreadDetail } from "../../integrations/gitHost.ts";
-import { GithubApiError } from "../../integrations/githubApi.ts";
-import { githubAgentHints } from "../../integrations/githubHost.ts";
+import { StaleReviewError, type PostReviewInput, type ReviewThreadDetail } from "../../integrations/git/gitHost.ts";
+import { GithubApiError } from "../../integrations/git/githubApi.ts";
+import { githubAgentHints } from "../../integrations/git/githubHost.ts";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
-import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
+import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/git/gitHosts.ts";
 import {
   WorktreeHeadError,
   type BaseMergeCheck,

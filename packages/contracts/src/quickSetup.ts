@@ -6,9 +6,9 @@ import {
   type SailAutomation,
   type SailOnMode,
   type SailScopeEntry,
-} from "./sail.ts";
+} from "./sail/sail.ts";
 import { SAIL_MERGE_EPIC_PRS } from "./delivery.ts";
-import { SAIL_FIX_PRS, SAIL_REVIEW_PRS } from "./prReview.ts";
+import { SAIL_FIX_PRS, SAIL_REVIEW_PRS } from "./reviews/prReview.ts";
 
 // Quick setup: a one-off preset that switches a sensible set of built-in automations on for the whole board. It
 // stores no level: each automation it touches is an ordinary board switch afterwards, and the next Quick setup reads

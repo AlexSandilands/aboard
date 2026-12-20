@@ -1,5 +1,5 @@
 // What a tool call on a server's `/mcp` names, read before the call runs: a runner that works for several boards picks
-// the store it belongs to by it (runner/stores.ts), and a server of several boards the board (mcp/boardRouting.ts).
+// the store it belongs to by it (fleet/runner/stores.ts), and a server of several boards the board (mcp/boardRouting.ts).
 
 /** What a call names, for picking where it goes. */
 export interface CallNames {

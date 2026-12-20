@@ -13,9 +13,9 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import type { Services } from "../services/types.ts";
-import { resolveExecutable } from "./claudeCli.ts";
-import { NO_TOOLS_LINE, type RunAgent } from "./headlessAgent.ts";
-import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
+import { resolveExecutable } from "./agents/claudeCli.ts";
+import { NO_TOOLS_LINE, type RunAgent } from "./agents/headlessAgent.ts";
+import { asHeadlessExecutor, type HeadlessExecutor } from "./agents/headlessExecutor.ts";
 import { messageOf } from "./util.ts";
 
 // The settings "Ask": answers "how do I…?" with a headless run on the Ask operation's model (the light tier by

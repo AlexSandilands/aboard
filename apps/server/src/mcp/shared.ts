@@ -33,7 +33,7 @@ import {
   unmergedEpicBranch,
 } from "@repo/contracts";
 import { currentRequester } from "../services/requester.ts";
-import { machineLine } from "./machines.ts";
+import { machineLine } from "./machineNames.ts";
 import { deliveryHint, harnessOfClient, renderTaskShort, type ChildLogbook } from "./format.ts";
 import { fixPrsTrustedBots } from "../sail/automations/fixPrs.ts";
 import type { AppContext } from "../app.ts";

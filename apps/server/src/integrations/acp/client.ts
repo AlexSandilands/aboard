@@ -1,5 +1,5 @@
 import { StringDecoder } from "node:string_decoder";
-import { spawnCli } from "../claudeCli.ts";
+import { spawnCli } from "../agents/claudeCli.ts";
 import { killTree, liveGroups } from "../processTree.ts";
 
 // An Agent Client Protocol connection (https://agentclientprotocol.com): JSON-RPC 2.0, one message per line, on an

@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { HistoryIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
-import { FROM_SETTINGS_LIST } from "~/components/settings/settingsNavigation";
+import { FROM_SETTINGS_LIST } from "~/components/settings/shell/settingsNavigation";
 
 /**
  * Opens the run history page of an automation (`SAIL_ALL_RUNS` for every automation's), filtered to `project`

@@ -17,9 +17,9 @@ import type {
   TaskSummary,
 } from "@repo/contracts";
 import type { z } from "zod";
-import type { GitHostActions } from "../integrations/gitHosts.ts";
-import type { AgentAccess } from "../integrations/headlessAgent.ts";
-import type { RunModelUsage } from "../integrations/runUsage.ts";
+import type { GitHostActions } from "../integrations/git/gitHosts.ts";
+import type { AgentAccess } from "../integrations/agents/headlessAgent.ts";
+import type { RunModelUsage } from "../integrations/usage/runUsage.ts";
 import type { RunToolScope } from "../mcp/runTokens.ts";
 import type { Services } from "../services/types.ts";
 
@@ -364,7 +364,7 @@ export interface RunnerRequest {
   beforeLaunch?: () => Promise<void>;
   /**
    * Headless only: ends the agent (and what it started) when aborted, failing the run with the signal's reason: the
-   * task was stopped (integrations/stopTask.ts).
+   * task was stopped (integrations/agents/stopTask.ts).
    */
   signal?: AbortSignal;
   /**

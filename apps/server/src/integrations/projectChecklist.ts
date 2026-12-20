@@ -13,14 +13,14 @@ import {
 import { z } from "zod";
 import type { EventBus } from "../bus.ts";
 import type { Services } from "../services/types.ts";
-import { operationMachine, type OperationFleet } from "./fleet/operationMachine.ts";
-import type { RemoteWork } from "./fleet/remoteWork.ts";
-import { folderTarget } from "./fleet/repositoryOf.ts";
+import { operationMachine, type OperationFleet } from "../fleet/cortex/operationMachine.ts";
+import type { RemoteWork } from "../fleet/cortex/remoteWork.ts";
+import { folderTarget } from "../fleet/shared/repositoryOf.ts";
 import { messageOf, type Logger } from "./util.ts";
 
 // An agent reads a project's repository once and proposes the checks it needs on a machine
 // (docs/features/fleet.md#a-projects-checklist). Cortex has no checkout to read, so it sends the run to a connected
-// machine that has one, as the task-less `project.checklist` (fleet/checklistOperation.ts): the Project checklists
+// machine that has one, as the task-less `project.checklist` (fleet/runner/checklistOperation.ts): the Project checklists
 // operation's model, read-only and locked down as for text anyone can write (a repository's files are), with a small
 // budget. What comes back is checked here against the same rules as the user's own checks and kept as drafts, which
 // never run until the user accepts each one.

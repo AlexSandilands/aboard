@@ -36,5 +36,5 @@ different setting (`headlessReviewCli`, `codexCli`, `copilotCli`).
 - A new install shows an empty Providers page and no provider anywhere else until one is added.
 - Code that runs a CLI reads its path with `harnessCliSetting(settings, harness)`; nothing reads a per-CLI setting.
 - A new provider is an entry in `PROVIDERS` and `ProviderId`, an editor in `ProviderEditors.tsx`, and its checks in
-  `integrations/providers.ts`.
+  `integrations/agents/providers.ts`.
 - Old `integrations.<provider>.*` settings links redirect to `providers.<provider>.*` (`redirectSettingsTarget`).

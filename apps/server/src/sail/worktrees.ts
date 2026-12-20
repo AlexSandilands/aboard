@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { LEGACY_SAIL_BRANCH_PREFIX, normalizeWorkspaceKey, type TaskLink } from "@repo/contracts";
-import type { RunGit } from "../integrations/backup.ts";
+import type { RunGit } from "../integrations/backup/backup.ts";
 import { installPushGuard, type PushGuard } from "./pushGuard.ts";
 
 // Git worktrees for Sail's headless runs. Each run gets its own, under the board's data dir, so an agent never
@@ -180,7 +180,7 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   mkdirSync(dirname(path), { recursive: true });
   const added = await runGit(["worktree", "add", "--no-track", "-b", branch, path, start], checkout);
   if (added.code !== 0) throw gitError(`Couldn't add a worktree from ${start}`, added);
-  // For whoever pushes the work later without having made the worktree (fleet/leftovers.ts). Best effort.
+  // For whoever pushes the work later without having made the worktree (fleet/runner/leftovers.ts). Best effort.
   if (pushTo && !req.readOnly) await runGit(["config", pushToKey(branch), pushTo], checkout).catch(() => null);
   let pushGuard: PushGuard | null = null;
   if (req.pushGuard) {

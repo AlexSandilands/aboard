@@ -17,7 +17,7 @@ import { cameFromField, needsApprovalNote } from "./approvals.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import { missingScreenshotsWarning, resolutionText, socialBreakHint, statusLabel } from "../format.ts";
-import { machineField, machineHint, machineRef, setNewTaskMachine } from "../machines.ts";
+import { machineField, machineHint, machineRef, setNewTaskMachine } from "../machineNames.ts";
 import { openRoundInstructions } from "./reviews.ts";
 import {
   actorField,

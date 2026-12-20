@@ -9,7 +9,7 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useAcceptSuggestion, useRejectSuggestion, useSuggestions } from "~/state/suggestions";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingsRow, SettingsSection } from "./shell/settingsLayout";
 import { foldDiff, lineDiff, parseEvidence, type DiffHunkLine } from "./suggestions.logic";
 
 const STATUS: Record<

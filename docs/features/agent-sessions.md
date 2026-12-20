@@ -122,7 +122,7 @@ be added later. Until then the board can't force a link or detect a missing one.
 A session's status is read from the harnesses' own files on the computer it runs on, and stored as the link's
 snapshot. A changed snapshot reaches browsers as `task.upserted`, as PR and T3 thread state do. Cortex has no such
 files: it asks each connected machine, after each read of it, for the status of the sessions and T3 threads linked to
-the tasks that run there (`readLinksThere` in `integrations/fleet/sync.ts`, `POST /fleet/links/status`,
+the tasks that run there (`readLinksThere` in `fleet/cortex/sync.ts`, `POST /fleet/links/status`,
 `LinkStatusRequest`), and the machine reads them with the reader below (`agentSessions.statusOf`). The poller in
 `agentSessions.ts`, which reads them every 20 seconds for the links a server keeps itself while a browser is
 connected, doesn't run on Cortex.
@@ -154,7 +154,7 @@ polling until the server restarted.
   filesystem's device, which on btrfs isn't the one `stat` gives, so the holder's name is what keeps another program's
   lock on a same-numbered file elsewhere out. macOS and Windows have no such list, so an Antigravity session is
   `unknown` there.
-- While agy holds the lock, `readAntigravityState` (`integrations/antigravityState.ts`) says what the conversation is
+- While agy holds the lock, `readAntigravityState` (`integrations/agents/antigravityState.ts`) says what the conversation is
   doing from agy's SQLite files, opened read-only with a busy timeout and never written. It reads them only then: a
   killed agy (SIGKILL) leaves `RUNNING` and a waiting step behind, with `killed` still 0. Checked on agy 1.5.20:
   - `conversation_summaries.db`, table `conversation_summaries`, column `status` for the row with the conversation's
@@ -207,7 +207,7 @@ polling until the server restarted.
   board never reads it: the machine answers for it, as above. **Open on <machine>** opens it there, in tmux
   ([Started by a cloud board](#started-by-a-cloud-board)). Once the machine's hold on the task ends, nothing reports
   the session any more, so one that still said it runs becomes `unknown` (`forgetMachineSessions` in
-  `services/holds.ts`); it would otherwise say Running for good.
+  `services/machines/holds.ts`); it would otherwise say Running for good.
 - The task panel names the machine on the rows of a session or T3 thread that has one, with the same "on Engine"
   label as a Sail run (`MachineLabel`). A session row adds the folder it runs in there ("on Engine · shop",
   the full path in the tooltip) in place of its own folder label; a T3 thread's link carries no folder, so its row
@@ -271,7 +271,7 @@ sessions, [ADR 0010](../decisions/0010-board-starts-new-sessions.md).
 
 ### Providers and detection
 
-A provider (T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity: `PROVIDERS` in `packages/contracts/src/providers.ts`) is
+A provider (T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity: `PROVIDERS` in `packages/contracts/src/providers/providers.ts`) is
 opt-in, and the `providers` setting keeps `{ id, enabled, cliPath }` for each one added. **Settings → Agents →
 Providers** is a switch per offered provider (`CloudProvidersSection`): the agents the machines use for the board's
 tasks. Each CLI, its path and its login are the machine's own: **On each machine**, under the switches, has a card per
@@ -288,7 +288,7 @@ and threads already linked to tasks still open whatever the list says. `harnessC
 path from the list (none looks the CLI's name up on PATH); the board reviewer, issue import, the settings Ask, new
 sessions, resumes and headless runs all use it. See [ADR 0011](../decisions/0011-opt-in-providers.md).
 
-`GET /api/providers` (`createProviders` in `integrations/providers.ts`) is where a server detects them on its own
+`GET /api/providers` (`createProviders` in `integrations/agents/providers.ts`) is where a server detects them on its own
 computer, for every provider whether added or not. On Cortex, which has no computer of its own to check, it answers
 from the machines' reports: each provider as the first machine that found its CLI has it, else the first one's. The
 cards read the reports themselves (`GET /api/fleet/providers`, [Plan limits](plan-limits.md#each-machines-report)),
@@ -453,13 +453,13 @@ does so under the hand-off's name there too.
 
 A task no machine holds, and none is set to run on, has nowhere to start: `start` and `options` in `sessionLaunch.ts`
 refuse it ("No machine holds #N…"), and moving a task to Cortex itself is refused (`moveThenLaunch` in
-`fleet/launchOn.ts`).
+`fleet/cortex/launchOn.ts`).
 
 ### On a machine
 
 Every session the board starts runs on a connected machine, in tmux there, so it keeps going when nobody is attached;
 [Started by a cloud board](#started-by-a-cloud-board) says how it starts and opens again. What any session there has
-(`integrations/remoteTerminal.ts`, `integrations/fleet/runnerInteractive.ts`):
+(`integrations/remoteTerminal.ts`, `fleet/runner/runnerInteractive.ts`):
 
 - **The tmux session's name** is `<brand>-<12 hex of an id>` (`tmuxSessionName`): the session's id, or for one that
   picks its own id (Codex) the launch's. The machine records it on the link (`ref.tmux`): on the session it answers
@@ -480,7 +480,7 @@ Every session the board starts runs on a connected machine, in tmux there, so it
   ([MCP](mcp.md#connector-names)): Claude Code always loses the tools of the suggested names, and both CLIs those of
   the entries the machine's own config has for a board (`otherBoardsIn`).
 - **The CLI** is the machine's own, found on a login shell's `PATH` there (with `~/.local/bin`, `~/bin`,
-  `~/.npm-global/bin`, `/opt/homebrew/bin` and `/usr/local/bin` added, `EXTRA_PATH` in `fleet/checkScript.ts`).
+  `~/.npm-global/bin`, `/opt/homebrew/bin` and `/usr/local/bin` added, `EXTRA_PATH` in `fleet/runner/checkScript.ts`).
 - **The offer of a T3 Code thread.** The web's error toasts for starting a session ("Couldn't start the session",
   `SessionLaunchDialog`) and opening one ("Couldn't open the session", `useSessionActions`) read a `MachineT3Offer`
   (`details: {t3: "offer", machineId}`) through `useT3OfferToast` (`t3OfferAction` in
@@ -494,7 +494,7 @@ against a stand-in `tmux` that answers as one would.
 ### Started by a cloud board
 
 Cortex, on this computer or in the cloud, has no terminal, so the machine starts the session itself, detached, and
-the board says where it is (`startDetachedOnMachine` in `sessionLaunch.ts`, `integrations/fleet/detachedSessions.ts`).
+the board says where it is (`startDetachedOnMachine` in `sessionLaunch.ts`, `fleet/runner/detachedSessions.ts`).
 
 - **Which machine:** the one that holds the task, else the one it is set to run on, which is handed the task first, as
   a T3 Code thread is ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). With neither the hand-off menu says what is
@@ -534,7 +534,7 @@ the board says where it is (`startDetachedOnMachine` in `sessionLaunch.ts`, `int
 
 ### Ending a session
 
-`end(link)` (`integrations/agentSessions.ts`) ends a CLI session's process on the machine it runs on, for
+`end(link)` (`integrations/agents/agentSessions.ts`) ends a CLI session's process on the machine it runs on, for
 [a task that has to stop there](fleet.md#stopping-a-running-task): it is asked to end, then killed after 5 seconds. The
 process is found by what the status reader uses: Claude Code's session file, or who holds the session's lock. A Codex or
 Antigravity process counts as the session's only when it runs in the session's folder, as an app's server may have other
@@ -553,7 +553,7 @@ A session's name is, in order:
    (a name the session was given: `--name`, `/rename`), else its newest `ai-title` (what Claude wrote after the
    first exchange). The transcript is `<claudeDir>/projects/<folder>/<id>.jsonl`, found by the session's folder
    (`claudeProjectSlug`) or else by looking in every project folder, and only its start and end are read
-   (`integrations/claudeSessionTitle.ts`). A transcript is read again only when its size or time changed. Never
+   (`integrations/agents/claudeSessionTitle.ts`). A transcript is read again only when its size or time changed. Never
    an LLM call; Copilot CLI has no title;
 3. nothing: the web shows "Claude Code session in <folder>".
 
@@ -652,7 +652,7 @@ list doesn't have can be used as typed (`claude-opus-5-5`, `sonnet[1m]`; checked
 scan doesn't list still shows. Beside the cell is a button that clears the model, which means the CLI's default. A
 model is saved as soon as it is picked.
 
-`GET /api/agent-models` (`integrations/agentModels.ts`) asks each CLI, and only where a picker needs it, once a CLI's
+`GET /api/agent-models` (`integrations/agents/agentModels.ts`) asks each CLI, and only where a picker needs it, once a CLI's
 cell or tab is shown (`useAgentModels`); `GET /api/providers` reuses the same cache for its model counts (for the
 providers added and on, `PROVIDERS[id].scansModels`):
 
@@ -667,7 +667,7 @@ providers added and on, `PROVIDERS[id].scansModels`):
   starts, so its list and its `--version` are kept until the binary changes (path and modified time) or a Re-check or
   Rescan asks again, rather than expiring after the usual ten minutes and one minute.
 - **Codex:** `codex app-server`, the JSON-RPC server Codex's own clients and T3 Code list models with
-  (`integrations/codexAppServer.ts`). One JSON message per line: `initialize` (as the board), the `initialized`
+  (`integrations/agents/codexAppServer.ts`). One JSON message per line: `initialize` (as the board), the `initialized`
   notification, then `model/list`, following `nextCursor` (at most 20 pages). Each entry's `model` is the `--model`
   value, with `displayName`, `description`, `supportedReasoningEfforts` (levels the board doesn't know are dropped),
   `defaultReasoningEffort` (stored as `defaultEffort`) and `isDefault`, the model Codex runs when given none; hidden
@@ -702,20 +702,20 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 
 | File                                                                                  | What it does                                                                                                                              |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts/src/agentSessions.ts`                                             | `AgentSessionRef`, snapshot, `AGENT_HARNESSES` and resume commands, `startedSessionLine` / `selfLinkLine`, `TerminalSetting`, REST shapes |
-| `apps/server/src/integrations/agentSessions.ts`                                       | The status reader, process probe, poller (and the run-based state of Sail sessions), resume and terminal info                        |
+| `packages/contracts/src/providers/agentSessions.ts`                                             | `AgentSessionRef`, snapshot, `AGENT_HARNESSES` and resume commands, `startedSessionLine` / `selfLinkLine`, `TerminalSetting`, REST shapes |
+| `apps/server/src/integrations/agents/agentSessions.ts`                                       | The status reader, process probe, poller (and the run-based state of Sail sessions), resume and terminal info                        |
 | `apps/server/src/integrations/remoteTerminal.ts`                                      | A session on a machine: its tmux name, login-shell quoting, the runner's MCP on the CLI's command line (tested)                           |
-| `apps/server/src/integrations/fleet/detachedSessions.ts`, `runnerInteractive.ts`      | On the machine: finding tmux and the CLIs, the detached script, starting and reopening a session, launch tokens (`terminalFor`)           |
+| `apps/server/src/fleet/runner/detachedSessions.ts`, `runnerInteractive.ts`      | On the machine: finding tmux and the CLIs, the detached script, starting and reopening a session, launch tokens (`terminalFor`)           |
 | `apps/server/src/integrations/cortex.ts`                                              | `inTheCloud`: sessions start and open on the task's machine; what Cortex refuses with `NEEDS_RUNNER` (`CLOUD_STANDS`)                     |
 | `apps/server/src/integrations/terminal.ts`                                            | Quoting, Windows Terminal detection, the launch for each terminal and shell, named windows, spawning                                     |
-| `packages/contracts/src/sessionLaunch.ts`                                             | `CliModel`, launch options, input and result, `SessionPermissions` and `bypassFlags`, `newSessionArgv`, `sessionLabel`                     |
-| `packages/contracts/src/agentModels.ts`, `modelTiers.ts`                              | The scan's shape (`AgentModels`); `CliEffort`, `CLI_EFFORTS` and `cliEffort` on a tier                                                    |
-| `apps/server/src/integrations/agentModels.ts`                                         | The model scans, their parsers and the cache (tested on recorded output)                                                                  |
-| `apps/server/src/integrations/codexAppServer.ts`                                      | Codex's `model/list` over `codex app-server` (tested against a stand-in server)                                                           |
-| `apps/server/src/integrations/sessionLaunch.ts`                                       | The launch options, starting a session on its machine (`startDetachedOnMachine`), and the refusal for a task no machine holds            |
-| `packages/contracts/src/providers.ts`                                                 | `ProviderId`, `PROVIDERS`, the `providers` setting, `ProvidersStatus`, `harnessCliSetting`, `providerActive`                              |
-| `apps/server/src/integrations/providers.ts`                                           | `GET /api/providers`: CLI, MCP, T3 and models checks, their cache, and the seed from detection (tested)                                   |
-| `apps/server/src/integrations/t3AntigravityLinks.ts`                                  | Stray files at T3 Code's Antigravity skill links, and their repair (tested)                                                               |
+| `packages/contracts/src/providers/sessionLaunch.ts`                                             | `CliModel`, launch options, input and result, `SessionPermissions` and `bypassFlags`, `newSessionArgv`, `sessionLabel`                     |
+| `packages/contracts/src/providers/agentModels.ts`, `modelTiers.ts`                              | The scan's shape (`AgentModels`); `CliEffort`, `CLI_EFFORTS` and `cliEffort` on a tier                                                    |
+| `apps/server/src/integrations/agents/agentModels.ts`                                         | The model scans, their parsers and the cache (tested on recorded output)                                                                  |
+| `apps/server/src/integrations/agents/codexAppServer.ts`                                      | Codex's `model/list` over `codex app-server` (tested against a stand-in server)                                                           |
+| `apps/server/src/integrations/agents/sessionLaunch.ts`                                       | The launch options, starting a session on its machine (`startDetachedOnMachine`), and the refusal for a task no machine holds            |
+| `packages/contracts/src/providers/providers.ts`                                                 | `ProviderId`, `PROVIDERS`, the `providers` setting, `ProvidersStatus`, `harnessCliSetting`, `providerActive`                              |
+| `apps/server/src/integrations/agents/providers.ts`                                           | `GET /api/providers`: CLI, MCP, T3 and models checks, their cache, and the seed from detection (tested)                                   |
+| `apps/server/src/integrations/t3/t3AntigravityLinks.ts`                                | Stray files at T3 Code's Antigravity skill links, and their repair (tested)                                                               |
 | `apps/server/src/db/codeMigrations.ts`                                                | `040_providers_settings`: seeds the list and moves the CLI paths (tested in `database.test.ts`)                                           |
 | `apps/web/src/components/settings/agents/CloudProvidersSection.tsx`                   | Settings → Agents → Providers: a switch per offered provider (`providers.logic.ts` is tested)                                             |
 | `apps/web/src/components/models/`                                                     | The shared model picker of the Models page, the new-session and planning dialogs and every other model control (`*.logic.ts` tested)      |
@@ -723,8 +723,8 @@ drops an effort for a harness with no model. The effort goes everywhere the mode
 | `apps/server/src/http/routes/system.ts`                                               | `/api/links/:id/resume`, `/api/links/:id/resume-command`, `/api/terminal`, `/api/providers`, `/api/agent-models`                          |
 | `apps/server/src/http/routes/tasks.ts`                                                | `/api/tasks/:id/session-launch-options`, `/api/tasks/:id/sessions`                                                                        |
 | `apps/server/src/mcp/tools/links.ts`                                                  | `link` with `agentSession`                                                                                                                |
-| `apps/server/src/integrations/claudeTranscript.ts`                                    | Condensing a Claude Code transcript, redaction, paging (tested)                                                                           |
-| `apps/server/src/integrations/sessionTranscript.ts`                                   | Choosing the linked session and finding its transcript (tested)                                                                           |
+| `apps/server/src/integrations/agents/claudeTranscript.ts`                                    | Condensing a Claude Code transcript, redaction, paging (tested)                                                                           |
+| `apps/server/src/integrations/agents/sessionTranscript.ts`                                   | Choosing the linked session and finding its transcript (tested)                                                                           |
 | `apps/server/src/mcp/tools/transcripts.ts`                                            | `get_session_transcript`                                                                                                                  |
 | `apps/web/src/components/sessions/`                                                   | Status and warning copy, the warning dialog, shared menu items, `useSessionActions`                                                       |
 | `apps/web/src/components/handoff/SessionLaunchDialog.tsx`                             | The new-session dialog (`sessionLaunch.logic.ts`)                                                                                         |

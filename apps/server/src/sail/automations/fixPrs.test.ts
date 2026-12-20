@@ -21,14 +21,14 @@ import {
   type PrReviewThreadInfo,
   type PrSnapshot,
 } from "@repo/contracts";
-import type { PrThreadState, ReviewThreadDetail } from "../../integrations/gitHost.ts";
+import type { PrThreadState, ReviewThreadDetail } from "../../integrations/git/gitHost.ts";
 import { afterEach, describe, expect, it } from "vitest";
-import { GithubApiError } from "../../integrations/githubApi.ts";
+import { GithubApiError } from "../../integrations/git/githubApi.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
-import { githubAgentHints } from "../../integrations/githubHost.ts";
-import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/gitHosts.ts";
+import { githubAgentHints } from "../../integrations/git/githubHost.ts";
+import { NO_GIT_HOSTS, type GitHostActions } from "../../integrations/git/gitHosts.ts";
 import { RunAbandonedError, WorktreeHeadError, type Runner, type RunnerRequest, type RunnerResult } from "../types.ts";
 import {
   attemptBudget,

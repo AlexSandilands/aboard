@@ -1,7 +1,7 @@
 import { OPERATIONS, type AppSettings, type OperationId } from "@repo/contracts";
 import { resolvesTo } from "~/components/models/choicePicker.logic";
 import { operationTarget } from "~/components/models/operations.logic";
-import { SettingsLink, SettingsRow } from "./settingsLayout";
+import { SettingsLink, SettingsRow } from "./shell/settingsLayout";
 
 /**
  * Where an operation's model is set, beside the settings it belongs with: one line per operation saying what it runs

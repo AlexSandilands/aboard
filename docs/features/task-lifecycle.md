@@ -240,7 +240,7 @@ a task whose flag for the thread was dismissed isn't in the row.
 #### Sessions, any provider
 
 A waiting or failed session raises `session_needs_input` or `session_failed` whatever runs it. `sessionHealth(link)`
-(`packages/contracts/src/sessionHealth.ts`) reads a `t3_thread` or `agent_session` link's snapshot as `working`,
+(`packages/contracts/src/providers/sessionHealth.ts`) reads a `t3_thread` or `agent_session` link's snapshot as `working`,
 `waiting`, `failed`, `ok` or `unknown`, with the noun the flag uses ("Thread failed", "Session failed"). It has one
 reader per link kind: a new provider is added there and attention, its labels and its dismissal follow.
 
@@ -341,9 +341,9 @@ reliably than on instructions they read once.
 | `apps/server/src/mcp/tools/tasks.ts`        | `add_to_backlog`, `create_task`, `move_task`, `close_task`, `update_task`, `add_note` |
 | `packages/contracts/src/schemas.ts`         | `TaskStatus`, `TaskStatusInput`, `TaskResolution`, `CloseTaskInput`, `MoveTaskInput`              |
 | `packages/contracts/src/derive.ts`          | `deriveAttention`, progress, current step                                      |
-| `packages/contracts/src/sessionHealth.ts`   | `sessionHealth`: a session link's state, whatever runs it                      |
+| `packages/contracts/src/providers/sessionHealth.ts`   | `sessionHealth`: a session link's state, whatever runs it                      |
 | `apps/web/src/components/task/AttentionFlags.tsx`, `attentionFlags.logic.ts` | The panel's flags, their Dismiss, and the dismissed list |
 | `apps/server/src/services/attention.ts`, `db/repos/attentionDismissals.ts`, `db/migrations/051_attention_dismissals.sql` | Dismissing and restoring flags |
 | `apps/web/src/components/task/CloseTaskDialog.tsx`, `ResolutionCallout.tsx` | Closing and "Also resolved" in the panel           |
 | `apps/web/src/components/task/TaskMenuDialogs.tsx`, `deleteTasks.logic.ts` | The delete confirmation and its Undo toast |
-| `apps/web/src/components/settings/RecentlyDeletedSection.tsx` | Settings → Recently deleted and the retention setting |
+| `apps/web/src/components/settings/backup/RecentlyDeletedSection.tsx` | Settings → Recently deleted and the retention setting |

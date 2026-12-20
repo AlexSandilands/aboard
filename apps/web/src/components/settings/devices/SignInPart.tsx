@@ -5,7 +5,7 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { usePasskeys, useRenamePasskey, useRevokePasskey } from "~/state/passkeys";
 import { Callout } from "../fleet/parts";
-import { SettingsNote, SettingsSection, SettingsRow } from "../settingsLayout";
+import { SettingsNote, SettingsSection, SettingsRow } from "../shell/settingsLayout";
 import { passkeyFacts, signInView } from "./devices.logic";
 
 /**

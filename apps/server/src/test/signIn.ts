@@ -1,6 +1,6 @@
 import { SIGN_IN_PATH } from "@repo/contracts";
 import { STAND_IN_PATH, type StandInAccount } from "../integrations/signIn/standIn.ts";
-import { markThroughServe } from "../http/serveSocket.ts";
+import { markThroughServe } from "../integrations/signIn/serveSocket.ts";
 import { asRequester } from "../services/requester.ts";
 import type { createTestHarness } from "./harness.ts";
 
@@ -12,7 +12,7 @@ interface Via {
   headers: Record<string, string>;
   /** The address the proxy connects from; none over a socket. */
   peer?: string;
-  /** Whether it connects to the socket `tailscale serve` is given (http/serveSocket.ts). */
+  /** Whether it connects to the socket `tailscale serve` is given (integrations/signIn/serveSocket.ts). */
   throughServe?: boolean;
 }
 

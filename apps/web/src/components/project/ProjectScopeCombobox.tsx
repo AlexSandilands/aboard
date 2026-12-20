@@ -17,7 +17,7 @@ import {
   ComboboxSearchInput,
   ComboboxTrigger,
 } from "~/components/ui/combobox";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { cn } from "~/lib/utils";
 import { useDroppedOrder } from "./useApplyProjectOrder";
 import { ALL_PROJECTS_VALUE, nextProjectScope, reorderFromMenuDrop } from "./projectScopeCombobox.logic";

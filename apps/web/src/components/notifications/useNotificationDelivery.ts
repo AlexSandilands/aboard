@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from "react";
 import { useOpenTask } from "~/components/board/boardNavigation";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useMarkNotificationRead } from "~/state/mutations";
 import { useNotifications } from "~/state/queries";

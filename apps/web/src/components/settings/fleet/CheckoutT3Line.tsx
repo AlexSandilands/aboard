@@ -1,6 +1,6 @@
 import type { Machine, MachineProjectView } from "@repo/contracts";
 import { T3Code } from "~/components/handoff/providerIcons";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { Spinner } from "~/components/ui/spinner";
 import { useAddMachineProjectToT3, useMachineFocus, useMachineProjectT3 } from "~/state/fleet";
 import { CHECKOUT_T3_ACTIONS, checkoutT3Line } from "./fleet.logic";

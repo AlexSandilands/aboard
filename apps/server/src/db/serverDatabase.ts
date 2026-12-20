@@ -44,7 +44,7 @@ const MIGRATIONS: readonly string[] = [
   `,
   `
   -- Credentials that belong to the server and not to one board, such as its GitHub App (ADR 0034), sealed as a board's
-  -- own are (services/secrets.ts).
+  -- own are (services/access/secrets.ts).
   CREATE TABLE secrets (
     name TEXT PRIMARY KEY,
     sealed TEXT NOT NULL,

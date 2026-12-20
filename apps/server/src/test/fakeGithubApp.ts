@@ -1,5 +1,5 @@
 import { createPublicKey, createVerify, generateKeyPairSync, randomBytes } from "node:crypto";
-import type { FetchFn } from "../integrations/t3.ts";
+import type { FetchFn } from "../integrations/t3/t3.ts";
 
 // GitHub's side of a GitHub App for tests (ADR 0034): the manifest conversion, installations, and tokens for one
 // repository at a time, checked the way GitHub checks them. `graphql` answers what a test gives it, with the token's

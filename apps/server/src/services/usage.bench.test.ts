@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { afterAll, describe, expect, it } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
-import { claudeProjectSlug } from "../integrations/claudeSessionTitle.ts";
+import { claudeProjectSlug } from "../integrations/agents/claudeSessionTitle.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createCore } from "./core.ts";
 import { createUsageService } from "./usage.ts";

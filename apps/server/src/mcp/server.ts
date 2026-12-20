@@ -13,7 +13,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { AppContext } from "../app.ts";
 import { boardMcpUrl } from "../config.ts";
-import type { CallTool } from "../integrations/fleet/sync.ts";
+import type { CallTool } from "../fleet/cortex/sync.ts";
 import { asInternal } from "../http/publicGuard.ts";
 import { PASS_THROUGH_INSTRUCTIONS, guardRunnerTools } from "./runnerTools.ts";
 import { boardsInstructions, guardArchivedBoard, reachesSeveralBoards, routeCall, withBoards } from "./boardRouting.ts";

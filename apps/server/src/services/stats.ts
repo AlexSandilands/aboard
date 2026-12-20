@@ -17,7 +17,7 @@ import {
 } from "@repo/contracts";
 import { toLink, type LinkRow } from "../db/repos/links.ts";
 import { notFound } from "../errors.ts";
-import { localDay } from "../integrations/usageFiles.ts";
+import { localDay } from "../integrations/usage/usageFiles.ts";
 import { OPEN_STATUSES, stallKind, statusStays, wasRestarted } from "./logbook.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import type { Core } from "./core.ts";

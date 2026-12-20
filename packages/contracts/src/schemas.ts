@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { AgentHarness } from "./agentSessions.ts";
+import { AgentHarness } from "./providers/agentSessions.ts";
 import { GitHostStatus } from "./gitHosts.ts";
-import { SailStatus } from "./sail.ts";
+import { SailStatus } from "./sail/sail.ts";
 import { KeybindingOverrides } from "./keybindings.ts";
 import { LabelHue } from "./labels.ts";
 import {
@@ -10,21 +10,21 @@ import {
   LinkMachine,
   TerminalOpenIn,
   TerminalSetting,
-} from "./agentSessions.ts";
-import { ApprovingVersion, CameFrom, TaskGate } from "./approvals.ts";
-import { AutomationVariables } from "./automationVariables.ts";
+} from "./providers/agentSessions.ts";
+import { ApprovingVersion, CameFrom, TaskGate } from "./access/approvals.ts";
+import { AutomationVariables } from "./sail/automationVariables.ts";
 import { BackupSettings, MachineName } from "./backup.ts";
-import { ModelChoice } from "./modelProfiles.ts";
-import { ModelPriceOverrides } from "./modelPricing.ts";
+import { ModelChoice } from "./providers/modelProfiles.ts";
+import { ModelPriceOverrides } from "./providers/modelPricing.ts";
 import { TaskUsage } from "./usage.ts";
 import { OperationId, OperationModels, TaskOperationModels, TaskOperationModelsInput } from "./operations.ts";
-import { ModelProfiles } from "./modelProfiles.ts";
-import { ModelTiers, SuggestedModel, SuggestedModelInput } from "./modelTiers.ts";
+import { ModelProfiles } from "./providers/modelProfiles.ts";
+import { ModelTiers, SuggestedModel, SuggestedModelInput } from "./providers/modelTiers.ts";
 import { InboxNotification, NotificationSettings, UpdateNotificationSettingsInput } from "./notifications.ts";
 import { ProjectChecklist } from "./projectChecks.ts";
-import { ProviderSettings } from "./providers.ts";
-import { TaskPrReviewers } from "./prReview.ts";
-import { PlanSkillRef, ReviewSkillRef, TaskReview, TaskReviewSummary } from "./reviews.ts";
+import { ProviderSettings } from "./providers/providers.ts";
+import { TaskPrReviewers } from "./reviews/prReview.ts";
+import { PlanSkillRef, ReviewSkillRef, TaskReview, TaskReviewSummary } from "./reviews/reviews.ts";
 import { SavedViews } from "./savedViews.ts";
 import { TicketRef, TicketSystem, TicketSystems } from "./ticketSystems.ts";
 import { TimeZone } from "./timeZone.ts";

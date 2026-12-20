@@ -1,15 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import {
   ATTACHMENT_EXTENSIONS,
@@ -91,14 +81,9 @@ export interface AttachmentsService {
   claimIds(taskId: string, ids: readonly string[]): Array<TaskAttachment & { path: string }>;
   /**
    * On a runner: one of the task's images, for the board to copy back. A task given back has no rows here any more, so
-   * its files are looked for on disk for as long as they are kept (`keepFilesOf`). NOT_FOUND when there is none.
+   * its files are looked for on disk while the sweep keeps them. NOT_FOUND when there is none.
    */
   readForBoard(id: string, taskId: string): { filename: string; mime: string; bytes: Buffer };
-  /**
-   * On a runner, after a task's copy is dropped: keeps its files a day from now, so the board can still copy back an
-   * image attached just before the task went back.
-   */
-  keepFilesOf(taskId: string): void;
   /** Deletes a deleted task's files. Call after the delete committed. */
   removeFilesOf(taskId: string): void;
   /** Removes unclaimed images older than a day, and files of tasks that no longer exist untouched for a day. */
@@ -381,14 +366,6 @@ export function createAttachmentsService(
       throw notFound("Attachment", id);
     },
 
-    keepFilesOf(taskId) {
-      if (!isAttachmentPathId(taskId)) return;
-      const folder = join(dir, taskId);
-      if (!existsSync(folder)) return;
-      const now = new Date();
-      utimesSync(folder, now, now);
-    },
-
     removeFilesOf(taskId) {
       if (!isAttachmentPathId(taskId)) return;
       rmSync(join(dir, taskId), { recursive: true, force: true });
@@ -405,7 +382,7 @@ export function createAttachmentsService(
       if (!existsSync(dir)) return;
       for (const name of readdirSync(dir)) {
         if (name === PENDING_DIR || name === FETCHED_DIR || repos.tasks.getAny(name)) continue;
-        // A task a runner gave back keeps its files a day, so the board can still copy them (`keepFilesOf`).
+        // A folder of no task here is an orphan: removed once it is older than the TTL, with no grace for a hand-back.
         const path = join(dir, name);
         if (statSync(path).mtimeMs > Date.now() - PENDING_TTL_MS) continue;
         rmSync(path, { recursive: true, force: true });

@@ -8,9 +8,9 @@ import {
 } from "@repo/contracts";
 import type { WebSocket } from "ws";
 import { asConnected } from "../http/guard.ts";
-import { CortexUnreachableError, type CortexLink } from "../integrations/fleet/cortexLink.ts";
-import { CONNECTION_PAIRING_ID } from "../integrations/fleet/outward.ts";
-import { decodeFrame, encodeFrame } from "../integrations/fleet/socket.ts";
+import { CortexUnreachableError, type CortexLink } from "../fleet/runner/cortexLink.ts";
+import { CONNECTION_PAIRING_ID } from "../fleet/runner/outward.ts";
+import { decodeFrame, encodeFrame } from "../fleet/shared/socket.ts";
 import type { createTestHarness } from "./harness.ts";
 
 // A machine's connection to its board without a network (ADR 0027): the board's end is a socket the board accepts as

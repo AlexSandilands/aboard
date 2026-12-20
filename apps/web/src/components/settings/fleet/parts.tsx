@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from "react";
 import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
-import { InfoHover } from "../settingsLayout";
+import { InfoHover } from "../shell/settingsLayout";
 import type { BadgeTone } from "./fleet.logic";
 
 // The pieces an open machine on the Fleet page is made of, shared by its parts.

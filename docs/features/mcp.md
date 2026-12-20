@@ -31,7 +31,7 @@ thread id, `move_task` doesn't promise a result that says how,
 
 ### Connector names
 
-Each board server has a name of its own, from one place (`packages/contracts/src/connectors.ts`):
+Each board server has a name of its own, from one place (`packages/contracts/src/access/connectors.ts`):
 
 | Server | Name | Constant |
 | ------ | ---- | -------- |
@@ -53,7 +53,7 @@ only switched off in the runs the board starts.
   a machine (the dialog renders its prompt with `SESSION_MCP` in `handoff/sessionMcp.ts`, and a CLI custom hand-off
   uses it too), a headless run, a tool result and Sail's prompts `RUN_MCP_NAME`.
 - **A run or session the board starts has one board.** It is given the board's own endpoint under `RUN_MCP_NAME`, and
-  the user's other entries for a board are switched off (`otherBoardNames` in `integrations/userMcp.ts`): those named
+  the user's other entries for a board are switched off (`otherBoardNames` in `integrations/agents/userMcp.ts`): those named
   `LOCAL_MCP_NAME` or `CLOUD_MCP_NAME`, and any at the board's address. Each driver finds them where its CLI reads them
   (its `otherBoards` hook): Claude Code in `~/.claude.json`, its entry for the folder and the folder's `.mcp.json`, and
   takes their tools away with `--disallowedTools mcp__<name>`; Codex in its `config.toml`, with
@@ -181,7 +181,7 @@ Every tool validates its input with zod and calls a service; none holds rules of
 
 ### Machines
 
-`mcp/machines.ts` holds what agents are told about the machine a task runs on
+`mcp/machineNames.ts` holds what agents are told about the machine a task runs on
 ([Choosing a machine on Cortex](fleet.md#choosing-a-machine-on-cortex)). The choice is the user's, and every text says so: an agent passes on the
 machine the user named, and never picks one.
 
@@ -307,14 +307,14 @@ calls in one JSON-RPC batch are refused while there are several boards, as each 
 The address `/b/<id>/mcp` is one board's alone. A board gives it to its own headless runs (`boardMcpUrl`), on every
 provider, so they can't reach another. A T3 Code thread and a prompt somebody pastes use the
 user's own connection instead, so `withBoardNote` ends their prompt with the board and the `board` to pass. That is added
-where the prompt is sent (`integrations/t3.ts`), copied (`forThisBoard` in the web app) or handed out
+where the prompt is sent (`integrations/t3/t3.ts`), copied (`forThisBoard` in the web app) or handed out
 (`get_handoff_prompt`), and only while there are several boards. A session on a connected machine goes without: it talks to
 that machine, which works for one board.
 
 A machine works for every board of its server ([ADR 0038](../decisions/0038-a-machine-works-for-every-board-of-one-server.md)),
 and its agents keep one address: a tool call goes to the board of the task it names (asked of Cortex, `findTask`),
 else of its project or folder, and a number or folder two boards share is refused with both ids, as is a number while
-a board can't say whether it has it (`runner/route.ts`).
+a board can't say whether it has it (`fleet/runner/route.ts`).
 `PASS_THROUGH_INSTRUCTIONS` and the shipped skill say so. No tool manages boards, on the server or on a machine.
 
 ### Who did it
@@ -523,7 +523,7 @@ automation well before it calls `draft_automation`: triggers and actions, placeh
 slots, the script contract, structure and per-language limits, check scripts, testing, and handing the draft over.
 Two parts of it are copied from the editor's own text, and a test keeps them from drifting: the table of values an
 action is given and the per-language snippets come from `AUTOMATION_SDK_SCOPE` and `AUTOMATION_SDK_SNIPPETS`
-(`packages/contracts/src/automationSdk.ts`), and `skills.test.ts` fails when the skill stops quoting them. Its worked
+(`packages/contracts/src/sail/automationSdk.ts`), and `skills.test.ts` fails when the skill stops quoting them. Its worked
 examples are drafts, and the same test runs each through `checkAutomationDraft`, so an example the board would refuse
 fails the build. When `draft_automation`, the automation file's shape or what a script can read changes, update this
 skill too. The board skill, the snippet and `instructionsFor` only point at it: they must not repeat its content.
@@ -534,13 +534,13 @@ is added, and `SHIPPED_SKILLS` is what the rest of the app iterates), and `apps/
 either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 
 `skills/aboard-review/SKILL.md` is different: it must match `BUILTIN_REVIEW_SKILL_BODY` in
-`packages/contracts/src/reviewPrompt.ts`, the review skill the server hands out, and
+`packages/contracts/src/reviews/reviewPrompt.ts`, the review skill the server hands out, and
 `apps/server/src/skills.test.ts` enforces it. Change both together.
 
 ### The board's skills
 
 Cortex holds the skills every machine's agents get, and sends them to the machines; nobody copies a skill by hand
-(`apps/server/src/services/skills.ts`, `integrations/fleet/skillSyncs.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)). Settings › Agents ›
+(`apps/server/src/services/skills.ts`, `fleet/cortex/skillSyncs.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)). Settings › Agents ›
 Skills lists them.
 
 - **Built in:** the shipped skills (`SHIPPED_SKILLS`) and the planning and review skills (`BUILTIN_PLAN_SKILL_BODY`,
@@ -624,7 +624,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `apps/server/src/mcp/boardRouting.ts` | Which board a call is for, `list_boards` and the `board` argument     |
 | `apps/server/src/mcp/cortexTools.ts`  | `CORTEX_INSTRUCTIONS` and the tools Cortex refuses                   |
 | `apps/server/src/mcp/runnerTools.ts`  | A runner's tools: `PASS_THROUGH_INSTRUCTIONS`, every call passed on to Cortex |
-| `apps/server/src/mcp/machines.ts`     | The `machine` field and what agents are told of where a task runs    |
+| `apps/server/src/mcp/machineNames.ts`     | The `machine` field and what agents are told of where a task runs    |
 | `apps/server/src/mcp/connectorTools.ts` | The connector's tools, instructions, hints and board line          |
 | `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
 | `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |
@@ -633,6 +633,6 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `skills/aboard-automations/`          | The skill for writing custom automations, shipped and synced like the board skill |
 | `packages/contracts/src/boardSkill.ts` | The same texts embedded for the app (`pnpm skill:embed`), and `SHIPPED_SKILLS` |
 | `apps/server/src/services/skills.ts`, `db/repos/skills.ts` | The board's skills and each machine's choices |
-| `apps/server/src/integrations/fleet/skillSyncs.ts` | Cortex's side of sync: when each machine gets `skills.sync`, and its last answer |
+| `apps/server/src/fleet/cortex/skillSyncs.ts` | Cortex's side of sync: when each machine gets `skills.sync`, and its last answer |
 | `apps/server/src/services/skillSync.ts` | A machine's side: installs the skills into harnesses' skill folders and keeps them current |
 | `skills/aboard-review/SKILL.md`       | The review skill, kept identical to `BUILTIN_REVIEW_SKILL_BODY`      |

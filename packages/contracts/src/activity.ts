@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { AgentHarness } from "./agentSessions.ts";
-import { defineMachineOperation } from "./machineOperations.ts";
+import { AgentHarness } from "./providers/agentSessions.ts";
+import { defineMachineOperation } from "./fleet/machineOperations.ts";
 import { TokenUsage, UsageHarness, UsageSource } from "./usage.ts";
 
 // Activity reports (docs/features/stats.md#commits, token-usage.md#on-a-connected-machine): Cortex has no folders and

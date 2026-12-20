@@ -5,14 +5,15 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import { logInfo } from "../../integrations/util.ts";
-import type { FailureLimit } from "../../services/failureLimit.ts";
-import type { PasskeysService } from "../../services/passkeys.ts";
+import type { FailureLimit } from "../../services/access/failureLimit.ts";
+import type { PasskeysService } from "../../services/access/passkeys.ts";
 import type { SignInConfig } from "../../signInConfig.ts";
 import { readSigningInCookie, setSigningInCookie, takeSigningInCookie } from "../authCookies.ts";
 import { browserName } from "../browserName.ts";
 import { clientAddressOf } from "../caller.ts";
 import { PASSKEY_SCRIPT } from "../passkeyScript.ts";
-import { escapeHtml, page, safeReturnTo, signInAgain, type SignInFlow } from "./auth.ts";
+import { safeReturnTo, signInAgain, type SignInFlow } from "./auth.ts";
+import { escapeHtml, page } from "../pages.ts";
 import type { DevicesChange } from "../../serverMoves/index.ts";
 
 /**

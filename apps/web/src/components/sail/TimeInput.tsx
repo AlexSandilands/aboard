@@ -1,4 +1,4 @@
-import { SETTINGS_NUMBER_WIDTH } from "~/components/settings/settingsLayout";
+import { SETTINGS_NUMBER_WIDTH } from "~/components/settings/shell/settingsLayout";
 import { Input } from "~/components/ui/input";
 import { isClockTime } from "./sail.logic";
 

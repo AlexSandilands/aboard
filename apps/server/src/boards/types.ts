@@ -1,13 +1,13 @@
 import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
-import type { PriceListState } from "../integrations/modelPrices.ts";
+import type { PriceListState } from "../integrations/usage/modelPrices.ts";
 import type { BoardBringing } from "../oldBoards/service.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
 import type { ServerMoves } from "../serverMoves/index.ts";
 import type { ServerData } from "../services/core.ts";
-import type { AppSignInCodes } from "../services/appSignIn.ts";
-import type { FailureLimit } from "../services/failureLimit.ts";
-import type { SharedMachines } from "./machines.ts";
+import type { AppSignInCodes } from "../services/access/appSignIn.ts";
+import type { FailureLimit } from "../services/access/failureLimit.ts";
+import type { SharedMachines } from "./boardMachines.ts";
 import type { OthersOnMachine } from "../sail/limits.ts";
 
 // What a board knows of the server it is on (ADR 0033). A board needs none of it to do its own work; what has to look

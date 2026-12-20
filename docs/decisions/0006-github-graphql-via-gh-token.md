@@ -23,7 +23,7 @@ T3 Code solved the same problem by calling GitHub's API itself, with the token `
 
 ## Decision
 
-- The server calls GitHub's GraphQL API with `fetch` (`apps/server/src/integrations/githubApi.ts`).
+- The server calls GitHub's GraphQL API with `fetch` (`apps/server/src/integrations/git/githubApi.ts`).
   github.com uses `api.github.com/graphql`, `*.ghe.com` hosts use `api.<host>/graphql`, and any other
   host uses `https://<host>/api/graphql`.
 - The token comes from `gh auth token --hostname <host>`, run with `GH_PROMPT_DISABLED=1`. The board

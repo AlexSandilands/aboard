@@ -24,22 +24,22 @@ const USAGE = `Usage:
 
 const args = process.argv.slice(2);
 if (args[0] === "service") {
-  const { runServiceCommand } = await import("./service/cli.ts");
+  const { runServiceCommand } = await import("./osService/cli.ts");
   process.exitCode = await runServiceCommand(args.slice(1));
 } else if (args[0] === "setup") {
-  const { runSetupCommand } = await import("./service/setup.ts");
+  const { runSetupCommand } = await import("./osService/setup.ts");
   process.exitCode = await runSetupCommand(args.slice(1));
 } else if (args[0] === "sign-in") {
-  const { runSignInCommand } = await import("./signInCli.ts");
+  const { runSignInCommand } = await import("./cli/signIn.ts");
   process.exitCode = runSignInCommand(args.slice(1));
 } else if (args[0] === "old-boards") {
   const { runOldBoardsCommand } = await import("./oldBoards/cli.ts");
   process.exitCode = await runOldBoardsCommand(args.slice(1));
 } else if (args[0] === "connect") {
-  const { runConnectCommand } = await import("./connectCli.ts");
+  const { runConnectCommand } = await import("./cli/connect.ts");
   process.exitCode = await runConnectCommand(args.slice(1));
 } else if (args[0] === "share-sessions") {
-  const { runShareSessionsCommand } = await import("./shareSessionsCli.ts");
+  const { runShareSessionsCommand } = await import("./cli/shareSessions.ts");
   process.exitCode = runShareSessionsCommand(args.slice(1));
 } else if (args.includes("--version")) {
   console.log(BRAND.version);

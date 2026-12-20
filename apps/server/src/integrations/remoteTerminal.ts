@@ -1,6 +1,6 @@
 import { AGENT_HARNESSES, BRAND, CLOUD_MCP_NAME, LOCAL_MCP_NAME, RUN_MCP_NAME } from "@repo/contracts";
 import { shQuote } from "./terminal.ts";
-import { mcpServerKey } from "./userMcp.ts";
+import { mcpServerKey } from "./agents/userMcp.ts";
 
 // What a CLI session on a connected machine needs (docs/features/agent-sessions.md#on-a-machine): the tmux session it
 // runs in, the runner's own MCP endpoint for it, and quoting for the login shell that runs a script there.

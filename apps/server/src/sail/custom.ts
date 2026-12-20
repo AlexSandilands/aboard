@@ -48,7 +48,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
-import type { RepoUrls } from "../integrations/gitRemote.ts";
+import type { RepoUrls } from "../integrations/git/gitRemote.ts";
 import { messageOf } from "../integrations/util.ts";
 import { InterpreterMissingError, type RunScript } from "../integrations/scriptRunner.ts";
 import { SHELL_OUTPUT_TAIL, type RunShell, type ShellResult } from "../integrations/shellCommand.ts";

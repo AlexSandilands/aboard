@@ -1,7 +1,7 @@
 import { linkedAgents, taskLabel, type BoardMoveRefusal, type TaskSummary } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { Db } from "../db/database.ts";
-import { agentsAtWork } from "../sail/automations/startPlanned.ts";
+import { agentsAtWork } from "../sail/capacity.ts";
 
 type MovingBoard = Pick<AppContext, "services"> & { db: Db };
 

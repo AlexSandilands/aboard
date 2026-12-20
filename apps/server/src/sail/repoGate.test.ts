@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { GitResult } from "../integrations/backup.ts";
+import type { GitResult } from "../integrations/backup/backup.ts";
 import { createRepoGate, gateFetches } from "./repoGate.ts";
 
 /** A promise to settle by hand. */

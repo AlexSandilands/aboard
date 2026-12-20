@@ -32,7 +32,7 @@ function forNewBoard(key: string, value: unknown): unknown {
 }
 
 /**
- * What a runner's store for another board takes from its first store, and keeps in step with it (runner/stores.ts): what
+ * What a runner's store for another board takes from its first store, and keeps in step with it (fleet/runner/stores.ts): what
  * the user set on the machine itself. The board's own settings come from the board (`PUT /fleet/settings`).
  */
 export const MACHINES_SETTINGS: readonly string[] = ["machineName", ...THIS_COMPUTERS];

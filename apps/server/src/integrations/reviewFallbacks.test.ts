@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
-import type { HeadlessReview } from "./headlessReview.ts";
+import type { HeadlessReview } from "./agents/headlessReview.ts";
 import {
   AGENT_REVIEW_GRACE_MS,
   createReviewFallbacks,
@@ -151,7 +151,7 @@ describe("review fallbacks", () => {
     await fallbacks.tick();
     await fallbacks.idle();
     expect(jobs).toHaveLength(1);
-    // The machine picks the folder (the thread's worktree there) and its own CLI: fleet/reviewOperation.ts.
+    // The machine picks the folder (the thread's worktree there) and its own CLI: fleet/runner/reviewOperation.ts.
     expect(jobs[0]).toMatchObject({ machineId: machine.id, budgetUsd: 2, model: null });
     expect(jobs[0]!.prompt).toContain("#1 Export [Review]");
     expect(round()).toMatchObject({
@@ -230,7 +230,7 @@ describe("review fallbacks", () => {
     advance(PAST_GRACE);
     await fallbacks.tick();
     await fallbacks.idle();
-    // Its own path to the CLI is the machine's to use (fleet/reviewOperation.ts).
+    // Its own path to the CLI is the machine's to use (fleet/runner/reviewOperation.ts).
     expect(jobs[0]).toMatchObject({ provider: "codex", model: "gpt-5.5" });
   });
 

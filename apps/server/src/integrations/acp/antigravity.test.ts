@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { hookVerdict, runPolicy } from "../runPolicy.ts";
+import { hookVerdict, runPolicy } from "../agents/runPolicy.ts";
 import { antigravityAcpProfile } from "./antigravity.ts";
 import { judgeCall } from "./driver.ts";
 

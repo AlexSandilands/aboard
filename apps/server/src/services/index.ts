@@ -19,7 +19,7 @@ import {
   type WorkWait,
 } from "@repo/contracts";
 import type { EventBus } from "../bus.ts";
-import { createRunnerSailService } from "./runnerSail.ts";
+import { createRunnerSailService } from "./machines/runnerSail.ts";
 import type { Db } from "../db/database.ts";
 import { AppError, needsRunner } from "../errors.ts";
 import { createRepos } from "../db/repos/index.ts";
@@ -28,8 +28,8 @@ import { createCheckRuns, customAutomation } from "../sail/custom.ts";
 import { runsFromCloud } from "../sail/placement.ts";
 import type { Automation } from "../sail/types.ts";
 import type { OthersOnMachine } from "../sail/limits.ts";
-import { defaultRunGit, type RunGit } from "../integrations/backup.ts";
-import { createRepoUrls } from "../integrations/gitRemote.ts";
+import { defaultRunGit, type RunGit } from "../integrations/backup/backup.ts";
+import { createRepoUrls } from "../integrations/git/gitRemote.ts";
 import { runScript, type RunScript, type ScriptRequest, type ScriptResult } from "../integrations/scriptRunner.ts";
 import { runShellCommand, type RunShell, type ShellRequest, type ShellResult } from "../integrations/shellCommand.ts";
 import { createLogbookService } from "./logbook.ts";
@@ -38,29 +38,29 @@ import { createAttentionService } from "./attention.ts";
 import { createSailService } from "./sail.ts";
 import { createAttachmentsService } from "./attachments.ts";
 import { createImageCopiesService } from "./imageCopies.ts";
-import { createSecretsService, createServerSecretsService } from "./secrets.ts";
+import { createSecretsService, createServerSecretsService } from "./access/secrets.ts";
 import { createBackupService } from "./backup/index.ts";
 import { createBoardService } from "./board.ts";
 import { createCore, type ServerData } from "./core.ts";
 import { isOwner } from "./requester.ts";
-import { createHoldsService } from "./holds.ts";
+import { createHoldsService } from "./machines/holds.ts";
 import { createMergeClaims } from "./mergeClaims.ts";
-import { createWorkingCopiesService } from "./workingCopies.ts";
+import { createWorkingCopiesService } from "./machines/workingCopies.ts";
 import { createCustomAutomationsService } from "./customAutomations.ts";
 import { createAutomationRequestsService } from "./automationRequests.ts";
 import { createImportsService, type ImportsModule } from "./imports.ts";
 import { createLabelsService } from "./labels.ts";
 import { createLinksService, type LinksModule } from "./links.ts";
-import { createConnectorAccess } from "./connectorAccess.ts";
-import { createDevicesService } from "./devices.ts";
-import { createPasskeysService } from "./passkeys.ts";
-import type { FailureLimit } from "./failureLimit.ts";
-import { createJoinCodesService } from "./joinCodes.ts";
-import { createWorkPlacesService } from "./workPlaces.ts";
-import { createFleetService, shareMachineChanges } from "./fleet.ts";
-import { createMachineTrustService } from "./machineTrust.ts";
-import type { SharedMachines } from "../boards/machines.ts";
-import { createReplacementsService } from "./replacements.ts";
+import { createConnectorAccess } from "./access/connectorAccess.ts";
+import { createDevicesService } from "./access/devices.ts";
+import { createPasskeysService } from "./access/passkeys.ts";
+import type { FailureLimit } from "./access/failureLimit.ts";
+import { createJoinCodesService } from "./machines/joinCodes.ts";
+import { createWorkPlacesService } from "./machines/workPlaces.ts";
+import { createFleetService, shareMachineChanges } from "./machines/fleet.ts";
+import { createMachineTrustService } from "./machines/machineTrust.ts";
+import type { SharedMachines } from "../boards/boardMachines.ts";
+import { createReplacementsService } from "./machines/replacements.ts";
 import { createNotificationsService, type ResolveMatch } from "./notifications.ts";
 import { createPlans, type PlansModule } from "./plans.ts";
 import { createProjectsService } from "./projects.ts";
@@ -68,7 +68,7 @@ import { createRelations, type RelationsModule } from "./relations.ts";
 import { createRecurringService } from "./recurring.ts";
 import { createRepoPrReviewsService } from "./repoPrReviews.ts";
 import { createTaskSessionsService } from "./taskSessions.ts";
-import { taskRunsOn } from "./runOn.ts";
+import { taskRunsOn } from "./machines/runOn.ts";
 import { createReviewsService } from "./reviews.ts";
 import { createSettingsService } from "./settings.ts";
 import { createSkillSyncService, type HarnessHomes } from "./skillSync.ts";
@@ -76,11 +76,11 @@ import { createSkillsService } from "./skills.ts";
 import { createSocialService } from "./social.ts";
 import { createStatsService } from "./stats.ts";
 import { createActivityService } from "./activity.ts";
-import { createProjectFoldersService } from "./projectFolders.ts";
+import { createProjectFoldersService } from "./machines/projectFolders.ts";
 import { createUsageService, type ModelPrices, type UsageDirs } from "./usage.ts";
-import { createDisconnectsService } from "./disconnects.ts";
-import { createMachinePicksService } from "./machinePicks.ts";
-import type { T3ThreadUsage } from "../integrations/t3Usage.ts";
+import { createDisconnectsService } from "./machines/disconnects.ts";
+import { createMachinePicksService } from "./machines/machinePicks.ts";
+import type { T3ThreadUsage } from "../integrations/usage/t3Usage.ts";
 import { createSuggestionsService } from "./suggestions.ts";
 import { createTemplatesService } from "./templates.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
@@ -120,7 +120,7 @@ export interface ServiceDeps {
   runShell?: RunShell;
   /** Runs custom automations' scripts; tests swap in a fake. */
   runScript?: RunScript;
-  /** Makes what runs here for a task stoppable (integrations/stopTask.ts); run as they are when unset. */
+  /** Makes what runs here for a task stoppable (integrations/agents/stopTask.ts); run as they are when unset. */
   stoppable?: { shell(run: RunShell): RunShell; script(run: RunScript): RunScript };
   /** Reads each project's git history for the stats' commits; tests swap in a fake. */
   runGit?: RunGit;
@@ -134,7 +134,7 @@ export interface ServiceDeps {
   ownFolders?: readonly string[];
   /** Each harness's folder for the board skill; defaults under `userHome`. */
   harnessHomes?: HarnessHomes;
-  /** What a cloud server encrypts its own credentials with (services/secrets.ts); null anywhere else. */
+  /** What a cloud server encrypts its own credentials with (services/access/secrets.ts); null anywhere else. */
   cookieSecret?: string | null;
   /** This board's id (instance.ts), which tasks moved away from it name; a fresh one when unset (tests). */
   instanceId?: string;

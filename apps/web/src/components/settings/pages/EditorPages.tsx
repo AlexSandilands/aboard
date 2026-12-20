@@ -17,10 +17,10 @@ import { boardToday } from "~/lib/boardClock.logic";
 import { useBoard, useBoardClock, useTemplates } from "~/state/queries";
 import { useRecurringRules } from "~/state/recurring";
 import { EditorPage } from "../EditorFrame";
-import { SettingsLink } from "../settingsLayout";
-import { editorListSection, type SettingsGroupId } from "../settingsNav.logic";
-import { FROM_SETTINGS_LIST, useLeaveEditor } from "../settingsNavigation";
-import { SettingsScroller, SettingsTopBar } from "../SettingsShell";
+import { SettingsLink } from "../shell/settingsLayout";
+import { editorListSection, type SettingsGroupId } from "../shell/settingsNav.logic";
+import { FROM_SETTINGS_LIST, useLeaveEditor } from "../shell/settingsNavigation";
+import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
 
 /** Where the rule editor returns to: the Recurring tasks automation, showing the project's rules. */
 const RECURRING_LIST = editorListSection("project");

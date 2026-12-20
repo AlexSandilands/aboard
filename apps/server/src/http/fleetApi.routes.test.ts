@@ -9,7 +9,7 @@ import {
   MachineStatus,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { CONNECTION_PAIRING_ID } from "../integrations/fleet/outward.ts";
+import { CONNECTION_PAIRING_ID } from "../fleet/runner/outward.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asConnected } from "./guard.ts";
 

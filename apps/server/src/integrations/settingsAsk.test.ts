@@ -2,7 +2,7 @@ import type { AskSettingsInput, AskSettingsResult } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
-import type { AgentJob, RunAgent } from "./headlessAgent.ts";
+import type { AgentJob, RunAgent } from "./agents/headlessAgent.ts";
 import { askPrompt } from "./settingsAsk.ts";
 
 const ENTRIES: AskSettingsInput["entries"] = [

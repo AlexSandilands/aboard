@@ -7,8 +7,8 @@ import {
   type SailMachine,
 } from "@repo/contracts";
 import { DetailSection } from "~/components/settings/agents/SplitCard";
-import { SETTINGS_TEXT_WIDTH, SettingsRow } from "~/components/settings/settingsLayout";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { SETTINGS_TEXT_WIDTH, SettingsRow } from "~/components/settings/shell/settingsLayout";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { Button } from "~/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { useBoard } from "~/state/queries";

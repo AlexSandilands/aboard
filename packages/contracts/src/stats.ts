@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PriceSource } from "./modelPricing.ts";
+import { PriceSource } from "./providers/modelPricing.ts";
 import { parseProjectScope } from "./savedViews.ts";
 
 // Weekly trends over the board's history, or daily for a single week (docs/features/stats.md).

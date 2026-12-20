@@ -17,7 +17,7 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Config } from "../config.ts";
-import type { IntegrationOverrides } from "../integrations/index.ts";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { boardsServer as startBoards, stopServers, type BoardsServer } from "../test/boards.ts";
 import { createGithubSsh } from "../test/fakeGithubSsh.ts";
 import { testEnv } from "../test/gitEnv.ts";

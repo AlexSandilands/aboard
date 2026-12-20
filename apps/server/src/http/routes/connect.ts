@@ -17,11 +17,11 @@ import {
   redirectMatches,
   redirectUriAllowed,
   type ClientMetadataReader,
-} from "../../integrations/clientMetadata.ts";
+} from "../../integrations/signIn/clientMetadata.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { scrub } from "../../logging.ts";
-import { OAuthError, TooManyClientsError, type ConnectorAccess } from "../../services/connectorAccess.ts";
-import { createFailureLimit, type FailureLimit } from "../../services/failureLimit.ts";
+import { OAuthError, TooManyClientsError, type ConnectorAccess } from "../../services/access/connectorAccess.ts";
+import { createFailureLimit, type FailureLimit } from "../../services/access/failureLimit.ts";
 import { publicOrigin, type SignInConfig } from "../../signInConfig.ts";
 import {
   clearConnectingCookie,
@@ -31,7 +31,8 @@ import {
   type Connecting,
 } from "../authCookies.ts";
 import { clientAddressOf } from "../caller.ts";
-import { escapeHtml, page, type StartSignIn } from "./auth.ts";
+import type { StartSignIn } from "./auth.ts";
+import { escapeHtml, page } from "../pages.ts";
 import { RESOURCE_PATH } from "../connectPaths.ts";
 
 // How an assistant app connects to a cloud server by signing in (docs/features/cortex.md#connecting-an-app, ADR 0035).

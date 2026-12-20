@@ -39,9 +39,9 @@ import { ApiError } from "~/lib/api";
 import { useCreateTask } from "~/state/mutations";
 import { useArchivedTasks, useBoard, useMovedTasks, useSettings, useTemplates } from "~/state/queries";
 import { type PaletteIntent, useDialogs, usePalette, usePanel } from "~/state/ui";
-import { settingsPaletteEntries } from "~/components/settings/settingsNav.logic";
+import { settingsPaletteEntries } from "~/components/settings/shell/settingsNav.logic";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
-import { useOpenSettings } from "~/components/settings/settingsNavigation";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { useOpenStats } from "~/components/stats/useOpenStats";
 import {
   boardSearchFrom,

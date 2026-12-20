@@ -12,7 +12,7 @@ import {
   type TaskLink,
   type TaskSummary,
 } from "@repo/contracts";
-import { describeUnresolved } from "../integrations/prMerge.ts";
+import { describeUnresolved } from "../integrations/git/prMerge.ts";
 import type { Services } from "../services/types.ts";
 import { reviewerAtHeadLabel, taskPrReviewsAtHead } from "./prReviewers.ts";
 

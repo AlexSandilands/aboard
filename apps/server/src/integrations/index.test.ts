@@ -9,9 +9,9 @@ import { openDatabase } from "../db/database.ts";
 import { createServices } from "../services/index.ts";
 import type { Services } from "../services/types.ts";
 import { createFakeGithub, fakePr } from "../test/fakeGithub.ts";
-import type { RunGh } from "./gh.ts";
+import type { RunGh } from "./git/gh.ts";
 import { createIntegrations } from "./index.ts";
-import type { FetchFn } from "./t3.ts";
+import type { FetchFn } from "./t3/t3.ts";
 
 const ENV_ID = "env-1";
 const homes: string[] = [];

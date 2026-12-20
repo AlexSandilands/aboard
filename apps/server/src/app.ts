@@ -4,8 +4,8 @@ import { getPath } from "hono/utils/url";
 import type { BoardScope } from "./boards/types.ts";
 import type { Config } from "./config.ts";
 import type { EventBus } from "./bus.ts";
-import { createFailureLimit, type FailureLimit } from "./services/failureLimit.ts";
-import type { DevicesService } from "./services/devices.ts";
+import { createFailureLimit, type FailureLimit } from "./services/access/failureLimit.ts";
+import type { DevicesService } from "./services/access/devices.ts";
 import type { Services } from "./services/types.ts";
 import type { Integrations } from "./integrations/types.ts";
 import { registerSse } from "./sse.ts";
@@ -19,27 +19,28 @@ import { asRequester, requesterOf } from "./services/requester.ts";
 import { internalRequester, publicGuard } from "./http/publicGuard.ts";
 import { createSignInFlow, registerAuthRoutes } from "./http/routes/auth.ts";
 import { registerPasskeyRoutes } from "./http/routes/passkey.ts";
-import type { PasskeysService } from "./services/passkeys.ts";
+import type { PasskeysService } from "./services/access/passkeys.ts";
 import { registerConnectRoutes } from "./http/routes/connect.ts";
-import { createClientMetadataReader, type ClientMetadataReader } from "./integrations/clientMetadata.ts";
-import { createAppSignInCodes, type AppSignInCodes } from "./services/appSignIn.ts";
-import type { ConnectorAccess } from "./services/connectorAccess.ts";
+import { createClientMetadataReader, type ClientMetadataReader } from "./integrations/signIn/clientMetadata.ts";
+import { createAppSignInCodes, type AppSignInCodes } from "./services/access/appSignIn.ts";
+import type { ConnectorAccess } from "./services/access/connectorAccess.ts";
 import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts";
 import { registerOldBoardRoutes } from "./http/routes/oldBoards.ts";
 import { registerServerMoveRoutes } from "./http/routes/serverMoves.ts";
 import { registerProjectMoveRoutes } from "./http/routes/projectMoves.ts";
-import { machinesOf, registerDeviceRoutes } from "./http/routes/devices.ts";
+import { registerDeviceRoutes } from "./http/routes/devices.ts";
+import { machinesByDevice } from "./fleet/cortex/deviceMachines.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
 import type { SignInProvider } from "./integrations/signIn/types.ts";
 import { registerFleetConnectRoute } from "./http/routes/fleetConnect.ts";
 import { registerFleetJoinRoutes } from "./http/routes/fleetJoin.ts";
 import { registerFleetApiRoutes } from "./http/routes/fleetApi.ts";
 import { registerServerMoveHostingRoutes } from "./http/routes/serverMoveHosting.ts";
-import type { Outward } from "./integrations/fleet/outward.ts";
+import type { Outward } from "./fleet/runner/outward.ts";
 import type { ServerMoveHosting } from "./serverMoves/hosting.ts";
-import type { RunnerScope } from "./runner/types.ts";
+import type { RunnerScope } from "./fleet/runner/types.ts";
 import { requestLabel, track } from "./integrations/loopMonitor.ts";
-import { deviceOfMachine } from "./services/machineTrust.ts";
+import { deviceOfMachine } from "./services/machines/machineTrust.ts";
 import type { DevicesChange } from "./serverMoves/index.ts";
 
 export interface AppContext {
@@ -193,7 +194,7 @@ export function createApp(ctx: AppContext): Hono {
     registerDeviceRoutes(app, {
       config: ctx.config,
       devices,
-      machines: () => ctx.server?.boards.machines() ?? machinesOf(ctx.integrations),
+      machines: () => ctx.server?.boards.machines() ?? machinesByDevice(ctx.integrations),
       credentialRevoked: (id) => {
         if (ctx.server) return ctx.server.boards.credentialRevoked(id);
         ctx.integrations.fleet.credentialRevoked(id);

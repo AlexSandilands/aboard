@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { PrRef } from "@repo/contracts";
-import { pageDiff, type GitHostReads, type HostPrFile } from "../integrations/gitHost.ts";
+import { pageDiff, type GitHostReads, type HostPrFile } from "../integrations/git/gitHost.ts";
 import { asInternal } from "../http/publicGuard.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";

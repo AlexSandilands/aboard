@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { BRAND } from "./brand.ts";
-import { isSailSessionName, sailSessionName } from "./sail.ts";
-import { saysFixGaveUp } from "./prFix.ts";
-import { isSailMarked, parseSailReply, startsWithSailMark } from "./prReview.ts";
-import { parseControlCommand, parseReviewMarker } from "./repoPrReview.ts";
+import { isSailSessionName, sailSessionName } from "./sail/sail.ts";
+import { saysFixGaveUp } from "./reviews/prFix.ts";
+import { isSailMarked, parseSailReply, startsWithSailMark } from "./reviews/prReview.ts";
+import { parseControlCommand, parseReviewMarker } from "./reviews/repoPrReview.ts";
 import { renamedActor, renamedDump, renamedNotificationKey, renamedSettingKey } from "./legacyNames.ts";
 
 // What Autopilot wrote, read after its rename to Sail (docs/decisions/0024). A change log entry's side is in

@@ -2,7 +2,7 @@ import { NOTIFICATION_KINDS, type AppSettings } from "@repo/contracts";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
-import { SettingsLink, SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
+import { SettingsLink, SettingsRow, SettingsSection } from "~/components/settings/shell/settingsLayout";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useUpdateSettings } from "~/state/mutations";
 import { useBoardClock, useSailOverview } from "~/state/queries";

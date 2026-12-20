@@ -1,0 +1,222 @@
+import type { RunModelUsage } from "../usage/runUsage.ts";
+import {
+  type AgentHarness,
+  BUILTIN_REVIEW_SKILL_BODY,
+  type CliEffort,
+  FindingSeverity,
+  type ReviewFindingInput,
+  type ReviewBriefSkill,
+  requestLockdown,
+} from "@repo/contracts";
+import { z } from "zod";
+import { READ_ONLY_TOOLS, type RunAgent } from "./headlessAgent.ts";
+import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
+import { runStructured } from "./structuredRun.ts";
+
+// The board's own reviewer: a headless CLI on the board reviewer's provider (`claude -p` or `codex exec`), read-only
+// and held apart from the user's MCP servers, returning its findings as structured output for the board to record. A
+// fallback for rounds no agent runs.
+
+export const REVIEW_TIMEOUT_MS = 20 * 60_000;
+
+/** What `--json-schema` asks the reviewer to return. */
+export const REVIEW_OUTPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    summary: { type: "string", description: "One paragraph: overall verdict and the main risks." },
+    findings: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          severity: { type: "string", enum: FindingSeverity.options },
+          title: { type: "string" },
+          file: { type: "string", description: "Repo-relative path." },
+          line: { type: "integer", minimum: 1 },
+          body: { type: "string" },
+          suggestion: { type: "string" },
+        },
+        required: ["severity", "title"],
+      },
+    },
+  },
+  required: ["summary", "findings"],
+} as const;
+
+export function headlessArgs(
+  budgetUsd: number,
+  model: string | null = null,
+  effort: CliEffort | null = null,
+  /** Folders outside the checkout the reviewer may read, such as the task's screenshots. */
+  addDirs: readonly string[] = [],
+): string[] {
+  return [
+    "-p",
+    "--output-format",
+    "json",
+    ...(model ? ["--model", model] : []),
+    ...(effort ? ["--effort", effort] : []),
+    "--json-schema",
+    JSON.stringify(REVIEW_OUTPUT_SCHEMA),
+    "--permission-mode",
+    "dontAsk",
+    "--allowedTools",
+    ...READ_ONLY_TOOLS,
+    "--disallowedTools",
+    "Edit",
+    "Write",
+    "NotebookEdit",
+    ...(addDirs.length ? ["--add-dir", ...addDirs] : []),
+    // No MCP servers: the user's config may register this board, and the reviewer must not record twice.
+    "--strict-mcp-config",
+    "--max-budget-usd",
+    String(budgetUsd),
+    "--no-session-persistence",
+  ];
+}
+
+export interface HeadlessPromptInput {
+  taskNumber: number | string;
+  round: number;
+  /** The task as get_task renders it: description, plan, notes and earlier rounds' findings. */
+  taskText: string;
+  skill: ReviewBriefSkill;
+  /** Branch the work forked from, for the diff. */
+  baseRef: string | null;
+  /** Whether the task has images attached (listed in `taskText` with their paths): the reviewer opens them. */
+  hasImages?: boolean;
+}
+
+/** The headless reviewer has no board tools, so the task comes inline and the findings go out as JSON. */
+export function headlessPrompt({
+  taskNumber,
+  round,
+  taskText,
+  skill,
+  baseRef,
+  hasImages,
+}: HeadlessPromptInput): string {
+  const base = baseRef ?? "origin/HEAD (fall back to origin/main or main)";
+  return [
+    `Review the changes for task #${taskNumber}, review round ${round}. You are working in the task's checkout.`,
+    // Only plain git commands are allowed: `$(...)` substitutions are denied, so the fork point is its own step.
+    `Find where the branch forked with \`git merge-base HEAD ${base}\`, then read the changes with \`git diff <that commit>\` and \`git status\` for uncommitted work. Run each git command on its own. Don't edit any files.`,
+    ...(hasImages
+      ? [
+          "The task has images, listed under Images in the task text with their file paths. Some may be the bug report's own picture; the author's captures are the ones written into the plan steps' notes. Open each one (with the Read tool, or your own way of viewing an image) and look at it: record a finding for any that shows a visual bug, or when the states the change introduced aren't covered, and a major one for a ui task with no capture in its steps.",
+        ]
+      : []),
+    "Return your result as the structured output: a summary and one finding per problem (an empty list when the change is clean).",
+    "",
+    reviewSkillText(skill),
+    "",
+    "The task:",
+    "---",
+    taskText,
+    "---",
+  ].join("\n");
+}
+
+/**
+ * How to review: the built-in skill, or the board's chosen one's text, inline. A skill only the machine has isn't
+ * pointed at: it lives outside the checkout, where a locked-down run can't read, so the built-in one stands in.
+ */
+function reviewSkillText(skill: ReviewBriefSkill): string {
+  switch (skill.source) {
+    case "builtin":
+      return BUILTIN_REVIEW_SKILL_BODY.trim();
+    case "board":
+      return [
+        `How to review: follow the skill "${skill.name}" below, but return your result as the structured output instead of calling any tools to record it.`,
+        "",
+        skill.body,
+      ].join("\n");
+    case "machine":
+      return [
+        `The review skill "${skill.name}" is the machine's own, not one of the board's, so its text can't be given here; follow the built-in one:`,
+        "",
+        BUILTIN_REVIEW_SKILL_BODY.trim(),
+      ].join("\n");
+  }
+}
+
+/** The reviewer's answer, checked. */
+export const ReviewOutput = z.object({
+  summary: z.string(),
+  findings: z.array(
+    z.object({
+      severity: FindingSeverity,
+      title: z.string().min(1),
+      file: z.string().optional(),
+      line: z.number().int().positive().optional(),
+      body: z.string().optional(),
+      suggestion: z.string().optional(),
+    }),
+  ),
+});
+
+export interface HeadlessReview {
+  summary: string;
+  findings: ReviewFindingInput[];
+  costUsd: number | null;
+  /** Tokens by model, as the reviewer's output reports them; absent from fakes. */
+  usage?: RunModelUsage[];
+}
+
+export interface HeadlessJob {
+  /** The board reviewer's provider, as the resolver picked it; Claude Code when absent. */
+  provider?: AgentHarness;
+  cli: string | null;
+  cwd: string;
+  prompt: string;
+  budgetUsd: number;
+  /** As `--model` takes it; null keeps the CLI's default. */
+  model: string | null;
+  /** As `--effort` takes it; absent or null keeps the CLI's default. */
+  effort?: CliEffort | null;
+  /** Extra folders the reviewer may read, as `--add-dir` takes them. */
+  addDirs?: readonly string[];
+  /** Ends the reviewer's process and what it started. */
+  signal?: AbortSignal;
+}
+
+export type RunHeadless = (job: HeadlessJob) => Promise<HeadlessReview>;
+
+/**
+ * The headless review on the job's provider, through the headless executor seam. Claude Code keeps its own argv
+ * (headlessArgs: its read-only tool list, extra folders from readDirs, and budget; no `--setting-sources user`,
+ * push deny rules or `--session-id`). Any other driver runs read-only and isolated (no writes, no network, none of
+ * the user's MCP servers), with no session kept, and still receives `readDirs` for the task's screenshot folders.
+ */
+export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): RunHeadless {
+  const exec = asHeadlessExecutor(executor);
+  return async ({ provider = "claude-code", cli, cwd, prompt, budgetUsd, model, effort, addDirs, signal }) => {
+    const { output, costUsd, usage } = await runStructured({
+      executor: exec,
+      driver: exec.driverFor(provider),
+      cli,
+      cwd,
+      ...(addDirs?.length ? { readDirs: addDirs } : {}),
+      prompt,
+      timeoutMs: REVIEW_TIMEOUT_MS,
+      ...(signal ? { signal } : {}),
+      input: {
+        ...requestLockdown("boardReviewer"),
+        ephemeral: true,
+        budgetUsd,
+        sessionId: "",
+        model,
+        effort: effort ?? null,
+        defaultBranch: null,
+        outputSchema: REVIEW_OUTPUT_SCHEMA,
+      },
+      // Keep Claude Code's reviewer argv byte-for-byte, deriving `--add-dir` from the job's readDirs.
+      ...(provider === "claude-code"
+        ? { args: (_input, readDirs) => headlessArgs(budgetUsd, model, effort, readDirs) }
+        : {}),
+      schema: ReviewOutput,
+      what: "review",
+    });
+    return { summary: output.summary, findings: output.findings, costUsd, usage };
+  };
+}

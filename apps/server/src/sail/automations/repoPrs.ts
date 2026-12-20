@@ -25,8 +25,8 @@ import {
   type RepoPrReviewRunOutput,
 } from "@repo/contracts";
 import { z } from "zod";
-import { StaleReviewError, isTransientHostError, rateLimitOf, type RepoPr } from "../../integrations/gitHost.ts";
-import type { GitHostActions } from "../../integrations/gitHosts.ts";
+import { StaleReviewError, isTransientHostError, rateLimitOf, type RepoPr } from "../../integrations/git/gitHost.ts";
+import type { GitHostActions } from "../../integrations/git/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { readyNoticeKey } from "../../services/repoPrReviews.ts";

@@ -7,7 +7,7 @@
  */
 import { fileURLToPath } from "node:url";
 import { BRAND } from "../../../packages/contracts/src/brand.ts";
-import { SERVER_PLATFORMS, isServerPlatform } from "../../../packages/contracts/src/runnerInstall.ts";
+import { SERVER_PLATFORMS, isServerPlatform } from "../../../packages/contracts/src/fleet/runnerInstall.ts";
 import { bundleServer } from "./bundleServer.ts";
 import { buildServerTarballs } from "./tarball.ts";
 

@@ -6,9 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";
-import type { AgentJob, RunAgent } from "./headlessAgent.ts";
+import type { AgentJob, RunAgent } from "./agents/headlessAgent.ts";
 import { checklistPrompt, readProposal } from "./projectChecklist.ts";
-import { stackFingerprint } from "./stackFingerprint.ts";
+import { stackFingerprint } from "./git/stackFingerprint.ts";
 
 // The agent that reads a project's repository for its checklist (docs/features/fleet.md#a-projects-checklist): Cortex
 // sends it to a machine with the project's checkout as `project.checklist`; what comes back is checked row by row and
