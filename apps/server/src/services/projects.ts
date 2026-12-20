@@ -40,9 +40,12 @@ export function isWithinWorkspace(key: string, root: string): boolean {
  * (GIT_CEILING_DIRECTORIES, links, `..`, file systems) git's by definition. Variables that would point it at another
  * repository are left out, and its messages are read in English.
  */
-function gitTopLevel(folder: string): string | null | undefined {
+function gitTopLevel(path: string): string | null | undefined {
   const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: "C" };
   for (const key of GIT_LOCATION_VARS) delete env[key];
+  // Asked from where the path leads: Git for Windows walks up the working folder as spelled, and a junction into the
+  // middle of a checkout spelled through would hide the checkout's `.git` from it.
+  const folder = canonicalPath(path);
   try {
     const top = execFileSync("git", ["rev-parse", "--show-toplevel"], {
       cwd: folder,
@@ -55,8 +58,26 @@ function gitTopLevel(folder: string): string | null | undefined {
     // Git for Windows answers with forward slashes.
     return top ? resolve(top) : undefined;
   } catch (error) {
+    // No git here at all: the `.git` folders and files git would look for are all there is to go by.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return dotGitAbove(folder);
+    // Only git's search coming up empty. `not a git repository: <gitdir>` is a `.git` file pointing at a gitdir that
+    // is gone (a broken linked worktree): a checkout git can't read, not a plain folder.
     const stderr = (error as { stderr?: string }).stderr ?? "";
-    return /not a git repository/i.test(stderr) ? null : undefined;
+    return GIT_FOUND_NONE.test(stderr) ? null : undefined;
+  }
+}
+
+/** Git's answer where its search up from the folder finds no repository, to the root or to a ceiling or mount point. */
+const GIT_FOUND_NONE = /^fatal: not a git repository \(or any (of the )?parent/m;
+
+/**
+ * Where git isn't installed: the nearest folder from `folder` up holding a `.git`, or null. Rough (no ceilings), but no
+ * worktree can be made there anyway, so it only has to keep a checkout from being taken for a plain folder.
+ */
+function dotGitAbove(folder: string): string | null {
+  for (let dir = folder; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return null;
   }
 }
 
@@ -101,7 +122,7 @@ export function repositoryRootOf(path: string): string {
  */
 export function isPlainFolder(path: string): boolean {
   if (!existsSync(path)) return false;
-  return gitTopLevel(canonicalPath(path)) === null;
+  return gitTopLevel(path) === null;
 }
 
 /** Where a path inside a linked git worktree sits: the worktree's root, the main checkout's, and the same path there. */
@@ -134,23 +155,28 @@ export function checkoutRootOf(path: string): string {
   return worktreeAt(path, root)?.main ?? root;
 }
 
-/** `mainCheckoutOf` for `path` in the checkout git found at `root`, by reading that checkout's `.git`. */
+/**
+ * `mainCheckoutOf` for `path` in the checkout git found at `root` (spelled as `path` reached it, or git's real path), by
+ * reading that checkout's `.git`.
+ */
 function worktreeAt(path: string, root: string): WorktreeLocation | null {
   try {
-    const dotGit = resolve(root, ".git");
+    // Read by where they lead: a relative `gitdir` is the real worktree's, and a link into the middle of the worktree
+    // has a spelling that doesn't descend from `root`.
+    const realRoot = canonicalPath(root);
+    const dotGit = resolve(realRoot, ".git");
     // A directory is a main checkout (or a plain repo): nothing to map.
     if (!existsSync(dotGit) || !statSync(dotGit).isFile()) return null;
     const gitdir = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1];
     if (!gitdir) return null;
-    const adminDir = resolve(root, gitdir);
+    const adminDir = resolve(realRoot, gitdir);
     const commondirFile = resolve(adminDir, "commondir");
     if (!existsSync(commondirFile)) return null;
     const commonDir = resolve(adminDir, readFileSync(commondirFile, "utf8").trim());
     if (basename(commonDir) !== ".git") return null;
     const main = dirname(commonDir);
-    if (main === root || !existsSync(main)) return null;
-    // `root` is spelled as `path` reached it, so what lies between them is the same path in the main checkout.
-    return { worktree: root, main, path: join(main, relative(root, resolve(path))) };
+    if (main === realRoot || !existsSync(main)) return null;
+    return { worktree: root, main, path: join(main, relative(realRoot, canonicalPath(path))) };
   } catch {
     return null;
   }
@@ -337,6 +363,16 @@ export function createProjectsService(
   const insideFolderOn = (machine: { platform: string | null } | null, folder: string, path: string): boolean =>
     isWithinWorkspace(spelledOn(machine, path), spelledOn(machine, folder));
 
+  /**
+   * The project keyed by `path` itself on `machineId`, archived ones too, only where the machine reads its folder as
+   * that path: the looser key alone (`a\b` as `a/b`) would bring back or change a lookalike's project.
+   */
+  const ownFolderOn = (machineId: string, path: string): Project | undefined => {
+    const project = matchOnMachine(machineId, path, true);
+    const machine = repos.fleet.get(machineId) ?? null;
+    return project && sameFolderOn(machine, project.onMachine!.folder, path) ? project : undefined;
+  };
+
   /** Checks a machine and folder a project is to be keyed by: a machine of this board's, and no other project's. */
   const assertOnMachineFree = (onMachine: ProjectOnMachine, selfId?: string) => {
     const machine = repos.fleet.get(onMachine.machineId);
@@ -431,7 +467,7 @@ export function createProjectsService(
     const match =
       (path && !hooks.byRepository ? matchPath(path) : null) ??
       (repository ? matchRepository(addressOf(repository)) : null) ??
-      (hooks.byRepository && path && ref.machineId ? matchOnMachine(ref.machineId, path, true) : null);
+      (hooks.byRepository && path && ref.machineId ? ownFolderOn(ref.machineId, path) : null);
     if (match) {
       // Writing tools bring an archived lane back rather than silently filing into a hidden one.
       if (writing && match.archivedAt) return service.update(match.id, { archived: false });
@@ -475,7 +511,7 @@ export function createProjectsService(
    */
   function noticeRemote(machineId: string, path: string, repository: string) {
     const address = repositoryAddressOf(repository);
-    const project = address ? matchOnMachine(machineId, path, true) : undefined;
+    const project = address ? ownFolderOn(machineId, path) : undefined;
     if (!address || !project?.onMachine || project.onMachine.remote === address || locked.has(project.id)) return;
     const onMachine = { ...project.onMachine, remote: address };
     try {

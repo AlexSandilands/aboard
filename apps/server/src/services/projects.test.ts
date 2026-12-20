@@ -226,6 +226,23 @@ describe("projects", () => {
       expect(s.projects.create({ onMachine: { machineId: bridge, folder: "c:/repo/app" } }).id).toBe(app.id);
     });
 
+    it("neither brings back nor changes a lookalike's archived project for a call that names a repository too", () => {
+      const { s, engine } = cloud();
+      const inside = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside" } });
+      s.projects.update(inside.id, { archived: true });
+      const origin = "https://github.com/acme/lookalike";
+      const made = s.projects.resolveOrCreate({
+        workspacePath: "/srv/repo\\inside",
+        machineId: engine,
+        repository: origin,
+        origin,
+      });
+      expect(made.created).toBe(true);
+      expect(made.project.id).not.toBe(inside.id);
+      expect(s.projects.get(inside.id)).toMatchObject({ archivedAt: expect.any(String) });
+      expect(s.projects.get(inside.id).onMachine?.remote ?? null).toBeNull();
+    });
+
     it("brings an archived one back for an agent's folder only where its machine reads the folder as inside it", () => {
       const { s, engine } = cloud();
       const inside = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside" } });
@@ -613,6 +630,28 @@ describe("repositoryRootOf", () => {
     expect(s.projects.resolveOrCreate({ workspacePath: web })).toEqual({ project: made.project, created: false });
   });
 
+  it("takes a `.git` file pointing at a gitdir that is gone for a checkout git can't read, not a plain folder", () => {
+    const root = tempFolder();
+    mkdirSync(join(root, "broken"));
+    writeFileSync(join(root, "broken", ".git"), `gitdir: ${join(root, "nowhere")}\n`);
+    expect(isPlainFolder(join(root, "broken"))).toBe(false);
+  });
+
+  it("goes by the `.git` folders where git isn't installed", () => {
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "repo"));
+    mkdirSync(join(root, "repo", "apps"));
+    mkdirSync(join(root, "notes"));
+    // No git on the PATH the call looks it up on.
+    vi.stubEnv("PATH", join(root, "no-bin"));
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    expect(isPlainFolder(join(root, "notes"))).toBe(true);
+    expect(isPlainFolder(join(root, "repo", "apps"))).toBe(false);
+    expect(repositoryRootOf(join(root, "repo", "apps"))).toBe(join(root, "repo"));
+  });
+
   /** A repository with `inside`, a plain `notes/child`, `alias` linked to `repo/inside` and `repo/out` to `notes/child`. */
   const linked = () => {
     const root = tempFolder();
@@ -809,6 +848,17 @@ describe("git worktrees", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     }
   };
   const key = (path: string | null | undefined) => (path ? normalizeWorkspaceKey(path) : null);
+
+  it("maps a path reached through a link into the middle of a worktree to the same path in the main checkout", () => {
+    withWorktree(({ main, worktree }) => {
+      const alias = join(mkdtempSync(join(tmpdir(), "tb-alias-")), "apps");
+      // A junction on Windows, which needs no rights there; a link elsewhere.
+      symlinkSync(join(worktree, "apps"), alias, "junction");
+      const location = mainCheckoutOf(join(alias, "web"));
+      expect(key(location?.path)).toBe(key(join(main, "apps", "web")));
+      expect(key(location?.main)).toBe(key(main));
+    });
+  });
 
   it("maps a path in a linked worktree to the same path in the main checkout", () => {
     withWorktree(({ main, worktree }) => {
