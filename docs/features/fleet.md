@@ -1980,7 +1980,7 @@ earlier.
   before, but no start of it on another machine is granted while the machine it left may still
   start: one with an unexpired grant at an older count. That ends when the old machine answers its give-up or a stop
   (`holds.acknowledged`, which drops its grants below the count it now keeps), when it hands a finished task back
-  (its clean-up is refused while a job of the task is there, so the grant it had when asked was for one that is over:
+  (its clean-up is refused while a job of the task, or a start the user asked for, is there, so the grant it had when asked was for one that is over:
   `holds.cleanedUp`), or when its last grant runs out
   (`START_GRANT_MS` plus 10 seconds of slack from when Cortex answered it). Renewal at the old count is refused.
   Meanwhile the task's card and panel say so in one line (`TaskSummary.moving`, `MovingLine`): "Moving to laptop when
@@ -1988,12 +1988,17 @@ earlier.
   board drops it when the old machine answers; the browser's own clock, when the time passes. What the user starts on
   the new machine (a T3 Code thread from the dialog or a hand-off, a message into a thread, a terminal session, one
   reopened) Cortex refuses meanwhile itself, saying for how long (`holds.movingTo`, `notMoving` in `remoteWork.ts`).
-- **What the user starts has a lease too.** Such a start goes to the machine with the task's count (`fence` on
-  `/fleet/t3`'s start, launch and message, `/fleet/sessions` and a detached session's `open`), and the machine holds
+- **What the user starts has a lease too.** Such a start goes to the machine with the task's count, read as its holder
+  is chosen and before anything is awaited (its images sent, the task carried), so a take-back or stop meanwhile
+  refuses it (`fence` on `/fleet/t3`'s start, launch and message, `/fleet/sessions` and a detached session's `open`),
+  and the machine holds
   it to a start lease as a job's: asked as the request arrives, which writes the grant down so a move of the task
   waits for it, then again before the worktree, right before T3 Code's launch or message call (`beforeLaunch`,
   `beforeSend`), and right before tmux starts a CLI or resumes an ended one (`startDetached`'s `beforeStart`). A refusal
-  answers the dialog as a conflict, "Not started: …".
+  answers the dialog as a conflict, "Not started: …", and removes the worktree the session's request made, untouched
+  since. From the request's arrival until it is answered the start counts as under way
+  (`RunnerInteractive.startingFor`): the task's clean-up is refused meanwhile, as for a job, since its grant may still
+  be used.
 - **Removing a machine** revokes its credential at once. Its grants have no tie to the machine's row, so they outlive
   it and hold its tasks' new placements back until they run out.
 - **Unheld tasks.** A job of a task no machine holds (Any machine, a project that runs on a machine) is granted by the

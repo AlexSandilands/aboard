@@ -4,13 +4,18 @@ import {
   START_GRANT_SLACK_MS,
   StartCheckReply,
   StartGrantReply,
+  type StartT3ThreadInput,
   type StartGrantParams,
 } from "@repo/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { IntegrationOverrides } from "../integrations/deps.ts";
+import type { ProcessAnswer } from "./runner/detachedSessions.ts";
 import { liveAgent } from "../sail/liveAgent.ts";
+import { HAND_BACK_RETRY_MS } from "./cortex/sync.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
 
@@ -26,8 +31,8 @@ afterEach(() => {
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 const GRANT_LASTS_MS = START_GRANT_MS + START_GRANT_SLACK_MS;
 
-async function setup() {
-  const pair = await createBoardAndRunner({ boardRole: "cortex" });
+async function setup(options: { runner?: IntegrationOverrides } = {}) {
+  const pair = await createBoardAndRunner({ boardRole: "cortex", ...options });
   stops.push(pair.stop);
   const { board, runner, machine, clock } = pair;
   const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
@@ -277,6 +282,121 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     await expect.poll(() => runner.services.holds.revoked(other.id, sent)).toBe(true);
     // Kept there: no longer owed.
     await expect.poll(() => board.services.holds.owedStops(machine.id)).toEqual([]);
+  });
+
+  it("sends a start the user asks for with the count from when it was asked, though it is stopped while its images go", async () => {
+    const { board, task, net } = await setup();
+    const image = board.services.attachments.upload({
+      taskId: null,
+      filename: "bug.png",
+      mime: "image/png",
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    });
+    let arrived!: () => void;
+    const imageArrived = new Promise<void>((resolve) => (arrived = resolve));
+    let letGo!: () => void;
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    net.arriving = async (path) => {
+      if (!path.startsWith("/fleet/attachments/")) return;
+      arrived();
+      await held;
+    };
+    const input: StartT3ThreadInput = {
+      prompt: "Do the work",
+      modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [] },
+      runtimeMode: "full-access",
+      workspace: { mode: "current" },
+      attachmentIds: [image.id],
+    };
+    const started = asOwner(() => board.integrations.startT3Thread(task.id, input, "user"));
+    const outcome = started.then(
+      () => "started",
+      (error: unknown) => String(error),
+    );
+    await imageArrived;
+    // Stopped while the image is on its way: the start that follows it was asked before the stop.
+    await board.integrations.stopTask(task.id, "the user stopped it");
+    letGo();
+    expect(await outcome).toContain("Not started: its task was taken from engine or stopped after this was sent");
+  });
+
+  it("keeps a task a start the user asked for is still under way for from being cleaned up and handed back", async () => {
+    const { board, runner, machine, task, later } = await setup();
+    const fleetSync = board.integrations.fleetSync;
+    const realAsk = fleetSync.ask.bind(fleetSync);
+    let letGo!: () => void;
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    let granted!: () => void;
+    const grantGiven = new Promise<void>((resolve) => (granted = resolve));
+    // The grant is given, and its answer is slow to reach engine: the start is under way there meanwhile.
+    vi.spyOn(fleetSync, "ask").mockImplementation(async (...args) => {
+      const answer = await realAsk(...args);
+      if (args[1] === "startGrant") {
+        granted();
+        await held;
+      }
+      return answer;
+    });
+    const message = { op: "message", taskId: task.id, linkId: "link-1", text: "Go on", commandId: "c-1" } as const;
+    const sent = board.integrations.remoteWork.t3(task.id, message)!.catch((error: unknown) => String(error));
+    await grantGiven;
+    asOwner(() => board.services.tasks.move(task.id, { status: "done" }, "user"));
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    // engine refused to clean it up: its grant, which may still be used, holds the task's next start back.
+    expect(board.services.holds.get(task.id)).toMatchObject({ machineId: machine.id });
+    expect(board.services.holds.grantedAt(task.id, machine.id)).not.toBeNull();
+
+    letGo();
+    expect(await sent).toContain("That thread isn't linked to this task");
+    expect(runner.integrations.runnerHost.interactive.startingFor(task.id)).toBe(false);
+    // Over: the next pass, once a refused hand-back may be tried again, hands it back.
+    later(HAND_BACK_RETRY_MS);
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(board.services.holds.get(task.id)).toBeNull();
+  });
+
+  it("removes the worktree it made for a CLI session the lease refuses as tmux is about to start it", async () => {
+    let onTmuxAsked: (() => Promise<void>) | null = null;
+    const ran: string[][] = [];
+    const run = async (file: string, args: readonly string[]): Promise<ProcessAnswer> => {
+      ran.push([file, ...args]);
+      if (file === "sh") return { code: 0, stdout: "tmux\t/usr/bin/tmux\nclaude\t/usr/bin/claude", stderr: "" };
+      if (args[0] === "has-session") {
+        const asked = onTmuxAsked;
+        onTmuxAsked = null;
+        await asked?.();
+        return { code: 1, stdout: "", stderr: "no session" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    const { board, runner, project, task } = await setup({
+      runner: { detachedSessions: { platform: "linux", run } },
+    });
+    const root = runner.services.workingCopies.checkouts().find((c) => c.boardId === project.id)!.checkout!;
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start");
+    // The task is stopped once the worktree is made, as tmux is asked about the session.
+    onTmuxAsked = async () => {
+      await board.integrations.stopTask(task.id, "the user stopped it");
+    };
+    const prepared = board.integrations.remoteWork.prepareSession(task.id, {
+      taskId: task.id,
+      harness: "claude-code",
+      sessionId: "0b9b8f9e-2a43-4c55-9d3a-6f2c1e7d8a92",
+      label: "Implementing",
+      tmux: "session-refused",
+      workspace: { mode: "new_worktree", baseRef: null },
+      actor: "user",
+      start: { model: null, effort: null, permissions: "default", prompt: "Do the work" },
+    })!;
+    await expect(prepared).rejects.toThrow(
+      "Not started: its task was taken from engine or stopped after this was sent",
+    );
+    expect(ran.some((args) => args.includes("new-session"))).toBe(false);
+    // Neither the worktree nor its branch is left.
+    expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+    expect(git("branch", "--list").trim()).toBe("* main");
   });
 
   it("answers nothing over a connection that isn't the machine's live one, or that hasn't been told its losses yet", async () => {

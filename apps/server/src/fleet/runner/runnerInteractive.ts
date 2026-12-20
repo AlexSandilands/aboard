@@ -27,7 +27,7 @@ import {
   type TaskLink,
   type TaskSummary,
 } from "@repo/contracts";
-import { createWorktree } from "../../sail/worktrees.ts";
+import { createWorktree, removeWorktree } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import { RunAbandonedError } from "../../sail/types.ts";
 import { isPlainFolder } from "../../services/projects.ts";
@@ -55,8 +55,17 @@ import type { LeasedJob, StartLease } from "./startLease.ts";
 // launch dialogs' project options are asked before any hand-over, with the project (and a folder project's folder) sent.
 // Both answer at once, unlike a job: the board's dialog is waiting.
 
+/** A start's lease as interactive work holds it: refused once, it says so (`refused`); `end` once the start is over. */
+interface InteractiveLease {
+  check(): Promise<void>;
+  refused: boolean;
+  end(): void;
+}
+
 export interface RunnerInteractive {
   t3(request: unknown): Promise<unknown>;
+  /** Whether a start Cortex sent for the task, under its lease, is still under way here. */
+  startingFor(taskId: string): boolean;
   /** This machine's own T3 Code, as `/fleet/status` reports it. */
   t3Status(): MachineT3Status;
   /**
@@ -221,20 +230,45 @@ export function createRunnerInteractive(deps: {
     return s.workingCopies.boardProjects().find((p) => p.boardId === projectId)?.project ?? null;
   };
 
+  /** Leased starts under way, by task: clean-up of the task is refused meanwhile (`startingFor`). */
+  const starting = new Map<string, number>();
   /**
    * A start's lease, for one Cortex sent with the task's count; null for one without. Its refusal answers the board's
-   * dialog as a conflict, with why.
+   * dialog as a conflict, with why. The start counts as under way from here until `underLease` ends it: its grant may be
+   * asked and used until then, so the task isn't cleaned up and handed back meanwhile.
    */
-  const leaseFor = (taskId: string, fence: number | undefined): { check(): Promise<void> } | null => {
+  const leaseFor = (taskId: string, fence: number | undefined): InteractiveLease | null => {
     if (fence === undefined || !deps.leases) return null;
     const lease = deps.leases({ id: `interactive-${crypto.randomUUID()}`, taskId, fence });
-    return {
+    starting.set(taskId, (starting.get(taskId) ?? 0) + 1);
+    let ended = false;
+    const leased: InteractiveLease = {
+      refused: false,
       check: () =>
         lease.check().catch((error: unknown) => {
-          if (error instanceof RunAbandonedError) throw new AppError("CONFLICT", `Not started: ${error.message}`);
+          if (error instanceof RunAbandonedError) {
+            leased.refused = true;
+            throw new AppError("CONFLICT", `Not started: ${error.message}`);
+          }
           throw error;
         }),
+      end: () => {
+        if (ended) return;
+        ended = true;
+        const left = (starting.get(taskId) ?? 1) - 1;
+        if (left > 0) starting.set(taskId, left);
+        else starting.delete(taskId);
+      },
     };
+    return leased;
+  };
+  /** Runs a start under its lease, which ends with it however it ends. */
+  const underLease = async <T>(lease: InteractiveLease | null, run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run();
+    } finally {
+      lease?.end();
+    }
   };
 
   return {
@@ -255,55 +289,57 @@ export function createRunnerInteractive(deps: {
       // A start Cortex sent with the task's count goes only under a start lease at it (ADR 0048): asked first, which
       // makes a move of the task wait for it, and again as T3 Code's launch or message goes.
       const lease = request.op === "options" ? null : leaseFor(task.id, request.fence);
-      await lease?.check();
       const lastWord = lease ? () => lease.check() : undefined;
-      switch (request.op) {
-        case "options":
-          return deps.t3.projectLaunchOptions(task.projectId, {
-            task: { labels: task.labels, suggestedModel: task.suggestedModel },
-            ...(request.choice ? { choice: request.choice } : {}),
-          });
-        case "start": {
-          // A thread from origin's copy of a branch (a task moved here): fetched first, as a worktree the
-          // board's sessions make here is, so it starts from what the machine it came from pushed.
-          const workspace = request.input.workspace;
-          if (workspace.mode === "new_worktree" && workspace.baseRef?.startsWith("origin/")) {
-            const root = deps.services().projects.get(task.projectId).workspaceRoot;
-            if (root) await deps.runGit(["fetch", "--quiet", "origin"], root).catch(() => null);
+      return underLease(lease, async () => {
+        await lease?.check();
+        switch (request.op) {
+          case "options":
+            return deps.t3.projectLaunchOptions(task.projectId, {
+              task: { labels: task.labels, suggestedModel: task.suggestedModel },
+              ...(request.choice ? { choice: request.choice } : {}),
+            });
+          case "start": {
+            // A thread from origin's copy of a branch (a task moved here): fetched first, as a worktree the
+            // board's sessions make here is, so it starts from what the machine it came from pushed.
+            const workspace = request.input.workspace;
+            if (workspace.mode === "new_worktree" && workspace.baseRef?.startsWith("origin/")) {
+              const root = deps.services().projects.get(task.projectId).workspaceRoot;
+              if (root) await deps.runGit(["fetch", "--quiet", "origin"], root).catch(() => null);
+            }
+            // The thread goes back, and the board links it; and is linked from here too, in case that answer is lost.
+            const started = await deps.t3.startCarriedThread(
+              task,
+              request.input,
+              lastWord ? { beforeLaunch: lastWord } : {},
+            );
+            void deps.linker?.link(task.id, { t3Thread: started.thread }, request.actor);
+            return started;
           }
-          // The thread goes back, and the board links it; and is linked from here too, in case that answer is lost.
-          const started = await deps.t3.startCarriedThread(
-            task,
-            request.input,
-            lastWord ? { beforeLaunch: lastWord } : {},
-          );
-          void deps.linker?.link(task.id, { t3Thread: started.thread }, request.actor);
-          return started;
-        }
-        case "launch": {
-          const { workspace, ...input } = request.input;
-          if (workspace?.mode === "new_worktree") {
-            throw new AppError("VALIDATION", "A thread started without the dialog makes its own new worktree");
+          case "launch": {
+            const { workspace, ...input } = request.input;
+            if (workspace?.mode === "new_worktree") {
+              throw new AppError("VALIDATION", "A thread started without the dialog makes its own new worktree");
+            }
+            // The board built the choice from its own settings and the hand-off; this machine only carries it out.
+            const launch = {
+              ...input,
+              ...(workspace ? { workspace } : {}),
+              ...(lastWord ? { beforeLaunch: lastWord } : {}),
+            };
+            const launched = await deps.t3.launchCarriedThread(task, launch);
+            void deps.linker?.link(task.id, { t3Thread: launched.thread }, request.actor);
+            return launched;
           }
-          // The board built the choice from its own settings and the hand-off; this machine only carries it out.
-          const launch = {
-            ...input,
-            ...(workspace ? { workspace } : {}),
-            ...(lastWord ? { beforeLaunch: lastWord } : {}),
-          };
-          const launched = await deps.t3.launchCarriedThread(task, launch);
-          void deps.linker?.link(task.id, { t3Thread: launched.thread }, request.actor);
-          return launched;
-        }
-        case "message": {
-          const link = linkOf(request.linkId, request.carried);
-          if (link?.kind !== "t3_thread") {
-            throw new AppError("NOT_FOUND", "That thread isn't linked to this task");
+          case "message": {
+            const link = linkOf(request.linkId, request.carried);
+            if (link?.kind !== "t3_thread") {
+              throw new AppError("NOT_FOUND", "That thread isn't linked to this task");
+            }
+            await deps.t3.sendToThread(link, request.text, request.commandId, lastWord ? { beforeSend: lastWord } : {});
+            return { sent: true };
           }
-          await deps.t3.sendToThread(link, request.text, request.commandId, lastWord ? { beforeSend: lastWord } : {});
-          return { sent: true };
         }
-      }
+      });
     },
 
     t3Status,
@@ -331,93 +367,110 @@ export function createRunnerInteractive(deps: {
       const task = taskFor(request.carried);
       // Under a start lease at the count Cortex sent it with (ADR 0048), asked again right before a CLI it starts.
       const lease = leaseFor(task.id, request.fence);
-      await lease?.check();
-      const s = deps.services();
-      const { start } = request;
-      if (start && !request.tmux) throw new AppError("VALIDATION", "A session started here needs its tmux session");
-      // Checked before the worktree is made, so a machine without tmux or the CLI is left as it was.
-      const tmuxPath = start ? await readyToStart(request.harness) : null;
-      const project = s.projects.get(task.projectId);
-      const root = project.workspaceRoot;
-      if (!root) throw new AppError("VALIDATION", `${project.title} has no repository on this machine`);
-      let cwd = root;
-      let branch: string | null = null;
-      // A folder in no git repository (a project keyed by its folder here) has no worktrees: the session works in
-      // the folder itself.
-      if (request.workspace.mode === "new_worktree" && !isPlainFolder(root)) {
-        // The board names a branch as its own checkout has it; this machine builds on origin's copy, after a fetch.
-        const baseRef = request.workspace.baseRef?.replace(/^origin\//, "") ?? null;
+      return underLease(lease, async () => {
         await lease?.check();
-        try {
-          const worktree = await createWorktree(deps.runGit, {
-            repo: root,
-            root: join(deps.worktreesDir, "sessions"),
-            taskNumber: taskNumberValue(task),
-            runId: request.sessionId ?? crypto.randomUUID(),
-            ...(baseRef ? { baseRef, baseFromOrigin: true } : {}),
-            branchPrefix: SESSION_BRANCH_PREFIX,
-          });
-          cwd = worktree.path;
-          branch = worktree.branch;
-        } catch (error) {
-          throw new AppError("VALIDATION", `Couldn't make the worktree on ${deps.machine().name}: ${messageOf(error)}`);
+        const s = deps.services();
+        const { start } = request;
+        if (start && !request.tmux) throw new AppError("VALIDATION", "A session started here needs its tmux session");
+        // Checked before the worktree is made, so a machine without tmux or the CLI is left as it was.
+        const tmuxPath = start ? await readyToStart(request.harness) : null;
+        const project = s.projects.get(task.projectId);
+        const root = project.workspaceRoot;
+        if (!root) throw new AppError("VALIDATION", `${project.title} has no repository on this machine`);
+        let cwd = root;
+        let branch: string | null = null;
+        // A folder in no git repository (a project keyed by its folder here) has no worktrees: the session works in
+        // the folder itself.
+        if (request.workspace.mode === "new_worktree" && !isPlainFolder(root)) {
+          // The board names a branch as its own checkout has it; this machine builds on origin's copy, after a fetch.
+          const baseRef = request.workspace.baseRef?.replace(/^origin\//, "") ?? null;
+          await lease?.check();
+          try {
+            const worktree = await createWorktree(deps.runGit, {
+              repo: root,
+              root: join(deps.worktreesDir, "sessions"),
+              taskNumber: taskNumberValue(task),
+              runId: request.sessionId ?? crypto.randomUUID(),
+              ...(baseRef ? { baseRef, baseFromOrigin: true } : {}),
+              branchPrefix: SESSION_BRANCH_PREFIX,
+            });
+            cwd = worktree.path;
+            branch = worktree.branch;
+          } catch (error) {
+            throw new AppError(
+              "VALIDATION",
+              `Couldn't make the worktree on ${deps.machine().name}: ${messageOf(error)}`,
+            );
+          }
         }
-      }
-      // The task has no copy here: the session goes back, and the board links it. A CLI that picks its own id links
-      // itself, as on a board.
-      const session: AgentSessionRef | null = request.sessionId
-        ? {
+        // The task has no copy here: the session goes back, and the board links it. A CLI that picks its own id links
+        // itself, as on a board.
+        const session: AgentSessionRef | null = request.sessionId
+          ? {
+              harness: request.harness,
+              sessionId: request.sessionId,
+              cwd,
+              machine: deps.machine(),
+              ...(request.tmux ? { tmux: request.tmux } : {}),
+            }
+          : null;
+        if (!request.sessionId && request.tmux) {
+          awaiting.set(request.tmux, {
+            tmux: request.tmux,
+            at: now(),
+            taskId: task.id,
+            harness: request.harness,
+            cwd,
+            launch: request.launch ?? null,
+          });
+        }
+        if (start && tmuxPath && request.tmux) {
+          const argv = newSessionArgv({
             harness: request.harness,
             sessionId: request.sessionId,
-            cwd,
-            machine: deps.machine(),
-            ...(request.tmux ? { tmux: request.tmux } : {}),
-          }
-        : null;
-      if (!request.sessionId && request.tmux) {
-        awaiting.set(request.tmux, {
-          tmux: request.tmux,
-          at: now(),
-          taskId: task.id,
-          harness: request.harness,
-          cwd,
-          launch: request.launch ?? null,
-        });
-      }
-      if (start && tmuxPath && request.tmux) {
-        const argv = newSessionArgv({
-          harness: request.harness,
-          sessionId: request.sessionId,
-          model: start.model,
-          effort: start.effort,
-          permissions: start.permissions,
-          name: request.label,
-          prompt: start.prompt,
-        });
-        try {
-          await startDetached(detachedHost(), {
-            tmux: request.tmux,
-            cwd,
-            tmuxPath,
-            ...(lease ? { beforeStart: () => lease.check() } : {}),
-            script: detachedSessionScript({
-              cwd,
-              argv,
-              mcpUrl: deps.mcpUrl!(),
-              mcpToken: deps.mcpToken?.() ?? null,
-              hidden: await otherBoardsIn(request.harness, homedir(), cwd, deps.mcpUrl!()),
-            }),
+            model: start.model,
+            effort: start.effort,
+            permissions: start.permissions,
+            name: request.label,
+            prompt: start.prompt,
           });
-        } catch (error) {
-          // Nothing runs: the worktree stays, for a second try to find.
-          awaiting.delete(request.tmux);
-          throw error;
+          try {
+            await startDetached(detachedHost(), {
+              tmux: request.tmux,
+              cwd,
+              tmuxPath,
+              ...(lease ? { beforeStart: () => lease.check() } : {}),
+              script: detachedSessionScript({
+                cwd,
+                argv,
+                mcpUrl: deps.mcpUrl!(),
+                mcpToken: deps.mcpToken?.() ?? null,
+                hidden: await otherBoardsIn(request.harness, homedir(), cwd, deps.mcpUrl!()),
+              }),
+            });
+          } catch (error) {
+            awaiting.delete(request.tmux);
+            // Refused by its lease, nothing started, nor may on this machine: the worktree made for it goes. Otherwise
+            // it stays, for a second try to find.
+            if (lease?.refused && branch !== null) {
+              await removeWorktree(deps.runGit, cwd, {
+                branchPrefixes: [SESSION_BRANCH_PREFIX],
+              }).catch((cleanup: unknown) =>
+                logInfo(
+                  console,
+                  "sessions",
+                  `couldn't remove the refused session's worktree ${cwd}: ${messageOf(cleanup)}`,
+                ),
+              );
+            }
+            throw error;
+          }
+          logInfo(console, "sessions", `started ${request.harness} for ${taskLabel(task)} in tmux ${request.tmux}`);
         }
-        logInfo(console, "sessions", `started ${request.harness} for ${taskLabel(task)} in tmux ${request.tmux}`);
-      }
-      // Linked from here too, in case the answer that carries it is lost.
-      if (session) void deps.linker?.link(task.id, { agentSession: session, label: request.label }, request.actor);
-      return { cwd, branch, linkId: null, session };
+        // Linked from here too, in case the answer that carries it is lost.
+        if (session) void deps.linker?.link(task.id, { agentSession: session, label: request.label }, request.actor);
+        return { cwd, branch, linkId: null, session };
+      });
     },
 
     async detached(raw) {
@@ -442,41 +495,45 @@ export function createRunnerInteractive(deps: {
       const link = linkOf(request.linkId, request.carried);
       // Resuming an ended session is a start: under a start lease at the count Cortex sent it with (ADR 0048).
       const lease = leaseFor(task.id, request.fence);
-      if (link?.kind !== "agent_session") {
-        throw new AppError("NOT_FOUND", "That session isn't linked to this task");
-      }
-      const parsed = AgentSessionRef.safeParse(link.ref);
-      if (!parsed.success) throw new AppError("VALIDATION", "The link's session id or folder isn't valid");
-      const ref = parsed.data;
-      if (ref.machine && ref.machine.id !== deps.machine().id) {
-        throw new AppError("CONFLICT", `This session ran on ${ref.machine.name}, not on ${deps.machine().name}`);
-      }
-      const tmux = ref.tmux ?? tmuxSessionName(ref.sessionId);
-      const tmuxPath = await readyToStart(ref.harness);
-      const state = await tmuxState(host, tmux, tmuxPath);
-      if (state === "running") return { state: "running", tmux };
-      // Running outside tmux (started on the machine itself, say): a second CLI on one history would be two writers.
-      if (isRunningSession(link.snapshot?.status)) {
-        throw new AppError("CONFLICT", `The session is still running on ${deps.machine().name}, outside tmux`);
-      }
-      if (!existsSync(ref.cwd)) throw new AppError("VALIDATION", `The session's folder no longer exists: ${ref.cwd}`);
-      await lease?.check();
-      await startDetached(host, {
-        tmux,
-        cwd: ref.cwd,
-        tmuxPath,
-        ...(lease ? { beforeStart: () => lease.check() } : {}),
-        script: detachedSessionScript({
+      return underLease(lease, async () => {
+        if (link?.kind !== "agent_session") {
+          throw new AppError("NOT_FOUND", "That session isn't linked to this task");
+        }
+        const parsed = AgentSessionRef.safeParse(link.ref);
+        if (!parsed.success) throw new AppError("VALIDATION", "The link's session id or folder isn't valid");
+        const ref = parsed.data;
+        if (ref.machine && ref.machine.id !== deps.machine().id) {
+          throw new AppError("CONFLICT", `This session ran on ${ref.machine.name}, not on ${deps.machine().name}`);
+        }
+        const tmux = ref.tmux ?? tmuxSessionName(ref.sessionId);
+        const tmuxPath = await readyToStart(ref.harness);
+        const state = await tmuxState(host, tmux, tmuxPath);
+        if (state === "running") return { state: "running", tmux };
+        // Running outside tmux (started on the machine itself, say): a second CLI on one history would be two writers.
+        if (isRunningSession(link.snapshot?.status)) {
+          throw new AppError("CONFLICT", `The session is still running on ${deps.machine().name}, outside tmux`);
+        }
+        if (!existsSync(ref.cwd)) throw new AppError("VALIDATION", `The session's folder no longer exists: ${ref.cwd}`);
+        await lease?.check();
+        await startDetached(host, {
+          tmux,
           cwd: ref.cwd,
-          argv: resumeArgv(ref, "resume"),
-          mcpUrl: deps.mcpUrl!(),
-          mcpToken: deps.mcpToken?.() ?? null,
-          hidden: await otherBoardsIn(ref.harness, homedir(), ref.cwd, deps.mcpUrl!()),
-        }),
+          tmuxPath,
+          ...(lease ? { beforeStart: () => lease.check() } : {}),
+          script: detachedSessionScript({
+            cwd: ref.cwd,
+            argv: resumeArgv(ref, "resume"),
+            mcpUrl: deps.mcpUrl!(),
+            mcpToken: deps.mcpToken?.() ?? null,
+            hidden: await otherBoardsIn(ref.harness, homedir(), ref.cwd, deps.mcpUrl!()),
+          }),
+        });
+        logInfo(console, "sessions", `resumed ${ref.harness} session ${ref.sessionId} in tmux ${tmux}`);
+        return { state: "resumed" as const, tmux };
       });
-      logInfo(console, "sessions", `resumed ${ref.harness} session ${ref.sessionId} in tmux ${tmux}`);
-      return { state: "resumed", tmux };
     },
+
+    startingFor: (taskId) => starting.has(taskId),
 
     terminalFor(session, opts) {
       forgetStale();

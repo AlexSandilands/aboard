@@ -1251,17 +1251,19 @@ export function createRemoteWork(deps: {
       const machine = holderOf(taskId);
       if (!machine) return null;
       return (async () => {
-        if (request.op === "start" || request.op === "launch" || request.op === "message") notMoving(taskId, machine);
+        const starts = request.op === "start" || request.op === "launch" || request.op === "message";
+        if (starts) notMoving(taskId, machine);
+        // A start goes with the task's count as it was when the holder was chosen, which the machine holds it to under a
+        // start lease (ADR 0048): read before anything is awaited, so a take-back or stop meanwhile refuses it.
+        const fence = starts ? services().holds.fence(taskId) : null;
         // A machine keeps no copy (ADR 0042): the task goes with the request, and a thread started is linked here.
         const images = request.op === "start" ? (request.input.attachmentIds ?? []) : [];
         await sendLaunchImages(machine, taskId, images);
         const carried = await carriedOf(machine, taskId);
-        // A start goes with the task's count, which the machine holds it to under a start lease (ADR 0048).
-        const starts = request.op === "start" || request.op === "launch" || request.op === "message";
         const answer = await askNow(machine, "t3", "start T3 Code threads", FLEET_T3_PATH, {
           ...request,
           carried,
-          ...(starts ? { fence: services().holds.fence(taskId) } : {}),
+          ...(fence !== null ? { fence } : {}),
         });
         if (request.op === "start") {
           const link = linkCarried(taskId, answer, request.actor);
@@ -1301,13 +1303,15 @@ export function createRemoteWork(deps: {
       if (!machine) return null;
       return (async () => {
         notMoving(taskId, machine);
+        // Read with the holder, before anything is awaited (as `t3`'s).
+        const fence = services().holds.fence(taskId);
         const carried = await carriedOf(machine, taskId);
         const answer = await askNow(
           machine,
           request.start ? "detachedSessions" : "sessions",
           request.start ? "start a session by itself" : "start sessions",
           FLEET_SESSIONS_PATH,
-          { ...request, carried, fence: services().holds.fence(taskId) },
+          { ...request, carried, fence },
         );
         const result = MachineSessionResult.parse(answer);
         // A machine with no copy of the task answers the session it made, which is linked here (ADR 0042).
@@ -1348,12 +1352,14 @@ export function createRemoteWork(deps: {
       }
       // Reopening resumes an ended session: a start like any other the user asks for.
       notMoving(taskId, machine);
+      // Read with the holder, before anything is awaited (as `t3`'s).
+      const fence = services().holds.fence(taskId);
       const request: MachineDetachedSessionRequest = {
         op: "open",
         taskId,
         linkId,
         carried: await carriedOf(machine, taskId),
-        fence: services().holds.fence(taskId),
+        fence,
       };
       const answer = await askNow(
         machine,

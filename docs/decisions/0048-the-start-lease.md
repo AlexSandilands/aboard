@@ -58,8 +58,9 @@ it elsewhere is granted while the machine it left has a grant at an older count 
 the old machine answers its give-up or a stop, or when its last grant runs out (plus 10 seconds of slack). The task
 says so on its card: "Moving to laptop when engine answers, or at 10:42". What the user starts on the new machine (a
 T3 Code thread, a message, a terminal session, one reopened) Cortex refuses itself for as long. Such a start also goes
-with the task's count, and the machine holds it to a lease as a job's, asked as it arrives (so a later move waits for
-it) and again right before the T3 Code call or the CLI's tmux session. Removing a machine
+with the task's count as it was when its machine was chosen, and the machine holds it to a lease as a job's, asked as
+it arrives (so a later move waits for it) and again right before the T3 Code call or the CLI's tmux session; while it
+is under way the task isn't cleaned up there, as while a job runs. Removing a machine
 revokes its credential at once; its grants outlive it and hold its tasks back the same way.
 
 ### Start planned's rule at the moment of launch

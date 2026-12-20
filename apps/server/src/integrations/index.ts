@@ -925,6 +925,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     worktreesDir: deps.config.worktreesDir,
     instanceId: deps.config.instanceId,
     stopper,
+    // Bound late: interactive work is made with the rest of the runner's host, below.
+    starting: (taskId) => runnerHost.interactive.startingFor(taskId),
     threadWorktree: async (link) =>
       ownThread(link) ? ((await ownT3.threadWorkspace(link))?.worktreePath ?? null) : null,
     ...(overrides.log ? { log: overrides.log } : {}),
