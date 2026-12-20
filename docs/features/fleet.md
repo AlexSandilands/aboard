@@ -1982,8 +1982,9 @@ earlier.
   has answered asks no grant: it re-sends the same command, which starts nothing new. A launch call whose answer was
   lost (T3 Code went away after it was sent) doesn't count yet: its retry asks the grant again before it re-sends the
   same command, since T3 Code may never have had it. Refused, the run ends as stopped, and a thread T3 Code did start
-  from the lost call is left in T3 Code, linked to nothing; the machine's log names the launch's command
-  (`sail-<run id>`) so it can be found. That is the one window a lease can't close: the launch call
+  from the lost call is left in T3 Code, linked to nothing. However such a run ends (refused, no longer wanted, or
+  T3 Code gone for good), its error, which the run's summary on the board shows, names the launch's command
+  (`sail-<run id>`) so the thread can be found, and the runner's server log says it too. That is the one window a lease can't close: the launch call
   itself.
 - **What it doesn't do.** A grant stops starts, not work already started: an agent that started under one goes on
   until the give-up or a stop reaches its machine. So the old machine may still push for up to that long; a lease

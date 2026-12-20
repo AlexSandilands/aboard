@@ -1929,6 +1929,38 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         // Before T3 loads what the launch needs and as its last word; then the retry's first ask is refused.
         expect([calls, leased]).toEqual([1, 3]);
         expect(warnings.join("\n")).toContain(`launch ${runCommandId(run.id)}, whose answer was lost`);
+        // The run's own summary says so too, where the user sees the stopped run.
+        expect(refused.message).toContain(`launch ${runCommandId(run.id)}, whose answer was lost`);
+        expect(refused.liveAgent).toBe(false);
+      });
+
+      it("names the lost launch's command however the run ends after it, not only on a refusal", async () => {
+        const warnings: string[] = [];
+        const { t3, start, run } = setup({ t3: T3_UP, holdMs: 10_000, warnings });
+        t3.launchTaskThread = async (_taskId, input) => {
+          await input.beforeLaunch?.();
+          throw t3Unavailable("T3 Code unreachable: the connection closed");
+        };
+        // The board moved on while T3 Code was away: Sail no longer wants the run, and the lease never refused.
+        await expect(
+          start({ options: { runner: "t3" }, stillAllowed: async () => {}, stillWanted: () => false }),
+        ).rejects.toThrow(
+          `it changed while waiting for T3 Code (a T3 Code thread may have started from launch ${runCommandId(run.id)}, whose answer was lost)`,
+        );
+        expect(warnings.join("\n")).toContain(`launch ${runCommandId(run.id)}, whose answer was lost`);
+      });
+
+      it("names no lost launch when T3 Code answered the launch with an error", async () => {
+        const warnings: string[] = [];
+        const { t3, start } = setup({ t3: T3_UP, holdMs: 10_000, warnings });
+        t3.launchTaskThread = async (_taskId, input) => {
+          await input.beforeLaunch?.();
+          throw new Error("T3 Code refused the launch: no such model");
+        };
+        await expect(start({ options: { runner: "t3" }, stillAllowed: async () => {} })).rejects.toThrow(
+          /^T3 Code refused the launch: no such model$/,
+        );
+        expect(warnings.join("\n")).not.toContain("whose answer was lost");
       });
 
       it("shares one wait between looking for T3 and launching", async () => {

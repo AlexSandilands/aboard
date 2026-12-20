@@ -542,23 +542,14 @@ export function createSailRunner(deps: {
     // answered with a thread. A retry after that re-sends the same command (`runCommandId`), which starts nothing new,
     // and the run is running from then on ("started counts as running"): refusing it would report the run ended while
     // its thread works.
-    // Set once a launch call passed its last word: T3 Code may have the thread from then on, answered or not.
+    // Set once a launch call passed its last word, and whether one such call's answer was lost (T3 Code went away
+    // before answering): T3 Code may have started that thread, which nothing links.
     let sent = false;
+    let answerLost = false;
     const askFirst = async () => {
       if (launched) return;
-      try {
-        await request.beforeLaunch?.();
-        await request.stillAllowed?.();
-      } catch (error) {
-        // A launch call went and its answer was lost: T3 Code may have started the thread, which nothing links. Said
-        // where the user can find it by its command (ADR 0048: the one window a lease can't close).
-        if (sent) {
-          log.warn(
-            `[sail] ${taskLabel(task)}: a T3 Code thread may have started from launch ${runCommandId(request.run.id)}, whose answer was lost, and the run was refused after: ${messageOf(error)}`,
-          );
-        }
-        throw error;
-      }
+      await request.beforeLaunch?.();
+      await request.stillAllowed?.();
     };
     // The last word before T3 Code starts the thread, after its options, branches and images.
     const lastWord =
@@ -606,7 +597,10 @@ export function createSailRunner(deps: {
       // Inside the repository's gate and after T3's wait, before T3 Code loads what the launch needs; asked again as
       // its last word (`lastWord`). Not on a retry once a thread is up: that thread is this run's own.
       await askFirst();
-      const launch = await launchThread();
+      const launch = await launchThread().catch((error: unknown) => {
+        if (sent && isT3Unavailable(error)) answerLost = true;
+        throw error;
+      });
       launched = true;
       // The launch knows best: the model's provider may not be ready, or T3 may no longer offer it.
       update({
@@ -627,7 +621,17 @@ export function createSailRunner(deps: {
       // Once its thread is up the run has started: a retry (T3 Code went away while it prepared) asks nothing, not the
       // rule, which would take the run's own thread for another agent's, nor the lease.
       () => launched || (request.stillWanted?.() ?? true),
-    );
+    ).catch((error: unknown) => {
+      // However the run ends after a launch whose answer was lost (refused on the retry, no longer wanted, or T3 Code
+      // gone for good), a thread T3 Code started from it is linked to nothing: the run's own summary names the command
+      // it can be found by (ADR 0048: the one window a lease can't close).
+      if (answerLost && !launched) {
+        const lost = `a T3 Code thread may have started from launch ${runCommandId(request.run.id)}, whose answer was lost`;
+        log.warn(`[sail] ${taskLabel(task)}: ${lost}, and the run ended: ${messageOf(error)}`);
+        if (error instanceof Error) error.message = `${error.message} (${lost})`;
+      }
+      throw error;
+    });
     return { runner: "t3", threadUrl: launch.url, result: null };
   };
 
