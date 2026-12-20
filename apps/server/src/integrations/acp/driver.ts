@@ -344,6 +344,7 @@ export function createAcpDriver(profile: AcpProfile): (job: DriverRunJob) => Pro
           }
         }
       };
+      await job.beforeSpawn?.();
       conn = startAcp(exe, profile.args(configDir, access), {
         cwd,
         env: childEnvironment({

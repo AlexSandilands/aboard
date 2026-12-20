@@ -52,6 +52,15 @@ export function mergeStopLinks(...lists: ReadonlyArray<readonly TaskLink[]>): Ta
   return out;
 }
 
+/** A leave Cortex gave a machine to start a task's work (ADR 0048): at which fence count, and when it answered. */
+export interface StartGrantRecord {
+  taskId: string;
+  machineId: string;
+  machineName: string;
+  fence: number;
+  grantedAt: string;
+}
+
 /** How far Cortex has applied a machine's change log. */
 export interface FleetSyncRecord {
   machineId: string;
@@ -296,6 +305,45 @@ export function createHoldsRepo(sql: Sql) {
       return sql
         .all<{ task_id: string }>("SELECT task_id FROM lost_holds WHERE machine_id = ?", machineId)
         .map((r) => r.task_id);
+    },
+
+    /** Writes down a start grant, the machine's last one of the task replacing any earlier. */
+    putGrant(grant: StartGrantRecord): void {
+      sql.run(
+        `INSERT INTO start_grants (task_id, machine_id, machine_name, fence, granted_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (task_id, machine_id) DO UPDATE SET machine_name = excluded.machine_name, fence = excluded.fence,
+           granted_at = excluded.granted_at`,
+        grant.taskId,
+        grant.machineId,
+        grant.machineName,
+        grant.fence,
+        grant.grantedAt,
+      );
+    },
+    /** The task's start grants, by machine, that were given after `since`. */
+    grantsOf(taskId: string, since: string): StartGrantRecord[] {
+      return sql
+        .all<{ machine_id: string; machine_name: string; fence: number; granted_at: string }>(
+          `SELECT machine_id, machine_name, fence, granted_at FROM start_grants
+           WHERE task_id = ? AND granted_at > ? ORDER BY granted_at`,
+          taskId,
+          since,
+        )
+        .map((r) => ({
+          taskId,
+          machineId: r.machine_id,
+          machineName: r.machine_name,
+          fence: r.fence,
+          grantedAt: r.granted_at,
+        }));
+    },
+    /** The machine said it keeps the task's count at `below` or more: its grants under it are over. */
+    dropGrants(taskId: string, machineId: string, below: number): void {
+      sql.run("DELETE FROM start_grants WHERE task_id = ? AND machine_id = ? AND fence < ?", taskId, machineId, below);
+    },
+    /** Grants given before `before`, long over. */
+    pruneGrants(before: string): void {
+      sql.run("DELETE FROM start_grants WHERE granted_at < ?", before);
     },
 
     sync(machineId: string): FleetSyncRecord {

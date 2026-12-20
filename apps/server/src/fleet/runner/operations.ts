@@ -56,6 +56,11 @@ export interface OperationContext<Args> {
    * server's without the board's own variables and inherited git config, with `env` on top, or `env` alone with
    * `cleanEnv`; its output is capped and has secrets taken out.
    */
+  /**
+   * For an operation that carries a task: resolves while its start lease holds (ADR 0048), throwing `RunAbandonedError`
+   * otherwise. Awaited right before the operation starts an agent; `exec` awaits it before each program.
+   */
+  stillAllowed?: () => Promise<void>;
   exec: (
     exe: string,
     args: string[],
@@ -156,8 +161,16 @@ function removeClone(folder: string, existed: boolean): void {
 }
 
 /** Runs a program for an operation, killed when `signal` aborts or at `deadline`. */
-export function operationExec(cwd: string, signal: AbortSignal, deadline: number): OperationContext<unknown>["exec"] {
+export function operationExec(
+  cwd: string,
+  signal: AbortSignal,
+  deadline: number,
+  stillAllowed?: () => Promise<void>,
+): OperationContext<unknown>["exec"] {
   return async (exe, args, opts = {}) => {
+    signal.throwIfAborted();
+    // A task's operation starts each program only while its start lease holds (ADR 0048).
+    await stillAllowed?.();
     signal.throwIfAborted();
     const got = await captureProcess({
       exe,

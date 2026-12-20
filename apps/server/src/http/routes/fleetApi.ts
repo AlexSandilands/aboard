@@ -11,7 +11,7 @@ import {
   FLEET_DESCRIPTOR_PATH,
   FLEET_TASKS_PATH,
   FLEET_FENCES_PATH,
-  type FenceFloors,
+  FenceFloors,
   MACHINE_PROTOCOL_VERSION,
   FLEET_SESSION_PATH,
   FLEET_STATUS_PATH,
@@ -292,6 +292,16 @@ export function registerFleetApiRoutes(
   );
   // What this machine refuses below, per task: a board whose counts went back catches up before it sends a start here.
   app.get(FLEET_FENCES_PATH, (c) => c.json({ fences: services.holds.floors() } satisfies FenceFloors));
+  // The losses Cortex owes this machine, as its connection opens (ADR 0048): kept before the answer, which lets Cortex
+  // answer start grants on the connection.
+  app.post(
+    FLEET_FENCES_PATH,
+    handle(async (c) => {
+      const { fences } = await parseBody(c, FenceFloors);
+      for (const { taskId, below } of fences) services.holds.revoke(taskId, below);
+      return noContent(c);
+    }),
+  );
   // The board telling this machine it lost a task (fleet.md#the-old-machine-gives-up).
   app.post(
     `${FLEET_TASKS_PATH}/:id/give-up`,
@@ -346,8 +356,13 @@ export function registerFleetApiRoutes(
   app.post(
     FLEET_JOBS_PATH,
     // A task's job or a task-less one: the work checks which, and refuses one it can't read.
+    // With the number of the connection it came over, which its start grants are asked on (ADR 0048).
     handle(async (c) =>
-      c.json(work.start(await parseBody(c, z.looseObject({ id: z.string().min(1), kind: z.string() })))),
+      c.json(
+        work.start(await parseBody(c, z.looseObject({ id: z.string().min(1), kind: z.string() })), {
+          epoch: machinePairingOf(c).epoch ?? null,
+        }),
+      ),
     ),
   );
   app.get(

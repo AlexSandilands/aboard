@@ -356,7 +356,11 @@ export function createSailRunner(deps: {
     if (!thread) throw new Error(`${taskLabel(task)} has no live T3 Code thread to nudge`);
     update({ runner: "t3", threadUrl: thread.url });
     await whileUnavailable(
-      () => deps.t3.sendToThread(thread, request.prompt, runCommandId(request.run.id)),
+      async () => {
+        // A machine's nudge goes into the thread only under its start lease, on each try (ADR 0048).
+        await request.stillAllowed?.();
+        return deps.t3.sendToThread(thread, request.prompt, runCommandId(request.run.id));
+      },
       {},
       request.stillWanted,
     );
@@ -541,7 +545,11 @@ export function createSailRunner(deps: {
       if (request.carriedTask) {
         if (!deps.t3.launchCarriedThread)
           throw new Error("This server can't start a thread for a task it has no copy of");
-        const launched = await deps.t3.launchCarriedThread(request.carriedTask, launchInput());
+        const launched = await deps.t3.launchCarriedThread(request.carriedTask, {
+          ...launchInput(),
+          // T3 Code's launch call itself waits on the machine's start lease (ADR 0048).
+          ...(request.stillAllowed ? { beforeLaunch: request.stillAllowed } : {}),
+        });
         request.onThread?.(launched.thread);
         return {
           url: launched.url,
@@ -564,6 +572,8 @@ export function createSailRunner(deps: {
       // Inside the repository's gate and after T3's wait, with only this between it and the launch. Not again on a
       // retry once a thread is up: that thread, linked to the task by now, is this run's own.
       if (!launched) await request.beforeLaunch?.();
+      // Every try, a retry after T3 Code went away included: the lease is all a retry needs (ADR 0048).
+      await request.stillAllowed?.();
       const launch = await launchThread();
       launched = true;
       // The launch knows best: the model's provider may not be ready, or T3 may no longer offer it.
@@ -697,6 +707,8 @@ export function createSailRunner(deps: {
         timeoutMs: options.timeoutMinutes * 60_000,
         ...(armed ? { env: armed.env } : {}),
         ...(request.signal ? { signal: request.signal } : {}),
+        // Right before the agent's process is created, after its tools and MCP setup (ADR 0048).
+        ...(request.stillAllowed ? { beforeStart: request.stillAllowed } : {}),
         onSessionId: found,
         ...(request.runTools ? { runTools: { runId: request.run.id, scope: request.runTools } } : {}),
       });
@@ -801,6 +813,8 @@ export function createSailRunner(deps: {
         inPlainFolders.delete(key);
       }
     }
+    // Nothing is made for a start the machine may no longer make (ADR 0048), and it is asked again once it is.
+    await request.stillAllowed?.();
     const worktree = await createWorktree(runGit, {
       repo: root,
       root: deps.worktreesDir,
@@ -859,46 +873,63 @@ export function createSailRunner(deps: {
     // After the worktree is made and every wait: the last word before the agent starts.
     try {
       await request.beforeLaunch?.();
+      // The worktree and its fetch took a while: the machine's start lease is asked again (ADR 0048).
+      await request.stillAllowed?.();
     } catch (error) {
       await discard?.();
       throw error;
     }
     const s = deps.services();
     const machine = deps.machine?.() ?? null;
-    const { outcome, sessionId } = await runOnDriver(
-      request,
-      task,
-      options,
-      s.settings.get(),
-      where,
-      { runner: "headless", ...(worktreePath ? { worktreePath } : {}) },
-      update,
-      (harness, id) => {
-        if (request.carriedTask) {
-          request.onSession?.({
-            harness,
-            sessionId: id,
-            cwd: where.cwd,
-            ...(machine ? { machine } : {}),
-          });
-          return;
+    /** Whether the agent's process was let start: a refusal right before it removes the worktree, as above. */
+    let spawned = false;
+    const beforeStart = request.stillAllowed
+      ? async () => {
+          await request.stillAllowed!();
+          spawned = true;
         }
-        try {
-          // So the card offers "Open in terminal" to resume the session where it ran.
-          s.links.add(
-            task.id,
-            {
-              agentSession: { harness, sessionId: id, cwd: where.cwd, ...(machine ? { machine } : {}) },
-              label: sailSessionName(request.label, task),
-            },
-            SAIL_ACTOR,
-          );
-          deps.sessionLinked?.(id);
-        } catch (error) {
-          log.warn(`[sail] couldn't link the session of ${taskLabel(task)}: ${messageOf(error)}`);
-        }
-      },
-    );
+      : undefined;
+    let ran: Awaited<ReturnType<typeof runOnDriver>>;
+    try {
+      ran = await runOnDriver(
+        { ...request, ...(beforeStart ? { stillAllowed: beforeStart } : {}) },
+        task,
+        options,
+        s.settings.get(),
+        where,
+        { runner: "headless", ...(worktreePath ? { worktreePath } : {}) },
+        update,
+        (harness, id) => {
+          if (request.carriedTask) {
+            request.onSession?.({
+              harness,
+              sessionId: id,
+              cwd: where.cwd,
+              ...(machine ? { machine } : {}),
+            });
+            return;
+          }
+          try {
+            // So the card offers "Open in terminal" to resume the session where it ran.
+            s.links.add(
+              task.id,
+              {
+                agentSession: { harness, sessionId: id, cwd: where.cwd, ...(machine ? { machine } : {}) },
+                label: sailSessionName(request.label, task),
+              },
+              SAIL_ACTOR,
+            );
+            deps.sessionLinked?.(id);
+          } catch (error) {
+            log.warn(`[sail] couldn't link the session of ${taskLabel(task)}: ${messageOf(error)}`);
+          }
+        },
+      );
+    } catch (error) {
+      if (beforeStart && !spawned && error instanceof RunAbandonedError) await discard?.();
+      throw error;
+    }
+    const { outcome, sessionId } = ran;
     return {
       runner: "headless",
       ...(sessionId ? { sessionId } : {}),

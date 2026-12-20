@@ -48,6 +48,11 @@ export interface HeadlessRunJob {
   env?: Record<string, string>;
   /** Ends the agent and what it started when aborted. */
   signal?: AbortSignal;
+  /**
+   * Awaited last before the agent's process is created, after the run's tools and MCP setup: a throw starts nothing.
+   * A machine checks its start lease here (ADR 0048).
+   */
+  beforeStart?: () => Promise<void>;
   /** Called once as soon as the run's session id is known (for drivers whose CLI picks its own). */
   onSessionId?: (sessionId: string) => void;
   /** Board-served run tools (`/mcp/run`) the executor mints before the run and revokes when it ends. */
@@ -226,6 +231,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
           env,
           ...(deps.userHome ? { userHome: deps.userHome } : {}),
           ...(job.signal ? { signal: job.signal } : {}),
+          ...(job.beforeStart ? { beforeSpawn: job.beforeStart } : {}),
           ...(reportSessionId ? { onSessionId: reportSessionId } : {}),
           ...(own ? { boardMcp: { url: own.ownMcp.url, token: own.token } } : {}),
           ...(minter
@@ -260,8 +266,10 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
         args: (input: AgentArgsInput) => driver.args!(input),
         ...(driver.schemaFile ? { schemaFile: driver.schemaFile } : {}),
       };
-      const runWithArgs = (args: string[]) =>
-        runAgent({
+      const runWithArgs = async (args: string[]) => {
+        // Nothing is awaited between this and the process: the agent starts only under what it allows.
+        await job.beforeStart?.();
+        return runAgent({
           cli: job.cli,
           command: driver.command,
           label: driver.label,
@@ -280,6 +288,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
             : {}),
           args,
         });
+      };
       const stdout = job.args
         ? await runWithArgs(job.args(argsInput, readDirs))
         : await withDriverArgs(argvDriver, argsInput, runWithArgs);

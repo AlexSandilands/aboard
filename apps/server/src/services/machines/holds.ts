@@ -16,6 +16,9 @@ import {
   type RunMachine,
   type TaskDetail,
   type Requester,
+  type StartGrantReply,
+  START_GRANT_MS,
+  START_GRANT_SLACK_MS,
 } from "@repo/contracts";
 import type { HoldRecord, LossRecord } from "../../db/repos/holds.ts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
@@ -150,6 +153,21 @@ export interface HoldsService {
    * a loss waits for. Nothing to say, nothing written.
    */
   gaveUp(taskId: string, machineId: string, report: GaveUp, seq?: number | null): void;
+  /**
+   * A machine asks to start job work of the task it was sent at count `fence` (ADR 0048): granted only while that is the
+   * task's count now (nothing placed, taken back or stopped since), the task isn't held by another machine, and no other
+   * machine it was moved from may still start it (`moving`), which is refused until then (`retryAt`). Each grant is
+   * written down, and holds on the machine for `START_GRANT_MS` from its ask.
+   */
+  grantStart(taskId: string, machineId: string, fence: number): StartGrantReply;
+  /**
+   * Whether a start of the task on `to` (null: the board's own) waits for a machine it was moved or taken from: one
+   * with a grant from before the move that may still hold there, until it answers its give-up or the grant runs out.
+   * The latest such, with when its grant runs out at the latest; null when none.
+   */
+  moving(taskId: string, to: string | null): { from: string; fromName: string; until: string } | null;
+  /** The machine has kept the task's count at `below` (its give-up or a stop answered): its grants below are over. */
+  acknowledged(taskId: string, machineId: string, below: number): void;
   position(machineId: string): MachinePosition;
   /** Applies a machine's log entries in order, each once, in one write. */
   apply(machineId: string, response: Pick<ChangesResponse, "epoch" | "head" | "entries">): ApplyResult;
@@ -304,7 +322,52 @@ export function createHoldsService(
     if (!opts.from) deps.approvals.assertApproved(task.id);
   };
 
+  /** How long after Cortex answered a grant it may still hold on the machine. */
+  const GRANT_LASTS_MS = START_GRANT_MS + START_GRANT_SLACK_MS;
+  const movingFrom = (taskId: string, to: string | null) => {
+    const now = core.now().getTime();
+    const seq = holds.fence(taskId);
+    // Only a grant from before the task's count moved on: one at the count now is work sent under this placement.
+    const left = holds
+      .grantsOf(taskId, new Date(now - GRANT_LASTS_MS).toISOString())
+      .filter((g) => g.machineId !== to && g.fence < seq);
+    const last = left.at(-1);
+    if (!last) return null;
+    const until = new Date(Date.parse(last.grantedAt) + GRANT_LASTS_MS).toISOString();
+    return { from: last.machineId, fromName: last.machineName, until };
+  };
+
   return {
+    grantStart: (taskId, machineId, fence) =>
+      core.write((): StartGrantReply => {
+        const refuse = (refusal: string, retryAt: string | null = null): StartGrantReply => ({
+          granted: false,
+          refusal,
+          retryAt,
+        });
+        const task = repos.tasks.get(taskId);
+        if (!task) return refuse("its task is no longer on the board");
+        const machine = repos.fleet.get(machineId);
+        if (!machine) return refuse("this machine was removed from the board");
+        const label = taskLabel(task);
+        if (fence !== holds.fence(taskId)) {
+          return refuse(`${label} was taken from ${machine.name}, moved or stopped after this was sent`);
+        }
+        const hold = holds.get(taskId);
+        if (hold && hold.machineId !== machineId) {
+          return refuse(`${label} is held by ${repos.fleet.get(hold.machineId)?.name ?? "another machine"}`);
+        }
+        const moving = movingFrom(taskId, machineId);
+        if (moving) {
+          return refuse(`${label} is moving to ${machine.name} once ${moving.fromName} has let it go`, moving.until);
+        }
+        const now = core.now();
+        holds.pruneGrants(new Date(now.getTime() - GRANT_LASTS_MS).toISOString());
+        holds.putGrant({ taskId, machineId, machineName: machine.name, fence, grantedAt: now.toISOString() });
+        return { granted: true };
+      }),
+    moving: (taskId, to) => movingFrom(taskId, to),
+    acknowledged: (taskId, machineId, below) => core.write(() => holds.dropGrants(taskId, machineId, below)),
     get: (taskId) => holds.get(taskId),
     generation: (taskId) => holds.generation(taskId),
     fence: (taskId) => holds.fence(taskId),
@@ -412,6 +475,8 @@ export function createHoldsService(
         const stays = !loss && holds.get(taskId)?.machineId === machineId;
         // The task left at once, and this is the one report of its move (ADR 0042): there is nothing to wait for after.
         if (answers) holds.deleteLost(taskId, machineId);
+        // It keeps the count the give-up carried: nothing it was granted before starts there any more (ADR 0048).
+        if (answers && loss) holds.dropGrants(taskId, machineId, loss.seq);
         const { stopped, left, pushed, kept } = report;
         if (stopped.length + left.length + pushed.length + kept.length === 0) return;
         fx.log(taskId, BOARD_ACTOR, "machine_gave_up", {

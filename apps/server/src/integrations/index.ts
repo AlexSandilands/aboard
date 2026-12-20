@@ -10,6 +10,8 @@ import {
   SAIL_ACTIVE_STATUSES,
   type StoppedWork,
   StartCheckReply,
+  FLEET_FENCES_PATH,
+  type FenceFloors,
   type StartCheckParams,
   TaskLinksReply,
   harnessCliSetting,
@@ -68,6 +70,7 @@ import type { MachineRecord } from "../db/repos/fleet.ts";
 import { createFleetClient, readDescriptor } from "../fleet/cortex/fleetClient.ts";
 import { createSeenAgents } from "../fleet/runner/share.ts";
 import { createBridgeChannel } from "../fleet/runner/bridgeChannel.ts";
+import { startLeaseFor } from "../fleet/runner/startLease.ts";
 import { createCarriedLinker } from "../fleet/runner/carriedLinks.ts";
 import { createCheckouts } from "../fleet/runner/checkouts.ts";
 import { createMachineContact } from "../fleet/cortex/contact.ts";
@@ -666,12 +669,28 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       heartbeat: (deviceId, load) => fleet.heartbeat(deviceId, load),
       ...(isCortex
         ? {
-            ask: async ({ device, instanceId }, boardId, method, params) => {
+            ask: async ({ device, instanceId, connection }, boardId, method, params) => {
               if (boardId !== null) throw new Error(`There is no board ${boardId} on this server`);
               const machine = deps.services().fleet.byInstance(instanceId);
               if (!machine) throw new Error(`This board doesn't have ${device.name} as a machine`);
-              return fleetSync.ask(machine.id, method, params);
+              return fleetSync.ask(machine.id, method, params, connection);
             },
+            revoke: async (_device, descriptor, send) => {
+              const machine = deps.services().fleet.byInstance(descriptor.instanceId);
+              const fences = machine ? fleetSync.owed(machine.id) : [];
+              if (fences.length === 0) return;
+              const res = await send(
+                FLEET_FENCES_PATH,
+                {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ fences } satisfies FenceFloors),
+                },
+                30_000,
+              );
+              if (!res.ok) throw new Error(`${descriptor.name} answered ${res.status} to the losses it is owed`);
+            },
+            // A server with a list of boards keeps a count (boardMachines.ts); one board alone is a test's.
           }
         : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
@@ -917,6 +936,18 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       linker: carriedLinker,
       startCheck: async (runId) =>
         StartCheckReply.parse(await bridge.request("startCheck", { runId } satisfies StartCheckParams)).refusal,
+      // A task's work Cortex sent starts only under a grant it asks for over the connection open then (ADR 0048).
+      leases: (job, signal) =>
+        startLeaseFor(
+          {
+            cortex: () => deps.runner?.cortex() ?? null,
+            revoked: (taskId, fence) => deps.services().holds.revoked(taskId, fence),
+            machineName: () => deps.services().settings.get().machineName,
+            ...overrides.runnerHost?.startLease,
+          },
+          job,
+          signal,
+        ),
       ensureEpicBranch: ensureEpicBranchOf,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,

@@ -1,3 +1,4 @@
+import type { StartLeaseDeps } from "../fleet/runner/startLease.ts";
 import type { BoardScope } from "../boards/types.ts";
 import type { EventBus } from "../bus.ts";
 import type { Config } from "../config.ts";
@@ -195,6 +196,8 @@ export interface IntegrationOverrides {
     operations?: readonly MachineOperation[];
     /** The folder machine-wide operations run in, instead of the user's home. */
     home?: () => string;
+    /** The start lease's clocks, wait and length (fleet/runner/startLease.ts). */
+    startLease?: Pick<StartLeaseDeps, "now" | "mono" | "sleep" | "grantMs">;
   };
   /** The repository a folder's `origin` names, read on the spot (read by the services, see createContext). */
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;

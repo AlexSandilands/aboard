@@ -1,0 +1,163 @@
+import { START_GRANT_MS, START_GRANT_SLACK_MS, StartGrantReply, type StartGrantParams } from "@repo/contracts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createBoardAndRunner } from "../test/boardAndRunner.ts";
+import { asOwner } from "../test/signIn.ts";
+
+// The start lease (ADR 0048), Cortex's side with a runner: a grant is given for the task's count now, to the machine it
+// is placed on, over the connection open now; a machine the task moved from may still start until it answers or its
+// last grant runs out, and the machine it moved to is told to wait till then.
+
+const stops: Array<() => void> = [];
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop();
+});
+
+const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+const GRANT_LASTS_MS = START_GRANT_MS + START_GRANT_SLACK_MS;
+
+async function setup() {
+  const pair = await createBoardAndRunner({ boardRole: "cortex" });
+  stops.push(pair.stop);
+  const { board, runner, machine, clock } = pair;
+  const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+  await pair.setUpFor({
+    id: project.id,
+    title: "App",
+    remote: "github.com/acme/app",
+    remoteUrl: "https://github.com/acme/app",
+  });
+  await board.integrations.fleet.check(machine.id);
+  const laptop = await pair.addRunner("laptop");
+  const made = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Build it", plan: PLAN }));
+  // laptop has the project's folder too, so a reassign to it isn't refused for that.
+  const folder = mkdtempSync(join(tmpdir(), "laptop-app-"));
+  stops.push(() => rmSync(folder, { recursive: true, force: true }));
+  laptop.app.services.workingCopies.setCheckout(
+    await board.integrations.remoteWork.carried(made.id, laptop.machine.id).then((c) => c.project),
+    folder,
+  );
+  await board.integrations.fleet.check(laptop.machine.id);
+  asOwner(() => board.services.tasks.move(made.id, { status: "planned" }, "user"));
+  asOwner(() => board.services.approvals.approve(made.id, board.services.tasks.summary(made.id).gate?.version ?? ""));
+  await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
+
+  /** Asks Cortex for a grant from a machine, over its connection as it is now. */
+  const ask = async (app: typeof runner, fence: number, jobId = "job-1"): Promise<StartGrantReply> => {
+    const link = app.runner!.cortex();
+    if (!link) throw new Error("not connected");
+    const params: StartGrantParams = { taskId: made.id, fence, jobId };
+    return StartGrantReply.parse(await link.ask("startGrant", params, 5_000));
+  };
+  const fence = () => board.services.holds.fence(made.id);
+  const later = (ms: number) => (clock.now = new Date(clock.now.getTime() + ms));
+  return { ...pair, task: made, laptop, ask, fence, later };
+}
+
+describe("a start grant from Cortex (ADR 0048)", () => {
+  it("is given for the task's count now to the machine holding it, and refused at an older count", async () => {
+    const { runner, laptop, ask, fence } = await setup();
+    const now = fence();
+    expect(await ask(runner, now)).toEqual({ granted: true });
+    // Sent before the last placement: refused, and not "for now".
+    const old = await ask(runner, now - 1);
+    expect(old).toMatchObject({ granted: false, retryAt: null });
+    expect(old.granted || old.refusal).toContain("after this was sent");
+    // Not the machine holding it.
+    const other = await ask(laptop.app, now);
+    expect(other).toMatchObject({ granted: false, retryAt: null });
+    expect(other.granted || other.refusal).toContain("held by engine");
+  });
+
+  it("after a reassign, refuses the old holder's renewal and makes the new one wait until the old grant runs out", async () => {
+    const { board, runner, laptop, task, ask, fence, link, later, clock } = await setup();
+    const sent = fence();
+    expect(await ask(runner, sent)).toEqual({ granted: true });
+    const grantedAt = clock.now.getTime();
+    // engine can't be reached, so it can't be told; laptop gets the task.
+    await link(false);
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    const moved = fence();
+    expect(moved).toBeGreaterThan(sent);
+
+    // laptop may not start while engine may still start under the grant it has.
+    const waiting = await ask(laptop.app, moved);
+    expect(waiting).toMatchObject({ granted: false, retryAt: new Date(grantedAt + GRANT_LASTS_MS).toISOString() });
+    expect(waiting.granted || waiting.refusal).toContain("once engine has let it go");
+    expect(board.services.holds.moving(task.id, laptop.machine.id)).toMatchObject({ fromName: "engine" });
+
+    // The grant ran out: laptop may start, and nothing is moving any more.
+    later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
+    expect(await ask(laptop.app, moved)).toEqual({ granted: true });
+    expect(board.services.holds.moving(task.id, laptop.machine.id)).toBeNull();
+  });
+
+  it("lets the new holder start once the old one has answered its give-up, before its grant runs out", async () => {
+    const { board, runner, machine, laptop, task, ask, fence, link, sync } = await setup();
+    expect(await ask(runner, fence())).toEqual({ granted: true });
+    await link(false);
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    const moved = fence();
+    expect(await ask(laptop.app, moved)).toMatchObject({ granted: false });
+
+    // engine is back: its first word on the new connection is what it lost, and it answers.
+    await link(true);
+    await sync();
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    // Its give-up isn't waited for there: it stops what it had first.
+    await expect.poll(() => board.services.holds.toGiveUp(machine.id), { timeout: 10_000 }).toEqual([]);
+    expect(await ask(laptop.app, moved)).toEqual({ granted: true });
+    // And engine's renewal at the count it was sent is refused for good.
+    expect(await ask(runner, moved - 1)).toMatchObject({ granted: false, retryAt: null });
+  });
+
+  it("tells a machine that comes back what it lost before anything it had may start (Astra's reconnect)", async () => {
+    const { board, runner, laptop, task, ask, fence, link } = await setup();
+    const sent = fence();
+    expect(await ask(runner, sent)).toEqual({ granted: true });
+    await link(false);
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    expect(runner.services.holds.revoked(task.id, sent)).toBe(false);
+
+    // The welcome is followed by the losses it is owed, before Cortex grants anything over that connection.
+    await link(true);
+    await expect.poll(() => runner.services.holds.revoked(task.id, sent)).toBe(true);
+    // The job it had, asked again over the new connection, is refused: the count moved on.
+    const again = await ask(runner, sent);
+    expect(again).toMatchObject({ granted: false, retryAt: null });
+  });
+
+  it("answers nothing over a connection that isn't the machine's live one, or that hasn't been told its losses yet", async () => {
+    const { board, machine, task, fence } = await setup();
+    const params: StartGrantParams = { taskId: task.id, fence: fence(), jobId: "job-1" };
+    const over = (live: boolean, revoked: boolean) => ({ epoch: 3, live: () => live, revoked: () => revoked });
+    const asked = async (live: boolean, revoked: boolean) =>
+      StartGrantReply.parse(
+        await board.integrations.fleetSync.ask(machine.id, "startGrant", params, over(live, revoked)),
+      );
+    expect(await asked(false, true)).toMatchObject({ granted: false, retryAt: null });
+    // Told its losses soon: asked again then.
+    const telling = await asked(true, false);
+    expect(telling).toMatchObject({ granted: false });
+    expect(telling.granted ? null : telling.retryAt).not.toBeNull();
+    expect(await asked(true, true)).toEqual({ granted: true });
+  });
+
+  it("keeps a removed machine's grant, so the task handed to another waits until it runs out", async () => {
+    const { board, runner, machine, laptop, task, ask, fence, later, clock } = await setup();
+    expect(await ask(runner, fence())).toEqual({ granted: true });
+    const grantedAt = clock.now.getTime();
+    const device = board.services.fleet.get(machine.id).routes.find((r) => r.kind === "socket")?.deviceId;
+    expect(device && board.services.devices.active(device)).toBe(true);
+    // Its credential goes at once; the grant it was given stays on the board's record.
+    await board.integrations.fleet.remove(machine.id);
+    expect(board.services.devices.active(device!)).toBe(false);
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, laptop.machine.id, "user"));
+    const waiting = await ask(laptop.app, fence());
+    expect(waiting).toMatchObject({ granted: false, retryAt: new Date(grantedAt + GRANT_LASTS_MS).toISOString() });
+    later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
+    expect(await ask(laptop.app, fence())).toEqual({ granted: true });
+  });
+});

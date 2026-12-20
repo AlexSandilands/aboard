@@ -25,11 +25,14 @@ import {
   FindTaskParams,
   StartCheckParams,
   type StartCheckReply,
+  StartGrantParams,
+  type StartGrantReply,
   TaskLinksParams,
   type AttachmentReply,
   type FoundTaskReply,
   type TaskLinksReply,
   StoppedWork,
+  type FenceFloors,
   taskLabel,
   type CallToolReply,
   type HandBackReason,
@@ -49,6 +52,7 @@ import type { MachineContact } from "./contact.ts";
 import type { HeldFreshness } from "./freshness.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
+import type { AskedOver } from "./connections.ts";
 
 // A board's side of tasks on its machines, live (docs/features/fleet.md#held-tasks): handing a task to a machine and
 // taking it back, reading the machine's change log and applying it, and answering what the machine asks. A machine keeps
@@ -190,8 +194,13 @@ export interface FleetSync {
    * asked. Throws when the machine can't be reached.
    */
   pump(machineId: string, opts?: { wait?: number }): Promise<ApplyResult>;
-  /** Answers what a machine asked over its connection (ADR 0042): the result, or a throw with why not. */
-  ask(machineId: string, method: string, params: unknown): Promise<unknown>;
+  /**
+   * Answers what a machine asked over its connection (ADR 0042): the result, or a throw with why not. `over`: the
+   * connection it came on, which a start grant is bound to (ADR 0048).
+   */
+  ask(machineId: string, method: string, params: unknown, over?: AskedOver): Promise<unknown>;
+  /** Each loss the machine is owed, by its count: sent as its connection opens, before any start grant (ADR 0048). */
+  owed(machineId: string): FenceFloors["fences"];
   /** How a machine's tool calls are run; set once the app that serves them exists. */
   setToolCaller(call: CallTool): void;
   /** How what a run sent to a machine asks is answered, on a cloud server; set as `setToolCaller`. */
@@ -234,7 +243,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   };
 
   /** The answer to what a Cortex runner asked over its connection (ADR 0042); throws the refusal. */
-  async function answer(machineId: string, method: string, params: unknown): Promise<unknown> {
+  async function answer(machineId: string, method: string, params: unknown, over?: AskedOver): Promise<unknown> {
     if (method === "callTool") {
       if (!callTool) throw new Error("This board can't run tools for a machine yet");
       return callTool(CallToolParams.parse(params), machineId);
@@ -276,6 +285,38 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       return {
         refusal: sentHere ? startRefusal(s, runId) : "Sail's start of it wasn't sent to this machine",
       } satisfies StartCheckReply;
+    }
+    if (method === "startGrant") {
+      // Leave to start a task's work, bound to the connection it was asked over (ADR 0048).
+      const { taskId, fence, runId } = StartGrantParams.parse(params);
+      const refuse = (why: string, retryAt: string | null = null): StartGrantReply => ({
+        granted: false,
+        refusal: why,
+        retryAt,
+      });
+      if (!over?.live()) return refuse("it was asked over a connection that isn't this machine's any more");
+      // What the machine lost while it was away reaches it first: until then nothing it had may start.
+      if (!over.revoked()) {
+        return refuse(
+          "the board is still telling this machine what it lost",
+          new Date(now().getTime() + 2_000).toISOString(),
+        );
+      }
+      if (runId !== undefined) {
+        // A run Cortex keeps goes only where it sent it, or to the machine holding its task. One it doesn't keep (an
+        // agent run outside Sail's record) is judged by the task's count and hold alone, below.
+        const s = services();
+        let elsewhere = false;
+        try {
+          const run = s.sail.run(runId);
+          elsewhere =
+            run.taskId !== taskId || (s.sail.ranOnOf(run) !== machineId && s.sail.workedOn(run) !== machineId);
+        } catch {
+          // Not a run Cortex keeps.
+        }
+        if (elsewhere) return refuse("Sail's run of it wasn't sent to this machine");
+      }
+      return services().holds.grantStart(taskId, machineId, fence);
     }
     if (method === "taskLinks") {
       // A machine stopping what works on a task it was carried: the threads linked since the task was sent too.
@@ -897,7 +938,10 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       throw new AppError("CONFLICT", `${machine.name} can't be reached, so nothing was stopped: ${messageOf(error)}`);
     }
     if (!res.ok) throw new AppError("CONFLICT", await refusal(res, machine.name));
-    return StoppedWork.parse(await res.json());
+    const stopped = StoppedWork.parse(await res.json());
+    // It keeps the stop's count: what it was granted before the stop starts nothing there any more (ADR 0048).
+    if (fence !== undefined) services().holds.acknowledged(taskId, machine.id, fence);
+    return stopped;
   }
 
   return {
@@ -948,7 +992,15 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
 
     pump,
 
-    ask: (machineId, method, params) => answer(machineId, method, params),
+    ask: (machineId, method, params, over) => answer(machineId, method, params, over),
+
+    owed: (machineId) =>
+      services()
+        .holds.toGiveUp(machineId)
+        .flatMap((taskId) => {
+          const loss = services().holds.loss(taskId, machineId);
+          return loss ? [{ taskId, below: loss.seq }] : [];
+        }),
 
     setToolCaller(call) {
       callTool = call;

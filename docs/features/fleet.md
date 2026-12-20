@@ -1860,8 +1860,9 @@ below) doesn't end it:
   `runnerWork.ts`), however late or often it was sent, also when the stop got there first. Every job is checked as its
   handler starts (a project job is registered first, so its POST is answered as running and it ends there); an
   operation is checked as it arrives too, before it is registered; and a run once more right before it is handed to the machine's runner (`runner.start`), with nothing
-  awaited between that check and the call. What the runner does after that (picking T3 Code or headless, starting the
-  process or thread) isn't checked again: a stop then stops the run that started. It registers a run's preparation with
+  awaited between that check and the call. What the runner does after that (picking T3 Code or headless, readying
+  the worktree, starting the process or thread) is checked by [the start lease](#the-start-lease): a stop once it
+  started stops the run that started. It registers a run's preparation with
   its stopper (`guard`), so a stop or give-up while it fetches the integration branch ends it, and at that last check
   compares the task's stop count with what it was when the job arrived (a job with a count goes by its count instead).
 - **Only older work.** A stop or give-up at a count ends only what was sent below it, and work with no count (the
@@ -1896,15 +1897,8 @@ below) doesn't end it:
 A reassigned task goes on from what the old machine pushed: with the fence, the old machine refuses what was on its way
 to it once it has been told, and the give-up stops what had started there.
 
-**Not covered yet: a machine that isn't told.** A count refuses only what the machine heard of. A job that reached a
-machine just before its link went (held up readying its branch, say) can still start there after Cortex moved the task
-on, until the give-up reaches it; so can one the machine was still readying when it was removed. Even on a healthy
-connection there is a window: between Cortex recording the new hold and the give-up arriving on the old machine, a job
-already there passes its checks. A half-open link (one side still sees it up, the other doesn't) widens that window
-until the connection's pings end it, and after a reconnect the machine runs what it already had until Cortex's next
-pass for it has told it every loss it missed (`holds.toGiveUp`, sent by the sync pass without waiting). Closing that takes a
-lease scoped to each connection and placement, with the move waiting for the old machine's answer or for its last grant
-to run out, and a check right before the agent's process or thread starts. That is its own piece of work, not this one.
+A count refuses only what the machine heard of. One that isn't told (its link down or only looking open, or removed)
+is held back by [the start lease](#the-start-lease) instead.
 
 **Commands and scripts.** A custom automation's shell or script action is a job: it runs in the machine's folder for
 the project, as the user the runner runs as, with the values in its environment. The run's summary ends in
@@ -1916,6 +1910,71 @@ run was recorded, not paused or put in Preview (the action's `stillWanted`), as 
 work: Cortex's stopper holds it while it is on its way, it is fenced on every try as a run is (`taskless` with
 `taskId`), and it carries the task's count, which the machine checks when it comes and again right before the reviewer
 starts. A stop while it is on its way, or a stop that reaches the machine first, means it never starts.
+
+#### The start lease
+
+The fence refuses what a machine was told of. The start lease ([ADR 0048](../decisions/0048-the-start-lease.md))
+holds back what it wasn't: a machine starts a task's work only under a grant Cortex gave it over the connection open
+now, for the task's count now, asked less than `START_GRANT_MS` (2 minutes) before. So a machine that can't be reached,
+whose link only looks open, or that was removed, stops starting the task's work within that time, whatever reached it
+earlier.
+
+```text
+ Cortex                                                       runner
+ welcome {epoch: 12} ─────────────────────────────────────►  the connection's number
+ POST /fleet/fences {fences: owed losses} ────────────────►  holds.revoke each, before any grant
+ POST /fleet/jobs {taskId, fence: 5, …} ──────────────────►  the job, at count 5
+                         ◄── ask startGrant {taskId, fence: 5, jobId, runId} (before a worktree, a process, a thread)
+ holds.grantStart: count 5 is the task's now, held here or by nobody, no move waiting
+   ── {granted: true} ────────────────────────────────────►  holds while epoch 12 is open and the ask is < 2 min old
+```
+
+- **Connection numbers.** Cortex numbers each connection it accepts (`epoch` in the welcome), on a count kept in the
+  server's settings (`storedEpochs`, `fleetConnectionEpoch`), so numbers keep rising across restarts and are shared by
+  every board on the server. The runner keeps the number of the connection open now (`outward.epoch()`, null while
+  none is), and stamps each job with the connection it came over.
+- **A grant.** A job of a task (a run, a command or script, an operation such as a review, a project job) asks
+  `startGrant` with its task, the count it was sent at, its job and its run (`fleet/runner/startLease.ts`). Cortex
+  answers only over the machine's live connection, only once that connection has been told what the machine lost
+  (below), and grants when: the count is the task's count now (nothing placed, taken back, moved or stopped since), the
+  task isn't held by another machine, a Sail run Cortex keeps was sent to this machine, and no
+  machine the task moved from may still start it. It writes the grant down (`start_grants`: task, machine, count and
+  when) and the runner keeps when it *asked*, on the wall clock and the monotonic one.
+- **How long it holds.** A grant holds while the connection it was asked over is still the open one, and its age is
+  in `[0, START_GRANT_MS)` on both clocks: the wall clock goes on while the computer sleeps, which the monotonic one
+  doesn't see; the monotonic one never goes back, which the wall clock can. A backward jump refuses, never extends. An
+  answer that comes late counts from the ask, so it never stretches the grant. A new connection needs a new grant.
+- **Where it is checked.** Before each step that starts something: before the worktree is made, after it and its
+  fetch, after waiting for T3 Code, on every try of a launch, right before the agent's process is created (after its
+  tools, MCP setup and provider discovery: the executor's `beforeStart`, and an ACP driver's `beforeSpawn`), right
+  before T3 Code's `launchThread` call, before a nudge goes into a thread, and before an operation runs and before each
+  program it runs (`operationExec`), a command and a script before they run. A refusal before the process or thread
+  starts removes the worktree it made. A grant older than half its time is asked again at each check; with Cortex out
+  of reach the one it has goes on until it runs out.
+- **A refusal for now.** Cortex answers a move still waiting (below) with `retryAt`: the runner asks again then, at
+  most every 15 seconds, for up to 10 minutes. Any other refusal ends the run as stopped, with Cortex's reason.
+- **Revocations before renewal.** After the welcome, Cortex sends the machine every loss it is owed
+  (`fleetSync.owed`: each give-up still to tell, with its count) as `POST /fleet/fences`, and grants nothing over that
+  connection until the machine has answered it (`revoked`, tried again every 10 seconds). The machine refuses each task
+  below its count at once, before its give-up is sent with the sync pass. Away since: `MachineConnections.awaySince` per
+  device, stamped when its last socket closes and cleared when one joins, shared by every board on the server.
+- **A move waits for the old holder.** A reassign, take-back, pull-back or a move's release places the task at once, as
+  before, but no start of it on another machine is granted while the machine it left may still
+  start: one with an unexpired grant at an older count. That ends when the old machine answers its give-up or a stop
+  (`holds.acknowledged`, which drops its grants below the count it now keeps) or when its last grant runs out
+  (`START_GRANT_MS` plus 10 seconds of slack from when Cortex answered it). Renewal at the old count is refused.
+- **Removing a machine** revokes its credential at once. Its grants have no tie to the machine's row, so they outlive
+  it and hold its tasks' new placements back until they run out.
+- **Unheld tasks.** A job of a task no machine holds (Any machine, a project that runs on a machine) is granted by the
+  task's count, and a Sail run by where Cortex recorded sending it; a stop moves the count on, so its grants end.
+  Work that belongs to no task (an operation without one, a clone, the activity report) takes no grant: it has no
+  placement to lose, and a job lives only as long as the runner's process.
+- **Sent counts as running.** Once the last check passed and the process was spawned or T3 Code's launch call sent,
+  the run is running, whether or not the process or T3 Code has answered: the job is registered, its stopper holds it,
+  and a stop or give-up stops it. Cortex counts it running until the machine reports its end.
+- **What it doesn't do.** A grant stops starts, not work already started: an agent that started under one goes on
+  until the give-up or a stop reaches its machine. So the old machine may still push for up to that long; a lease
+  can't make pushes exclusive.
 
 #### Jobs without a task
 

@@ -16,9 +16,11 @@ import { TimeZone } from "../timeZone.ts";
  * update request only when theirs are compatible; app versions don't matter. Raise it when a change would make an older
  * peer misread a newer one. 2 moved the API from `/machine/` to `/fleet/`, with Sail's present names (ADR 0024). 3:
  * runners run no Sail engine, and `MachineSailConfig` carries no switches, automations or work (its revision, the engine
- * settings with the machine's limits, the totals, Pause and the approval gate), which a runner of 2 refuses.
+ * settings with the machine's limits, the totals, Pause and the approval gate), which a runner of 2 refuses. 4: the
+ * start lease (ADR 0048): a runner starts a task's work only under a grant it asks for (`startGrant`), which a Cortex of 3
+ * doesn't answer, and the welcome numbers the connection.
  */
-export const MACHINE_PROTOCOL_VERSION = 3;
+export const MACHINE_PROTOCOL_VERSION = 4;
 
 /** Whether two servers may talk. Equality today; the one place to loosen it when a version stays readable. */
 export const machineProtocolCompatible = (ours: number, theirs: number): boolean => ours === theirs;

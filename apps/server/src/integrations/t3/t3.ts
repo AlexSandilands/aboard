@@ -460,6 +460,11 @@ export interface TaskThreadInput extends AutoLaunchChoice {
   title?: string;
   /** A follow-up on finished work: linked with role "followup", so the board never messages it (see startThread). */
   followUp?: boolean;
+  /**
+   * A carried task's launch only: awaited right before the launch call goes to T3 Code, after its options, branches and
+   * images; a throw launches nothing. A machine checks its start lease here (ADR 0048).
+   */
+  beforeLaunch?: () => Promise<void>;
 }
 
 /** A thread launched without the dialog: its link and what was chosen for it. */
@@ -990,6 +995,7 @@ export function createT3Integration(deps: {
     input: StartT3ThreadInput,
     title: string,
     taskId: string | null,
+    beforeLaunch?: () => Promise<void>,
   ): Promise<string> => {
     const { options, ...selection } = input.modelSelection;
     // Resolved first, so an image that is gone starts nothing.
@@ -1002,6 +1008,8 @@ export function createT3Integration(deps: {
       for (const image of images) attachments.push(await uploadImage(rpc, ctx.origin, image));
       // T3 needs the thread's id up front to file uploaded images under it.
       const threadId = input.threadId ?? (attachments.length > 0 ? randomUUID() : undefined);
+      // The last word before T3 Code starts the thread: nothing is awaited between it and the call.
+      await beforeLaunch?.();
       // A launch in this computer's own T3 Code, kept on Cortex on purpose for a T3 client it may ship later (ownT3 in
       // integrations/index.ts); a machine's T3 Code is reached through the machine instead.
       const raw = await rpc.request("orchestration.launchThread", {
@@ -1073,9 +1081,10 @@ export function createT3Integration(deps: {
     input: StartT3ThreadInput,
     title?: string,
     followUpAsked = false,
+    beforeLaunch?: () => Promise<void>,
   ): Promise<CarriedThread> => {
     const ctx = await launchContext({ projectId: task.projectId, task });
-    const threadId = await launch(ctx, input, title ?? `${taskLabel(task)} ${task.title}`, task.id);
+    const threadId = await launch(ctx, input, title ?? `${taskLabel(task)} ${task.title}`, task.id, beforeLaunch);
     void pollLive();
     return {
       thread: {
@@ -1109,10 +1118,10 @@ export function createT3Integration(deps: {
 
   const launchCarriedThread = async (
     task: TaskSummary,
-    { prompt, commandId, title, followUp = false, ...choice }: TaskThreadInput,
+    { prompt, commandId, title, followUp = false, beforeLaunch, ...choice }: TaskThreadInput,
   ): Promise<CarriedThreadLaunch> => {
     const auto = await autoLaunchFor({ projectId: task.projectId, task }, choice);
-    const started = await startCarried(task, { prompt, commandId, ...auto.launch }, title, followUp);
+    const started = await startCarried(task, { prompt, commandId, ...auto.launch }, title, followUp, beforeLaunch);
     return {
       ...started,
       url: t3DesktopThreadUrl(started.thread),
@@ -1123,7 +1132,7 @@ export function createT3Integration(deps: {
 
   const launchTaskThread = async (
     taskId: string,
-    { prompt, commandId, title, followUp = false, ...choice }: TaskThreadInput,
+    { prompt, commandId, title, followUp = false, beforeLaunch: _carriedOnly, ...choice }: TaskThreadInput,
     actor: string,
   ): Promise<TaskThreadLaunch> => {
     const auto = await autoLaunchFor({ taskId }, choice);

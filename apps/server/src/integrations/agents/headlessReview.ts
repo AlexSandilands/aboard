@@ -178,6 +178,8 @@ export interface HeadlessJob {
   addDirs?: readonly string[];
   /** Ends the reviewer's process and what it started. */
   signal?: AbortSignal;
+  /** Awaited right before the reviewer's process starts: a machine's start lease (ADR 0048). */
+  beforeStart?: () => Promise<void>;
 }
 
 export type RunHeadless = (job: HeadlessJob) => Promise<HeadlessReview>;
@@ -190,7 +192,18 @@ export type RunHeadless = (job: HeadlessJob) => Promise<HeadlessReview>;
  */
 export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): RunHeadless {
   const exec = asHeadlessExecutor(executor);
-  return async ({ provider = "claude-code", cli, cwd, prompt, budgetUsd, model, effort, addDirs, signal }) => {
+  return async ({
+    provider = "claude-code",
+    cli,
+    cwd,
+    prompt,
+    budgetUsd,
+    model,
+    effort,
+    addDirs,
+    signal,
+    beforeStart,
+  }) => {
     const { output, costUsd, usage } = await runStructured({
       executor: exec,
       driver: exec.driverFor(provider),
@@ -200,6 +213,7 @@ export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): 
       prompt,
       timeoutMs: REVIEW_TIMEOUT_MS,
       ...(signal ? { signal } : {}),
+      ...(beforeStart ? { beforeStart } : {}),
       input: {
         ...requestLockdown("boardReviewer"),
         ephemeral: true,

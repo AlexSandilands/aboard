@@ -164,6 +164,7 @@ export function loadInto(
   // Rows a board keeps once whatever brings them (a dedupe key, a pull request, a session read twice): the other board
   // already has them, from its own run or read, and the move adds nothing to its count.
   const once = new Set<MovedTable>([
+    "start_grants",
     "notifications",
     "sail_runs",
     "repo_pr_reviews",
