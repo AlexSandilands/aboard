@@ -43,6 +43,20 @@ describe("projects", () => {
     expect(codeOf(() => s.projects.resolve({}))).toBe("VALIDATION");
   });
 
+  it("reads a `/`-path by case on a Windows server too, as its key does", () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    onTestFinished(() => {
+      Object.defineProperty(process, "platform", platform);
+    });
+    const { services: s } = machineServer();
+    const unix = s.projects.create({ workspaceRoot: "/home/me/proj" });
+    const win = s.projects.create({ workspaceRoot: "C:\\Code\\acme" });
+    expect(s.projects.resolve({ workspacePath: "/home/me/proj/sub" }).id).toBe(unix.id);
+    expect(codeOf(() => s.projects.resolve({ workspacePath: "/home/me/PROJ" }))).toBe("NOT_FOUND");
+    expect(s.projects.resolve({ workspacePath: "c:/code/ACME/src" }).id).toBe(win.id);
+  });
+
   it("auto-creates unknown workspaces and rejects duplicates", () => {
     const { services: s, events } = machineServer();
     const created = s.projects.resolve({ workspacePath: "D:\\Repos\\api" }, { autoCreate: true });

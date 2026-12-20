@@ -188,11 +188,16 @@ function worktreeAt(path: string, root: string): WorktreeLocation | null {
 }
 
 /**
- * This computer as `sameFolderOn` and `insideFolderOn` take a machine, for reading `path`: a drive-letter path is read
- * the Windows way wherever it is named, as its key always is.
+ * This computer as `sameFolderOn` and `insideFolderOn` take a machine, for reading `path` by its shape, as its key is
+ * read (`normalizeWorkspaceKey`): a drive-letter or `\\server` path the Windows way wherever it is named, a path in
+ * backslashes the Windows way on Windows, and a `/`-path as written (by case too), even on Windows, so the two never
+ * disagree about which folder it is.
  */
 const thisComputerFor = (path: string): { platform: string } => ({
-  platform: /^[a-zA-Z]:([\\/]|$)/.test(path) ? "win32" : process.platform,
+  platform:
+    /^([a-zA-Z]:([\\/]|$)|\\\\|\/\/)/.test(path) || (process.platform === "win32" && path.includes("\\"))
+      ? "win32"
+      : "posix",
 });
 
 /**
