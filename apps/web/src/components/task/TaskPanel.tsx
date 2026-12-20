@@ -60,7 +60,7 @@ import {
   type TaskPanelLayout,
 } from "./sections.logic";
 import { TaskLayoutContext } from "./taskLayout";
-import { MachineNeedCallout, MachineOfflineCallout, useRunOn } from "./RunOn";
+import { MachineNeedCallout, MachineOfflineCallout, MovingLine, useRunOn } from "./RunOn";
 
 const MIN_WIDTH = 380;
 const DEFAULT_WIDTH = 540;
@@ -304,6 +304,7 @@ export function TaskPanelContent({
         onOpenPlanEditor={openPlanEditor}
       />
       <HeldOfflineCallout task={task} />
+      <MovingLine task={task} className="shrink-0 px-3 pt-2" />
       <MachineNeedCallout task={task} />
       <div className="min-h-0 flex-1">
         <PanelTaskLinksProvider>

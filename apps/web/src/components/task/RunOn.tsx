@@ -46,6 +46,7 @@ import {
   heldSinceText,
   machineNeed,
   machineUsable,
+  movingText,
   stuckPrHandOver,
   placementOf,
   ranLabel,
@@ -64,6 +65,7 @@ import {
   type RunOnOption,
 } from "./runOn.logic";
 import { useRunOnSetUp } from "./RunOnSetUp";
+import { useNow } from "~/hooks/useNow";
 
 // Where a task runs (docs/features/fleet.md#choosing-the-machine): the chip in the task panel's header,
 // the control in the hand-off window, the card's number and the callout for a machine that can't be reached.
@@ -280,6 +282,22 @@ export function StuckHandOverButton({ task }: { task: RunOnTask & Pick<TaskSumma
         ))}
       </MenuPopup>
     </Menu>
+  );
+}
+
+/**
+ * While the task waits for a machine it moved from, which may still start it (fleet.md#the-start-lease): one line,
+ * gone once that machine answers (the board says so) or its time runs out (this clock does).
+ */
+export function MovingLine({ task, className }: { task: Pick<TaskSummary, "hold" | "moving">; className?: string }) {
+  const now = useNow(15_000, Boolean(task.moving));
+  const text = movingText(task, now.getTime());
+  if (!text) return null;
+  return (
+    <p role="status" className={cn("flex min-w-0 items-center gap-1 text-2xs text-muted-foreground", className)}>
+      <ClockIcon aria-hidden className="size-3 shrink-0" />
+      <span className="truncate">{text}</span>
+    </p>
   );
 }
 

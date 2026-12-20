@@ -367,7 +367,12 @@ export function createHoldsService(
         return { granted: true };
       }),
     moving: (taskId, to) => movingFrom(taskId, to),
-    acknowledged: (taskId, machineId, below) => core.write(() => holds.dropGrants(taskId, machineId, below)),
+    acknowledged: (taskId, machineId, below) =>
+      core.write((fx) => {
+        holds.dropGrants(taskId, machineId, below);
+        // The task no longer waits for it to move: open browsers drop the line.
+        if (repos.tasks.get(taskId)) fx.task(taskId);
+      }),
     get: (taskId) => holds.get(taskId),
     generation: (taskId) => holds.generation(taskId),
     fence: (taskId) => holds.fence(taskId),
@@ -476,7 +481,10 @@ export function createHoldsService(
         // The task left at once, and this is the one report of its move (ADR 0042): there is nothing to wait for after.
         if (answers) holds.deleteLost(taskId, machineId);
         // It keeps the count the give-up carried: nothing it was granted before starts there any more (ADR 0048).
-        if (answers && loss) holds.dropGrants(taskId, machineId, loss.seq);
+        if (answers && loss) {
+          holds.dropGrants(taskId, machineId, loss.seq);
+          fx.task(taskId);
+        }
         const { stopped, left, pushed, kept } = report;
         if (stopped.length + left.length + pushed.length + kept.length === 0) return;
         fx.log(taskId, BOARD_ACTOR, "machine_gave_up", {

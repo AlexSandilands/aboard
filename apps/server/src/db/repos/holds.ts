@@ -337,6 +337,39 @@ export function createHoldsRepo(sql: Sql) {
           grantedAt: r.granted_at,
         }));
     },
+    /**
+     * Per task, the latest grant given below its count now (before it was placed, taken or stopped since) to a machine
+     * other than the one holding it: a machine it moved from that may still start it until that grant runs out.
+     */
+    movingFor(taskIds: readonly string[]): Map<string, StartGrantRecord> {
+      const rows = sql.all<{
+        task_id: string;
+        machine_id: string;
+        machine_name: string;
+        fence: number;
+        granted_at: string;
+      }>(
+        `SELECT g.task_id, g.machine_id, g.machine_name, g.fence, g.granted_at FROM start_grants g
+         LEFT JOIN task_fences f ON f.task_id = g.task_id
+         LEFT JOIN task_holds h ON h.task_id = g.task_id
+         WHERE g.task_id IN (SELECT value FROM json_each(?)) AND g.fence < coalesce(f.seq, 0)
+           AND g.machine_id IS NOT h.machine_id
+         ORDER BY g.granted_at`,
+        jsonList(taskIds),
+      );
+      return new Map(
+        rows.map((r) => [
+          r.task_id,
+          {
+            taskId: r.task_id,
+            machineId: r.machine_id,
+            machineName: r.machine_name,
+            fence: r.fence,
+            grantedAt: r.granted_at,
+          },
+        ]),
+      );
+    },
     /** The machine said it keeps the task's count at `below` or more: its grants under it are over. */
     dropGrants(taskId: string, machineId: string, below: number): void {
       sql.run("DELETE FROM start_grants WHERE task_id = ? AND machine_id = ? AND fence < ?", taskId, machineId, below);

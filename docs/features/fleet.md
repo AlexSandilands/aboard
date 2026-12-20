@@ -1963,6 +1963,9 @@ earlier.
   start: one with an unexpired grant at an older count. That ends when the old machine answers its give-up or a stop
   (`holds.acknowledged`, which drops its grants below the count it now keeps) or when its last grant runs out
   (`START_GRANT_MS` plus 10 seconds of slack from when Cortex answered it). Renewal at the old count is refused.
+  Meanwhile the task's card and panel say so in one line (`TaskSummary.moving`, `MovingLine`): "Moving to laptop when
+  engine answers, or at 10:42", or "Waiting for engine to let it go, or until 10:42" when no machine holds it. The
+  board drops it when the old machine answers; the browser's own clock, when the time passes.
 - **Removing a machine** revokes its credential at once. Its grants have no tie to the machine's row, so they outlive
   it and hold its tasks' new placements back until they run out.
 - **Unheld tasks.** A job of a task no machine holds (Any machine, a project that runs on a machine) is granted by the

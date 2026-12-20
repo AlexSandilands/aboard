@@ -87,6 +87,11 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     expect(waiting).toMatchObject({ granted: false, retryAt: new Date(grantedAt + GRANT_LASTS_MS).toISOString() });
     expect(waiting.granted || waiting.refusal).toContain("once engine has let it go");
     expect(board.services.holds.moving(task.id, laptop.machine.id)).toMatchObject({ fromName: "engine" });
+    // And the task says so, until when.
+    expect(board.services.tasks.summary(task.id).moving).toEqual({
+      fromName: "engine",
+      until: new Date(grantedAt + GRANT_LASTS_MS).toISOString(),
+    });
 
     // The grant ran out: laptop may start, and nothing is moving any more.
     later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
@@ -108,6 +113,7 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     await board.integrations.fleetSync.handBackFinished(machine.id);
     // Its give-up isn't waited for there: it stops what it had first.
     await expect.poll(() => board.services.holds.toGiveUp(machine.id), { timeout: 10_000 }).toEqual([]);
+    expect(board.services.tasks.summary(task.id).moving).toBeNull();
     expect(await ask(laptop.app, moved)).toEqual({ granted: true });
     // And engine's renewal at the count it was sent is refused for good.
     expect(await ask(runner, moved - 1)).toMatchObject({ granted: false, retryAt: null });
@@ -157,6 +163,20 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     await asOwner(() => board.integrations.fleetSync.handOver(task.id, laptop.machine.id, "user"));
     const waiting = await ask(laptop.app, fence());
     expect(waiting).toMatchObject({ granted: false, retryAt: new Date(grantedAt + GRANT_LASTS_MS).toISOString() });
+    later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
+    expect(await ask(laptop.app, fence())).toEqual({ granted: true });
+  });
+
+  it("makes a start elsewhere after a forced take-back wait as a reassign does", async () => {
+    const { board, runner, machine, laptop, task, ask, fence, link, later, clock } = await setup();
+    expect(await ask(runner, fence())).toEqual({ granted: true });
+    const grantedAt = clock.now.getTime();
+    await link(false);
+    board.services.disconnects.disconnected(machine.id);
+    await asOwner(() => board.integrations.fleetSync.release(task.id, { force: true }, "user"));
+    expect(board.services.holds.get(task.id)).toBeNull();
+    // Held by nobody now, and run on laptop next: it waits for engine all the same.
+    expect(await ask(laptop.app, fence())).toMatchObject({ granted: false });
     later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
     expect(await ask(laptop.app, fence())).toEqual({ granted: true });
   });
