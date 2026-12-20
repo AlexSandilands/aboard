@@ -117,7 +117,29 @@ export function repositoryRootOf(path: string): string {
 }
 
 /** A folder in no checkout, as a project is keyed by: as named, unless a `.` or `..` in it says only where it leads. */
-const plainFolderAt = (path: string): string => (hasDotSegment(path, process.platform) ? canonicalPath(path) : path);
+const plainFolderAt = (path: string): string => withoutDotSegments(path);
+
+/**
+ * `path` with its `.` and `..` segments taken out as this computer reads it, kept as spelled (a link stays a link) when
+ * that leads to the same folder, else where it leads: `..` after a link names the link target's parent, which only the
+ * file system knows. A path with none, or that isn't here, is returned as it is.
+ */
+function withoutDotSegments(path: string): string {
+  const platform = thisComputerFor(path).platform;
+  if (!hasDotSegment(path, platform) || !existsSync(path)) return path;
+  const separator = platform === "win32" ? /[\\/]/ : /\//;
+  const joiner = platform === "win32" && !path.includes("/") ? "\\" : "/";
+  const kept: string[] = [];
+  for (const part of path.split(separator)) {
+    if (part === ".") continue;
+    // Never above the root, or past a leading `..` of a relative path.
+    if (part === ".." && kept.length > 1 && kept.at(-1) !== "..") kept.pop();
+    else if (part !== "..") kept.push(part);
+  }
+  const spelled = kept.join(joiner) || joiner;
+  const real = canonicalPath(path);
+  return existsSync(spelled) && canonicalPath(spelled) === real ? spelled : real;
+}
 
 /**
  * Whether `path` is an existing folder git finds no repository for: none in it or any folder above it. A project rooted
@@ -195,7 +217,8 @@ function worktreeAt(path: string, root: string): WorktreeLocation | null {
  */
 const thisComputerFor = (path: string): { platform: string } => ({
   platform:
-    /^([a-zA-Z]:([\\/]|$)|\\\\|\/\/)/.test(path) || (process.platform === "win32" && path.includes("\\"))
+    /^([a-zA-Z]:([\\/]|$)|\\\\)/.test(path) ||
+    (process.platform === "win32" && (path.startsWith("//") || path.includes("\\")))
       ? "win32"
       : "posix",
 });
@@ -442,6 +465,23 @@ export function createProjectsService(
     return project && sameFolderOn(machine, project.onMachine!.folder, path) ? project : undefined;
   };
 
+  /**
+   * Refuses a folder a project can't be keyed by on its machine: one that isn't a full path as either kind of machine
+   * writes one (`/srv/app`, `C:\app`, `\\server\share`), or has a `.` or `..` in it, which only its machine can say where
+   * it leads and which the folder comparisons never take for any folder.
+   */
+  const assertMachineFolder = (onMachine: ProjectOnMachine) => {
+    if (!/^(\/|[a-zA-Z]:[\\/]|\\\\)/.test(onMachine.folder)) {
+      throw new AppError("VALIDATION", `${JSON.stringify(onMachine.folder)} isn't a folder's full path on its machine`);
+    }
+    if (hasDotSegment(onMachine.folder, repos.fleet.get(onMachine.machineId)?.platform ?? null)) {
+      throw new AppError(
+        "VALIDATION",
+        `${onMachine.folder} has a . or .. in it: name the folder it leads to on its machine`,
+      );
+    }
+  };
+
   /** Checks a machine and folder a project is to be keyed by: a machine of this board's, and no other project's. */
   const assertOnMachineFree = (onMachine: ProjectOnMachine, selfId?: string) => {
     const machine = repos.fleet.get(onMachine.machineId);
@@ -589,9 +629,9 @@ export function createProjectsService(
    * lookalike's project, and bring that back from the archive.
    */
   function matchPath(named: string): Project | undefined {
-    // `.` and `..` say only where they lead, so a path with one is matched there: `<worktree>/./apps` is the worktree's.
-    const path =
-      hasDotSegment(named, thisComputerFor(named).platform) && existsSync(named) ? canonicalPath(named) : named;
+    // `.` and `..` are taken out where that names the same folder, else the path is matched where it leads:
+    // `<worktree>/./apps` is the worktree's, and `<link>/./apps` its link's project.
+    const path = withoutDotSegments(named);
     const literal = holderHere(path);
     const location = mainCheckoutOf(path);
     const boundToWorktree =
@@ -685,19 +725,7 @@ export function createProjectsService(
               "A project is keyed by its repository or by a machine and folder, not both",
             );
           }
-          // An absolute path as either kind of machine writes one: `/srv/app`, `C:\app`, `\\server\share`.
-          if (!/^(\/|[a-zA-Z]:[\\/]|\\\\)/.test(onMachine.folder)) {
-            throw new AppError(
-              "VALIDATION",
-              `${JSON.stringify(onMachine.folder)} isn't a folder's full path on its machine`,
-            );
-          }
-          if (hasDotSegment(onMachine.folder, repos.fleet.get(onMachine.machineId)?.platform ?? null)) {
-            throw new AppError(
-              "VALIDATION",
-              `${onMachine.folder} has a . or .. in it: name the folder it leads to on its machine`,
-            );
-          }
+          assertMachineFolder(onMachine);
           const archived = matchOnMachine(onMachine.machineId, onMachine.folder, true);
           if (archived?.archivedAt) {
             // Found by the looser key (`a\b` as `a/b`), so brought back only when its machine names the same folder.
@@ -809,6 +837,7 @@ export function createProjectsService(
           if (id === storedGeneralId()) {
             throw new AppError("VALIDATION", "The General project belongs to no folder");
           }
+          assertMachineFolder(input.onMachine);
           assertOnMachineFree(input.onMachine, id);
           // A remote seen in the folder it had is the old folder's, unless the folder stays.
           const same =

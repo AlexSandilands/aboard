@@ -354,6 +354,18 @@ describe("projects", () => {
       expect(s.projects.create({ onMachine: { machineId: gone, folder: "/srv/repo/inside/" } }).id).toBe(inside.id);
     });
 
+    it("refuses to move a project to a folder that isn't a full path or has `..` in it", () => {
+      const { s, engine } = cloud();
+      const site = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
+      for (const folder of ["/srv/repo/../other", "srv/other", "/srv/./other"]) {
+        expect({
+          folder,
+          code: codeOf(() => s.projects.update(site.id, { onMachine: { machineId: engine, folder } })),
+        }).toEqual({ folder, code: "VALIDATION" });
+      }
+      expect(s.projects.get(site.id).onMachine).toMatchObject({ machineId: engine, folder: "/srv/site" });
+    });
+
     it("runs only on its machine, and re-points or re-keys by its repository", () => {
       const { s, engine, bridge } = cloud();
       const site = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/site" } });
@@ -776,6 +788,32 @@ describe("repositoryRootOf", () => {
       expect(s.projects.resolveOrCreate({ workspacePath: apps })).toEqual({ project: made.project, created: false });
     },
   );
+
+  it("keeps a project bound through a link for a path with `.` in it, and finds it again", () => {
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "real"));
+    mkdirSync(join(root, "real", "apps"));
+    // A junction on Windows, which needs no rights there; a link elsewhere.
+    symlinkSync(join(root, "real"), join(root, "code"), "junction");
+    const through = `${join(root, "code")}/./apps`;
+    const s = machineServer().services;
+    const made = s.projects.resolveOrCreate({ workspacePath: through });
+    expect(made).toMatchObject({ created: true, project: { workspaceRoot: join(root, "code") } });
+    expect(s.projects.resolveOrCreate({ workspacePath: through })).toEqual({ project: made.project, created: false });
+    // The real folder's archived project stays archived: the link's own project is the one bound there.
+    const real = s.projects.create({ workspaceRoot: join(root, "real") });
+    s.projects.update(real.id, { archived: true });
+    expect(s.projects.resolveOrCreate({ workspacePath: through }).project.id).toBe(made.project.id);
+    expect(s.projects.get(real.id).archivedAt).not.toBeNull();
+  });
+
+  // POSIX: Linux reads `//srv` as a path of its own, with a backslash part of a name.
+  it.skipIf(process.platform === "win32")("reads a path starting `//` the POSIX way off Windows", () => {
+    const s = machineServer().services;
+    s.projects.create({ workspaceRoot: "//srv/repo/inside" });
+    expect(s.projects.knows({ workspacePath: "//srv/repo\\inside" })).toBe(false);
+    expect(s.projects.knows({ workspacePath: "//srv/repo/inside/apps" })).toBe(true);
+  });
 
   it.skipIf(process.platform === "win32")("brings back no archived folder for `..` that leads out of it", () => {
     const root = tempFolder();
