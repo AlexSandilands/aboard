@@ -43,7 +43,7 @@ import { createBucketCopies } from "./bucketCopies.ts";
 import { copySettings } from "./copySettings.ts";
 import { boardConfig, boardFolder, removeBoardFiles } from "./folders.ts";
 import { boardLabel } from "./label.ts";
-import { createSharedMachines, type MachineBoard } from "./machines.ts";
+import { createSharedMachines, type MachineBoard } from "./boardMachines.ts";
 import { createMirror, takeIn } from "./mirror.ts";
 import { startArchived, startWork } from "./runtime.ts";
 import { BOARD_DB_FILE, SERVER_DB_FILE } from "./onDisk.ts";

@@ -40,7 +40,7 @@ const BOARD_TOKEN = ["board", "test", "value"].join("-");
 const RUN_TOKEN = ["run", "test", "value"].join("-");
 import { GUARD_HOOK_NAME, GUARD_REPLACED_NOTE, type ProbeHooks } from "./pushGuard.ts";
 import { createMachineRunner } from "../fleet/runner/runnerWork.ts";
-import { createSailRunner, headlessRun } from "./runner.ts";
+import { createSailRunner, headlessRun } from "./actions.ts";
 import { folderKey } from "./worktrees.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
 import { MachineWaitError, RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";

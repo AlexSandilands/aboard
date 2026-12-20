@@ -7,7 +7,7 @@ import type { ServerMoves } from "../serverMoves/index.ts";
 import type { ServerData } from "../services/core.ts";
 import type { AppSignInCodes } from "../services/appSignIn.ts";
 import type { FailureLimit } from "../services/failureLimit.ts";
-import type { SharedMachines } from "./machines.ts";
+import type { SharedMachines } from "./boardMachines.ts";
 import type { OthersOnMachine } from "../sail/limits.ts";
 
 // What a board knows of the server it is on (ADR 0033). A board needs none of it to do its own work; what has to look

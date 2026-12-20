@@ -192,7 +192,7 @@ export const NEED_WORDS: Record<OperationNeed, string> = {
 };
 
 /**
- * What a headless run asks of its provider, as the server builds it (sail/runner.ts) and an automation's form
+ * What a headless run asks of its provider, as the server builds it (sail/actions.ts) and an automation's form
  * shows it. The one place a run's shape becomes needs, so the resolver, the picker and a provider check can't drift.
  */
 export interface RunShape {

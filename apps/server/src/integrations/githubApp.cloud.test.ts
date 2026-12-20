@@ -370,7 +370,7 @@ describe("an epic's integration branch on a cloud server", () => {
         input: { repositoryId: "R_kay/board", name: `refs/heads/${branch}`, oid: "oid-kay/board-main" },
       },
     ]);
-    // Its tasks carry the branch, which a machine starts them from as it does at home (sail/runner.test.ts).
+    // Its tasks carry the branch, which a machine starts them from as it does at home (sail/actions.test.ts).
     const child = h.services.tasks.create({ title: "Pay", projectId: epic.projectId, epicId: epic.id });
     expect(h.services.tasks.summary(child.id).integrationBranch).toBe(branch);
     // Back to main and on again: the branch is there, and used as it is.

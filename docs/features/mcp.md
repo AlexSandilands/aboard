@@ -181,7 +181,7 @@ Every tool validates its input with zod and calls a service; none holds rules of
 
 ### Machines
 
-`mcp/machines.ts` holds what agents are told about the machine a task runs on
+`mcp/machineNames.ts` holds what agents are told about the machine a task runs on
 ([Choosing a machine on Cortex](fleet.md#choosing-a-machine-on-cortex)). The choice is the user's, and every text says so: an agent passes on the
 machine the user named, and never picks one.
 
@@ -624,7 +624,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `apps/server/src/mcp/boardRouting.ts` | Which board a call is for, `list_boards` and the `board` argument     |
 | `apps/server/src/mcp/cortexTools.ts`  | `CORTEX_INSTRUCTIONS` and the tools Cortex refuses                   |
 | `apps/server/src/mcp/runnerTools.ts`  | A runner's tools: `PASS_THROUGH_INSTRUCTIONS`, every call passed on to Cortex |
-| `apps/server/src/mcp/machines.ts`     | The `machine` field and what agents are told of where a task runs    |
+| `apps/server/src/mcp/machineNames.ts`     | The `machine` field and what agents are told of where a task runs    |
 | `apps/server/src/mcp/connectorTools.ts` | The connector's tools, instructions, hints and board line          |
 | `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
 | `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |

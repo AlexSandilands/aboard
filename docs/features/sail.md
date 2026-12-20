@@ -2119,7 +2119,7 @@ automation runs headless rather than failing, and a nudge the machine can't deli
 ([T3 Code threads from Sail](fleet.md#t3-code-threads-from-sail)). The rest of this section is what happens on whichever
 machine runs it.
 
-An agent action calls `ctx.runner.start({ run, prompt, operation, options, … })` (`sail/runner.ts`); `operation` is what the run's model is resolved for ([Models](#models)). The engine
+An agent action calls `ctx.runner.start({ run, prompt, operation, options, … })` (`sail/actions.ts`); `operation` is what the run's model is resolved for ([Models](#models)). The engine
 binds the run's `update` into it, so the session, thread or worktree is on the run as soon as it exists, and a
 run that fails afterwards still shows it. A runner throws when the work couldn't be done, and the run fails
 with that error.
@@ -2251,7 +2251,7 @@ Each harness has a `HeadlessDriver` (`integrations/headlessAgent.ts` for Claude 
 for the others): either a one-shot CLI (`args` + `parse`) or a driver that implements `run(job)` itself for a
 conversation protocol, plus what it can be held to. Every headless call goes through one `HeadlessExecutor` seam
 (`integrations/headlessExecutor.ts`), built once in `integrations/index.ts` with the process runner and run-tool
-minter and handed to every caller: the Sail runner (`sail/runner.ts`), the board reviewer
+minter and handed to every caller: the Sail runner (`sail/actions.ts`), the board reviewer
 (`headlessReview.ts`), issue import (`headlessImport.ts`, both via `structuredRun.ts`), settings Ask
 (`settingsAsk.ts`) and, on a machine, project checklists (`fleet/runner/checklistOperation.ts`). For an argv driver, the executor runs
 `withDriverArgs` + `runAgent` + `parse` (preserving Claude Code's tighter `headlessArgs` and `importArgs` where a
@@ -3034,7 +3034,7 @@ where the run happens as well as its model:
 
 - `{ model, runs? }`: a `ModelChoice`, and for a provider's model `runs: "headless"` (a stored `terminal` runs
   headless too). With no `runs` (a tier or custom model) the automation's runner applies. The model sits above the automation's Model
-  field (`taskChoiceModel`, read by `runContext` in `sail/runner.ts`), so a task can run on a model its
+  field (`taskChoiceModel`, read by `runContext` in `sail/actions.ts`), so a task can run on a model its
   automation doesn't.
 - `{ t3: { selection, label } }` (`T3ModelBinding`): a T3 Code model. The run is a T3 thread on that model:
   `startT3` passes the selection as `AutoLaunchChoice.modelSelection`, which wins over the tier's suggestion; a T3
@@ -3384,7 +3384,7 @@ while the key is set at that scope) removes the key so it inherits.
 | `apps/web/src/components/sail/fleet.logic.ts`                                                                                           | Pause Sail not yet delivered                                                                                                                                                                             |
 | `apps/server/src/services/sail.ts`                                                                                                      | Settings, pause, scopes, the run lifecycle and restart recovery                                                                                                                                          |
 | `apps/server/src/sail/types.ts`                                                                                                         | `Automation`, `Candidate`, `Runner`, `RunnerRequest`                                                                                                                                                     |
-| `apps/server/src/sail/runner.ts`                                                                                                        | The T3, nudge and headless runners and the runner choice                                                                                                                                                 |
+| `apps/server/src/sail/actions.ts`                                                                                                        | The T3, nudge and headless runners and the runner choice                                                                                                                                                 |
 | `apps/server/src/sail/runnerOptions.ts`                                                                                                 | The runner options every agent automation shares                                                                                                                                                         |
 | `apps/server/src/sail/worktrees.ts`, `cleanup.ts`                                                                                       | Headless runs' worktrees and their removal                                                                                                                                                               |
 | `apps/server/src/sail/pushGuard.ts`                                                                                                     | The push guard of a worktree and of a run with no task: the config and folder guards, the probe that picks one, the hash check                                                                           |

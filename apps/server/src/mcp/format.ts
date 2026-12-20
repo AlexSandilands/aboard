@@ -1020,7 +1020,7 @@ export function renderTaskDetail(
     modelSettings?: ModelSettings;
     /** For a Done task: its epic's branch while its code is only there (epicBranchOf), so it isn't read as on main. */
     epicBranch?: string | null;
-    /** The line that says where the task runs, when no machine holds it (mcp/machines.ts). */
+    /** The line that says where the task runs, when no machine holds it (mcp/machineNames.ts). */
     machineLine?: string | null;
     /** Which board the task is on (boardWhere), under its project. */
     boardLine?: string | null;

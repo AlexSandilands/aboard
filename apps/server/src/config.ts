@@ -312,7 +312,7 @@ function cloudHomes(homeDir: string): LocalHomes {
 }
 
 /**
- * The configs of the servers of a machine's background service (service/supervisor.ts). The runner's are the ones it
+ * The configs of the servers of a machine's background service (osService/supervisor.ts). The runner's are the ones it
  * has on its own, so an install from before the service held more carries on. Cortex's has names of its own, and its
  * folder is made only once it is switched on.
  *

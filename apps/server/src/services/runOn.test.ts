@@ -3,7 +3,7 @@ import { RUN_HERE, type MachineRoute } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { AppError } from "../errors.ts";
 import { renderTaskDetail } from "../mcp/format.ts";
-import { machineLine } from "../mcp/machines.ts";
+import { machineLine } from "../mcp/machineNames.ts";
 import { taskRunsOn } from "./runOn.ts";
 import { createTestHarness } from "../test/harness.ts";
 

@@ -13,7 +13,7 @@ import { RUN_TOOLS_PATH } from "../mcp/runTools.ts";
 import { createGitFixture } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { createSailRunner } from "./runner.ts";
+import { createSailRunner } from "./actions.ts";
 
 // A run on the board's run tools from end to end: the real runner mints the token and writes the config, a fake CLI
 // connects to `/mcp/run` exactly as the config tells it and reads a large PR in full, and the token is gone after.

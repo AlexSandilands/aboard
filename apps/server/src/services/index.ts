@@ -59,7 +59,7 @@ import { createJoinCodesService } from "./joinCodes.ts";
 import { createWorkPlacesService } from "./workPlaces.ts";
 import { createFleetService, shareMachineChanges } from "./fleet.ts";
 import { createMachineTrustService } from "./machineTrust.ts";
-import type { SharedMachines } from "../boards/machines.ts";
+import type { SharedMachines } from "../boards/boardMachines.ts";
 import { createReplacementsService } from "./replacements.ts";
 import { createNotificationsService, type ResolveMatch } from "./notifications.ts";
 import { createPlans, type PlansModule } from "./plans.ts";

@@ -3,7 +3,7 @@ import { boardUrlOf, loadConfig, serviceConfigs } from "./config.ts";
 import { RESTART_EXIT_CODE } from "./fleet/runner/selfUpdate.ts";
 import { installLogStamp } from "./logging.ts";
 import { startServer } from "./server.ts";
-import { createSupervisor } from "./service/supervisor.ts";
+import { createSupervisor } from "./osService/supervisor.ts";
 
 /** Set when running as an Electron utilityProcess; the desktop shell talks to us over it. */
 interface ParentPort {
@@ -92,7 +92,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
 
 /**
  * Runs this machine's background service as this process until it is told to stop: the runner and this computer's
- * Cortex, whichever are switched on (service/supervisor.ts).
+ * Cortex, whichever are switched on (osService/supervisor.ts).
  */
 export async function runService(env: NodeJS.ProcessEnv): Promise<void> {
   installLogStamp();

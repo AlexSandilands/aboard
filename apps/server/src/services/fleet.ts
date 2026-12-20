@@ -70,7 +70,7 @@ export interface FleetService {
   /** A prefix no machine has, from `name`. */
   suggestPrefix(name: string): string;
   /**
-   * Takes up a machine of the server's list (boards/machines.ts, ADR 0038): what is the server's goes over this board's
+   * Takes up a machine of the server's list (boards/boardMachines.ts, ADR 0038): what is the server's goes over this board's
    * row, which keeps what it heard and its own prefix. One new here gets the list's prefix if no machine has it here.
    */
   mirror(machine: ServerMachineRecord): MachineRecord;
@@ -109,7 +109,7 @@ function sharingInMemory(): SessionSharing {
 }
 
 /**
- * Tells the server's list of machines (boards/machines.ts) of every machine this board wrote, once the write has
+ * Tells the server's list of machines (boards/boardMachines.ts) of every machine this board wrote, once the write has
  * committed: whichever service wrote it, and also a row it only stamped, which the list sees is unchanged.
  */
 export function shareMachineChanges(

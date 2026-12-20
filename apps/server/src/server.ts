@@ -69,7 +69,7 @@ export interface RunningServer {
   localRunner: LocalRunner | null;
 }
 
-/** A machine's background service (service/supervisor.ts) as its servers see it; its runner is null while off. */
+/** A machine's background service (osService/supervisor.ts) as its servers see it; its runner is null while off. */
 export interface ServiceParts {
   runner: () => RunningServer | null;
   /** The config the service starts this computer's Cortex with: a server move to this machine starts it so first. */

@@ -26,7 +26,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
-import { needsHeadless } from "../../sail/runner.ts";
+import { needsHeadless } from "../../sail/actions.ts";
 import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
 import { RunAbandonedError, type Runner, type RunnerRequest, type RunPatch } from "../../sail/types.ts";
 import { AppError } from "../../errors.ts";

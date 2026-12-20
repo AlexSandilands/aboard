@@ -124,7 +124,7 @@ A runner has to outlive the terminal that started it. `<id>-server service insta
 the user's, with no root needed.
 
 **One process, two servers** ([ADR 0027](../decisions/0027-runners-connect-outward.md)). The service runs
-`<id>-server --service` (`runService`, `service/supervisor.ts`), which holds a `startServer` for each part
+`<id>-server --service` (`runService`, `osService/supervisor.ts`), which holds a `startServer` for each part
 (`ServicePart`), with a data dir each:
 
 | Part     | What it is                                        | Data dir, port, listening                                                                                                         | Unless switched |
@@ -147,7 +147,7 @@ the user's, with no root needed.
   taken for an old board, unpaired or not, and the runner stays in its folder once the old one is removed. A runner
   refuses to run on an old board's folder or an unclear one, `RUNNER_HOME` included.
 - **Switching.** `<id>-server service runner|cortex on|off` writes `service.json` in the runner's data dir
-  (`service/switches.ts`), which the service looks at every 2 seconds, so nothing restarts and the other part carries
+  (`osService/switches.ts`), which the service looks at every 2 seconds, so nothing restarts and the other part carries
   on. One switched off stops once its runs have ended; `--now` ends them. A file from before that names a `server` part
   has that switch dropped: the old board server's boards are read by this computer's Cortex ([board moves](board-moves.md)).
 - **A part that can't start** is tried again every 15 seconds and leaves the other alone. One never starts on a data dir
@@ -506,7 +506,7 @@ session's transcript and a pasted image, stay far below it.
   says `asks: true`, which the runner writes in `connection.json` (`cortex`), and the machine then sends
   `ask {id, board, method}` with the params as its body; Cortex answers `answer {id, ok, error?}` with the result as the
   body, in any order. Cortex answers only on the connection in place, after `welcome`, with the credential still active,
-  and only for a board that lists the machine (`boards/machines.ts`, `fleetSync.ask`); board `null` is the one the
+  and only for a board that lists the machine (`boards/boardMachines.ts`, `fleetSync.ask`); board `null` is the one the
   machine knows the server by. Once that board is archived, no other answers in its place: `findTask` finds nothing
   there, so a task of another board is still that board's alone, and anything else for it is refused. Any other archived or deleted board finds nothing either, so its store left on the machine never holds up a number; one that couldn't be opened is still asked, and refuses. The methods are `callTool` ([tools on a machine](#tools-on-a-machine)), `attachment` (a
   task's image, for an agent there), `findTask` (which task a reference names, for
@@ -2402,7 +2402,7 @@ A server with [several boards](boards.md) has one list of machines, and each wor
 
 **The server's list.** What is the machine's (its name, note, route, credential, contact, limits) is in
 `server.sqlite` (`machines`, `db/repos/serverMachines.ts`), written by whichever board changed it and copied to the
-others (`boards/machines.ts`). Each board keeps a row with the same id in its own `fleet` table, which its holds, its
+others (`boards/boardMachines.ts`). Each board keeps a row with the same id in its own `fleet` table, which its holds, its
 log position and its runs point at, with its own prefix and what it last heard. One connection carries every board's
 calls.
 
@@ -2412,7 +2412,7 @@ front door gives to that board's store, `<runner data dir>/boards/<board id>/`, 
 folder mapping and its worktrees are one board's alone. What is the machine's is done once: logins, T3 Code, its name,
 updates (which wait for every store's runs). A runner from before this (without `boards`) works for the board it joined
 only; every other board says it needs an update. Before a board is deleted, each machine drops its store
-(`DELETE /fleet/stores/:boardId`, `dropStores` in `boards/machines.ts`); a machine offline then keeps it. A machine
+(`DELETE /fleet/stores/:boardId`, `dropStores` in `boards/boardMachines.ts`); a machine offline then keeps it. A machine
 refuses while work for the board goes on there, or while a worktree in the store has changes that aren't committed
 (`uncommittedWork`), and its refusal keeps the board, with the machine's reason. Git removes the clean worktrees first,
 so their branches stay. While the store is being removed it takes no call, the server's or an agent's (409, `answerBy` in
@@ -2423,7 +2423,7 @@ closes.
 (`PUT /api/fleet/:id/boards/:boardId {on}`, `machine_boards.off_at`). Off, it takes nothing new from that board (the
 wait reason `not-for-board`) and finishes what it holds for it. With only one board running there is no table to show
 the switch or the board's own limits in, so neither applies until another board runs again, when both are back as they
-were (`alone()` in `boards/machines.ts`).
+were (`alone()` in `boards/boardMachines.ts`).
 
 **Limits.** The machine's limits are for all its boards together (`machines.sail_limits_json`; null follows the
 default board's Sail limits). A board can set its own under them (`machine_boards.sail_limits_json`,
@@ -2565,9 +2565,9 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/logging.ts`                                                                | The log stamp, the `[runner]` scope of a server in another's process, `scrub`                                                                      |
 | `apps/server/src/config.ts`                                                                 | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind`                                                                   |
 | `apps/server/src/localRunner.ts`                                                            | This computer's runner, inside the local Cortex's process                                                                                          |
-| `apps/server/src/service/cli.ts`                                                            | `service install`, `uninstall`, `status`, `runner` and `cortex` `on` and `off`                                                                     |
-| `apps/server/src/service/supervisor.ts`, `switches.ts`                                      | The service's parts, and the file that switches them                                                                                               |
-| `apps/server/src/service/definitions.ts`                                                    | The systemd unit and launchd plist                                                                                                                 |
+| `apps/server/src/osService/cli.ts`                                                            | `service install`, `uninstall`, `status`, `runner` and `cortex` `on` and `off`                                                                     |
+| `apps/server/src/osService/supervisor.ts`, `switches.ts`                                      | The service's parts, and the file that switches them                                                                                               |
+| `apps/server/src/osService/definitions.ts`                                                    | The systemd unit and launchd plist                                                                                                                 |
 | `packages/contracts/src/machineService.ts`                                                  | The service's unit name, flag and switches, and `localCortexEnv`, which the desktop app reads too                                                  |
 | `packages/contracts/src/runnerInstall.ts`                                                   | The release's file names and URL, the install command and script                                                                                   |
 | `packages/contracts/src/fleetConnection.ts`                                                 | The connection a machine opens: its path, messages and what it may ask for                                                                         |
@@ -2587,7 +2587,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/http/addresses.ts`                                                         | Loopback, tailnet, private or public; which connections a server listening beyond loopback takes; the join address                                 |
 | `apps/server/src/fleet/cortex/fleetClient.ts`                                               | Cortex's client: id and protocol checks over the connection                                                                                        |
 | `apps/server/src/services/fleet.ts`                                                         | The machines as stored; prefixes                                                                                                                   |
-| `apps/server/src/boards/machines.ts`, `db/repos/serverMachines.ts`                          | The server's list of machines, which boards each works for, and its limits (ADR 0038)                                                              |
+| `apps/server/src/boards/boardMachines.ts`, `db/repos/serverMachines.ts`                          | The server's list of machines, which boards each works for, and its limits (ADR 0038)                                                              |
 | `apps/server/src/fleet/runner/stores.ts`, `route.ts`, `share.ts`                                  | A store for each board on the runner, which store an agent's call is for, what the other stores use of the machine                                 |
 | `apps/server/src/fleet/cortex/index.ts`                                               | Admitting and placing a connecting machine, one link per machine, status and update requests, removing                                             |
 | `apps/server/src/fleet/cortex/link.ts`, `tunnel.ts`                                   | The link's state, its waits and checks; opening the route                                                                                          |

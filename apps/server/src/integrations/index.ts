@@ -36,7 +36,7 @@ import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
 import { ensureEpicBranch } from "../sail/epicBranch.ts";
 import { createSailEngine } from "../sail/engine.ts";
-import { createSailRunner } from "../sail/runner.ts";
+import { createSailRunner } from "../sail/actions.ts";
 import type { Automation, Runner } from "../sail/types.ts";
 import type { RunShell } from "./shellCommand.ts";
 import type { RunScript } from "./scriptRunner.ts";

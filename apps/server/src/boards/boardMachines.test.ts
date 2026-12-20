@@ -17,7 +17,7 @@ import { asOwner } from "../test/signIn.ts";
 import { asRequester } from "../services/requester.ts";
 import { SERVER_DB_FILE } from "./onDisk.ts";
 import type { BoardHost } from "./host.ts";
-import { askedBoard, type MachineBoard } from "./machines.ts";
+import { askedBoard, type MachineBoard } from "./boardMachines.ts";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 
 // The machines of a server with several boards (ADR 0038): one list, one connection, a store for each board there.

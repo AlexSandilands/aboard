@@ -12,7 +12,7 @@ import {
   type ChecklistProposal,
 } from "@repo/contracts";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSailRunner } from "../sail/runner.ts";
+import { createSailRunner } from "../sail/actions.ts";
 import { createRunTokens, RUN_SERVER_NAME, RUN_TOKEN_ENV, type RunToolScope } from "../mcp/runTokens.ts";
 import { createGitFixture } from "../test/gitRepo.ts";
 import { createTestHarness } from "../test/harness.ts";

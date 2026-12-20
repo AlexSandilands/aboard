@@ -170,7 +170,7 @@ switch to, an archived one and one that can't be opened, with `local` sign-in or
 | `apps/server/src/boards/front.ts`                      | Which board a request is for, handed to that board's app                                              |
 | `apps/server/src/boards/runtime.ts`                    | What a board does by itself once the server listens, and what an archived one keeps doing             |
 | `apps/server/src/boards/types.ts`                      | What a board knows of its server (`AppContext.server`)                                                |
-| `apps/server/src/boards/machines.ts`, `machineShare.ts` | The server's machines, each board's row of them, and one machine's limits across every board         |
+| `apps/server/src/boards/boardMachines.ts`, `machineShare.ts` | The server's machines, each board's row of them, and one machine's limits across every board         |
 | `apps/server/src/boards/mirror.ts`                     | The first board's copy of what is the server's, for older versions                                    |
 | `apps/server/src/boards/copySettings.ts`               | `COPIED_SETTINGS`, what a new board takes from another                                                |
 | `apps/server/src/boards/label.ts`                      | `boardLabel`                                                                                          |
