@@ -382,7 +382,7 @@ export function createAttachmentsService(
       if (!existsSync(dir)) return;
       for (const name of readdirSync(dir)) {
         if (name === PENDING_DIR || name === FETCHED_DIR || repos.tasks.getAny(name)) continue;
-        // A task a runner gave back keeps its files a day, so the board can still copy them.
+        // A folder of no task here is an orphan: removed once it is older than the TTL, with no grace for a hand-back.
         const path = join(dir, name);
         if (statSync(path).mtimeMs > Date.now() - PENDING_TTL_MS) continue;
         rmSync(path, { recursive: true, force: true });
