@@ -149,7 +149,7 @@ the server also listens on `<data dir>/serve/tailscale.sock`, in a folder only t
 user's program can't. A program running as the server's own user can, and the socket can't tell it from serve: it is
 the owner then, as it already is by reading `server.sqlite` or the sign-in secret beside it. So the guide and the
 wizard say not to run agents as that user, and point to a passkey where they do. The login header is believed only on a request that came in on that socket
-(`http/serveSocket.ts`, `integrations/signIn/tailscale.ts`); over loopback or the network it names nobody. To a
+(`integrations/signIn/serveSocket.ts`, `integrations/signIn/tailscale.ts`); over loopback or the network it names nobody. To a
 socket serve sends `Host: localhost` and the address the browser asked for in `X-Forwarded-Host`, so on the socket the
 guard checks that one, which has to be there. Machines connect through the socket too: it upgrades `/fleet/connect`
 as the port does. The request

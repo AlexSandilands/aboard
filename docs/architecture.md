@@ -137,7 +137,7 @@ the return key
 ([ADR 0026](decisions/0026-cortex-sign-in-and-devices.md), [ADR 0035](decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md),
 [Cortex](features/cortex.md#the-guard)). Host must be the server's own address, and so must an Origin, when there is one.
 With Tailscale sign-in, a request that came in on `serve/tailscale.sock` is checked by its `X-Forwarded-Host` instead,
-which serve always sets there; only on that socket is serve's login header believed (`http/serveSocket.ts`,
+which serve always sets there; only on that socket is serve's login header believed (`integrations/signIn/serveSocket.ts`,
 [Tailscale](features/cortex.md#tailscale)).
 
 - **`local` sign-in:** a caller on this computer needs no credential and is the owner. Its checks are the localhost

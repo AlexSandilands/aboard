@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { relative, sep } from "node:path";
 import { serve } from "@hono/node-server";
-import { listenForServe } from "./http/serveSocket.ts";
+import { listenForServe } from "./integrations/signIn/serveSocket.ts";
 import { WebSocketServer } from "ws";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Context, Hono } from "hono";

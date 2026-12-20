@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { BRAND, FLEET_CONNECT_PATH, SIGN_IN_PAGE_PATH } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Config } from "./config.ts";
-import { serveSocketPath } from "./http/serveSocket.ts";
+import { serveSocketPath } from "./integrations/signIn/serveSocket.ts";
 import { startServer } from "./server.ts";
 import { runningServerUrl } from "./serverFile.ts";
 import { withoutProcesses } from "./test/harness.ts";

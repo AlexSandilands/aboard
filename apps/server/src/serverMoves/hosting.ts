@@ -26,7 +26,7 @@ import { runningServer } from "../serverFile.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
 import { boardAddress } from "../fleet/shared/addresses.ts";
 import { moveOrigin } from "./receiver.ts";
-import { serveSocketPath } from "../http/serveSocket.ts";
+import { serveSocketPath } from "../integrations/signIn/serveSocket.ts";
 import { readPrivateJson } from "../privateFile.ts";
 import { SERVER_DATA_ITEMS, serverMovesRoot } from "./snapshot.ts";
 import { removeSignInFile, signInFilePath, writeSignInFile, type StoredSignIn } from "./signInFile.ts";

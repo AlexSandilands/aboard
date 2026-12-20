@@ -42,7 +42,7 @@ const tailnet = () =>
 
 /**
  * A browser on a tailnet device, signed in to Tailscale as `login`, reaching the server through `tailscale serve`, which
- * connects to the server's own socket (http/serveSocket.ts): the connection has no address.
+ * connects to the server's own socket (integrations/signIn/serveSocket.ts): the connection has no address.
  */
 const deviceAs = (h: ReturnType<typeof tailnet>, login?: string) =>
   testBrowser(h, { origin: ORIGIN, headers: serve(login), throughServe: true });
