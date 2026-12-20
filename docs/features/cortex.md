@@ -1263,7 +1263,7 @@ so its Folder row and placement read it as they read any project's folder there.
 | `apps/server/src/mcp/cortexTools.ts`                                                        | `CORTEX_INSTRUCTIONS` and the tools that refuse                                        |
 | `packages/contracts/src/fleet/workPlace.ts`, `apps/server/src/services/machines/workPlaces.ts`             | Where work without a task runs, and which machine has it                               |
 | `apps/server/src/fleet/cortex/workWait.ts`                                            | Why it doesn't run now, and `GET /api/sail/places`                                     |
-| `apps/server/src/fleet/cortex/remoteWork.ts`, `runnerWork.ts`                         | Runs sent to a machine: the server's side and the machine's                            |
+| `apps/server/src/fleet/cortex/remoteWork.ts`, `fleet/runner/runnerWork.ts`             | Runs sent to a machine: the server's side and the machine's                            |
 | `apps/server/src/mcp/sentRunTools.ts`                                                       | The board tools of a run on a machine                                                  |
 | `apps/server/src/services/automationRequests.ts`, `mcp/tools/automations.ts`                | What agents write, and the owner's yes                                                 |
 | `apps/server/src/services/repoPrReviews.ts`                                                 | Other people's pull requests, reviewed here or by a machine                            |
