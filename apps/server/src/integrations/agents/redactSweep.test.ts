@@ -20,6 +20,9 @@ const WHERE: Record<string, (key: string) => string> = {
   "in a temp folder's name": (k) => `/tmp/aboard-ops-${k}/nope`,
   "in a macOS temp path": (k) => `/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v2x1y0z9/T/${k}/work`,
   "in a Windows temp path": (k) => `C:/Users/RUNNER~1/AppData/Local/Temp/${k}`,
+  // And in the folders a temp root has before its own: macOS's two, a Windows user's.
+  "in a macOS temp root": (k) => `/var/folders/xy/${k}/T/aboard-runner-AbC123/work`,
+  "as a Windows user's folder": (k) => `C:/Users/${k}/AppData/Local/Temp/aboard-ops-Qw3Er5/nope`,
 };
 
 /**
@@ -36,6 +39,8 @@ const LET_THROUGH: Record<string, number> = {
   "16-byte base64, in a temp folder's name": 9_629,
   "16-byte base64, in a macOS temp path": 7,
   "16-byte base64, in a Windows temp path": 6_912,
+  "16-byte base64, in a macOS temp root": 16_999,
+  "16-byte base64, as a Windows user's folder": 49_974,
   "16-byte base64url, bare": 50_000,
   "16-byte base64url, in a link": 17_010,
   "16-byte base64url, after a numeric id": 57,
@@ -43,6 +48,8 @@ const LET_THROUGH: Record<string, number> = {
   "16-byte base64url, in a temp folder's name": 6_613,
   "16-byte base64url, in a macOS temp path": 7,
   "16-byte base64url, in a Windows temp path": 6_912,
+  "16-byte base64url, in a macOS temp root": 0,
+  "16-byte base64url, as a Windows user's folder": 1_448,
   "24-byte base64, bare": 7_077,
   "24-byte base64, in a link": 7_059,
   "24-byte base64, after a numeric id": 3_963,
@@ -50,6 +57,8 @@ const LET_THROUGH: Record<string, number> = {
   "24-byte base64, in a temp folder's name": 3_501,
   "24-byte base64, in a macOS temp path": 0,
   "24-byte base64, in a Windows temp path": 4_938,
+  "24-byte base64, in a macOS temp root": 0,
+  "24-byte base64, as a Windows user's folder": 4_180,
   "24-byte base64url, bare": 5_923,
   "24-byte base64url, in a link": 1_256,
   "24-byte base64url, after a numeric id": 1,
@@ -57,6 +66,8 @@ const LET_THROUGH: Record<string, number> = {
   "24-byte base64url, in a temp folder's name": 1_256,
   "24-byte base64url, in a macOS temp path": 0,
   "24-byte base64url, in a Windows temp path": 611,
+  "24-byte base64url, in a macOS temp root": 0,
+  "24-byte base64url, as a Windows user's folder": 233,
   "32-byte base64, bare": 773,
   "32-byte base64, in a link": 754,
   "32-byte base64, after a numeric id": 0,
@@ -64,6 +75,8 @@ const LET_THROUGH: Record<string, number> = {
   "32-byte base64, in a temp folder's name": 597,
   "32-byte base64, in a macOS temp path": 0,
   "32-byte base64, in a Windows temp path": 192,
+  "32-byte base64, in a macOS temp root": 754,
+  "32-byte base64, as a Windows user's folder": 754,
   "32-byte base64url, bare": 2_279,
   "32-byte base64url, in a link": 229,
   "32-byte base64url, after a numeric id": 0,
@@ -71,6 +84,8 @@ const LET_THROUGH: Record<string, number> = {
   "32-byte base64url, in a temp folder's name": 229,
   "32-byte base64url, in a macOS temp path": 0,
   "32-byte base64url, in a Windows temp path": 108,
+  "32-byte base64url, in a macOS temp root": 0,
+  "32-byte base64url, as a Windows user's folder": 31,
 };
 
 const KINDS = [16, 24, 32].flatMap((bytes) =>
@@ -84,7 +99,7 @@ const KINDS = [16, 24, 32].flatMap((bytes) =>
   ),
 );
 
-// 2,100,000 calls to redact: seconds here, more on a busy Windows runner.
+// 2,700,000 calls to redact: seconds here, more on a busy Windows runner.
 describe("redact over 50,000 generated keys of each kind", { timeout: 120_000 }, () => {
   it.each(KINDS)("lets through no more keys than before: $name", ({ name, bytes, encoding, within }) => {
     let through = 0;

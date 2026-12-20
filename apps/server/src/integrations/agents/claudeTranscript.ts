@@ -113,7 +113,9 @@ function looksLikeKey(run: string): boolean {
 
 /** The folders temp files are made in: Linux, macOS (`/var/folders/xy/…/T`) and Windows written with `/`. */
 const TEMP_ROOT =
-  /^(?:\/(?:tmp|var\/tmp)\/|(?:\/private)?\/var\/folders\/[a-z\d_]+\/[a-z\d_]+\/T\/|[A-Za-z]:\/(?:Users\/[^/]+\/AppData\/Local\/Temp|Windows\/Temp)\/)/;
+  /^(?:\/(?:tmp|var\/tmp)\/|(?:\/private)?\/var\/folders\/[a-z\d_]+\/[a-z\d_]+\/T\/|[A-Za-z]:\/(?:Users\/([^/]+)\/AppData\/Local\/Temp|Windows\/Temp)\/)/;
+/** A Windows user's folder: a name (`alex`, `Alex`) or its 8.3 short form (`RUNNER~1`). */
+const USER_NAME = /^(?:[A-Z]?[a-z]+\d*|[A-Z\d]{1,6}~\d)$/;
 /** How far before a run its temp path may start. A longer path is redacted as before. */
 const LONGEST_PATH = 1024;
 /** What a path written beside a run can hold: the run's own characters and `.`, `~` and a drive's `:`. */
@@ -130,7 +132,7 @@ const PLAIN_NAME = /^(?:[a-z]+\d*|\d+|[\da-f]+)?(?:[-._~](?:[a-z]+\d*|\d+|[\da-f
  * Whether a long run is part of a path in a temp folder whose names hold nothing like a key: the key check would take
  * the whole path for one when a folder's random characters have capitals (`/tmp/aboard-ops-Xy7Pq2/nope`). Only a
  * path that starts at a temp root counts, so a link (`https://host/tmp/…`) never does, and every name after the root
- * must be a PLAIN_NAME or a MADE_TEMP_NAME. A key's `+` or `=` rules the run out too.
+ * must be a PLAIN_NAME or a MADE_TEMP_NAME (and a Windows user's folder in the root a USER_NAME). A key's `+` or `=` rules the run out too.
  * `redactSweep.test.ts` checks this lets no generated key through that was redacted before, keys in temp paths
  * included.
  */
@@ -144,7 +146,7 @@ function inTempPath(run: string, offset: number, text: string): boolean {
   }
   const path = text.slice(start, offset + run.length);
   const root = TEMP_ROOT.exec(path);
-  if (!root) return false;
+  if (!root || (root[1] !== undefined && !USER_NAME.test(root[1]))) return false;
   return path
     .slice(root[0].length)
     .split("/")

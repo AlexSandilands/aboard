@@ -148,6 +148,7 @@ describe("redact", () => {
       `/tmp/aboard-ops-Xy7Pq2/${key}/nope`,
       `/tmp/aboard-${key}`,
       `C:/Users/RUNNER~1/AppData/Local/Temp/${key}`,
+      `C:/Users/${key}/AppData/Local/Temp/x`,
       `https://example.test/tmp/${key}`,
       `token=/tmp/${key}`,
     ];
