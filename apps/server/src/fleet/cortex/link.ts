@@ -7,7 +7,7 @@ import {
 } from "@repo/contracts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { OpenRoute, RouteHandle } from "./tunnel.ts";
-import { LINK_RETRY_MAX_MS, retryDelayMs } from "./retry.ts";
+import { LINK_RETRY_MAX_MS, retryDelayMs } from "../shared/retry.ts";
 
 // One machine's connection (docs/features/fleet.md#routes): its routes tried in order, the first that
 // works used, a failed one retried with a growing wait, and a better one moved back to when it returns.

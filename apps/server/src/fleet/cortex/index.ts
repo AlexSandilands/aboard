@@ -47,9 +47,9 @@ import type { FleetClient, MachineTarget } from "./fleetClient.ts";
 import { FleetClientError } from "../shared/addresses.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { MachineConnections } from "./connections.ts";
-import { createMachineLink, type LinkProbe, type LinkState, type MachineLink } from "../shared/link.ts";
+import { createMachineLink, type LinkProbe, type LinkState, type MachineLink } from "./link.ts";
 import { providersInUse } from "./providersInUse.ts";
-import type { OpenRoute } from "../shared/tunnel.ts";
+import type { OpenRoute } from "./tunnel.ts";
 
 // The machines a board is connected to, live (docs/features/fleet.md#connecting-a-machine): the connections they open,
 // one link per machine, what each last said of itself, and keeping it on this board's version. What is remembered

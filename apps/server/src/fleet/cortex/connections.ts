@@ -14,7 +14,7 @@ import {
 } from "@repo/contracts";
 import { messageOf, logInfo, type Logger } from "../../integrations/util.ts";
 import { PING_EVERY_MS, bytesOf, decodeFrame, encodeFrame, keepAlive } from "../shared/socket.ts";
-import type { RouteHandle } from "../shared/tunnel.ts";
+import type { RouteHandle } from "./tunnel.ts";
 
 // The connections machines opened to this board (docs/features/fleet.md#a-machine-that-connects-by-itself, ADR 0027).
 // Each is a route like any other: the fleet client's requests go out over it by its address, `connection://<device id>`.

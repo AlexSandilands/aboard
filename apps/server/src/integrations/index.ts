@@ -122,7 +122,7 @@ import { createLoginDetector, type LoginProbes } from "../fleet/runner/logins.ts
 import { createLoginPath, createReadinessDetector, type ReadinessProbes } from "../fleet/runner/readiness.ts";
 import { createSelfUpdater, type SelfUpdateDeps } from "../fleet/runner/selfUpdate.ts";
 import type { OutwardDeps } from "../fleet/runner/outward.ts";
-import { createRouteOpener } from "../fleet/shared/tunnel.ts";
+import { createRouteOpener } from "../fleet/cortex/tunnel.ts";
 import { createModelPriceService } from "./modelPrices.ts";
 import { createProviderLimits, defaultProviderLimitProbes, type ProviderLimitProbes } from "./providerLimits.ts";
 import { createProviders, type ProviderProbes } from "./providers.ts";

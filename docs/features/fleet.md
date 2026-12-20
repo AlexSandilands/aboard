@@ -417,7 +417,7 @@ A machine's route (`MachineRoute`) is a single kind, `socket`: the connection th
 credential (`deviceId`) it opens it with. It is made and replaced only by the machine connecting; nothing in the API
 edits it.
 
-`fleet/shared/link.ts` is one machine's link, and `tunnel.ts` opens its route:
+`fleet/cortex/link.ts` is one machine's link, and `tunnel.ts` opens its route:
 
 - The route is used once it answers **as the expected instance**; one that answers as another machine fails like one
   that doesn't answer.
@@ -2590,7 +2590,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/boards/machines.ts`, `db/repos/serverMachines.ts`                          | The server's list of machines, which boards each works for, and its limits (ADR 0038)                                                              |
 | `apps/server/src/fleet/runner/stores.ts`, `route.ts`, `share.ts`                                  | A store for each board on the runner, which store an agent's call is for, what the other stores use of the machine                                 |
 | `apps/server/src/fleet/cortex/index.ts`                                               | Admitting and placing a connecting machine, one link per machine, status and update requests, removing                                             |
-| `apps/server/src/fleet/shared/link.ts`, `tunnel.ts`                                   | The link's state, its waits and checks; opening the route                                                                                          |
+| `apps/server/src/fleet/cortex/link.ts`, `tunnel.ts`                                   | The link's state, its waits and checks; opening the route                                                                                          |
 | `apps/server/src/services/replacements.ts`                                                  | A new install in the place of a lost machine                                                                                                       |
 | `apps/server/src/fleet/runner/logins.ts`                                              | The runner's login and push checks                                                                                                                 |
 | `packages/contracts/src/machineReadiness.ts`                                                | `configuredProviders`, the card's groups, `cliSessionAvailability`, `fixOffer`                                                                     |

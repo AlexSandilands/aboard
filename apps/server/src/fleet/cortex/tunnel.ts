@@ -1,5 +1,5 @@
 import type { MachineRoute } from "@repo/contracts";
-import type { MachineConnections } from "../cortex/connections.ts";
+import type { MachineConnections } from "./connections.ts";
 
 // Opening one route to a machine (docs/features/fleet.md#routes): the connection it opened to this board. When to try it
 // again is link.ts.
