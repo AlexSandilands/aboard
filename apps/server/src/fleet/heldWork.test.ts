@@ -7,7 +7,7 @@ import { createReviewFallbacks, machineWorktreeOf } from "../integrations/review
 import { InterpreterMissingError } from "../integrations/scriptRunner.ts";
 import { createRemoteWork } from "./cortex/remoteWork.ts";
 import { copiedProject } from "./shared/repositoryOf.ts";
-import { reviewOnMachine } from "./runner/reviewOperation.ts";
+import { reviewOnMachine } from "./cortex/reviewOnMachine.ts";
 import type { RunHeadless } from "../integrations/headlessReview.ts";
 
 type HeadlessRequest = Parameters<RunHeadless>[0];

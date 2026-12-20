@@ -20,7 +20,7 @@ import { safeBoardAddresses } from "../shared/addresses.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { credentialId, type ConnectionFile, type StoredConnection } from "./connectionFile.ts";
 import { CortexUnreachableError } from "./cortexLink.ts";
-import { retryDelayMs } from "../shared/link.ts";
+import { retryDelayMs } from "../shared/retry.ts";
 import { PING_EVERY_MS, bytesOf, decodeFrame, encodeFrame, keepAlive } from "../shared/socket.ts";
 
 // The runner's end of the connection it opens to its board (docs/features/fleet.md#a-machine-that-connects-by-itself,

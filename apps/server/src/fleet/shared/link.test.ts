@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { BRAND, MACHINE_PROTOCOL_VERSION, type MachineDescriptor, type MachineRoute } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LINK_CHECK_INTERVAL_MS, createMachineLink, retryDelayMs, type LinkProbe, type LinkState } from "./link.ts";
+import { LINK_CHECK_INTERVAL_MS, createMachineLink, type LinkProbe, type LinkState } from "./link.ts";
+import { retryDelayMs } from "./retry.ts";
 import type { RouteHandle } from "./tunnel.ts";
 
 const descriptor: MachineDescriptor = {
