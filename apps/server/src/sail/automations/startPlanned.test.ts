@@ -39,6 +39,10 @@ interface Behaviour {
   remote?: boolean;
   /** The agent is still at work until this settles. */
   working?: Promise<void>;
+  /** The runner rejects at once with what this returns: a refusal from the machine, say. */
+  refuse?: (taskId: string) => Error;
+  /** Something that changes right before the launch, after every wait; then the runner asks `beforeLaunch`. */
+  atLaunch?: (taskId: string) => void;
 }
 
 function setup(
@@ -61,7 +65,18 @@ function setup(
       const taskId = request.run.taskId!;
       // Handed over as it starts: the machine holds the task from then on (handOverFirst).
       if (!s.holds.get(taskId)) {
-        repos.holds.insert({ taskId, machineId: machine.id, heldAt: new Date().toISOString() });
+        repos.holds.insert({
+          taskId,
+          machineId: machine.id,
+          heldAt: new Date().toISOString(),
+        });
+      }
+      if (behaviour.refuse) return Promise.reject(behaviour.refuse(taskId));
+      if (behaviour.atLaunch) {
+        behaviour.atLaunch(taskId);
+        return (request.beforeLaunch?.() ?? Promise.resolve()).then(() =>
+          Promise.reject(new Error("beforeLaunch should refuse")),
+        );
       }
       if (behaviour.whileWaiting) {
         behaviour.whileWaiting(taskId);
@@ -732,6 +747,10 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     machineCap(3);
     turnOn();
     await pass();
+    // Each read in a later millisecond than the run before it ended: one in the same millisecond counts as from before
+    // its end (liveAgentLinks), so on a fast machine it would be ignored.
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 2));
+    await tick();
     thread(t.id, "idle");
     s.tasks.move(t.id, { status: "planned" }, "user");
     behaviour.whileWaiting = (id) => thread(id, "working");
@@ -740,6 +759,7 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     delete behaviour.whileWaiting;
     await pass();
     expect(requests).toHaveLength(2);
+    await tick();
     thread(t.id, "idle");
     await pass();
     expect(requests).toHaveLength(3);
@@ -1093,5 +1113,86 @@ describe("start planned tasks: another agent run of the task", () => {
       await first;
       await engine.idle();
     }
+  });
+});
+
+describe("start planned tasks: an abandoned start's entry (sail.md, Start planned tasks)", () => {
+  it("is given back when the machine refused it for an agent at work, though that agent is idle by the time Cortex hears", async () => {
+    const { task, pass, runs, requests, behaviour, turnOn } = setup();
+    // The machine saw an older thread working; it is idle again by the time Cortex reads the job's result.
+    behaviour.refuse = () =>
+      new RunAbandonedError("its T3 Code thread may still be at work", {
+        liveAgent: true,
+      });
+    const t = task("Build");
+    turnOn();
+    await pass();
+    expect(runs()).toMatchObject([{ taskId: t.id, status: "skipped" }]);
+    // Given back: the next pass starts it.
+    delete behaviour.refuse;
+    await pass();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("is refused at the launch, on a board starting its own, by an agent that went back to work, and given back", async () => {
+    const { s, task, pass, runs, requests, behaviour, turnOn } = setup();
+    const t = task("Build");
+    behaviour.atLaunch = (taskId) => {
+      s.links.add(taskId, { t3Thread: { environmentId: "env-1", threadId: "older" } }, "user");
+    };
+    turnOn();
+    await pass();
+    expect(runs()).toMatchObject([
+      {
+        taskId: t.id,
+        status: "skipped",
+        summary: expect.stringContaining("at work"),
+      },
+    ]);
+    // Given back: once that thread is done, the next pass starts it.
+    delete behaviour.atLaunch;
+    for (const link of s.tasks.summary(t.id).links) s.links.setSnapshot(link.id, { status: "finished", inApp: false });
+    await pass();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("is refused at the launch when Start planned was switched off meanwhile, and not given back", async () => {
+    const { s, project, task, pass, runs, requests, behaviour, turnOn } = setup();
+    const t = task("Build");
+    behaviour.atLaunch = () =>
+      s.sail.setScope("project", project.id, SAIL_START_PLANNED, {
+        mode: "off",
+      });
+    turnOn();
+    await pass();
+    expect(runs()).toMatchObject([
+      {
+        taskId: t.id,
+        status: "skipped",
+        summary: expect.stringContaining("off"),
+      },
+    ]);
+    delete behaviour.atLaunch;
+    turnOn();
+    await pass();
+    expect(requests).toHaveLength(1);
+  });
+
+  it("isn't given back for a stop, though an unrelated link of the task is live then", async () => {
+    const { s, task, pass, runs, requests, behaviour, turnOn } = setup();
+    const t = task("Build");
+    behaviour.refuse = (taskId) => {
+      // A live thread linked meanwhile, which had nothing to do with why the start ended.
+      s.links.add(taskId, { t3Thread: { environmentId: "env-1", threadId: "other" } }, "user");
+      return new RunAbandonedError("it was stopped: requested");
+    };
+    turnOn();
+    await pass();
+    expect(runs()).toMatchObject([{ taskId: t.id, status: "skipped" }]);
+    // The entry is spent: once that thread is done, the task isn't started again for the same entry.
+    delete behaviour.refuse;
+    for (const link of s.tasks.summary(t.id).links) s.links.setSnapshot(link.id, { status: "finished", inApp: false });
+    await pass();
+    expect(requests).toHaveLength(1);
   });
 });

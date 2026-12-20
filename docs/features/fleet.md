@@ -512,9 +512,11 @@ session's transcript and a pasted image, stay far below it.
   task's image, for an agent there), `findTask` (which task a reference names, for
   [routing among boards](#a-machine-for-several-boards)), `taskLinks` (a task's links now, for
   [stopping](#stopping-a-running-task) it), `callRunTool` and `findRunPr` for a run Cortex sent
-  ([asking the board](#asking-the-board)), and `startCheck`, which a Start planned run Cortex sent asks right before
-  its agent launches: Cortex answers with Start planned's own rule (`startRefusal`, no second agent beside one still
-  linked to the task and not known to be done, [Sail](sail.md)), and only for a run it sent that machine. The runner gives each ask a time limit (a minute, ten for the long tools) and
+  ([asking the board](#asking-the-board)), and `startCheck`, which a Start planned run Cortex sent asks as the last
+  word before its agent launches: Cortex answers with Start planned's own rule (`startRefusalOf`, no second agent
+  beside one still linked to the task and not known to be done, and Sail still wanting the start, [Sail](sail.md)),
+  only for a run it sent that machine, and refuses one whose task was moved or taken from it since; and `startGrant`,
+  a job's [start lease](#the-start-lease). The runner gives each ask a time limit (a minute, ten for the long tools) and
   fails every ask waiting on a socket that drops (`CortexUnreachableError`, `fleet/runner/cortexLink.ts`), noting
   since when Cortex is out of reach.
 
@@ -603,8 +605,8 @@ kept with the new credential so a restart or newer codes don't lose it): two cod
 install before either connected can't displace each other. That runner is the owner under `local` sign-in by
 the credential its `connection.json` names, not by its instance id (`services/machines/machineTrust.ts`).
 
-| What joins                                 | What happens                                                                                                      |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| What joins                                 | What happens                                                                                                         |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
 | An install the board knows                 | It gets its place back, with its name, prefix and tasks, once it shows the credential it has, or that one is revoked |
 | Another install, with a name the board has | A machine of its own, "engine 2", which may [replace the old one](#replacing-a-machine)                           |
 
@@ -1860,8 +1862,9 @@ below) doesn't end it:
   `runnerWork.ts`), however late or often it was sent, also when the stop got there first. Every job is checked as its
   handler starts (a project job is registered first, so its POST is answered as running and it ends there); an
   operation is checked as it arrives too, before it is registered; and a run once more right before it is handed to the machine's runner (`runner.start`), with nothing
-  awaited between that check and the call. What the runner does after that (picking T3 Code or headless, starting the
-  process or thread) isn't checked again: a stop then stops the run that started. It registers a run's preparation with
+  awaited between that check and the call. What the runner does after that (picking T3 Code or headless, readying
+  the worktree, starting the process or thread) is checked by [the start lease](#the-start-lease): a stop once it
+  started stops the run that started. It registers a run's preparation with
   its stopper (`guard`), so a stop or give-up while it fetches the integration branch ends it, and at that last check
   compares the task's stop count with what it was when the job arrived (a job with a count goes by its count instead).
 - **Only older work.** A stop or give-up at a count ends only what was sent below it, and work with no count (the
@@ -1896,15 +1899,8 @@ below) doesn't end it:
 A reassigned task goes on from what the old machine pushed: with the fence, the old machine refuses what was on its way
 to it once it has been told, and the give-up stops what had started there.
 
-**Not covered yet: a machine that isn't told.** A count refuses only what the machine heard of. A job that reached a
-machine just before its link went (held up readying its branch, say) can still start there after Cortex moved the task
-on, until the give-up reaches it; so can one the machine was still readying when it was removed. Even on a healthy
-connection there is a window: between Cortex recording the new hold and the give-up arriving on the old machine, a job
-already there passes its checks. A half-open link (one side still sees it up, the other doesn't) widens that window
-until the connection's pings end it, and after a reconnect the machine runs what it already had until Cortex's next
-pass for it has told it every loss it missed (`holds.toGiveUp`, sent by the sync pass without waiting). Closing that takes a
-lease scoped to each connection and placement, with the move waiting for the old machine's answer or for its last grant
-to run out, and a check right before the agent's process or thread starts. That is its own piece of work, not this one.
+A count refuses only what the machine heard of. One that isn't told (its link down or only looking open, or removed)
+is held back by [the start lease](#the-start-lease) instead.
 
 **Commands and scripts.** A custom automation's shell or script action is a job: it runs in the machine's folder for
 the project, as the user the runner runs as, with the values in its environment. The run's summary ends in
@@ -1916,6 +1912,122 @@ run was recorded, not paused or put in Preview (the action's `stillWanted`), as 
 work: Cortex's stopper holds it while it is on its way, it is fenced on every try as a run is (`taskless` with
 `taskId`), and it carries the task's count, which the machine checks when it comes and again right before the reviewer
 starts. A stop while it is on its way, or a stop that reaches the machine first, means it never starts.
+
+#### The start lease
+
+The fence refuses what a machine was told of. The start lease ([ADR 0048](../decisions/0048-the-start-lease.md))
+holds back what it wasn't: a machine starts a task's work only under a grant Cortex gave it over the connection open
+now, for the task's count now, asked less than `START_GRANT_MS` (2 minutes) before. So a machine that can't be reached,
+whose link only looks open, or that was removed, stops starting the task's work within that time, whatever reached it
+earlier.
+
+```text
+ Cortex                                                       runner
+ welcome {epoch: 12} ─────────────────────────────────────►  the connection's number
+ POST /fleet/fences {fences: owed losses} ────────────────►  holds.revoke each, before any grant
+ POST /fleet/jobs {taskId, fence: 5, …} ──────────────────►  the job, at count 5
+                         ◄── ask startGrant {taskId, fence: 5, jobId, runId} (before a worktree, a process, a thread)
+ holds.grantStart: count 5 is the task's now, held here or by nobody, no move waiting
+   ── {granted: true} ────────────────────────────────────►  holds while epoch 12 is open and the ask is < 2 min old
+```
+
+- **Connection numbers.** Cortex numbers each connection it accepts (`epoch` in the welcome), on a count kept in the
+  server's settings (`storedEpochs`, `fleetConnectionEpoch`), so numbers keep rising across restarts and are shared by
+  every board on the server. The runner keeps the number of the connection open now (`outward.epoch()`, null while
+  none is), and stamps each job with the connection it came over.
+- **A grant.** A job of a task (a run, a command or script, an operation such as a review, a project job) asks
+  `startGrant` with its task, the count it was sent at, its job and its run (`fleet/runner/startLease.ts`). Cortex
+  answers only over the machine's live connection, only once that connection has been told what the machine lost
+  (below), and grants when: the count is the task's count now (nothing placed, taken back, moved or stopped since), the
+  task isn't held by another machine, a Sail run Cortex keeps was sent to this machine, and no
+  machine the task moved from may still start it. It writes the grant down (`start_grants`: task, machine, count and
+  when) and the runner keeps when it _asked_, on the wall clock and the monotonic one.
+- **How long it holds.** A grant holds while the connection it was asked over is still the open one, and its age is
+  in `[0, START_GRANT_MS)` on both clocks: the wall clock goes on while the computer sleeps, which the monotonic one
+  doesn't see; the monotonic one never goes back, which the wall clock can. A backward jump refuses, never extends. An
+  answer that comes late counts from the ask, so it never stretches the grant. A new connection needs a new grant.
+- **Where it is checked.** Before each step that starts something: before a run readies anything (its integration
+  branch's fetch and push, its skills), before the worktree is made, after it and its fetch, after waiting for T3 Code,
+  on every try of a launch until T3 Code has answered with a thread, right before the agent's process is created
+  (after its tools, MCP setup and provider discovery: the executor's `beforeStart`, kept by a no-tools run's fallback
+  too, and an ACP driver's `beforeSpawn`), right before T3 Code's `launchThread` call, before a nudge goes into a thread
+  and again as it goes (`sendToThread`'s `beforeSend`, once T3 Code's connection is open), as a failed workspace's
+  preparation is retried (`prepared-run.retry`: no agent ran on the failed one, so the retry is a start of its own),
+  before an operation runs and before each program it runs (`operationExec`), before a command runs, and before a
+  script runs and again once its file is written. A refusal before the process or thread starts removes the worktree
+  it made, as does any failure of the last checks at the process. An operation's refusal comes back as a stopped run,
+  not a failed one. A job cancelled while its grant is asked (a stop, an operation's timeout) starts nothing, though
+  the answer grants it. A grant older than half its time is asked again at each check; with Cortex out of reach the one it
+  has goes on until it runs out, unless a loss or stop of the task came while it asked.
+- **With Start planned's last word.** Where Start planned asks Cortex once more (`startCheck`, or `startRefusalOf` on a
+  board starting its own), the lease is asked first, since it may renew or wait out a move, then the rule, then the
+  lease once more without asking (`stillHolds`, the lease's `holds()`), so neither answer is stale when the start goes.
+  When the rule couldn't be asked because the link dropped, the run ends as the lease's refusal, stopped, not failed.
+- **Every job of a task has one.** A job Cortex sent with a task and its count gets a lease whether or not the runner
+  works for a Cortex as its handler starts: one that forgot the board since (told it was removed, or `connect stop`)
+  has nobody to grant it, so it refuses.
+- **A refusal for now.** Cortex answers a move still waiting (below) with `retryAt`: the runner asks again then, at
+  most every 15 seconds, for up to 10 minutes. Any other refusal ends the run as stopped, with Cortex's reason.
+- **Revocations before renewal.** After the welcome, Cortex sends the machine every loss it is owed
+  (`fleetSync.owed`: each give-up still to tell, with its count; each stop sent to it that it hasn't kept, written down
+  as it is sent (`owed_stops`, by task and machine) and dropped once the machine answers it or takes the batch, so a stop
+  that didn't reach it is told though the task's run ended here meanwhile; and the count of the last stop of each task
+  it holds or runs a Sail run of) as `POST /fleet/fences`, and grants nothing over that
+  connection until the machine has answered it (`revoked`, tried again every 10 seconds). The machine refuses each task
+  below its count at once, before its give-up is sent with the sync pass. Whether the connection is still the live one is
+  asked of `MachineConnections` per device, which every board on the server shares, at each grant.
+- **A move waits for the old holder.** A reassign, take-back, pull-back or a move's release places the task at once, as
+  before, but no start of it on another machine is granted while the machine it left may still
+  start: one with an unexpired grant at an older count. That ends when the old machine answers its give-up or a stop
+  (`holds.acknowledged`, which drops its grants below the count it now keeps), when it hands a finished task back
+  (its clean-up is refused while a job of the task, or a start the user asked for, is there, so the grant it had when asked was for one that is over:
+  `holds.cleanedUp`), or when its last grant runs out
+  (`START_GRANT_MS` plus 10 seconds of slack from when Cortex answered it). Cortex times a grant it gave on its
+  monotonic clock too, and counts it running until it has run out on both, so its wall clock jumping forward doesn't
+  end one early while the machine's own clocks count it young. That reading is kept for the whole server, so a grant
+  that went to another board with its project keeps it; one given before a restart has only the wall clock to go by.
+  A grant that came with a project from another board is carried (`start_grants.carried`): the machine asked it of
+  that board's store, so what it answers this board (a give-up, a stop, a clean-up) doesn't end it; it runs out.
+  Renewal at the old count is refused.
+  Meanwhile the task's card and panel say so in one line (`TaskSummary.moving`, `MovingLine`): "Moving to laptop when
+  engine answers, or at 10:42", or "Waiting for engine to let it go, or until 10:42" when no machine holds it. The
+  board drops it when the old machine answers; the browser's own clock, when the time passes. What the user starts on
+  the new machine (a T3 Code thread from the dialog or a hand-off, a message into a thread, a terminal session, one
+  reopened) Cortex refuses meanwhile itself, saying for how long (`holds.movingTo`, `notMoving` in `remoteWork.ts`).
+- **What the user starts has a lease too.** Such a start goes to the machine with the task's count, read as its holder
+  is chosen and before anything is awaited (its images sent, the task carried), so a take-back or stop meanwhile
+  refuses it (`fence` on `/fleet/t3`'s start, launch and message, `/fleet/sessions` and a detached session's `open`).
+  As a job's, it is caught up with the count the machine refuses below first (a board file restored with lower counts:
+  `catchUpFirst`, `reconcile`), and checked once more right before it is sent (`userStart` in `remoteWork.ts`). The
+  machine holds
+  it to a start lease as a job's: asked as the request arrives, which writes the grant down so a move of the task
+  waits for it, then again before the worktree, right before T3 Code's launch or message call (`beforeLaunch`,
+  `beforeSend`), and right before tmux starts a CLI or resumes an ended one (`startDetached`'s `beforeStart`, asked
+  again before tmux is started plainly when a systemd scope couldn't be had). A refusal
+  answers the dialog as a conflict, "Not started: …", and removes the worktree the session's request made, untouched
+  since. From the request's arrival until it is answered the start counts as under way
+  (`RunnerInteractive.startingFor`): the task's clean-up is refused meanwhile, as for a job, since its grant may still
+  be used.
+- **Removing a machine** revokes its credential at once. Its grants have no tie to the machine's row, so they outlive
+  it and hold its tasks' new placements back until they run out: at any count, as removing it ends its runs without
+  moving the count of a task nobody held, so another machine's next job of that task goes at the same one.
+- **Unheld tasks.** A job of a task no machine holds (Any machine, a project that runs on a machine) is granted by the
+  task's count, and a Sail run by where Cortex recorded sending it; a stop moves the count on, so its grants end.
+  Work that belongs to no task (an operation without one, a clone, the activity report) takes no grant: it has no
+  placement to lose, and a job lives only as long as the runner's process.
+- **Started counts as running.** Once the last check passed and the process was spawned, or T3 Code answered the
+  launch with a thread, the run is running, whatever the agent does next: the job is registered, its stopper holds it,
+  and a stop or give-up stops it. Cortex counts it running until the machine reports its end. A retry of a launch T3 Code
+  has answered asks no grant: it re-sends the same command, which starts nothing new. A launch call whose answer was
+  lost (T3 Code went away after it was sent) doesn't count yet: its retry asks the grant again before it re-sends the
+  same command, since T3 Code may never have had it. Refused, the run ends as stopped, and a thread T3 Code did start
+  from the lost call is left in T3 Code, linked to nothing. However such a run ends (refused, no longer wanted, or
+  T3 Code gone for good), its error, which the run's summary on the board shows, names the launch's command
+  (`sail-<run id>`) so the thread can be found, and the runner's server log says it too. That is the one window a lease can't close: the launch call
+  itself.
+- **What it doesn't do.** A grant stops starts, not work already started: an agent that started under one goes on
+  until the give-up or a stop reaches its machine. So the old machine may still push for up to that long; a lease
+  can't make pushes exclusive.
 
 #### Jobs without a task
 
@@ -2558,20 +2670,20 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 
 ## Code map
 
-| File                                                                                        | What it does                                                                                                                                       |
-| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/server/src/run.ts`                                                                    | `runServer`: starts the server in the role it is given and stops it on a signal; `runService`, the same for the service                            |
-| `apps/server/src/main.ts`                                                                   | Arguments: `--cortex`, `--runner`, `--service`, `--version`, `--help`, `service …`, `connect …`                                                    |
-| `apps/server/src/logging.ts`                                                                | The log stamp, the `[runner]` scope of a server in another's process, `scrub`                                                                      |
-| `apps/server/src/config.ts`                                                                 | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind`                                                                   |
-| `apps/server/src/localRunner.ts`                                                            | This computer's runner, inside the local Cortex's process                                                                                          |
-| `apps/server/src/osService/cli.ts`                                                            | `service install`, `uninstall`, `status`, `runner` and `cortex` `on` and `off`                                                                     |
-| `apps/server/src/osService/supervisor.ts`, `switches.ts`                                      | The service's parts, and the file that switches them                                                                                               |
-| `apps/server/src/osService/definitions.ts`                                                    | The systemd unit and launchd plist                                                                                                                 |
-| `packages/contracts/src/fleet/machineService.ts`                                                  | The service's unit name, flag and switches, and `localCortexEnv`, which the desktop app reads too                                                  |
-| `packages/contracts/src/fleet/runnerInstall.ts`                                                   | The release's file names and URL, the install command and script                                                                                   |
-| `packages/contracts/src/fleet/fleetConnection.ts`                                                 | The connection a machine opens: its path, messages and what it may ask for                                                                         |
-| `packages/contracts/src/fleet/fleetJoin.ts`, `apps/server/src/http/routes/fleetJoin.ts`           | Join codes and `/fleet/join`                                                                                                                       |
+| File                                                                                                 | What it does                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server/src/run.ts`                                                                             | `runServer`: starts the server in the role it is given and stops it on a signal; `runService`, the same for the service                            |
+| `apps/server/src/main.ts`                                                                            | Arguments: `--cortex`, `--runner`, `--service`, `--version`, `--help`, `service …`, `connect …`                                                    |
+| `apps/server/src/logging.ts`                                                                         | The log stamp, the `[runner]` scope of a server in another's process, `scrub`                                                                      |
+| `apps/server/src/config.ts`                                                                          | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind`                                                                   |
+| `apps/server/src/localRunner.ts`                                                                     | This computer's runner, inside the local Cortex's process                                                                                          |
+| `apps/server/src/osService/cli.ts`                                                                   | `service install`, `uninstall`, `status`, `runner` and `cortex` `on` and `off`                                                                     |
+| `apps/server/src/osService/supervisor.ts`, `switches.ts`                                             | The service's parts, and the file that switches them                                                                                               |
+| `apps/server/src/osService/definitions.ts`                                                           | The systemd unit and launchd plist                                                                                                                 |
+| `packages/contracts/src/fleet/machineService.ts`                                                     | The service's unit name, flag and switches, and `localCortexEnv`, which the desktop app reads too                                                  |
+| `packages/contracts/src/fleet/runnerInstall.ts`                                                      | The release's file names and URL, the install command and script                                                                                   |
+| `packages/contracts/src/fleet/fleetConnection.ts`                                                    | The connection a machine opens: its path, messages and what it may ask for                                                                         |
+| `packages/contracts/src/fleet/fleetJoin.ts`, `apps/server/src/http/routes/fleetJoin.ts`              | Join codes and `/fleet/join`                                                                                                                       |
 | `apps/server/src/services/machines/joinCodes.ts`                                                     | The codes, in memory                                                                                                                               |
 | `apps/server/src/cli/connect.ts`                                                             | `connect <url> [code]`, `connect status`, `connect stop`                                                                                           |
 | `apps/server/src/fleet/runner/join.ts`                                                | `joinBoard`: the machine's side of joining, for code to call                                                                                       |

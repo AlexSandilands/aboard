@@ -83,11 +83,11 @@ export function withMachineThreads(
     // The machine's T3 Code knows where the thread works; the board can't say, as for a T3 Code it can't reach.
     threadWorkspace: (link) => (link.ref.machine ? Promise.resolve(null) : t3.threadWorkspace(link)),
 
-    retryPreparation(link, runId, commandId) {
+    retryPreparation(link, runId, commandId, options) {
       if (link.ref.machine) {
         return Promise.reject(new Error(`This thread is in ${link.ref.machine.name}'s T3 Code; retry it there`));
       }
-      return t3.retryPreparation(link, runId, commandId);
+      return t3.retryPreparation(link, runId, commandId, options);
     },
   };
 }

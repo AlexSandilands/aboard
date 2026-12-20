@@ -225,6 +225,27 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
     await expect(missing).rejects.toThrow('The MCP server "linear" isn\'t installed in Antigravity');
   });
 
+  it("starts no agent when the run is stopped while what it asks before it starts is asked", async () => {
+    const log = join(base, `log-${++n}.jsonl`);
+    const stopping = new AbortController();
+    const stopped = new Error("the review timed out");
+    await expect(
+      executor.run(antigravityDriver, {
+        cli: agent.cli,
+        cwd: repo,
+        readDirs: [shots],
+        prompt: "Review it.",
+        input: input(),
+        timeoutMs: 20_000,
+        env: fakeAcpEnv({ turns: [[{ say: "All good." }]] }, log),
+        signal: stopping.signal,
+        // A start lease's renewal, answered after the run was stopped.
+        beforeStart: async () => stopping.abort(stopped),
+      }),
+    ).rejects.toBe(stopped);
+    expect(events(readLog(log), "start")).toEqual([]);
+  });
+
   it("answers permission requests by the run's policy and counts the refusals", async () => {
     const { outcome, log } = await runPlan({
       turns: [

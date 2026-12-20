@@ -940,6 +940,8 @@ describe("a machine's project-run job", () => {
     const task = asOwner(() =>
       board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN, sail: true }),
     );
+    // Start planned is on, as for a start of it: the machine's check before the launch asks that too.
+    asOwner(() => board.services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" }));
     const host = runner.integrations.runnerHost;
     const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
     // Cortex numbers what it does to a task (task_fences): the loss was its second, so what it sent before is refused.
@@ -983,6 +985,8 @@ describe("a machine's project-run job", () => {
     // Handed to it again since: a run under the new hold starts, whatever the clocks said.
     // Cortex ends the refused start as it reads the job, so it isn't taken for one still going.
     board.services.sail.finish(staleId, { status: "failed", summary: "Refused" });
+    // Cortex's own count is where the new hold put it, which its start grant goes by (ADR 0048).
+    board.services.holds.catchUp(task.id, 3);
     const freshId = jobFor("fresh", 3);
     expect(await ended(freshId)).toMatchObject({ state: "done" });
     expect(starts).toBe(1);
@@ -1121,5 +1125,190 @@ describe("a machine's project-run job", () => {
     fetching.open();
     await vi.waitFor(async () => expect((await host.work.read(run.id, 0, 0)).state).not.toBe("running"), SERVER_WAIT);
     expect(starts).toBe(0);
+  });
+});
+
+describe("a machine's project-run job under its start lease", () => {
+  it("readies nothing, not even its integration branch, once its lease refuses", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "dispatch-fence-"));
+    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    const plain = join(folder, "plain");
+    mkdirSync(plain);
+    const git: string[] = [];
+    let starts = 0;
+    const pair = await createBoardAndRunner({
+      runner: {
+        log: { warn() {}, info() {} },
+        runAgent: () => {
+          starts++;
+          return Promise.resolve(JSON.stringify({ type: "result", subtype: "success", result: "Done" }));
+        },
+        sailGit: async (args, cwd) => {
+          git.push(args[0] ?? "");
+          return { code: 0, stdout: args[0] === "symbolic-ref" ? "origin/main" : cwd, stderr: "" };
+        },
+      },
+    });
+    stops.push(pair.stop);
+    const { board, machine, runner } = pair;
+    const project = asOwner(() =>
+      board.services.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder: plain } }),
+    );
+    const task = asOwner(() => board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN }));
+    const run = board.services.sail.start(
+      board.services.sail.record({
+        automation: "start_planned",
+        candidate: { dedupeKey: "test", summary: "Test", taskId: task.id, projectId: project.id },
+        dryRun: false,
+      })!.id,
+    );
+    runner.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
+    // The machine no longer works for the board when the job's handler starts: no grant can be had.
+    pair.forget();
+    const host = runner.integrations.runnerHost;
+    host.work.start({
+      id: run.id,
+      kind: "project-run",
+      taskId: task.id,
+      fence: 1,
+      project: { id: project.id, title: project.title, folder: plain, remote: null, remoteUrl: null },
+      params: {
+        request: {
+          run,
+          carriedTask: { ...board.services.tasks.summary(task.id), integrationBranch: "integration" },
+          operation: "taskRun",
+          prompt: "Edit",
+          options: { runner: "headless", modelChoice: { provider: "claude-code", model: "haiku" } },
+        },
+      },
+    });
+    await vi.waitFor(async () => expect((await host.work.read(run.id, 0, 0)).state).toBe("failed"), SERVER_WAIT);
+    expect((await host.work.read(run.id, 0, 0)).error?.message).toContain("isn't connected to the board");
+    // Nothing fetched or pushed for the integration branch, and no agent.
+    expect(git).not.toContain("fetch");
+    expect(git).not.toContain("push");
+    expect(starts).toBe(0);
+  });
+});
+
+// Astra's sequences against PR #315 (rounds 2 and 3), which the start lease closes (ADR 0048): a job that reached the
+// old machine, and is let through only after the task moved on, never starts there.
+describe("a job that reached a machine that wasn't told its task moved on", () => {
+  async function heldJob(action: CustomAction = AGENT) {
+    const t = await setup();
+    const { board, machine, automation, later, task, net, addRunner, setUpOn, sync } = t;
+    const elsewhere: RunnerRequest[] = [];
+    const other = await addRunner("laptop", { integrations: overridesFor(elsewhere) });
+    await setUpOn(other);
+    automation("Tell", ON_PLANNED, action);
+    later(1);
+    const made = task("Build it");
+    await asOwner(() => board.integrations.fleetSync.handOver(made.id, machine.id, "user"));
+    await sync();
+    // The jobs frame has reached the machine, which hasn't acted on it yet.
+    const held = gate();
+    let arrived = false;
+    net.arriving = async (path) => {
+      if (path === "/fleet/jobs" && !arrived) {
+        arrived = true;
+        await held.promise;
+      }
+    };
+    const going = board.integrations.sailSettled();
+    await vi.waitFor(() => expect(arrived).toBe(true), SERVER_WAIT);
+    const reassign = () => asOwner(() => board.integrations.fleetSync.reassign(made.id, other.machine.id, "user"));
+    const sent = board.services.holds.fence(made.id);
+    /** Why the machine ended the run it took, as its own record says: it took it, and refused it. */
+    const endedThere = () => t.runner.services.sail.adoptedForTask(made.id).map((run) => run.error);
+    return { ...t, other, made, held, going, reassign, sent, endedThere };
+  }
+
+  it("doesn't start when it is let through after a reassign while the machine was away (A1)", async () => {
+    const { agents, link, later, held, going, reassign, endedThere } = await heldJob();
+    await link(false);
+    later(4);
+    await reassign();
+    held.open();
+    await going;
+    expect(agents).toHaveLength(0);
+    // It took the run, and couldn't start it: no grant without a connection.
+    expect(endedThere()).toEqual([expect.stringContaining("isn't connected to the board")]);
+  });
+
+  it("doesn't start when the machine connects again before it is let through, its give-up not sent yet (R3)", async () => {
+    const { board, machine, runner, made, agents, link, later, held, going, reassign, sent, endedThere } =
+      await heldJob();
+    await link(false);
+    later(4);
+    await reassign();
+    // Back, and looked at, but no pass of the sync: the give-up is still to be sent.
+    await link(true);
+    await board.integrations.fleet.check(machine.id);
+    expect(board.services.holds.toGiveUp(machine.id)).toContain(made.id);
+    held.open();
+    await going;
+    expect(agents).toHaveLength(0);
+    // Told what it lost as it connected, it refused the job as it came.
+    expect(endedThere()).toEqual([]);
+    // What it was owed came with the welcome, before anything was granted on the new connection.
+    await expect.poll(() => runner.services.holds.revoked(made.id, sent)).toBe(true);
+  });
+
+  it("doesn't start when it is let through while the move's give-up is still on its way (R4, connected)", async () => {
+    const { board, machine, made, agents, net, held, going, reassign, endedThere } = await heldJob();
+    // Both ends see the link up, but the give-up is held on its way, as on a link that only looks open.
+    const giveUp = gate();
+    let givingUp = false;
+    const jobs = net.arriving!;
+    net.arriving = async (path) => {
+      if (path.endsWith("/give-up")) {
+        givingUp = true;
+        await giveUp.promise;
+      } else await jobs(path);
+    };
+    const moving = reassign();
+    await vi.waitFor(() => expect(givingUp).toBe(true), SERVER_WAIT);
+    expect(board.services.holds.toGiveUp(machine.id)).toContain(made.id);
+    held.open();
+    await going;
+    expect(agents).toHaveLength(0);
+    // It took the run, and Cortex refused it the grant: the task's count had moved on.
+    expect(endedThere()).toEqual([expect.stringContaining("after this was sent")]);
+    giveUp.open();
+    await moving;
+  });
+
+  it("doesn't start once the machine was removed and its task handed to another (R4, removal)", async () => {
+    const { board, machine, made, agents, other, link, held, going, endedThere } = await heldJob();
+    await link(false);
+    await board.integrations.fleet.remove(machine.id);
+    await asOwner(() => board.integrations.fleetSync.handOver(made.id, other.machine.id, "user"));
+    held.open();
+    await going;
+    expect(agents).toHaveLength(0);
+    // It took the run, and couldn't start it: no grant without a connection.
+    expect(endedThere()).toEqual([expect.stringContaining("isn't connected to the board")]);
+  });
+
+  it("doesn't start when the machine forgot the board before it is let through, rather than start unchecked", async () => {
+    const { agents, forget, held, going, endedThere } = await heldJob();
+    // Told it was removed (or `connect stop` ran) while the job waited: the store works for no Cortex now.
+    forget();
+    held.open();
+    await going;
+    expect(agents).toHaveLength(0);
+    expect(endedThere()).toEqual([expect.stringContaining("isn't connected to the board")]);
+  });
+
+  it("doesn't run a task's command let through after a reassign, as it doesn't start an agent", async () => {
+    const { commands, link, later, held, going, reassign } = await heldJob(
+      CustomAction.parse({ kind: "shell", command: "make release" }),
+    );
+    await link(false);
+    later(4);
+    await reassign();
+    held.open();
+    await going;
+    expect(commands).toHaveLength(0);
   });
 });

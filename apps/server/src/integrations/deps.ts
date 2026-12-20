@@ -1,3 +1,4 @@
+import type { StartLeaseDeps } from "../fleet/runner/startLease.ts";
 import type { BoardScope } from "../boards/types.ts";
 import type { EventBus } from "../bus.ts";
 import type { Config } from "../config.ts";
@@ -174,6 +175,11 @@ export interface IntegrationOverrides {
   runScript?: RunScript;
   /** The clock for notifications (retention, quiet hours; read by the services, see createContext). */
   now?: () => Date;
+  /**
+   * The monotonic clock Cortex's start grants are also timed on (read by the services, see createContext). Unset with
+   * `now` set, `now` stands for both, so a test's clock moves them together.
+   */
+  mono?: () => number;
   /** Machines that connect. */
   fleet?: {
     /** How long a machine may be quiet before it counts as disconnected, and how often that is looked at. */
@@ -195,6 +201,8 @@ export interface IntegrationOverrides {
     operations?: readonly MachineOperation[];
     /** The folder machine-wide operations run in, instead of the user's home. */
     home?: () => string;
+    /** The start lease's clocks, wait and length (fleet/runner/startLease.ts). */
+    startLease?: Pick<StartLeaseDeps, "now" | "mono" | "sleep" | "grantMs">;
   };
   /** The repository a folder's `origin` names, read on the spot (read by the services, see createContext). */
   readRemote?: (workspaceRoot: string) => { remote: string; remoteUrl: string } | null;

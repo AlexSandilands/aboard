@@ -27,6 +27,9 @@ export const connectionDevice = (url: string): string | null =>
 
 /** How long a machine gets to say who it is once it has connected. */
 const HANDSHAKE_TIMEOUT_MS = 10_000;
+/** How long the losses a machine is owed get to reach it as it connects, and the wait before they are sent again. */
+const REVOKE_TIMEOUT_MS = 30_000;
+const REVOKE_RETRY_MS = 10_000;
 
 /**
  * What a request's `beforeWrite` threw: it was never written, so it can't have arrived. Carries the throw as `cause`, for
@@ -85,6 +88,23 @@ export interface ConnectionsDeps {
   /** The machine connected as `deviceId` said it is online and ready. Not called for a connection another one replaced. */
   heartbeat?: (deviceId: string, load: MachineLoad | null) => void;
   /**
+   * The next connection's number (ADR 0048): never one given before, this server's restarts included, so a grant asked
+   * over an earlier connection never passes for one of this. Left out, numbers count on from the clock.
+   */
+  nextEpoch?: () => number;
+  /**
+   * Tells the machine every loss it is owed, over the connection that just joined, before any start grant on it is
+   * answered (ADR 0048): resolves once the machine has kept them all. `send` goes over that connection only. Asked
+   * again after a failure while the connection lasts.
+   */
+  revoke?: (
+    device: Pick<Device, "id" | "name">,
+    descriptor: MachineDescriptor,
+    send: (path: string, init: RequestInit, timeoutMs: number) => Promise<Response>,
+  ) => Promise<void>;
+  /** How long after a failed `revoke` it is asked again; for tests. */
+  revokeRetryMs?: number;
+  /**
    * Answers what the machine asks for `board` (null: the board it knows the server by), on a Cortex (ADR 0042): its
    * result, or a throw with why not. Left out, the machine is told it takes no asks.
    */
@@ -99,6 +119,17 @@ export interface ConnectionsDeps {
 export interface MachineAsker {
   device: Pick<Device, "id" | "name">;
   instanceId: string;
+  /** The connection the ask came over (ADR 0048). */
+  connection: AskedOver;
+}
+
+/** The connection an ask came over: its number, and whether the machine has kept every loss it was owed on it yet. */
+export interface AskedOver {
+  epoch: number;
+  /** True once `revoke` resolved for this connection; a start grant waits for it. */
+  revoked(): boolean;
+  /** Whether it is still the device's live connection. */
+  live(): boolean;
 }
 
 /** One socket, with the requests waiting for an answer on it. */
@@ -183,8 +214,36 @@ function createConnection(
   };
 }
 
+/**
+ * Connection numbers from the clock, for a server with nowhere to keep a counter: rising across restarts as long as the
+ * clock does. A server that keeps one passes `nextEpoch`.
+ */
+export function clockEpochs(now: () => number = Date.now): () => number {
+  let last = 0;
+  return () => (last = Math.max(last + 1, now()));
+}
+
+/**
+ * Connection numbers counted in a settings store (ADR 0048), so they keep rising across restarts whatever the clock
+ * does. `write` makes the read and the write one transaction.
+ */
+export function storedEpochs(
+  settings: { get(key: string): unknown; set(key: string, value: unknown): void },
+  write: <T>(run: () => T) => T,
+): () => number {
+  return () =>
+    write(() => {
+      const stored = settings.get(EPOCH_KEY);
+      const next = typeof stored === "number" && Number.isSafeInteger(stored) && stored > 0 ? stored + 1 : 1;
+      settings.set(EPOCH_KEY, next);
+      return next;
+    });
+}
+const EPOCH_KEY = "fleetConnectionEpoch";
+
 export function createMachineConnections(deps: ConnectionsDeps): MachineConnections {
   const log = deps.log ?? console;
+  const nextEpoch = deps.nextEpoch ?? clockEpochs();
   const connected = new Map<string, Connection>();
   /** Every open socket, so closing the server ends one that is still saying who it is too. */
   const sockets = new Set<WebSocket>();
@@ -210,11 +269,40 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
     return left;
   };
 
+  /**
+   * Sends the machine every loss it is owed over this connection, until it has kept them (`revoke`) or the connection is
+   * no longer its live one; `done` then lets start grants on it be answered.
+   */
+  const tellLosses = async (
+    device: Pick<Device, "id" | "name">,
+    descriptor: MachineDescriptor,
+    connection: Connection,
+    socket: WebSocket,
+    done: () => void,
+  ): Promise<void> => {
+    if (!deps.revoke) return done();
+    const live = () => connected.get(device.id) === connection && socket.readyState === socket.OPEN;
+    for (let failures = 0; live(); failures++) {
+      try {
+        await deps.revoke(device, descriptor, (path, init, timeoutMs) =>
+          connection.send(path, init, Math.min(timeoutMs, REVOKE_TIMEOUT_MS)),
+        );
+        if (live()) done();
+        return;
+      } catch (error) {
+        if (failures === 0) log.warn(`[fleet] couldn't tell ${descriptor.name} what it lost yet: ${messageOf(error)}`);
+        await new Promise((resolve) => setTimeout(resolve, deps.revokeRetryMs ?? REVOKE_RETRY_MS).unref());
+      }
+    }
+  };
+
   return {
     async accept(device, socket) {
       sockets.add(socket);
       socket.once("close", () => sockets.delete(socket));
       let instanceId: string | null = null;
+      let epoch = 0;
+      let revoked = false;
       // A machine of another protocol is kept connected only to be told to update: it asks for nothing meanwhile.
       let asksTaken = false;
       const answerAsk = async (head: Extract<MachineFrame, { type: "ask" }>, body: Uint8Array): Promise<void> => {
@@ -228,7 +316,12 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
           if (!asksTaken)
             throw new Error("This machine needs an update before its agents can use the board through it");
           const params: unknown = body.length === 0 ? null : JSON.parse(new TextDecoder().decode(body));
-          const result = await deps.ask({ device, instanceId }, head.board, head.method, params);
+          const asked: AskedOver = {
+            epoch,
+            revoked: () => revoked,
+            live: () => connected.get(device.id) === connection && socket.readyState === socket.OPEN,
+          };
+          const result = await deps.ask({ device, instanceId, connection: asked }, head.board, head.method, params);
           const bytes = new TextEncoder().encode(JSON.stringify(result ?? null));
           if (bytes.length > MAX_FLEET_BODY_BYTES) throw new Error("The answer is too large to send to the machine");
           answer = { head: { type: "answer", id: head.id, ok: true }, body: bytes };
@@ -262,6 +355,13 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
         return;
       }
       if (socket.readyState !== socket.OPEN) return;
+      try {
+        epoch = nextEpoch();
+      } catch (error) {
+        log.warn(`[fleet] couldn't number the connection of ${device.name}: ${messageOf(error)}`);
+        connection.end(null);
+        return;
+      }
       asksTaken =
         deps.ask !== undefined && machineProtocolCompatible(MACHINE_PROTOCOL_VERSION, descriptor.protocolVersion);
       socket.send(
@@ -272,6 +372,7 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
           // Says this is Cortex to every machine, which is how one knows its server (`cortex`), whatever its protocol:
           // a machine of another protocol keeps knowing it while it waits for its update. Its asks are refused above.
           ...(deps.ask ? { asks: true } : {}),
+          epoch,
         }),
       );
       const earlier = connected.get(device.id);
@@ -287,6 +388,9 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
       })();
       logInfo(log, "fleet", `${descriptor.name} connected`);
       deps.joined(device, descriptor);
+      void tellLosses(device, descriptor, connection, socket, () => {
+        revoked = true;
+      });
     },
 
     request: async (deviceId, path, init, timeoutMs, beforeWrite) =>

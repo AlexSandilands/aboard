@@ -271,6 +271,7 @@ function fakeServices(
     links: {
       listByKind: (kind) => (opts.links ?? []).filter((l) => l.kind === kind),
       setSnapshot: (id, snapshot) => void snapshots.set(id, snapshot),
+      readStamp: () => new Date().toISOString(),
       add: (taskId, input, actor, linkOpts) => {
         added.push({ taskId, input, actor, ...(linkOpts?.role ? { role: linkOpts.role } : {}) });
         return threadLink("l-new", input.t3Thread!.threadId, input.t3Thread!.environmentId);
@@ -1083,7 +1084,40 @@ describe("T3 thread launch", () => {
     expect(added).toEqual([
       { taskId: "task-1", input: { t3Thread: { environmentId: ENV_ID, threadId: "th-auto" } }, actor: "orch" },
     ]);
-    expect(launched).toMatchObject({ runtimeMode: "full-access", suggestionUnavailable: null });
+    expect(launched).toMatchObject({
+      runtimeMode: "full-access",
+      suggestionUnavailable: null,
+    });
+  });
+
+  it("asks a launch's last word after its options and branches, and sends no launch it refuses", async () => {
+    const { t3, socket, added } = setup((frame) => {
+      if (frame.tag === "server.getConfig") return success(frame.id, SERVER_CONFIG);
+      if (frame.tag === "vcs.listRefs") return success(frame.id, { isRepo: true, refs: [] });
+      return success(frame.id, { threadId: "th-auto", resumed: false });
+    });
+    const seen: string[][] = [];
+    const refused = new Error("its T3 Code thread may still be at work");
+    const beforeLaunch = async () => {
+      seen.push(socket.sent.map((f) => f.tag));
+      throw refused;
+    };
+    await expect(
+      t3.launchTaskThread(
+        "task-1",
+        {
+          prompt: "x",
+          commandId: "c",
+          work: true,
+          baseRef: "main",
+          beforeLaunch,
+        },
+        "o",
+      ),
+    ).rejects.toBe(refused);
+    expect(seen).toEqual([["server.getConfig", "vcs.listRefs"]]);
+    expect(socket.sent.map((f) => f.tag)).not.toContain("orchestration.launchThread");
+    expect(added).toEqual([]);
   });
 
   it("titles an unattended launch with the title it was given", async () => {
@@ -1426,6 +1460,21 @@ describe("T3 thread launch", () => {
       threadId: "th-wt",
       runId: "run-1",
     });
+  });
+
+  it("asks a message's and a retry's last word as each goes, and sends nothing it refuses", async () => {
+    const { t3, socket } = setup((frame) => success(frame.id, { sequence: 1 }));
+    const refused = new Error("its leave from the board to start ran out");
+    let asked = 0;
+    const beforeSend = async () => {
+      asked++;
+      throw refused;
+    };
+    const link = threadLink("l1", "th-wt") as ThreadLink;
+    await expect(t3.sendToThread(link, "Continue", "cmd-1", { beforeSend })).rejects.toBe(refused);
+    await expect(t3.retryPreparation(link, "run-1", "sail-r1-retry", { beforeSend })).rejects.toBe(refused);
+    expect(asked).toBe(2);
+    expect(socket.sent).toEqual([]);
   });
 });
 

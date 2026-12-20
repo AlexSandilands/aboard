@@ -97,18 +97,19 @@ export function machineLine(
   hooks: MachineLineHooks = {},
 ): MachineLine {
   let socket: MemorySocket | null = null;
-  let welcomed: { board: PairedBoard; asks: boolean } | null = null;
+  let welcomed: { board: PairedBoard; asks: boolean; epoch: number | null } | null = null;
   /** As the machine keeps it in its connection file: who the board was, and whether it is a Cortex. */
   let last: { board: PairedBoard; asks: boolean } | null = null;
   let downSince: Date | null = new Date();
   let lastAsk = 0;
   const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
 
-  const pairing = (to: PairedBoard) => ({
+  const pairing = (to: PairedBoard, epoch: number | null) => ({
     tokenId: CONNECTION_PAIRING_ID,
     board: to,
     pairedAt: new Date().toISOString(),
     lastUsedAt: null,
+    ...(epoch === null ? {} : { epoch }),
   });
 
   const toBoard = (on: MemorySocket, head: MachineFrame, body?: Uint8Array) => {
@@ -133,7 +134,7 @@ export function machineLine(
         ...(head.method === "GET" || body.length === 0 ? {} : { body: new Uint8Array(body) }),
       });
       const to = welcomed?.board ?? { instanceId: board.instanceId, name: "board" };
-      res = await app.app.fetch(asConnected(request, pairing(to)));
+      res = await app.app.fetch(asConnected(request, pairing(to, welcomed?.epoch ?? null)));
     }
     const sent = hooks.after ? await hooks.after(pathname, res) : res;
     if (sent === null || on.readyState !== on.OPEN) {
@@ -169,7 +170,7 @@ export function machineLine(
           if (!frame) return on.terminate();
           const { head, body } = frame;
           if (head.type === "welcome") {
-            welcomed = { board: head.board, asks: head.asks === true };
+            welcomed = { board: head.board, asks: head.asks === true, epoch: head.epoch ?? null };
             last = welcomed;
             downSince = null;
             toBoard(on, { type: "heartbeat", status: "ready" });
@@ -217,6 +218,7 @@ export function machineLine(
         url: "https://cortex.test",
         board: last.board,
         downSince: () => downSince,
+        epoch: () => (socket ? (welcomed?.epoch ?? null) : null),
         ask(method, params) {
           const on = socket;
           if (!on || !welcomed?.asks)

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { SAIL_START_PLANNED, type SailRun } from "@repo/contracts";
+import { SAIL_START_PLANNED, START_GRANT_MS, START_GRANT_SLACK_MS, type SailRun } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Runner, RunPatch } from "../../sail/types.ts";
 import { WorktreeHeadError } from "../../sail/types.ts";
@@ -53,7 +53,13 @@ const runOf = (taskId: string, projectId: string): SailRun => ({
 const HERE: Runner = { start: () => Promise.reject(new Error("ran on the board")) };
 
 /** A Cortex and its runner with one real repository: the runner's clone of its origin is the project's folder there. */
-async function setup(opts: { agent?: (job: AgentJob) => string | Promise<string> } = {}) {
+async function setup(
+  opts: {
+    agent?: (job: AgentJob) => string | Promise<string>;
+    /** Runs before each of the runner's git commands for Sail (its worktrees and their fetch). */
+    beforeGit?: (args: readonly string[]) => Promise<void>;
+  } = {},
+) {
   const repo = createGitFixture();
   cleanups.push(() => repo.cleanup());
   const jobs: AgentJob[] = [];
@@ -74,8 +80,19 @@ async function setup(opts: { agent?: (job: AgentJob) => string | Promise<string>
         return Promise.resolve({ exitCode: 0, output: "ok\n", timedOut: false });
       },
       log: { warn: () => {} },
+      ...(opts.beforeGit
+        ? {
+            sailGit: async (args: string[], cwd: string) => {
+              await opts.beforeGit!(args);
+              return defaultRunGit(args, cwd);
+            },
+          }
+        : {}),
+      // The runner's lease reads the pair's clock, both of them, so a test can move time past a grant.
+      runnerHost: { startLease: { now: () => clock.now.getTime(), mono: () => clock.now.getTime() } },
     },
   });
+  const { clock } = pair;
   cleanups.push(pair.stop);
   const { board, machine } = pair;
   board.services.settings.update({ providers: [{ id: "claude-code", enabled: true }] });
@@ -94,6 +111,8 @@ async function setup(opts: { agent?: (job: AgentJob) => string | Promise<string>
   await pair.setUpFor(copied);
   await board.integrations.fleet.check(machine.id);
   await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+  // Start planned is on, as for a start of it: the machine's check before the launch asks that too.
+  asOwner(() => board.services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" }));
   /** The machine's project for the board's: its folder is the machine's own checkout. */
   const there = () => pair.runner.services.workingCopies.projectFor(copied)!;
   const patches: RunPatch[] = [];
@@ -269,6 +288,45 @@ describe("a run for a task a machine holds", () => {
       expect(shells).toEqual([{ command: "pnpm test", cwd: there().workspaceRoot }]);
       // A request with no task, or for a task held here, is the board's own.
       expect(board.integrations.remoteWork.shell({ command: "x", cwd: "/a", env: {}, timeoutMs: 1 })).toBeNull();
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+});
+
+describe("a run whose start lease runs out while it readies (ADR 0048)", () => {
+  it(
+    "doesn't start its agent after a real fetch outlasts the grant, and removes the worktree it made",
+    async () => {
+      let fetching = false;
+      let release!: () => void;
+      const fetched = new Promise<void>((resolve) => (release = resolve));
+      const { board, runner, machine, task, jobs, start, there, link, clock } = await setup({
+        beforeGit: async (args) => {
+          if (args[0] !== "fetch" || fetching) return;
+          fetching = true;
+          await fetched;
+        },
+      });
+      const going = start().catch((error: unknown) => error);
+      await expect.poll(() => fetching, { timeout: 10_000 }).toBe(true);
+      // The fetch hangs while the machine drops off, its grant runs out, and the task is taken back.
+      await link(false);
+      clock.now = new Date(clock.now.getTime() + START_GRANT_MS + START_GRANT_SLACK_MS);
+      board.services.disconnects.disconnected(machine.id);
+      await asOwner(() => board.integrations.fleetSync.release(task.id, { force: true }, "user"));
+      release();
+      // The machine ends the run itself, before its agent: nothing was asked of the provider.
+      await expect
+        .poll(() => runner.services.sail.adoptedForTask(task.id).map((run) => run.status), { timeout: 10_000 })
+        .toEqual(["failed"]);
+      expect(runner.services.sail.adoptedForTask(task.id)[0]?.error).toContain("isn't connected to the board");
+      expect(jobs).toHaveLength(0);
+      // The worktree it made for the run is gone again, with its branch.
+      const checkout = there().workspaceRoot!;
+      expect(git(checkout, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+      expect(git(checkout, "branch", "--list", "sail/*")).toBe("");
+      await link(true);
+      await going;
     },
     PROCESS_TEST_TIMEOUT,
   );

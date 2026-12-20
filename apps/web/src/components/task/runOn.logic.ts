@@ -596,6 +596,21 @@ export function withFolder(title: string, placement: Placement, folder: string |
   return `${title} ${there ? "Its folder there" : "Folder"}: ${folder}.`;
 }
 
+/**
+ * While a task waits for a machine it moved from (fleet.md#the-start-lease): "Moving to laptop when engine answers, or
+ * at 10:42", or, held by no machine, "Waiting for engine to let it go, or until 10:42". Null once that time has passed.
+ */
+export function movingText(task: Pick<TaskSummary, "hold" | "moving">, now = Date.now()): string | null {
+  const moving = task.moving;
+  if (!moving) return null;
+  const until = new Date(moving.until);
+  if (!(until.getTime() > now)) return null;
+  const at = until.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return task.hold
+    ? `Moving to ${task.hold.machineName} when ${moving.fromName} answers, or at ${at}`
+    : `Waiting for ${moving.fromName} to let it go, or until ${at}`;
+}
+
 /** "hasn't answered since 14:02", or "can't be reached" when it never has. */
 export function sinceText(lastSeenAt: string | null, now = Date.now()): string {
   if (!lastSeenAt) return "can't be reached";

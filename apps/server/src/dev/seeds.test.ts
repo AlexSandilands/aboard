@@ -72,11 +72,20 @@ describe("seed scenarios", () => {
     (scenario) => {
       // The branches scenario is one task about its branches (and one without), the machine one a few to hand over,
       // the handback one a few a machine holds or held, the merging one a PR for each way a merge goes.
-      const small = ["branches", "machine", "handback", "merging"].includes(scenario);
+      const small = ["branches", "machine", "handback", "moving", "merging"].includes(scenario);
       expect(seeded(scenario).tasks.length).toBeGreaterThan(small ? 1 : 5);
     },
     60_000,
   );
+
+  it("moving has a task moving to Laptop and one taken back, each waiting for Engine", () => {
+    const { tasks } = seeded("moving");
+    const moving = tasks.filter((t) => t.moving).map((t) => [t.title, t.moving?.fromName, t.hold?.machineName ?? null]);
+    expect(moving).toEqual([
+      ["Split the checkout into steps", "Engine", "Laptop"],
+      ["Retry failed card payments", "Engine", null],
+    ]);
+  });
 
   it("puts a project with a folder on this computer's runner, and every other one by repository", () => {
     const { dir, runnerId, projects, machines } = seeded("basic");

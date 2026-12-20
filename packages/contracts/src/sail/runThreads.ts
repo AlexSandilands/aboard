@@ -73,7 +73,7 @@ export interface ThreadHandoff {
  * The agents linked to the task that may still be at work on it: the one rule for whether a new agent may start
  * beside them (Start planned's, docs/features/sail.md (Start planned tasks)). Every T3 thread and agent session linked
  * to it counts, however old and whoever started it, unless its latest word says it is done: a thread archived or
- * settled, or read idle (or anything but busy) after the last run that launched or messaged it ended, and a session
+ * settled, or read idle (or anything but busy) in a read asked after the last run that launched or messaged it ended, and a session
  * read as ended (`ENDED_SESSION`); an idle, unknown or unreadable session counts. A thread with no word since then is
  * unknown, and counts: the poll at a launch reads a thread that hasn't started yet as idle, and a machine reports a
  * thread only when it changes, so its last word stands however long ago it came. There is no window after which an
@@ -91,7 +91,8 @@ export function liveAgentLinks(task: Pick<TaskSummary, "links">, handoffs: reado
     const { snapshot } = l;
     if (snapshot?.archived || snapshot?.settled) return false;
     const since = Math.max(Date.parse(l.createdAt), lastHandoff.get(l.url) ?? -Infinity);
-    const heard = snapshot && l.syncedAt !== null && Date.parse(l.syncedAt) >= since;
+    // Asked for strictly after: a word asked in the same millisecond the run ended may be from before its end.
+    const heard = snapshot && l.syncedAt !== null && Date.parse(l.syncedAt) > since;
     return heard ? BUSY_THREAD.has(snapshot.status) : true;
   });
 }

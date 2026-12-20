@@ -1,6 +1,7 @@
 import { machineWait, SailLimits, type Machine, type MoveCheck, type TaskHold } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  movingText,
   offlineCallout,
   anyMachineNeed,
   anyPreviewText,
@@ -961,5 +962,27 @@ describe("offlineCallout", () => {
   // code-web-astra r2 R5: an archived board refuses the check and every reassignment, so neither is offered.
   it("offers neither on an archived board", () => {
     expect(offlineCallout(held, { archived: true })).toEqual({ text: "Its agent carries on there.", retry: false });
+  });
+});
+
+describe("a task waiting for the machine it moved from (fleet.md#the-start-lease)", () => {
+  const until = new Date(2026, 11, 20, 10, 42).toISOString();
+  const at = new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const laptop: TaskHold = { machineId: "m2", machineName: "laptop", since: until };
+  const before = Date.parse(until) - 60_000;
+
+  it("says where it is going, and until when it waits", () => {
+    expect(movingText({ hold: laptop, moving: { fromName: "engine", until } }, before)).toBe(
+      `Moving to laptop when engine answers, or at ${at}`,
+    );
+    expect(movingText({ hold: null, moving: { fromName: "engine", until } }, before)).toBe(
+      `Waiting for engine to let it go, or until ${at}`,
+    );
+  });
+
+  it("says nothing once that time has passed, or with nothing to wait for", () => {
+    expect(movingText({ hold: laptop, moving: { fromName: "engine", until } }, Date.parse(until))).toBeNull();
+    expect(movingText({ hold: laptop, moving: null }, before)).toBeNull();
+    expect(movingText({ hold: laptop }, before)).toBeNull();
   });
 });

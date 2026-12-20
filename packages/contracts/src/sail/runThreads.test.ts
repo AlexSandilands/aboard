@@ -8,6 +8,7 @@ import {
   busyLinks,
   linkedAgents,
   leftBehind,
+  liveAgentLinks,
   implementingThread,
   prWaitsForAgent,
   type PrAgentWaitInput,
@@ -63,6 +64,25 @@ const idOf = (links: TaskLink[]) => {
   const found = implementingThread({ links }, NOW);
   return found?.ref.threadId ?? null;
 };
+
+describe("liveAgentLinks: a thread's word against the run that handed it work", () => {
+  const ended = "2026-11-03T10:00:00.000Z";
+  const handoff = (id: string) => [{ threadUrl: `t3code://threads/env/${id}`, endedAt: ended }];
+  const live = (syncedAt: string) =>
+    liveAgentLinks({ links: [thread("a", { syncedAt, snapshot: { status: "idle" } })] }, handoff("a")).length > 0;
+
+  it("takes an idle asked for after the run ended as the thread's word", () => {
+    expect(live("2026-11-03T10:00:00.001Z")).toBe(false);
+  });
+
+  it("doesn't take one asked for in the same millisecond the run ended: it may be from before the end", () => {
+    expect(live(ended)).toBe(true);
+  });
+
+  it("doesn't take one asked for before the run ended", () => {
+    expect(live("2026-11-03T09:59:59.999Z")).toBe(true);
+  });
+});
 
 describe("implementingThread", () => {
   it("skips a newer busy follow-up for the thread that did the work", () => {

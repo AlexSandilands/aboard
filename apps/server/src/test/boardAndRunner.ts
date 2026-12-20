@@ -115,9 +115,11 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     mkdirSync(dir, { recursive: true });
     runner.services.workingCopies.setCheckout(project, dir);
   };
+  // Set by `forget`: the runner no longer works for the board, as after it was told it was removed or `connect stop`.
+  let forgotten = false;
   const runner = createTestHarness({
     role: "runner",
-    cortex: () => line.cortex(),
+    cortex: () => (forgotten ? null : line.cortex()),
     ...(options.runnerSessionDirs ? { sessionDirs: options.runnerSessionDirs } : {}),
     ...(options.runnerT3Home ? { t3Home: options.runnerT3Home } : {}),
     ...(options.runnerUserHome ? { userHome: options.runnerUserHome } : {}),
@@ -240,5 +242,9 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     board.integrations.fleet.stop();
     board.integrations.fleetSync.stop();
   };
-  return { board, runner, machine, net, clock, cloned, sync, link: setLink, stop, setUpFor, addRunner };
+  /** The runner forgets the board: it has no Cortex from then on. */
+  const forget = () => {
+    forgotten = true;
+  };
+  return { board, runner, machine, net, clock, cloned, sync, link: setLink, forget, stop, setUpFor, addRunner };
 }
