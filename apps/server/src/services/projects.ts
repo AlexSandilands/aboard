@@ -14,11 +14,13 @@ import {
   type ProjectOnMachine,
 } from "@repo/contracts";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { nowIso } from "../db/database.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
+import { GIT_LOCATION_VARS } from "../integrations/childEnv.ts";
 import { canonicalPath } from "../sail/worktrees.ts";
 import { approveDefaultMachine } from "./approvals.ts";
 import type { Core } from "./core.ts";
@@ -32,70 +34,53 @@ export function isWithinWorkspace(key: string, root: string): boolean {
 }
 
 /**
- * The folder above `dir` to look in next for a repository, or null at the root of the disk or at one of
- * GIT_CEILING_DIRECTORIES, which git itself never looks in from below. The test suite sets it to its temp folder, so a
- * `.git` above that can't make a test's plain folder a checkout.
+ * The checkout git itself finds from `folder`: its top folder (a linked worktree's own, not its main checkout's), null
+ * where git says it is in no repository, or undefined where git can't answer (no git, a repository git refuses to
+ * read for its owner, inside a `.git` folder). Asking git rather than walking up by hand keeps every rule of its search
+ * (GIT_CEILING_DIRECTORIES, links, `..`, file systems) git's by definition. Variables that would point it at another
+ * repository are left out, and its messages are read in English.
  */
-function parentToSearch(dir: string): string | null {
-  const parent = dirname(dir);
-  if (parent === dir) return null;
-  const real = canonicalPath(parent);
-  // Windows paths ignore case (`c:\users` is `C:\Users`), and git there compares them so.
-  const same =
-    process.platform === "win32"
-      ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-      : (a: string, b: string) => a === b;
-  return gitCeilings().some((ceiling) => same(ceiling, real)) ? null : parent;
-}
-
-/**
- * GIT_CEILING_DIRECTORIES as git reads it (`setup.c`): a relative entry is skipped; an absolute one is its real path,
- * so a ceiling named through a link stops the walk where it leads, and is skipped when that can't be read (a link
- * gone, `gone/..`). Entries after an empty one are taken as written, unresolved, `..` and all, less a trailing slash.
- */
-function gitCeilings(): string[] {
-  const trailingSlash = process.platform === "win32" ? /[\\/]$/ : /\/$/;
-  let asWritten = false;
-  const ceilings: string[] = [];
-  for (const entry of (process.env.GIT_CEILING_DIRECTORIES ?? "").split(delimiter)) {
-    if (!entry) asWritten = true;
-    else if (!isAbsolute(entry)) continue;
-    else if (asWritten) ceilings.push(entry.length > 1 && trailingSlash.test(entry) ? entry.slice(0, -1) : entry);
-    else {
-      try {
-        ceilings.push(realpathSync.native(entry));
-      } catch {
-        // Unreadable: git skips it.
-      }
-    }
+function gitTopLevel(folder: string): string | null | undefined {
+  const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: "C" };
+  for (const key of GIT_LOCATION_VARS) delete env[key];
+  try {
+    const top = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd: folder,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: GIT_TOP_LEVEL_TIMEOUT_MS,
+      windowsHide: true,
+    }).trim();
+    // Git for Windows answers with forward slashes.
+    return top ? resolve(top) : undefined;
+  } catch (error) {
+    const stderr = (error as { stderr?: string }).stderr ?? "";
+    return /not a git repository/i.test(stderr) ? null : undefined;
   }
-  return ceilings;
 }
 
+const GIT_TOP_LEVEL_TIMEOUT_MS = 10_000;
+
 /**
- * The enclosing git repository root of `path` (nearest ancestor containing `.git`), or `path`
- * itself when it isn't inside a repository or doesn't exist on this machine. Agents often work
- * in a subfolder; auto-created projects should be the whole repo.
+ * The enclosing git repository root of `path` as git finds it (a linked worktree's own root), or `path` itself when it
+ * isn't inside a repository, doesn't exist on this machine or git can't say. Agents often work in a subfolder;
+ * auto-created projects should be the whole repo.
  */
 export function repositoryRootOf(path: string): string {
-  let dir = resolve(path);
-  if (!existsSync(dir)) return path;
-  for (;;) {
-    if (existsSync(resolve(dir, ".git"))) return dir;
-    const parent = parentToSearch(dir);
-    if (parent === null) return path;
-    dir = parent;
-  }
+  if (!existsSync(path)) return path;
+  return gitTopLevel(path) ?? path;
 }
 
 /**
- * Whether `path` is an existing folder outside any git repository: none in it or any folder above it. A project rooted
+ * Whether `path` is an existing folder git finds no repository for: none in it or any folder above it. A project rooted
  * in a subfolder of a checkout (`<repo>/apps/web`) is in one, so Sail and sessions make worktrees of that repository.
- * Judged where the path leads, not by its spelling: a link into a checkout, or `alias/..` that leads to one, is in it.
+ * Judged where the path leads, as git sees it from there: a link into a checkout, or `alias/..` that leads to one, is
+ * in it. Where git can't answer, the folder isn't called plain: a run then asks git for a worktree, which says why.
  */
 export function isPlainFolder(path: string): boolean {
   if (!existsSync(path)) return false;
-  return !existsSync(resolve(repositoryRootOf(canonicalPath(path)), ".git"));
+  return gitTopLevel(canonicalPath(path)) === null;
 }
 
 /** Where a path inside a linked git worktree sits: the worktree's root, the main checkout's, and the same path there. */
@@ -107,35 +92,43 @@ export interface WorktreeLocation {
 
 /**
  * When `path` lies inside a linked git worktree (`git worktree add`, T3 Code, Claude Code), where it is and the
- * same relative path in the repository's main checkout; otherwise null. Reads git's files rather than running
- * git, so it stays synchronous and needs no git on PATH. Submodules (no `commondir`), worktrees of bare
- * repositories and anything unreadable are not mapped.
+ * same relative path in the repository's main checkout; otherwise null. Git finds the checkout; its files say whether
+ * that is a linked worktree. Submodules (no `commondir`), worktrees of bare repositories and anything unreadable are
+ * not mapped.
  */
 export function mainCheckoutOf(path: string): WorktreeLocation | null {
+  if (!existsSync(path)) return null;
+  const root = gitTopLevel(path);
+  return root ? worktreeAt(path, root) : null;
+}
+
+/**
+ * The folder a path's project is keyed by: a linked worktree's main checkout, else the checkout git finds, else the
+ * path itself (see `mainCheckoutOf`, `repositoryRootOf`). One git call where those two would make two.
+ */
+export function checkoutRootOf(path: string): string {
+  if (!existsSync(path)) return path;
+  const root = gitTopLevel(path);
+  if (!root) return path;
+  return worktreeAt(path, root)?.main ?? root;
+}
+
+/** `mainCheckoutOf` for `path` in the checkout git found at `root`, by reading that checkout's `.git`. */
+function worktreeAt(path: string, root: string): WorktreeLocation | null {
   try {
-    const start = resolve(path);
-    if (!existsSync(start)) return null;
-    let root = start;
-    for (;;) {
-      const dotGit = resolve(root, ".git");
-      if (existsSync(dotGit)) {
-        // A directory is a main checkout (or a plain repo): nothing to map.
-        if (!statSync(dotGit).isFile()) return null;
-        const gitdir = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1];
-        if (!gitdir) return null;
-        const adminDir = resolve(root, gitdir);
-        const commondirFile = resolve(adminDir, "commondir");
-        if (!existsSync(commondirFile)) return null;
-        const commonDir = resolve(adminDir, readFileSync(commondirFile, "utf8").trim());
-        if (basename(commonDir) !== ".git") return null;
-        const main = dirname(commonDir);
-        if (main === root || !existsSync(main)) return null;
-        return { worktree: root, main, path: join(main, relative(root, start)) };
-      }
-      const parent = parentToSearch(root);
-      if (parent === null) return null;
-      root = parent;
-    }
+    const dotGit = resolve(root, ".git");
+    // A directory is a main checkout (or a plain repo): nothing to map.
+    if (!existsSync(dotGit) || !statSync(dotGit).isFile()) return null;
+    const gitdir = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1];
+    if (!gitdir) return null;
+    const adminDir = resolve(root, gitdir);
+    const commondirFile = resolve(adminDir, "commondir");
+    if (!existsSync(commondirFile)) return null;
+    const commonDir = resolve(adminDir, readFileSync(commondirFile, "utf8").trim());
+    if (basename(commonDir) !== ".git") return null;
+    const main = dirname(commonDir);
+    if (main === root || !existsSync(main)) return null;
+    return { worktree: root, main, path: join(main, relative(root, canonicalPath(path))) };
   } catch {
     return null;
   }
@@ -302,19 +295,25 @@ export function createProjectsService(
   };
 
   /**
-   * Whether two spellings name one folder on `machine`: on Windows whatever their case and slashes, as its file system
-   * reads them; elsewhere only as written, but for doubled and trailing slashes, since a backslash or a space is part of
-   * a name. A leading `//` is kept: POSIX leaves what it names to the system.
+   * A folder's spelling as `machine`'s file system reads it: on Windows whatever its case and slashes; elsewhere only as
+   * written, but for doubled and trailing slashes, since a backslash or a space is part of a name. A leading `//` is
+   * kept: POSIX leaves what it names to the system. A machine that was removed can't say what it runs, so its folders
+   * are read the strict way, as written.
    */
-  const sameFolderOn = (machine: { platform: string | null }, a: string, b: string): boolean => {
-    if (machine.platform?.startsWith("win32")) return normalizeWorkspaceKey(a) === normalizeWorkspaceKey(b);
-    const tidy = (path: string) => {
-      const head = /^\/\/(?!\/)/.test(path) ? "/" : "";
-      const body = path.slice(head.length).replace(/\/{2,}/g, "/");
-      return head + (body.length > 1 ? body.replace(/\/$/, "") : body);
-    };
-    return tidy(a) === tidy(b);
+  const spelledOn = (machine: { platform: string | null } | null, path: string): string => {
+    if (machine?.platform?.startsWith("win32")) return normalizeWorkspaceKey(path);
+    const head = /^\/\/(?!\/)/.test(path) ? "/" : "";
+    const body = path.slice(head.length).replace(/\/{2,}/g, "/");
+    return head + (body.length > 1 ? body.replace(/\/$/, "") : body);
   };
+
+  /** Whether two spellings name one folder on `machine` (see `spelledOn`). */
+  const sameFolderOn = (machine: { platform: string | null } | null, a: string, b: string): boolean =>
+    spelledOn(machine, a) === spelledOn(machine, b);
+
+  /** Whether `path` is `folder` or lies inside it on `machine` (see `spelledOn`). */
+  const insideFolderOn = (machine: { platform: string | null } | null, folder: string, path: string): boolean =>
+    isWithinWorkspace(spelledOn(machine, path), spelledOn(machine, folder));
 
   /** Checks a machine and folder a project is to be keyed by: a machine of this board's, and no other project's. */
   const assertOnMachineFree = (onMachine: ProjectOnMachine, selfId?: string) => {
@@ -384,7 +383,14 @@ export function createProjectsService(
       // A folder is a project's key here only with the machine it is on, which only that machine's runner can say.
       if (path && ref.machineId) {
         const match = matchOnMachine(ref.machineId, path);
-        if (match) return writing && match.archivedAt ? service.update(match.id, { archived: false }) : match;
+        if (match && writing && match.archivedAt) {
+          // Found by the looser key (`a\b` as `a/b`), so brought back only when its machine reads the path as inside
+          // its folder; otherwise `create` makes the folder's own project, or refuses one it can't tell apart.
+          const machine = repos.fleet.get(ref.machineId) ?? null;
+          if (!insideFolderOn(machine, match.onMachine!.folder, path)) return null;
+          return service.update(match.id, { archived: false });
+        }
+        if (match) return match;
         if (!writing) throw notFound("Project for folder", path);
         return null;
       }
@@ -528,7 +534,7 @@ export function createProjectsService(
       // Never a lane named after a worktree: the project is the main repo's, however the agent got here.
       // The main checkout's root, not the mapped path: a folder that exists only on the worktree's branch isn't there.
       const project = service.create({
-        workspaceRoot: mainCheckoutOf(path)?.main ?? repositoryRootOf(path),
+        workspaceRoot: checkoutRootOf(path),
         ...repository,
       });
       return { project, created: true };
@@ -556,11 +562,12 @@ export function createProjectsService(
           const archived = matchOnMachine(onMachine.machineId, onMachine.folder, true);
           if (archived?.archivedAt) {
             // Found by the looser key (`a\b` as `a/b`), so brought back only when its machine names the same folder.
-            const machine = repos.fleet.get(onMachine.machineId);
-            if (machine && !sameFolderOn(machine, archived.onMachine!.folder, onMachine.folder)) {
+            // A machine removed since is read the strict way: its folder is brought back only as it was written.
+            const machine = repos.fleet.get(onMachine.machineId) ?? null;
+            if (!sameFolderOn(machine, archived.onMachine!.folder, onMachine.folder)) {
               throw new AppError(
                 "CONFLICT",
-                `${onMachine.folder} can't be told apart from ${archived.onMachine!.folder} on ${machine.name}: choose another folder`,
+                `${onMachine.folder} can't be told apart from ${archived.onMachine!.folder} on ${onMachineName(repos, onMachine)}: choose another folder`,
               );
             }
             return service.update(archived.id, { archived: false });

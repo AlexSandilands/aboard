@@ -201,12 +201,10 @@ export function createWorkingCopiesService(
    * thrown inside the write, so bringing it back is undone.
    */
   const assertMadeFor = (made: Project, folder: string, boardProjectId: string, machine: string): void => {
-    if (
-      made.workspaceRoot &&
-      folderKey(made.workspaceRoot) === folderKey(folder) &&
-      !ownedElsewhere(made, boardProjectId)
-    ) {
-      return;
+    if (made.workspaceRoot && folderKey(made.workspaceRoot) === folderKey(folder)) {
+      if (!ownedElsewhere(made, boardProjectId)) return;
+      // The same folder, another project's: naming it twice would read as two folders.
+      throw new AppError("CONFLICT", `${folder} is already another project's folder on ${machine}`);
     }
     throw new AppError(
       "CONFLICT",

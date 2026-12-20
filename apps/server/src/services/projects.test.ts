@@ -2,7 +2,7 @@ import { normalizeWorkspaceKey, type PrSnapshot } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, relative } from "node:path";
+import { delimiter, join, parse, relative } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
@@ -224,6 +224,46 @@ describe("projects", () => {
       const app = s.projects.create({ onMachine: { machineId: bridge, folder: "C:\\Repo\\App" } });
       s.projects.update(app.id, { archived: true });
       expect(s.projects.create({ onMachine: { machineId: bridge, folder: "c:/repo/app" } }).id).toBe(app.id);
+    });
+
+    it("brings an archived one back for an agent's folder only where its machine reads the folder as inside it", () => {
+      const { s, engine } = cloud();
+      const inside = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/repo/inside" } });
+      s.projects.update(inside.id, { archived: true });
+      // Off Windows `repo\inside` is a folder of /srv, not /srv/repo/inside: nothing is brought back for it.
+      expect(() => s.projects.resolveOrCreate({ workspacePath: "/srv/repo\\inside", machineId: engine })).toThrow(
+        "/srv/repo\\inside can't be told apart from /srv/repo/inside on engine: choose another folder",
+      );
+      expect(s.projects.get(inside.id).archivedAt).not.toBeNull();
+      // A parent archived: the lookalike is a folder of its own, made its own project.
+      const repo = s.projects.create({ onMachine: { machineId: engine, folder: "/srv/top" } });
+      s.projects.update(repo.id, { archived: true });
+      const made = s.projects.resolveOrCreate({ workspacePath: "/srv/top\\sub", machineId: engine });
+      expect(made).toMatchObject({ created: true, project: { onMachine: { folder: "/srv/top\\sub" } } });
+      expect(s.projects.get(repo.id).archivedAt).not.toBeNull();
+      // A folder really inside it brings it back.
+      expect(s.projects.resolveOrCreate({ workspacePath: "/srv/repo/inside/apps", machineId: engine })).toEqual({
+        project: expect.objectContaining({ id: inside.id, archivedAt: null }),
+        created: false,
+      });
+    });
+
+    it("brings an archived one of a removed machine back only for its folder as written", () => {
+      const h = createTestHarness({ role: "cortex" });
+      const s = h.services;
+      const gone = s.fleet.add({
+        instanceId: randomUUID(),
+        name: "gone",
+        routes: [{ kind: "socket", deviceId: "g" }],
+      }).id;
+      const inside = s.projects.create({ onMachine: { machineId: gone, folder: "/srv/repo/inside" } });
+      s.projects.update(inside.id, { archived: true });
+      createRepos(h.db).fleet.delete(gone);
+      expect(() => s.projects.create({ onMachine: { machineId: gone, folder: "/srv/repo\\inside" } })).toThrow(
+        "/srv/repo\\inside can't be told apart from /srv/repo/inside on a machine that was removed: choose another folder",
+      );
+      expect(s.projects.get(inside.id).archivedAt).not.toBeNull();
+      expect(s.projects.create({ onMachine: { machineId: gone, folder: "/srv/repo/inside/" } }).id).toBe(inside.id);
     });
 
     it("runs only on its machine, and re-points or re-keys by its repository", () => {
@@ -509,29 +549,56 @@ describe("settings", () => {
 });
 
 describe("repositoryRootOf", () => {
-  it("walks up to the nearest .git directory", () => {
-    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
-    mkdirSync(join(root, ".git"));
+  /** A temp folder by its real path, which is how git names the checkouts it finds. */
+  const tempFolder = () => realpathSync.native(mkdtempSync(join(tmpdir(), "tb-repo-")));
+
+  it("is the checkout git finds above a folder, or the path itself outside one", () => {
+    const root = tempFolder();
+    git(root, "init", "-q", root);
     mkdirSync(join(root, "apps", "web"), { recursive: true });
     expect(repositoryRootOf(join(root, "apps", "web"))).toBe(root);
     expect(repositoryRootOf("Z:/does/not/exist")).toBe("Z:/does/not/exist");
+    const plain = tempFolder();
+    expect(repositoryRootOf(plain)).toBe(plain);
   });
 
   it("calls a folder plain only when no folder above it is a repository either", () => {
-    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
-    mkdirSync(join(root, "repo", ".git"), { recursive: true });
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "repo"));
     mkdirSync(join(root, "repo", "apps", "web"), { recursive: true });
     mkdirSync(join(root, "notes"));
     expect(isPlainFolder(join(root, "notes"))).toBe(true);
     expect(isPlainFolder(join(root, "repo"))).toBe(false);
     expect(isPlainFolder(join(root, "repo", "apps", "web"))).toBe(false);
     expect(isPlainFolder(join(root, "missing"))).toBe(false);
+    // Git can't say from inside a repository's own folder: not plain, so nothing works there as if it were.
+    expect(isPlainFolder(join(root, "repo", ".git"))).toBe(false);
+  });
+
+  it("isn't fooled by a `.git` folder git doesn't take for a repository", () => {
+    const root = tempFolder();
+    mkdirSync(join(root, ".git"));
+    mkdirSync(join(root, "notes"));
+    expect(isPlainFolder(join(root, "notes"))).toBe(true);
+    expect(repositoryRootOf(join(root, "notes"))).toBe(join(root, "notes"));
+  });
+
+  it("ignores variables that would point git at another repository", () => {
+    const other = tempFolder();
+    git(other, "init", "-q", other);
+    const notes = tempFolder();
+    vi.stubEnv("GIT_DIR", join(other, ".git"));
+    vi.stubEnv("GIT_WORK_TREE", other);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    expect(isPlainFolder(notes)).toBe(true);
   });
 
   /** A repository with `inside`, a plain `notes/child`, `alias` linked to `repo/inside` and `repo/out` to `notes/child`. */
   const linked = () => {
-    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
-    mkdirSync(join(root, "repo", ".git"), { recursive: true });
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "repo"));
     mkdirSync(join(root, "repo", "inside"), { recursive: true });
     mkdirSync(join(root, "notes", "child"), { recursive: true });
     // Junctions on Windows, which need no rights there; links elsewhere.
@@ -552,8 +619,8 @@ describe("repositoryRootOf", () => {
   });
 
   it("looks no higher than GIT_CEILING_DIRECTORIES, as git doesn't", () => {
-    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
-    mkdirSync(join(root, ".git"));
+    const root = tempFolder();
+    git(root, "init", "-q", root);
     mkdirSync(join(root, "ceiling", "notes"), { recursive: true });
     vi.stubEnv("GIT_CEILING_DIRECTORIES", join(root, "ceiling"));
     onTestFinished(() => {
@@ -563,22 +630,6 @@ describe("repositoryRootOf", () => {
     expect(repositoryRootOf(join(root, "ceiling", "notes"))).toBe(join(root, "ceiling", "notes"));
     // The ceiling itself is still looked in, from itself.
     expect(isPlainFolder(join(root, "ceiling"))).toBe(false);
-  });
-
-  it("matches GIT_CEILING_DIRECTORIES whatever its case on Windows, as git there does", () => {
-    const root = mkdtempSync(join(tmpdir(), "tb-repo-"));
-    mkdirSync(join(root, ".git"));
-    mkdirSync(join(root, "ceiling", "notes"), { recursive: true });
-    // Named in another case than the folder: on Windows it is the same folder. After an empty entry, as written: one
-    // resolved is read in the file system's own case, which only Windows would find here.
-    vi.stubEnv("GIT_CEILING_DIRECTORIES", `${delimiter}${join(root, "CEILING")}`);
-    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-    Object.defineProperty(process, "platform", { value: "win32" });
-    onTestFinished(() => {
-      Object.defineProperty(process, "platform", platform);
-      vi.unstubAllEnvs();
-    });
-    expect(repositoryRootOf(join(root, "ceiling", "notes"))).toBe(join(root, "ceiling", "notes"));
   });
 
   describe("GIT_CEILING_DIRECTORIES named through a link", () => {
@@ -677,6 +728,42 @@ describe("repositoryRootOf", () => {
         expect(isPlainFolder(notes)).toBe(true);
       },
     );
+
+    /** A checkout `app` with `c/notes` and a file `c/file`, made without links so it runs on Windows too. */
+    const plainCheckout = () => {
+      const root = realpathSync.native(mkdtempSync(join(tmpdir(), "tb-repo-")));
+      const app = join(root, "app");
+      mkdirSync(join(app, "c", "notes"), { recursive: true });
+      writeFileSync(join(app, "c", "file"), "");
+      git(root, "init", "-q", app);
+      return { app, notes: join(app, "c", "notes") };
+    };
+    /** Git's answer from `notes` and the board's three: plain, the repository root and the checkout root. */
+    const answers = (notes: string) => ({
+      git: gitTop(notes),
+      plain: isPlainFolder(notes),
+      root: repositoryRootOf(notes),
+    });
+
+    // Git for Windows takes either slash in an entry after an empty one.
+    it("stops at an entry after an empty one written with forward slashes, as git does", () => {
+      const { app, notes } = plainCheckout();
+      ceilings("", `${app.replaceAll("\\", "/")}/c`);
+      expect(answers(notes)).toEqual({ git: null, plain: true, root: notes });
+    });
+
+    it("looks below a ceiling at the root of the disk, as git does", () => {
+      const { app, notes } = plainCheckout();
+      ceilings("", parse(app).root);
+      expect(answers(notes)).toEqual({ git: app.replaceAll("\\", "/"), plain: false, root: app });
+    });
+
+    // POSIX: Windows takes `..` off before it looks, so `file/..` is `c` there.
+    it.skipIf(process.platform === "win32")("honours a ceiling of a file followed by `/..`, as git does", () => {
+      const { app, notes } = plainCheckout();
+      ceilings(`${app}/c/file/..`);
+      expect(answers(notes)).toEqual({ git: null, plain: true, root: notes });
+    });
   });
 });
 

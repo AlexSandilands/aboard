@@ -1272,7 +1272,7 @@ describe("a folder project's folder on its machine", () => {
           { id: "p-2", title: "Other", remote: "github.com/acme/other", remoteUrl: "https://github.com/acme/other" },
           folder,
         ),
-      ).toThrow(/can't be told apart from/);
+      ).toThrow(`${folder} is already another project's folder on `);
       expect(runner.services.projects.get(theirs.id).archivedAt).not.toBeNull();
       expect(runner.services.workingCopies.boardProjectId(theirs.id)).toBe("p-1");
     });
