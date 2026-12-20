@@ -1984,8 +1984,9 @@ earlier.
   `holds.cleanedUp`), or when its last grant runs out
   (`START_GRANT_MS` plus 10 seconds of slack from when Cortex answered it). Cortex times a grant it gave on its
   monotonic clock too, and counts it running until it has run out on both, so its wall clock jumping forward doesn't
-  end one early while the machine's own clocks count it young; one given before a restart has only the wall clock to
-  go by. Renewal at the old count is refused.
+  end one early while the machine's own clocks count it young. That reading is kept for the whole server, so a grant
+  that went to another board with its project keeps it; one given before a restart has only the wall clock to go by.
+  Renewal at the old count is refused.
   Meanwhile the task's card and panel say so in one line (`TaskSummary.moving`, `MovingLine`): "Moving to laptop when
   engine answers, or at 10:42", or "Waiting for engine to let it go, or until 10:42" when no machine holds it. The
   board drops it when the old machine answers; the browser's own clock, when the time passes. What the user starts on
@@ -2006,7 +2007,8 @@ earlier.
   (`RunnerInteractive.startingFor`): the task's clean-up is refused meanwhile, as for a job, since its grant may still
   be used.
 - **Removing a machine** revokes its credential at once. Its grants have no tie to the machine's row, so they outlive
-  it and hold its tasks' new placements back until they run out.
+  it and hold its tasks' new placements back until they run out: at any count, as removing it ends its runs without
+  moving the count of a task nobody held, so another machine's next job of that task goes at the same one.
 - **Unheld tasks.** A job of a task no machine holds (Any machine, a project that runs on a machine) is granted by the
   task's count, and a Sail run by where Cortex recorded sending it; a stop moves the count on, so its grants end.
   Work that belongs to no task (an operation without one, a clone, the activity report) takes no grant: it has no

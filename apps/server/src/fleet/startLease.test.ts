@@ -460,6 +460,24 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     expect(await ask(laptop.app, fence())).toEqual({ granted: true });
   });
 
+  it("holds back a start of a task nobody holds while a removed machine's grant at its count may still be used", async () => {
+    const { board, machine, laptop, project, later, clock } = await setup();
+    const other = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Tidy up", plan: PLAN }));
+    const count = board.services.holds.fence(other.id);
+    expect(board.services.holds.grantStart(other.id, machine.id, count)).toEqual({ granted: true });
+    const grantedAt = clock.now.getTime();
+    await board.integrations.fleet.remove(machine.id);
+    // Nothing moved its count, as nobody held it: the next job of it, on laptop, goes at the same one.
+    expect(board.services.holds.fence(other.id)).toBe(count);
+    expect(board.services.holds.grantStart(other.id, laptop.machine.id, count)).toMatchObject({
+      granted: false,
+      retryAt: new Date(grantedAt + GRANT_LASTS_MS).toISOString(),
+    });
+    expect(board.services.tasks.summary(other.id).moving).not.toBeNull();
+    later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
+    expect(board.services.holds.grantStart(other.id, laptop.machine.id, count)).toEqual({ granted: true });
+  });
+
   it("waits for nothing once the machine has handed the finished task back itself", async () => {
     const { board, runner, machine, laptop, task, ask, fence } = await setup();
     expect(await ask(runner, fence())).toEqual({ granted: true });

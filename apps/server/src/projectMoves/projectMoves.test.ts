@@ -7,6 +7,8 @@ import {
   PROJECT_MOVES_PATH,
   REPOSITORY_ELSEWHERE_PATH,
   SAIL_START_PLANNED,
+  START_GRANT_MS,
+  START_GRANT_SLACK_MS,
   type MovedAwayNow,
   type ProjectMovePreview,
   type ProjectMoveResult,
@@ -932,6 +934,37 @@ describe("a moved task's start grants", () => {
       expect(grants(A, task.id)).toEqual([
         { machine_id: "engine-id", fence: 2, granted_at: "2026-01-05T10:05:00.000Z" },
       ]);
+    },
+    TIMEOUT.timeout,
+  );
+  it(
+    "keep the monotonic clock's reading they were given at, so the wall clock jumping there ends none early",
+    async () => {
+      let wall = Date.parse("2026-01-05T10:00:00.000Z");
+      let steady = 0;
+      const s = await cortexHere({ ...quiet, now: () => new Date(wall), mono: () => steady });
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const { project, task } = seed(A);
+      const engine = A.services.fleet.add({
+        instanceId: "engine-1",
+        name: "engine",
+        routes: [{ kind: "socket", deviceId: "d-1" }],
+      });
+      expect(A.services.holds.grantStart(task.id, engine.id, A.services.holds.fence(task.id))).toEqual({
+        granted: true,
+      });
+      // Stopped since: engine may still start under that grant until it runs out.
+      A.services.holds.stopped(task.id);
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      // The wall clock jumps three minutes; seconds have passed.
+      wall += 3 * 60_000;
+      steady += 5_000;
+      expect(B.services.holds.movingTo(task.id, "laptop-id")).not.toBeNull();
+      steady += START_GRANT_MS + START_GRANT_SLACK_MS;
+      expect(B.services.holds.movingTo(task.id, "laptop-id")).toBeNull();
     },
     TIMEOUT.timeout,
   );

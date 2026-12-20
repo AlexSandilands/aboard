@@ -62,7 +62,9 @@ T3 Code thread, a message, a terminal session, one reopened) Cortex refuses itse
 with the task's count as it was when its machine was chosen, and the machine holds it to a lease as a job's, asked as
 it arrives (so a later move waits for it) and again right before the T3 Code call or the CLI's tmux session; while it
 is under way the task isn't cleaned up there, as while a job runs. Removing a machine
-revokes its credential at once; its grants outlive it and hold its tasks back the same way.
+revokes its credential at once; its grants outlive it and hold its tasks back the same way, even at the count now
+(its runs end without moving the count of a task nobody held). Cortex's monotonic reading of each grant is kept for
+the whole server, so a grant that moves to another board with its project keeps it.
 
 ### Start planned's rule at the moment of launch
 

@@ -189,6 +189,17 @@ export interface HoldsService {
   apply(machineId: string, response: Pick<ChangesResponse, "epoch" | "head" | "entries">): ApplyResult;
 }
 
+/**
+ * When each start grant this process gave was given on the monotonic clock, by task, machine and when on the wall
+ * clock. A grant holds until it has run out on both clocks, so the wall clock jumping forward doesn't end one early
+ * while the machine's own clocks still count it young. Kept for the whole server, not one board: a grant that went to
+ * another board with its project (projectMoves) keeps its reading there. One from before a restart has only the wall
+ * clock to go by.
+ */
+const issuedGrants = new Map<string, number>();
+const issuedKey = (grant: Pick<StartGrantRecord, "taskId" | "machineId" | "grantedAt">) =>
+  `${grant.taskId}\n${grant.machineId}\n${grant.grantedAt}`;
+
 export function createHoldsService(
   core: Core,
   deps: {
@@ -343,27 +354,22 @@ export function createHoldsService(
   /** How long after Cortex answered a grant it may still hold on the machine. */
   const GRANT_LASTS_MS = START_GRANT_MS + START_GRANT_SLACK_MS;
   const mono = deps.mono ?? (() => performance.now());
-  /**
-   * The grants this process gave, by task and machine: when, on the monotonic clock too. A grant holds here until it
-   * has run out on both clocks, so the wall clock jumping forward doesn't end one early, while the machine's own clocks
-   * still count it young. One from before a restart has only the wall clock to go by.
-   */
-  const issued = new Map<string, { grantedAt: string; at: number }>();
-  const issuedKey = (taskId: string, machineId: string) => `${taskId}\n${machineId}`;
   /** How much longer a grant may hold on its machine, by the later of the two clocks; 0 or less once it has run out. */
   const leftOf = (grant: StartGrantRecord, now: number): number => {
     const wall = Date.parse(grant.grantedAt) + GRANT_LASTS_MS - now;
-    const mine = issued.get(issuedKey(grant.taskId, grant.machineId));
-    const steady = mine?.grantedAt === grant.grantedAt ? mine.at + GRANT_LASTS_MS - mono() : -Infinity;
+    const at = issuedGrants.get(issuedKey(grant));
+    const steady = at === undefined ? -Infinity : at + GRANT_LASTS_MS - mono();
     return Math.max(wall, steady);
   };
   const movingFrom = (taskId: string, to: string | null) => {
     const now = core.now().getTime();
     const seq = holds.fence(taskId);
-    // Only a grant from before the task's count moved on: one at the count now is work sent under this placement.
     let last: { grant: StartGrantRecord; left: number } | null = null;
     for (const grant of holds.grantsOf(taskId, "")) {
-      if (grant.machineId === to || grant.fence >= seq) continue;
+      if (grant.machineId === to) continue;
+      // A grant from before the task's count moved on; one at the count now is work sent under this placement, unless
+      // its machine was removed since: its runs were ended as it went, so nothing here says what it may still start.
+      if (grant.fence >= seq && repos.fleet.get(grant.machineId)) continue;
       const left = leftOf(grant, now);
       if (left > 0 && (!last || left > last.left)) last = { grant, left };
     }
@@ -377,7 +383,7 @@ export function createHoldsService(
       if (leftOf(grant, now) <= 0) holds.dropGrantGivenAt(grant.taskId, grant.machineId, grant.grantedAt);
     }
     const at = mono();
-    for (const [key, mine] of issued) if (mine.at + GRANT_LASTS_MS <= at) issued.delete(key);
+    for (const [key, given] of issuedGrants) if (given + GRANT_LASTS_MS <= at) issuedGrants.delete(key);
   };
 
   return {
@@ -408,7 +414,7 @@ export function createHoldsService(
         pruneGrants(now.getTime());
         const grantedAt = now.toISOString();
         holds.putGrant({ taskId, machineId, machineName: machine.name, fence, grantedAt });
-        issued.set(issuedKey(taskId, machineId), { grantedAt, at: mono() });
+        issuedGrants.set(issuedKey({ taskId, machineId, grantedAt }), mono());
         return { granted: true };
       }),
     movingTo: (taskId, machineId) => {

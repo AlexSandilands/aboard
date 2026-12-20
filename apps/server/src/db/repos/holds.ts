@@ -338,8 +338,9 @@ export function createHoldsRepo(sql: Sql) {
         }));
     },
     /**
-     * Per task, the latest grant given below its count now (before it was placed, taken or stopped since) to a machine
-     * other than the one holding it: a machine it moved from that may still start it until that grant runs out.
+     * Per task, the latest grant given below its count now (before it was placed, taken or stopped since), or to a
+     * machine removed since, to a machine other than the one holding it: one that may still start it until that grant
+     * runs out.
      */
     movingFor(taskIds: readonly string[]): Map<string, StartGrantRecord> {
       const rows = sql.all<{
@@ -352,7 +353,8 @@ export function createHoldsRepo(sql: Sql) {
         `SELECT g.task_id, g.machine_id, g.machine_name, g.fence, g.granted_at FROM start_grants g
          LEFT JOIN task_fences f ON f.task_id = g.task_id
          LEFT JOIN task_holds h ON h.task_id = g.task_id
-         WHERE g.task_id IN (SELECT value FROM json_each(?)) AND g.fence < coalesce(f.seq, 0)
+         WHERE g.task_id IN (SELECT value FROM json_each(?))
+           AND (g.fence < coalesce(f.seq, 0) OR NOT EXISTS (SELECT 1 FROM fleet m WHERE m.id = g.machine_id))
            AND g.machine_id IS NOT h.machine_id
          ORDER BY g.granted_at`,
         jsonList(taskIds),
