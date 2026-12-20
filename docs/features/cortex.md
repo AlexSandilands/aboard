@@ -1249,7 +1249,7 @@ so its Folder row and placement read it as they read any project's folder there.
 | `apps/server/src/integrations/signIn/`                                                      | `SignInProvider`: WorkOS, OpenID Connect, Tailscale, passkey, `local` and the stand-in |
 | `apps/server/src/http/routes/passkey.ts`, `http/passkeyScript.ts`                           | The passkey pages and their one script                                                 |
 | `apps/server/src/services/access/passkeys.ts`, `db/repos/passkeys.ts`                              | The owner's passkeys and the setup code                                                |
-| `apps/server/src/signInCli.ts`                                                              | `<id>-server sign-in setup`: the setup link                                            |
+| `apps/server/src/cli/signIn.ts`                                                              | `<id>-server sign-in setup`: the setup link                                            |
 | `apps/web/src/components/settings/devices/SignInPart.tsx`, `apps/web/src/state/passkeys.ts` | The sign-in line and the passkeys on the Devices page                                  |
 | `apps/server/src/localRunner.ts`                                                            | [This computer's runner](#this-computers-runner): starting it and joining it to Cortex |
 | `packages/contracts/src/timeZone.ts`, `apps/server/src/services/timeZone.ts`                | Time zone names, and switching the process to one                                      |

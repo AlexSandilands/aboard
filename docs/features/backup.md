@@ -453,7 +453,7 @@ together: rows without their cursors would be read again and counted twice. See 
 | `apps/server/src/services/backup/index.ts`                                  | The backup service: `dump`, `restoreTask`, `diff`, `restoreBoard`                                                              |
 | `apps/server/src/services/backup/transfers.ts`                              | Moving tasks: `matchProjects`, `offer`, `importTasks`, `applyTransfer`, `busyTaskIds`                                          |
 | `apps/server/src/integrations/backup/backup.ts`                                    | Scheduled git backup: prepare the repo, migrate, claim the folder, commit, push, status, machines; reading commits for restore |
-| `apps/server/src/backupCli.ts`                                              | `pnpm backup export / import / restore-task`                                                                                   |
+| `apps/server/src/cli/backup.ts`                                              | `pnpm backup export / import / restore-task`                                                                                   |
 | `apps/server/src/serverFile.ts`                                             | `server.json` in the data dir, so the CLI can tell a server is up                                                              |
 | `apps/server/src/db/database.ts`                                            | `migrate(db, upTo)` and `schemaVersion`                                                                                        |
 | `apps/server/src/integrations/backup/cloudBackup.ts`, `deployKey.ts`               | Signing in with a deploy key ([Cortex](cortex.md#backup-to-a-github-repository))                                               |

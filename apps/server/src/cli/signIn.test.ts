@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PASSKEY_NEW_PATH, brandEnv } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { SERVER_DB_FILE } from "./boards/onDisk.ts";
-import { openServerStore } from "./boards/store.ts";
-import { writeServerFile } from "./serverFile.ts";
-import { createPasskeysService } from "./services/access/passkeys.ts";
-import { runSignInCommand } from "./signInCli.ts";
+import { SERVER_DB_FILE } from "../boards/onDisk.ts";
+import { openServerStore } from "../boards/store.ts";
+import { writeServerFile } from "../serverFile.ts";
+import { createPasskeysService } from "../services/access/passkeys.ts";
+import { runSignInCommand } from "./signIn.ts";
 
 // `<id>-server sign-in setup`, on a data folder of the test's own.
 

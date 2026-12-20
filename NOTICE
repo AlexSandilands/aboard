@@ -2,7 +2,7 @@ Aboard includes styles, UI components and helpers adapted from T3 Code
 (https://github.com/pingdotgg/t3code), used under the MIT License. The rich Markdown editor in
 apps/web/src/components/editor/ (its Markdown parser, serializer and TipTap extensions) is adapted
 from T3 Code's composer (composer-rich-text.ts, composer-rich-text-doc.ts). The settings scope sentence and
-its project menu in apps/web/src/components/settings/SettingsScope.tsx are adapted from T3 Code's
+its project menu in apps/web/src/components/settings/shell/SettingsScope.tsx are adapted from T3 Code's
 SettingsScopeSentence.tsx:
 
 MIT License
@@ -27,7 +27,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The Windows command-line escaping in apps/server/src/integrations/headlessReview.ts is adapted from
+The Windows command-line escaping in apps/server/src/integrations/agents/headlessReview.ts is adapted from
 cross-spawn (https://github.com/moxystudio/node-cross-spawn), used under the MIT License:
 
 The MIT License (MIT)

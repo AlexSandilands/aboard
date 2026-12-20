@@ -2218,7 +2218,7 @@ requests the dialog waits on, unlike jobs, carry the task, and need a capability
 
 #### T3 Code on the machine
 
-A runner finds and talks to its own machine's T3 Code (`integrations/t3.ts`, with the token set in the runner's
+A runner finds and talks to its own machine's T3 Code (`integrations/t3/t3.ts`, with the token set in the runner's
 settings). Every thread it starts carries `ref.machine`, so Cortex knows whose T3 Code it is in. The thread link is
 `t3code://threads/<that T3's environment id>/<thread>`, which opens in the user's T3 app wherever that environment is
 connected.
@@ -2573,10 +2573,10 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `packages/contracts/src/fleet/fleetConnection.ts`                                                 | The connection a machine opens: its path, messages and what it may ask for                                                                         |
 | `packages/contracts/src/fleet/fleetJoin.ts`, `apps/server/src/http/routes/fleetJoin.ts`           | Join codes and `/fleet/join`                                                                                                                       |
 | `apps/server/src/services/machines/joinCodes.ts`                                                     | The codes, in memory                                                                                                                               |
-| `apps/server/src/connectCli.ts`                                                             | `connect <url> [code]`, `connect status`, `connect stop`                                                                                           |
+| `apps/server/src/cli/connect.ts`                                                             | `connect <url> [code]`, `connect status`, `connect stop`                                                                                           |
 | `apps/server/src/fleet/runner/join.ts`                                                | `joinBoard`: the machine's side of joining, for code to call                                                                                       |
 | `apps/server/src/fleet/runner/outward.ts`, `connectionFile.ts`                        | The runner's end of the connection, and `connection.json`                                                                                          |
-| `apps/server/src/shareSessionsCli.ts`, `fleet/runner/sessionSharing.ts`               | `share-sessions on\|off`: the machine's own Share session history switch, and `share-sessions.json`                                                |
+| `apps/server/src/cli/shareSessions.ts`, `fleet/runner/sessionSharing.ts`               | `share-sessions on\|off`: the machine's own Share session history switch, and `share-sessions.json`                                                |
 | `apps/server/src/fleet/runner/cortexLink.ts`, `bridgeChannel.ts`                      | A runner asking its Cortex, and waking Cortex's read of its log                                                                                    |
 | `apps/server/src/fleet/runner/carriedLinks.ts`                                        | The machine linking on Cortex what it started for a carried task, in case the answer that carried it was lost                                      |
 | `apps/server/src/fleet/cortex/connections.ts`, `http/routes/fleetConnect.ts`          | Cortex's end: the machines connected now, and the path they connect at                                                                             |

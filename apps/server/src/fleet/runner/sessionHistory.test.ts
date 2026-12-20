@@ -11,7 +11,7 @@ import { startServer, type RunningServer } from "../../server.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../../test/harness.ts";
 import { serverConfig } from "../../test/serverConfig.ts";
 import { claudeProjectSlug } from "../../integrations/agents/claudeSessionTitle.ts";
-import { runShareSessionsCommand } from "../../shareSessionsCli.ts";
+import { runShareSessionsCommand } from "../../cli/shareSessions.ts";
 import { createConnectionFile } from "./connectionFile.ts";
 
 // Share session history: an agent on one machine reads a session that ran on another, through Cortex, and the machine's

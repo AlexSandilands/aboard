@@ -22,18 +22,18 @@ import {
   type BoardDump,
   type TaskNumberValue,
 } from "@repo/contracts";
-import { boardConfig } from "./boards/folders.ts";
-import { boardsOnDisk } from "./boards/onDisk.ts";
-import { folderKind, runnerEvidence } from "./boards/legacyFolder.ts";
-import { defaultHomeDir, loadConfig, type Config } from "./config.ts";
-import { createContext } from "./context.ts";
-import { openDatabase } from "./db/database.ts";
-import { AppError } from "./errors.ts";
-import { dumpBoard } from "./services/backup/dump.ts";
-import { dumpFileJson, readDump, writeDumpDir } from "./services/backup/files.ts";
-import { resolveDumpDir } from "./services/backup/repo.ts";
-import { assertCloudDump, restoreBoard } from "./services/backup/restore.ts";
-import { runningServerUrl } from "./serverFile.ts";
+import { boardConfig } from "../boards/folders.ts";
+import { boardsOnDisk } from "../boards/onDisk.ts";
+import { folderKind, runnerEvidence } from "../boards/legacyFolder.ts";
+import { defaultHomeDir, loadConfig, type Config } from "../config.ts";
+import { createContext } from "../context.ts";
+import { openDatabase } from "../db/database.ts";
+import { AppError } from "../errors.ts";
+import { dumpBoard } from "../services/backup/dump.ts";
+import { dumpFileJson, readDump, writeDumpDir } from "../services/backup/files.ts";
+import { resolveDumpDir } from "../services/backup/repo.ts";
+import { assertCloudDump, restoreBoard } from "../services/backup/restore.ts";
+import { runningServerUrl } from "../serverFile.ts";
 
 const USAGE = `Usage:
   pnpm backup export [--dir <folder> | --file <file>]

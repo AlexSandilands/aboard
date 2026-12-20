@@ -456,7 +456,7 @@ to capture. Judge performance on that production build: React's development buil
 | `apps/web/src/theme/themePreview.ts`                        | How a card's orbs are drawn                                          |
 | `apps/web/src/components/settings/theme/AppearanceSection.tsx`    | The Appearance settings                                              |
 | `apps/web/src/components/settings/theme/ThemeLibrary.tsx`         | Mode tiles and theme cards                                           |
-| `apps/web/src/components/settings/ThemePreviewCircles.tsx`, `ThemeWireframe.tsx`, `PanelAnimationsPreview.tsx` | T3 Code's previews (the panel one plays the slide's curve) |
+| `apps/web/src/components/settings/theme/ThemePreviewCircles.tsx`, `ThemeWireframe.tsx`, `PanelAnimationsPreview.tsx` | T3 Code's previews (the panel one plays the slide's curve) |
 | `apps/web/src/components/ui/slider.tsx`                     | The settings slider                                                  |
 | `apps/web/src/index.css`                                    | `html[data-theme-id]` mapping, `--contrast-*`, `.settings-slider`                 |
 | `apps/web/index.html`                                       | The boot script                                                      |

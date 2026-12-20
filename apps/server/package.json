@@ -7,14 +7,14 @@
     "./on-disk": "./src/boards/onDisk.ts",
     "./run": "./src/run.ts",
     "./server-move-switch": "./src/serverMoves/staged.ts",
-    "./sign-in": "./src/signInCli.ts"
+    "./sign-in": "./src/cli/signIn.ts"
   },
   "scripts": {
     "dev": "node scripts/dev.ts",
     "start": "node --import tsx src/main.ts --cortex",
     "bundle": "node scripts/bundle.ts",
     "sandbox": "node --import tsx scripts/sandbox.ts",
-    "backup": "node --import tsx src/backupCli.ts",
+    "backup": "node --import tsx src/cli/backup.ts",
     "test": "vitest run",
     "test:hostile-env": "node --import tsx scripts/hostileEnv.ts",
     "typecheck": "tsc -p tsconfig.json"

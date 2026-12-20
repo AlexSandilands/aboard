@@ -28,7 +28,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Config } from "../../config.ts";
-import { runConnectCommand } from "../../connectCli.ts";
+import { runConnectCommand } from "../../cli/connect.ts";
 import { openDatabase } from "../../db/database.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { STAND_IN_OWNER } from "../../signInConfig.ts";

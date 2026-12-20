@@ -10,15 +10,15 @@ import {
   machineProtocolCompatible,
   type PairedBoard,
 } from "@repo/contracts";
-import { loadConfig, type Config } from "./config.ts";
-import { createContext } from "./context.ts";
-import { instanceIdOf } from "./instance.ts";
-import { createConnectionFile, credentialId } from "./fleet/runner/connectionFile.ts";
-import { JoinError, joinBoard } from "./fleet/runner/join.ts";
-import { boardAddress, FleetClientError, safeBoardAddresses } from "./fleet/shared/addresses.ts";
-import { messageOf } from "./integrations/util.ts";
-import { runningServer } from "./serverFile.ts";
-import { looksLikeJoinCode } from "./services/access/oneTimeCode.ts";
+import { loadConfig, type Config } from "../config.ts";
+import { createContext } from "../context.ts";
+import { instanceIdOf } from "../instance.ts";
+import { createConnectionFile, credentialId } from "../fleet/runner/connectionFile.ts";
+import { JoinError, joinBoard } from "../fleet/runner/join.ts";
+import { boardAddress, FleetClientError, safeBoardAddresses } from "../fleet/shared/addresses.ts";
+import { messageOf } from "../integrations/util.ts";
+import { runningServer } from "../serverFile.ts";
+import { looksLikeJoinCode } from "../services/access/oneTimeCode.ts";
 
 // `<id>-server connect`: which board this machine connects to (docs/features/fleet.md#a-machine-that-connects-by-itself).
 // It writes a file in the runner's data dir, which the running runner follows, so it takes a login on the machine, as

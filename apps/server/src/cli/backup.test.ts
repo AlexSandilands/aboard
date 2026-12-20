@@ -8,18 +8,18 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { BOARDS_PATH, BRAND, brandEnv, SERVICE_SWITCHES_FILE, type BoardSnapshot, type Health } from "@repo/contracts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { isEntry, runBackupCommand } from "./backupCli.ts";
-import { openDatabase } from "./db/database.ts";
-import { startServer } from "./server.ts";
-import { writeServerFile } from "./serverFile.ts";
-import { withoutProcesses } from "./test/harness.ts";
-import { LOCAL_SIGN_IN, serverConfig } from "./test/serverConfig.ts";
-import { boardsServer } from "./test/boards.ts";
-import { releasedRunner } from "./test/releasedRunner.ts";
+import { isEntry, runBackupCommand } from "./backup.ts";
+import { openDatabase } from "../db/database.ts";
+import { startServer } from "../server.ts";
+import { writeServerFile } from "../serverFile.ts";
+import { withoutProcesses } from "../test/harness.ts";
+import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
+import { boardsServer } from "../test/boards.ts";
+import { releasedRunner } from "../test/releasedRunner.ts";
 
 // `pnpm backup`, in this process and once as one, beside a cloud server on the same data dir.
 
-const CLI = fileURLToPath(new URL("./backupCli.ts", import.meta.url));
+const CLI = fileURLToPath(new URL("./backup.ts", import.meta.url));
 let home: string;
 
 beforeEach(() => {
@@ -322,10 +322,10 @@ it("is about the first board, running or not, unless it is told another", { time
 });
 
 it("runs as the program only when node was started on it, and an argument that is no file is not it", () => {
-  const self = fileURLToPath(new URL("./backupCli.ts", import.meta.url));
+  const self = fileURLToPath(new URL("./backup.ts", import.meta.url));
   expect(isEntry(self, import.meta.url)).toBe(false);
-  expect(isEntry(self, new URL("./backupCli.ts", import.meta.url).href)).toBe(true);
+  expect(isEntry(self, new URL("./backup.ts", import.meta.url).href)).toBe(true);
   // `node -e '…' -- missing` leaves argv[1] a word that names no file: importing the module must not throw.
-  expect(isEntry("nonexistent-arg", new URL("./backupCli.ts", import.meta.url).href)).toBe(false);
-  expect(isEntry(undefined, new URL("./backupCli.ts", import.meta.url).href)).toBe(false);
+  expect(isEntry("nonexistent-arg", new URL("./backup.ts", import.meta.url).href)).toBe(false);
+  expect(isEntry(undefined, new URL("./backup.ts", import.meta.url).href)).toBe(false);
 });

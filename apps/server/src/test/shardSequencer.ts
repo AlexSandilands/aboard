@@ -38,7 +38,7 @@ const SECONDS: Record<string, number> = {
   "src/integrations/acp/driver.test.ts": 15,
   "src/sail/cleanup.test.ts": 15,
   "src/services/backup/backup.test.ts": 15,
-  "src/backupCli.test.ts": 14,
+  "src/cli/backup.test.ts": 14,
   "src/sail/custom.test.ts": 13,
   "src/boards/legacyFolder.test.ts": 12,
   "src/fleet/runner/stores.test.ts": 11,
