@@ -31,7 +31,7 @@ afterEach(() => {
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 const GRANT_LASTS_MS = START_GRANT_MS + START_GRANT_SLACK_MS;
 
-async function setup(options: { runner?: IntegrationOverrides } = {}) {
+async function setup(options: { runner?: IntegrationOverrides; board?: IntegrationOverrides } = {}) {
   const pair = await createBoardAndRunner({ boardRole: "cortex", ...options });
   stops.push(pair.stop);
   const { board, runner, machine, clock } = pair;
@@ -317,7 +317,7 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     // Stopped while the image is on its way: the start that follows it was asked before the stop.
     await board.integrations.stopTask(task.id, "the user stopped it");
     letGo();
-    expect(await outcome).toContain("Not started: its task was taken from engine or stopped after this was sent");
+    expect(await outcome).toMatch(/Not started: #\d+ was stopped/);
   });
 
   it("keeps a task a start the user asked for is still under way for from being cleaned up and handed back", async () => {
@@ -397,6 +397,35 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     // Neither the worktree nor its branch is left.
     expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
     expect(git("branch", "--list").trim()).toBe("* main");
+  });
+
+  it("keeps a grant it gave while the wall clock jumps forward, until it has run out on the monotonic clock too", async () => {
+    let steady = 0;
+    const { board, runner, laptop, task, ask, fence, link, later } = await setup({ board: { mono: () => steady } });
+    expect(await ask(runner, fence())).toEqual({ granted: true });
+    await link(false);
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    // Cortex's wall clock jumps three minutes; engine's clocks, and the time that passed, say seconds.
+    later(3 * 60_000);
+    steady += 5_000;
+    const waiting = await ask(laptop.app, fence());
+    expect(waiting).toMatchObject({ granted: false });
+    expect(waiting.granted ? null : waiting.retryAt).not.toBeNull();
+    steady += GRANT_LASTS_MS;
+    expect(await ask(laptop.app, fence())).toEqual({ granted: true });
+  });
+
+  it("catches a start the user asks for up with the count the machine refuses below, as after a board restored", async () => {
+    const { board, runner, task, fence } = await setup();
+    // The machine keeps a higher count than the board's: the board file was restored from before it.
+    const floor = fence() + 5;
+    runner.services.holds.revoke(task.id, floor);
+    const message = { op: "message", taskId: task.id, linkId: "link-1", text: "Go on", commandId: "c-1" } as const;
+    // Sent at the caught-up count, it gets as far as the machine's T3 Code, which has no such thread.
+    await expect(board.integrations.remoteWork.t3(task.id, message)).rejects.toThrow(
+      "That thread isn't linked to this task",
+    );
+    expect(fence()).toBe(floor);
   });
 
   it("answers nothing over a connection that isn't the machine's live one, or that hasn't been told its losses yet", async () => {

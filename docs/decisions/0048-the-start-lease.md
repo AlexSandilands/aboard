@@ -55,7 +55,8 @@ renew a grant for a task it lost while away, nor start work sent before a stop t
 
 A move still places the task at once (the board, picks and the old machine's give-up go on as before), but no start of
 it elsewhere is granted while the machine it left has a grant at an older count that hasn't run out. That ends when
-the old machine answers its give-up or a stop, or when its last grant runs out (plus 10 seconds of slack). The task
+the old machine answers its give-up or a stop, or when its last grant runs out (plus 10 seconds of slack), on
+Cortex's monotonic clock as well as its wall clock for a grant it gave since it started. The task
 says so on its card: "Moving to laptop when engine answers, or at 10:42". What the user starts on the new machine (a
 T3 Code thread, a message, a terminal session, one reopened) Cortex refuses itself for as long. Such a start also goes
 with the task's count as it was when its machine was chosen, and the machine holds it to a lease as a job's, asked as

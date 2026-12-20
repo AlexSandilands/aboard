@@ -192,6 +192,7 @@ function wire(
     ownRunnerDevice: overrides.cortexOwnRunnerDevice ?? server?.ownRunnerDevice ?? (() => null),
     localSignIn: config.signIn?.provider.kind === "local",
     ...(overrides.now ? { now: overrides.now } : {}),
+    ...(overrides.mono ? { mono: overrides.mono } : overrides.now ? { mono: () => overrides.now!().getTime() } : {}),
     ...(overrides.automations ? { automations: overrides.automations } : {}),
     ...(overrides.runShell ? { runShell: overrides.runShell } : {}),
     ...(overrides.runScript ? { runScript: overrides.runScript } : {}),

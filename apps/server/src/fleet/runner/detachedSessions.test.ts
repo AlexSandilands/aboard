@@ -239,6 +239,24 @@ describe("startDetached", () => {
     expect(readdirSync(host.scriptsDir)).toEqual([]);
   });
 
+  it("asks its start lease again before tmux is started plainly, after systemd took its time and failed", async () => {
+    const { host, calls } = hostWith((file, args) =>
+      args[0] === "has-session" ? failed("") : file === "systemd-run" ? failed("Failed to connect to bus") : ok(),
+    );
+    let asked = 0;
+    const refused = startDetached(host, {
+      ...input(),
+      beforeStart: async () => {
+        asked += 1;
+        if (asked > 1) throw new Error("its task was taken from engine");
+      },
+    });
+    await expect(refused).rejects.toThrow("its task was taken from engine");
+    expect(asked).toBe(2);
+    expect(calls.some((c) => c.file === "/usr/bin/tmux" && c.args[0] === "new-session")).toBe(false);
+    expect(readdirSync(host.scriptsDir)).toEqual([]);
+  });
+
   it("asks its start lease last, after an ended session is closed, and starts nothing when it is refused", async () => {
     const { host, calls } = hostWith((_, args) => (args[0] === "show-options" ? ok("1\n") : ok()));
     const asked: string[] = [];

@@ -175,6 +175,11 @@ export interface IntegrationOverrides {
   runScript?: RunScript;
   /** The clock for notifications (retention, quiet hours; read by the services, see createContext). */
   now?: () => Date;
+  /**
+   * The monotonic clock Cortex's start grants are also timed on (read by the services, see createContext). Unset with
+   * `now` set, `now` stands for both, so a test's clock moves them together.
+   */
+  mono?: () => number;
   /** Machines that connect. */
   fleet?: {
     /** How long a machine may be quiet before it counts as disconnected, and how often that is looked at. */

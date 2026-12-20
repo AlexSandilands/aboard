@@ -1982,7 +1982,10 @@ earlier.
   (`holds.acknowledged`, which drops its grants below the count it now keeps), when it hands a finished task back
   (its clean-up is refused while a job of the task, or a start the user asked for, is there, so the grant it had when asked was for one that is over:
   `holds.cleanedUp`), or when its last grant runs out
-  (`START_GRANT_MS` plus 10 seconds of slack from when Cortex answered it). Renewal at the old count is refused.
+  (`START_GRANT_MS` plus 10 seconds of slack from when Cortex answered it). Cortex times a grant it gave on its
+  monotonic clock too, and counts it running until it has run out on both, so its wall clock jumping forward doesn't
+  end one early while the machine's own clocks count it young; one given before a restart has only the wall clock to
+  go by. Renewal at the old count is refused.
   Meanwhile the task's card and panel say so in one line (`TaskSummary.moving`, `MovingLine`): "Moving to laptop when
   engine answers, or at 10:42", or "Waiting for engine to let it go, or until 10:42" when no machine holds it. The
   board drops it when the old machine answers; the browser's own clock, when the time passes. What the user starts on
@@ -1990,11 +1993,14 @@ earlier.
   reopened) Cortex refuses meanwhile itself, saying for how long (`holds.movingTo`, `notMoving` in `remoteWork.ts`).
 - **What the user starts has a lease too.** Such a start goes to the machine with the task's count, read as its holder
   is chosen and before anything is awaited (its images sent, the task carried), so a take-back or stop meanwhile
-  refuses it (`fence` on `/fleet/t3`'s start, launch and message, `/fleet/sessions` and a detached session's `open`),
-  and the machine holds
+  refuses it (`fence` on `/fleet/t3`'s start, launch and message, `/fleet/sessions` and a detached session's `open`).
+  As a job's, it is caught up with the count the machine refuses below first (a board file restored with lower counts:
+  `catchUpFirst`, `reconcile`), and checked once more right before it is sent (`userStart` in `remoteWork.ts`). The
+  machine holds
   it to a start lease as a job's: asked as the request arrives, which writes the grant down so a move of the task
   waits for it, then again before the worktree, right before T3 Code's launch or message call (`beforeLaunch`,
-  `beforeSend`), and right before tmux starts a CLI or resumes an ended one (`startDetached`'s `beforeStart`). A refusal
+  `beforeSend`), and right before tmux starts a CLI or resumes an ended one (`startDetached`'s `beforeStart`, asked
+  again before tmux is started plainly when a systemd scope couldn't be had). A refusal
   answers the dialog as a conflict, "Not started: …", and removes the worktree the session's request made, untouched
   since. From the request's arrival until it is answered the start counts as under way
   (`RunnerInteractive.startingFor`): the task's clean-up is refused meanwhile, as for a job, since its grant may still

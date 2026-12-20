@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import {
   ChangeLogFormatError,
   isRunningSession,
@@ -20,7 +21,7 @@ import {
   START_GRANT_MS,
   START_GRANT_SLACK_MS,
 } from "@repo/contracts";
-import type { HoldRecord, LossRecord } from "../../db/repos/holds.ts";
+import type { HoldRecord, LossRecord, StartGrantRecord } from "../../db/repos/holds.ts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
 import type { RanOnRecord, TaskRecord } from "../../db/repos/tasks.ts";
 import { AppError, notFound } from "../../errors.ts";
@@ -205,6 +206,8 @@ export function createHoldsService(
     resolve?: (match: ResolveMatch) => void;
     /** Ends a machine's runs Cortex has going, when nothing on the machine will end them any more. */
     endMachineRuns?: (machineId: string, error: string, taskId?: string) => void;
+    /** The monotonic clock in milliseconds, which start grants are also timed on; tests swap it. */
+    mono?: () => number;
   },
 ): HoldsService {
   const { repos } = core;
@@ -339,17 +342,42 @@ export function createHoldsService(
 
   /** How long after Cortex answered a grant it may still hold on the machine. */
   const GRANT_LASTS_MS = START_GRANT_MS + START_GRANT_SLACK_MS;
+  const mono = deps.mono ?? (() => performance.now());
+  /**
+   * The grants this process gave, by task and machine: when, on the monotonic clock too. A grant holds here until it
+   * has run out on both clocks, so the wall clock jumping forward doesn't end one early, while the machine's own clocks
+   * still count it young. One from before a restart has only the wall clock to go by.
+   */
+  const issued = new Map<string, { grantedAt: string; at: number }>();
+  const issuedKey = (taskId: string, machineId: string) => `${taskId}\n${machineId}`;
+  /** How much longer a grant may hold on its machine, by the later of the two clocks; 0 or less once it has run out. */
+  const leftOf = (grant: StartGrantRecord, now: number): number => {
+    const wall = Date.parse(grant.grantedAt) + GRANT_LASTS_MS - now;
+    const mine = issued.get(issuedKey(grant.taskId, grant.machineId));
+    const steady = mine?.grantedAt === grant.grantedAt ? mine.at + GRANT_LASTS_MS - mono() : -Infinity;
+    return Math.max(wall, steady);
+  };
   const movingFrom = (taskId: string, to: string | null) => {
     const now = core.now().getTime();
     const seq = holds.fence(taskId);
     // Only a grant from before the task's count moved on: one at the count now is work sent under this placement.
-    const left = holds
-      .grantsOf(taskId, new Date(now - GRANT_LASTS_MS).toISOString())
-      .filter((g) => g.machineId !== to && g.fence < seq);
-    const last = left.at(-1);
+    let last: { grant: StartGrantRecord; left: number } | null = null;
+    for (const grant of holds.grantsOf(taskId, "")) {
+      if (grant.machineId === to || grant.fence >= seq) continue;
+      const left = leftOf(grant, now);
+      if (left > 0 && (!last || left > last.left)) last = { grant, left };
+    }
     if (!last) return null;
-    const until = new Date(Date.parse(last.grantedAt) + GRANT_LASTS_MS).toISOString();
-    return { from: last.machineId, fromName: last.machineName, until };
+    const until = new Date(now + last.left).toISOString();
+    return { from: last.grant.machineId, fromName: last.grant.machineName, until };
+  };
+  /** Drops the grants that have run out on both clocks. */
+  const pruneGrants = (now: number) => {
+    for (const grant of holds.grantsBefore(new Date(now - GRANT_LASTS_MS).toISOString())) {
+      if (leftOf(grant, now) <= 0) holds.dropGrantGivenAt(grant.taskId, grant.machineId, grant.grantedAt);
+    }
+    const at = mono();
+    for (const [key, mine] of issued) if (mine.at + GRANT_LASTS_MS <= at) issued.delete(key);
   };
 
   return {
@@ -377,8 +405,10 @@ export function createHoldsService(
           return refuse(`${label} is moving to ${machine.name} once ${moving.fromName} has let it go`, moving.until);
         }
         const now = core.now();
-        holds.pruneGrants(new Date(now.getTime() - GRANT_LASTS_MS).toISOString());
-        holds.putGrant({ taskId, machineId, machineName: machine.name, fence, grantedAt: now.toISOString() });
+        pruneGrants(now.getTime());
+        const grantedAt = now.toISOString();
+        holds.putGrant({ taskId, machineId, machineName: machine.name, fence, grantedAt });
+        issued.set(issuedKey(taskId, machineId), { grantedAt, at: mono() });
         return { granted: true };
       }),
     movingTo: (taskId, machineId) => {

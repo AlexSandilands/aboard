@@ -416,9 +416,20 @@ export function createHoldsRepo(sql: Sql) {
     dropOwedStops(taskId: string, machineId: string, below: number): void {
       sql.run("DELETE FROM owed_stops WHERE task_id = ? AND machine_id = ? AND below <= ?", taskId, machineId, below);
     },
-    /** Grants given before `before`, long over. */
-    pruneGrants(before: string): void {
-      sql.run("DELETE FROM start_grants WHERE granted_at < ?", before);
+    /** Grants given before `before`, over by the wall clock. */
+    grantsBefore(before: string): StartGrantRecord[] {
+      return sql
+        .all<{ task_id: string; machine_id: string; machine_name: string; fence: number; granted_at: string }>(
+          "SELECT task_id, machine_id, machine_name, fence, granted_at FROM start_grants WHERE granted_at < ?",
+          before,
+        )
+        .map((r) => ({
+          taskId: r.task_id,
+          machineId: r.machine_id,
+          machineName: r.machine_name,
+          fence: r.fence,
+          grantedAt: r.granted_at,
+        }));
     },
 
     sync(machineId: string): FleetSyncRecord {
