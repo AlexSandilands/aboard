@@ -94,17 +94,15 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     const waiting = await ask(laptop.app, moved);
     expect(waiting).toMatchObject({ granted: false, retryAt: new Date(grantedAt + GRANT_LASTS_MS).toISOString() });
     expect(waiting.granted || waiting.refusal).toContain("once engine has let it go");
-    expect(board.services.holds.moving(task.id, laptop.machine.id)).toMatchObject({ fromName: "engine" });
     // And the task says so, until when.
     expect(board.services.tasks.summary(task.id).moving).toEqual({
       fromName: "engine",
       until: new Date(grantedAt + GRANT_LASTS_MS).toISOString(),
     });
 
-    // The grant ran out: laptop may start, and nothing is moving any more.
+    // The grant ran out: laptop may start.
     later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
     expect(await ask(laptop.app, moved)).toEqual({ granted: true });
-    expect(board.services.holds.moving(task.id, laptop.machine.id)).toBeNull();
   });
 
   it("lets the new holder start once the old one has answered its give-up, before its grant runs out", async () => {
@@ -203,6 +201,30 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     expect(waiting).toMatchObject({ granted: false, retryAt: new Date(grantedAt + GRANT_LASTS_MS).toISOString() });
     later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
     expect(await ask(laptop.app, fence())).toEqual({ granted: true });
+  });
+
+  it("waits for nothing once the machine has handed the finished task back itself", async () => {
+    const { board, runner, machine, laptop, task, ask, fence } = await setup();
+    expect(await ask(runner, fence())).toEqual({ granted: true });
+    asOwner(() => board.services.tasks.move(task.id, { status: "done" }, "user"));
+    await board.integrations.fleetSync.handBackFinished(machine.id);
+    expect(board.services.holds.get(task.id)).toBeNull();
+    // engine cleaned it up, which it refuses while a job of the task is there: its grant was for one that is over.
+    expect(board.services.tasks.summary(task.id).moving).toBeNull();
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, laptop.machine.id, "user"));
+    expect(await ask(laptop.app, fence())).toEqual({ granted: true });
+    expect(board.services.holds.grantedAt(task.id, machine.id)).toBeNull();
+  });
+
+  it("keeps a grant given after the machine was asked to clean up, which may be a job that came since", async () => {
+    const { board, runner, machine, task, ask, fence, later } = await setup();
+    expect(await ask(runner, fence())).toEqual({ granted: true });
+    const asked = board.services.holds.grantedAt(task.id, machine.id);
+    later(1_000);
+    expect(await ask(runner, fence(), "job-2")).toEqual({ granted: true });
+    board.services.holds.cleanedUp(task.id, machine.id, asked);
+    expect(board.services.holds.grantedAt(task.id, machine.id)).not.toBe(asked);
+    expect(board.services.holds.grantedAt(task.id, machine.id)).not.toBeNull();
   });
 
   it("makes a start elsewhere after a forced take-back wait as a reassign does", async () => {

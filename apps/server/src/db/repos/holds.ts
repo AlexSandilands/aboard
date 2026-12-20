@@ -374,6 +374,25 @@ export function createHoldsRepo(sql: Sql) {
     dropGrants(taskId: string, machineId: string, below: number): void {
       sql.run("DELETE FROM start_grants WHERE task_id = ? AND machine_id = ? AND fence < ?", taskId, machineId, below);
     },
+    /** When the machine's grant of the task was given; null when it has none. */
+    grantedAt(taskId: string, machineId: string): string | null {
+      return (
+        sql.get<{ granted_at: string }>(
+          "SELECT granted_at FROM start_grants WHERE task_id = ? AND machine_id = ?",
+          taskId,
+          machineId,
+        )?.granted_at ?? null
+      );
+    },
+    /** Drops the machine's grant of the task if it is still the one given at `grantedAt`. */
+    dropGrantGivenAt(taskId: string, machineId: string, grantedAt: string): void {
+      sql.run(
+        "DELETE FROM start_grants WHERE task_id = ? AND machine_id = ? AND granted_at = ?",
+        taskId,
+        machineId,
+        grantedAt,
+      );
+    },
     /** Grants given before `before`, long over. */
     pruneGrants(before: string): void {
       sql.run("DELETE FROM start_grants WHERE granted_at < ?", before);

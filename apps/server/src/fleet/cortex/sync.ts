@@ -739,6 +739,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     if (!hold) throw new AppError("VALIDATION", `${taskLabel(task)} isn't held by a machine`);
     const machine = services().fleet.get(hold.machineId);
     const generation = services().holds.generation(taskId);
+    // Read before the machine is asked: a grant given since may be for a job that came after its answer.
+    const granted = services().holds.grantedAt(taskId, machine.id);
     const kept = opts.handBack ? await cleanThere(task, machine.id) : null;
     // While the machine cleaned up, the task may have been reopened, taken back or moved: its answer releases nothing
     // then. Checked with nothing awaited before the release, and the hold again inside its write.
@@ -755,6 +757,8 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       generation,
     );
     if (!released) throw new HandBackSuperseded(`${taskLabel(task)} changed hands while its machine answered`);
+    // It let the task go itself: nothing waits for it to (ADR 0048).
+    if (opts.handBack) services().holds.cleanedUp(taskId, machine.id, granted);
     logInfo(log, "fleet", `${taskLabel(task)} no longer runs on ${machine.name}`);
     if (!opts.handBack) void giveUpThere(machine.id, taskId);
     return onBoard(taskId) ? services().tasks.detail(taskId) : null;

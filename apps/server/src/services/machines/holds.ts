@@ -156,18 +156,19 @@ export interface HoldsService {
   /**
    * A machine asks to start job work of the task it was sent at count `fence` (ADR 0048): granted only while that is the
    * task's count now (nothing placed, taken back or stopped since), the task isn't held by another machine, and no other
-   * machine it was moved from may still start it (`moving`), which is refused until then (`retryAt`). Each grant is
+   * machine it was moved from may still start it, which is refused until then (`retryAt`). Each grant is
    * written down, and holds on the machine for `START_GRANT_MS` from its ask.
    */
   grantStart(taskId: string, machineId: string, fence: number): StartGrantReply;
-  /**
-   * Whether a start of the task on `to` (null: the board's own) waits for a machine it was moved or taken from: one
-   * with a grant from before the move that may still hold there, until it answers its give-up or the grant runs out.
-   * The latest such, with when its grant runs out at the latest; null when none.
-   */
-  moving(taskId: string, to: string | null): { from: string; fromName: string; until: string } | null;
   /** The machine has kept the task's count at `below` (its give-up or a stop answered): its grants below are over. */
   acknowledged(taskId: string, machineId: string, below: number): void;
+  /** When the machine's grant of the task was given (null: none), read before asking it to clean the task up. */
+  grantedAt(taskId: string, machineId: string): string | null;
+  /**
+   * The machine cleaned up a task it handed back, which it refuses while any job of the task is there: its grant given
+   * at `grantedAt`, read before it was asked, was for a job that is over. One given since is left to run out.
+   */
+  cleanedUp(taskId: string, machineId: string, grantedAt: string | null): void;
   position(machineId: string): MachinePosition;
   /** Applies a machine's log entries in order, each once, in one write. */
   apply(machineId: string, response: Pick<ChangesResponse, "epoch" | "head" | "entries">): ApplyResult;
@@ -366,13 +367,20 @@ export function createHoldsService(
         holds.putGrant({ taskId, machineId, machineName: machine.name, fence, grantedAt: now.toISOString() });
         return { granted: true };
       }),
-    moving: (taskId, to) => movingFrom(taskId, to),
     acknowledged: (taskId, machineId, below) =>
       core.write((fx) => {
         holds.dropGrants(taskId, machineId, below);
         // The task no longer waits for it to move: open browsers drop the line.
         if (repos.tasks.get(taskId)) fx.task(taskId);
       }),
+    grantedAt: (taskId, machineId) => holds.grantedAt(taskId, machineId),
+    cleanedUp: (taskId, machineId, grantedAt) => {
+      if (grantedAt === null) return;
+      core.write((fx) => {
+        holds.dropGrantGivenAt(taskId, machineId, grantedAt);
+        if (repos.tasks.get(taskId)) fx.task(taskId);
+      });
+    },
     get: (taskId) => holds.get(taskId),
     generation: (taskId) => holds.generation(taskId),
     fence: (taskId) => holds.fence(taskId),
