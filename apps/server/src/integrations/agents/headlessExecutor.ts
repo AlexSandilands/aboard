@@ -48,6 +48,11 @@ export interface HeadlessRunJob {
   env?: Record<string, string>;
   /** Ends the agent and what it started when aborted. */
   signal?: AbortSignal;
+  /**
+   * Awaited last before the agent's process is created, after the run's tools and MCP setup: a throw starts nothing.
+   * A machine checks its start lease here (ADR 0048).
+   */
+  beforeStart?: () => Promise<void>;
   /** Called once as soon as the run's session id is known (for drivers whose CLI picks its own). */
   onSessionId?: (sessionId: string) => void;
   /** Board-served run tools (`/mcp/run`) the executor mints before the run and revokes when it ends. */
@@ -226,6 +231,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
           env,
           ...(deps.userHome ? { userHome: deps.userHome } : {}),
           ...(job.signal ? { signal: job.signal } : {}),
+          ...(job.beforeStart ? { beforeSpawn: job.beforeStart } : {}),
           ...(reportSessionId ? { onSessionId: reportSessionId } : {}),
           ...(own ? { boardMcp: { url: own.ownMcp.url, token: own.token } } : {}),
           ...(minter
@@ -260,8 +266,13 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
         args: (input: AgentArgsInput) => driver.args!(input),
         ...(driver.schemaFile ? { schemaFile: driver.schemaFile } : {}),
       };
-      const runWithArgs = (args: string[]) =>
-        runAgent({
+      const runWithArgs = async (args: string[]) => {
+        // Nothing is awaited between this and the process: the agent starts only under what it allows.
+        await job.beforeStart?.();
+        // Stopped while that was asked: nothing starts.
+        if (job.signal?.aborted)
+          throw job.signal.reason instanceof Error ? job.signal.reason : new Error("The run was stopped");
+        return runAgent({
           cli: job.cli,
           command: driver.command,
           label: driver.label,
@@ -280,6 +291,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
             : {}),
           args,
         });
+      };
       const stdout = job.args
         ? await runWithArgs(job.args(argsInput, readDirs))
         : await withDriverArgs(argvDriver, argsInput, runWithArgs);
@@ -321,7 +333,7 @@ export const noToolsFallbackNeeded = (driver: HeadlessDriver, input: Pick<AgentA
  * A no-tools job as a CLI that can't be started with none runs it: read-only and held apart from the user's setup
  * (`isolated`), keeping nothing to resume, in `cwd`, an empty folder the seam made for it. Whatever the job asked to
  * reach beyond its prompt goes: run tools, extra tools, the folders it may read and the board's own server, which a
- * no-tools run never has either, and an argv override, which is Claude Code's. The resolver grades `noTools` relaxed
+ * no-tools run never has either, and an argv override, which is Claude Code's. What is asked before it starts stays. The resolver grades `noTools` relaxed
  * for such a CLI, and the run carries that note.
  */
 export function noToolsFallback(job: HeadlessRunJob, cwd: string): HeadlessRunJob {
@@ -336,6 +348,8 @@ export function noToolsFallback(job: HeadlessRunJob, cwd: string): HeadlessRunJo
     ...(job.env ? { env: job.env } : {}),
     ...(job.signal ? { signal: job.signal } : {}),
     ...(job.onSessionId ? { onSessionId: job.onSessionId } : {}),
+    // Still asked right before the process: a machine's start lease and Start planned's last word (ADR 0048).
+    ...(job.beforeStart ? { beforeStart: job.beforeStart } : {}),
   };
 }
 

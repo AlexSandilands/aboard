@@ -48,6 +48,11 @@ export const BoardFrame = z.discriminatedUnion("type", [
      * knows its server is Cortex, so Cortex sends it to a machine of another protocol too, whose asks it refuses.
      */
     asks: z.boolean().optional(),
+    /**
+     * This connection's number, which Cortex never gives twice, restarts included (ADR 0048). A start grant asked over
+     * the connection holds only while it is the machine's live one. Missing from a board before the start lease.
+     */
+    epoch: z.number().int().positive().optional(),
   }),
   z.object({ type: z.literal("refused"), message: z.string() }),
   z.object({

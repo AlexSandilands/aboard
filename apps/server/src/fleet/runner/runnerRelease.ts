@@ -75,6 +75,11 @@ export function createRunnerRelease(deps: {
   /** This machine's instance id: a session link that names another machine names a folder there, not here. */
   instanceId: string;
   stopper: Pick<TaskStopper, "stop">;
+  /**
+   * Whether a start Cortex sent for the task (a thread, a message, a CLI session) is still under way here, under a
+   * grant that isn't a job's: clean-up waits for it as for a job (`RunnerInteractive.startingFor`).
+   */
+  starting?: (taskId: string) => boolean;
   /** The worktree of a thread in this machine's T3 Code; null for another's, one with none, or when it can't say. */
   threadWorktree: (link: ThreadLink) => Promise<string | null>;
   log?: Logger;
@@ -314,6 +319,10 @@ export function createRunnerRelease(deps: {
       const machine = s.settings.get().machineName;
       if (deps.jobs.runningFor(task.id)) {
         throw new AppError("CONFLICT", `${machine} is still running a job for ${taskLabel(task)}`);
+      }
+      // Its grant may still be used: cleaned up, Cortex would end the task's wait for it (`holds.cleanedUp`).
+      if (deps.starting?.(task.id)) {
+        throw new AppError("CONFLICT", `${machine} is still starting something for ${taskLabel(task)}`);
       }
       return {
         kept: await cleanUp(worktreesOf(s, task, false, worktrees), mergedHeads, onlyMerged),

@@ -1568,25 +1568,45 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
     nothing. A run from before that was saved
     counts unless a built-in automation that starts none made it.
   - Any T3 thread or agent session linked to the task counts unless its latest word says it is done. A thread is done
-    when it is settled or archived, or a snapshot read after the last run that launched or messaged it ended
+    when it is settled or archived, or a snapshot asked for after the last run that launched or messaged it ended
     (`agentRunsForTask`: every real run of the task that may have an agent, with no limit) says idle, failed or
     stopped. A session is done when its snapshot says not running, finished or failed; idle, unknown or unreadable
     counts.
+  - A snapshot is as of when Cortex asked for it, not when the answer came back (`SnapshotRead`): a machine's answer to
+    `/fleet/links/status` and T3's shell are stamped with the ask, an answer asked before one stored already is
+    dropped, and only a word asked strictly after the run's end counts (a tie in the same millisecond may be from
+    before it). The ask and the run's end are stamped on one clock that never goes back (`Core.stamp`,
+    `links.readStamp`): after Cortex's clock steps back, what happens is stamped at the latest time it gave until the
+    clock passes it, so a read asked before an end is never stamped after it, and one asked since ties and counts as
+    before, which only keeps a thread counted as busy that much longer.
   - A link nobody has heard from counts. No limit on how many starts are read, no time after which a quiet one stops
     counting: settling, archiving or unlinking it says it is done. A machine's snapshot taken while the run that
     launched it was still going (the idle of a thread just started) never ends it.
+  - A thread on a machine the task was moved or taken from counts until that machine has answered its give-up
+    (`holds.stillToTell`), though Cortex shows it idle as the task leaves: only that machine can stop it.
 
   The check leaves such a task out, so a link that was already silent usually shows as the task not starting rather
   than a skip; the action, when it gets there, skips it naming the thread, session or run, and gives its key back
-  (`release`). The same rule is asked once more right before the launch, on the side that launches: on Cortex the T3
-  wait's `stillWanted` (`startRefusal`), and on a machine its runner's `beforeLaunch`, called inside the repository's
-  one-run lock after T3's waits, which asks Cortex (`startCheck`, a bridge request Cortex answers with `startRefusal` for
-  a run it sent that machine). A refusal abandons the run and the entry is tried again once that agent is done; a
-  headless refusal removes the worktree and branch it made, which the run never recorded. A T3 retry after its thread
-  is up doesn't ask again: that thread is the run's own. What the rule can't close is [left to the start
-  lease](#gaps-left-to-the-start-lease-428). The caps and quiet hours are the
+  (`release`). The same rule is asked once more as the last word before the launch, on the side that launches: the
+  runner's `beforeLaunch`, which on a machine asks Cortex (`startCheck`, a bridge request Cortex answers with
+  `startRefusalOf` for a run it sent that machine) and on a board starting its own asks `startRefusalOf` itself. It is
+  awaited inside T3 Code's launch, after its options, branches and images and right before `orchestration.launchThread`,
+  and for a headless run right before the agent's process starts, after its tools, MCP setup and push guard (the run's
+  own preset session is linked only then, so the check can't take it for another agent). It also refuses a run whose
+  task was moved or taken from that machine since Cortex sent it, and one Sail no longer wants: Sail paused or in
+  Preview, or Start planned auto-paused, off or in Preview for the task. A refusal abandons the run; the entry is
+  given back only when the refusal was an agent of the task's at work (`RunAbandonedError.liveAgent`, carried back from
+  the machine), as it was when it was made, so it is tried again once that agent is done, and spent for any other
+  reason. A headless refusal removes the worktree and branch it made, which the run never recorded. On a machine the
+  [start lease](fleet.md#the-start-lease) is asked before this and checked again, without asking, after it, so neither
+  is stale when the start goes. A retry after the thread is up (T3 Code went away while it prepared) asks neither this,
+  `stillWanted` nor the lease: that thread is the run's own, the retry re-sends the same launch command, and the run is
+  running from then on. Only a retry of a failed workspace preparation asks the lease, as it goes: no agent ran on the
+  failed one. The one moment left is the launch call
+  itself, the same as resuming an older thread a moment after the new one started. The caps and quiet hours are the
   engine's. Candidates go priority tasks first (the priority flag, see [board-layout.md](board-layout.md#the-priority-lane)),
   then by project (in the board's order) and board position, and the engine starts as many as the cap leaves room for.
+
 - **Dedupe** `start:<taskId>:<statusChangedAt>`: once per entry into Planned, so moving a task out and back in is the
   way to try again.
 - **Action**: `ctx.runner.start` with `taskHandoffPrompt` in work mode (`linkedThread: true`: the board links the
@@ -1620,45 +1640,6 @@ the caps and waits out quiet hours. Off until switched on. The headline automati
   by the field's `builtinLabel`), `baseRef` (the worktree's start; blank is the default branch) and `graceMinutes`
   (15). A task of an integration epic ignores `baseRef`: it starts from its epic's branch (`workspace.prBase`, below)
   and its prompt says to open its PR against it.
-
-#### Gaps left to the start lease (#428)
-
-Start planned's one-agent rule (above) is read at moments; between them, these still let a second agent start or lose
-an entry. Each needs Cortex to hold a lease on the task's start through the launch, which #428 adds. Each comes with
-the repro that showed it (PR #319's round 4 and 5 reviews).
-
-- **The launch after the last ask.** Cortex's answer to `startCheck` isn't the last wait. A T3 launch still awaits
-  T3's `server.getConfig`, `vcs.listRefs` and `orchestration.launchThread`; a headless one, its push guard, push-history
-  reads and the provider's setup before the process starts. Repro: resume the older thread during `vcs.listRefs` in the
-  paired T3 runner; the new thread launches beside it.
-- **A late idle answer.** A machine's thread status read before the run that launched the thread ended, but stored
-  on Cortex after it, counts as a read after it (`syncedAt` is when Cortex stored it, compared inclusively). Repro:
-  hold the machine's `/fleet/links/status` answer with idle, finish the run, deliver the answer: the next pass
-  launches. A tie does it too: store idle, then finish the run in the same (frozen) millisecond. A lease alone doesn't
-  tell an old or made-up word from a fresh one: the fix needs Cortex's own order of reads and ends.
-- **Reassignment.** Ending a hold marks the old machine's threads idle for display (`holds.ts`), which the rule takes
-  as their word, though that machine, offline, still owes its stop report. Repro: thread working on machine A; take A
-  offline, reassign to B, back to Planned: B launches. Its sessions are marked unknown, which now counts, so only
-  threads are left.
-- **A refusal that crosses an idle.** Whether an abandoned start gives its entry back is decided by reading the rule
-  again when Cortex hears of it, not by why it was refused. Repro: refuse at the machine because an older thread is
-  working, make it idle before Cortex reads the job's result: the key is spent and the task stays in Planned. The
-  other way, a Stop while an unrelated link is live gives the entry back.
-- **What `startCheck` doesn't ask.** It answers for a run Cortex sent the machine (`ranOn`), which a reassignment or
-  pull-back since doesn't clear, and it doesn't ask whether Sail was paused, put in Preview or Start planned switched
-  off during the machine's wait for T3. Repros: pause Sail while the machine waits for T3: the start goes on. For the
-  placement, record a running Start planned run with `ranOn(run, A)`, hold A's give-up, place the task on B (`from: A`)
-  or take it back by force, then deliver A's `startCheck` for that run: `{refusal: null}`, with A still recorded. For
-  the switches, the same on A with Start planned's board mode `preview` or `off` and the task's flag still on: both
-  answer null.
-- **A T3 retry after its thread is up.** A retry after T3 went away doesn't ask again, so it doesn't take its own new
-  thread for another agent; but nothing else is asked across that wait either. Repro (machine): link an older idle
-  thread, let the launch return its thread, report its workspace preparation failed, close T3's socket before the
-  first `prepared-run.retry`, and mark the older thread working then; after T3's retry wait the same launch command
-  comes back with the same thread, the preparation retry succeeds and the run records success beside the working
-  thread (round 4 skipped it). On a board running its own runs, the same retry still asks `stillWanted`, which sees
-  the run's own thread and abandons a run whose thread is already up. A lease held through the launch and its retries
-  closes both: the retry needs only the lease, not the rule.
 
 ### Custom automations
 

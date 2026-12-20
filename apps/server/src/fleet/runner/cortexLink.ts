@@ -35,6 +35,11 @@ export interface CortexLink {
    * `CortexUnreachableError` while it can't be reached or doesn't answer in time.
    */
   ask(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
+  /**
+   * The number Cortex gave the connection open now (ADR 0048); null while it is down. An answer to an ask came over the
+   * connection the ask went out on, which is closed by the time this says another.
+   */
+  epoch(): number | null;
 }
 
 /**

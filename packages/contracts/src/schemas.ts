@@ -682,6 +682,16 @@ export const TaskHold = z.object({
 export type TaskHold = z.infer<typeof TaskHold>;
 
 /**
+ * A task that moved from a machine that may still start it (fleet.md#the-start-lease): no start of it elsewhere is let go
+ * ahead until that machine answers, or `until`, when the last leave it was given runs out.
+ */
+export const TaskMoving = z.object({
+  fromName: z.string(),
+  until: IsoDate,
+});
+export type TaskMoving = z.infer<typeof TaskMoving>;
+
+/**
  * The last machine that held a task, kept once it is back (fleet.md#where-a-task-ran): the card keeps its
  * letter as history. `machineId` is null when the machine isn't this board's (a restore from another board).
  */
@@ -727,6 +737,8 @@ export const TaskSummary = z.object({
   numberPrefix: z.string().optional(),
   /** The connected machine that holds the task and orders its changes; null for a task the board holds itself. */
   hold: TaskHold.nullable().optional(),
+  /** Moved from a machine that may still start it, until it answers or its leave runs out; null or absent otherwise. */
+  moving: TaskMoving.nullable().optional(),
   /**
    * Where the task is to run: a connected machine's id, `here`, or `any` (Any machine, a cloud board's); null follows its
    * epic's, then its project's default (runOn.ts). On a cloud board's epic, the choice for its tasks.

@@ -7,6 +7,7 @@ import {
   ranWhere,
   taskHandoffPrompt,
   type SailField,
+  type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
 import { messageOf } from "../../integrations/util.ts";
@@ -102,27 +103,55 @@ function unattendedNote(skill: ReviewSkillRef, text: string | null): string {
   return lines.join("\n");
 }
 
+/** Why a start of a task mustn't launch, and whether that is an agent of the task's that may still be at work. */
+export interface StartRefusal {
+  why: string;
+  /** Start planned gives the entry back for this one only: it is tried again once that agent is done. */
+  liveAgent: boolean;
+}
+
 /**
  * Asked by the machine right before it launches a start Cortex sent it, after every wait there (T3 Code coming up, the
  * repository's gate): why it mustn't, or null. The same rule as the check and the action here (`liveAgent`), on the
- * task as it is now, so an agent that went back to work while the start waited stops it.
+ * task as it is now, so an agent that went back to work while the start waited stops it; and Start planned still on
+ * where the run was recorded (not paused, in Preview or switched off since), as the engine's own check asks.
  */
-export function startRefusal(services: Services, runId: string): string | null {
+export function startRefusalOf(services: Services, runId: string): StartRefusal | null {
+  const no = (why: string): StartRefusal => ({ why, liveAgent: false });
   let run;
   try {
     run = services.sail.run(runId);
   } catch {
-    return "Sail's start of it is gone";
+    return no("Sail's start of it is gone");
   }
   if (run.automation !== SAIL_START_PLANNED || !run.taskId) return null;
-  if (!SAIL_ACTIVE_STATUSES.includes(run.status)) return "Sail's start of it has ended";
+  if (!SAIL_ACTIVE_STATUSES.includes(run.status)) return no("Sail's start of it has ended");
   let task;
   try {
     task = services.tasks.summary(run.taskId);
   } catch {
-    return "its task is gone";
+    return no("its task is gone");
   }
-  return notStartable(task) ?? liveAgent(services, task.id, run.id);
+  const off = switchedOff(services, task);
+  if (off) return no(off);
+  const reason = notStartable(task);
+  if (reason) return no(reason);
+  const live = liveAgent(services, task.id, run.id);
+  return live ? { why: live, liveAgent: true } : null;
+}
+
+/** Why Start planned may not start the task now by its switches: Sail paused, in Preview, or the automation off for it. */
+function switchedOff(services: Services, task: TaskSummary): string | null {
+  const sail = services.sail;
+  if (sail.status().paused) return "Sail is paused";
+  if (sail.engine().dryRun) return "Sail is in Preview";
+  if (sail.isAutoPaused(SAIL_START_PLANNED, task.projectId)) return "Start planned is paused in its project";
+  const automation = sail.automations().find((a) => a.key === SAIL_START_PLANNED);
+  if (!automation) return "Start planned is gone";
+  const resolved = sail.resolve(automation, task.projectId, task.parent?.id ?? null);
+  if (!resolved.enabled) return "Start planned is off for it";
+  if (resolved.preview) return "Start planned is in Preview for it";
+  return null;
 }
 
 /**
@@ -307,6 +336,8 @@ export const startPlanned = defineAutomation({
       ),
     ].join("\n");
     const working = activeWorkingBranch(task);
+    /** Why the start was last found unwanted here: an abandonment from that check gives its entry back by it. */
+    const lastRefusal: { at: StartRefusal | null } = { at: null };
     let started: RunnerResult;
     try {
       started = await runner.start({
@@ -314,8 +345,21 @@ export const startPlanned = defineAutomation({
         label: "Start planned",
         prompt,
         // A wait for T3 can take minutes: the task may have been started by hand, moved or archived meanwhile, or an
-        // agent linked to it gone back to work. A machine asks the same right before its launch (`startRefusal`).
-        stillWanted: () => startRefusal(services, run.id) === null,
+        // agent linked to it gone back to work. A machine asks the same right before its launch (`startRefusalOf`).
+        stillWanted: () => {
+          const refused = startRefusalOf(services, run.id);
+          if (refused) lastRefusal.at = refused;
+          return refused === null;
+        },
+        // The same as the last word before the agent's process or T3 Code's launch call, after every wait and the
+        // launch's own setup, on a board that starts its own. A machine asks Cortex there instead (`startCheck`).
+        beforeLaunch: async () => {
+          const refused = startRefusalOf(services, run.id);
+          if (refused)
+            throw new RunAbandonedError(refused.why, {
+              liveAgent: refused.liveAgent,
+            });
+        },
         operation: "taskRun",
         shape: "taskRun",
         options: config,
@@ -331,12 +375,15 @@ export const startPlanned = defineAutomation({
       });
     } catch (error) {
       if (error instanceof RunAbandonedError) {
-        // Given back when it was an agent of the task's at work that stopped it, judged again here by the same rule:
-        // this entry is tried once that agent is done. Any other reason ends the entry.
-        const stillLive = liveAgent(services, task.id, run.id) !== null;
+        // Given back when it was an agent of the task's at work that stopped it, as the refusal said when it was made
+        // (the machine's, or this side's last check): this entry is tried once that agent is done. Any other reason
+        // (a stop, a move, a switch) ends the entry, whatever the task's links say by the time it is heard of here.
+        // A check here that said no ends the start at once, so the last refusal is the one that ended it.
+        const refused = lastRefusal.at;
+        const forAgent = error.liveAgent || refused?.liveAgent === true;
         return {
           status: "skipped",
-          ...(stillLive ? { release: true } : {}),
+          ...(forAgent ? { release: true } : {}),
           summary: `Skipped ${taskLabel(task)}: ${error.message}`,
         };
       }

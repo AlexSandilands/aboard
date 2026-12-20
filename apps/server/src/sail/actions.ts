@@ -331,6 +331,25 @@ export function createSailRunner(deps: {
   const taskOf = (taskId: string): TaskSummary => deps.services().tasks.summary(taskId);
 
   /**
+   * The checks right before a start (ADR 0048): the machine's start lease first, which may renew or wait out a move;
+   * then Start planned's last word (`beforeLaunch`, when `rule`); then the lease again without asking, so neither is
+   * stale when the start goes. A last word that fails while the lease no longer holds (its link dropped while it asked)
+   * is told as the lease's refusal.
+   */
+  const lastChecks = async (request: RunnerRequest, rule: boolean): Promise<void> => {
+    await request.stillAllowed?.();
+    if (rule && request.beforeLaunch) {
+      try {
+        await request.beforeLaunch();
+      } catch (error) {
+        request.stillHolds?.();
+        throw error;
+      }
+    }
+    request.stillHolds?.();
+  };
+
+  /**
    * Runs a T3 action, trying again while T3 Code can't be reached (the board or T3 has just restarted and is not
    * answering yet), for up to `holdMs`. The run stays running meanwhile, so nothing is flagged for what is usually a
    * minute's wait. Anything else T3 says fails at once; a retry of a launch carries the same command id, so T3 never
@@ -356,7 +375,17 @@ export function createSailRunner(deps: {
     if (!thread) throw new Error(`${taskLabel(task)} has no live T3 Code thread to nudge`);
     update({ runner: "t3", threadUrl: thread.url });
     await whileUnavailable(
-      () => deps.t3.sendToThread(thread, request.prompt, runCommandId(request.run.id)),
+      async () => {
+        // A machine's nudge goes into the thread only under its start lease, on each try (ADR 0048).
+        await request.stillAllowed?.();
+        // And again as the message goes, after opening T3 Code's connection, which can take a while.
+        return deps.t3.sendToThread(
+          thread,
+          request.prompt,
+          runCommandId(request.run.id),
+          request.stillAllowed ? { beforeSend: request.stillAllowed } : {},
+        );
+      },
       {},
       request.stillWanted,
     );
@@ -391,18 +420,29 @@ export function createSailRunner(deps: {
 
   /**
    * Waits for T3 to prepare the thread's workspace. One that failed (a fetch that lost the race with a fetch the gate
-   * doesn't see, say) is prepared again once, in the same thread; a second failure fails the run.
+   * doesn't see, say) is prepared again once, in the same thread; a second failure fails the run. That retry is a start
+   * of its own (no agent ran on the failed preparation), so it goes only under the machine's start lease
+   * (`stillAllowed`, ADR 0048), asked as the command goes.
    */
-  const settle = async (link: Pick<ThreadLink, "ref">, runId: string): Promise<void> => {
+  const settle = async (
+    link: Pick<ThreadLink, "ref">,
+    runId: string,
+    stillAllowed?: () => Promise<void>,
+  ): Promise<void> => {
     const first = await prepared(link);
     if (first?.runStatus !== "failed") return;
     const why = (workspace: ThreadWorkspace) => workspace.lastError ?? "its thread failed";
     if (!first.latestRunId) throw new Error(`T3 Code couldn't start the thread: ${why(first)}`);
     log.warn(`[sail] preparing the T3 workspace again: ${why(first)}`);
     try {
-      await deps.t3.retryPreparation(link, first.latestRunId, `${runCommandId(runId)}-retry`);
+      await deps.t3.retryPreparation(
+        link,
+        first.latestRunId,
+        `${runCommandId(runId)}-retry`,
+        stillAllowed ? { beforeSend: stillAllowed } : {},
+      );
     } catch (error) {
-      if (isT3Unavailable(error)) throw error;
+      if (isT3Unavailable(error) || error instanceof RunAbandonedError) throw error;
       // T3 only prepares again a run whose preparation failed: this thread failed for another reason.
       throw new Error(`T3 Code couldn't start the thread: ${why(first)}`, { cause: error });
     }
@@ -532,6 +572,28 @@ export function createSailRunner(deps: {
               : {}),
       ...(options.t3Access !== "default" ? { maxRuntimeMode: options.t3Access } : {}),
     });
+    // Set once T3 Code has answered the launch with a thread, which is this run's own from then on.
+    let launched = false;
+    // Whether the start still may (`beforeLaunch`) and the machine's start lease (ADR 0048), asked until T3 Code has
+    // answered with a thread. A retry after that re-sends the same command (`runCommandId`), which starts nothing new,
+    // and the run is running from then on ("started counts as running"): refusing it would report the run ended while
+    // its thread works.
+    // Set once a launch call passed its last word, and whether one such call's answer was lost (T3 Code went away
+    // before answering): T3 Code may have started that thread, which nothing links.
+    let sent = false;
+    let answerLost = false;
+    const askFirst = async () => {
+      if (launched) return;
+      await lastChecks(request, true);
+    };
+    // The last word before T3 Code starts the thread, after its options, branches and images.
+    const lastWord =
+      request.beforeLaunch || request.stillAllowed
+        ? async () => {
+            await askFirst();
+            sent = true;
+          }
+        : undefined;
     // A Cortex's task is linked there, not on a copy here: the thread goes back with the run (ADR 0042).
     const launchThread = async (): Promise<{
       url: string;
@@ -541,30 +603,39 @@ export function createSailRunner(deps: {
       if (request.carriedTask) {
         if (!deps.t3.launchCarriedThread)
           throw new Error("This server can't start a thread for a task it has no copy of");
-        const launched = await deps.t3.launchCarriedThread(request.carriedTask, launchInput());
-        request.onThread?.(launched.thread);
+        const started = await deps.t3.launchCarriedThread(request.carriedTask, {
+          ...launchInput(),
+          ...(lastWord ? { beforeLaunch: lastWord } : {}),
+        });
+        request.onThread?.(started.thread);
         return {
-          url: launched.url,
-          ref: launched.thread,
-          suggestionUnavailable: launched.suggestionUnavailable,
+          url: started.url,
+          ref: started.thread,
+          suggestionUnavailable: started.suggestionUnavailable,
         };
       }
-      const launched = await deps.t3.launchTaskThread(task.id, launchInput(), SAIL_ACTOR);
+      const started = await deps.t3.launchTaskThread(
+        task.id,
+        { ...launchInput(), ...(lastWord ? { beforeLaunch: lastWord } : {}) },
+        SAIL_ACTOR,
+      );
       return {
-        url: launched.link.url,
-        ref: launched.link.kind === "t3_thread" ? launched.link.ref : null,
-        suggestionUnavailable: launched.suggestionUnavailable,
+        url: started.link.url,
+        ref: started.link.kind === "t3_thread" ? started.link.ref : null,
+        suggestionUnavailable: started.suggestionUnavailable,
       };
     };
     // T3 answers the launch at once and makes the worktree afterwards, starting with a `git fetch` in the project's
     // checkout. Launches in one pass would fetch side by side and all but one fail, so each holds the repository's gate
     // until T3 is past preparing its workspace.
-    let launched = false;
     const launchAndSettle = async () => {
-      // Inside the repository's gate and after T3's wait, with only this between it and the launch. Not again on a
-      // retry once a thread is up: that thread, linked to the task by now, is this run's own.
-      if (!launched) await request.beforeLaunch?.();
-      const launch = await launchThread();
+      // Inside the repository's gate and after T3's wait, before T3 Code loads what the launch needs; asked again as
+      // its last word (`lastWord`). Not on a retry once a thread is up: that thread is this run's own.
+      await askFirst();
+      const launch = await launchThread().catch((error: unknown) => {
+        if (sent && isT3Unavailable(error)) answerLost = true;
+        throw error;
+      });
       launched = true;
       // The launch knows best: the model's provider may not be ready, or T3 may no longer offer it.
       update({
@@ -575,15 +646,27 @@ export function createSailRunner(deps: {
       if (launch.suggestionUnavailable && model.unavailable) {
         update({ detail: model.unavailable(launch.suggestionUnavailable) });
       }
-      if (launch.ref) await settle({ ref: launch.ref }, request.run.id);
+      if (launch.ref) await settle({ ref: launch.ref }, request.run.id, request.stillAllowed);
       return launch;
     };
     const repo = project.workspaceRoot;
     const launch = await whileUnavailable(
       () => (repo ? gate.run(repo, launchAndSettle) : launchAndSettle()),
       hold,
-      request.stillWanted,
-    );
+      // Once its thread is up the run has started: a retry (T3 Code went away while it prepared) asks nothing, not the
+      // rule, which would take the run's own thread for another agent's, nor the lease.
+      () => launched || (request.stillWanted?.() ?? true),
+    ).catch((error: unknown) => {
+      // However the run ends after a launch whose answer was lost (refused on the retry, no longer wanted, or T3 Code
+      // gone for good), a thread T3 Code started from it is linked to nothing: the run's own summary names the command
+      // it can be found by (ADR 0048: the one window a lease can't close).
+      if (answerLost && !launched) {
+        const lost = `a T3 Code thread may have started from launch ${runCommandId(request.run.id)}, whose answer was lost`;
+        log.warn(`[sail] ${taskLabel(task)}: ${lost}, and the run ended: ${messageOf(error)}`);
+        if (error instanceof Error) error.message = `${error.message} (${lost})`;
+      }
+      throw error;
+    });
     return { runner: "t3", threadUrl: launch.url, result: null };
   };
 
@@ -650,8 +733,27 @@ export function createSailRunner(deps: {
     if (missing.length > 0) throw new Error(notInstalled(missing[0]!, driver.harness));
     const preset = driver.capabilities.presetSessionId ? newSessionId() : null;
     let sessionId: string | null = preset;
-    update({ ...started, model: runModelRecord(resolved), ...(preset ? { sessionId: preset } : {}) });
-    if (preset) link(driver.harness, preset);
+    update({
+      ...started,
+      model: runModelRecord(resolved),
+      ...(preset ? { sessionId: preset } : {}),
+    });
+    // Linked as the process is let start where there is a last check before it, which would otherwise take the run's
+    // own session for another agent of the task's; at once where there is none.
+    let presetLinked = false;
+    const linkPreset = () => {
+      if (!preset || presetLinked) return;
+      presetLinked = true;
+      link(driver.harness, preset);
+    };
+    const checked = request.stillAllowed;
+    const beforeStart = checked
+      ? async () => {
+          await checked();
+          linkPreset();
+        }
+      : undefined;
+    if (!beforeStart) linkPreset();
     update({ detail: plan.note });
     const found = (id: string) => {
       if (sessionId) return;
@@ -697,6 +799,8 @@ export function createSailRunner(deps: {
         timeoutMs: options.timeoutMinutes * 60_000,
         ...(armed ? { env: armed.env } : {}),
         ...(request.signal ? { signal: request.signal } : {}),
+        // Right before the agent's process is created, after its tools and MCP setup (ADR 0048).
+        ...(beforeStart ? { beforeStart } : {}),
         onSessionId: found,
         ...(request.runTools ? { runTools: { runId: request.run.id, scope: request.runTools } } : {}),
       });
@@ -801,6 +905,8 @@ export function createSailRunner(deps: {
         inPlainFolders.delete(key);
       }
     }
+    // Nothing is made for a start the machine may no longer make (ADR 0048), and it is asked again once it is.
+    await request.stillAllowed?.();
     const worktree = await createWorktree(runGit, {
       repo: root,
       root: deps.worktreesDir,
@@ -856,49 +962,81 @@ export function createSailRunner(deps: {
     worktreePath?: string,
     discard?: () => Promise<void>,
   ): Promise<RunnerResult> => {
-    // After the worktree is made and every wait: the last word before the agent starts.
+    // After the worktree is made and every wait (the worktree and its fetch took a while): the last word before the
+    // agent starts, and the machine's start lease (ADR 0048).
     try {
-      await request.beforeLaunch?.();
+      await lastChecks(request, true);
     } catch (error) {
       await discard?.();
       throw error;
     }
     const s = deps.services();
     const machine = deps.machine?.() ?? null;
-    const { outcome, sessionId } = await runOnDriver(
-      request,
-      task,
-      options,
-      s.settings.get(),
-      where,
-      { runner: "headless", ...(worktreePath ? { worktreePath } : {}) },
-      update,
-      (harness, id) => {
-        if (request.carriedTask) {
-          request.onSession?.({
-            harness,
-            sessionId: id,
-            cwd: where.cwd,
-            ...(machine ? { machine } : {}),
-          });
-          return;
-        }
-        try {
-          // So the card offers "Open in terminal" to resume the session where it ran.
-          s.links.add(
-            task.id,
-            {
-              agentSession: { harness, sessionId: id, cwd: where.cwd, ...(machine ? { machine } : {}) },
-              label: sailSessionName(request.label, task),
-            },
-            SAIL_ACTOR,
-          );
-          deps.sessionLinked?.(id);
-        } catch (error) {
-          log.warn(`[sail] couldn't link the session of ${taskLabel(task)}: ${messageOf(error)}`);
-        }
-      },
-    );
+    /** Whether the agent's process was let start: a refusal right before it removes the worktree, as above. */
+    let spawned = false;
+    /** Whether those checks refused the process, whatever they failed with: nothing of the agent ran. */
+    let refused = false;
+    // Right before each process starts, after the provider's setup: whether the start still may (`beforeLaunch`, for
+    // the first only: a provider tried after it follows this run's own) and the machine's lease (each, ADR 0048).
+    const beforeStart =
+      request.beforeLaunch || request.stillAllowed
+        ? async () => {
+            try {
+              await lastChecks(request, !spawned);
+            } catch (error) {
+              refused = !spawned;
+              throw error;
+            }
+            spawned = true;
+          }
+        : undefined;
+    let ran: Awaited<ReturnType<typeof runOnDriver>>;
+    try {
+      ran = await runOnDriver(
+        { ...request, ...(beforeStart ? { stillAllowed: beforeStart } : {}) },
+        task,
+        options,
+        s.settings.get(),
+        where,
+        { runner: "headless", ...(worktreePath ? { worktreePath } : {}) },
+        update,
+        (harness, id) => {
+          if (request.carriedTask) {
+            request.onSession?.({
+              harness,
+              sessionId: id,
+              cwd: where.cwd,
+              ...(machine ? { machine } : {}),
+            });
+            return;
+          }
+          try {
+            // So the card offers "Open in terminal" to resume the session where it ran.
+            s.links.add(
+              task.id,
+              {
+                agentSession: {
+                  harness,
+                  sessionId: id,
+                  cwd: where.cwd,
+                  ...(machine ? { machine } : {}),
+                },
+                label: sailSessionName(request.label, task),
+              },
+              SAIL_ACTOR,
+            );
+            deps.sessionLinked?.(id);
+          } catch (error) {
+            log.warn(`[sail] couldn't link the session of ${taskLabel(task)}: ${messageOf(error)}`);
+          }
+        },
+      );
+    } catch (error) {
+      // Refused before its first process, by a refusal or by a check that couldn't be made (Cortex unreachable).
+      if (refused) await discard?.();
+      throw error;
+    }
+    const { outcome, sessionId } = ran;
     return {
       runner: "headless",
       ...(sessionId ? { sessionId } : {}),

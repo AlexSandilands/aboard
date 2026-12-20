@@ -1,6 +1,7 @@
-import type { PrSnapshot, TaskStatus } from "@repo/contracts";
+import { SAIL_START_PLANNED, type PrSnapshot, type TaskStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../test/harness.ts";
+import { liveAgent } from "../sail/liveAgent.ts";
 import { GITHUB_ACTOR } from "./links.ts";
 
 const pr = (state: PrSnapshot["state"]): PrSnapshot => ({
@@ -340,5 +341,60 @@ describe("linking a T3 Code thread twice", () => {
     // The other way round, a link without the role leaves it a follow-up.
     s.links.add(task.id, { t3Thread: thread }, "user on engine");
     expect(s.tasks.summary(task.id).links.find((l) => l.kind === "t3_thread")).toMatchObject({ role: "followup" });
+  });
+});
+
+describe("a snapshot read that comes back late", () => {
+  it("is stored as of when it was asked for, and dropped when a later read is stored already", () => {
+    const { s, task } = setup("in_progress", []);
+    const link = s.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th" } }, "agent");
+    const stored = () => s.tasks.summary(task.id).links.find((l) => l.id === link.id)!;
+    s.links.setSnapshot(link.id, { title: "T", status: "working" }, { readAt: "2026-11-03T10:00:02.000Z" });
+    expect(stored()).toMatchObject({ syncedAt: "2026-11-03T10:00:02.000Z", snapshot: { status: "working" } });
+    // Asked for before the one above, answered after it.
+    s.links.setSnapshot(link.id, { title: "T", status: "idle" }, { readAt: "2026-11-03T10:00:01.000Z" });
+    expect(stored()).toMatchObject({ syncedAt: "2026-11-03T10:00:02.000Z", snapshot: { status: "working" } });
+  });
+});
+
+describe("a thread's read asked before its run ended, as the board's clock steps back", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("never counts as after the end, and one asked after the end still does", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-03T10:00:00.000Z"));
+    const { s, task } = setup("in_progress", []);
+    const link = s.links.add(task.id, { t3Thread: { environmentId: "env", threadId: "th" } }, "sail");
+    const run = s.sail.start(
+      s.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: { dedupeKey: `start:${task.id}`, summary: "Start", taskId: task.id },
+        dryRun: false,
+      })!.id,
+    );
+    s.sail.update(run.id, { threadUrl: link.url });
+    vi.setSystemTime(new Date("2026-11-03T10:02:00.000Z"));
+    // A read is asked; then the clock is set back a minute, and the run ends before the answer comes.
+    const asked = s.links.readStamp();
+    vi.setSystemTime(new Date("2026-11-03T10:01:10.000Z"));
+    s.sail.finish(run.id, { status: "succeeded", summary: "Started" });
+    s.links.setSnapshot(link.id, { title: "T", status: "idle" }, { readAt: asked });
+    // From before the end: the thread may still be at work.
+    expect(liveAgent(s, task.id)).toContain("may still be at work");
+    // A read asked after the end isn't dropped as older news, though the clock is behind the one it was asked by.
+    vi.setSystemTime(new Date("2026-11-03T10:01:20.000Z"));
+    s.links.setSnapshot(link.id, { title: "T", status: "working" }, { readAt: s.links.readStamp() });
+    expect(s.tasks.summary(task.id).links.find((l) => l.id === link.id)).toMatchObject({
+      snapshot: { status: "working" },
+    });
+    // Until the clock is back past the end, a read ties with it, which counts as before: idle isn't taken at its word.
+    vi.setSystemTime(new Date("2026-11-03T10:01:30.000Z"));
+    s.links.setSnapshot(link.id, { title: "T", status: "idle" }, { readAt: s.links.readStamp() });
+    expect(liveAgent(s, task.id)).toContain("may still be at work");
+    vi.setSystemTime(new Date("2026-11-03T10:02:05.000Z"));
+    s.links.setSnapshot(link.id, { title: "T", status: "idle" }, { readAt: s.links.readStamp() });
+    expect(liveAgent(s, task.id)).toBeNull();
   });
 });

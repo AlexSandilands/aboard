@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { UNUSED_CREDENTIAL_MS } from "../../services/access/devices.ts";
 import { createTestHarness } from "../../test/harness.ts";
-import { createMachineConnections } from "./connections.ts";
+import { createMachineConnections, storedEpochs, type AskedOver, type ConnectionsDeps } from "./connections.ts";
 import { decodeFrame, encodeFrame } from "../shared/socket.ts";
 
 // The ten minutes a new credential has, against the connection a machine opens with it (cortex.md#devices). Over real
@@ -35,7 +35,7 @@ class FakeSocket extends EventEmitter {
   refusal = () => this.frames.find((f) => f.type === "refused")?.message ?? null;
 }
 
-function setup(pingEveryMs?: number, handshakeTimeoutMs?: number) {
+function setup(pingEveryMs?: number, handshakeTimeoutMs?: number, more: Partial<ConnectionsDeps> = {}) {
   let now = new Date("2026-01-01T00:00:00.000Z");
   const h = createTestHarness({ integrations: { now: () => now } });
   const { devices } = h.services;
@@ -54,6 +54,7 @@ function setup(pingEveryMs?: number, handshakeTimeoutMs?: number) {
     log: { warn: () => {}, info: () => {} },
     ...(pingEveryMs === undefined ? {} : { pingEveryMs }),
     ...(handshakeTimeoutMs === undefined ? {} : { handshakeTimeoutMs }),
+    ...more,
   });
   const { device, token } = devices.add({ kind: "runner", name: "engine" });
   const open = () => {
@@ -149,5 +150,83 @@ describe("a machine that connects again while the board still holds its old conn
     expect(connections.connected(device.id)).toBe(true);
     second.socket.terminate();
     await vi.waitFor(() => expect(connections.connected(device.id)).toBe(false));
+  });
+});
+
+describe("the number Cortex gives each connection (ADR 0048)", () => {
+  it("is said in the welcome, and each new connection's is higher", async () => {
+    const { open } = setup();
+    const epochs: number[] = [];
+    for (let i = 0; i < 2; i++) {
+      const { socket, accepted } = open();
+      socket.answer();
+      await accepted;
+      const welcome = socket.frames.find((f) => f.type === "welcome");
+      expect(welcome?.type === "welcome" ? welcome.epoch : null).toBeTypeOf("number");
+      if (welcome?.type === "welcome") epochs.push(welcome.epoch!);
+    }
+    expect(epochs[1]).toBeGreaterThan(epochs[0]!);
+  });
+
+  it("keeps rising after a restart, counted where the server keeps its settings", async () => {
+    const kept = new Map<string, unknown>();
+    const settings = {
+      get: (key: string) => kept.get(key),
+      set: (key: string, value: unknown) => kept.set(key, value),
+    };
+    const write = <T>(run: () => T) => run();
+    // Before the restart, and after it: a new process with the same store.
+    const before = storedEpochs(settings, write);
+    const seen = [before(), before()];
+    const after = storedEpochs(settings, write);
+    seen.push(after());
+    expect(seen).toEqual([1, 2, 3]);
+
+    // And as the welcome says it.
+    const { open } = setup(undefined, undefined, { nextEpoch: after });
+    const { socket, accepted } = open();
+    socket.answer();
+    await accepted;
+    expect(socket.frames.find((f) => f.type === "welcome")).toMatchObject({ epoch: 4 });
+  });
+});
+
+describe("the losses a machine is owed, told as it connects (ADR 0048)", () => {
+  it("are sent over the new connection, again after a failure, and nothing on it is granted until they are kept", async () => {
+    let tries = 0;
+    let keep!: () => void;
+    const kept = new Promise<void>((resolve) => (keep = resolve));
+    const seen: Array<{ epoch: number; revoked: boolean; live: boolean }> = [];
+    let over: AskedOver | null = null;
+    const { open } = setup(undefined, undefined, {
+      revokeRetryMs: 5,
+      revoke: async () => {
+        tries += 1;
+        if (tries === 1) throw new Error("the machine didn't answer");
+        await kept;
+      },
+      ask: (asker) => {
+        over = asker.connection;
+        seen.push({ epoch: over.epoch, revoked: over.revoked(), live: over.live() });
+        return Promise.resolve(null);
+      },
+    });
+    const { socket, accepted } = open();
+    socket.answer();
+    await accepted;
+    const askNow = (id: number) =>
+      socket.emit("message", encodeFrame({ type: "ask", id, board: null, method: "startGrant" }, Buffer.from("{}")));
+    askNow(10);
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    // Asked before the losses were kept: the ask says so, and Cortex refuses a grant on it for now.
+    expect(seen[0]).toMatchObject({ revoked: false, live: true });
+    // Tried again after the failure, and kept.
+    await vi.waitFor(() => expect(tries).toBe(2));
+    keep();
+    await vi.waitFor(() => expect(over?.revoked()).toBe(true));
+    // A connection that ends isn't the live one any more.
+    socket.terminate();
+    await vi.waitFor(() => expect(over?.live()).toBe(false));
+    expect(tries).toBe(2);
   });
 });

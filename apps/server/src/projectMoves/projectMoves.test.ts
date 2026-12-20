@@ -7,6 +7,8 @@ import {
   PROJECT_MOVES_PATH,
   REPOSITORY_ELSEWHERE_PATH,
   SAIL_START_PLANNED,
+  START_GRANT_MS,
+  START_GRANT_SLACK_MS,
   type MovedAwayNow,
   type ProjectMovePreview,
   type ProjectMoveResult,
@@ -892,6 +894,111 @@ describe("a moved task's fence counts", () => {
       TIMEOUT.timeout,
     );
   }
+});
+
+describe("a moved task's start grants", () => {
+  const grants = (ctx: Ctx, taskId: string) =>
+    ctx.db
+      .prepare("SELECT machine_id, fence, granted_at FROM start_grants WHERE task_id = ? ORDER BY machine_id")
+      .all(taskId);
+  const grant = (ctx: Ctx, taskId: string, fence: number, at: string) =>
+    ctx.db
+      .prepare(
+        `INSERT INTO start_grants (task_id, machine_id, machine_name, fence, granted_at) VALUES (?, 'engine-id', 'engine', ?, ?)
+         ON CONFLICT (task_id, machine_id) DO UPDATE SET fence = excluded.fence, granted_at = excluded.granted_at`,
+      )
+      .run(taskId, fence, at);
+
+  it(
+    "go along, and come back as the newest, so a move back never ends a wait early",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const { project, task } = seed(A);
+      grant(A, task.id, 1, "2026-01-05T10:00:00.000Z");
+
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      expect(grants(B, task.id)).toEqual([
+        { machine_id: "engine-id", fence: 1, granted_at: "2026-01-05T10:00:00.000Z" },
+      ]);
+      // The board it left answers for it no more.
+      expect(grants(A, task.id)).toEqual([]);
+      // Granted again where it went; and an older row of it here, as one a stopped move or a backup left.
+      grant(B, task.id, 2, "2026-01-05T10:05:00.000Z");
+      grant(A, task.id, 1, "2026-01-05T10:01:00.000Z");
+
+      await moved(s, personal, { projectId: project.id, to: { board: main } });
+      expect(grants(A, task.id)).toEqual([
+        { machine_id: "engine-id", fence: 2, granted_at: "2026-01-05T10:05:00.000Z" },
+      ]);
+    },
+    TIMEOUT.timeout,
+  );
+  it(
+    "hold until they run out, whatever the machine answers the board they went to",
+    async () => {
+      let wall = Date.parse("2026-01-05T10:00:00.000Z");
+      const s = await cortexHere({ ...quiet, now: () => new Date(wall) });
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const { project, task } = seed(A);
+      const engine = A.services.fleet.add({
+        instanceId: "engine-1",
+        name: "engine",
+        routes: [{ kind: "socket", deviceId: "d-1" }],
+      });
+      // engine asked this of Main's store there; its stop is owed there still.
+      expect(A.services.holds.grantStart(task.id, engine.id, A.services.holds.fence(task.id))).toEqual({
+        granted: true,
+      });
+      A.services.holds.stopped(task.id);
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      // What engine's store for Personal keeps says nothing of the job in Main's.
+      B.services.holds.acknowledged(task.id, engine.id, B.services.holds.fence(task.id) + 1);
+      B.services.holds.cleanedUp(task.id, engine.id, B.services.holds.grantedAt(task.id, engine.id));
+      expect(B.services.holds.movingTo(task.id, "laptop-id")).not.toBeNull();
+      wall += START_GRANT_MS + START_GRANT_SLACK_MS;
+      expect(B.services.holds.movingTo(task.id, "laptop-id")).toBeNull();
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "keep the monotonic clock's reading they were given at, so the wall clock jumping there ends none early",
+    async () => {
+      let wall = Date.parse("2026-01-05T10:00:00.000Z");
+      let steady = 0;
+      const s = await cortexHere({ ...quiet, now: () => new Date(wall), mono: () => steady });
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const B = ctxOf(s, personal);
+      const { project, task } = seed(A);
+      const engine = A.services.fleet.add({
+        instanceId: "engine-1",
+        name: "engine",
+        routes: [{ kind: "socket", deviceId: "d-1" }],
+      });
+      expect(A.services.holds.grantStart(task.id, engine.id, A.services.holds.fence(task.id))).toEqual({
+        granted: true,
+      });
+      // Stopped since: engine may still start under that grant until it runs out.
+      A.services.holds.stopped(task.id);
+      await moved(s, main, { projectId: project.id, to: { board: personal } });
+      // The wall clock jumps three minutes; seconds have passed.
+      wall += 3 * 60_000;
+      steady += 5_000;
+      expect(B.services.holds.movingTo(task.id, "laptop-id")).not.toBeNull();
+      steady += START_GRANT_MS + START_GRANT_SLACK_MS;
+      expect(B.services.holds.movingTo(task.id, "laptop-id")).toBeNull();
+    },
+    TIMEOUT.timeout,
+  );
 });
 
 describe("a moved folder project", () => {

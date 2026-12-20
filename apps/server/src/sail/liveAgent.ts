@@ -7,7 +7,7 @@ import type { Services } from "../services/types.ts";
  * start an agent (`except`, the run asking, aside), or any thread or session linked to it whose latest word isn't that
  * it is done (`liveAgentLinks`).
  * Asked where an agent is about to launch: by Start planned's check and action on Cortex, and by the machine right
- * before its launch, after every wait (`startRefusal`).
+ * before its launch, after every wait (`startRefusalOf`).
  */
 export function liveAgent(services: Services, taskId: string, except?: string): string | null {
   const runs = services.sail.agentRunsForTask(taskId).filter((r) => r.id !== except);
@@ -29,11 +29,41 @@ export function liveAgent(services: Services, taskId: string, except?: string): 
       ? [{ threadUrl: r.threadUrl, endedAt: r.finishedAt ?? r.updatedAt }]
       : [],
   );
-  const live = liveAgentLinks(services.tasks.summary(taskId), handoffs)[0];
+  const task = services.tasks.summary(taskId);
+  const silent = leftUnanswered(services, task);
+  if (silent) return silent;
+  const live = liveAgentLinks(task, handoffs)[0];
   if (!live) return null;
   const what =
     live.kind === "t3_thread"
       ? `its T3 Code thread ${live.snapshot?.title ? `"${live.snapshot.title}"` : live.ref.threadId}`
       : `its ${live.ref.harness} session`;
   return `${what} may still be at work (settle, archive or unlink it if it is done)`;
+}
+
+/**
+ * A thread in the T3 Code of a machine the task was moved or taken from that hasn't answered since (`stillToTell`):
+ * Cortex marked it idle as the task left (`forgetMachineSessions`), but only that machine can stop it, so it may still
+ * be at work until its report comes. Settling, archiving or unlinking it lets a new agent start before then.
+ */
+function leftUnanswered(services: Services, task: ReturnType<Services["tasks"]["summary"]>): string | null {
+  const owing = services.holds.stillToTell(task.id);
+  if (owing.length === 0) return null;
+  const names = new Map<string, string>();
+  for (const machineId of owing) {
+    try {
+      const machine = services.fleet.get(machineId);
+      names.set(machine.instanceId, machine.name);
+    } catch {
+      // Removed since: what it still runs is out of the board's reach either way.
+    }
+  }
+  for (const link of task.links) {
+    if (link.kind !== "t3_thread" || !link.ref.machine || link.snapshot?.archived || link.snapshot?.settled) continue;
+    const name = names.get(link.ref.machine.id);
+    if (!name) continue;
+    const what = link.snapshot?.title ? `"${link.snapshot.title}"` : link.ref.threadId;
+    return `its T3 Code thread ${what} on ${name} may still be at work: ${name} hasn't answered since the task left it (settle, archive or unlink the thread if it is done)`;
+  }
+  return null;
 }

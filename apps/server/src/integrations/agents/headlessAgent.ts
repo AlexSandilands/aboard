@@ -388,6 +388,8 @@ export interface DriverRunJob {
   env: Record<string, string>;
   /** Ends the agent and what it started when aborted. */
   signal?: AbortSignal;
+  /** Awaited right before the agent's process is started: a throw starts nothing (the start lease, ADR 0048). */
+  beforeSpawn?: () => Promise<void>;
   /** Called as soon as the run learns its session id, for a driver whose CLI picks its own. */
   onSessionId?: (sessionId: string) => void;
   /** Present when the job asked for board-served run tools (`/mcp/run`), minted by the executor for this run. */

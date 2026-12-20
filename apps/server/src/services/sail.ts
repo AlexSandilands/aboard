@@ -77,7 +77,6 @@ import {
 import { startOfDay, type OthersOnMachine } from "../sail/limits.ts";
 import { agentDefaultsFor } from "../sail/runnerOptions.ts";
 import type { ActionResult, Automation, AutomationConfig, Candidate, RunPatch } from "../sail/types.ts";
-import { nowIso } from "../db/database.ts";
 import type { Repos } from "../db/repos/index.ts";
 import type { AgentRun, RunDeleteFacts } from "../db/repos/sailRuns.ts";
 import { AppError } from "../errors.ts";
@@ -364,6 +363,8 @@ export interface SailService {
    * there (`ranOn`). What a removed or replaced machine can't be left with.
    */
   hasRunsOn(machineId: string): boolean;
+  /** The tasks of the runs going on the machine (as `hasRunsOn` counts them). */
+  taskIdsRunningOn(machineId: string): string[];
   /** Says Sail changed without changing anything here: what a connected machine has of it did. */
   touch(): void;
   /** A connected machine's Sail limits: its own once set, else the board's (`own: false`). */
@@ -1111,7 +1112,7 @@ export function createSailService(
     if (streak.count < SAIL_AUTO_PAUSE_FAILURES) return;
     const project = repos.projects.get(run.projectId);
     if (!project) return;
-    const at = nowIso();
+    const at = core.stamp();
     const reason = autoPauseReason(streak.count, streak.last);
     const title = titleOf(run.automation);
     core.write((fx) => {
@@ -1297,7 +1298,7 @@ export function createSailService(
       const lastOnAt = ((): string | null => {
         if (isOnMode(mode) || !own?.lastOnMode) return null;
         // A row from before this was recorded went off by its last edit at the latest.
-        return isOnMode(own.mode) ? nowIso() : (own.lastOnAt ?? own.updatedAt);
+        return isOnMode(own.mode) ? core.stamp() : (own.lastOnAt ?? own.updatedAt);
       })();
       const known = new Set(automation.fields.map((f) => f.key));
       const stored = own?.config ?? {};
@@ -1328,7 +1329,7 @@ export function createSailService(
             config,
             lastOnMode,
             lastOnAt,
-            updatedAt: nowIso(),
+            updatedAt: core.stamp(),
           });
         }
         fx.sail();
@@ -1402,7 +1403,7 @@ export function createSailService(
         throw new AppError("CONFLICT", `${titleOf(automation)} isn't paused in this project`);
       }
       core.write((fx) => {
-        repos.sailAutoPauses.resume(automation, projectId, nowIso());
+        repos.sailAutoPauses.resume(automation, projectId, core.stamp());
         deps.notifications.resolve({ keyPrefix: `sail-paused:${automation}:${projectId}:` });
         fx.sail();
       });
@@ -1470,7 +1471,7 @@ export function createSailService(
       core.write(() => repos.sailRuns.setRanOn(runId, machineId));
     },
     record({ automation, candidate, dryRun, sentTo = null, ranOn = null, startsAgent = true }) {
-      const at = nowIso();
+      const at = core.stamp();
       const run: SailRun = {
         id: randomUUID(),
         automation,
@@ -1532,7 +1533,7 @@ export function createSailService(
         ...run,
         dedupeKey: retiredKey(run),
         needsAttention: false,
-        updatedAt: nowIso(),
+        updatedAt: core.stamp(),
       };
       core.write((fx) => {
         repos.sailRuns.update(retired);
@@ -1557,7 +1558,7 @@ export function createSailService(
       if (!repos.sailRuns.attentionFor([run.taskId]).has(run.taskId)) {
         throw new AppError("CONFLICT", "This run's flag no longer stands, so there is nothing to dismiss");
       }
-      const at = nowIso();
+      const at = core.stamp();
       core.write((fx) => {
         repos.sailRuns.dismissFlagged(run.taskId!, at);
         fx.log(run.taskId!, actor, "sail_run", {
@@ -1574,19 +1575,19 @@ export function createSailService(
     start(runId) {
       const run = runOf(runId);
       if (run.status !== "queued") throw new AppError("CONFLICT", `Run ${runId} is ${run.status}, not queued`);
-      const at = nowIso();
+      const at = core.stamp();
       // The folder it works from, as the project has it now: on a runner that is the checkout the user chose there.
       const projectId = run.projectId ?? (run.taskId ? (repos.tasks.get(run.taskId)?.projectId ?? null) : null);
       const checkoutPath = (projectId ? repos.projects.get(projectId)?.workspaceRoot : null) ?? null;
       return save({ ...run, status: "running", startedAt: at, updatedAt: at, checkoutPath }, { log: true });
     },
     update(runId, patch) {
-      return save({ ...runOf(runId), ...patch, updatedAt: nowIso() });
+      return save({ ...runOf(runId), ...patch, updatedAt: core.stamp() });
     },
     finish(runId, result) {
       const run = runOf(runId);
       const { status = "succeeded", summary, error, needsAttention, release, ...patch } = result;
-      const at = nowIso();
+      const at = core.stamp();
       const finished = save(
         {
           ...run,
@@ -1621,7 +1622,7 @@ export function createSailService(
         if (!until || Date.parse(until) < retryAt) held.set(host, parsed.data.retryAt);
       }
       if (due.length > 0) {
-        const at = nowIso();
+        const at = core.stamp();
         core.write((fx) => {
           for (const run of due) {
             const retired: SailRun = { ...run, dedupeKey: retiredKey(run), needsAttention: false, updatedAt: at };
@@ -1670,7 +1671,7 @@ export function createSailService(
         error: status === "failed" ? (error ?? run.error) : (error ?? null),
         // The flag was raised for an outcome that wasn't known; what is known now decides it.
         needsAttention: Boolean(needsAttention),
-        updatedAt: nowIso(),
+        updatedAt: core.stamp(),
       };
       let lifted: string | null = null;
       core.write((fx) => {
@@ -1708,6 +1709,14 @@ export function createSailService(
     },
     machineLimits: (machineId) => machineLimitsOf(machineId),
     hasRunsOn: (machineId) => repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).some((r) => runsOn(r, machineId)),
+    taskIdsRunningOn: (machineId) => [
+      ...new Set(
+        repos.sailRuns
+          .withStatus(SAIL_ACTIVE_STATUSES)
+          .filter((r) => r.taskId !== null && runsOn(r, machineId))
+          .map((r) => r.taskId!),
+      ),
+    ],
     touch: () => core.write((fx) => fx.sail()),
     endMachineRuns(machineId, error, taskId) {
       const stranded = repos.sailRuns
@@ -1722,7 +1731,7 @@ export function createSailService(
         );
       if (stranded.length === 0) return 0;
       core.write((fx) => {
-        const at = nowIso();
+        const at = core.stamp();
         for (const run of stranded) {
           const failed: SailRun = {
             ...run,
@@ -1791,7 +1800,7 @@ export function createSailService(
           } else if (holder) {
             // The board tried the same work before handing the task over (a start that failed, say): the machine has
             // done it since, so the board's run becomes history, as a retry would make it.
-            repos.sailRuns.update({ ...holder, dedupeKey: retiredKey(holder), updatedAt: nowIso() });
+            repos.sailRuns.update({ ...holder, dedupeKey: retiredKey(holder), updatedAt: core.stamp() });
           }
           repos.sailRuns.insert(next);
         }
@@ -1805,7 +1814,7 @@ export function createSailService(
       if (kept?.newlyFailed) autoPauseAfter(kept.next);
     },
     adopt(run, projectId, forTask, fence) {
-      const at = nowIso();
+      const at = core.stamp();
       const adopted: SailRun = {
         ...run,
         projectId,
@@ -1841,7 +1850,7 @@ export function createSailService(
       return run?.dedupeKey.startsWith(ADOPTED_PREFIX) ? run : null;
     },
     settle(runId, status, patch) {
-      const at = nowIso();
+      const at = core.stamp();
       core.write((fx) => {
         const run = repos.sailRuns.get(runId);
         if (!run) return;
@@ -1863,7 +1872,7 @@ export function createSailService(
       if (stranded.length === 0) return { ended: 0, reattach };
       const strandedIds = new Set(stranded.map((r) => r.id));
       core.write((fx) => {
-        const at = nowIso();
+        const at = core.stamp();
         for (const run of stranded) {
           const error = `${BOARD_RESTARTED_ERROR} while this run was going`;
           // A run the board sent here is the board's to report: it fails it when this runner no longer knows the job.
@@ -1951,13 +1960,13 @@ export function createSailService(
       const error = `${BOARD_RESTARTED_ERROR} before this run reached the machine`;
       if (!restartedBefore(run)) {
         return core.write((fx) => {
-          const retired = retireRestarted(fx, run, error, nowIso());
+          const retired = retireRestarted(fx, run, error, core.stamp());
           fx.sail();
           return retired;
         });
       }
       // The same work was cut short by a restart before: a run that restarts the board itself mustn't loop.
-      const at = nowIso();
+      const at = core.stamp();
       return save(
         { ...run, status: "failed", error, needsAttention: run.taskId !== null, finishedAt: at, updatedAt: at },
         { log: true },
@@ -1968,7 +1977,7 @@ export function createSailService(
       const key = requestKey(automation, projectId);
       const waiting = runRequest(automation, projectId);
       if (waiting) return waiting;
-      const at = nowIso();
+      const at = core.stamp();
       requests.set(key, at);
       core.write((fx) => fx.sail());
       return at;

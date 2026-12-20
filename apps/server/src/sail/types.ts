@@ -363,6 +363,18 @@ export interface RunnerRequest {
    */
   beforeLaunch?: () => Promise<void>;
   /**
+   * On a machine, for a task's work Cortex sent: resolves while the job's start lease holds (ADR 0048), asking Cortex
+   * again when it is old, and throws a RunAbandonedError when it doesn't. The runner awaits it after each wait (the
+   * repository's gate, the worktree and its fetch, T3 Code coming up, a delayed try), and last right before the agent's
+   * process or T3 Code's launch call; a refusal there removes the worktree the run made.
+   */
+  stillAllowed?: () => Promise<void>;
+  /**
+   * With `stillAllowed`: throws a RunAbandonedError unless the start lease holds right now, asking nothing. Checked
+   * after `beforeLaunch`, which `stillAllowed` is asked before, so neither is stale when the start goes.
+   */
+  stillHolds?: () => void;
+  /**
    * Headless only: ends the agent (and what it started) when aborted, failing the run with the signal's reason: the
    * task was stopped (integrations/agents/stopTask.ts).
    */
@@ -404,9 +416,15 @@ export class MachineWaitError extends Error {
 
 /** The runner stopped waiting because the request is no longer wanted (`stillWanted` said no). Not a failure. */
 export class RunAbandonedError extends Error {
-  constructor(message: string) {
+  /**
+   * Whether it was abandoned because an agent of the task's may still be at work, as the refusal said when it was made:
+   * Start planned gives that entry back, and only that one (not by reading the rule again later).
+   */
+  readonly liveAgent: boolean;
+  constructor(message: string, opts: { liveAgent?: boolean } = {}) {
     super(message);
     this.name = "RunAbandonedError";
+    this.liveAgent = opts.liveAgent === true;
   }
 }
 

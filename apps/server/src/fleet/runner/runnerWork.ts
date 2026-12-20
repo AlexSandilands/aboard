@@ -42,6 +42,7 @@ import type { CarriedLinker } from "./carriedLinks.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
 import { operationExec, type MachineOperation } from "./operations.ts";
 import { MACHINE_SETTING_KEYS, SESSION_UPDATE, THREAD_UPDATE } from "../shared/work.ts";
+import type { LeasedJob, StartLease } from "./startLease.ts";
 
 // What a runner does for its board (docs/features/fleet.md#work-on-the-machine): a run with the same runner code a
 // board uses (in this machine's own T3 Code or headless), with the task the board sent along, and a custom automation's
@@ -234,7 +235,7 @@ export interface RunnerWork {
    * Starts a job Cortex sent: work in a project (a task's comes with its project), or an operation without one. Throws
    * VALIDATION for one this version can't do (or arguments it can't take), CONFLICT for a project with no checkout.
    */
-  start(request: unknown): MachineJobState;
+  start(request: unknown, opts?: { epoch?: number | null }): MachineJobState;
   /**
    * A job's state, `after` an update and waiting up to `wait` ms as `MachineJobs.read`. A run's job this machine no
    * longer has in memory (it restarted, or forgot it) is answered from its record of the run: how it ended, or that
@@ -267,8 +268,16 @@ export function createRunnerWork(deps: {
   ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
   /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
   stopper?: Pick<TaskStopper, "guard" | "stops">;
-  /** Asks Cortex whether a start it sent may still launch (`startCheck`): why not, or null. */
-  startCheck?: (runId: string) => Promise<string | null>;
+  /**
+   * Asks Cortex whether a start it sent may still launch (`startCheck`): why not, and whether that is an agent of the
+   * task's at work (which gives Start planned's entry back), or null.
+   */
+  startCheck?: (runId: string) => Promise<{ why: string; liveAgent: boolean } | null>;
+  /**
+   * The start lease of a task's job Cortex sent with its count (ADR 0048, `startLeaseFor`), which refuses when the store
+   * works for no Cortex by then. Every step of the job that starts something waits on it.
+   */
+  leases?: (job: LeasedJob, signal?: AbortSignal) => StartLease;
   log?: Logger;
 }): RunnerWork {
   const log = deps.log ?? console;
@@ -332,16 +341,22 @@ export function createRunnerWork(deps: {
     const handler: JobHandler<MachineOperationRequest> = async (_job, update, signal) => {
       // Overtaken while it waited to start (a stop or loss of its task came first): nothing of it runs.
       overtaken(job);
+      // A task's operation starts only under its start lease, checked again before each process it starts (ADR 0048).
+      const lease = leaseOf(job, signal);
+      const stillAllowed = lease ? () => lease.check() : undefined;
+      await stillAllowed?.();
       try {
         return await operation.run({
           args: args.data,
           cwd,
           signal,
           update,
-          exec: operationExec(cwd, signal, deadline),
+          ...(stillAllowed ? { stillAllowed } : {}),
+          exec: operationExec(cwd, signal, deadline, stillAllowed),
         });
       } catch (error) {
-        if (signal.aborted) throw error;
+        // A refusal of its lease (or of its start) is told as the abandonment it is, not as the operation failing.
+        if (signal.aborted || error instanceof RunAbandonedError) throw error;
         // What an operation fails with may quote what a program printed.
         throw new Error(redact(messageOf(error)), { cause: error });
       }
@@ -411,11 +426,13 @@ export function createRunnerWork(deps: {
       throw new Error(`${project.title} has no repository on this machine to run that in`);
     };
     return {
-      "project-run": async (job, update) => {
+      "project-run": async (job, update, signal) => {
         const s = deps.services();
         const sent = RunParams.parse(job.params).request as unknown as RunnerRequest;
         // The task Cortex sent with the run, in this machine's project for it: there is no copy of it here.
         const task = sent.carriedTask ? { ...sent.carriedTask, projectId: project.id } : null;
+        // Its start lease (ADR 0048): the runner checks it at each step that starts something, up to the agent itself.
+        const lease = task ? leaseOf({ ...job, taskId: task.id }, signal, sent.run.id) : null;
         // The dispatch fence's side here (fleet.md#the-dispatch-fence): one overtaken when it came is refused by the
         // handler (`overtaken`); nor does its agent start once the task is stopped or taken from here while it readies.
         const stopsAtArrival = task ? (deps.stopper?.stops(task.id) ?? 0) : 0;
@@ -444,6 +461,8 @@ export function createRunnerWork(deps: {
         };
         update({ checkoutPath });
         try {
+          // Under its lease before it readies anything: the integration branch's fetch and push, and the skills.
+          await lease?.check();
           const ready = async () => {
             if (task) await deps.ensureEpicBranch?.(task);
             // The skill its automation names, as Cortex says this machine should have it: in place before the agent looks.
@@ -456,7 +475,7 @@ export function createRunnerWork(deps: {
             await deps.stopper.guard(
               task.id,
               sent.label ?? sent.run.automation,
-              (signal) => untilAborted(ready(), signal),
+              (stopped) => untilAborted(ready(), stopped),
               job.fence,
             );
           } else await ready();
@@ -468,6 +487,7 @@ export function createRunnerWork(deps: {
               // The folder is this machine's, for a run that is told of one; the server has none.
               ...(sent.repo === undefined ? {} : { repo: project.workspaceRoot }),
               ...(sent.runTools ? { runTools: toolsHere(sent.runTools, project.id) } : {}),
+              ...(lease ? { stillAllowed: () => lease.check(), stillHolds: () => lease.holds() } : {}),
               ...(task
                 ? {
                     carriedTask: task,
@@ -483,18 +503,20 @@ export function createRunnerWork(deps: {
                 : {}),
               // With its task, the machine's runner picks T3 Code or headless as for any task (createMachineRunner).
               // A start of it asks Cortex once more right before its agent launches, after every wait here: an agent
-              // linked to the task may have gone back to work meanwhile (startRefusal).
+              // linked to the task may have gone back to work meanwhile (startRefusalOf).
               ...(task && sent.run.automation === SAIL_START_PLANNED && deps.startCheck
                 ? {
                     beforeLaunch: async () => {
                       const refusal = await deps.startCheck!(sent.run.id);
-                      if (refusal) throw new RunAbandonedError(refusal);
+                      if (refusal) throw new RunAbandonedError(refusal.why, { liveAgent: refusal.liveAgent });
                     },
                   }
                 : {}),
             },
             task !== null,
           );
+          // Its lease first, whatever runner takes it (ADR 0048): the runner asks it again at each step it starts.
+          await lease?.check();
           // Right before the start, with nothing awaited between: a stop that came after the guard ended still counts.
           stoppedSince();
           const result = await deps.runner.start(request, record);
@@ -506,20 +528,26 @@ export function createRunnerWork(deps: {
           throw error;
         }
       },
-      "project-shell": (job, _update, signal) => {
+      "project-shell": async (job, _update, signal) => {
         const { request } = ShellParams.parse(job.params);
         const cwd = folder();
+        // A task's command starts only under its start lease (ADR 0048).
+        await leaseOf(job, signal)?.check();
         return deps.runShell({ ...request, env: envIn(request.env, cwd), cwd, signal });
       },
-      "project-script": (job, _update, signal) => {
+      "project-script": async (job, _update, signal) => {
         const { request } = ScriptParams.parse(job.params);
         const cwd = folder();
+        // A task's script starts only under its start lease, asked again once its file is written (ADR 0048).
+        const lease = leaseOf(job, signal);
+        await lease?.check();
         return deps.runScript({
           ...request,
           env: envIn(request.env, cwd),
           context: contextIn(request.context, cwd),
           cwd,
           signal,
+          ...(lease ? { beforeStart: () => lease.check() } : {}),
         } as ScriptRequest);
       },
     };
@@ -538,6 +566,16 @@ export function createRunnerWork(deps: {
     return project && typeof project === "object" ? { ...context, project: { ...project, path: cwd } } : context;
   };
 
+  /** The start lease of a job of a task Cortex sent with its count; null for one without. */
+  const leaseOf = (
+    job: { id: string; taskId?: string; fence?: number },
+    signal?: AbortSignal,
+    runId?: string,
+  ): StartLease | null =>
+    job.taskId && job.fence !== undefined && deps.leases
+      ? deps.leases({ id: job.id, taskId: job.taskId, fence: job.fence, ...(runId ? { runId } : {}) }, signal)
+      : null;
+
   /**
    * Refuses a task's job that Cortex sent before it took the task from this machine or stopped it (its fence count is
    * below what this machine was told since), however late its request came or however often it was retried.
@@ -547,7 +585,7 @@ export function createRunnerWork(deps: {
     throw new RunAbandonedError(`its task was taken from ${machineName()} or stopped after this was sent`);
   };
 
-  const startInProject = (raw: unknown): MachineJobState => {
+  const startInProject = (raw: unknown, epoch: number | null): MachineJobState => {
     const request = MachineProjectJobRequest.parse(raw);
     // A run this machine already took, whose job it forgot (a restart, or one read and deleted) while the board's
     // answer was lost: told as its record says. Starting it again would be a second agent on the same work.
@@ -560,7 +598,9 @@ export function createRunnerWork(deps: {
       return projectHandlers(project)[request.kind](job, update, signal);
     };
     const { title } = project;
-    return deps.jobs.start(request, logged(`${request.kind} job ${request.id} in ${title}`, handler));
+    // Which connection it came over, for the log: its start grants are asked over the one open then (ADR 0048).
+    const over = epoch === null ? "" : ` (connection ${epoch})`;
+    return deps.jobs.start(request, logged(`${request.kind} job ${request.id} in ${title}${over}`, handler));
   };
 
   /** A run's job as its record here tells it, for one no longer in memory. */
@@ -602,10 +642,12 @@ export function createRunnerWork(deps: {
   };
 
   return {
-    start(raw) {
+    start(raw, opts = {}) {
       // A task-less job is checked against the operations.
       if ((raw as { kind?: unknown } | null)?.kind === MACHINE_OPERATION_KIND) return startOperation(raw);
-      if (MachineProjectJobKind.safeParse((raw as { kind?: unknown } | null)?.kind).success) return startInProject(raw);
+      if (MachineProjectJobKind.safeParse((raw as { kind?: unknown } | null)?.kind).success) {
+        return startInProject(raw, opts.epoch ?? null);
+      }
       // A job for a task: this machine keeps no copy of it (ADR 0042), so the job comes with its project instead.
       throw new AppError("VALIDATION", "This machine runs work only with its project; update the board");
     },

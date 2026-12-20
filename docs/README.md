@@ -149,6 +149,7 @@ files under each app.
 - [0045 Cortex brings old boards in by reading their folder, and boards go between servers as files](decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md)
 - [0046 A machine's trust belongs to its credential, and the owner approves by flagging or planning a task](decisions/0046-machine-trust-is-a-property-of-its-credential.md)
 - [0047 Machines say what happened in their checkouts, and Cortex keeps what it hands them](decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)
+- [0048 A machine starts a task's work only under a short grant Cortex gave it over the connection open now](decisions/0048-the-start-lease.md)
 
 ### Reference
 

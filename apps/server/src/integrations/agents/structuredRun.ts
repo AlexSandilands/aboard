@@ -23,6 +23,8 @@ export interface StructuredRun<T> {
   what: string;
   env?: Record<string, string>;
   signal?: AbortSignal;
+  /** Awaited right before the agent's process starts (`HeadlessRunJob.beforeStart`). */
+  beforeStart?: () => Promise<void>;
   /** Optional argv override for a caller that keeps a tighter or specialised flag list on an argv driver. */
   args?: (input: AgentArgsInput, readDirs: readonly string[]) => string[];
   executor?: HeadlessExecutor;
@@ -50,6 +52,7 @@ export async function runStructured<T>(job: StructuredRun<T>): Promise<Structure
     timeoutMs: job.timeoutMs,
     ...(job.env ? { env: job.env } : {}),
     ...(job.signal ? { signal: job.signal } : {}),
+    ...(job.beforeStart ? { beforeStart: job.beforeStart } : {}),
     ...(job.args ? { args: job.args } : {}),
   });
   if (!outcome.ok) {

@@ -53,7 +53,11 @@ export function jobError(error: unknown): MachineJobError {
   if (error instanceof WorktreeHeadError) {
     return { message: error.message, name: error.name, head: error.head, moved: error.moved };
   }
-  return { message: messageOf(error), ...(error instanceof Error ? { name: error.name } : {}) };
+  return {
+    message: messageOf(error),
+    ...(error instanceof Error ? { name: error.name } : {}),
+    ...(error instanceof RunAbandonedError && error.liveAgent ? { liveAgent: true } : {}),
+  };
 }
 
 /** The error a job failed with, as the board's code throws it. */
@@ -62,7 +66,9 @@ export function reviveJobError(error: MachineJobError | undefined): Error {
     return new WorktreeHeadError(error.message, error.head, error.moved ?? false);
   }
   // The run was stopped there on purpose (fleet.md#stopping-a-running-task): not a failure.
-  if (error?.name === "RunAbandonedError") return new RunAbandonedError(error.message);
+  if (error?.name === "RunAbandonedError") {
+    return new RunAbandonedError(error.message, { liveAgent: error.liveAgent === true });
+  }
   // Waiting for the machine (another run busy in a project's plain folder): the task waits for a later pass.
   if (error?.name === "MachineWaitError") return new MachineWaitError(error.message);
   return new Error(error?.message ?? "The machine's job failed");

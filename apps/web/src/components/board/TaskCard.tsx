@@ -16,7 +16,7 @@ import { importPendingLabel } from "~/components/task/import.logic";
 import { dueDateLabel, dueStateClassName, dueStateOf, dueStateText } from "~/components/task/dueDate.logic";
 import { resolutionLabel } from "~/components/task/resolution.logic";
 import { OnEpicBranchChip } from "~/components/task/EpicDelivery";
-import { MachineNeedLine, MachineNumber } from "~/components/task/RunOn";
+import { MachineNeedLine, MachineNumber, MovingLine } from "~/components/task/RunOn";
 import { placementOf, type Placement } from "~/components/task/runOn.logic";
 import { useFleet } from "~/state/fleet";
 import { Spinner } from "~/components/ui/spinner";
@@ -166,6 +166,7 @@ export const TaskCardContent = memo(function TaskCardContent({
       </p>
       {task.labels.length ? <CardLabels labels={task.labels} /> : null}
       <MachineNeedLine task={task} />
+      <MovingLine task={task} />
       <TaskProgressLine task={task} />
       {hasCardLinks(task.links) || handoff ? (
         <div className="flex min-w-0 items-center gap-1">

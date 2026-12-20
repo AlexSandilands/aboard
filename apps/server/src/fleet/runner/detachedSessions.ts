@@ -171,7 +171,14 @@ export async function tmuxState(
  */
 export async function startDetached(
   host: DetachedHost,
-  input: { tmux: string; cwd: string; script: string; tmuxPath: string },
+  input: {
+    tmux: string;
+    cwd: string;
+    script: string;
+    tmuxPath: string;
+    /** Awaited right before tmux starts it, after its script is written; throwing starts nothing (a start lease). */
+    beforeStart?: () => Promise<void>;
+  },
 ): Promise<void> {
   const state = await tmuxState(host, input.tmux, input.tmuxPath);
   if (state === "running") throw new AppError("CONFLICT", `The session is already running on ${host.machine()}`);
@@ -182,6 +189,16 @@ export async function startDetached(
   writeFileSync(file, input.script, { mode: 0o600 });
   chmodSync(file, 0o600);
   const tmuxArgs = ["new-session", "-d", "-s", input.tmux, "-c", input.cwd, "sh", "-l", file];
+  /** The start lease's last word, right before each try at starting tmux; refused, the script goes. */
+  const lastWord = async () => {
+    try {
+      await input.beforeStart?.();
+    } catch (error) {
+      rmSync(file, { force: true });
+      throw error;
+    }
+  };
+  await lastWord();
 
   let answer: ProcessAnswer | null = null;
   if (host.platform === "linux") {
@@ -204,7 +221,11 @@ export async function startDetached(
       );
     }
   }
-  answer ??= await host.run(input.tmuxPath, tmuxArgs);
+  if (!answer) {
+    // Asked again: the systemd try took its time, in which a stop or give-up may have come, or the grant run out.
+    if (host.platform === "linux") await lastWord();
+    answer = await host.run(input.tmuxPath, tmuxArgs);
+  }
   if (answer.code !== 0) {
     rmSync(file, { force: true });
     throw new AppError(
