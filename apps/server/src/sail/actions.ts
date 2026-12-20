@@ -107,14 +107,7 @@ const runContext = (
   // its provider may not be able to do what this one needs.
   taskOverride: needsHeadless(request) ? null : taskChoiceModel(taskOperationChoice(task, request.operation)),
   automation: [options.modelChoice, request.modelChoice],
-  ...(request.mcpProvider
-    ? {
-        mcpProvider: {
-          provider: request.mcpProvider,
-          set: "on this automation",
-        },
-      }
-    : {}),
+  ...(request.mcpProvider ? { mcpProvider: { provider: request.mcpProvider, set: "on this automation" } } : {}),
 });
 
 /**
@@ -371,11 +364,7 @@ export function createSailRunner(deps: {
       {},
       request.stillWanted,
     );
-    return {
-      runner: "t3",
-      threadUrl: thread.url,
-      result: null,
-    } satisfies RunnerResult;
+    return { runner: "t3", threadUrl: thread.url, result: null } satisfies RunnerResult;
   };
 
   /**
@@ -419,9 +408,7 @@ export function createSailRunner(deps: {
     } catch (error) {
       if (isT3Unavailable(error)) throw error;
       // T3 only prepares again a run whose preparation failed: this thread failed for another reason.
-      throw new Error(`T3 Code couldn't start the thread: ${why(first)}`, {
-        cause: error,
-      });
+      throw new Error(`T3 Code couldn't start the thread: ${why(first)}`, { cause: error });
     }
     const second = await prepared(link, first);
     if (second?.runStatus === "failed") {
@@ -488,9 +475,7 @@ export function createSailRunner(deps: {
       // the light fallback has no T3 model, so T3's default runs, as the run's detail says.
       launch:
         model.profile && !fallback
-          ? {
-              modelChoice: model.profile.tier ? { tier: model.profile.tier } : { profile: model.profile.id },
-            }
+          ? { modelChoice: model.profile.tier ? { tier: model.profile.tier } : { profile: model.profile.id } }
           : { defaultModel: true },
       record: (ran: boolean) => ({
         provider: "t3-code",
@@ -553,15 +538,17 @@ export function createSailRunner(deps: {
     });
     // Set once T3 Code has answered the launch with a thread, which is this run's own from then on.
     let launched = false;
-    // The last word before T3 Code starts the thread, after its options, branches and images: whether the start still
-    // may (`beforeLaunch`, once: a retry's thread is this run's own) and the machine's start lease (every try, ADR 0048).
-    const lastWord =
-      request.beforeLaunch || request.stillAllowed
-        ? async () => {
-            if (!launched) await request.beforeLaunch?.();
-            await request.stillAllowed?.();
-          }
-        : undefined;
+    // Whether the start still may (`beforeLaunch`) and the machine's start lease (ADR 0048), asked until T3 Code has
+    // answered with a thread. A retry after that re-sends the same command (`runCommandId`), which starts nothing new,
+    // and the run is running from then on ("sent counts as running"): refusing it would report the run ended while its
+    // thread works.
+    const askFirst = async () => {
+      if (launched) return;
+      await request.beforeLaunch?.();
+      await request.stillAllowed?.();
+    };
+    // The last word before T3 Code starts the thread, after its options, branches and images.
+    const lastWord = request.beforeLaunch || request.stillAllowed ? askFirst : undefined;
     // A Cortex's task is linked there, not on a copy here: the thread goes back with the run (ADR 0042).
     const launchThread = async (): Promise<{
       url: string;
@@ -598,10 +585,8 @@ export function createSailRunner(deps: {
     // until T3 is past preparing its workspace.
     const launchAndSettle = async () => {
       // Inside the repository's gate and after T3's wait, before T3 Code loads what the launch needs; asked again as
-      // its last word (`lastWord`). Not again on a retry once a thread is up: that thread is this run's own.
-      if (!launched) await request.beforeLaunch?.();
-      // Every try, a retry after T3 Code went away included: the lease is all a retry needs (ADR 0048).
-      await request.stillAllowed?.();
+      // its last word (`lastWord`). Not on a retry once a thread is up: that thread is this run's own.
+      await askFirst();
       const launch = await launchThread();
       launched = true;
       // The launch knows best: the model's provider may not be ready, or T3 may no longer offer it.
@@ -620,8 +605,8 @@ export function createSailRunner(deps: {
     const launch = await whileUnavailable(
       () => (repo ? gate.run(repo, launchAndSettle) : launchAndSettle()),
       hold,
-      // Once its thread is up the run has started: a retry (T3 Code went away while it prepared) needs only the lease,
-      // not the rule, which would take the run's own thread for another agent's.
+      // Once its thread is up the run has started: a retry (T3 Code went away while it prepared) asks nothing, not the
+      // rule, which would take the run's own thread for another agent's, nor the lease.
       () => launched || (request.stillWanted?.() ?? true),
     );
     return { runner: "t3", threadUrl: launch.url, result: null };
@@ -731,9 +716,7 @@ export function createSailRunner(deps: {
           branch: where.pushTo,
         });
       } catch (error) {
-        update({
-          detail: [plan.note, pushCheckUnknown([messageOf(error)])].filter(Boolean).join("\n"),
-        });
+        update({ detail: [plan.note, pushCheckUnknown([messageOf(error)])].filter(Boolean).join("\n") });
       }
     }
     try {
@@ -765,10 +748,7 @@ export function createSailRunner(deps: {
       });
       if (outcome.costUsd !== null) update({ costUsd: outcome.costUsd });
       // How the driver ran it (a conversation that can't be reopened, tool calls it refused), after the model's note.
-      if (outcome.notes?.length)
-        update({
-          detail: [plan.note, ...outcome.notes].filter(Boolean).join("\n"),
-        });
+      if (outcome.notes?.length) update({ detail: [plan.note, ...outcome.notes].filter(Boolean).join("\n") });
       // A run whose session keeps a transcript is read from it; one that keeps none is stored from its own output.
       try {
         await deps.services().usage.recordRun({

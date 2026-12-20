@@ -61,7 +61,8 @@ once; its grants outlive it and hold its tasks back the same way.
 
 - **The last check is the last word before the launch**: inside T3 Code's launch, after its options and branches, and
   right before a headless agent's process, on a machine (`startCheck`) and on a board that starts its own alike. A
-  retry once the thread is up needs only the lease: that thread is the run's own.
+  retry once the thread is up asks nothing, not even the lease: that thread is the run's own, the retry re-sends the
+  same launch command, and a sent launch counts as running.
 - **It asks what the start depends on now**: the one-agent rule, Sail not paused or in Preview, Start planned on for
   the task, and the task not moved or taken from the machine since Cortex sent it.
 - **An entry is given back by why the start was refused when it was refused** (an agent at work), carried back with
