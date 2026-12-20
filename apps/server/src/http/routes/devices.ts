@@ -18,8 +18,8 @@ import {
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppContext } from "../../app.ts";
 import { AppError } from "../../errors.ts";
-import type { DevicesService } from "../../services/devices.ts";
-import type { PasskeysService } from "../../services/passkeys.ts";
+import type { DevicesService } from "../../services/access/devices.ts";
+import type { PasskeysService } from "../../services/access/passkeys.ts";
 import { deviceOf, isLocalOwner } from "../caller.ts";
 import { ownerOnly } from "../publicGuard.ts";
 import { errorResponse, handle, idParam, noContent, parseBody } from "../respond.ts";

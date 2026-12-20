@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Device } from "@repo/contracts";
-import type { OAuthClientRecord } from "../db/repos/connectorAccess.ts";
-import type { ServerData } from "./core.ts";
+import type { OAuthClientRecord } from "../../db/repos/connectorAccess.ts";
+import type { ServerData } from "../core.ts";
 import { newCredential, sha256 } from "./credentials.ts";
 import type { DevicesService } from "./devices.ts";
 

@@ -1,12 +1,12 @@
 import { taskLabel } from "@repo/contracts";
-import type { MachineRecord } from "../db/repos/fleet.ts";
-import { AppError } from "../errors.ts";
-import { approveMachineReplaced } from "./approvals.ts";
-import type { Core } from "./core.ts";
-import type { DevicesService } from "./devices.ts";
+import type { MachineRecord } from "../../db/repos/fleet.ts";
+import { AppError } from "../../errors.ts";
+import { approveMachineReplaced } from "../approvals.ts";
+import type { Core } from "../core.ts";
+import type { DevicesService } from "../access/devices.ts";
 import type { HoldsService } from "./holds.ts";
 import type { JoinCodesService } from "./joinCodes.ts";
-import type { SailService } from "./sail.ts";
+import type { SailService } from "../sail.ts";
 
 // A new install in the place of a machine that was wiped (docs/features/fleet.md#replacing-a-machine, ADR 0031): the old
 // machine's record stays, so everything that names it does too, and takes over who the new one is and how it connects.

@@ -18,7 +18,7 @@ import { defaultBranchOf } from "../../sail/worktrees.ts";
 import { AppError } from "../../errors.ts";
 import type { RunGit } from "../../integrations/backup.ts";
 import { codeStateRefusal, taskCodeState } from "../../integrations/codeState.ts";
-import { taskRunsOn } from "../../services/runOn.ts";
+import { taskRunsOn } from "../../services/machines/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";

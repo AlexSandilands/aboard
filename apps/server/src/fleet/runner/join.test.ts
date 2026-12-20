@@ -3,7 +3,7 @@ import { MACHINE_PROTOCOL_VERSION, type MachineDescriptor } from "@repo/contract
 import { describe, expect, it } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
-import { createJoinCodesService } from "../../services/joinCodes.ts";
+import { createJoinCodesService } from "../../services/machines/joinCodes.ts";
 
 // What a credential made by a join code lets a machine do once it connects (ADR 0031), without a socket: the same calls
 // connections.ts makes. Over real sockets, outward.test.ts.

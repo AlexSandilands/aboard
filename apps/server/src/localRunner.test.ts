@@ -10,7 +10,7 @@ import { boardAddress } from "./fleet/shared/addresses.ts";
 import type { IntegrationOverrides } from "./integrations/index.ts";
 import { createLocalRunner } from "./localRunner.ts";
 import { startServer, type RunningServer } from "./server.ts";
-import type { JoinCodesService } from "./services/joinCodes.ts";
+import type { JoinCodesService } from "./services/machines/joinCodes.ts";
 import { withoutProcesses } from "./test/harness.ts";
 import { localCortexConfig, serverConfig } from "./test/serverConfig.ts";
 

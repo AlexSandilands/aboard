@@ -10,7 +10,7 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 import { messageOf } from "../../integrations/util.ts";
-import { taskRunsOn } from "../../services/runOn.ts";
+import { taskRunsOn } from "../../services/machines/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE, runnerFields } from "../runnerOptions.ts";
 import { roomOnMachine } from "../limits.ts";

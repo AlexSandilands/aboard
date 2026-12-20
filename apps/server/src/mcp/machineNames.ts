@@ -2,7 +2,7 @@ import { ANY_MACHINE, needsApproval, RUN_HERE, runOnLocked, type Project, type T
 import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import { AppError } from "../errors.ts";
-import { taskRunsOn } from "../services/runOn.ts";
+import { taskRunsOn } from "../services/machines/runOn.ts";
 import { WHOSE_CHOICE } from "./format.ts";
 
 // The machine a task runs on, as agents name it, and what they are told about it (docs/features/mcp.md#machines). Only

@@ -27,9 +27,9 @@ import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts"
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { ownerBrowser } from "../test/moves.ts";
 import { softAuthenticator } from "../test/softAuthenticator.ts";
-import { createPasskeysService } from "../services/passkeys.ts";
+import { createPasskeysService } from "../services/access/passkeys.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
-import { sha256 } from "../services/credentials.ts";
+import { sha256 } from "../services/access/credentials.ts";
 import { RETURN_KEY_SECRET, keyHashOf } from "./receiver.ts";
 import { signInFileEnv } from "./signInFile.ts";
 import { SERVER_WAIT } from "../test/timeouts.ts";

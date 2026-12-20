@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { Device, JoinCodeStatus, JoinInput, NewJoinCode } from "@repo/contracts";
-import { AppError, notFound } from "../errors.ts";
-import type { Core } from "./core.ts";
-import { sha256 } from "./credentials.ts";
-import type { DevicesService } from "./devices.ts";
-import { createFailureLimit, type FailureLimit } from "./failureLimit.ts";
+import { AppError, notFound } from "../../errors.ts";
+import type { Core } from "../core.ts";
+import { sha256 } from "../access/credentials.ts";
+import type { DevicesService } from "../access/devices.ts";
+import { createFailureLimit, type FailureLimit } from "../access/failureLimit.ts";
 import type { FleetService } from "./fleet.ts";
-import { JOIN_CODE_LENGTH, formatCode, newCode, normalizeCode } from "./oneTimeCode.ts";
+import { JOIN_CODE_LENGTH, formatCode, newCode, normalizeCode } from "../access/oneTimeCode.ts";
 
 // The codes a machine joins this board with (docs/features/fleet.md#joining-with-a-code, ADR 0031). In memory, hashed:
 // a restart cancels one, and none is ever in a backup.

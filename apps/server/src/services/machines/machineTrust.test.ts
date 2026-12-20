@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { isUnapproved, type CallerTrust, type MachineTrust, type Requester, type TaskGate } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { notStartable } from "../sail/capacity.ts";
-import { createTestHarness } from "../test/harness.ts";
-import { asOwner, signInBrowser } from "../test/signIn.ts";
-import { asRequester } from "./requester.ts";
-import type { Services } from "./types.ts";
+import { notStartable } from "../../sail/capacity.ts";
+import { createTestHarness } from "../../test/harness.ts";
+import { asOwner, signInBrowser } from "../../test/signIn.ts";
+import { asRequester } from "../requester.ts";
+import type { Services } from "../types.ts";
 
 // How far the owner trusts each machine's agents (ADR 0046): on the machine's credential, read when a call it passes
 // on comes in, and what each level does to the tasks those agents make.

@@ -49,7 +49,7 @@ export const credentialId = (token: string): string => token.split(".", 1)[0] ??
 
 /**
  * The id of the credential the runner in `homeDir` connects with, read again only when the file changes: Cortex asks it
- * on every call its own runner passes on (services/machineTrust.ts). Null without a file, or one that can't be read.
+ * on every call its own runner passes on (services/machines/machineTrust.ts). Null without a file, or one that can't be read.
  */
 export function connectionCredentialId(homeDir: string): () => string | null {
   const file = createConnectionFile(homeDir);

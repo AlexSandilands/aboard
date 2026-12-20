@@ -6,9 +6,9 @@ import {
   type ResolvedWorkPlace,
   type SailWork,
 } from "@repo/contracts";
-import { AppError } from "../errors.ts";
-import type { WorkOnMachine } from "../db/repos/sailWork.ts";
-import type { Core } from "./core.ts";
+import { AppError } from "../../errors.ts";
+import type { WorkOnMachine } from "../../db/repos/sailWork.ts";
+import type { Core } from "../core.ts";
 
 // Where a cloud server's work without a task runs (ADRs 0032, 0044, docs/features/cortex.md#work-without-a-task): the
 // machine chosen for an automation, else the project's Runs on, either of which may be Any machine. The server decides

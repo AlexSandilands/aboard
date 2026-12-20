@@ -17,14 +17,14 @@ import {
   type TaskDetail,
   type Requester,
 } from "@repo/contracts";
-import type { HoldRecord, LossRecord } from "../db/repos/holds.ts";
-import type { MachineRecord } from "../db/repos/fleet.ts";
-import type { RanOnRecord, TaskRecord } from "../db/repos/tasks.ts";
-import { AppError, notFound } from "../errors.ts";
-import type { Core, Effects } from "./core.ts";
-import type { ApprovalsService } from "./approvals.ts";
-import { asRequester } from "./requester.ts";
-import type { ResolveMatch } from "./notifications.ts";
+import type { HoldRecord, LossRecord } from "../../db/repos/holds.ts";
+import type { MachineRecord } from "../../db/repos/fleet.ts";
+import type { RanOnRecord, TaskRecord } from "../../db/repos/tasks.ts";
+import { AppError, notFound } from "../../errors.ts";
+import type { Core, Effects } from "../core.ts";
+import type { ApprovalsService } from "../approvals.ts";
+import { asRequester } from "../requester.ts";
+import type { ResolveMatch } from "../notifications.ts";
 
 // Cortex's side of tasks on its machines (docs/features/fleet.md#held-tasks): which machine each task runs on, and
 // how far each machine's change log has been applied. A machine keeps no copy of a task: a hold says only where it

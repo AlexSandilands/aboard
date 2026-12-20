@@ -207,7 +207,7 @@ polling until the server restarted.
   board never reads it: the machine answers for it, as above. **Open on <machine>** opens it there, in tmux
   ([Started by a cloud board](#started-by-a-cloud-board)). Once the machine's hold on the task ends, nothing reports
   the session any more, so one that still said it runs becomes `unknown` (`forgetMachineSessions` in
-  `services/holds.ts`); it would otherwise say Running for good.
+  `services/machines/holds.ts`); it would otherwise say Running for good.
 - The task panel names the machine on the rows of a session or T3 thread that has one, with the same "on Engine"
   label as a Sail run (`MachineLabel`). A session row adds the folder it runs in there ("on Engine · shop",
   the full path in the tooltip) in place of its own folder label; a T3 thread's link carries no folder, so its row

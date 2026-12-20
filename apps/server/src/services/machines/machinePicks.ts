@@ -1,7 +1,7 @@
 import { taskLabel } from "@repo/contracts";
-import type { MachinePickRecord } from "../db/repos/machinePicks.ts";
-import { AppError } from "../errors.ts";
-import type { Core } from "./core.ts";
+import type { MachinePickRecord } from "../../db/repos/machinePicks.ts";
+import { AppError } from "../../errors.ts";
+import type { Core } from "../core.ts";
 
 // The machine a cloud board picked for a task on Any machine (docs/features/fleet.md#any-machine, ADR 0039). Who picks
 // is fleet/cortex/picking.ts, by contracts' pickMachine; this keeps what was picked. The board picks as it sends

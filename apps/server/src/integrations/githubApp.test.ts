@@ -1,6 +1,6 @@
 import { GITHUB_APP_PATH, type GithubAppStart, type GithubAppStatus } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Secret, SecretsService } from "../services/secrets.ts";
+import type { Secret, SecretsService } from "../services/access/secrets.ts";
 import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";

@@ -1,7 +1,7 @@
 import { MachineSailConfig, type MachineSailAck } from "@repo/contracts";
-import { SAIL_ENGINE_KEY, SAIL_MACHINE_TOTALS_KEY, SAIL_PAUSED_KEY } from "./sailKeys.ts";
-import { GATED_STATE } from "../db/repos/index.ts";
-import type { Core } from "./core.ts";
+import { SAIL_ENGINE_KEY, SAIL_MACHINE_TOTALS_KEY, SAIL_PAUSED_KEY } from "../sailKeys.ts";
+import { GATED_STATE } from "../../db/repos/index.ts";
+import type { Core } from "../core.ts";
 
 // A runner's side of Sail on the machine (docs/features/fleet.md#sail-on-the-machine): Cortex decides every run and
 // sends it here as a job (ADR 0044), so the runner runs no engine of its own. What it keeps of the board's Sail is what

@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { BoardFrame, MACHINE_PROTOCOL_VERSION, type MachineDescriptor } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
-import { UNUSED_CREDENTIAL_MS } from "../../services/devices.ts";
+import { UNUSED_CREDENTIAL_MS } from "../../services/access/devices.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { createMachineConnections } from "./connections.ts";
 import { decodeFrame, encodeFrame } from "../shared/socket.ts";

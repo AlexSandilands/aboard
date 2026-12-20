@@ -15,7 +15,7 @@ import {
   MAX_CLIENTS,
   RETRY_GRACE_MS,
   TooManyClientsError,
-} from "../services/connectorAccess.ts";
+} from "../services/access/connectorAccess.ts";
 import {
   APP_CALLBACK,
   APP_CLIENT_ID,

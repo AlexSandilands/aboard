@@ -1,7 +1,7 @@
 import { SAIL_REVIEW_PRS, SAIL_START_PLANNED, RUN_HERE } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
-import { taskRunsOn } from "../../services/runOn.ts";
+import { taskRunsOn } from "../../services/machines/runOn.ts";
 import { createSailEngine } from "../../sail/engine.ts";
 import { cloudPlacement } from "../../sail/placement.ts";
 import { handOverAtStart, handOverFirst, waitAfterFailure } from "./startOn.ts";

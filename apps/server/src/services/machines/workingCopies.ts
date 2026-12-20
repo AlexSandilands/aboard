@@ -13,12 +13,12 @@ import {
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { AppError } from "../errors.ts";
-import { isFullPath, projectFolderRefusal } from "../fleet/runner/projectFolders.ts";
-import { folderKey } from "../sail/worktrees.ts";
-import type { Core } from "./core.ts";
-import type { ResolveMatch } from "./notifications.ts";
-import type { ProjectsService, Services } from "./types.ts";
+import { AppError } from "../../errors.ts";
+import { isFullPath, projectFolderRefusal } from "../../fleet/runner/projectFolders.ts";
+import { folderKey } from "../../sail/worktrees.ts";
+import type { Core } from "../core.ts";
+import type { ResolveMatch } from "../notifications.ts";
+import type { ProjectsService, Services } from "../types.ts";
 
 // A runner's side of its board (docs/features/fleet.md): which of its projects are which of the board's, and the
 // ordered log of the notifications it raised, which the board reads (with what its own Sail did from before it ran

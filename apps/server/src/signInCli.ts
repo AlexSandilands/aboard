@@ -5,7 +5,7 @@ import { SERVER_DB_FILE } from "./boards/onDisk.ts";
 import { openServerStore } from "./boards/store.ts";
 import { defaultHomeDir } from "./config.ts";
 import { recordedPublicUrl } from "./serverFile.ts";
-import { SETUP_CODE_MS, createPasskeysService } from "./services/passkeys.ts";
+import { SETUP_CODE_MS, createPasskeysService } from "./services/access/passkeys.ts";
 
 // `<id>-server sign-in setup`: a one-time link that adds a passkey to a Cortex that signs in with them
 // (docs/features/cortex.md#passkeys, ADR 0041). It writes the server's database directly, so making one takes a shell

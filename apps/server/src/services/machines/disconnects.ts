@@ -1,6 +1,6 @@
-import type { TaskRecord } from "../db/repos/tasks.ts";
-import type { Core } from "./core.ts";
-import type { TasksService } from "./types.ts";
+import type { TaskRecord } from "../../db/repos/tasks.ts";
+import type { Core } from "../core.ts";
+import type { TasksService } from "../types.ts";
 
 // What the board does about a machine it hears nothing from (docs/features/fleet.md#disconnected-machines). Who decides
 // that one is gone is fleet/cortex/contact.ts; this is what follows, and what is remembered of it.

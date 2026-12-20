@@ -22,9 +22,9 @@ import { STAND_IN_PATH, standInCode, type StandInAccount } from "../../integrati
 import type { SignedIn, SignInProvider } from "../../integrations/signIn/types.ts";
 import { logInfo, messageOf } from "../../integrations/util.ts";
 import { scrub } from "../../logging.ts";
-import type { AppSignInCodes } from "../../services/appSignIn.ts";
-import type { DevicesService } from "../../services/devices.ts";
-import type { FailureLimit } from "../../services/failureLimit.ts";
+import type { AppSignInCodes } from "../../services/access/appSignIn.ts";
+import type { DevicesService } from "../../services/access/devices.ts";
+import type { FailureLimit } from "../../services/access/failureLimit.ts";
 import { publicOrigin, type SignInConfig } from "../../signInConfig.ts";
 import {
   clearSessionCookie,

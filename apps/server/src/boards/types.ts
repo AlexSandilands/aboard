@@ -5,8 +5,8 @@ import type { BoardBringing } from "../oldBoards/service.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
 import type { ServerMoves } from "../serverMoves/index.ts";
 import type { ServerData } from "../services/core.ts";
-import type { AppSignInCodes } from "../services/appSignIn.ts";
-import type { FailureLimit } from "../services/failureLimit.ts";
+import type { AppSignInCodes } from "../services/access/appSignIn.ts";
+import type { FailureLimit } from "../services/access/failureLimit.ts";
 import type { SharedMachines } from "./boardMachines.ts";
 import type { OthersOnMachine } from "../sail/limits.ts";
 

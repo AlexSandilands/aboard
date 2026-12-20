@@ -1,8 +1,8 @@
 import type { CallerTrust, MachineTrust, Requester } from "@repo/contracts";
-import type { MachineRecord } from "../db/repos/fleet.ts";
-import { AppError } from "../errors.ts";
-import type { ApprovalsService } from "./approvals.ts";
-import type { DevicesService } from "./devices.ts";
+import type { MachineRecord } from "../../db/repos/fleet.ts";
+import { AppError } from "../../errors.ts";
+import type { ApprovalsService } from "../approvals.ts";
+import type { DevicesService } from "../access/devices.ts";
 import type { FleetService } from "./fleet.ts";
 
 // How far the owner trusts each machine's agents (docs/features/cortex.md#machine-trust, ADR 0046). The level is on the

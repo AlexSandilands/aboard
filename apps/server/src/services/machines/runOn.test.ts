@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { RUN_HERE, type MachineRoute } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { AppError } from "../errors.ts";
-import { renderTaskDetail } from "../mcp/format.ts";
-import { machineLine } from "../mcp/machineNames.ts";
+import { AppError } from "../../errors.ts";
+import { renderTaskDetail } from "../../mcp/format.ts";
+import { machineLine } from "../../mcp/machineNames.ts";
 import { taskRunsOn } from "./runOn.ts";
-import { createTestHarness } from "../test/harness.ts";
+import { createTestHarness } from "../../test/harness.ts";
 
 // Where a task runs (fleet.md#choosing-the-machine): the task's choice, the project's default, and the lock.
 

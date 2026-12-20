@@ -19,7 +19,7 @@ import {
 } from "@repo/contracts";
 import { machineRoomOf } from "../../sail/capacity.ts";
 import { machineAgentHold, type AgentHold } from "../../sail/limits.ts";
-import { taskRunsOn } from "../../services/runOn.ts";
+import { taskRunsOn } from "../../services/machines/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
 

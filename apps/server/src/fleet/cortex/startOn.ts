@@ -1,6 +1,6 @@
 import { SAIL_START_PLANNED, SAIL_TASK_SESSIONS, type MachinePick, type MachineWait } from "@repo/contracts";
 import { MachineWaitError, type Runner, type RunnerRequest } from "../../sail/types.ts";
-import { taskRunsOn } from "../../services/runOn.ts";
+import { taskRunsOn } from "../../services/machines/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import { messageOf } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";

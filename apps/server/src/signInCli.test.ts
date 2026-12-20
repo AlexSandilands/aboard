@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SERVER_DB_FILE } from "./boards/onDisk.ts";
 import { openServerStore } from "./boards/store.ts";
 import { writeServerFile } from "./serverFile.ts";
-import { createPasskeysService } from "./services/passkeys.ts";
+import { createPasskeysService } from "./services/access/passkeys.ts";
 import { runSignInCommand } from "./signInCli.ts";
 
 // `<id>-server sign-in setup`, on a data folder of the test's own.

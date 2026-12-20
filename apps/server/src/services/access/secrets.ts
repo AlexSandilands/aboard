@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
-import { AppError } from "../errors.ts";
-import type { SecretsRepo } from "../db/repos/secrets.ts";
-import type { Core } from "./core.ts";
+import { AppError } from "../../errors.ts";
+import type { SecretsRepo } from "../../db/repos/secrets.ts";
+import type { Core } from "../core.ts";
 
 // Credentials a cloud server makes or is given and has to keep (docs/features/cortex.md#secrets). They are in the
 // database, so they come back with it from the bucket, but encrypted with a key made from the cookie secret, which is

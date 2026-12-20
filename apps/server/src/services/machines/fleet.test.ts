@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { MachineRoute } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { createRepos } from "../db/repos/index.ts";
-import { AppError } from "../errors.ts";
-import { createTestHarness } from "../test/harness.ts";
-import { asOwner } from "../test/signIn.ts";
-import { createCore } from "./core.ts";
+import { createRepos } from "../../db/repos/index.ts";
+import { AppError } from "../../errors.ts";
+import { createTestHarness } from "../../test/harness.ts";
+import { asOwner } from "../../test/signIn.ts";
+import { createCore } from "../core.ts";
 import { createFleetService } from "./fleet.ts";
 
 const routes: MachineRoute[] = [{ kind: "socket" as const, deviceId: "device-1" }];

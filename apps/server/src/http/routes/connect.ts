@@ -20,8 +20,8 @@ import {
 } from "../../integrations/clientMetadata.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { scrub } from "../../logging.ts";
-import { OAuthError, TooManyClientsError, type ConnectorAccess } from "../../services/connectorAccess.ts";
-import { createFailureLimit, type FailureLimit } from "../../services/failureLimit.ts";
+import { OAuthError, TooManyClientsError, type ConnectorAccess } from "../../services/access/connectorAccess.ts";
+import { createFailureLimit, type FailureLimit } from "../../services/access/failureLimit.ts";
 import { publicOrigin, type SignInConfig } from "../../signInConfig.ts";
 import {
   clearConnectingCookie,

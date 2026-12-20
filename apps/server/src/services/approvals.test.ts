@@ -6,7 +6,7 @@ import { migrate } from "../db/database.ts";
 import { notStartable } from "../sail/capacity.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner, signInBrowser } from "../test/signIn.ts";
-import { machineRequester } from "./holds.ts";
+import { machineRequester } from "./machines/holds.ts";
 import { asRequester, currentRequester } from "./requester.ts";
 import { sessionRefusal } from "./taskSessions.ts";
 import type { Services } from "./types.ts";

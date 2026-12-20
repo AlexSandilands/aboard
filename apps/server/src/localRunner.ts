@@ -7,7 +7,7 @@ import { messageOf } from "./integrations/util.ts";
 import { withLogPrefix } from "./logging.ts";
 import { publicOrigin } from "./signInConfig.ts";
 import type { RunningServer } from "./server.ts";
-import type { JoinCodesService } from "./services/joinCodes.ts";
+import type { JoinCodesService } from "./services/machines/joinCodes.ts";
 
 // This computer's runner, inside a Cortex's process (docs/features/cortex.md#this-computers-runner, ADR 0041).
 // Cortex does nothing on its own computer, so the work that needs one goes to a runner here, as it would to one on any

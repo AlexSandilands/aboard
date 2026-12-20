@@ -41,7 +41,7 @@ import type { ServerMoveRecord } from "../db/repos/serverMoves.ts";
 import type { ServerMachineRecord } from "../db/repos/serverMachines.ts";
 import { SERVER_SCHEMA_VERSION } from "../db/serverDatabase.ts";
 import { AppError } from "../errors.ts";
-import type { SecretsService } from "../services/secrets.ts";
+import type { SecretsService } from "../services/access/secrets.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { moveRefusals } from "./checks.ts";
 import { publicOrigin } from "../signInConfig.ts";

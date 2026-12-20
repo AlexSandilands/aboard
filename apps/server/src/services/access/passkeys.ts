@@ -10,9 +10,9 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
-import { AppError, notFound } from "../errors.ts";
-import type { PasskeyRecord } from "../db/repos/passkeys.ts";
-import type { Core } from "./core.ts";
+import { AppError, notFound } from "../../errors.ts";
+import type { PasskeyRecord } from "../../db/repos/passkeys.ts";
+import type { Core } from "../core.ts";
 import { sha256 } from "./credentials.ts";
 
 // The owner's passkeys, on a Cortex that signs in with them (docs/features/cortex.md#passkeys, ADR 0041). The server

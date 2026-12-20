@@ -20,7 +20,7 @@ import {
 import type { Context, MiddlewareHandler } from "hono";
 import type { Config } from "../config.ts";
 import { scrub } from "../logging.ts";
-import type { DevicesService } from "../services/devices.ts";
+import type { DevicesService } from "../services/access/devices.ts";
 import { publicOrigin, type SignInConfig } from "../signInConfig.ts";
 import { STAND_IN_PATH } from "../integrations/signIn/standIn.ts";
 import { addressKind } from "./addresses.ts";
@@ -31,7 +31,7 @@ import { cameThroughServe } from "../integrations/signIn/serveSocket.ts";
 import { readForwarding } from "./proxy.ts";
 import { isConnectPath, resourceMetadataPath, resourceOpens } from "./connectPaths.ts";
 import { isMoveApiPath } from "./movePaths.ts";
-import type { ConnectorAccess } from "../services/connectorAccess.ts";
+import type { ConnectorAccess } from "../services/access/connectorAccess.ts";
 
 export const SIGNED_OUT_PATH = "/auth/signed-out";
 

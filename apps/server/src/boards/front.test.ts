@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { SESSION_PATH, type SessionInfo } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { createDevicesService } from "../services/devices.ts";
+import { createDevicesService } from "../services/access/devices.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 import { createClosedApp, createFront } from "./front.ts";
 import type { BoardHost } from "./host.ts";

@@ -357,7 +357,7 @@ check, which only the update request uses.
 
 ### Connecting a machine
 
-Cortex keeps its machines in the `fleet` table (`services/fleet.ts`): the runner's instance id, a name, a prefix, its
+Cortex keeps its machines in the `fleet` table (`services/machines/fleet.ts`): the runner's instance id, a name, a prefix, its
 route, and what it last said of itself (version, protocol version, platform, logins, when). Which machines a board
 works with is in no backup. How each is reached right now is not stored; `fleet/cortex/` holds it in memory and
 `GET /api/fleet` returns both together.
@@ -580,7 +580,7 @@ Left out, the code is asked for, or read from standard input. Case and the dash 
  joined, within 10 minutes: the install's older credentials are revoked
 ```
 
-- **The code** (`services/joinCodes.ts`) has eight characters, works once and for ten minutes. Only its hash is kept, in
+- **The code** (`services/machines/joinCodes.ts`) has eight characters, works once and for ten minutes. Only its hash is kept, in
   memory: a restart cancels it, and so does making another. Every code that doesn't work gets the same answer, and ten
   wrong ones in a minute from one address get none.
 - **Who makes one**: the owner (the signed-in browser, or this computer with `local` sign-in). No tool does.
@@ -601,7 +601,7 @@ which only Cortex's own in-process code joins as (`joinCodes.take`). As it conne
 place of one that still works only if its join proved that one (`joinCodes.mayReplace`, from the device's `replaces`,
 kept with the new credential so a restart or newer codes don't lose it): two codes swapped for one new
 install before either connected can't displace each other. That runner is the owner under `local` sign-in by
-the credential its `connection.json` names, not by its instance id (`services/machineTrust.ts`).
+the credential its `connection.json` names, not by its instance id (`services/machines/machineTrust.ts`).
 
 | What joins                                 | What happens                                                                                                      |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
@@ -622,7 +622,7 @@ its own runner with it ([Cortex](cortex.md#this-computers-runner)).
 ### Replacing a machine
 
 A wiped or reinstalled machine is a stranger to Cortex: it joins as "engine 2", beside an "engine" that never comes
-back. `POST /api/fleet/:id/replace {machineId, instanceId}` puts it in the old one's place (`services/replacements.ts`).
+back. `POST /api/fleet/:id/replace {machineId, instanceId}` puts it in the old one's place (`services/machines/replacements.ts`).
 The window offers it once the machine has joined, and the machine's card later on. Only the user does it: the name is a
 hint, as two computers can share one, so the confirmation asks whether the old install is gone.
 
@@ -970,7 +970,7 @@ On Cortex it opens the paths machines join and connect at, for other computers o
 A machine keeps no copy of a task ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)). Cortex
 is the one writer: every call an agent on the machine makes goes to it ([tools on a machine](#tools-on-a-machine)),
 and every piece of work Cortex sends carries the task. A **hold** only records which machine a task runs on now:
-Cortex's `task_holds` row (`services/holds.ts`). The task's summary carries `hold: {machineId, machineName, since}`,
+Cortex's `task_holds` row (`services/machines/holds.ts`). The task's summary carries `hold: {machineId, machineName, since}`,
 which the card and the panel show as `On <machine>` (the panel's chip and the card's number,
 [below](#choosing-the-machine)), and `get_task` says `Held by:`.
 
@@ -1040,7 +1040,7 @@ Cortex reads it with `GET /fleet/changes?after=<last id applied>&wait=<ms>` (`fl
 connected machine. The runner holds the request open up to `wait` (8 seconds) while it has nothing to say, and
 answers the moment the log grows. Each answer also says which revision of Cortex's Sail settings and of its settings
 the runner has (`ChangesResponse.sail`, `settingsRevision`), so a Cortex that restarted, or a runner whose database was
-replaced, is set right on the next round. `services/holds.ts` `apply` takes one answer in one write:
+replaced, is set right on the next round. `services/machines/holds.ts` `apply` takes one answer in one write:
 
 - Entries are applied in id order, each once: the position (`fleet_sync.applied_log_id`) is written in the same
   transaction, and an entry at or before it is skipped. The runner drops entries once Cortex asks for what comes after
@@ -1089,7 +1089,7 @@ stays stuck there until a fix. The wait is usually one poll, a few seconds.
 
 Where a task runs is a property of the task (`packages/contracts/src/fleet/runOn.ts`): its own `runOn` (a machine's id,
 `any`, `here` for no machine, or null to follow), then its epic's, then its project's, then no machine. A machine the
-board no longer has counts as no choice. The server reads it in one place, `services/runOn.ts` `taskRunsOn`; the web
+board no longer has counts as no choice. The server reads it in one place, `services/machines/runOn.ts` `taskRunsOn`; the web
 app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
 
 - **Setting it.** `PUT /api/tasks/:id/run-on {runOn, handOver?}` (`tasks.setRunOn`, which logs `run_on`) and
@@ -1245,7 +1245,7 @@ task goes, instead of the user naming one
   out of the time Cortex itself ran (`machine_uptime`, `fleet.noteUptime`). `alwaysOnFrom` counts a machine often
   offline when it was online for less than 22 of 24 hours on two of the last three days Cortex watched for at least
   12 hours. Until then it is always on.
-- **The pick is not a choice.** It is kept in `machine_picks` (`services/machinePicks.ts`): the machine, its name, the
+- **The pick is not a choice.** It is kept in `machine_picks` (`services/machines/machinePicks.ts`): the machine, its name, the
   reason and when. The task's setting still says Any machine, and `taskRunsOn` answers the picked machine while the pick
   stands. Each pick is logged (`machine_picked`), and the [Logbook](mcp.md) says it in words.
 - **The pick comes with the start.** Cortex starts the run on the machine itself, so a pick made by Start planned or by a
@@ -1370,7 +1370,7 @@ a check of its link. It looks every 15 seconds.
 
 - **In memory.** A Cortex that starts has heard from nobody, so every machine gets the five minutes again. So it does
   when a look comes over a minute late: Cortex's own computer slept, not the machines.
-- **What follows** (`services/disconnects.ts`, one write): `fleet.disconnected_at` is set, and each unfinished task the
+- **What follows** (`services/machines/disconnects.ts`, one write): `fleet.disconnected_at` is set, and each unfinished task the
   machine holds gets a `machine_disconnected` attention reason ("devbox is disconnected", dismissed for as long as that
   disconnect lasts), Sail turned off for it, and a `machine_disconnected` Logbook entry. The panel's callout adds what
   the user can do, and that Sail is off while it is.
@@ -1485,7 +1485,7 @@ until the owner keys the project by it. The runner records each folder in its ma
 of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth. Cortex
 reads what the runner reports, `checkouts` in `/fleet/status` beside `pushes`, live in memory, and keeps a copy too.
 
-**The board's map** (`project_folders`, migration 097; `services/projectFolders.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)) holds what Cortex last knew of each
+**The board's map** (`project_folders`, migration 097; `services/machines/projectFolders.ts`; [ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)) holds what Cortex last knew of each
 project's folder on each machine: the path as the machine reports it (with `~`), the repository, `ready` or `missing`,
 and when it was last said (`seen_at`). It is what placement and the web read while a machine isn't heard from, so a
 project set up on a machine that is offline still shows its folder, "as engine last said", and a task still goes
@@ -2572,7 +2572,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `packages/contracts/src/fleet/runnerInstall.ts`                                                   | The release's file names and URL, the install command and script                                                                                   |
 | `packages/contracts/src/fleet/fleetConnection.ts`                                                 | The connection a machine opens: its path, messages and what it may ask for                                                                         |
 | `packages/contracts/src/fleet/fleetJoin.ts`, `apps/server/src/http/routes/fleetJoin.ts`           | Join codes and `/fleet/join`                                                                                                                       |
-| `apps/server/src/services/joinCodes.ts`                                                     | The codes, in memory                                                                                                                               |
+| `apps/server/src/services/machines/joinCodes.ts`                                                     | The codes, in memory                                                                                                                               |
 | `apps/server/src/connectCli.ts`                                                             | `connect <url> [code]`, `connect status`, `connect stop`                                                                                           |
 | `apps/server/src/fleet/runner/join.ts`                                                | `joinBoard`: the machine's side of joining, for code to call                                                                                       |
 | `apps/server/src/fleet/runner/outward.ts`, `connectionFile.ts`                        | The runner's end of the connection, and `connection.json`                                                                                          |
@@ -2586,12 +2586,12 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/http/guard.ts`                                                             | The runner's guard: the machine API only over the connection                                                                                       |
 | `apps/server/src/http/addresses.ts`                                                         | Loopback, tailnet, private or public; which connections a server listening beyond loopback takes; the join address                                 |
 | `apps/server/src/fleet/cortex/fleetClient.ts`                                               | Cortex's client: id and protocol checks over the connection                                                                                        |
-| `apps/server/src/services/fleet.ts`                                                         | The machines as stored; prefixes                                                                                                                   |
+| `apps/server/src/services/machines/fleet.ts`                                                         | The machines as stored; prefixes                                                                                                                   |
 | `apps/server/src/boards/boardMachines.ts`, `db/repos/serverMachines.ts`                          | The server's list of machines, which boards each works for, and its limits (ADR 0038)                                                              |
 | `apps/server/src/fleet/runner/stores.ts`, `route.ts`, `share.ts`                                  | A store for each board on the runner, which store an agent's call is for, what the other stores use of the machine                                 |
 | `apps/server/src/fleet/cortex/index.ts`                                               | Admitting and placing a connecting machine, one link per machine, status and update requests, removing                                             |
 | `apps/server/src/fleet/cortex/link.ts`, `tunnel.ts`                                   | The link's state, its waits and checks; opening the route                                                                                          |
-| `apps/server/src/services/replacements.ts`                                                  | A new install in the place of a lost machine                                                                                                       |
+| `apps/server/src/services/machines/replacements.ts`                                                  | A new install in the place of a lost machine                                                                                                       |
 | `apps/server/src/fleet/runner/logins.ts`                                              | The runner's login and push checks                                                                                                                 |
 | `packages/contracts/src/fleet/machineReadiness.ts`                                                | `configuredProviders`, the card's groups, `cliSessionAvailability`, `fixOffer`                                                                     |
 | `packages/contracts/src/fleet/machineFixes.ts`                                                    | The fix table (`installFix`, `fixPlan`), fix ids, the `fix-command` and `fix-with-agent` specs, Cortex's API                                       |
@@ -2606,19 +2606,19 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `packages/contracts/src/fleet/carriedTask.ts`                                                     | `CarriedTask`: the task as a call to its machine carries it                                                                                        |
 | `packages/contracts/src/fleet/workingCopies.ts`                                                   | The log entry formats, `readChangeLogEntry`, give-up, clean-up and code-state requests                                                             |
 | `packages/contracts/src/taskNumbers.ts`                                                     | `taskLabel`, `parseTaskNumberRef`: a number with a machine's prefix                                                                                |
-| `apps/server/src/services/workingCopies.ts`                                                 | A runner's mapping of the board's projects, its change log, and the settings revision it took                                                      |
-| `apps/server/src/services/holds.ts`                                                         | Cortex's holds: placing and ending one, the machines still to tell, a replaced machine's tasks, applying log entries                               |
+| `apps/server/src/services/machines/workingCopies.ts`                                                 | A runner's mapping of the board's projects, its change log, and the settings revision it took                                                      |
+| `apps/server/src/services/machines/holds.ts`                                                         | Cortex's holds: placing and ending one, the machines still to tell, a replaced machine's tasks, applying log entries                               |
 | `apps/server/src/fleet/cortex/sync.ts`                                                | Hand-over, release, pull-back, reassign, the log loop, answering asks, handing finished tasks back                                                 |
 | `apps/server/src/fleet/shared/repositoryOf.ts`                                        | The project as a machine is sent it, and the carried task                                                                                          |
 | `apps/server/src/fleet/runner/runnerRelease.ts`                                       | A runner giving a task up, cleaning up its worktrees, and reading its code state                                                                   |
 | `apps/server/src/fleet/runner/leftovers.ts`                                           | On the old machine: committing and pushing what wasn't, and what it leaves alone                                                                   |
 | `apps/server/src/integrations/codeState.ts`                                                 | What a task's code has that origin doesn't                                                                                                         |
-| `apps/server/src/fleet/cortex/contact.ts`, `services/disconnects.ts`                  | When a machine counts as disconnected, and what that does to its tasks                                                                             |
+| `apps/server/src/fleet/cortex/contact.ts`, `services/machines/disconnects.ts`                  | When a machine counts as disconnected, and what that does to its tasks                                                                             |
 | `apps/server/src/integrations/stopTask.ts`                                                  | Stopping what works on a task on this computer                                                                                                     |
 | `apps/server/src/fleet/cortex/freshness.ts`                                           | Whether a machine's log has been read since a wake                                                                                                 |
 | `apps/server/src/fleet/runner/checkouts.ts`, `projectFolders.ts`                      | On a runner: the board's projects' folders, checking a folder for a checkout, clone targets, suggestions                                           |
 | `apps/server/src/fleet/cortex/projects.ts`                                            | On Cortex: each machine's Projects view, Set up and clones, browsing a machine's folders, a project's images                                       |
-| `apps/server/src/services/projectFolders.ts`, `db/repos/projectFolders.ts`                  | On Cortex: the board's map of each project's folder on each machine                                                                                |
+| `apps/server/src/services/machines/projectFolders.ts`, `db/repos/projectFolders.ts`                  | On Cortex: the board's map of each project's folder on each machine                                                                                |
 | `apps/server/src/fleet/runner/folderOperations.ts`                                    | On a runner: `fs.browse` and `project.icons`                                                                                                       |
 | `packages/contracts/src/fleet/machineProjects.ts`                                                 | Checkouts on a machine: states, `/fleet/projects`, `project.clone`, Cortex's API                                                                   |
 | `packages/contracts/src/projectChecks.ts`                                                   | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the view                                                     |
@@ -2648,17 +2648,17 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `packages/contracts/src/fleet/machineSail.ts`                                                     | What Cortex sends a machine of its Sail, limits, the settings page's view of each machine                                                          |
 | `apps/server/src/sail/placement.ts`                                                         | Which runs Cortex starts, where it sends each that needs a machine, and that a runner's engine (never started) acts on nothing                    |
 | `apps/server/src/fleet/cortex/sailSync.ts`                                            | Cortex sending its Sail settings to each machine, and what each has taken                                                                          |
-| `apps/server/src/services/runnerSail.ts`                                                    | A runner taking Cortex's Sail settings                                                                                                             |
+| `apps/server/src/services/machines/runnerSail.ts`                                                    | A runner taking Cortex's Sail settings                                                                                                             |
 | `apps/server/src/http/routes/tasks.ts`                                                      | `POST` and `DELETE /api/tasks/:id/hold`, `POST …/pull-back`, `POST …/reassign`, `PUT …/run-on`                                                     |
 | `packages/contracts/src/fleet/runOn.ts`                                                           | `RUN_HERE`, `ANY_MACHINE`, `resolveRunOn`, `runOnLocked`, `handsOverAtLaunch`, `needsMachine`                                                      |
 | `packages/contracts/src/fleet/machineWait.ts`                                                     | Why a machine can't take a project's task now                                                                                                      |
-| `apps/server/src/services/runOn.ts`                                                         | `taskRunsOn`: where a task runs, read on the server                                                                                                |
+| `apps/server/src/services/machines/runOn.ts`                                                         | `taskRunsOn`: where a task runs, read on the server                                                                                                |
 | `apps/server/src/fleet/cortex/startOn.ts`                                             | Handing a task to its machine when Start planned starts it                                                                                         |
 | `apps/server/src/fleet/cortex/launchOn.ts`                                            | Handing a task to its machine when a session starts on it, and a session on another machine (ADR 0020)                                             |
 | `apps/server/src/fleet/cortex/workWait.ts`                                            | Where each run of work without a task goes                                                                                                         |
 | `packages/contracts/src/fleet/machinePick.ts`                                                     | Any machine: the pick's rule and reason, the readings, always on (ADR 0039)                                                                        |
 | `apps/server/src/fleet/cortex/picking.ts`                                             | The board's machines as candidates for a pick, and the pick for a task                                                                             |
-| `apps/server/src/services/machinePicks.ts`, `db/repos/machinePicks.ts`                      | The picks made, and one that no longer stands                                                                                                      |
+| `apps/server/src/services/machines/machinePicks.ts`, `db/repos/machinePicks.ts`                      | The picks made, and one that no longer stands                                                                                                      |
 | `apps/server/src/fleet/runner/load.ts`                                                            | A runner's processor and memory reading, sent with its heartbeat                                                                                   |
 | `apps/server/src/db/repos/machineUptime.ts`                                                 | How long each machine was online each day, for always on                                                                                           |
 | `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts`                                  | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks                                         |

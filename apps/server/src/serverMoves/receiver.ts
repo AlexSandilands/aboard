@@ -21,7 +21,7 @@ import type { BoardHost } from "../boards/host.ts";
 import { migrationNames } from "../db/database.ts";
 import type { ServerMoveRecord } from "../db/repos/serverMoves.ts";
 import { SERVER_SCHEMA_VERSION } from "../db/serverDatabase.ts";
-import { createPasskeysService } from "../services/passkeys.ts";
+import { createPasskeysService } from "../services/access/passkeys.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
@@ -30,7 +30,7 @@ import { publicOrigin } from "../signInConfig.ts";
 import { machinesOf, repointMachines, type Repointed } from "./runners.ts";
 import { assemble, removeIncoming, serverMoveDir, stillMissing, writePart } from "./snapshot.ts";
 import { checkStaged, prepareStaged, requestSwitch, setupLinkOf, stagedDir, type CopiedCredentials } from "./staged.ts";
-import { createDevicesService } from "../services/devices.ts";
+import { createDevicesService } from "../services/access/devices.ts";
 import type { ServerMoveTiming } from "./sender.ts";
 import { receiverDataOf, type ReceiverData } from "./journal.ts";
 

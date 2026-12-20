@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTestHarness } from "../test/harness.ts";
+import { createTestHarness } from "../../test/harness.ts";
 import { BROWSER_SESSION_MS, UNUSED_CREDENTIAL_MS } from "./devices.ts";
 
 function setup() {

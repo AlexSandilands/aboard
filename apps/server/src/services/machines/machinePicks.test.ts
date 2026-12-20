@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ANY_MACHINE } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTestHarness } from "../test/harness.ts";
-import { asOwner } from "../test/signIn.ts";
+import { createTestHarness } from "../../test/harness.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { taskRunsOn } from "./runOn.ts";
 
 // What a pick keeps across a restart of the cloud server (docs/features/fleet.md#any-machine): it is in the board's

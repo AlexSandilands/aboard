@@ -1,5 +1,5 @@
 import type { MachineCheckout, ProjectFolder } from "@repo/contracts";
-import type { Core } from "./core.ts";
+import type { Core } from "../core.ts";
 
 // Cortex's map of each project's folder on each machine (docs/features/fleet.md#projects-on-a-machine): kept from what
 // the machines report and from the folders set up and cloned from the board. The runner's record is the truth on its

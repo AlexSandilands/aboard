@@ -8,7 +8,7 @@ import {
 import { createHash, createSign, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { AppError } from "../errors.ts";
-import type { SecretsService } from "../services/secrets.ts";
+import type { SecretsService } from "../services/access/secrets.ts";
 import { classifyRestResponse, GithubApiError, type GithubTokens } from "./githubApi.ts";
 import type { GithubLogin } from "./githubHost.ts";
 import type { GhStatus } from "./githubStatus.ts";
@@ -25,7 +25,7 @@ export const GITHUB_APP_HOST = "github.com";
 const API = "https://api.github.com";
 const WEB = "https://github.com";
 
-/** Where the app's id and key are kept, in the server's secrets (services/secrets.ts). */
+/** Where the app's id and key are kept, in the server's secrets (services/access/secrets.ts). */
 export const GITHUB_APP_SECRET = "github-app";
 /** The state the browser was sent to GitHub with, while it is out there. */
 export const GITHUB_APP_STATE_SECRET = "github-app-state";

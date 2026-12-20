@@ -40,7 +40,7 @@ import type { EventBus } from "../../bus.ts";
 import { mergedHeadsOf } from "../../sail/worktrees.ts";
 import { startRefusal } from "../../sail/automations/startPlanned.ts";
 import { AppError } from "../../errors.ts";
-import type { ApplyResult } from "../../services/holds.ts";
+import type { ApplyResult } from "../../services/machines/holds.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../../integrations/backup.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";

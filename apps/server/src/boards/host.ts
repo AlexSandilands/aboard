@@ -36,8 +36,8 @@ import { moveRefusals, refusalText } from "../serverMoves/checks.ts";
 import { createServerMoves, type ServerMoves } from "../serverMoves/index.ts";
 import { applySwitch } from "../serverMoves/staged.ts";
 import { createProjectMoves, type ProjectMoves } from "../projectMoves/index.ts";
-import { createAppSignInCodes, type AppSignInCodes } from "../services/appSignIn.ts";
-import { createFailureLimit, type FailureLimit } from "../services/failureLimit.ts";
+import { createAppSignInCodes, type AppSignInCodes } from "../services/access/appSignIn.ts";
+import { createFailureLimit, type FailureLimit } from "../services/access/failureLimit.ts";
 import { applyTimeZone, storedTimeZone } from "../services/timeZone.ts";
 import { createBucketCopies } from "./bucketCopies.ts";
 import { copySettings } from "./copySettings.ts";
@@ -82,7 +82,7 @@ export interface BoardHostDeps {
   closedApp(host: BoardHost, board: { id: string; why: string }): BoardFetch;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */
   ownRunner?: () => string | null;
-  /** A Cortex's: the id of the credential this computer's runner connects with (services/machineTrust.ts). */
+  /** A Cortex's: the id of the credential this computer's runner connects with (services/machines/machineTrust.ts). */
   ownRunnerDevice?: () => string | null;
 }
 

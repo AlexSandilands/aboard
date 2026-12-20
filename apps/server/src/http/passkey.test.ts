@@ -18,7 +18,7 @@ import type {
 } from "@simplewebauthn/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SignInConfig } from "../signInConfig.ts";
-import { SETUP_CODE_MS, createPasskeysService } from "../services/passkeys.ts";
+import { SETUP_CODE_MS, createPasskeysService } from "../services/access/passkeys.ts";
 import { authorizeQuery, challengeOf, testMetadata } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { testBrowser } from "../test/signIn.ts";

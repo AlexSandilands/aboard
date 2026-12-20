@@ -9,7 +9,7 @@ import {
   type NewJoinCode,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { JOIN_CODE_TTL_MS } from "../services/joinCodes.ts";
+import { JOIN_CODE_TTL_MS } from "../services/machines/joinCodes.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { signInBrowser } from "../test/signIn.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";

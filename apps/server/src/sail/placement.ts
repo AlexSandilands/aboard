@@ -11,7 +11,7 @@ import {
   type MachinePick,
   type RunMachine,
 } from "@repo/contracts";
-import { taskRunsOn } from "../services/runOn.ts";
+import { taskRunsOn } from "../services/machines/runOn.ts";
 import type { Services } from "../services/types.ts";
 import { improveMachineOf } from "./automations/improveAutomations.ts";
 import type { Automation, Candidate } from "./types.ts";

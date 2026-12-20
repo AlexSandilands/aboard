@@ -1,8 +1,8 @@
 import { trustRank, type Device, type DeviceKind, type MachineTrust } from "@repo/contracts";
-import { AppError, notFound } from "../errors.ts";
-import type { DeviceRecord } from "../db/repos/devices.ts";
-import type { Core } from "./core.ts";
-import type { ConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
+import { AppError, notFound } from "../../errors.ts";
+import type { DeviceRecord } from "../../db/repos/devices.ts";
+import type { Core } from "../core.ts";
+import type { ConnectorAccessRepo } from "../../db/repos/connectorAccess.ts";
 import { TOUCH_INTERVAL_MS, newCredential, recordFor, sha256 } from "./credentials.ts";
 
 // The credentials of a board in the cloud (docs/features/cortex.md#sign-in-and-devices, ADR 0026). This server issues

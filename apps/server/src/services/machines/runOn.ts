@@ -1,10 +1,10 @@
 import { resolveRunOn, type ResolvedRunOn } from "@repo/contracts";
-import type { Services } from "./types.ts";
+import type { Services } from "../types.ts";
 
 // Where a task runs, read in one place on the server (docs/features/fleet.md#choosing-the-machine): the
 // task's own choice, then its epic's, then its project's default, then this machine. contracts' resolveRunOn is the
 // rule; this reads the task, its epic, its project and the board's machines for it. A task on Any machine runs on the
-// machine the board picked for it while that pick stands (services/machinePicks.ts), and on none before.
+// machine the board picked for it while that pick stands (services/machines/machinePicks.ts), and on none before.
 
 export interface TaskRunsOn extends ResolvedRunOn {
   /** The machine's name; null for this machine. */

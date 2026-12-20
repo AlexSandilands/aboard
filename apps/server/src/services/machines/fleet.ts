@@ -14,11 +14,11 @@ import {
   type UpdateMachineInput,
 } from "@repo/contracts";
 import { z } from "zod";
-import type { MachineRecord } from "../db/repos/fleet.ts";
-import { sharedFieldsOf, type ServerMachineRecord } from "../db/repos/serverMachines.ts";
-import { AppError, notFound } from "../errors.ts";
-import type { Core } from "./core.ts";
-import { assembleSummaries } from "./summaries.ts";
+import type { MachineRecord } from "../../db/repos/fleet.ts";
+import { sharedFieldsOf, type ServerMachineRecord } from "../../db/repos/serverMachines.ts";
+import { AppError, notFound } from "../../errors.ts";
+import type { Core } from "../core.ts";
+import { assembleSummaries } from "../summaries.ts";
 
 // The machines a board is connected to, as stored (docs/features/fleet.md#connecting-a-machine): who each
 // is, its prefix and its routes. Reaching them is fleet/cortex; this is only what is remembered.

@@ -1,6 +1,6 @@
 import type { Sql } from "./sql.ts";
 
-/** Typed access to secrets: values only services/secrets.ts can open. */
+/** Typed access to secrets: values only services/access/secrets.ts can open. */
 export function createSecretsRepo(sql: Sql) {
   return {
     get(name: string): string | null {
