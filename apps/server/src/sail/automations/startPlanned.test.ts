@@ -747,6 +747,10 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     machineCap(3);
     turnOn();
     await pass();
+    // Each read in a later millisecond than the run before it ended: one in the same millisecond counts as from before
+    // its end (liveAgentLinks), so on a fast machine it would be ignored.
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 2));
+    await tick();
     thread(t.id, "idle");
     s.tasks.move(t.id, { status: "planned" }, "user");
     behaviour.whileWaiting = (id) => thread(id, "working");
@@ -755,6 +759,7 @@ describe("start planned tasks: one attempt per entry into Planned", () => {
     delete behaviour.whileWaiting;
     await pass();
     expect(requests).toHaveLength(2);
+    await tick();
     thread(t.id, "idle");
     await pass();
     expect(requests).toHaveLength(3);
