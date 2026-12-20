@@ -104,12 +104,13 @@ describe("redact", () => {
     );
   });
 
-  it("redacts tokens in links and bare keys, whatever their length or what comes before them", () => {
+  it("redacts the five keys that path exemptions let through in PR #318", () => {
     const key = (seed: string, bytes: number, encoding: "base64" | "base64url") =>
       createHash("sha256").update(seed).digest().subarray(0, bytes).toString(encoding);
     const reset = createHash("sha256").update("fixture23").digest("base64url");
     const hook = glue("aB3cD4eF5gH6", "_iJ7kL8mN9oP0", "-qR1sT2uV3wX4");
-    // A bare key with a slash of its own, a short reset token, one after a numeric id, and longer ones.
+    // A bare 24-byte base64 key with a slash of its own, 16-byte reset tokens with and without a numeric id before
+    // them, a 32-byte reset token and a webhook path. `redactSweep.test.ts` covers the shapes beyond these.
     const cases: Array<[string, (k: string) => string]> = [
       [key("fixture598", 24, "base64"), (k) => k],
       [key("fixture4976", 16, "base64url"), (k) => `https://example.test/reset/${k}`],
@@ -120,9 +121,51 @@ describe("redact", () => {
     for (const [secret, within] of cases) expect(redact(within(secret)).includes(secret)).toBe(false);
   });
 
-  it("keeps a path shaped like the test run's own temp folder: lower-case hex, no key", () => {
+  it("keeps an all lower-case temp path: /tmp/t-0a1b2c3d/folder-ops-x1y2z3/nope", () => {
     const root = ["", "tmp", "t-0a1b2c3d", "folder-ops-x1y2z3", "nope"].join("/");
     expect(redact(`Folder not found: ${root}`)).toBe(`Folder not found: ${root}`);
+  });
+
+  // Long temp paths stay redacted when their folders' random characters make them look like a key: PR #321 tried
+  // keeping them whole and every rule it tried let a key through, as these cases did. Any new try must pass them, and
+  // `redactSweep.test.ts`.
+  it("redacts a key in a temp path, or a temp-like path that doesn't start at a temp root", () => {
+    const key = createHash("sha256").update("fixture23").digest("base64url");
+    const within = [
+      `/tmp/${key}`,
+      `/tmp/aboard-ops-Xy7Pq2/${key}/nope`,
+      `/tmp/aboard-${key}`,
+      `C:/Users/RUNNER~1/AppData/Local/Temp/${key}`,
+      `C:/Users/${key}/AppData/Local/Temp/x`,
+      `https://example.test/tmp/${key}`,
+      `token=/tmp/${key}`,
+    ];
+    for (const line of within) expect(redact(line).includes(key)).toBe(false);
+  });
+
+  it("redacts keys past the sweep's 50,000 that look like a temp folder's name: fixture 180609, 126924, 985899, 201307", () => {
+    const key = (i: number, encoding: "base64url" | "hex") =>
+      createHash("sha256").update(`fixture${i}`).digest().subarray(0, 16).toString(encoding);
+    const mac = (k: string) => `/var/folders/xy/k8f3n2m1d0s9q7r6p5t4w3v20000gn/T/${k}/work`;
+    // Words then random characters (`twygvrxgzwc_5p3WEuBgzg`), and hex that starts with letters (`cfbaab5006…`).
+    const cases: Array<[string, string]> = [
+      [key(180609, "base64url"), mac(key(180609, "base64url"))],
+      [key(126924, "base64url"), mac(key(126924, "base64url"))],
+      [key(985899, "hex"), `C:/Users/RUNNER~1/AppData/Local/Temp/${key(985899, "hex")}`],
+      // In the temp root itself: as a Windows user's folder, and as macOS's id (`w3bursf_u3dn5qg7iuoqdw`).
+      [key(985899, "hex"), `C:/Users/${key(985899, "hex")}/AppData/Local/Temp/aboard-ops-Qw3Er5/nope`],
+      [key(201307, "base64url"), `/var/folders/xy/${key(201307, "base64url")}/T/aboard-runner-AbC123/work`],
+    ];
+    for (const [secret, line] of cases) expect(redact(line).includes(secret)).toBe(false);
+  });
+
+  it("redacts a uuid and a key shaped like a mkdtemp name in a temp path whose folders look random", () => {
+    const uuid = "72923586-c570-466d-9890-028ff2918275";
+    expect(redact(`/tmp/runner-ABC123/${uuid}/work`).includes(uuid)).toBe(false);
+    // A real 16-byte base64url key that reads as words then six random characters, as mkdtemp names a folder.
+    const key = "correct-battery-AbC12Q";
+    expect(Buffer.from(key, "base64url").toString("base64url")).toBe(key);
+    expect(redact(`/tmp/runner-AbC123/${key}/work`).includes(key)).toBe(false);
   });
 
   it("keeps code and config beside a secret name: types, calls, other names, numbers, paths", () => {

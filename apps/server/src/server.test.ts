@@ -4,7 +4,7 @@ import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BRAND, FLEET_CONNECT_PATH, SIGN_IN_PAGE_PATH } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, inject, it } from "vitest";
 import type { Config } from "./config.ts";
 import { serveSocketPath } from "./integrations/signIn/serveSocket.ts";
 import { startServer } from "./server.ts";
@@ -82,8 +82,9 @@ describe("startServer", { timeout: 20_000 }, () => {
     async () => {
       const origin = "https://engine.tail1234.ts.net";
       const config = testConfig({
-        // A short folder: the socket's whole path must fit in about a hundred bytes, however long TMPDIR is.
-        homeDir: mkdtempSync(join(tmpdir(), "s-")),
+        // A short folder straight under the run's (`test/tempRoot.ts`), not the worker's: the socket's whole path must
+        // fit in about a hundred bytes, whatever the worker's number (`w10` is a byte longer than `w9`).
+        homeDir: mkdtempSync(join(inject("tempRoot"), "s")),
         proxy: "tailscale",
         signIn: { provider: { kind: "tailscale" }, ownerEmail: "alex@github", origin, cookieSecret: "x".repeat(32) },
       });
