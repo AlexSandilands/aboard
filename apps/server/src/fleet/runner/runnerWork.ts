@@ -268,8 +268,11 @@ export function createRunnerWork(deps: {
   ensureEpicBranch?: (task: TaskSummary) => Promise<void>;
   /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
   stopper?: Pick<TaskStopper, "guard" | "stops">;
-  /** Asks Cortex whether a start it sent may still launch (`startCheck`): why not, or null. */
-  startCheck?: (runId: string) => Promise<string | null>;
+  /**
+   * Asks Cortex whether a start it sent may still launch (`startCheck`): why not, and whether that is an agent of the
+   * task's at work (which gives Start planned's entry back), or null.
+   */
+  startCheck?: (runId: string) => Promise<{ why: string; liveAgent: boolean } | null>;
   /**
    * The start lease of a task's job (ADR 0048, `startLeaseFor`): null when the store works for no Cortex. Every step of
    * the job that starts something waits on it.
@@ -502,7 +505,7 @@ export function createRunnerWork(deps: {
                 ? {
                     beforeLaunch: async () => {
                       const refusal = await deps.startCheck!(sent.run.id);
-                      if (refusal) throw new RunAbandonedError(refusal);
+                      if (refusal) throw new RunAbandonedError(refusal.why, { liveAgent: refusal.liveAgent });
                     },
                   }
                 : {}),

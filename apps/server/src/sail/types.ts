@@ -411,9 +411,15 @@ export class MachineWaitError extends Error {
 
 /** The runner stopped waiting because the request is no longer wanted (`stillWanted` said no). Not a failure. */
 export class RunAbandonedError extends Error {
-  constructor(message: string) {
+  /**
+   * Whether it was abandoned because an agent of the task's may still be at work, as the refusal said when it was made:
+   * Start planned gives that entry back, and only that one (not by reading the rule again later).
+   */
+  readonly liveAgent: boolean;
+  constructor(message: string, opts: { liveAgent?: boolean } = {}) {
     super(message);
     this.name = "RunAbandonedError";
+    this.liveAgent = opts.liveAgent === true;
   }
 }
 

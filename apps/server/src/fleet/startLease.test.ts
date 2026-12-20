@@ -1,4 +1,11 @@
-import { START_GRANT_MS, START_GRANT_SLACK_MS, StartGrantReply, type StartGrantParams } from "@repo/contracts";
+import {
+  SAIL_START_PLANNED,
+  START_GRANT_MS,
+  START_GRANT_SLACK_MS,
+  StartCheckReply,
+  StartGrantReply,
+  type StartGrantParams,
+} from "@repo/contracts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -179,5 +186,77 @@ describe("a start grant from Cortex (ADR 0048)", () => {
     expect(await ask(laptop.app, fence())).toMatchObject({ granted: false });
     later(grantedAt + GRANT_LASTS_MS - clock.now.getTime());
     expect(await ask(laptop.app, fence())).toEqual({ granted: true });
+  });
+});
+
+describe("Start planned's last check before a machine launches (startCheck)", () => {
+  async function startOn() {
+    const t = await setup();
+    const { board, machine, task } = t;
+    asOwner(() => board.services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" }));
+    asOwner(() => board.services.tasks.update(task.id, { sail: true }, "user"));
+    const run = board.services.sail.start(
+      board.services.sail.record({
+        automation: SAIL_START_PLANNED,
+        candidate: {
+          dedupeKey: `start:${task.id}`,
+          summary: "Start planned",
+          taskId: task.id,
+          projectId: task.projectId,
+        },
+        dryRun: false,
+      })!.id,
+    );
+    board.services.sail.ranOn(run.id, machine.id);
+    const check = async (machineId = machine.id) =>
+      StartCheckReply.parse(
+        await board.integrations.fleetSync.ask(
+          machineId,
+          "startCheck",
+          { runId: run.id },
+          {
+            epoch: 1,
+            live: () => true,
+            revoked: () => true,
+          },
+        ),
+      );
+    return { ...t, run, check };
+  }
+
+  it("refuses once Sail is paused, in Preview, or Start planned is off for the task", async () => {
+    const { board, check } = await startOn();
+    expect(await check()).toEqual({ refusal: null });
+    asOwner(() => board.services.sail.setPaused(true));
+    expect(await check()).toEqual({ refusal: "Sail is paused" });
+    asOwner(() => board.services.sail.setPaused(false));
+    asOwner(() => board.services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "preview" }));
+    expect((await check()).refusal).toContain("Preview");
+    asOwner(() => board.services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "off" }));
+    expect((await check()).refusal).toContain("off");
+  });
+
+  it("refuses on the machine the task was moved from, though the run still names it", async () => {
+    const { board, laptop, task, link, check } = await startOn();
+    // engine can't be told: its give-up is owed, and the run still says it ran there.
+    await link(false);
+    await asOwner(() => board.integrations.fleetSync.reassign(task.id, laptop.machine.id, "user"));
+    expect((await check()).refusal).toBe("its task was moved to laptop");
+  });
+
+  it("refuses on the machine the task was taken from by force", async () => {
+    const { board, machine, task, link, check } = await startOn();
+    await link(false);
+    board.services.disconnects.disconnected(machine.id);
+    await asOwner(() => board.integrations.fleetSync.release(task.id, { force: true }, "user"));
+    expect((await check()).refusal).toBe("its task was taken from this machine");
+  });
+
+  it("says when it is an agent of the task's at work, which gives Start planned's entry back", async () => {
+    const { board, task, check } = await startOn();
+    board.services.links.add(task.id, { t3Thread: { threadId: "thread-1" } } as never, "claude");
+    const reply = await check();
+    expect(reply.refusal).toContain("may still be at work");
+    expect(reply.liveAgent).toBe(true);
   });
 });

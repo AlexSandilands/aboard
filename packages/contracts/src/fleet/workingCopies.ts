@@ -306,7 +306,11 @@ export type TaskLinksReply = z.infer<typeof TaskLinksReply>;
  */
 export const StartCheckParams = z.object({ runId: z.string() });
 export type StartCheckParams = z.infer<typeof StartCheckParams>;
-export const StartCheckReply = z.object({ refusal: z.string().nullable() });
+export const StartCheckReply = z.object({
+  refusal: z.string().nullable(),
+  /** Refused because an agent of the task's may still be at work: Start planned then gives its entry back. */
+  liveAgent: z.boolean().optional(),
+});
 export type StartCheckReply = z.infer<typeof StartCheckReply>;
 
 /**

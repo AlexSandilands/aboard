@@ -41,7 +41,7 @@ import {
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import { mergedHeadsOf } from "../../sail/worktrees.ts";
-import { startRefusal } from "../../sail/automations/startPlanned.ts";
+import { startRefusalOf } from "../../sail/automations/startPlanned.ts";
 import { AppError } from "../../errors.ts";
 import type { ApplyResult } from "../../services/machines/holds.ts";
 import type { Services } from "../../services/types.ts";
@@ -95,6 +95,19 @@ function handBackReason(task: TaskSummary): HandBackReason | null {
   if (task.archivedAt !== null) return "archived";
   if (task.status !== "done") return null;
   return task.resolution === "wont_do" ? "wont_do" : "done";
+}
+
+/**
+ * Why a start Cortex sent `machineId` mustn't launch there because its task moved since (startCheck): held by another
+ * machine now, or taken from this one with its give-up still owed. Null while it is still this machine's to start.
+ */
+function movedFrom(s: Services, runId: string, machineId: string): string | null {
+  const taskId = s.sail.run(runId).taskId;
+  if (!taskId) return null;
+  const hold = s.holds.get(taskId);
+  if (hold && hold.machineId !== machineId) return `its task was moved to ${s.fleet.get(hold.machineId).name}`;
+  if (s.holds.loss(taskId, machineId)) return "its task was taken from this machine";
+  return null;
 }
 
 const STOP_TIMEOUT_MS = 60_000;
@@ -282,9 +295,14 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       } catch {
         // No such run: refused below.
       }
-      return {
-        refusal: sentHere ? startRefusal(s, runId) : "Sail's start of it wasn't sent to this machine",
-      } satisfies StartCheckReply;
+      if (!sentHere) return { refusal: "Sail's start of it wasn't sent to this machine" } satisfies StartCheckReply;
+      // Sent here, but the task was moved or taken from here since (a reassign or a pull-back doesn't clear `ranOn`).
+      const moved = movedFrom(s, runId, machineId);
+      if (moved) return { refusal: moved } satisfies StartCheckReply;
+      const refused = startRefusalOf(s, runId);
+      return (
+        refused ? { refusal: refused.why, ...(refused.liveAgent ? { liveAgent: true } : {}) } : { refusal: null }
+      ) satisfies StartCheckReply;
     }
     if (method === "startGrant") {
       // Leave to start a task's work, bound to the connection it was asked over (ADR 0048).

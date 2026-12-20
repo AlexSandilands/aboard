@@ -940,6 +940,8 @@ describe("a machine's project-run job", () => {
     const task = asOwner(() =>
       board.services.tasks.create({ title: "Edit", projectId: project.id, plan: PLAN, sail: true }),
     );
+    // Start planned is on, as for a start of it: the machine's check before the launch asks that too.
+    asOwner(() => board.services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" }));
     const host = runner.integrations.runnerHost;
     const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
     // Cortex numbers what it does to a task (task_fences): the loss was its second, so what it sent before is refused.

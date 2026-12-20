@@ -39,6 +39,8 @@ interface Behaviour {
   remote?: boolean;
   /** The agent is still at work until this settles. */
   working?: Promise<void>;
+  /** The runner rejects at once with what this returns: a refusal from the machine, say. */
+  refuse?: (taskId: string) => Error;
 }
 
 function setup(
@@ -63,6 +65,7 @@ function setup(
       if (!s.holds.get(taskId)) {
         repos.holds.insert({ taskId, machineId: machine.id, heldAt: new Date().toISOString() });
       }
+      if (behaviour.refuse) return Promise.reject(behaviour.refuse(taskId));
       if (behaviour.whileWaiting) {
         behaviour.whileWaiting(taskId);
         if (request.stillWanted?.() === false) {
@@ -1093,5 +1096,39 @@ describe("start planned tasks: another agent run of the task", () => {
       await first;
       await engine.idle();
     }
+  });
+});
+
+describe("start planned tasks: an abandoned start's entry (sail.md, Start planned tasks)", () => {
+  it("is given back when the machine refused it for an agent at work, though that agent is idle by the time Cortex hears", async () => {
+    const { task, pass, runs, requests, behaviour, turnOn } = setup();
+    // The machine saw an older thread working; it is idle again by the time Cortex reads the job's result.
+    behaviour.refuse = () => new RunAbandonedError("its T3 Code thread may still be at work", { liveAgent: true });
+    const t = task("Build");
+    turnOn();
+    await pass();
+    expect(runs()).toMatchObject([{ taskId: t.id, status: "skipped" }]);
+    // Given back: the next pass starts it.
+    delete behaviour.refuse;
+    await pass();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("isn't given back for a stop, though an unrelated link of the task is live then", async () => {
+    const { s, task, pass, runs, requests, behaviour, turnOn } = setup();
+    const t = task("Build");
+    behaviour.refuse = (taskId) => {
+      // A live thread linked meanwhile, which had nothing to do with why the start ended.
+      s.links.add(taskId, { t3Thread: { environmentId: "env-1", threadId: "other" } }, "user");
+      return new RunAbandonedError("it was stopped: requested");
+    };
+    turnOn();
+    await pass();
+    expect(runs()).toMatchObject([{ taskId: t.id, status: "skipped" }]);
+    // The entry is spent: once that thread is done, the task isn't started again for the same entry.
+    delete behaviour.refuse;
+    for (const link of s.tasks.summary(t.id).links) s.links.setSnapshot(link.id, { status: "finished", inApp: false });
+    await pass();
+    expect(requests).toHaveLength(1);
   });
 });

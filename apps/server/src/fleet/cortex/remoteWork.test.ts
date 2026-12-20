@@ -111,6 +111,8 @@ async function setup(
   await pair.setUpFor(copied);
   await board.integrations.fleet.check(machine.id);
   await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+  // Start planned is on, as for a start of it: the machine's check before the launch asks that too.
+  asOwner(() => board.services.sail.setScope("board", null, SAIL_START_PLANNED, { mode: "on" }));
   /** The machine's project for the board's: its folder is the machine's own checkout. */
   const there = () => pair.runner.services.workingCopies.projectFor(copied)!;
   const patches: RunPatch[] = [];
