@@ -54,7 +54,9 @@ function gitTopLevel(path: string): string | null | undefined {
       stdio: ["ignore", "pipe", "pipe"],
       timeout: GIT_TOP_LEVEL_TIMEOUT_MS,
       windowsHide: true,
-    }).trim();
+    })
+      // Only git's line ending: a space at either end is part of a folder's name off Windows.
+      .replace(/\r?\n$/, "");
     // Git for Windows answers with forward slashes.
     return top ? resolve(top) : undefined;
   } catch (error) {
@@ -532,7 +534,10 @@ export function createProjectsService(
     const location = mainCheckoutOf(path);
     const boundToWorktree =
       literal && location && isWithinWorkspace(literal.workspaceKey!, normalizeWorkspaceKey(location.worktree));
-    return location && !boundToWorktree ? (matchWorkspace(location.path) ?? literal) : literal;
+    const found = location && !boundToWorktree ? (matchWorkspace(location.path) ?? literal) : literal;
+    // A link into the middle of a checkout has no folder in its spelling that the project made for it is keyed by
+    // (`checkoutOf` falls back to git's real path), so where it leads is looked up too, after any project of the spelling.
+    return found ?? (location ? undefined : matchWorkspace(canonicalPath(path)));
   }
 
   const service: ProjectsService = {

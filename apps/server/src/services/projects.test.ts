@@ -628,6 +628,29 @@ describe("repositoryRootOf", () => {
     const made = s.projects.resolveOrCreate({ workspacePath: web });
     expect(made).toMatchObject({ created: true, project: { workspaceRoot: join(root, "code") } });
     expect(s.projects.resolveOrCreate({ workspacePath: web })).toEqual({ project: made.project, created: false });
+    // Through a link into the middle of a checkout: the project at git's real path, found again the same way.
+    const other = machineServer().services;
+    const viaApps = other.projects.resolveOrCreate({ workspacePath: join(root, "apps-link", "web") });
+    expect(viaApps).toMatchObject({ created: true, project: { workspaceRoot: join(root, "real") } });
+    expect(other.projects.resolveOrCreate({ workspacePath: join(root, "apps-link", "web") })).toEqual({
+      project: viaApps.project,
+      created: false,
+    });
+  });
+
+  // A space ending a folder's name is part of it off Windows, where no folder's name may end in one.
+  it.skipIf(process.platform === "win32")("keeps a space that ends the checkout's name, as git names it", () => {
+    const root = tempFolder();
+    git(root, "init", "-q", join(root, "repo "));
+    git(root, "init", "-q", join(root, "repo"));
+    mkdirSync(join(root, "repo ", "apps"));
+    expect(repositoryRootOf(join(root, "repo ", "apps"))).toBe(join(root, "repo "));
+    expect(checkoutRootOf(join(root, "repo ", "apps"))).toBe(join(root, "repo "));
+    // Its project's key can't be told from the sibling's (keys are trimmed), so it is refused, never filed there.
+    const s = machineServer().services;
+    const sibling = s.projects.resolveOrCreate({ workspacePath: join(root, "repo") }).project;
+    expect(codeOf(() => s.projects.resolveOrCreate({ workspacePath: join(root, "repo ", "apps") }))).toBe("CONFLICT");
+    expect(s.projects.list().map((p) => p.id)).toEqual([sibling.id]);
   });
 
   it("takes a `.git` file pointing at a gitdir that is gone for a checkout git can't read, not a plain folder", () => {
